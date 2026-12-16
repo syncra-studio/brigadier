@@ -235,8 +235,16 @@ final class Elements: NSObject {
               if let id = o.id, id == hit.id { return true }
               return frame(o.a) == frame(hit.a) && o.a["AXRole"] as? String == role
             }
-            if !seen { found.append((hit.a, hit.id)) }
-            y = max(y + 8, frame(hit.a).maxY + 2)
+            // Kept only where its centre, where a tap aims, shows its process: not under the browser's bar. Asked
+            // as the live pick asks, as this read's answer sees through the bar to the page.
+            let f = frame(hit.a)
+            let shown = !seen && asking(device, deep: true) { deep in
+              asked += 1
+              let at = unsafeBitCast(t.method(for: ps), to: AtPoint.self)(t, ps, CGPoint(x: f.midX, y: f.midY), 0, deep as NSString) as? NSObject
+              return at?.value(forKey: "pid") as? NSNumber == probe.pid
+            }
+            if shown { found.append((hit.a, hit.id)) }
+            y = max(y + 8, f.maxY + 2)
           }
         }
       }
