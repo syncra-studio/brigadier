@@ -260,7 +260,10 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const fresh = useMemo(() => {
     const came = smooth ? cameUnder(drawn.current, lines) : [];
     drawn.current = lines;
-    return new Set(came);
+    // Many at once, a chat last seen when it was shorter: only the newest again, with no fade, not drawn down to batch by batch.
+    const many = flat && came.length > PAGE;
+    if (many) startAt(lines.length - PAGE);
+    return new Set(many ? [] : came);
   }, [lines]);
   // A row the flat list doesn't hold yet: shown from a little above it, and gone to once measured.
   const reach = (at: number) => {
@@ -281,16 +284,14 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const newestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(newestTimer.current), []);
   const newest = useCallback(() => {
-    [follow.current, held.current] = [true, true];
-    atEnd.current = true;
+    follow.current = held.current = atEnd.current = true;
     setAway(false);
     clearTimeout(newestTimer.current);
     newestTimer.current = setTimeout(() => (held.current = false), 600);
     // From far up, the list holds only the newest rows again, instead of drawing its way down through the ones between.
     const { away, lines, hidden } = current.current;
     if (flat && away && lines.length - hidden > PAGE * 2) return setStart(lines[lines.length - PAGE].id);
-    const offset = flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current;
-    list.current?.scrollToOffset({ offset, animated: true });
+    list.current?.scrollToOffset({ offset: end(), animated: true });
   }, [flat]);
   const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
   const tail = lines.at(-1);
@@ -309,7 +310,8 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const shape = flat
     ? {
         // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
-        contentContainerStyle: [styles.content, styles.flat, { paddingTop: head }],
+        // Filling the screen only once placed: till then each step of rows has to change its height, or `place` isn't called again.
+        contentContainerStyle: [styles.content, styles.flat, { paddingTop: head, flexGrow: placed ? 1 : 0 }],
         // Anchoring the first row of a bottom-aligned chat pushes a growing reply behind the composer.
         maintainVisibleContentPosition: placed && (back || scrolled) ? { minIndexForVisible: 0 } : undefined,
         alwaysBounceVertical: false,
@@ -492,7 +494,7 @@ const styles = StyleSheet.create({
   // Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },
   // Not inverted: the pb-8 under the newest row, a short thread at the bottom as the inverted one.
-  flat: { paddingTop: 0, paddingBottom: space(8), flexGrow: 1, justifyContent: "flex-end" },
+  flat: { paddingTop: 0, paddingBottom: space(8), justifyContent: "flex-end" },
   muted: { ...text.sm, color: color.mutedForeground, textAlign: "center" },
   banner: { padding: space(3), gap: space(2), alignItems: "center", borderBottomWidth: 1, borderBottomColor: color.border },
 });
