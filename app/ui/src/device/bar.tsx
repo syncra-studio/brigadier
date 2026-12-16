@@ -9,13 +9,14 @@ import { Select } from "../components/select";
 import { Slider } from "../components/slider";
 import { Switch } from "../components/switch";
 import { ArrowLeft, ArrowUpRight, House, type IconProps } from "../icons";
-import { Camera, MapPin } from "../icons/browser";
+import { MapPin } from "../icons/browser";
 import { Moon, Sun } from "../icons/composer";
 import { Cursor } from "../icons/settings";
 import { Pin, SettingsSlider } from "../icons/sidebar";
-import { RecordCircle, Stop, Terminal } from "../icons/thread";
+import { Terminal } from "../icons/thread";
 import { DEVICE_WORDS as W, type Device, type Toggles } from "../../../shared/device";
 import { DEVICE_TOOL_WORDS as T } from "../../../shared/device-tools";
+import { RecordButton, ScreenshotButton } from "./capture-buttons";
 import { MoreMenu, OpenIn, Picker, SHOWN, SURFACE, type KeyName } from "./menus";
 import type { DeviceActions, Flags, Place } from "./tab";
 
@@ -32,9 +33,9 @@ export function RotateDevice(props: IconProps) {
 
 type Side = "top" | "bottom";
 const Line = () => <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />;
-function Icon({ tip, keys, side, pressed, variant, onClick, children }: { tip: string; keys?: string; side: Side; pressed?: boolean; variant?: "destructive"; onClick?: () => void; children: ReactNode }) {
+function Icon({ tip, keys, side, pressed, onClick, children }: { tip: string; keys?: string; side: Side; pressed?: boolean; onClick?: () => void; children: ReactNode }) {
   return (
-    <TooltipIconButton tooltip={tip} shortcut={keys} side={side} size="icon-md" variant={variant} pressed={pressed} className={cx("rounded-capsule", pressed && "bg-fill text-link")} onClick={onClick}>
+    <TooltipIconButton tooltip={tip} shortcut={keys} side={side} size="icon-md" pressed={pressed} className={cx("rounded-capsule", pressed && "bg-fill text-link")} onClick={onClick}>
       {children}
     </TooltipIconButton>
   );
@@ -86,18 +87,8 @@ export function DeviceBar({ devices, device, place, live, flags, apps, app, acti
           <RotateDevice />
         </Icon>
         <Line />
-        <Icon side={side} tip={W.screenshot} keys={SHOWN.screenshot} onClick={() => run("screenshot")}>
-          <Camera />
-        </Icon>
-        {flags.recording ? (
-          <Icon side={side} tip={W.stopRecording} keys={SHOWN.record} variant="destructive" onClick={() => run("record")}>
-            <Stop />
-          </Icon>
-        ) : (
-          <Icon side={side} tip={W.record} keys={SHOWN.record} onClick={() => run("record")}>
-            <RecordCircle />
-          </Icon>
-        )}
+        <ScreenshotButton onClick={() => run("screenshot")} />
+        <RecordButton recording={flags.recording} onClick={() => run("record")} />
         {point && (
           <span className={cx("flex shrink-0", !point.available && "pointer-events-none opacity-disabled")}>
             <Icon side={side} tip={point.pointing ? W.stopPicking : W.pick} keys={SHOWN.point} pressed={point.pointing} onClick={point.toggle}>

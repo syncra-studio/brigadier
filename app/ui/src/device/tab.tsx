@@ -149,8 +149,8 @@ export function DeviceTab({
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const name = keyOf(event.nativeEvent);
     if (!name) return;
-    const screenKey = ["undo", "redo", "cut", "copy", "paste", "selectAll"].includes(name);
-    // Edit chords are the device's only from its screen; elsewhere in the card they're the app's.
+    const screenKey = ["undo", "redo", "cut", "copy", "paste", "selectAll", "screenshot", "record"].includes(name);
+    // Edit chords and the capture keys are the device's only from its screen; elsewhere in the card they're the app's.
     if (screenKey && !(event.target instanceof HTMLCanvasElement)) return;
     const done = run(name);
     if (done === false) return;

@@ -72,6 +72,9 @@
   --color-group-yellow: #ffd60a;
   --color-group-teal: #40c8e0;
   --color-group-red: #ff453a;
+  /* A device's Stop recording, as the system's device window draws it (measured): a red square on a faint red circle. */
+  --color-record-stop: #ff7478;
+  --color-record-stop-fill: color-mix(in oklab, var(--color-group-red) 15%, transparent);
   --color-group-indigo: #5e5ce6;
   --color-group-mint: #63e6e2;
   --color-group-cyan: #64d2ff;
@@ -612,6 +615,9 @@
   --default-transition-duration: 150ms;
   /* Menus, popovers and dialogs open and close faster than other motion. */
   --duration-popup-fast: 100ms;
+  /* A device's Record turning into its timer and Stop, and back (measured on the system's device window). */
+  --duration-capture-in: 280ms;
+  --duration-capture-out: 230ms;
   --duration-session-tab: 200ms;
   --duration-input-focus: 80ms;
   --blur-material: 38px;
@@ -884,6 +890,40 @@
     inset-inline-start: 0;
     top: 50%;
     translate: 0 -50%;
+  }
+}
+
+/* A device bar's Record slot (device/capture-buttons.tsx): one button wide, and while recording as wide as its
+   timer and Stop, the width easing between; the side leaving blurs and fades out where it was as the other comes in. */
+@utility capture-record {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  overflow: clip;
+  interpolate-size: allow-keywords;
+  width: var(--spacing-control-sm);
+  transition: width var(--duration-capture-out) var(--ease-standard);
+  &[data-recording] {
+    width: fit-content;
+    transition-duration: var(--duration-capture-in);
+  }
+  & > .capture-swap {
+    transition-property: opacity, filter;
+    transition-duration: inherit;
+    transition-timing-function: inherit;
+  }
+  & > .capture-gone {
+    position: absolute;
+    inset-inline-start: 0;
+    opacity: 0;
+    filter: blur(4px);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & > .capture-swap {
+      transition: none;
+    }
   }
 }
 
