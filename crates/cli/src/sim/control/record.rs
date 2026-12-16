@@ -291,17 +291,20 @@ pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
 
 fn pull_android(serial: &str, remote: &str, dest: &PathBuf) -> Result<(), String> {
     let q = android::quote(remote);
-    // Interrupt only the running screenrecord cleanly and bound the wait to 10 s; it fails if
-    // screenrecord still runs. One line for the device's shell: `shell` would quote it as one word.
+    // Interrupt only this file's screenrecord cleanly, bounding the wait to 10 s; it fails if it
+    // still runs. Found by its pid: `pkill -f` would match this script's own shell, whose line
+    // names the file. One line for the device's shell: `shell` would quote it as one word.
+    let pid = format!(
+        "p=; for x in $(pidof screenrecord); do grep -qF {q} /proc/$x/cmdline 2>/dev/null && p=$x; done"
+    );
     let stop_cmd = format!(
-        "if pgrep -f {q} >/dev/null 2>&1; then \
-           pkill -INT -f {q}; \
-           i=0; while pgrep -f {q} >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; \
-         fi; ! pgrep -f {q} >/dev/null 2>&1"
+        "{pid}; [ -z \"$p\" ] || {{ kill -INT $p; i=0; \
+         while [ -d /proc/$p ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ ! -d /proc/$p ]; }}"
     );
     let remove = || android::adb(&["-s", serial, "shell", &format!("rm -f {q}")], 10);
     if let Err(e) = android::adb(&["-s", serial, "shell", &stop_cmd], 20) {
-        let _ = android::adb(&["-s", serial, "shell", &format!("pkill -KILL -f {q}")], 10);
+        let kill = format!("{pid}; [ -z \"$p\" ] || kill -KILL $p");
+        let _ = android::adb(&["-s", serial, "shell", &kill], 10);
         let _ = remove();
         return Err(format!("The recording didn't stop cleanly, so it wasn't saved: {e}"));
     }
