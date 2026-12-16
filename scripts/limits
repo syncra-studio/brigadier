@@ -173,5 +173,10 @@ proto_ts="$(sed -nE 's/^export const PROTO = ([0-9]+);$/\1/p' app/shared/proto.t
 proto_rs="$(sed -nE 's/^const PROTO: \(u64, u64\) = \([0-9]+, ([0-9]+)\);$/\1/p' crates/daemon/src/remote/link.rs)"
 [ -n "$proto_ts" ] && [ "$proto_ts" = "$proto_rs" ] || fail "app/shared/proto.ts's PROTO ($proto_ts) isn't the top of PROTO in crates/daemon/src/remote/link.rs ($proto_rs)"
 
+# The version lives in two places, the app's and the crates': a release sets both.
+version_js="$(sed -nE 's/^  "version": "([^"]+)",$/\1/p' package.json)"
+version_rs="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+[ -n "$version_js" ] && [ "$version_js" = "$version_rs" ] || fail "package.json's version ($version_js) isn't Cargo.toml's [workspace.package] version ($version_rs)"
+
 [ "$failed" -eq 0 ] && echo "limits: all passed"
 exit "$failed"
