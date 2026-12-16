@@ -1,12 +1,13 @@
 import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 
+import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { NavRow } from "../components/nav";
 import { Kbd } from "../components/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useSessionDevices } from "../device/views";
-import { Dock, PullRequestOpen, StickyNote } from "../icons";
+import { Dock, Plus, PullRequestOpen, StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
 import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
@@ -19,7 +20,8 @@ import { useDaemonProjects, useRow } from "../daemon";
 import { useNoteRun } from "../note/run";
 import { newId } from "../session/store";
 import { keysOf } from "../shortcuts";
-import { BrowserPins, BrowserRecents, LocalServers, useBrowserNewTab } from "../browser/new-tab";
+import { BrowserRecents, hasSites, LocalServers, useBrowserNewTab, useLocalServers } from "../browser/new-tab";
+import { BrowserPins } from "../browser/new-tab-pins";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
@@ -61,18 +63,24 @@ function Card({ why, children }: { why: string | null; children: ReactNode }) {
   );
 }
 
-/** The New tab, under the browser's toolbar: tools, square pins, live local servers, recent sites, and notes [D361, D388, D244, D508]. */
+/** The New tab, under the browser's toolbar: tools, a strip of pins, then recent sites beside live local servers and notes [D361, D388, D244, D508]. */
 function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; archived: boolean; active: boolean }) {
   const shut = archived ? "This chat is archived." : null;
   const mockups = useSessionMockups(owner).length;
   const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
   const { data, pinSite, unpinSite } = useBrowserNewTab(owner, tab, active);
+  const servers = useLocalServers(owner, active);
+  const notes = useNotes(owner, active);
+  const left = hasSites(data);
+  const right = servers.length > 0 || notes.length > 0;
+  const both = left && right;
+  const newNote = () => replaceTab(owner, tab.id, "note", newId());
   return (
-    <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 py-8 text-label text-foreground">
-      <div className="mx-auto flex w-full max-w-192 flex-col gap-6">
+    <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto text-label text-foreground">
+      <div className="mx-auto flex w-full max-w-285 flex-col gap-7 px-8 pt-5 pb-8">
         <section aria-label="Tools" className="flex flex-col gap-2">
           <h2 className="text-xs font-medium text-muted-foreground">Tools</h2>
-          <div className="grid grid-cols-2 gap-2 @new-tab:grid-cols-3">
+          <div className={cx("grid grid-cols-2 gap-2.5", mockups > 0 ? "@reading:grid-cols-4" : "@reading:grid-cols-3")}>
             <Card why={shut}>
               <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "terminal")} className={TOOL}>
                 <span className={TOP}>
@@ -83,7 +91,7 @@ function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; arc
               </button>
             </Card>
             <Card why={shut}>
-              <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "note", newId())} className={TOOL}>
+              <button type="button" disabled={archived} onClick={newNote} className={TOOL}>
                 <span className={TOP}>
                   <StickyNote className={ICON} />
                   <Kbd>{keysOf("new-note")[0]}</Kbd>
@@ -113,17 +121,27 @@ function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; arc
           </div>
         </section>
         <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-        <LocalServers owner={owner} active={active} onOpen={openUrl} />
-        <BrowserRecents data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
-        <NoteList owner={owner} active={active} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
+        {(left || right) && (
+          <div className={cx("grid grid-cols-1 gap-8", both && "@settings:grid-cols-12")}>
+            <BrowserRecents data={data} className={cx(both && "@settings:col-span-7")} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
+            {right && (
+              <div className={cx("flex min-w-0 flex-col gap-7", both && "@settings:col-span-5")}>
+                <LocalServers servers={servers} onOpen={openUrl} />
+                <NoteList notes={notes} archived={archived} onNew={newNote} onOpen={(note) => replaceTab(owner, tab.id, "note", note)} />
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+type Note = { id: string; title: string; at: number };
+
 /** The project's notes, newest first, as the old New tab's Recents listed pages; read again each time it shows [D244]. */
-function NoteList({ owner, active, onOpen }: { owner: string; active: boolean; onOpen: (note: string) => void }) {
-  const [notes, setNotes] = useState<{ id: string; title: string; at: number }[]>([]);
+function useNotes(owner: string, active: boolean): Note[] {
+  const [notes, setNotes] = useState<Note[]>([]);
   const run = useNoteRun(owner);
   useEffect(() => {
     if (!active) return;
@@ -133,17 +151,27 @@ function NoteList({ owner, active, onOpen }: { owner: string; active: boolean; o
       live = false;
     };
   }, [run, active]);
+  return notes;
+}
+
+function NoteList({ notes, archived, onNew, onOpen }: { notes: readonly Note[]; archived: boolean; onNew: () => void; onOpen: (note: string) => void }) {
   if (notes.length === 0) return null;
   return (
     <section aria-label="Notes" className="flex flex-col gap-1.5">
-      <h2 className="text-xs font-medium text-muted-foreground">Notes</h2>
+      <div className="flex h-6 items-center justify-between">
+        <h2 className="text-xs font-medium text-muted-foreground">Notes</h2>
+        <Button size="xs" variant="ghost" disabled={archived} onClick={onNew} className="-me-1.5 text-muted-foreground">
+          <Plus />
+          New
+        </Button>
+      </div>
       <ul className="flex flex-col">
         {notes.map((note) => (
           <li key={note.id}>
             <NavRow onClick={() => onOpen(note.id)} className="text-label text-foreground">
               <StickyNote className="text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{note.title || UNTITLED_NOTE}</span>
-              <span className="shrink-0 text-muted-foreground">{ago(note.at, Date.now())}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{ago(note.at, Date.now())}</span>
             </NavRow>
           </li>
         ))}
