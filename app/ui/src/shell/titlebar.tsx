@@ -12,7 +12,7 @@ import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { prPageOf, prTabOf } from "../pull-requests/route";
-import { scheduledPageOf } from "../scheduled/route";
+import { scheduledPageOf, waitingOf } from "../scheduled/route";
 import { useSettings } from "../settings/api";
 import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
@@ -55,6 +55,9 @@ function record(place: Place): void {
 function reachable(place: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined): boolean {
   const owner = ownerOf(place);
   if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
+  // A schedule's wait goes on to its first run once there is one.
+  const wait = waitingOf(place.hash);
+  if (wait !== null && rows?.some((row) => row.schedule === wait && !row.archived)) return false;
   if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   const note = notesPageOf(place.hash);
   if (note && deletedNotes.has(note.note)) return false;

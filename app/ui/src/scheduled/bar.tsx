@@ -9,7 +9,7 @@ import { PlayCircle } from "../icons";
 import { Clock } from "../icons/source";
 import { atWords, flagValue, SCHEDULE_WORDS as W, soonWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
-import { editInPage } from "./route";
+import { editInPage, useWaiting } from "./route";
 import { runSchedule, setScheduleOn, useScheduled } from "./store";
 
 /** The slim bar over a schedule's chat, and over the wait before its first: when it runs, Run now, Pause or Resume, Edit. */
@@ -50,10 +50,11 @@ export function ScheduleWaiting({ id }: { id: string }) {
   const now = useNow();
   const schedule = schedules?.find((each) => each.id === id);
   const first = useRows()?.find((row) => row.schedule === id && !row.archived);
-  useEffect(() => void (first && window.location.replace(`#thread/${encodeURIComponent(first.id)}`)), [first?.id]);
+  // Not under a sheet, its Edit: only once the wait is what shows.
+  const shown = useWaiting() === id;
+  useEffect(() => void (first && shown && window.location.replace(`#thread/${encodeURIComponent(first.id)}`)), [first?.id, shown]);
   return (
-    <main className="relative flex min-h-0 flex-1">
-      <div data-slot="page-surface" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-content-card bg-background space-tint">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {schedules && !schedule ? (
           <EmptyState variant="centered" icon={Clock} title={W.gone} className="m-auto" />
         ) : (
@@ -76,7 +77,6 @@ export function ScheduleWaiting({ id }: { id: string }) {
             </>
           )
         )}
-      </div>
-    </main>
+    </div>
   );
 }
