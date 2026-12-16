@@ -3,6 +3,7 @@
 //!   Cleared when its turn ends, it shuts the device down, or it's removed.
 //! - Sticky lease (`LEASED`): the chat session that has the device attached across turns, until
 //!   closed, switched, shut down, transferred by the user, or the session is archived/deleted.
+//!   It keeps others off only while that chat works (`WORKING`): an idle chat's device is free.
 
 use super::lock;
 use brigadier_core as core;
@@ -33,6 +34,41 @@ static HELD: Mutex<Option<HashMap<String, Hold>>> = Mutex::new(None);
 /// Device UDID to the chat session holding a sticky soft lease across turns.
 static LEASED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
+/// Chats with a turn under way that used a device; idle once that chat's turn ends.
+static WORKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn working(chat: &str) -> bool {
+    lock(&WORKING).as_ref().is_some_and(|w| w.contains(chat))
+}
+
+fn leased_to(chat: &str) -> Vec<String> {
+    (lock(&LEASED).iter())
+        .flat_map(|m| m.iter().filter(|(_, c)| *c == chat).map(|(d, _)| d.clone()))
+        .collect()
+}
+
+/// `chat` works on its devices: its leases keep other chats off till its turn ends.
+pub(super) fn busy(chat: &str) {
+    let new = real_session(chat) && lock(&WORKING).get_or_insert_default().insert(chat.into());
+    if new {
+        for udid in leased_to(chat) {
+            super::live::held(&udid);
+            super::views::tell_lease(&udid, Some(chat));
+        }
+    }
+}
+
+/// `chat`'s turn ended: its devices stay its own but are free to others.
+pub(super) fn idle(chat: &str) {
+    let was = lock(&WORKING).as_mut().is_some_and(|w| w.remove(chat));
+    if was {
+        for udid in leased_to(chat) {
+            super::live::held(&udid);
+            super::views::tell_lease(&udid, None);
+        }
+    }
+}
+
 /// Home drafts (`@home`, `@home:...`) and empty keys never hold blocking leases across sessions.
 fn real_session(id: &str) -> bool {
     !id.is_empty() && !id.starts_with("@home")
@@ -52,19 +88,25 @@ pub(super) fn holder(udid: &str) -> Option<String> {
     lock(&HELD).as_ref()?.get(udid).map(|h| h.runner.clone())
 }
 
-/// Sticky leased chat for `udid`, if any (without disk check).
+/// The working chat whose lease keeps others off `udid`, if any (without disk check).
 pub(super) fn lease_of(udid: &str) -> Option<String> {
-    lock(&LEASED).as_ref()?.get(udid).cloned()
+    lock(&LEASED).as_ref()?.get(udid).cloned().filter(|c| working(c))
 }
 
-/// Sticky leased chat for `udid`, evicting stale leases whose session was archived or deleted.
-pub(super) fn active_lease(data: &Path, udid: &str) -> Option<String> {
-    let cur = lease_of(udid)?;
+/// The chat `udid` is leased to, working or not, evicting stale leases whose session was archived
+/// or deleted: which device a chat's verbs mean.
+pub(super) fn chat_lease(data: &Path, udid: &str) -> Option<String> {
+    let cur = lock(&LEASED).as_ref()?.get(udid).cloned()?;
     if session_live(data, &cur) {
         return Some(cur);
     }
     unlease(&cur, udid);
     None
+}
+
+/// The working chat whose lease keeps others off `udid`, evicting stale leases.
+pub(super) fn active_lease(data: &Path, udid: &str) -> Option<String> {
+    chat_lease(data, udid).filter(|c| working(c))
 }
 
 /// Active turn drive for `me` (in `chat`) on `udid`, unless another agent is driving it or another
@@ -108,9 +150,10 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<(), 
     if new_drive {
         super::live::held(udid);
     }
-    if new_lease {
-        super::views::tell_lease(udid, lease_of(udid).as_deref());
+    if new_lease && working(chat) {
+        super::views::tell_lease(udid, Some(chat));
     }
+    busy(chat);
     Ok(())
 }
 
@@ -139,7 +182,7 @@ pub(super) fn take_lease(data: &Path, chat: &str, udid: &str) -> Result<(), Stri
     };
     if changed {
         super::live::held(udid);
-        super::views::tell_lease(udid, Some(chat));
+        super::views::tell_lease(udid, lease_of(udid).as_deref());
     }
     Ok(())
 }
@@ -166,6 +209,7 @@ pub(super) fn unlease(chat: &str, udid: &str) {
 
 /// `chat` releases every sticky lease it holds (archived or deleted).
 pub(super) fn unlease_session(chat: &str) {
+    idle(chat);
     let gone: Vec<String> = match lock(&LEASED).as_mut() {
         Some(leased) => {
             let gone = leased
@@ -220,20 +264,6 @@ pub(super) fn read(me: &str, udid: &str) {
     if !mine.iter().any(|u| u == udid) {
         mine.push(udid.into());
     }
-}
-
-/// Devices an agent is driving or has an open screen reader for.
-pub(super) fn in_use() -> HashSet<String> {
-    let mut devices: HashSet<_> = lock(&HELD)
-        .iter()
-        .flat_map(|all| all.keys().cloned())
-        .collect();
-    devices.extend(
-        lock(&READ)
-            .iter()
-            .flat_map(|all| all.values().flatten().cloned()),
-    );
-    devices
 }
 
 /// `me`'s turn ended: releases active turn drives and screen readers, while preserving sticky leases.

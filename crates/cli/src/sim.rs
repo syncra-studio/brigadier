@@ -199,6 +199,7 @@ pub fn turn_ended(data: &Path, id: &str, running: bool) {
 fn gone(id: &str) {
     asks::ended(id, None);
     holder::release(id);
+    holder::idle(id);
 }
 
 /// Session `id` was deleted: its hold, sticky leases, views, and asks go, and so do the apps it

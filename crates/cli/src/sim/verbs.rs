@@ -178,7 +178,7 @@ fn verb(
         None => !all.iter().any(|x| {
             x.booted
                 && (holder::holder(&x.udid).as_deref() == Some(me)
-                    || holder::active_lease(data, &x.udid).as_deref() == Some(chat.as_str()))
+                    || holder::chat_lease(data, &x.udid).as_deref() == Some(chat.as_str()))
         }),
     };
     if miss && w.verb != "list" {
@@ -187,7 +187,7 @@ fn verb(
     if w.verb == "list" {
         return Ok(list(data, me, &chat, &all, &rows_now));
     }
-    let d = pick::device(data, me, &chat, w, &all)?;
+    let d = pick::device(data, me, &chat, w, &all, &rows_now)?;
     if ["delete", "erase"].contains(&w.verb) {
         return manage::remove(data, me, &chat, &d, w, &rows_now, here);
     }
@@ -206,7 +206,9 @@ fn verb(
                 match (w.verb, other_lease.or(other_drive)) {
                     (_, Some(other)) => Some(other),
                     ("boot" | "install" | "launch", None) => {
-                        holder::take_lease(data, &chat, &d.udid).err()
+                        let taken = holder::take_lease(data, &chat, &d.udid);
+                        holder::busy(&chat);
+                        taken.err()
                     }
                     _ => None,
                 }
@@ -221,10 +223,9 @@ fn verb(
                     d.name
                 ));
             }
-            return Err(format!(
-                "Not sent: {} is in use by {who}. Boot or pick another with brigadier sim boot --device \"<name>\" (brigadier sim list).",
-                d.name
-            ));
+            let free = pick::other_free(data, me, &chat, &d, &all)
+                .unwrap_or("No other is free: wait for that session, or ask the owner.".into());
+            return Err(format!("Not sent: {} is in use by {who}. {free}", d.name));
         }
         asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
         super::live::wait_for_owner(&d.udid)?;
@@ -245,8 +246,11 @@ fn verb(
             .into_iter()
             .find(|each| each.udid == d.udid)
             .ok_or("The device is no longer available.")?;
-        // Booted here or adopted already up: tracked till no live session uses it.
-        records::booted(data, &d.udid);
+        // Started here: Brigadier's to shut down once no live session uses it. One already up
+        // is the owner's and stays up.
+        if !d.booted && !d.booting {
+            records::booted(data, &d.udid);
+        }
         let _booting = super::create::Booting::start(&d.udid);
         place::on_boot(data, &chat, &d.udid);
         match d.android() {
@@ -268,9 +272,6 @@ fn verb(
             "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
             d.name, d.name
         ));
-    }
-    if acts(w.verb) && w.verb != "shutdown" {
-        records::booted(data, &d.udid);
     }
     if d.android() {
         droid::verify(&d)?;
