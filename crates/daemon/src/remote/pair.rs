@@ -7,7 +7,7 @@
 
 use super::devices::{self, Session};
 use super::link::{self, Step};
-use super::{STATE, State};
+use super::{STATE, State, lock};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as URL};
 use hkdf::Hkdf;
@@ -343,7 +343,7 @@ pub(super) fn forget_again(s: &mut State, data: &Path) {
 
 /// `remote status | on | off | awake on|off | offer | allow | deny | revoke <device>`.
 pub(super) fn cli(data: &Path, args: &[String]) -> Value {
-    let mut s = STATE.lock().unwrap();
+    let mut s = lock(&STATE);
     let answer = command(&mut s, data, args);
     // A revoke or a new phone reaches the relay now, not at the next pass.
     if s.live.is_some() {

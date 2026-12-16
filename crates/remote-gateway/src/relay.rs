@@ -11,17 +11,23 @@ use std::error::Error;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
 
+use super::lock;
+
 pub const RELAY: u8 = 4;
 pub const CONTROL: u8 = 5;
 pub const PUSH: u8 = 6;
 pub const TOP: u32 = 1 << 31;
+/// From this process only: a stream that fell behind is closed at both ends.
+const CUT: u8 = 255;
+/// A relay silent this long is asked for a sign of life, and given up on without one in `PONG_TIMEOUT`.
 const PING: Duration = Duration::from_secs(30);
+const PONG_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a read waits before the queue of frames for the relay is looked at again.
 const POLL: Duration = Duration::from_millis(4);
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -29,9 +35,15 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// at most three times, inside the 300 s its signature holds.
 const WAIT: Duration = Duration::from_secs(61);
 const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
-/// Frames waiting for a slow relay; past it they're dropped, and a stream missing one fails at
-/// Noise, which is the backpressure.
-const QUEUE: usize = 1024;
+/// Frames waiting for a slow relay, control ones apart: a phone stream's that doesn't fit ends that
+/// stream, a control one the socket. shortcut: the phones share `DATA_QUEUE`, so one phone's burst can
+/// end another's stream; give each its own when that is seen.
+const CONTROL_QUEUE: usize = 256;
+const DATA_QUEUE: usize = 4096;
+/// Frames sent before the relay's are read again.
+const BATCH: usize = 64;
+/// Pushes waiting their turn; past it they're dropped.
+const PUSHES: usize = 128;
 
 /// The TCP socket under it, whose own handle the poll timeout must be set on: on Windows a
 /// `try_clone`'s timeout isn't the original's, so a read would wait out the 10 s handshake one.
@@ -54,13 +66,39 @@ type Socket = WebSocket<Box<dyn Io>>;
 /// What the daemon sends the relay: a stream (0 for a control frame), a kind and its bytes.
 type Out = (u32, u8, Vec<u8>);
 
+/// One attempt's way out: control frames and cuts go before the phone streams' own frames.
+struct Lanes {
+    control: SyncSender<Out>,
+    data: SyncSender<Out>,
+    /// Streams cut for falling behind: nothing more of theirs goes, as it would follow a gap.
+    cut: HashSet<u32>,
+}
+
+impl Lanes {
+    /// Queues a frame. False when even the control lane is full: the relay itself is stuck. A lane
+    /// whose attempt has ended takes nothing; the daemon is told of that end by `run`.
+    fn queue(&mut self, id: u32, kind: u8, bytes: Vec<u8>) -> bool {
+        let fits = |lane: &SyncSender<Out>, frame| {
+            !matches!(lane.try_send(frame), Err(TrySendError::Full(_)))
+        };
+        if id == 0 {
+            return fits(&self.control, (id, kind, bytes));
+        }
+        if self.cut.contains(&id) || fits(&self.data, (id, kind, bytes)) {
+            return true;
+        }
+        self.cut.insert(id);
+        fits(&self.control, (id, CUT, vec![]))
+    }
+}
+
 #[derive(Default)]
 pub struct Relay {
     generation: Arc<AtomicU64>,
-    to: Mutex<Option<SyncSender<Out>>>,
+    to: Mutex<Option<Lanes>>,
     /// The current attempt's socket, shut at once when the daemon names another URL or none.
     socket: Arc<Mutex<Option<TcpStream>>>,
-    pushes: OnceLock<mpsc::Sender<Vec<u8>>>,
+    pushes: OnceLock<SyncSender<Vec<u8>>>,
 }
 
 /// A frame from the daemon for the relay: a new URL, a control frame, or a phone stream's.
@@ -69,22 +107,30 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
         // One at a time, in order: a push held back by the limit never lands after a later one,
         // whose higher counter would make the phone take it for a replay.
         let to = relay.pushes.get_or_init(|| {
-            let (tx, rx) = mpsc::channel::<Vec<u8>>();
+            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(PUSHES);
             let daemon = daemon.clone();
             thread::spawn(move || rx.iter().for_each(|bytes| push(&bytes, &daemon)));
             tx
         });
-        let _ = to.send(bytes);
+        // Never waited on: this thread carries every phone's frames.
+        if to.try_send(bytes).is_err() {
+            eprintln!("brigadier-remote: a push was dropped: too many are waiting");
+        }
     } else if id == 0 && kind == RELAY {
         // Under the lock an attempt reports its end under, so a replaced one never reports after.
-        let mut slot = relay.socket.lock().unwrap();
+        let mut slot = lock(&relay.socket);
         let generation = relay.generation.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(old) = slot.take() {
             let _ = old.shutdown(Shutdown::Both);
         }
         drop(slot);
-        let (tx, rx) = mpsc::sync_channel(QUEUE);
-        *relay.to.lock().unwrap() = (!bytes.is_empty()).then_some(tx);
+        let (control, control_rx) = mpsc::sync_channel(CONTROL_QUEUE);
+        let (data, data_rx) = mpsc::sync_channel(DATA_QUEUE);
+        *lock(&relay.to) = (!bytes.is_empty()).then(|| Lanes {
+            control,
+            data,
+            cut: HashSet::new(),
+        });
         if let Ok(url) = String::from_utf8(bytes)
             && !url.is_empty()
         {
@@ -93,13 +139,14 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
                 relay.socket.clone(),
                 daemon.clone(),
             );
+            let rx = [control_rx, data_rx];
             thread::spawn(move || run(&url, generation, &current, &socket, &rx, &daemon));
         }
-    } else if let Some(to) = &*relay.to.lock().unwrap()
-        && to.try_send((id, kind, bytes)).is_err()
+    } else if let Some(to) = &mut *lock(&relay.to)
+        && !to.queue(id, kind, bytes)
     {
         // A relay this far behind is a failed one: ending it makes the daemon connect and send all again.
-        if let Some(socket) = &*relay.socket.lock().unwrap() {
+        if let Some(socket) = &*lock(&relay.socket) {
             let _ = socket.shutdown(Shutdown::Both);
         }
     }
@@ -112,7 +159,7 @@ fn run(
     generation: u64,
     current: &AtomicU64,
     socket: &Mutex<Option<TcpStream>>,
-    rx: &Receiver<Out>,
+    rx: &[Receiver<Out>; 2],
     daemon: &super::Daemon,
 ) {
     let live = || current.load(Ordering::SeqCst) == generation;
@@ -120,7 +167,7 @@ fn run(
     // The socket is kept before its handshakes, so a new URL or none can shut it mid-way. Checked
     // under the lock the daemon's next URL takes: a replaced attempt never stores its socket.
     let keep = |tcp: TcpStream| {
-        let mut slot = socket.lock().unwrap();
+        let mut slot = lock(socket);
         if live() {
             *slot = Some(tcp);
         }
@@ -143,7 +190,7 @@ fn run(
     // be waiting on this gateway: the daemon drops a stale `closed` by its `n`, and a stale stream
     // close could only meet a new attempt's stream of the same random 31-bit id.
     let current = {
-        let _held = socket.lock().unwrap();
+        let _held = lock(socket);
         live()
     };
     if !current {
@@ -158,11 +205,14 @@ fn run(
 }
 
 /// One push (relay-wire rev 4): its own socket to the push sender, apart from the relay's, so it
-/// goes with the relay off; the push's text out, the sender's answer back up unread, or a
-/// `pushed` with the close code (0: no answer). Refused by the opens limit, it is sent again.
+/// goes with the relay off; the push's text out, the sender's answer back up unread after the
+/// push's number, or a `pushed` with the close code (0: no answer). Refused by the opens limit, it
+/// is sent again.
 fn push(bytes: &[u8], daemon: &super::Daemon) {
     let text = String::from_utf8_lossy(bytes);
-    let Some((url, text)) = text.split_once('\n') else {
+    let Some((seq, (url, text))) =
+        (text.split_once('\n')).and_then(|(seq, rest)| Some((seq, rest.split_once('\n')?)))
+    else {
         return;
     };
     let is_limited = |a: &str| a.contains("\"code\":4429") || a.contains("\"status\":4429");
@@ -179,7 +229,7 @@ fn push(bytes: &[u8], daemon: &super::Daemon) {
         thread::sleep(WAIT);
         answer = once(url, text);
     }
-    let _ = super::send(daemon, 0, PUSH, answer.as_bytes());
+    let _ = super::send(daemon, 0, PUSH, format!("{seq}\n{answer}").as_bytes());
 }
 
 fn once(url: &str, text: &str) -> String {
@@ -264,38 +314,55 @@ fn connect(url: &str, keep: &dyn Fn(TcpStream) -> bool) -> Result<Option<Socket>
 fn carry(
     ws: &mut Socket,
     live: &dyn Fn() -> bool,
-    rx: &Receiver<Out>,
+    rx: &[Receiver<Out>; 2],
     daemon: &super::Daemon,
     streams: &mut HashSet<u32>,
 ) -> u16 {
-    let mut pinged = Instant::now();
+    let [control, data] = rx;
+    let mut heard = Instant::now();
+    let mut pong_due: Option<Instant> = None;
     while live() {
-        let mut out = vec![];
-        while let Ok((id, kind, bytes)) = rx.try_recv() {
-            out.push(match id {
-                0 => Message::text(String::from_utf8_lossy(&bytes).into_owned()),
-                _ => {
-                    let id = id & !TOP;
-                    if kind == super::CLOSE && !streams.remove(&id) {
-                        continue;
-                    }
-                    let mut frame = id.to_be_bytes().to_vec();
-                    frame.push(kind);
-                    frame.extend(bytes);
-                    Message::binary(frame)
+        for _ in 0..BATCH {
+            let Ok((id, kind, bytes)) = control.try_recv().or_else(|_| data.try_recv()) else {
+                break;
+            };
+            let message = if id == 0 {
+                Message::text(String::from_utf8_lossy(&bytes).into_owned())
+            } else {
+                let ends = kind == super::CLOSE || kind == CUT;
+                let phone = id & !TOP;
+                let known = match ends {
+                    true => streams.remove(&phone),
+                    false => streams.contains(&phone),
+                };
+                if !known {
+                    continue;
                 }
-            });
-        }
-        if pinged.elapsed() > PING {
-            out.push(Message::Ping(Default::default()));
-            pinged = Instant::now();
-        }
-        for message in out {
+                if kind == CUT {
+                    eprintln!("brigadier-remote: phone stream {id} fell behind and was closed");
+                    let _ = super::send(daemon, id, super::CLOSE, &[]);
+                }
+                let mut frame = phone.to_be_bytes().to_vec();
+                frame.push(if ends { super::CLOSE } else { kind });
+                frame.extend(bytes);
+                Message::binary(frame)
+            };
             if !live() || ws.send(message).is_err() {
                 return 0;
             }
         }
-        match ws.read() {
+        if pong_due.is_none() && heard.elapsed() > PING {
+            if ws.send(Message::Ping(Default::default())).is_err() {
+                return 0;
+            }
+            pong_due = Some(Instant::now() + PONG_TIMEOUT);
+        }
+        let read = ws.read();
+        // Any frame is a sign of life, the Pong or not.
+        if read.is_ok() {
+            (heard, pong_due) = (Instant::now(), None);
+        }
+        match read {
             Ok(Message::Text(text)) => {
                 let _ = super::send(daemon, 0, CONTROL, text.as_bytes());
             }
@@ -312,7 +379,14 @@ fn carry(
                 if matches!(
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) => {}
+                ) =>
+            {
+                // Looked at only with nothing left to read: a half-open socket never says it died.
+                if pong_due.is_some_and(|due| Instant::now() > due) {
+                    eprintln!("brigadier-remote: the relay stopped answering");
+                    return 0;
+                }
+            }
             Err(_) => return 0,
         }
     }
