@@ -278,7 +278,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     (line: Line) =>
       line.kind === "project" ? `p:${line.project.mac}:${line.project.id}`
       : line.kind === "folder" ? `f:${line.folder.mac}:${line.folder.id}`
-      : line.kind === "row" ? `${line.row.mac}:${line.row.id}`
+      : line.kind === "row" ? line.key ?? `${line.row.mac}:${line.row.id}`
       : line.kind === "pull" ? `pr:${line.pull.at.mac}:${line.pull.at.id}:${line.pull.ref}`
       : line.kind === "more" ? `m:${line.groupKey}`
       : line.kind === "chats-head" ? `ch:${line.spaceKey}`

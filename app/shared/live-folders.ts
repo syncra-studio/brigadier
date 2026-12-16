@@ -66,7 +66,8 @@ export function pullReads(run: Runner) {
 /** One calm line for a search that failed, over the rows still held. */
 export function staleWords(issue: AuthIssue | null | undefined, error: string | null | undefined): string | null {
   if (issue?.kind === "rate_limited") return `${issue.host} is busy${issue.resetAtMs ? `, back at ${hhmm(issue.resetAtMs)}` : ""}`;
-  if (issue) return `Sign in to ${issue.host} to refresh`;
+  // With no account signed in, there is no host to name.
+  if (issue) return issue.host ? `Sign in to ${issue.host} to refresh` : "Sign in to refresh";
   return error ? "Couldn't refresh" : null;
 }
 

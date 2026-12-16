@@ -23,7 +23,8 @@ export type Line =
   | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number; mark: LiveMark; pulls?: PullsAt[] }
   | { kind: "pull"; pull: ListedPull; indent: number; from?: ListedSpace }
   | { kind: "quiet"; key: string; words: string; indent: number }
-  | { kind: "row"; row: Listed; indent: number; badged: boolean; from?: ListedSpace; named?: boolean; dim?: boolean; snippet?: string }
+  /** `key`: its own, where the same chat is also listed elsewhere in its section. */
+  | { kind: "row"; key?: string; row: Listed; indent: number; badged: boolean; from?: ListedSpace; named?: boolean; dim?: boolean; snippet?: string }
   | { kind: "more"; groupKey: string; count: number };
 
 export type Section = {
@@ -210,7 +211,7 @@ export function buildSlideSections(
     const scheduled = head("runs", SCHEDULE_WORDS.title, runs.length, top === "needs" ? "needs" : top === "running" ? "working" : null);
     return [
       ...(pulls.length || stays(at) ? [prs, ...(prs.open ? pullLines(prs.key, at, 1, !slideSpace) : [])] : []),
-      ...(runs.length ? [scheduled, ...(scheduled.open ? runs.map(({ run }): Line => ({ kind: "row", row: run, indent: 1, badged: !slideSpace, from: slideSpace ? undefined : spaceAt(meta.spaceKeyOfRow(run)) })) : [])] : []),
+      ...(runs.length ? [scheduled, ...(scheduled.open ? runs.map(({ run }): Line => ({ kind: "row", key: `run:${run.mac}:${run.id}`, row: run, indent: 1, badged: !slideSpace, from: slideSpace ? undefined : spaceAt(meta.spaceKeyOfRow(run)) })) : [])] : []),
     ];
   };
   /** A kept live folder and what's in it: its pull requests, or its schedule's chats, `its`. */
