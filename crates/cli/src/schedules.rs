@@ -439,3 +439,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 pub fn kept(data: &Path, id: &str) -> bool {
     read(data).map_or(true, |saved| saved.schedules.iter().any(|s| s.id == id))
 }
+
+/// Whether session `id`, or the chat it works for, is on a scheduled run's turn: nobody is there
+/// to answer it. A list that can't be read says no.
+pub fn unattended(data: &Path, id: &str) -> bool {
+    let chat = crate::workers::place(data, id).0;
+    let Ok(f) = core::fold(&core::session_dir(data, &chat), true).map(|f| f.fold) else {
+        return false;
+    };
+    let turn = f.turn.as_ref().map(|t| t.id.as_str());
+    let Some(turn) = turn.or_else(|| f.last.as_ref().and_then(|l| l["id"].as_str())) else {
+        return false;
+    };
+    read(data).is_ok_and(|saved| {
+        (saved.schedules.iter().flat_map(|s| &s.runs))
+            .any(|r| r.session.as_deref() == Some(&chat) && r.turn.as_deref() == Some(turn))
+    })
+}
