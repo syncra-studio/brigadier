@@ -18,6 +18,7 @@ use std::{fs, io};
 
 mod runs;
 mod tidy;
+pub mod wake;
 pub use runs::runs_of;
 use runs::{Run, launch, launch_all, settle};
 pub use tidy::tidy;
