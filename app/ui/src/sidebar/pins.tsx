@@ -28,14 +28,13 @@ import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabs
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { useWaitingRuns } from "../scheduled/store";
-import { expanded } from "./groups";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
 import { usePinDrag } from "./pin-drag";
 import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
 import { SPRINGS, spring } from "./motion";
 import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
-import { editFolder, editSpace, foldProject, useSpaces } from "./spaces";
+import { editFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 export * from "./pin-store";
@@ -274,16 +273,11 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
     else if (pin.kind === "folder") {
-      // Its space, with it and the folders and group it's in open.
+      // Its space, with it and the folders it's in open.
       const folder = spaces.folders.find((each) => each.id === pin.folder);
       if (!folder) return;
       setSpaceHere(folder.space);
       for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(at.id, { open: true });
-      const project = every.projects?.find((each) => each.id === folder.project);
-      if (project && spaces.folded(project)) void foldProject(project, false);
-      if (!folder.project && spaces.list.find((each) => each.id === folder.space)?.folded) void editSpace(folder.space, { folded: false });
-      const group = folder.project ?? `chats:${folder.space}`;
-      if (!expanded.get().includes(group)) expanded.set([...expanded.get(), group]);
     } else window.location.hash = prPageHash(pin.ref);
   };
 

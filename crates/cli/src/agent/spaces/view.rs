@@ -87,16 +87,19 @@ impl<'a> View<'a> {
         line + ".\n"
     }
 
-    /// The chats in `space` and `project` (None: loose), at the top of its list or in `folder`.
-    fn chats(&self, space: &str, project: Option<&str>, folder: Option<&str>) -> Vec<Value> {
+    /// The chats in `space` that `keep` takes.
+    fn chats(&self, space: &str, keep: impl Fn(&Value) -> bool) -> Vec<Value> {
         (self.chats.iter())
-            .filter(|r| {
-                r["space"] == space
-                    && r["project"].as_str() == project
-                    && r["within"].as_str() == folder
-            })
-            .map(|r| json!({"id": r["id"], "title": r["title"], "state": r["state"]}))
+            .filter(|r| r["space"] == space && keep(r))
+            .map(|r| json!({"id": r["id"], "title": r["title"], "state": r["state"], "project": r["project"]}))
             .collect()
+    }
+
+    /// The chats in `space` and `project` (None: loose), outside folders.
+    fn outside(&self, space: &str, project: Option<&str>) -> Vec<Value> {
+        self.chats(space, |r| {
+            r["project"].as_str() == project && r["within"].is_null()
+        })
     }
 
     fn folder_json(&self, f: &Folder) -> Value {
@@ -105,7 +108,7 @@ impl<'a> View<'a> {
             Some(Live::Pulls) => "pulls".into(),
             Some(Live::Runs { schedule }) => format!("runs of {schedule}").into(),
         };
-        let chats = self.chats(&f.space, f.project.as_deref(), Some(&f.id));
+        let chats = self.chats(&f.space, |r| r["within"].as_str() == Some(&f.id));
         json!({"id": f.id, "name": f.name, "project": f.project, "parent": f.parent, "open": f.open,
             "pinned": f.pinned.is_some(), "live": live, "chats": chats})
     }
@@ -117,7 +120,7 @@ impl<'a> View<'a> {
         let projects: Vec<Value> = (self.list.iter())
             .filter(|p| self.saved.of_project(&p.id) == id)
             .map(|p| json!({"id": p.id, "name": p.name, "path": p.folder,
-                "folded": self.saved.folded.contains(&p.id), "chats": self.chats(id, Some(&p.id), None)}))
+                "folded": self.saved.folded.contains(&p.id), "chats": self.outside(id, Some(&p.id))}))
             .collect();
         let folders: Vec<Value> = (self.saved.folders.iter())
             .filter(|f| f.space == id)
@@ -125,7 +128,7 @@ impl<'a> View<'a> {
             .collect();
         json!({"id": s.id, "name": s.name, "icon": s.icon, "colour": s.colour, "intensity": s.intensity,
             "folded": s.folded, "current": self.here()["space"] == id, "projects": projects,
-            "folders": folders, "chats": self.chats(id, None, None)})
+            "folders": folders, "chats": self.outside(id, None)})
     }
 
     pub(super) fn list(&self) -> Value {
@@ -204,6 +207,7 @@ impl<'a> View<'a> {
             icon(&s)
         );
         let folders = s["folders"].as_array().cloned().unwrap_or_default();
+        text += &self.tree(&folders, None, 1);
         for p in s["projects"].as_array().into_iter().flatten() {
             let folded = if p["folded"] == true {
                 " · folded"
@@ -216,33 +220,24 @@ impl<'a> View<'a> {
                 str_of(p, "id"),
                 str_of(p, "path")
             );
-            text += &self.tree(&folders, p["id"].as_str(), None, 2);
             for c in p["chats"].as_array().into_iter().flatten() {
                 text += &format!("    {}\n", chat_line(c));
             }
         }
         text += "  loose chats (no project)\n";
-        text += &self.tree(&folders, None, None, 2);
         for c in s["chats"].as_array().into_iter().flatten() {
             text += &format!("    {}\n", chat_line(c));
         }
         Ok(json!({"ok": true, "here": self.here(), "space": s, "text": text}))
     }
 
-    /// The folders in `project` under `parent`, each with its chats, nested.
-    fn tree(
-        &self,
-        folders: &[Value],
-        project: Option<&str>,
-        parent: Option<&str>,
-        depth: usize,
-    ) -> String {
+    /// The folders under `parent`, each with its chats, nested.
+    fn tree(&self, folders: &[Value], parent: Option<&str>, depth: usize) -> String {
         let pad = "  ".repeat(depth);
         let mut text = String::new();
-        let here = |f: &&Value| f["project"].as_str() == project && f["parent"].as_str() == parent;
-        for f in folders.iter().filter(here) {
+        for f in (folders.iter()).filter(|f| f["parent"].as_str() == parent) {
             text += &format!("{pad}{}\n", self.folder_line(f));
-            text += &self.tree(folders, project, f["id"].as_str(), depth + 1);
+            text += &self.tree(folders, f["id"].as_str(), depth + 1);
             for c in f["chats"].as_array().into_iter().flatten() {
                 text += &format!("{pad}  {}\n", chat_line(c));
             }

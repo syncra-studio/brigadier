@@ -14,10 +14,11 @@ import type { Folder } from "../../../shared/spaces";
 /*
  * Where a dragged row drops within the space showing: among the pinned (`pinned`) it's pinned there, in a list it's placed
  * there, unpinned (iKtFT); a line shows where. A list takes the rows `takes` says (a group its project's, the loose list
- * those without one), else only its own: the Inbox's sections keep theirs. A list's levels (`level`) take folders too:
- * held over a folder's middle, the folder lights and takes what drops; at its top or bottom, the line goes beside it.
- * The pinned take a space's projects and folders as well, and the groups below anything pinned back, unpinned, to its
- * own place (its list may be closed, or gone while all it held is pinned).
+ * those without one, a folder those it may hold), else only its own: the Inbox's sections keep theirs. A space's folders
+ * (the zone "folders") and what's in one (`level`) take folders too: held over a folder's middle, the folder lights and
+ * takes what drops; at its top or bottom, the line goes beside it, for a chat only inside a folder. The pinned take a
+ * space's projects and folders as well, and the groups below anything pinned back, unpinned, to its own place, and what's
+ * in a folder out of it (its list may be closed, or gone while all it held is elsewhere).
  */
 
 // A drag's place, else the last send; pinned chats by their pin, which a drag sets too.
@@ -28,7 +29,7 @@ export const byPin = (a: SessionRow, b: SessionRow) => b.pinned! - a.pinned! || 
 /** What a dragged folder carries: its id, let go in a level of its own list. */
 export const FOLDER_DRAG = "application/x-brigadier-folder";
 /** The folder being dragged, which a drag's own data won't tell until it drops. */
-export const heldFolder = { id: "", space: "", project: null as string | null, place: 0, pinned: false };
+export const heldFolder = { id: "", space: "", project: null as string | null, parent: null as string | null, place: 0, pinned: false };
 /** What a dragged project carries: its id, let go on a space's foot icon to move there, in the pinned to pin it, out to unpin it. */
 export const PROJECT_DRAG = "application/x-brigadier-project";
 /** The project being dragged, which a drag's own data won't tell until it drops. */
@@ -66,8 +67,8 @@ function keyAt(items: Item[], before: string | null) {
   return below === undefined ? above - 86_400_000 : Math.floor((above + below) / 2);
 }
 
-/** A level of a space's list: in `parent` (null: its top), of `project`'s group (null: the loose list). */
-export type Level = { parent: Folder | null; entries: Entry[]; space: string; project: string | null };
+/** A level of a space's list: what's in `parent`, or (null) its folders or a group's chats. */
+export type Level = { parent: Folder | null; entries: Entry[]; space: string };
 export type DropZone = (zone: string, rows: SessionRow[], pinning: boolean, takes?: (row: SessionRow) => boolean, level?: Level, pinned?: Item[]) => object;
 
 // A folder's row: its top 22% puts the line above it, its bottom 21% below it (into it when open), the rest drops in (Arc's).
@@ -90,8 +91,9 @@ export function useDropZones(all: SessionRow[]): DropZone {
       : level
         ? level.entries.map((each) => (each.row ? { id: each.row.id, key: placeOf(each.row) } : { id: each.folder.id, key: each.folder.place }))
         : rows.map((each) => ({ id: each.id, key: pinning ? each.pinned! : placeOf(each) }));
-    // What's held, if this list takes it: a chat; among a space's pinned, a project or folder; below them, a pinned
-    // one; in a level, a folder of the same list and not this one's own.
+    const folderAt = (id: string | undefined) => level?.entries.find((each) => each.folder?.id === id)?.folder;
+    // What's held, if this list takes it: a chat; among a space's pinned, a project or folder; on the groups, a pinned
+    // one, or a folder in another; among folders or in one, a folder of the same space and not this one's own.
     const taken = (event: DragEvent<HTMLElement>) => {
       const types = event.dataTransfer.types;
       if (types.includes(ROW_DRAG)) {
@@ -99,9 +101,9 @@ export function useDropZones(all: SessionRow[]): DropZone {
         return row && (takes ? takes(row) : rows.includes(row)) ? row.id : null;
       }
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;
-      if (types.includes(FOLDER_DRAG) && ((pinned && takes) || (zone === "groups" && heldFolder.pinned))) return heldFolder.id;
+      if (types.includes(FOLDER_DRAG) && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
       const inside = event.currentTarget.closest(`[data-folder-id="${CSS.escape(heldFolder.id)}"]`);
-      return level && types.includes(FOLDER_DRAG) && heldFolder.space === level.space && heldFolder.project === level.project && !inside ? heldFolder.id : null;
+      return level && (level.parent || zone === "folders") && types.includes(FOLDER_DRAG) && heldFolder.space === level.space && !inside ? heldFolder.id : null;
     };
     return {
       "data-drop": (drop?.zone === zone && !drop.into) || undefined,
@@ -113,14 +115,22 @@ export function useDropZones(all: SessionRow[]): DropZone {
         event.stopPropagation();
         // Over itself there's nowhere to go: no line, and let go it flies back.
         if (grab.el?.contains(event.target as Node)) return show(null);
-        event.preventDefault();
+        const row = event.dataTransfer.types.includes(ROW_DRAG) ? all.find((each) => each.id === id) : undefined;
+        // A chat goes in one of the space's folders, never between them.
+        const among = row && zone === "folders";
         const head = (event.target as Element).closest<HTMLElement>("[data-folder-head]");
         const folder = head?.parentElement;
-        if (!pinning && head && folder?.parentElement === event.currentTarget && folder.dataset.folderId !== id && folder.dataset.live === undefined) {
+        const into = folder?.parentElement === event.currentTarget && folder.dataset.live === undefined ? folderAt(folder.dataset.folderId) : undefined;
+        if (head && into && into.id !== id && (!row || into.project === null || into.project === row.project)) {
           const box = head.getBoundingClientRect();
           const at = (event.clientY - box.top) / box.height;
-          if (at > INTO[0] && (at < INTO[1] || head.querySelector("[aria-expanded=true]"))) return show({ zone, before: null, y: 0, into: folder.dataset.folderId! });
+          if (among || (at > INTO[0] && (at < INTO[1] || head.querySelector("[aria-expanded=true]")))) {
+            event.preventDefault();
+            return show({ zone, before: null, y: 0, into: into.id });
+          }
         }
+        if (among) return show(null);
+        event.preventDefault();
         const children = [...event.currentTarget.querySelectorAll<HTMLElement>(":scope > [data-row-id], :scope > [data-folder-id], :scope > [data-group-id]")];
         // A folder or group by its own row, not what's open under it.
         const next = children.find((each) => {
@@ -143,9 +153,10 @@ export function useDropZones(all: SessionRow[]): DropZone {
         const key = CSS.escape(id);
         land(() => list.querySelector<HTMLElement>(`[data-row-id="${key}"], [data-folder-id="${key}"], [data-group-id="${key}"]`), event);
         if (zone === "groups") {
-          if (dropped) pin(dropped, false);
+          if (dropped) void (dropped.pinned ? pin(dropped, false) : putInFolder(null, [id]));
           else if (project) void pinProject(view.projects!.find((each) => each.id === project)!, false);
-          else void editFolder(id, { pinned: null });
+          else if (heldFolder.pinned) void editFolder(id, { pinned: null });
+          else void moveFolder(id, { space: heldFolder.space, project: heldFolder.project, parent: null, place: heldFolder.place });
           return;
         }
         if (!id || drop.before === id) return;
@@ -158,8 +169,9 @@ export function useDropZones(all: SessionRow[]): DropZone {
           return void editFolder(id, { pinned: at });
         }
         if (!dropped) {
-          // A folder: into the one lit, keeping its place, or to the line in this level.
-          if (level) void moveFolder(id, { space: level.space, project: level.project, parent: drop.into ?? level.parent?.id ?? null, place: drop.into ? heldFolder.place : at });
+          // A folder: into the one lit, keeping its place, or to the line in this level; at the top it stays tied to its project.
+          const to = drop.into ? folderAt(drop.into) : level?.parent;
+          if (level) void moveFolder(id, { space: level.space, project: to ? to.project : heldFolder.project, parent: to?.id ?? null, place: drop.into ? heldFolder.place : at });
           if (level && heldFolder.pinned) void editFolder(id, { pinned: null });
           return;
         }

@@ -5,7 +5,8 @@ How Brigadier sorts the user's work. Spaces sit in a row in the sidebar's foot; 
 a time. A space holds projects, each with its chats and folders, and loose chats that belong to no
 project. A project lives in one space: moving it moves its chats and folders too. New loose chats
 land in the first space. With only one space, it is the default space everything lands in, an inbox.
-A folder groups chats inside one project, or inside a space's loose chats, and may hold folders.
+A folder sits at the top of its space, above its projects, and groups any of the space's chats, or
+one project's alone where made with --project; it may hold folders.
 A live folder fills itself, with the space's pull requests (pulls) or a schedule's runs (runs), and
 takes nothing put in by hand.
 `list` says where this session sits, then every space in order (yours marked *), with its projects,

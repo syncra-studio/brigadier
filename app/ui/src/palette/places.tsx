@@ -22,7 +22,6 @@ import { closeSettings, openSettings, openSettingsRoute } from "../settings/shel
 import { TabIcon, tabName } from "../shell/other-tab";
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
-import { expanded } from "../sidebar/groups";
 import { setSpaceHere, spaceHere } from "../sidebar/here";
 import { leavePlace } from "../sidebar/in-place";
 import { PARTS, showPane } from "../sidebar/library";
@@ -30,7 +29,7 @@ import { LiveIcon } from "../sidebar/live";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
 import { SpaceMark } from "../sidebar/space-mark";
-import { editFolder, editSpace, foldProject, useSpaces } from "../sidebar/spaces";
+import { editFolder, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { APP_PAGES } from "../../../shared/pins";
@@ -75,14 +74,9 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const here = spaceHere();
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
-    // Its space, with it and the folders and group it's in open, as its tile opens it.
+    // Its space, with it and the folders it's in open, as its tile opens it.
     setSpaceHere(folder.space);
     for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(at.id, { open: true });
-    const project = folder.project && projectOf.get(folder.project);
-    if (project && spaces.folded(project)) void foldProject(project, false);
-    if (!folder.project && spaces.list.find((each) => each.id === folder.space)?.folded) void editSpace(folder.space, { folded: false });
-    const group = folder.project ?? `chats:${folder.space}`;
-    if (!expanded.get().includes(group)) expanded.set([...expanded.get(), group]);
     showSidebar();
   };
 

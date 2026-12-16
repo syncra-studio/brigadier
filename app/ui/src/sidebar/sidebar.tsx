@@ -325,7 +325,7 @@ export function AppSidebar({
     return () => askFolder.removeEventListener("ask", add);
   }, [setOpen, setLibrary, onSpace]);
 
-  useNewChatInFolder(active);
+  useNewChatInFolder(active, seen.ofRow);
   // New Folder from a chat's menu: where the chat is, holding it.
   const seenRef = useRef(seen);
   seenRef.current = seen;
@@ -333,7 +333,8 @@ export function AppSidebar({
     const { ofRow, within, folders } = seenRef.current;
     // A run in a live folder: the new one beside that folder, the run taken out.
     const at = folders.find((one) => one.id === within(each));
-    void newFolder({ space: ofRow(each), project: each.project, parent: (at?.live ? at.parent : at?.id) ?? null, place: placeOf(each) }, [each.id]);
+    const parent = at?.live ? folders.find((one) => one.id === at.parent) : at;
+    void newFolder({ space: ofRow(each), project: parent?.project ?? null, parent: parent?.id ?? null, place: placeOf(each) }, [each.id]);
   }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;

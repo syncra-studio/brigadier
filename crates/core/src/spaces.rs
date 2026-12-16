@@ -35,8 +35,8 @@ pub struct Space {
     pub folded: bool,
 }
 
-/// A folder of chats: in a project's group (`project`) or the space's loose list (None), inside
-/// `parent` or at the top of that list; `place` sorts it among the chats beside it.
+/// A folder of chats, inside `parent` or at the top of its space: of any of the space's chats
+/// (`project` None), or tied to one project, its chats only; `place` sorts it among its siblings.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Folder {
     pub id: String,
@@ -257,10 +257,11 @@ impl Saved {
         }
     }
 
-    /// Whether a chat may be in a folder: a loose-list one takes its space's loose chats, one in a
-    /// project's group that project's chats only.
+    /// Whether a chat may be in a folder: one of its space's, and where the folder is tied to a
+    /// project, that project's.
     pub fn reaches(&self, f: &Folder, id: &str, project: Option<&str>) -> bool {
-        f.space == self.of_chat(id, project) && f.project.as_deref() == project
+        f.space == self.of_chat(id, project)
+            && (f.project.is_none() || f.project.as_deref() == project)
     }
 
     /// The folder a chat is in, while archived none.
@@ -350,7 +351,7 @@ pub fn project_of(
 }
 
 /// What every change ends with: a project's folders follow it, a folder whose parent or space
-/// went is put at its list's top or in the first space, and a chat gone, or out of its folder's
+/// went is put at its space's top or in the first space, and a chat gone, or out of its folder's
 /// reach, leaves it.
 fn tidy(data: &Path, saved: &mut Saved) {
     let first = saved.first().to_string();

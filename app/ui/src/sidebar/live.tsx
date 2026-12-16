@@ -232,7 +232,7 @@ export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionR
     const words = run.session ? null : runWords(run);
     return words ? [{ at: run.due, node: <QuietLine key={run.due} id={`${live.schedule}:${run.due}`} depth={depth} title={words}>{`${runTime(run.due)} · ${words.split(",")[0]}`}</QuietLine> }] : [];
   });
-  const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, false, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
+  const items = [...lines, ...rows.map((each) => ({ at: placeOf(each), node: row(each, folder.project === null, depth) }))].sort((a, b) => b.at - a.at).map((each) => each.node);
   const menu = schedule && (
     <>
       <DropdownMenuItem onClick={() => openScheduled(schedule.id)}>
@@ -311,7 +311,7 @@ export function ScheduledFolder({ space }: { space: string }) {
   );
 }
 
-/** A schedule's runs folder, made in its project's group (Rust's pick), a loose one's in `space`; Untitled not asked. */
+/** A schedule's runs folder, tied to its project (Rust's pick), a loose one's in `space`; Untitled not asked. */
 export const keepRuns = (schedule: Schedule, space: string, project: string | null) =>
   newFolder({ space, project, parent: null, place: Date.now() }, [], { name: schedule.name, live: { kind: "runs", schedule: schedule.id } });
 

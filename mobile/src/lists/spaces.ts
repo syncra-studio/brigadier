@@ -148,7 +148,7 @@ export function rowSpaceChoices(row: Listed, spaces: readonly ListedSpace[], fol
       });
     }
   }
-  const eligibleFolders = folders.filter((f) => f.mac === row.mac && (row.project ? f.project === row.project : !f.project && f.space === rowSpaceId));
+  const eligibleFolders = folders.filter((f) => f.mac === row.mac && !f.live && (f.project ? f.project === row.project : f.space === rowSpaceId));
   if (eligibleFolders.length || row.within) {
     const sub: Choice[] = [
       ...eligibleFolders.filter((f) => f.id !== row.within).map((f): Choice => ({ label: f.name, icon: "folder", run: () => void putChatInFolder(row.mac, row.id, f.id) })),
