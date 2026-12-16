@@ -3,6 +3,18 @@
 # take the name from the bundle's Info.plist and app.setName can't change it (as VS Code does).
 set -eu
 cd "$(git rev-parse --show-toplevel)"
+# `pnpm dev-app`: this checkout as Brigadier Dev, on one lasting folder beside the user's whichever
+# worktree runs it, never the folder or session an agent's shell names. No Keychain, as any other folder [D449].
+name=Brigadier
+if [ "${BRIGADIER_DEV:-}" = 1 ]; then
+  name="Brigadier Dev"
+  unset BRIGADIER_KEYCHAIN BRIGADIER_SESSION BRIGADIER_GRANT
+  case "$(uname)" in
+  Darwin) export BRIGADIER_DATA="$HOME/Library/Application Support/$name" ;;
+  MINGW* | MSYS* | CYGWIN*) export BRIGADIER_DATA="$LOCALAPPDATA/$name" ;;
+  *) export BRIGADIER_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/$name" ;;
+  esac
+fi
 case "$(uname)" in
 MINGW* | MSYS* | CYGWIN*)
   # As on macOS below, a test copy's page opens to the page lane, never the user's own folder's,
@@ -22,17 +34,18 @@ MINGW* | MSYS* | CYGWIN*)
 esac
 [ "$(uname)" = Darwin ] || exec pnpm exec electron "$@"
 dev=target/dev
-app=$dev/Brigadier.app
+[ "$name" = Brigadier ] || dev=target/dev-app
+app="$dev/$name.app"
 # Requiring electron downloads its binary if missing; the version decides when to copy again.
 version="$(node -p 'require("electron"), require("electron/package.json").version' | tail -n 1)"
 # Its own sh.brigadier. id: computer use knows it by that, whatever it's named [D903].
-stamp="$version sh.brigadier.dev bluetooth"
+stamp="$version sh.brigadier.dev bluetooth $name"
 if [ "$(cat "$dev/version" 2>/dev/null)" != "$stamp" ]; then
   rm -rf "$dev"
   mkdir -p "$dev"
   cp -Rc node_modules/electron/dist/Electron.app "$app"
-  plutil -replace CFBundleName -string Brigadier "$app/Contents/Info.plist"
-  plutil -replace CFBundleDisplayName -string Brigadier "$app/Contents/Info.plist"
+  plutil -replace CFBundleName -string "$name" "$app/Contents/Info.plist"
+  plutil -replace CFBundleDisplayName -string "$name" "$app/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string sh.brigadier.dev "$app/Contents/Info.plist"
   # macOS ends the passkey command at its first use of Bluetooth when the app it runs for has no words for it.
   plutil -replace NSBluetoothAlwaysUsageDescription -string "Brigadier uses Bluetooth to connect to your phone or tablet when you sign in with a passkey QR code." "$app/Contents/Info.plist"
@@ -56,5 +69,26 @@ own="$(cd "$home/Library/Application Support/Brigadier" 2>/dev/null && pwd -P ||
 [ -z "${BRIGADIER_DATA:-}" ] || mkdir -p "$BRIGADIER_DATA"
 given="$(cd "${BRIGADIER_DATA:-/nonexistent}" 2>/dev/null && pwd -P || true)"
 [ -z "$given" ] || [ "$given" = "$own" ] || set -- "$@" --remote-debugging-port=0
+# One Brigadier Dev at a time: the last one, from any worktree, goes as at an update's restart, and
+# the daemon it leaves (by pid, from the lock it holds) is stopped, so this build's own serves the
+# folder whatever builds the two are. Sessions and their hosts keep running for it [D60].
+if [ "$name" != Brigadier ]; then
+  ours() { case "$(ps -p "$1" -o command= 2>/dev/null)" in *"$2"*) echo "$1" ;; esac; }
+  daemon() { for p in $(lsof -t -- "$BRIGADIER_DATA/daemon.lock" 2>/dev/null); do ours "$p" /brigadierd; done; }
+  gone() { for _ in $(seq 50); do [ -n "$($1)" ] || return 0; sleep 0.1; done; return 1; }
+  old="$(ours "$(cat "$BRIGADIER_DATA/dev-app.pid" 2>/dev/null || echo 0)" "/$name.app/Contents/MacOS/Electron")"
+  last() { ours "$old" "/$name.app/"; }
+  if [ -n "$old" ]; then
+    kill -USR2 "$old"
+    gone last || kill -KILL "$old" 2>/dev/null || true
+  fi
+  for signal in TERM KILL; do
+    pids="$(daemon)"
+    [ -n "$pids" ] || break
+    kill -"$signal" $pids 2>/dev/null || true
+    gone daemon && break
+  done
+  echo $$ >"$BRIGADIER_DATA/dev-app.pid"
+fi
 # By its whole path: computer use knows an Electron app by the framework beside its executable's path.
 exec "$PWD/$app/Contents/MacOS/Electron" "$@"
