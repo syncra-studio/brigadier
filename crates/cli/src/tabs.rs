@@ -254,7 +254,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 now.active = same;
             } else {
                 if !now.exists(tab) {
-                    let index = now.beside();
+                    // A terminal goes last: off the strip, its panel lists them as opened.
+                    let index = if kind == TERMINAL {
+                        now.tabs.len()
+                    } else {
+                        now.beside()
+                    };
                     let opener = now.active.clone();
                     let id = tab.to_string();
                     now.tabs.insert(

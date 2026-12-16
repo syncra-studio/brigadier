@@ -237,7 +237,7 @@ export function openTab(owner: string, kind: TabKind, target?: string): string {
   const id = `t-${newId()}`;
   if (kind === "terminal") {
     setDock(owner, { open: true, front: id, keys: true });
-    act(owner, { args: ["open", id, kind, "--behind"], change: (now) => (has(now, id) ? now : { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active }) }) });
+    act(owner, { args: ["open", id, kind, "--behind"], change: (now) => (has(now, id) ? now : { ...now, tabs: [...now.tabs, { id, kind, opener: now.active }] }) });
     return id;
   }
   // A file or PR already open, or the one tab of its kind, comes to the front as Rust does, so no tab of this id ever shows.
