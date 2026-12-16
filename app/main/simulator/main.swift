@@ -245,6 +245,7 @@ func run(_ req: [String: Any], _ id: Any) {
   if let view = req["view"] as? String, result["ok"] as? Bool == false || req["confirm"] as? Bool == true {
     result["ev"] = "input"
     result["view"] = view
+    result["op"] = req["op"]
     emit(result)
   } else if let error = result["error"] {
     FileHandle.standardError.write(Data("\(req["op"] ?? ""): \(error)\n".utf8))

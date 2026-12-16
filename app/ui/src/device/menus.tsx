@@ -23,8 +23,9 @@ export const KEYS = {
   // Simulator's own: Lock, Rotate Left, App Switcher, Shake and the volume.
   rotateLeft: "CmdOrCtrl+Left",
   lock: "CmdOrCtrl+L",
-  switcher: "Ctrl+Shift+CmdOrCtrl+H",
-  shake: "Ctrl+CmdOrCtrl+Z",
+  // Off macOS ⌃ is ⌘ already, so Alt keeps them from Home's and Undo's keys.
+  switcher: MAC ? "Ctrl+Shift+CmdOrCtrl+H" : "Alt+Shift+CmdOrCtrl+H",
+  shake: MAC ? "Ctrl+CmdOrCtrl+Z" : "Alt+CmdOrCtrl+Z",
   volumeUp: "CmdOrCtrl+Up",
   volumeDown: "CmdOrCtrl+Down",
   screenshot: "CmdOrCtrl+S",

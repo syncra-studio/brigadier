@@ -52,7 +52,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("scroll-wheel", heard);
   },
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
-  ignoreMenuKeys: (on: boolean) => ipcRenderer.send("ignore-menu-keys", on),
+  ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
   // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
   deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string }[]) => ipcRenderer.send("device-windows", list),

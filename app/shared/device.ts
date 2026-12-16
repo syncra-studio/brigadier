@@ -42,7 +42,7 @@ export type SimPush = { sim: string } & (
   | { ev: "state"; state: DeviceState; lease?: string | null }
   | { ev: "logs"; lines: LogLine[] }
   | { ev: "input"; ok: true }
-  | { ev: "input"; ok: false; error: string }
+  | { ev: "input"; ok: false; error: string; op?: string }
   /** The app picker: the apps sessions installed on the device, and the one launched last, whose logs follow. */
   | { ev: "apps"; apps: { id: string; name: string }[]; app: string | null }
   /** An agent's tap, 0–1 of the screen. */

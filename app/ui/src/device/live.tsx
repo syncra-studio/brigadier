@@ -203,7 +203,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       } else if (push.ev === "tap") (ring(push.x, push.y), setTap({ x: push.x, y: push.y }));
       else if (push.ev === "input" && watch.current === mine) {
         if (push.ok && again.current === "input") again.current = null;
-        if (!push.ok && watch.current) (watch.current = null, lost("input", push.error));
+        // A key or text the device couldn't take is said, not a lost connection.
+        if (!push.ok && (push.op === "key" || push.op === "keys")) failed(push.error);
+        else if (!push.ok && watch.current) (watch.current = null, lost("input", push.error));
       } else if (push.ev === "ended") {
         clearTimeout(firstFrame);
         watch.current = null;
@@ -369,7 +371,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     // A press just outside the screen starts at its edge, so a swipe in from the bezel is the device's edge swipe.
     const outside = (event: globalThis.PointerEvent) => {
       if (event.button !== 0 || event.target === view || latest.current.pointing || !watch.current) return;
-      if (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [role]")) return;
+      // Only the device's own bezel: not the PiP's handles, nor the chat beside it.
+      const on = event.target instanceof Element ? event.target : null;
+      if (!on || !view.closest('[data-pane="device"]')?.contains(on) || on.closest("button, a, input, textarea, select, [role], [data-pip-drag]")) return;
       const at = placed(view);
       if (!at.width || !at.height) return;
       const near = (n: number, from: number, size: number) => n > from - BEZEL && n < from + size + BEZEL;
@@ -502,6 +506,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
             onPointerUp={(event) => two.up(event) || (event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event))}
             onPointerCancel={(event) => two.up(event) || press("up", event)}
             onKeyDown={point.pointing ? undefined : key}
+            // While the screen has focus the menu's keys the card has too (⌘V, ⌘R, ⌘0…) are the device's (main.ts).
+            onFocus={() => window.brigadier?.ignoreMenuKeys("device")}
+            onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
           />
           {point.overlay}
           <Reconnecting shown={state.kind === "reconnecting"} />

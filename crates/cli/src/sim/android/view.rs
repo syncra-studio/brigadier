@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 struct Input {
     args: Vec<String>,
     view: Option<String>,
+    op: Value,
     confirm: bool,
     moved: bool,
 }
@@ -65,6 +66,10 @@ pub(in crate::sim) fn post(req: &Value) -> Result<(), String> {
                 return Err(unsupported.into());
             }
         }
+        Some("keys") => {
+            let text = req["text"].as_str().unwrap_or("");
+            args.extend(["text".into(), text.replace(' ', "%s")]);
+        }
         Some("button") if req["phase"] == "up" => return Ok(()),
         Some("button") => {
             let code = keycode(req["name"].as_str().unwrap_or("")).ok_or(unsupported)?;
@@ -84,6 +89,7 @@ pub(in crate::sim) fn post(req: &Value) -> Result<(), String> {
         .send(Input {
             args,
             view: req["view"].as_str().map(String::from),
+            op: req["op"].clone(),
             confirm: req["confirm"] == true,
             moved,
         })
@@ -104,7 +110,7 @@ fn run(serial: &str, recv: Receiver<Input>) {
         let result = kept::run(serial, &args, 5);
         if let Some(view) = input.view.filter(|_| result.is_err() || input.confirm) {
             live::event(
-                json!({"ev": "input", "view": view, "ok": result.is_ok(), "error": result.err()}),
+                json!({"ev": "input", "view": view, "op": input.op, "ok": result.is_ok(), "error": result.err()}),
             );
         } else if let Err(error) = result {
             eprintln!("sim: {serial}: {error}");
