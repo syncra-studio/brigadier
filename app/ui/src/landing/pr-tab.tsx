@@ -5,6 +5,7 @@ import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import type { Pr } from "../panel/types";
+import { mergeBlocked } from "../../../shared/prs";
 import { prAct } from "./pr-act";
 import { MergeDialog, SubmitReviewDialog } from "./pr-dialogs";
 import { type ChangesLook, PrFiles } from "./pr-files";
@@ -13,17 +14,7 @@ import { Summary } from "./pr-summary";
 import { PrToolbar } from "./pr-toolbar";
 import type { PrComment, PullRequest } from "./pull-requests";
 
-/** Why Merge can't be pressed now; null when it can [D164]. */
-export function mergeBlocked(pr: PullRequest): string | null {
-  if (pr.state === "closed") return "Reopen this pull request before merging";
-  if (pr.state === "draft") return "Mark this pull request ready for review before merging";
-  if (pr.blockers?.conflicts || pr.mergeState === "dirty") return "Resolve merge conflicts before merging";
-  if (pr.checks.some((check) => check.state === "failed")) return "Fix failing checks before merging";
-  if (pr.checks.some((check) => check.state === "running")) return "Wait for checks to finish before merging";
-  if (pr.mergeState === "blocked") return "This pull request can’t be merged yet";
-  if (!pr.mergeState || pr.mergeState === "unknown") return `${pr.host || "The host"} is still checking whether this can be merged`;
-  return null;
-}
+export { mergeBlocked };
 
 /**
  * A pull request [D164 D240]: its toolbar (pr-toolbar.tsx), then Summary or Changes. It paints its last read at once; when a read fails, the last one stays with why [D1009].
