@@ -108,6 +108,16 @@ export type DeviceButton = "home" | "back" | "rotate" | "rotate-left" | "lock" |
 /** What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`) and the session holding its sticky lease (`lease`). */
 export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null; /** When an iOS simulator was last booted (ISO), none if never. */ used?: string | null };
 
+/**
+ * Whether `chat`'s view of a device only looks on (Rust's holder.rs `looking`): another chat holds its lease. Its
+ * presses and changing controls are refused; it names that chat (Open chat), and may take it (Use here) while no agent
+ * drives it (`holder`).
+ */
+export function lookingOn(lease: string | null | undefined, chat: string | undefined, holder: string | null | undefined): { chat: string; useHere: boolean } | undefined {
+  if (!lease || !chat || lease === chat) return undefined;
+  return { chat: lease, useHere: !holder };
+}
+
 type Pickable = Device & { booted?: boolean; booting?: unknown; used?: string | null };
 const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
 

@@ -112,6 +112,13 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
             out.insert("watch".into(), w.into());
             out.insert("app".into(), app.into());
         }
+        // Use here: the phone's chat takes the device's lease while no agent drives it (live.rs `lease`).
+        "sim_lease" => {
+            check_device(req, &mut out, true)?;
+            let session = req["session"].as_str().ok_or(REFUSED)?;
+            cx.visible(session)?;
+            out.insert("session".into(), session.into());
+        }
         "sim_control" => {
             check_project(cx, req, &mut out)?;
             check_device(req, &mut out, true)?;

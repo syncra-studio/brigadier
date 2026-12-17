@@ -7,17 +7,19 @@ import { ActivityIndicator, Alert, AppState, Keyboard, KeyboardAvoidingView, Mod
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Frame } from "../../../app/shared/client";
 import { DEVICE_WORDS as W, type DeviceState, type Edge, type Listed, type Platform, type SimPush } from "../../../app/shared/device";
-import { ArrowLeft, ChevronDown, Moon, Phone, Reload, X } from "../../../app/ui/src/icons";
+import { ArrowLeft, ChevronDown, Phone, Reload, X } from "../../../app/ui/src/icons";
 import Link, { SimView } from "../../modules/link";
 import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
-import { ask, holdStream, onClosed, send, way } from "../link";
+import { ask, holdStream, onClosed, request, send, way } from "../link";
 import { lists, simHandlers } from "../mac/mac";
 import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, touch } from "../theme";
+import { Dock } from "./Dock";
+import { LookingBar, useLooking } from "./Looking";
 import { deviceStateCopy, edgeOf, fitRect, type Layout, stateCanRetry, stateIsError, stateSpinning } from "./state";
 
-export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: string; initialDevice?: string; onBack?: () => void; onClose: () => void }) {
+export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }: { id: string; initialDevice?: string; onBack?: () => void; onClose: () => void; onOpenChat: (chat: string, title: string) => void }) {
   useSheetHold();
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((r) => r.id === id));
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
@@ -97,6 +99,8 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
   useEffect(() => {
     void loadDevices();
   }, [loadDevices]);
+  const reload = useCallback(() => void loadDevices(), [loadDevices]);
+  const { looking, lookingRef, refused, onRefused, useHere, onLease } = useLooking(id, devices?.find((d) => d.id === deviceId), devState, reload);
 
   const applyPush = useCallback((push: SimPush) => {
     if (push.ev === "frame" && push.codec !== "native") {
@@ -108,6 +112,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
       Link.simFrame?.(push.sim, push.codec, push.data, push.rot ?? 0, push.turn ?? 0);
     } else if (push.ev === "state") {
       setDevState(push.state);
+      if ("lease" in push) onLease(push.lease ?? null);
     } else if (push.ev === "tap") {
       const key = Date.now();
       setTapDot({ x: push.x, y: push.y, key });
@@ -116,7 +121,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
     } else if (push.ev === "ended") {
       setError(push.error || "Stream ended");
     }
-  }, []);
+  }, [onLease]);
 
   const stopWatch = useCallback(() => {
     watchGen.current++;
@@ -215,9 +220,15 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
 
   const sendInput = useCallback((body: Record<string, unknown>) => {
     const w = watchRef.current;
-    if (!w) return;
-    try { send({ op: "sim_input", watch: w, ...body }); } catch {}
-  }, []);
+    // Looking on, only the picture's own asks go: the rest Rust refuses.
+    if (!w || (lookingRef.current && !("keyframe" in body))) return;
+    // Moves ride on their press's answer; the rest are asked, so a refusal still arriving is shown.
+    const quiet = (body.press as { phase?: string } | undefined)?.phase === "move" || "keyframe" in body;
+    try {
+      if (quiet) send({ op: "sim_input", watch: w, ...body });
+      else request({ op: "sim_input", watch: w, ...body }, onRefused);
+    } catch {}
+  }, [lookingRef, onRefused]);
 
   useEffect(() => {
     if (!pickerOpen && watchId) sendInput({ keyframe: true });
@@ -228,13 +239,13 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       const reply = await ask({ op: "sim_control", device: deviceId, project, session: id, ...body });
-      if (!reply.ok) Alert.alert("Device control failed", String(reply.error ?? "Unknown error"));
+      if (!reply.ok && !onRefused(reply)) Alert.alert("Device control failed", String(reply.error ?? "Unknown error"));
       return reply;
     } catch {
       Alert.alert("Not connected", "Reconnect to your computer to control the simulator.");
       return null;
     }
-  }, [deviceId, id, project]);
+  }, [deviceId, id, project, onRefused]);
 
   const toNorm = (lx: number, ly: number) => {
     const r = fitRect(boxRef.current, frameRef.current);
@@ -343,7 +354,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
               </Pressable>
             </View>
           ) : null}
-          {devState.kind === "paused" && !pickerOpen ? (
+          {devState.kind === "paused" && !looking && !pickerOpen ? (
             <View style={st.banner}>
               <Text style={st.bannerText}>{W.paused(devState.driver)}</Text>
               <Pressable onPress={() => sendInput({ paused: false })} hitSlop={8}>
@@ -351,6 +362,8 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
               </Pressable>
             </View>
           ) : null}
+
+          {!pickerOpen ? <LookingBar looking={looking} paused={devState.kind === "paused"} refused={refused} onUseHere={() => void useHere()} onOpenChat={(chat, name) => (stopWatch(), onOpenChat(chat, name))} /> : null}
 
           {/* Main body: either Device Picker or Live Hardware-Decoded VideoToolbox Stream */}
           {pickerOpen ? (
@@ -407,7 +420,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
           )}
 
           {/* Optional inline keyboard input bar for typing directly into simulator fields */}
-          {keyboardOpen && !pickerOpen ? (
+          {keyboardOpen && !looking && !pickerOpen ? (
             <View style={st.keyBar}>
               <TextInput
                 autoFocus
@@ -432,30 +445,11 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
 
           {/* Bottom Liquid Glass Hardware Control Dock */}
           {!pickerOpen && deviceId ? (
-            <View style={st.dockWrap}>
-              <Glass style={st.dock}>
-                <DockBtn label="Home" onPress={() => { void Haptics.selectionAsync(); sendInput({ button: { name: "home" } }); }} />
-                {platform === "android" ? <DockBtn label="Back" onPress={() => { void Haptics.selectionAsync(); sendInput({ button: { name: "back" } }); }} /> : null}
-                <DockBtn label="Rotate" onPress={() => { void Haptics.selectionAsync(); sendInput({ button: { name: "rotate" } }); }} />
-                <DockBtn label="Keys" active={keyboardOpen} onPress={() => { void Haptics.selectionAsync(); setKeyboardOpen((k) => !k); }} />
-                <Pressable accessibilityRole="button" accessibilityLabel="Toggle Dark/Light" onPress={() => void control({ control: "appearance", value: "toggle" })} style={st.dockBtn}>
-                  <Moon width={16} height={16} color={color.foreground} />
-                </Pressable>
-                <DockBtn label="Shot" onPress={() => void control({ control: "screenshot" }).then((r) => r?.ok && Alert.alert("Screenshot saved", "Saved to your computer's Desktop."))} />
-              </Glass>
-            </View>
+            <Dock android={platform === "android"} keys={keyboardOpen} looking={Boolean(looking)} onButton={(name) => sendInput({ button: { name } })} onKeys={() => setKeyboardOpen((k) => !k)} onDark={() => void control({ control: "appearance", value: "toggle" })} onShot={() => void control({ control: "screenshot" }).then((r) => r?.ok && Alert.alert("Screenshot saved", "Saved to your computer's Desktop."))} />
           ) : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
-  );
-}
-
-function DockBtn({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [st.dockBtn, active && st.dockBtnActive, pressed && { opacity: 0.65 }]}>
-      <Text style={[st.dockLabel, active && st.dockLabelActive]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -488,10 +482,4 @@ const st = StyleSheet.create({
   keyInput: { flex: 1, height: 38, borderRadius: radius.control, backgroundColor: color.composer, paddingHorizontal: space(3), color: color.foreground, fontSize: 15 },
   doneBtn: { paddingHorizontal: 12, height: 38, justifyContent: "center" },
   doneText: { fontSize: 15, fontWeight: fontWeight.semibold, color: color.link },
-  dockWrap: { alignItems: "center", paddingHorizontal: space(3), paddingVertical: space(2) },
-  dock: { flexDirection: "row", alignItems: "center", gap: space(1), paddingHorizontal: space(2), paddingVertical: space(1), borderRadius: radius.capsule },
-  dockBtn: { minWidth: 44, height: 36, paddingHorizontal: 10, borderRadius: radius.capsule, alignItems: "center", justifyContent: "center" },
-  dockBtnActive: { backgroundColor: color.primary },
-  dockLabel: { fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
-  dockLabelActive: { color: color.primaryFg },
 });

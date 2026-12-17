@@ -7,7 +7,7 @@ import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
-import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
+import { DEVICE_WORDS as W, lookingOn, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
 import { own } from "../shell/tab-store";
 import { edgeOf, h264Frames, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
@@ -75,7 +75,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const liveLease = useLease(device?.id);
   const lease = liveLease ?? device?.lease ?? null;
   // Another chat's agent works on it: this chat looks on, its presses refused by Rust (live/input.rs).
-  const leasedElsewhere = Boolean(lease && sessionKey && lease !== sessionKey);
+  const leasedElsewhere = Boolean(lookingOn(lease, sessionKey, null));
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
   const reshown = useShownTimes(device?.id);
   // A window or PiP of its own is titled with its device's name, as Simulator's are.
@@ -478,7 +478,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         takeOver: watching && !leasedElsewhere ? () => send({ paused: true }) : undefined,
         stop: () => driving && run(["stop", driving.session]).catch(failed),
         openChat: leasedElsewhere ? () => openChat(lease!) : undefined,
-        useHere: leasedElsewhere && sessionKey && !holds ? () => claimLease(device.id, sessionKey, list) : undefined,
+        useHere: sessionKey && lookingOn(lease, sessionKey, holds)?.useHere ? () => claimLease(device.id, sessionKey, list) : undefined,
         action,
       }}
     />
