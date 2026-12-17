@@ -125,6 +125,9 @@ pub struct Fold {
     /// The account each backend runs on now, by account id; none is the computer's login [D51].
     #[serde(default)]
     pub accounts: BTreeMap<String, String>,
+    /// The account each backend was moved onto off a removed computer's login [#1056].
+    #[serde(default)]
+    pub moved: BTreeMap<String, String>,
     /// The agent and account its `session.json` started it on, as last read.
     pub started: Option<(String, String)>,
     /// Each conversation it had, as (backend, account, id): delete cleans each where it lives [D35].
