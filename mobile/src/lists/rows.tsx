@@ -1,5 +1,5 @@
 // The sessions list's rows (Sessions.tsx): projects, sessions and their shared styles.
-import { memo, type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
@@ -60,11 +60,17 @@ export function LogoShots() {
   const shot = useSyncExternalStore(svgShots.subscribe, () => svgShots.get()[0]);
   const ref = useRef<{ toDataURL: (done: (png: string) => void, size: object) => void }>(null);
   const svg = useMemo(() => (shot ? asImage(shot.xml) : null), [shot]);
+  // One that never draws (an SVG it can't read lays out nothing): skipped, not holding up the rest.
+  useEffect(() => {
+    if (!shot) return;
+    const late = setTimeout(() => svgShot(shot, ""), 5000);
+    return () => clearTimeout(late);
+  }, [shot]);
   if (!shot || !svg) return null;
   const draw = () => ref.current?.toDataURL((png) => svgShot(shot, (png ?? "").replace(/\s/g, "")), { width: SHARED_PX, height: SHARED_PX });
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: -2 * SHARED_PX, opacity: 0 }}>
-      <SvgCss key={shot.id} {...svg} {...({ ref } as object)} width={SHARED_PX} height={SHARED_PX} onLayout={draw} />
+      <SvgCss key={shot.n} {...svg} {...({ ref } as object)} width={SHARED_PX} height={SHARED_PX} onLayout={draw} />
     </View>
   );
 }
