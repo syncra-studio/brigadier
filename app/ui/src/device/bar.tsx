@@ -8,8 +8,10 @@ import { Segmented } from "../components/segmented";
 import { Select } from "../components/select";
 import { Slider } from "../components/slider";
 import { Switch } from "../components/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowLeft, ArrowUpRight, House, type IconProps } from "../icons";
 import { MapPin } from "../icons/browser";
+import { DragDots } from "../icons/note";
 import { Moon, Sun } from "../icons/composer";
 import { Cursor } from "../icons/settings";
 import { Pin, SettingsSlider } from "../icons/sidebar";
@@ -112,6 +114,13 @@ export function DeviceBar({ devices, device, place, live, flags, apps, app, acti
           </Icon>
         )}
       </span>
+      {/* A PiP's handle, as the old app's: what it's moved by is in sight; places.tsx moves the window. */}
+      {place === "pip" && (
+        <Tooltip>
+          <TooltipTrigger delay={0} render={<span data-pip-drag aria-label={W.dragToMove} className="inline-flex size-control-sm shrink-0 cursor-grab touch-none items-center justify-center rounded-capsule text-muted-foreground hover:bg-fill hover:text-foreground active:cursor-grabbing"><DragDots className="h-3.5" /></span>} />
+          <TooltipContent side={side}>{W.dragToMove}</TooltipContent>
+        </Tooltip>
+      )}
     </div>
   );
 }

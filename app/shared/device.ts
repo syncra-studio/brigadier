@@ -314,6 +314,7 @@ export const DEVICE_WORDS = {
   sentClipboard: "Sent your clipboard to the device",
   pip: "Picture in picture",
   backToPanel: "Back to the panel",
+  dragToMove: "Drag to move",
   openIn: "Open in",
   inPanel: "In the panel",
   inWindow: "In a window",
