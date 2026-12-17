@@ -57,7 +57,7 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
           seen.set(origin, { vault, items });
           if (live) setLogins(items);
         },
-        () => {},
+        (cause: unknown) => console.error("Couldn't read saved logins for this page", cause),
       );
     }, 200);
     return () => {
@@ -95,7 +95,9 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
     userUsed(id);
     const code = () => run(["browser", "-", "credentials", "totp", item.id]);
     try {
-      const done = await fillPage("totp", (await code()).code).catch(() => null);
+      // A code that can't be read fails here, never as a page with no field for it.
+      const { code: now } = await code();
+      const done = await fillPage("totp", now).catch(() => null);
       if (done?.done) {
         showToast("Filled the one-time code");
         return;
