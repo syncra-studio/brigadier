@@ -82,13 +82,17 @@ export function releaseRuns(id: string, gone = false): void {
 /** How long a request may go unanswered before its caller is told, so a lost answer never leaves one waiting. */
 const TIMEOUT_MS = 60_000;
 /**
- * The commands and ops with no limit: each can wait on the user (a sign-in, a system prompt), the network or long work,
- * or sends what a false failure would have the user send twice. A lost connection still ends them.
+ * What has no limit: each can wait on the user (a sign-in, a system prompt), the network or long work, or sends what a
+ * false failure would have the user send twice. A lost connection still ends them. The ops, by `op`:
  */
-const UNTIMED = new Set(
-  ("accounts agents archive attach awake browser computer delete draft feedback forges fork host mods plugins projects queue rebirth reconnect recover remote " +
-    "restore rewind send setup shell side sim source start storage switch voice warm workers sim_boot sim_control sim_create sim_delete sim_launch sim_watch").split(" "),
-);
+const UNTIMED_OPS = new Set(["browser", "terminal", "sim_boot", "sim_control", "sim_create", "sim_delete", "sim_launch", "sim_watch"]);
+/** And the commands, by a `run`'s first argument. */
+const UNTIMED_RUNS = new Set([
+  "accounts", "agents", "archive", "attach", "awake", "browser", "computer", "delete", "draft", "feedback", "forges", "fork",
+  "host", "models", "mods", "note", "plugins", "projects", "queue", "rebirth", "reconnect", "recover", "remote", "restore",
+  "rewind", "schedule", "send", "setup", "shell", "side", "sim", "source", "start", "stop", "storage", "switch", "terminal",
+  "voice", "warm", "workers",
+]);
 
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected or timeout error. */
 export function ask(request: object, onReply?: (frame: Record<string, any>) => void): number {
@@ -108,7 +112,8 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
     onReply?.({ ok: false, error: "disconnected" });
     return 0;
   }
-  return wire.ask(request, onReply, UNTIMED.has(String(op === "run" ? args?.[0] : op)) ? 0 : TIMEOUT_MS);
+  const untimed = op === "run" ? UNTIMED_RUNS.has(String(args?.[0])) : UNTIMED_OPS.has(String(op));
+  return wire.ask(request, onReply, untimed ? 0 : TIMEOUT_MS);
 }
 
 /** Where the git watch's pushed frames go: one watch per connection [D71]. */
