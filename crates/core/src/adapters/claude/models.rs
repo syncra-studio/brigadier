@@ -20,7 +20,8 @@ pub const SEEDS: &[super::super::Seed] = &[
     ("code", "opus", None, 10),
     ("debug", "sonnet", None, 20),
     ("web", "sonnet", None, 30),
-    ("drive", "haiku", None, 10),
+    ("drive", "sonnet", None, 10),
+    ("quick", "haiku", None, 10),
     ("review", "opus", None, 30),
 ];
 

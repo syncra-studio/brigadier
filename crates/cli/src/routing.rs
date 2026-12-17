@@ -51,47 +51,26 @@ fn read(path: &Path) -> Value {
         .unwrap_or_default()
 }
 
-/// The job whose line names the first of `words` that one names (custom jobs checked before
-/// seeded defaults), falling back to built-in `drive` for browser/simulator/computer driving,
+/// The job whose name or line names the first of `words` that one names (custom jobs checked
+/// before seeded defaults), falling back to built-in `drive` for driving and `quick` for look-ups,
 /// else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let all = jobs::custom_first(jobs);
-    let line = |j: &Value| str_of(j, "for").to_lowercase();
-    let found = (words.iter())
-        .find_map(|w| all.iter().find(|j| line(j).contains(w)).copied())
-        .or_else(|| {
-            let driving = words
-                .iter()
-                .any(|w| matches!(*w, "computer" | "simulator" | "browser"));
-            driving.then(|| jobs::by_id(jobs, jobs::DRIVE_ID)).flatten()
-        });
-    match found {
-        Some(j) => Some(str_of(j, "name").into()),
-        None if !all.is_empty() => Some(format!(
-            "<one of: {}>",
-            all.iter()
-                .map(|j| str_of(j, "name"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-        None => None,
+    if let Some(j) = jobs::job_of(jobs, words) {
+        return Some(str_of(j, "name").into());
     }
+    let all: Vec<&str> = jobs::custom_first(jobs)
+        .iter()
+        .map(|j| str_of(j, "name"))
+        .collect();
+    (!all.is_empty()).then(|| format!("<one of: {}>", all.join(", ")))
 }
 
-/// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
-/// names look-ups (custom jobs first, falling back to built-in `drive`), else its cheapest.
+/// By agent, the model a lead's own look-up subagents run on: its entry on the job that names
+/// look-ups (custom jobs first, falling back to built-in `quick`), else its cheapest.
 fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
-    let names = |j: &&&Value| {
-        let line = str_of(j, "for").to_lowercase();
-        line.contains("lookup") || line.contains("look-up")
-    };
-    let job = jobs::custom_first(all)
-        .iter()
-        .find(names)
-        .copied()
-        .or_else(|| jobs::by_id(all, jobs::DRIVE_ID));
+    let job = jobs::job_of(all, &["lookup", "look-up"]);
     let entries = job.and_then(|j| j["entries"].as_array());
     (adapters::all().into_iter())
         .filter_map(|a| {

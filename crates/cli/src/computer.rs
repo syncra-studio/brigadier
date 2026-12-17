@@ -25,7 +25,6 @@ pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
 pub(crate) use status::grants;
-
 pub(crate) use verbs::asks::{answered, ours};
 pub use verbs::{ANY, gone, idle, pause, poked, shown, step_words, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
@@ -422,7 +421,8 @@ pub fn agent(
         );
     }
     let use_ = ("Computer use", &["computer"][..]);
-    let args = &match crate::routing::asked::lead(data, me, use_, args, &|v| !help && v != "help") {
+    let drives = |v: &str| !help && v != "help" && on(data); // off: its own words first, no worker
+    let args = &match crate::routing::asked::lead(data, me, use_, args, &drives) {
         Ok(args) => args,
         Err(no) => return no,
     };
