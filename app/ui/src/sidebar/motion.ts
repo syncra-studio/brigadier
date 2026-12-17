@@ -230,16 +230,18 @@ export function glide(list: HTMLElement, id: string) {
     if (before !== top) moves.push([row, [{ translate: `0 ${before - top}px` }, { translate: "0" }]]);
   }
   for (const { grow, at } of grows) grow.currentTime = at;
-  // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list.
+  // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list, nor in a list
+  // hidden under Space settings or New space: what fades is drawn over everything.
   const view = list.getBoundingClientRect();
-  const gone = was ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
+  const hidden = list.closest("[inert]") !== null;
+  const gone = was && !hidden ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
   if (made.length || gone.length) motion = gap();
   for (const [, { el, at, scroll }] of gone) {
     const where = new DOMRect(at.x, at.y + scroll - list.scrollTop, at.width, at.height);
     if (where.bottom > view.top && where.top < view.bottom) float(el, where, [{ opacity: 1 }, { opacity: 0 }], motion);
   }
   for (const [row, frames] of moves) row.animate(frames, motion);
-  for (const row of made) sparkle(row);
+  if (!hidden) for (const row of made) sparkle(row);
   shifts.clear();
   seen = { id, list, busy: Boolean(list.querySelector("[aria-busy]")), tops, heads };
 }
