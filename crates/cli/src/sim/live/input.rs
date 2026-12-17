@@ -25,7 +25,7 @@ pub fn input(conn: u64, req: &Value) -> Value {
             .iter()
             .all(|k| req.get(k).is_none())
     {
-        return json!({"ok": false, "looking": true, "error": "Another chat's agent is using this device."});
+        return json!({"ok": false, "looking": true, "error": holder::LOOKING});
     }
     if let Some(paused) = req["paused"].as_bool() {
         set_paused(&udid, paused);

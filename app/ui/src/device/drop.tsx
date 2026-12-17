@@ -22,7 +22,7 @@ type Failed = { name: string; error: string };
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const isApp = (name: string) => /\.(app|apk)$/i.test(name);
 
-export function useDeviceDrop(device: { id: string; platform: string }, enabled: boolean) {
+export function useDeviceDrop(device: { id: string; platform: string }, chat: string | undefined, enabled: boolean) {
   const zone = useRef<HTMLDivElement>(null);
   const over = useFilesOver(zone) && enabled;
   const [work, setWork] = useState<Work | null>(null);
@@ -38,7 +38,7 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
     if (!path) return setWork(null);
     const name = nameOf(path);
     setWork({ name, app: isApp(name) });
-    ask({ op: "sim_control", device: device.id, control: "drop", path }, (reply) => {
+    ask({ op: "sim_control", device: device.id, session: chat, control: "drop", path }, (reply) => {
       if (reply.ok) showToast(String(reply.text), { tone: "success" });
       else setFailed((all) => [...all, { name, error: String(reply.error) }]);
       next();

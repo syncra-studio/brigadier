@@ -140,7 +140,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
     setDevState({ kind: "starting" });
     try {
       const side = relayed ? 480 : 1080;
-      const reply = await ask({ op: "sim_watch", device: dev, project, side, ...(again ? { again: true } : {}) });
+      const reply = await ask({ op: "sim_watch", device: dev, project, session: id, side, ...(again ? { again: true } : {}) });
       if (!mounted.current || gen !== watchGen.current) {
         if (reply.ok && typeof reply.watch === "string") try { send({ op: "sim_watch", watch: reply.watch, stop: true }); } catch {}
         return;
@@ -165,7 +165,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
     } catch {
       if (mounted.current && gen === watchGen.current) setError("Not connected to your computer");
     }
-  }, [project, relayed, pausedStream, stopWatch, applyPush]);
+  }, [id, project, relayed, pausedStream, stopWatch, applyPush]);
 
   useEffect(() => {
     if (!deviceId || pausedStream) return stopWatch;
@@ -227,14 +227,14 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose }: { id: strin
     if (!deviceId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
-      const reply = await ask({ op: "sim_control", device: deviceId, project, ...body });
+      const reply = await ask({ op: "sim_control", device: deviceId, project, session: id, ...body });
       if (!reply.ok) Alert.alert("Device control failed", String(reply.error ?? "Unknown error"));
       return reply;
     } catch {
       Alert.alert("Not connected", "Reconnect to your computer to control the simulator.");
       return null;
     }
-  }, [deviceId, project]);
+  }, [deviceId, id, project]);
 
   const toNorm = (lx: number, ly: number) => {
     const r = fitRect(boxRef.current, frameRef.current);

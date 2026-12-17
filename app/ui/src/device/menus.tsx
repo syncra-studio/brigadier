@@ -181,7 +181,7 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
         )}
         <DropdownMenuSeparator />
         {place === "panel" && on.close && item(W.close, on.close)}
-        {device.booted && <DropdownMenuItem variant="destructive" onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}
+        {device.booted && <DropdownMenuItem variant="destructive" disabled={Boolean(on.openChat)} onClick={on.shutDown}>{W.shutDown(device.name)}</DropdownMenuItem>}
         <DropdownMenuItem onClick={() => openSettings("simulators")}>{W.manageSimulators}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -30,9 +30,19 @@ const SCALE_KEYS: [&str; 3] = [
     "animator_duration_scale",
 ];
 
-/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`; `control: "set"` with
-/// `what` and its `value` words.
+/// `{"op": "sim_control", "device", "session"?, "control", "value"?, "path"?, "text"?}`; `control:
+/// "set"` with `what` and its `value` words. A panel's `session` that only looks (holder::looking)
+/// may read the device, never change or capture it, as its greyed bar says.
 pub fn control(data: &Path, req: &Value) -> Value {
+    let reads = ["conditions", "toggles", "clipboard", "hit", "shot"];
+    if !reads.contains(&req["control"].as_str().unwrap_or(""))
+        && super::holder::looking(
+            req["session"].as_str(),
+            req["device"].as_str().unwrap_or(""),
+        )
+    {
+        return json!({"ok": false, "looking": true, "error": super::holder::LOOKING});
+    }
     if let Some(done) = super::tools::quick(data, req) {
         return done;
     }
