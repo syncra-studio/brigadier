@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cx } from "../components/cx";
 
@@ -159,7 +160,8 @@ export function DeviceFrame({
     const seen = new ResizeObserver(([each]) => {
       if (!each) return;
       const { width: w, height: h } = each.contentRect;
-      setRoom((was) => (was.w === w && was.h === h ? was : { w, h }));
+      // Drawn before the paint that resized it, so the body never trails its window's edge.
+      flushSync(() => setRoom((was) => (was.w === w && was.h === h ? was : { w, h })));
     });
     seen.observe(node);
     return () => seen.disconnect();

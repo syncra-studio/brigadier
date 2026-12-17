@@ -1394,6 +1394,8 @@
    is; a quarter turn swaps its box. */
 .device-screen {
   container-type: size;
+  /* The arrow over a device's screen, as over a real one, never the text cursor. */
+  cursor: default;
 }
 .device-video {
   position: absolute;

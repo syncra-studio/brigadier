@@ -18,7 +18,7 @@ ipcRenderer.on("full-screen", (_event, on: boolean) => document.documentElement.
 
 // The platform main draws the window for, which a dev flag can stand in for (main.ts).
 /** A device window's own fit (device-windows.ts). */
-type DeviceWindowSet = { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean } };
+type DeviceWindowSet = { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: boolean };
 const platform = process.argv.find((arg) => arg.startsWith("--brigadier-platform="))?.split("=")[1] ?? process.platform;
 
 contextBridge.exposeInMainWorld("brigadier", {

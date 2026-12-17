@@ -198,3 +198,14 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
   );
   return { canvas, canvasRef, side, videoRef, put, replay };
 }
+
+/**
+ * A device window's quarter turn: the window takes the turned shape first (device-windows.ts), then `then` turns the
+ * body and screen as it lands, so the three change in one paint rather than the screen first.
+ */
+export function turnWindow(then: () => void) {
+  const landed = () => (removeEventListener("resize", landed), clearTimeout(late), then());
+  const late = window.setTimeout(landed, 250);
+  addEventListener("resize", landed);
+  window.brigadier?.deviceWindowSet?.({ turned: true });
+}

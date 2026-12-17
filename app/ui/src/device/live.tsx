@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
@@ -9,7 +10,7 @@ import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
 import { own } from "../shell/tab-store";
-import { edgeOf, h264Frames, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
+import { edgeOf, h264Frames, placed, sizeOf, take, turnWindow, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
 import type { Shape } from "./frame";
 import { captured, captureFailed } from "./capture";
@@ -68,6 +69,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
+  const placeNow = useRef(place);
+  placeNow.current = place;
   const wanted = useCallback((yes: boolean) => void (watch.current && ask({ op: "sim_input", watch: watch.current, wanted: yes })), []);
 
   const all = Array.isArray(devices) ? devices : [];
@@ -154,13 +157,23 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       if (again.current === "video") again.current = null;
       setState((was) => was.kind === "starting" || was.kind === "reconnecting" ? driverState : was);
     };
-    const show = (picture: Picture, [rot, turn]: [number, number], pixels = true) => {
+    // A turn is drawn at once, so the body and the screen under the page (native.ts) turn in one paint; in a window, after it (turnWindow).
+    const turnTo = ([rot, turn]: [number, number]) => {
+      if (rot !== shown.current.rot) flushSync(() => setTurns(rot % 4));
+      [shown.current.rot, shown.current.turn] = [rot, turn];
+    };
+    let turning: [number, number] | undefined;
+    const show = (picture: Picture, at: [number, number], pixels = true) => {
       if (gone) return picture.close();
       if (pixels) painted();
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setTurns(rot % 4);
-      [shown.current.rot, shown.current.turn] = [rot, turn];
+      const stage = canvas.current?.closest("[data-slot=device-stage]")?.getBoundingClientRect();
+      if (turning) turning = at;
+      else if (placeNow.current === "window" && stage?.height && stage.width > stage.height !== (at[0] % 2 === 1)) {
+        turning = at;
+        turnWindow(() => (turning && !gone && turnTo(turning), (turning = undefined)));
+      } else turnTo(at);
       put(picture);
     };
     const h264 = h264Frames(show, () => Boolean(mine && (ask({ op: "sim_input", watch: mine, keyframe: true }), true)), () => [shown.current.rot, shown.current.turn]);

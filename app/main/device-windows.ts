@@ -43,6 +43,10 @@ const sessionOf = new WeakMap<BrowserWindow, string>();
 const pips = new WeakSet<BrowserWindow>();
 // PiPs being dragged by their page: their place is told once let go.
 const dragging = new WeakSet<BrowserWindow>();
+// Each window's phone shape, for a turn and macOS's own resize (keep below); and those the user is resizing now, with the edges they hold.
+type Shape = { ratio: number; extraW: number; extraH: number };
+const shapes = new WeakMap<BrowserWindow, Shape>();
+const holds = new WeakMap<BrowserWindow, { left: boolean; top: boolean; across: boolean }>();
 // A PiP's margin from its display's edges, placed at a corner.
 const MARGIN = 24;
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
@@ -125,7 +129,8 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
     if (device !== undefined) toldOf(window)?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height }, pips.has(window));
   };
   window.on("moved", tell);
-  window.on("resized", tell);
+  window.on("resized", () => (holds.delete(window), tell()));
+  if (!pip && process.platform === "darwin") keep(window);
   window.once("ready-to-show", () => {
     if (window.isDestroyed()) return;
     if (behind) (window.showInactive(), window.blur());
@@ -134,9 +139,53 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
   void window.loadURL(pageOf(kit.origin, { device, session, pip }));
 }
 
+/**
+ * macOS's resize, as Simulator's: the window keeps the phone's shape, the edge under the pointer follows it, the far one stays.
+ * Electron's setAspectRatio there locks the whole window to the phone's ratio (its extras dropped), so a side drag jumped and
+ * snapped back; each step is sized here instead, set before AppKit asks, and kept.
+ */
+function keep(window: BrowserWindow): void {
+  window.on("will-resize", (event, want) => {
+    const shape = shapes.get(window);
+    if (!shape) return;
+    const { ratio, extraW, extraH } = shape;
+    const b = window.getBounds();
+    let hold = holds.get(window);
+    if (!hold) {
+      if (want.width === b.width && want.height === b.height) return;
+      // The left or top edge, if the pointer took one; else it grows right and down. Across follows the width, else the height.
+      const at = screen.getCursorScreenPoint();
+      hold = { left: Math.abs(at.x - b.x) < 12, top: Math.abs(at.y - b.y) < 12, across: Math.abs(want.width - b.width) >= Math.abs(want.height - b.height) };
+      holds.set(window, hold);
+    }
+    event.preventDefault();
+    const area = screen.getDisplayMatching(b).workArea;
+    const [minW, minH] = window.getMinimumSize();
+    let w = hold.across ? Math.max(want.width, minW) : extraW + ratio * (Math.max(want.height, minH) - extraH);
+    w = Math.min(w, area.width, extraW + ratio * (area.height - extraH));
+    const h = Math.round(extraH + (w - extraW) / ratio);
+    w = Math.round(w);
+    if (w === b.width && h === b.height) return;
+    window.setBounds({ x: hold.left ? b.x + b.width - w : b.x, y: hold.top ? b.y + b.height - h : b.y, width: w, height: h });
+  });
+}
+
 /** A device window's page fits its window to what it shows (DeviceWindowSet in preload.ts). */
-function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean } }): void {
+function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: boolean }): void {
   if (set.top !== undefined && !pips.has(window)) window.setAlwaysOnTop(set.top);
+  // The phone turned a quarter (live.tsx): its sides swap round the same bar and margins, before the page turns it.
+  const shape = shapes.get(window);
+  if (set.turned && shape && !pips.has(window)) {
+    const { ratio, extraW, extraH } = shape;
+    const [w, h] = window.getContentSize();
+    const area = screen.getDisplayMatching(window.getBounds()).workArea;
+    const k = Math.min(1, (area.width - extraW) / (h - extraH), (area.height - extraH) / (w - extraW));
+    const [tw, th] = [Math.round(extraW + (h - extraH) * k), Math.round(extraH + (w - extraW) * k)];
+    shapes.set(window, { ratio: 1 / ratio, extraW, extraH });
+    window.setMinimumSize(1, 1);
+    const b = window.getBounds();
+    window.setBounds({ x: Math.max(area.x, Math.min(b.x, area.x + area.width - tw)), y: Math.max(area.y, Math.min(b.y, area.y + area.height - th)), width: tw, height: th });
+  }
   if (set.through !== undefined && pips.has(window)) window.setIgnoreMouseEvents(set.through, { forward: true });
   if (set.move && pips.has(window)) {
     dragging.add(window);
@@ -153,7 +202,8 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
   const aspect = set.aspect;
   if (aspect && !pips.has(window) && aspect.ratio > 0 && Number.isFinite(aspect.ratio)) {
     const { ratio, extraW, extraH } = aspect;
-    window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
+    shapes.set(window, { ratio, extraW, extraH });
+    if (process.platform !== "darwin") window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
     // No taller than the screen it's on, nor wider.
     const area = screen.getDisplayMatching(window.getBounds()).workArea;
     const minH = Math.round(Math.min(extraH + (aspect.minW - extraW) / ratio, area.height));
@@ -162,7 +212,8 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
     const [w, h] = window.getContentSize();
     const wanted = Math.round(extraW + ratio * (h - extraH));
     const size = wanted > area.width ? [area.width, Math.round(extraH + (area.width - extraW) / ratio)] : Math.abs(wanted - w) > 2 ? [Math.max(Math.round(minW), wanted), wanted < minW ? minH : h] : undefined;
-    if (size) {
+    // Not while the user drags it (keep).
+    if (size && !holds.has(window)) {
       // Kept on the screen as it grows.
       const b = window.getBounds();
       window.setBounds({ x: Math.max(area.x, Math.min(b.x, area.x + area.width - size[0])), y: Math.max(area.y, Math.min(b.y, area.y + area.height - size[1])), width: size[0], height: size[1] });

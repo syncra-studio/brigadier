@@ -116,7 +116,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     }
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, since: req["since"] as? Int ?? 0, shown: req["screen"] as? [Double], udid: udid,
-      screen: Sim.screen(device))
+      turns: Frames.turns(device), screen: Sim.screen(device))
     return [:]
   case "touches":
     try HID.connection(device).touches(req["points"] as? [[String: Any]] ?? [])
@@ -147,9 +147,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
     }
-    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
-    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double], udid: udid,
-      screen: Sim.screen(device))
+    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double],
+      turns: Frames.turns(device), screen: Sim.screen(device))
     return [:]
   case "keys":
     // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).
@@ -163,13 +162,11 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     }
     return [:]
   case "button" where ["rotate", "rotate-left"].contains(req["name"] as? String):
-    // A quarter turn right (clockwise, Simulator's ⌘→) or left (⌘←); counted here as quarter turns left, so a helper
-    // that starts again starts from upright.
-    // shortcut: the turn isn't read back from the device, so one made in Simulator.app is missed; read CoreDevice's displayinfo (idb) when that matters.
+    // A quarter turn right (clockwise, Simulator's ⌘→) or left (⌘←) from where the device is, in quarter turns left.
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    let turns = (Frames.turns(device) + (req["name"] as? String == "rotate-left" ? 1 : 3)) % 4
     Frames.lock.lock()
-    let turns = ((Frames.turns[udid] ?? 0) + (req["name"] as? String == "rotate-left" ? 1 : 3)) % 4
-    Frames.turns[udid] = turns
+    Frames.asked[udid] = (turns, .now() + .seconds(1))
     Frames.lock.unlock()
     try HID.purple(device, [1, 3, 2, 4][turns])
     // The views hear the turn now, whether or not the screen redraws.
