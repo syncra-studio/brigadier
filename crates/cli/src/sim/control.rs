@@ -404,7 +404,7 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     if !session.is_empty() {
         super::holder::try_lease(data, session, device);
     }
-    let _booting = Booting::start(device);
+    let _booting = (!d.booted).then(|| Booting::start(device));
     // Started here: Brigadier's to shut down. One already up is the owner's and stays up.
     let mine = !d.booted && !d.booting;
     if mine {
