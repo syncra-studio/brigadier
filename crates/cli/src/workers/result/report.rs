@@ -388,7 +388,7 @@ pub(in crate::workers) fn write_as(
     }
     if !direct && error.is_none() {
         // Its turn's screen recordings, which play in its lead's reply.
-        text += &crate::sim::played(data, wid, f.end(turn).map(|e| e.began), &text);
+        text += &crate::sim::played(data, wid, turn, f.end(turn).map(|e| e.began), &text);
         text += &format!("\n`brigadier read {wid}` for more.");
     }
     // A lead that waited on this result often went on without ticking its list [D441].
