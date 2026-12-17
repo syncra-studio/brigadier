@@ -1,22 +1,23 @@
 brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and testing apps.
 
 Quick start:
-  1. brigadier sim boot [ios|android]                 reuse this chat's device, else boot one and wait till it's settled
+  1. brigadier sim boot [ios|android] [--device "<name>"]   the device the user named, by name; else this chat's, else a free one, booted and settled
   2. brigadier sim launch /abs/path/App.app            install a build and start it (an .apk on Android, or a bundle id)
   3. brigadier sim run 'tap "Sign in" --expect "Welcome"' 'type "Email" "a@b.co"' 'wait "Inbox"'
   4. brigadier sim shutdown                            when you're done; archiving or deleting the chat does it too
 
-Who runs what: a chat's lead runs the lifecycle, app and read verbs itself and holds nothing by them, so its workers drive at once: list, boot, shutdown, create, delete, erase, install, uninstall, launch, terminate, apps, show, hide, snapshot, screenshot, logs. A worker drives the screen and conditions: tap, type, credentials, fill, key, swipe, pinch, twist, run, wait, alert, open, set, permission, location, push, appearance, status-bar, clipboard, add-media. Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
+Who runs what: a chat's lead runs the lifecycle, app and read verbs itself and holds nothing by them, so its workers drive at once: list, boot, shutdown, create, delete, erase, install, uninstall, launch, terminate, apps, show, hide, release, snapshot, screenshot, logs. A worker drives the screen and conditions: tap, type, credentials, fill, key, swipe, pinch, twist, run, wait, alert, open, set, permission, location, push, appearance, status-bar, clipboard, add-media, record. Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
 
 Devices:
   brigadier sim list                          name, OS, booted|booting|shut down, who has it, UDID or AVD name
   brigadier sim boot [ios|android] [--device <name|udid>]   ios takes an iPad when there's no iPhone
   brigadier sim shutdown
-  brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--choices]   only when the owner asks for a new device; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10
+  brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]   only when the owner asks for a new device; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10, named as its model
   brigadier sim delete --device <name|udid>   from disk; refused while another session has it
   brigadier sim erase [--device <name|udid>]  wipe its content and settings; it's left shut down
   brigadier sim show [--in panel|pip|window] [--corner tl|tr|bl|br]   bring its view in sight where the owner has it; --in only when the user asked for that place
   brigadier sim hide                          close its view; it stays attached and running
+  brigadier sim release                       let go of it: its view closes, it keeps running, no longer this chat's
 
 Apps:
   brigadier sim install </abs/path/App.app|app.apk>   an iOS simulator build (xcodebuild -sdk iphonesimulator), or an APK
@@ -34,20 +35,21 @@ Reading and driving:
   brigadier sim type [<ref>|id:<identifier>|"words"] "<text>"   into that field (tapped first), else the focused one
   brigadier sim credentials [<site>]          the Vault's saved logins: ids and labels, never a secret
   brigadier sim fill [<ref>|x,y] --credential <id> [--field password|username|both]   types it into that field (tapped first), else the focused one, privately; you see only a receipt
-  brigadier sim key <return|escape|delete|tab|up|down|left|right|cmd+a…|home|switcher|lock|volume-up|volume-down|shake>   back on Android; action and siri on iOS
+  brigadier sim key <return|escape|delete|tab|up|down|left|right|cmd+a…|home|switcher|lock|volume-up|volume-down|shake|rotate|rotate-left>   back on Android; action and siri on iOS; rotate turns it a quarter right
   brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down; iOS: --edge bottom|left|right|top
   brigadier sim pinch <in|out|<scale>> [--at x,y]   ·   twist <degrees> [--at x,y]
   brigadier sim wait "<words>" [--for <secs>]   Done once the words are on screen (8 s by default, at most 100)
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; one diff at the end
   brigadier sim alert <accept|dismiss>         answer a system popup
   brigadier sim screenshot                    only when you or the user need to see it; its file's path comes back, with the line that shows it to the user in your reply
+  brigadier sim record start|stop             a video of the screen; stop gives its file's path with the line that shows it to the user; your turn's end stops it too
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
 
 Conditions:
   brigadier sim permission <bundle id|package> <name> grant|revoke|reset   iOS: simctl privacy's names; Android: camera, microphone, location, contacts, notifications or android.permission.<X>
   brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json> (iOS)   ·   appearance <light|dark>
-  brigadier sim status-bar <live|941|full>    ·   clipboard [get|set "<text>"]   ·   add-media </abs/path/photo-or-video>
-  brigadier sim set <what> <value…>          answered with what the device reads after it, or Sent where nothing reads it back:
+  brigadier sim status-bar <live|941|full>    ·   clipboard [get|set "<text>"]   ·   add-media </abs/path/file>   (a photo or video to the library, any other file to the front app's Documents, or Download on Android)
+  brigadier sim set [<what> <value…>]        alone: what this device takes and what its switches read; else answered with what it reads after, or Sent where nothing reads it back:
       both: location <lat,lon> · route <file.gpx|file.kml>|stop · biometric match|nomatch · text-size <scale> (1 is normal)
       Android: battery [<0-100>] [charging|unplugged] · signal <0-4> · data on|off · wifi on|off · airplane on|off · sound on|off · call <number>|hangup · sms <from> "<text>" · sensor <name> <x,y,z> · posture closed|half|open · trim-memory <package> running-low|running-critical|hidden
       iOS: location clear · route "City Run"|"City Bicycle Ride"|"Freeway Drive"|Apple · biometric enrolled on|off · memory warning · contrast on|off · text-size extra-small…accessibility-extra-extra-extra-large · reduce-motion on|off
