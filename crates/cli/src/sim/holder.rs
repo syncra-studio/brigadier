@@ -114,12 +114,13 @@ pub(super) fn active_lease(data: &Path, udid: &str) -> Option<String> {
 }
 
 /// Active turn drive for `me` (in `chat`) on `udid`, unless another agent is driving it or another
-/// live chat holds its lease. Also establishes `chat`'s sticky lease. Whether it newly took hold.
+/// live chat holds its lease. Also establishes `chat`'s sticky lease. Whether it newly took hold,
+/// or `me` turned to it from another device.
 pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool, String> {
     if let Some(other) = active_lease(data, udid).filter(|c| c != chat) {
         return Err(other);
     }
-    let (new_drive, new_lease) = {
+    let (new_drive, new_lease, turned) = {
         let mut held = lock(&HELD);
         let held = held.get_or_insert_default();
         if let Some(other) = held.get(udid)
@@ -127,6 +128,10 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
         {
             return Err(other.runner.clone());
         }
+        let last = lock(&LAST)
+            .get_or_insert_default()
+            .insert(me.into(), udid.into());
+        let turned = last.as_deref() != Some(udid);
         let new_drive = held
             .insert(
                 udid.into(),
@@ -149,7 +154,7 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
         } else {
             false
         };
-        (new_drive, new_lease)
+        (new_drive, new_lease, turned)
     };
     if new_drive {
         super::live::held(udid);
@@ -158,8 +163,11 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
         super::views::tell_lease(udid, Some(chat));
     }
     busy(chat);
-    Ok(new_drive || new_lease)
+    Ok(new_drive || new_lease || turned)
 }
+
+/// By runner, the device it acted on last this turn.
+static LAST: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 /// By chat, the device its Devices panel last followed its agent to.
 static FOLLOWED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
@@ -291,6 +299,9 @@ pub(super) fn read(me: &str, udid: &str) {
 
 /// `me`'s turn ended: releases active turn drives and screen readers, while preserving sticky leases.
 pub(super) fn release(me: &str) {
+    if let Some(last) = lock(&LAST).as_mut() {
+        last.remove(me);
+    }
     let read = (lock(&READ).as_mut())
         .and_then(|r| r.remove(me))
         .unwrap_or_default();

@@ -250,6 +250,35 @@ pub fn answer(item: &Value) -> Option<String> {
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
+/// What the user still says in session `dir`, as `plain` text: their messages and card answers,
+/// none a rewind dropped.
+pub fn user_said(dir: &Path) -> Vec<String> {
+    let mut all = vec![];
+    let _ = crate::rewind::read_active(dir, |i| {
+        if i["kind"] == "input" && i["origin"] == "user" {
+            let text = answer(i).unwrap_or_else(|| i["text"].as_str().unwrap_or("").into());
+            all.push(plain(&text));
+        }
+    });
+    all
+}
+
+/// Lowercase text with its whitespace collapsed, for matching the user's words.
+pub fn plain(t: &str) -> String {
+    t.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Whether `quote` is three or more words the user wrote in session `dir`, as they wrote them: an
+/// agent's `--asked` for what Brigadier keeps for the user to ask [D21]. Brigadier can't judge
+/// intent; the refusal says when to use it.
+pub fn user_asked(dir: &Path, quote: &str) -> bool {
+    let q = plain(quote.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace()));
+    q.split(' ').count() >= 3 && user_said(dir).iter().any(|t| t.contains(&q))
+}
+
 /// An answer or an Overnight decision, from the log or a fork's copy, by the reference a hand-off
 /// gives it, as the user's entry or the one who gave it. Nothing
 /// indexes it; only the log keeps it.

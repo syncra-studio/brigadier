@@ -2,6 +2,7 @@
 //! [D50]. A lead's device driving goes to a worker, unless the user asked the lead [D21, D22].
 
 use super::*;
+use brigadier_core::archive::{plain, user_said};
 
 /// The effective `(agent, model, routed_job, unasked_model)` from `check`.
 pub(super) type Checked = (
@@ -323,27 +324,6 @@ fn words(text: &str, name: &str) -> bool {
     })
 }
 
-/// What the user still says in session `dir`, lowercased: their messages and card answers, none a
-/// rewind dropped.
-fn user_said(dir: &Path) -> Vec<String> {
-    let mut all = vec![];
-    let _ = core::rewind::read_active(dir, |i| {
-        if i["kind"] == "input" && i["origin"] == "user" {
-            let text = core::archive::answer(i).unwrap_or_else(|| str_of(i, "text").into());
-            all.push(text.to_lowercase());
-        }
-    });
-    all
-}
-
-/// Normalized lowercase text with collapsed whitespace, for matching `--asked` quotes.
-fn plain(t: &str) -> String {
-    t.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
 /// Whether `text` names `agent` by its id, short label or full label.
 fn names_agent(text: &str, agent: &str) -> bool {
     let mut names = vec![agent.to_lowercase()];
@@ -380,7 +360,7 @@ pub(super) fn agent(
             let n = q.split(' ').filter(|w| !w.is_empty()).count();
             n >= 3 || (n >= 2 && names_agent(q, agent))
         });
-    if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| plain(t).contains(&q))) {
+    if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| t.contains(&q))) {
         return Ok(Some(agent.into()));
     }
     if from_model {
@@ -403,13 +383,16 @@ pub(super) fn agent(
 /// default jobs can't be removed, so `job_for` always has one.
 pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String]) -> Option<String> {
     let spec = core::load(data, me).ok().filter(|s| !s.naked)?;
-    let quote = asked_at(args).and_then(|i| args.get(i + 1));
-    let quote = quote.map(|q| plain(q.trim_matches(|c: char| c == '"' || c.is_whitespace())));
-    let ok = quote.filter(|q| q.split(' ').count() >= 3);
-    if ok.is_some_and(|q| user_said(&spec.dir).iter().any(|t| plain(t).contains(&q))) {
+    if user_asked(&spec.dir, args) {
         return None;
     }
     super::job_for(data, words)
+}
+
+/// Whether `args`' `--asked` quotes three or more words the user wrote in session `dir` [D21].
+pub(crate) fn user_asked(dir: &Path, args: &[String]) -> bool {
+    let quote = asked_at(args).and_then(|i| args.get(i + 1));
+    quote.is_some_and(|q| core::archive::user_asked(dir, q))
 }
 
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the

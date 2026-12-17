@@ -156,7 +156,6 @@ pub(in crate::sim) fn run(
         _ => Spot::Stay,
     };
     let placed = views::place(data, chat, &d.udid, spot)?;
-    crate::sim::holder::followed(chat, &d.udid);
     let into = placed.now;
     let off = match d.booted {
         true => "",
@@ -177,6 +176,7 @@ pub(in crate::sim) fn run(
             None => format!("Done: {} had no view open; nothing changed.", d.name),
         });
     }
+    crate::sim::holder::followed(chat, &d.udid);
     if into == "panel" {
         let args = ["panel", &placed.chat, "view", "device"].map(String::from);
         crate::panel::run(data, &args).map_err(|e| e.to_string())?;

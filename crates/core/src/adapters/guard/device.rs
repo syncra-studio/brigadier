@@ -1,7 +1,10 @@
-//! The devices' guard: an agent's shell command that drives or reads an iOS Simulator's or Android
-//! emulator's screen itself is refused for `brigadier sim`'s verb, so the device's view shows who
-//! is working there, and its owner can follow and take over. Only what `brigadier sim` does is
-//! refused: building, installing, launching, logs and the rest stay the agent's.
+//! The devices' guard: an agent's shell command that opens, boots, shuts down, creates, deletes or
+//! erases an iOS Simulator or Android emulator, or drives or reads its screen, itself is refused for
+//! `brigadier sim`'s verb, so the device's view shows who is working there, and its owner can follow
+//! and take over; unless the user asked for it in this session. Building, testing, installing,
+//! launching, logs and the rest stay the agent's: they open no window, and the device shows them.
+
+use std::path::Path;
 
 /// Its refusal, naming the command and the `brigadier sim` verbs that do it.
 fn refusal(what: &str, verbs: &[&str]) -> String {
@@ -14,13 +17,45 @@ fn refusal(what: &str, verbs: &[&str]) -> String {
         false => format!("{} or {last}", named.join(", ")),
     };
     format!(
-        "Refused: `{what}` drives or reads the device outside Brigadier, where the user can't follow or take over. Use {way}; `brigadier help sim` says how."
+        "Refused: `{what}` runs a device outside Brigadier, where the user can't follow or take over. Use {way}; `brigadier help sim` says how. Only if the user asked you in this session to do it outside Brigadier, end the command with `# --asked \"<their words, as they wrote them>\"`."
     )
 }
 
 /// Reads wrappers and shell scripts the way the agent CLI guard does.
 pub fn drives(command: &str) -> Option<String> {
     super::started(command, &program, 0, cfg!(windows))
+}
+
+/// `drives`, unless the command quotes after `--asked` three or more words the user wrote in
+/// session `dir` [D21]: `open -a Simulator # --asked "open the real simulator"`.
+pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
+    let why = drives(command)?;
+    let quote = command
+        .split_once("--asked")
+        .map(|(_, q)| q.lines().next().unwrap_or(""));
+    match quote {
+        Some(q) if dir.is_some_and(|d| crate::archive::user_asked(d, q)) => None,
+        Some(_) => Some(format!(
+            "Those aren't three or more words the user wrote in this session. {why}"
+        )),
+        None => Some(why),
+    }
+}
+
+/// Apple's Simulator or Device Hub, or the Android emulator's own window, by its app's or
+/// program's name, `.app` cut.
+pub fn outside_app(name: &str) -> bool {
+    let name = name
+        .trim_end_matches('/')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name);
+    let name = name.to_ascii_lowercase();
+    let name = name.strip_suffix(".app").unwrap_or(&name);
+    matches!(
+        name,
+        "simulator" | "device hub" | "devicehub" | "devicestrampoline" | "android emulator"
+    ) || name.starts_with("qemu-system-")
 }
 
 /// Shell redirections and their targets disappear before the program sees its arguments.
@@ -58,7 +93,26 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         file.to_string()
     };
     let file = file.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
-    match file.strip_suffix(".exe").unwrap_or(&file) {
+    let file = file.strip_suffix(".exe").unwrap_or(&file);
+    match file {
+        // Simulator.app's or Device Hub.app's own program, run by its path.
+        "simulator" | "devicehub" | "devicestrampoline" => Some(refusal(file, &["boot", "show"])),
+        "open" => {
+            let raw: Vec<String> = words.collect();
+            (super::steer::opens_simulator(&raw))
+                .then(|| refusal(&format!("open {}", raw.join(" ")), &["boot", "show"]))
+        }
+        // Headless (`-no-window`) opens no window: the device shows nowhere, so it's left alone.
+        "emulator" => {
+            let raw: Vec<String> = words.collect();
+            (super::steer::boots_emulator(&raw) && !raw.iter().any(|a| a == "-no-window"))
+                .then(|| refusal(&format!("emulator {}", raw.join(" ")), &["boot", "show"]))
+        }
+        "avdmanager" => match verb(&mut words, &["--sdk_root"])?.as_str() {
+            "create" => Some(refusal("avdmanager create", &["create"])),
+            "delete" => Some(refusal("avdmanager delete", &["delete"])),
+            _ => None,
+        },
         "simctl" => simctl(&mut words),
         "idb" => idb(&mut words),
         "adb" => adb(&mut words),
@@ -104,6 +158,14 @@ fn scrcpy(words: &mut impl Iterator<Item = String>) -> Option<String> {
 
 fn simctl(words: &mut impl Iterator<Item = String>) -> Option<String> {
     let command = verb(words, &["--set", "--profiles"])?;
+    let lifecycle = match command.as_str() {
+        "boot" | "shutdown" | "create" | "delete" | "erase" => Some(command.as_str()),
+        "bootstatus" if words.any(|w| w == "-b") => Some("boot"),
+        _ => None,
+    };
+    if let Some(verb) = lifecycle {
+        return Some(refusal(&format!("simctl {command}"), &[verb]));
+    }
     let _device = verb(words, &[])?;
     let action = verb(words, &[])?;
     match (command.as_str(), action.as_str()) {
@@ -216,6 +278,7 @@ fn emulator(words: &mut impl Iterator<Item = String>) -> Option<String> {
         ("sms", "send") => &["set sms"],
         ("power", "ac" | "capacity") => &["set battery"],
         ("sensor", "set") => &["set sensor"],
+        ("kill", "") => &["shutdown"],
         ("fold" | "unfold", "") => &["set posture"],
         ("posture", _) if action.parse::<u8>().is_ok() => &["set posture"],
         _ => return None,
@@ -246,6 +309,20 @@ mod tests {
             "'bash' '-lc' 'xcrun simctl io booted screenshot x.png'",
             "sh -c \"timeout 5 adb shell input keyevent 4\"",
             "eval 'xcrun simctl io booted screenshot x.png'",
+            "open -a Simulator",
+            "open -a \"Device Hub\"",
+            "open -b com.apple.dt.Devices",
+            "open \"$(xcode-select -p)/Applications/Simulator.app\" --args -CurrentDeviceUDID X",
+            "/Applications/Xcode.app/Contents/Applications/DeviceHub.app/Contents/MacOS/DevicesTrampoline",
+            "xcrun simctl boot 'iPhone 16' && xcrun simctl install booted App.app",
+            "xcrun simctl shutdown all; xcrun simctl erase all",
+            "xcrun simctl create x com.apple.CoreSimulator.SimDeviceType.iPhone-16",
+            "xcrun simctl delete unavailable",
+            "xcrun simctl bootstatus X -b",
+            "emulator -avd Pixel_9 -no-snapshot",
+            "$ANDROID_HOME/emulator/emulator @Pixel_9 &",
+            "avdmanager create avd -n x -k 'system-images;android-35;google_apis;arm64-v8a'",
+            "adb emu kill",
         ] {
             assert!(drives(c).is_some(), "{c}");
         }
@@ -255,7 +332,7 @@ mod tests {
     fn allows_the_rest_and_briefs() {
         for c in [
             "xcrun simctl list devices",
-            "xcrun simctl boot 'iPhone 16' && xcrun simctl install booted App.app",
+            "xcrun simctl install booted App.app",
             "xcrun simctl launch booted com.x.app",
             "xcrun simctl io booted recordVideo v.mov",
             "xcrun simctl openurl booted myapp://x",
@@ -267,7 +344,12 @@ mod tests {
             "adb devices; adb reverse tcp:8081 tcp:8081",
             "adb push a /sdcard/a && adb pull /sdcard/b",
             "adb shell am start -n com.x/.Main",
-            "adb emu kill",
+            "adb -s R5CR12345 emu kill",
+            "emulator -list-avds; emulator -avd Pixel_9 -no-window",
+            "open -a Xcode; open index.html",
+            "avdmanager list avd",
+            "xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=X'",
+            "./gradlew installDebug",
             "npx expo run:ios; npx react-native run-android; flutter run",
             "grep -rn 'simctl io' src",
             "brigadier sim screenshot",
