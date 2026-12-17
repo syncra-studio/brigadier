@@ -86,7 +86,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </View>
       )}
       {session ? (
-        <Rows key={`${key}\n${flat}`} flat={flat} mac={pk} session={session} pad={pad} head={problem ? 0 : head} />
+        <Rows key={`${key}\n${flat}`} flat={flat} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} />
       ) : status === "loading" ? (
         <View style={[styles.fill, { paddingTop: head }]}>
           {start ? null : <Skeleton words="Opening chat" />}
@@ -159,7 +159,7 @@ function seen(id: string, finished: number) {
 }
 
 /** Rows of a session, newest at the bottom; scrolling up past the first loads the page before it. */
-function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: boolean; mac: string; session: Session; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
+function Rows({ flat, mac, session, ready, onOlder = older, pad, head = 0 }: { flat: boolean; mac: string; session: Session; /** The computer's own read, not only the rows kept on the phone. */ ready: boolean; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
   const make = useMemo(lineMaker, []);
   const [back] = useState(() => {
     const saved = threadPlace(mac, session.id);
@@ -257,13 +257,17 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
     if (!placed && (!hasAnchor || height.current + inset.current <= view.current)) setPlaced(true);
   };
   const drawn = useRef(lines);
+  const kept = useRef(!ready);
   const fresh = useMemo(() => {
     const came = smooth ? cameUnder(drawn.current, lines) : [];
     drawn.current = lines;
+    // The computer's first read over the rows kept on the phone: what it adds under them is no news, so it shows at once, not faded in.
+    const first = kept.current && ready;
+    if (ready) kept.current = false;
     // Many at once, a chat last seen when it was shorter: only the newest again, with no fade, not drawn down to batch by batch.
     const many = flat && came.length > PAGE;
     if (many) startAt(lines.length - PAGE);
-    return new Set(many ? [] : came);
+    return new Set(many || first ? [] : came);
   }, [lines]);
   // A row the flat list doesn't hold yet: shown from a little above it, and gone to once measured.
   const reach = (at: number) => {
