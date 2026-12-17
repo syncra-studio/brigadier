@@ -76,6 +76,12 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
         match a {
             // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
             v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
+            // Text to type or put on the clipboard is the text, flag-shaped or not: only its verb's own flags are flags.
+            v if (w.verb == "type" || w.verb == "clipboard" && w.rest.first() == Some(&"set"))
+                && !matches!(v, "--json" | "--device" | "--expect") =>
+            {
+                w.rest.push(v)
+            }
             "--json" => w.json = true,
             f @ ("--interactive" | "--ids" | "--choices") => w.flag.push((f, "")),
             // After `--`, all is the app's own arguments.
@@ -83,10 +89,6 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
             f if VALUED.split(' ').any(|v| v == f) => {
                 let v = it.next().ok_or(format!("{f} takes a value."))?;
                 w.flag.push((f, v));
-            }
-            // Text to type or put on the clipboard is the text, flag-shaped or not.
-            v if w.verb == "type" || w.verb == "clipboard" && w.rest.first() == Some(&"set") => {
-                w.rest.push(v)
             }
             f if f.starts_with("--") && f != "--errors" => {
                 return Err(format!("No flag {f}: brigadier sim --help."));

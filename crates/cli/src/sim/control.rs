@@ -237,7 +237,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             }
             Ok(json!({"path": file}))
         }
-        "record" if req["value"] == true => record::ios(d),
+        "record" if req["value"] == true => record::ios(d, req["into"].as_str()),
         "record" => record::finish(d),
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
@@ -374,7 +374,7 @@ fn droid(
             }
             Ok(json!({"path": file}))
         }
-        "record" if req["value"] == true => record::droid(serial, d),
+        "record" if req["value"] == true => record::droid(serial, d, req["into"].as_str()),
         "record" => record::finish(d),
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),

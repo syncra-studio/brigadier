@@ -35,13 +35,23 @@ pub(in crate::sim) const LEADS: [&str; 17] = [
 /// A `shutdown` of a device Brigadier didn't start: it was the owner's, so it stays up and is only
 /// let go of here, as `hide` and putting it down would.
 pub(super) fn leave_running(data: &Path, chat: &str, me: &str, d: &Device) -> String {
+    let saved = kept(data, me, d);
     let _ = views::place(data, chat, &d.udid, Spot::Hide);
     crate::sim::holder::put_down(me, &d.udid);
     crate::sim::screen::forget(me, Some(&d.udid));
     format!(
-        "Not shut down: {} was running before Brigadier used it, so it's left running and is no longer attached to this chat; the owner can shut it down from the device menu.",
+        "Not shut down: {} was running before Brigadier used it, so it's left running and is no longer attached to this chat; the owner can shut it down from the device menu.{saved}",
         d.name
     )
+}
+
+/// The line giving `me`'s recording on `d`, stopped as `record stop` would, before it's let go of.
+fn kept(data: &Path, me: &str, d: &Device) -> String {
+    match crate::sim::act::stop(data, me, d) {
+        Ok(Some(l)) => format!("\n{l}"),
+        Ok(None) => String::new(),
+        Err(e) => format!("\n{e}"),
+    }
 }
 
 /// `release`, the panel's close: its view closes and the device keeps running, no longer this
@@ -59,11 +69,12 @@ pub(super) fn release(data: &Path, chat: &str, me: &str, d: &Device) -> Result<S
     {
         return Err(format!("Not sent: {} isn't attached to this chat.", d.name));
     }
+    let saved = kept(data, me, d);
     let _ = views::place(data, chat, &d.udid, Spot::Hide);
     holder::put_down(me, &d.udid);
     crate::sim::screen::forget(me, Some(&d.udid));
     Ok(format!(
-        "Done: {} is no longer attached to this chat and keeps running; brigadier sim boot --device \"{}\" takes it back.",
+        "Done: {} is no longer attached to this chat and keeps running; brigadier sim boot --device \"{}\" takes it back.{saved}",
         d.name, d.name
     ))
 }

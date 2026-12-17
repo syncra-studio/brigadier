@@ -13,7 +13,7 @@ pub(super) mod secrets;
 mod typed;
 use aim::{focused, landed, target};
 pub(super) use buttons::read_back;
-pub(super) use record::{record, turn_ended};
+pub(super) use record::{record, stop, turn_ended};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;

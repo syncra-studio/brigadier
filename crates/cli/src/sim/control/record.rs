@@ -230,9 +230,13 @@ fn spawn_ready(
     })
 }
 
-/// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`.
-pub(super) fn ios(d: &simctl::Device) -> Result<Value, String> {
-    let file = desktop("Screen Recording", &d.name, "mp4", false);
+/// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`, into `into`
+/// (an agent's, in its session) or on the Desktop.
+pub(super) fn ios(d: &simctl::Device, into: Option<&str>) -> Result<Value, String> {
+    let file = into.map_or_else(
+        || desktop("Screen Recording", &d.name, "mp4", false),
+        PathBuf::from,
+    );
     let mut cmd = Command::new("/usr/bin/xcrun");
     cmd.args([
         "simctl",
@@ -258,8 +262,11 @@ pub(super) fn ios(d: &simctl::Device) -> Result<Value, String> {
 }
 
 /// Starts a full-resolution `.mp4` via Android `screenrecord`; falls back to `emu screenrecord` `.webm`.
-pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
-    let mut file = desktop("Screen Recording", &d.name, "mp4", false);
+pub(super) fn droid(serial: &str, d: &simctl::Device, into: Option<&str>) -> Result<Value, String> {
+    let mut file = into.map_or_else(
+        || desktop("Screen Recording", &d.name, "mp4", false),
+        PathBuf::from,
+    );
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let remote = format!("{ON_DEVICE}/{name}");
     let quoted = android::quote(&remote);
