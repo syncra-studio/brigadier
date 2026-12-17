@@ -49,11 +49,23 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();
-                        // A limit mark holds for every entry on its quota, a linked profile's too [#1056].
+                        // A limit mark holds for every entry on its quota, a linked profile's and a removed login's too [#1056].
                         let (u, ids) = (usage::load(data), rows.iter().map(|r| r["id"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>());
+                        let login_off = !v["logins_off"][a.name()].is_null();
+                        let login_key = format!("{}/", a.name());
+                        let login_marked = v["limited_at"][&login_key].as_u64().unwrap_or(0);
+                        let login_until = login_off.then(|| v["limited"][&login_key].as_u64()).flatten();
                         let marks: Vec<Option<u64>> = ids
                             .iter()
-                            .map(|x| (0..rows.len()).filter(|&j| usage::one_quota(&u, a.name(), x, &ids[j])).filter_map(|j| rows[j]["limited_until"].as_u64()).max())
+                            .map(|x| {
+                                let from_rows = (0..rows.len())
+                                    .filter(|&j| usage::one_quota(&u, a.name(), x, &ids[j]))
+                                    .filter_map(|j| rows[j]["limited_until"].as_u64());
+                                let from_login = login_until
+                                    .filter(|_| usage::one_quota(&u, a.name(), x, ""))
+                                    .filter(|_| !usage::of(data, a.name(), x).iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > login_marked));
+                                from_rows.chain(from_login).max()
+                            })
                             .collect();
                         for (r, m) in rows.iter_mut().zip(marks) {
                             if let Some(m) = m {
