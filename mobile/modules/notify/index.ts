@@ -8,6 +8,8 @@ export type LiveActivityRow = {
   project: string;
   /** Its project's picked emoji or tag ("emoji:…", "tag:…"), else "". */
   icon: string;
+  /** Its project's id when its badge shows a logo: the file the card reads from the shared folder (src/lists/logos.ts). */
+  logo?: string;
   title: string;
   state: LiveActivityPhase;
   detail: string;

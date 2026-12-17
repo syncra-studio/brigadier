@@ -108,16 +108,31 @@ struct BrigadierMarkView: View {
     }
 }
 
-/// A project's badge, the app's ProjectBadge without its logo: its emoji, else its initials on its tag's or its name's hue;
-/// no project, the chat bubble.
+/// Project `id`'s logo as the phone keeps it for the card (mobile/src/lists/logos.ts): a small PNG in the App Group.
+func projectLogo(_ id: String?) -> UIImage? {
+    guard let id, !id.isEmpty,
+          let group = Bundle.main.object(forInfoDictionaryKey: "BrigadierAppGroup") as? String,
+          let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+    return UIImage(contentsOfFile: dir.appendingPathComponent("logos/\(id).png").path)
+}
+
+/// A project's badge, the app's ProjectBadge: its logo the phone kept, else its emoji, else its initials on its tag's or
+/// its name's hue; no project, the chat bubble.
 struct ProjectBadgeView: View {
     let project: String
     var size: CGFloat = 20
     var icon: String = ""
+    var logo: String? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-        if icon.hasPrefix("emoji:") {
+        if let image = projectLogo(logo) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(shape)
+        } else if icon.hasPrefix("emoji:") {
             ZStack {
                 shape.fill(LiveActivityTheme.fill)
                 Text(String(icon.dropFirst(6)))
@@ -213,7 +228,7 @@ struct ChatRowView: View {
     var body: some View {
         let accent = statusColor(for: row.state)
         let line = HStack(spacing: 8) {
-            ProjectBadgeView(project: row.project, size: 18, icon: row.icon)
+            ProjectBadgeView(project: row.project, size: 18, icon: row.icon, logo: row.logo)
             Text(rowTitle(row))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(LiveActivityTheme.chatTitle)

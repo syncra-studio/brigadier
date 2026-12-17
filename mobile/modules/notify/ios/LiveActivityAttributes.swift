@@ -11,6 +11,8 @@ public struct BrigadierSessionAttributes: ActivityAttributes {
         public var project: String
         /// The project's picked emoji or tag ("emoji:…", "tag:…"), else "".
         public var icon: String
+        /// Its project's id when its badge shows a logo: the PNG the phone keeps for it in the App Group.
+        public var logo: String?
         public var title: String
         /// "needs", "error", "working" or "done".
         public var state: String

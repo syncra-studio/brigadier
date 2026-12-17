@@ -312,6 +312,14 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
             "detail": detail,
             "at": at,
         });
+        // A picked image, or none (its folder's): the phone may keep its logo for the card, under its id.
+        if !project.is_null()
+            && project["icon"]
+                .as_str()
+                .is_none_or(|i| i.is_empty() || i.starts_with("image:"))
+        {
+            row["logo"] = r["project"].clone();
+        }
         if rank != 0 && rank != 2 {
             row["end"] = ((finished / 1000.0) as u64).max(at).into();
         }

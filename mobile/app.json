@@ -19,6 +19,11 @@
       "associatedDomains": [
         "applinks:brigadier.sh"
       ],
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.sh.brigadier.mobile"
+        ]
+      },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Face ID confirms it's you when you pair this iPhone with a computer.",

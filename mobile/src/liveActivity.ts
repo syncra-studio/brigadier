@@ -156,6 +156,8 @@ function cardOf(rows: Row[], projects: Project[], nowMs: number): { card: LiveAc
     const begun = row.sent > 0 && row.sent <= nowMs ? row.sent : Math.min(row.updated || nowMs, nowMs);
     const at = Math.floor(begun / 1000);
     const item: LiveActivityRow = { id: row.id, project: clip(of?.name ?? "", 32), icon, title: clip(row.title ?? "", 48), state, detail, at };
+    // A picked image, or none (its folder's): its logo, if kept, is in the shared folder under its id (lists/logos.ts).
+    if (of && (!of.icon || of.icon.startsWith("image:"))) item.logo = of.id;
     if (rank === 1 || rank === 3) item.end = Math.max(Math.floor(finished / 1000), at);
     listed.push({ rank, updated: row.updated ?? 0, row: item });
   }

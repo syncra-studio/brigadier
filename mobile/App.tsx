@@ -25,6 +25,7 @@ import { Sheeted } from "./src/pair/art";
 import type { Card } from "./src/pair/PairCard";
 import { reconcileShowing } from "./src/lists/Sessions";
 import { keepLogos } from "./src/lists/logos";
+import { LogoShots } from "./src/lists/rows";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { type PairStep, PairSteps } from "./src/pair/Steps";
 import { forgetLiveActivity, initLiveActivity, syncLiveActivityTokens } from "./src/liveActivity";
@@ -491,6 +492,7 @@ export default function App() {
       <Asks />
       <Intro disabled={!!sample} />
       <Lock />
+      <LogoShots />
       </View>
     </KeyboardProvider>
     </SafeAreaProvider>

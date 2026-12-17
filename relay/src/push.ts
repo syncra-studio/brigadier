@@ -21,10 +21,12 @@ export type ActivityPush = {
     working: number;
     needs: number;
     more: number;
-    rows: { id: string; project: string; icon: string; title: string; state: Phase; detail: string; at: number; end?: number }[];
+    rows: { id: string; project: string; icon: string; logo?: string; title: string; state: Phase; detail: string; at: number; end?: number }[];
   };
 };
 
+// A logo file's name the card reads (mobile/src/lists/logos.ts): a plain id, no path; any other is left off.
+const LOGO = /^[A-Za-z0-9_-]{1,64}$/;
 const PHASES = new Set(["working", "needs", "done", "error"]);
 const count = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 999;
 const time = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0;
@@ -43,7 +45,7 @@ export function parseActivity(p: Record<string, unknown>): ActivityPush | null {
     if (!r || typeof r !== "object" || typeof r.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(r.id)) return null;
     if (!text(r.project, 64) || !text(r.icon, 64) || !text(r.title, 120) || !text(r.detail, 64) || !PHASES.has(r.state as string)) return null;
     if (!time(r.at) || (r.end !== undefined && !time(r.end))) return null;
-    rows.push({ id: r.id, project: r.project as string, icon: r.icon as string, title: r.title as string, state: r.state as Phase, detail: r.detail as string, at: r.at as number, ...(r.end !== undefined ? { end: r.end as number } : {}) });
+    rows.push({ id: r.id, project: r.project as string, icon: r.icon as string, ...(typeof r.logo === "string" && LOGO.test(r.logo) ? { logo: r.logo } : {}), title: r.title as string, state: r.state as Phase, detail: r.detail as string, at: r.at as number, ...(r.end !== undefined ? { end: r.end as number } : {}) });
   }
   return {
     event: p.event,
