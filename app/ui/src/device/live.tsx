@@ -22,7 +22,7 @@ import { useBootFrom } from "./add";
 import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, bringBack, closeTab, setHolder, setLooking, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooking, useShownTimes, useViews, type Where } from "./views";
+import { around, bringBack, closeTab, setHolder, setLooking, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooks, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -73,7 +73,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const all = Array.isArray(devices) ? devices : [];
   const device = id !== undefined ? all.find((each) => each.id === id) : all[0];
   // Rust's word: another chat's agent works on it, so this chat looks on, its presses refused (live/input.rs).
-  const looking = useLooking(sessionKey, device?.id);
+  const lookingOn = useLooks(sessionKey);
+  const looking = lookingOn(device?.id);
   const leasedElsewhere = Boolean(looking);
   // Rust's word: another chat has this device's one live view (sim/views/one.rs).
   const away = device ? views.away[device.id] : undefined;
@@ -381,7 +382,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
 
   return (
     <DeviceTab
-      devices={all}
+      devices={all.map((each) => ({ ...each, looking: lookingOn(each.id) }))}
       device={device}
       place={place}
       driving={driving}
