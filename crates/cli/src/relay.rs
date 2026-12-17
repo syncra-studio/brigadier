@@ -386,26 +386,18 @@ pub(crate) fn sender(e: &core::archive::Entry) -> String {
 }
 
 /// The session's archive, oldest first: a fork's inherited copy, then its own active branch [D103].
-/// Without `steps`, only the messages: the user's, other senders' and its agent's texts, and why a
-/// turn failed, not a step's own failure.
+/// Without `steps`, only the messages: the user's, other senders', its agent's, and why a turn failed.
 pub(crate) fn archive(data: &Path, id: &str, steps: bool) -> Vec<core::archive::Entry> {
     let dir = core::session_dir(data, id);
     let mut all = core::archive::read(&dir).unwrap_or_default();
-    if steps {
-        return all;
-    }
     let mut failed = std::collections::HashSet::new();
-    if all.iter().any(|e| e.from == "error") {
-        let _ = core::archive::each(&dir, |item, at| {
-            if item["kind"] == "failed" {
-                failed.insert(at);
-            }
+    if !steps && all.iter().any(|e| e.from == "error") {
+        let _ = core::archive::each(&dir, |i, at| {
+            failed.extend((i["kind"] == "failed").then_some(at))
         });
     }
-    all.retain(|e| {
-        matches!(e.from, "user" | "agent" | "worker" | "peer")
-            || (e.from == "error" && failed.contains(&e.at))
-    });
+    let said = |e: &core::archive::Entry| matches!(e.from, "user" | "agent" | "worker" | "peer");
+    all.retain(|e| steps || said(e) || (e.from == "error" && failed.contains(&e.at)));
     all
 }
 
