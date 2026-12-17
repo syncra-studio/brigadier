@@ -6,7 +6,7 @@
 //! relay opens reaches the daemon as a gateway stream with the top bit set, its address as
 //! `relay:<ip>`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
@@ -32,14 +32,15 @@ const PONG_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(4);
 const DEADLINE: Duration = Duration::from_secs(10);
 /// The relay's opens limit is 10 a minute per address; a push it refuses waits out the minute,
-/// at most three times, inside the 300 s its signature holds.
+/// at most three times, inside the `SIGNED` its signature holds.
 const WAIT: Duration = Duration::from_secs(61);
+/// A push older than this, waiting behind others, would be refused: it's answered unsent instead.
+const SIGNED: Duration = Duration::from_secs(300);
 const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
-/// Frames waiting for a slow relay, control ones apart: a phone stream's that doesn't fit ends that
-/// stream, a control one the socket. shortcut: the phones share `DATA_QUEUE`, so one phone's burst can
-/// end another's stream; give each its own when that is seen.
+/// Frames waiting for a slow relay, control ones apart: a phone stream's that doesn't fit its own
+/// queue ends that stream alone, a control one the socket.
 const CONTROL_QUEUE: usize = 256;
-const DATA_QUEUE: usize = 4096;
+const STREAM_QUEUE: usize = 1024;
 /// Frames sent before the relay's are read again.
 const BATCH: usize = 64;
 /// Pushes waiting their turn; past it they're dropped.
@@ -66,12 +67,36 @@ type Socket = WebSocket<Box<dyn Io>>;
 /// What the daemon sends the relay: a stream (0 for a control frame), a kind and its bytes.
 type Out = (u32, u8, Vec<u8>);
 
+/// The phone streams' frames, each stream's queue apart and sent in turn, so one phone's burst
+/// never holds up or ends another's.
+#[derive(Default)]
+struct Phones {
+    queues: HashMap<u32, VecDeque<(u8, Vec<u8>)>>,
+    /// The streams with frames waiting, the next to send first.
+    turns: VecDeque<u32>,
+    /// Streams cut for falling behind, until the cut goes: nothing more of theirs goes, as it
+    /// would follow a gap. Once it went, `carry` drops theirs as a stream it doesn't know.
+    cut: HashSet<u32>,
+}
+
+impl Phones {
+    /// The next stream's oldest frame.
+    fn next(&mut self) -> Option<Out> {
+        let id = self.turns.pop_front()?;
+        let queue = self.queues.get_mut(&id)?;
+        let (kind, bytes) = queue.pop_front()?;
+        match queue.is_empty() {
+            true => _ = self.queues.remove(&id),
+            false => self.turns.push_back(id),
+        }
+        Some((id, kind, bytes))
+    }
+}
+
 /// One attempt's way out: control frames and cuts go before the phone streams' own frames.
 struct Lanes {
     control: SyncSender<Out>,
-    data: SyncSender<Out>,
-    /// Streams cut for falling behind: nothing more of theirs goes, as it would follow a gap.
-    cut: HashSet<u32>,
+    phones: Arc<Mutex<Phones>>,
 }
 
 impl Lanes {
@@ -84,10 +109,24 @@ impl Lanes {
         if id == 0 {
             return fits(&self.control, (id, kind, bytes));
         }
-        if self.cut.contains(&id) || fits(&self.data, (id, kind, bytes)) {
+        // With the attempt over, as a lane whose end is gone, nothing waits to be sent.
+        let over = Arc::strong_count(&self.phones) == 1;
+        let mut phones = lock(&self.phones);
+        let phones = &mut *phones;
+        if over || phones.cut.contains(&id) {
             return true;
         }
-        self.cut.insert(id);
+        let queue = phones.queues.entry(id).or_default();
+        if queue.len() < STREAM_QUEUE {
+            if queue.is_empty() {
+                phones.turns.push_back(id);
+            }
+            queue.push_back((kind, bytes));
+            return true;
+        }
+        phones.queues.remove(&id);
+        phones.turns.retain(|turn| *turn != id);
+        phones.cut.insert(id);
         fits(&self.control, (id, CUT, vec![]))
     }
 }
@@ -98,7 +137,7 @@ pub struct Relay {
     to: Mutex<Option<Lanes>>,
     /// The current attempt's socket, shut at once when the daemon names another URL or none.
     socket: Arc<Mutex<Option<TcpStream>>>,
-    pushes: OnceLock<SyncSender<Vec<u8>>>,
+    pushes: OnceLock<SyncSender<(Instant, Vec<u8>)>>,
 }
 
 /// A frame from the daemon for the relay: a new URL, a control frame, or a phone stream's.
@@ -107,13 +146,13 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
         // One at a time, in order: a push held back by the limit never lands after a later one,
         // whose higher counter would make the phone take it for a replay.
         let to = relay.pushes.get_or_init(|| {
-            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(PUSHES);
+            let (tx, rx) = mpsc::sync_channel::<(Instant, Vec<u8>)>(PUSHES);
             let daemon = daemon.clone();
-            thread::spawn(move || rx.iter().for_each(|bytes| push(&bytes, &daemon)));
+            thread::spawn(move || rx.iter().for_each(|(at, bytes)| push(at, &bytes, &daemon)));
             tx
         });
         // Never waited on: this thread carries every phone's frames.
-        if to.try_send(bytes).is_err() {
+        if to.try_send((Instant::now(), bytes)).is_err() {
             eprintln!("brigadier-remote: a push was dropped: too many are waiting");
         }
     } else if id == 0 && kind == RELAY {
@@ -125,11 +164,10 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
         }
         drop(slot);
         let (control, control_rx) = mpsc::sync_channel(CONTROL_QUEUE);
-        let (data, data_rx) = mpsc::sync_channel(DATA_QUEUE);
+        let phones = Arc::new(Mutex::new(Phones::default()));
         *lock(&relay.to) = (!bytes.is_empty()).then(|| Lanes {
             control,
-            data,
-            cut: HashSet::new(),
+            phones: phones.clone(),
         });
         if let Ok(url) = String::from_utf8(bytes)
             && !url.is_empty()
@@ -139,7 +177,7 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
                 relay.socket.clone(),
                 daemon.clone(),
             );
-            let rx = [control_rx, data_rx];
+            let rx = (control_rx, phones);
             thread::spawn(move || run(&url, generation, &current, &socket, &rx, &daemon));
         }
     } else if let Some(to) = &mut *lock(&relay.to)
@@ -159,7 +197,7 @@ fn run(
     generation: u64,
     current: &AtomicU64,
     socket: &Mutex<Option<TcpStream>>,
-    rx: &[Receiver<Out>; 2],
+    rx: &(Receiver<Out>, Arc<Mutex<Phones>>),
     daemon: &super::Daemon,
 ) {
     let live = || current.load(Ordering::SeqCst) == generation;
@@ -207,8 +245,8 @@ fn run(
 /// One push (relay-wire rev 4): its own socket to the push sender, apart from the relay's, so it
 /// goes with the relay off; the push's text out, the sender's answer back up unread after the
 /// push's number, or a `pushed` with the close code (0: no answer). Refused by the opens limit, it
-/// is sent again.
-fn push(bytes: &[u8], daemon: &super::Daemon) {
+/// is sent again while its signature, from `at`, still holds; so a stale one never holds up the rest.
+fn push(at: Instant, bytes: &[u8], daemon: &super::Daemon) {
     let text = String::from_utf8_lossy(bytes);
     let Some((seq, (url, text))) =
         (text.split_once('\n')).and_then(|(seq, rest)| Some((seq, rest.split_once('\n')?)))
@@ -217,13 +255,18 @@ fn push(bytes: &[u8], daemon: &super::Daemon) {
     };
     let is_limited = |a: &str| a.contains("\"code\":4429") || a.contains("\"status\":4429");
     let is_transient = |a: &str| a.contains("\"code\":0") || a.contains("\"status\":502");
-    let mut answer = once(url, text);
-    if is_transient(&answer) {
+    let holds = |wait: Duration| at.elapsed() + wait < SIGNED;
+    let mut answer = if holds(Duration::ZERO) {
+        once(url, text)
+    } else {
+        r#"{"t":"pushed","code":0}"#.into()
+    };
+    if is_transient(&answer) && holds(TRANSIENT_WAIT) {
         thread::sleep(TRANSIENT_WAIT);
         answer = once(url, text);
     }
     for _ in 0..3 {
-        if !is_limited(&answer) {
+        if !is_limited(&answer) || !holds(WAIT) {
             break;
         }
         thread::sleep(WAIT);
@@ -314,22 +357,25 @@ fn connect(url: &str, keep: &dyn Fn(TcpStream) -> bool) -> Result<Option<Socket>
 fn carry(
     ws: &mut Socket,
     live: &dyn Fn() -> bool,
-    rx: &[Receiver<Out>; 2],
+    (control, phones): &(Receiver<Out>, Arc<Mutex<Phones>>),
     daemon: &super::Daemon,
     streams: &mut HashSet<u32>,
 ) -> u16 {
-    let [control, data] = rx;
     let mut heard = Instant::now();
     let mut pong_due: Option<Instant> = None;
     while live() {
         for _ in 0..BATCH {
-            let Ok((id, kind, bytes)) = control.try_recv().or_else(|_| data.try_recv()) else {
+            let next = control.try_recv().ok().or_else(|| lock(phones).next());
+            let Some((id, kind, bytes)) = next else {
                 break;
             };
             let message = if id == 0 {
                 Message::text(String::from_utf8_lossy(&bytes).into_owned())
             } else {
                 let ends = kind == super::CLOSE || kind == CUT;
+                if kind == CUT {
+                    lock(phones).cut.remove(&id);
+                }
                 let phone = id & !TOP;
                 let known = match ends {
                     true => streams.remove(&phone),
