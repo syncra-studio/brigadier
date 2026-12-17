@@ -66,9 +66,9 @@ pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
 /// emulator, by its name: such a verb, then such a noun. XcodeBuildMCP's `boot_sim`, `open_sim`,
 /// `erase_sims` and `build_run_sim` (which opens Apple's window), ios-simulator-mcp's
 /// `open_simulator`, an Android server's `start_emulator`. Building, installing, launching an app
-/// and logs pass. The way past is the shell, where `--asked` goes.
+/// and logs pass. `add` is the way past, where `--asked` goes.
 /// shortcut: told by the tool's name, `mcp__<server>__` cut; upgrade if one slips past.
-pub fn mcp(tool: &str) -> Option<String> {
+pub fn mcp(tool: &str, add: &str) -> Option<String> {
     let name = tool
         .rsplit("__")
         .next()
@@ -94,7 +94,6 @@ pub fn mcp(tool: &str) -> Option<String> {
     };
     let lifecycle = (words.windows(2)).any(|p| verb(p[0]) && noun(p[1]));
     let way = sim_verbs(&["boot", "launch", "shutdown", "create", "erase"]);
-    let add = "do it in the shell instead, ending the command with `# --asked`";
     lifecycle.then(|| outside(&format!("`{tool}`"), &way, add))
 }
 

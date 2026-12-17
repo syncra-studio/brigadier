@@ -100,7 +100,7 @@ fn main() {
         let tool = input["tool_name"].as_str().unwrap_or_default();
         if let Some(why) =
             brigadier_core::adapters::guard::device::refused(&command, session.as_deref())
-                .or_else(|| brigadier_core::adapters::guard::device::mcp(tool))
+                .or_else(|| brigadier_core::adapters::guard::device::mcp(tool, SHELL))
                 .filter(|_| sims_on())
         {
             eprintln!("{why}");
@@ -232,6 +232,9 @@ fn complain(text: impl Display) {
 }
 
 /// Whether Simulators is on for this session's data: off, raw simctl and adb stay the agent's.
+/// The way past for an MCP tool the agent calls itself.
+const SHELL: &str = "do it in the shell instead, ending the command with `# --asked`";
+
 fn sims_on() -> bool {
     let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     let data = (session.as_deref().and_then(|d| d.parent()?.parent()))
