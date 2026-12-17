@@ -231,12 +231,12 @@ pub(crate) fn quit_check(data: &Path) -> Value {
     let (mut chats, mut workers, mut background) = (0, 0, 0);
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);
-        let Ok(f) = core::fold(&dir, true) else {
-            continue;
-        };
         if core::session::lifecycle(&dir).0.is_some() {
             continue;
         }
+        let Ok(f) = core::fold(&dir, true) else {
+            continue;
+        };
         let live = fold::live(&f.fold, owner::state(data, &id), &dir, &all);
         if core::session::busy(&f.fold, &live) {
             *if workers::link(data, &id).is_some() {

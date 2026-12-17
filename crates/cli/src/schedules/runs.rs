@@ -17,7 +17,9 @@ impl Schedule {
     /// it missed while archived doesn't run.
     pub(super) fn archive(&mut self, archived: bool, now: u64) {
         self.archived = archived;
-        if self.on && !archived {
+        if archived {
+            self.next = None;
+        } else if self.on {
             self.next = super::next_after(&self.when, now);
             self.on = self.next.is_some();
         }

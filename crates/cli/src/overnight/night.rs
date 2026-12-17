@@ -92,8 +92,10 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     }
     // Waiting on the user in a scheduled run's chat, or a worker under one; a link file each.
     let scheduled = |id: &str, r: &Value| {
-        let chat = workers::place(data, id).0;
-        r["state"] == "waiting_answer" && rows.get(&chat).is_some_and(|c| c["schedule"].is_string())
+        r["state"] == "waiting_answer"
+            && rows
+                .get(&workers::place(data, id).0)
+                .is_some_and(|c| c["schedule"].is_string())
     };
     let scheduled: Vec<_> = rows.iter().filter(|(id, r)| scheduled(id, r)).collect();
     // A scheduled Full access run's allow card has nobody to answer it: denied as the night denies one.
