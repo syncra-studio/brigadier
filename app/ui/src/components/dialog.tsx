@@ -157,7 +157,7 @@ export function DialogDescription({ className, ...props }: Omit<BaseDialog.Descr
 export function Sheet({ open, onClose, title, page, children }: { open: boolean; onClose: () => void; title: string; page?: boolean; children: ReactNode }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent frame={SHEET_FRAME} data-page={page || undefined}>
+      <DialogContent frame={SHEET_FRAME} data-sheet data-page={page || undefined}>
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {children}
       </DialogContent>

@@ -33,7 +33,8 @@ function land(reply: Record<string, any>): void {
   draw();
 }
 
-const read = () => ask({ op: "run", args: ["pins"] }, (reply) => reply.ok && land(reply));
+/** Reads Rust's pins again: one it changed on its own. */
+export const readPins = () => ask({ op: "run", args: ["pins"] }, (reply) => reply.ok && land(reply));
 // A change landed in one window: the others read Rust's again, as localStorage's write reaches them.
 const CHANGED = "pins.changed";
 
@@ -46,7 +47,7 @@ function pump(): void {
     if (reply.error === "disconnected") return void (action.out = false);
     pending.shift();
     if (reply.ok) (land(reply), localStorage.setItem(CHANGED, String(rev)));
-    else (draw(), showToast(PIN_WORDS.failed(String(reply.error ?? "it failed")), { tone: "error" }), read());
+    else (draw(), showToast(PIN_WORDS.failed(String(reply.error ?? "it failed")), { tone: "error" }), readPins());
     pump();
   });
 }
@@ -65,9 +66,9 @@ export function usePinsFromRust(): void {
   const { daemon } = useDaemon();
   useEffect(() => {
     if (!daemon) return;
-    read();
+    readPins();
     pump();
-    const onFocus = () => pending.length === 0 && read();
+    const onFocus = () => pending.length === 0 && readPins();
     const onChanged = (event: StorageEvent) => event.key === CHANGED && onFocus();
     window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onChanged);

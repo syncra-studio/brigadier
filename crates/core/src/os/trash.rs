@@ -149,8 +149,12 @@ pub(crate) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
 /// - Clears read-only attributes on Windows (e.g. `.git/objects/pack/*`) and `0o555` dirs on Unix.
 /// - Retries transient Windows sharing violations / `ENOTEMPTY` with short backoff.
 /// - Falls back to windowless `icacls /reset` on Windows only if ACLs block the owner.
+/// - A path already gone, say by a second delete of the same session racing this one, is removed.
 pub(crate) fn remove_tree_resilient(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
+    let meta = match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        meta => meta?,
+    };
     if !meta.file_type().is_dir() {
         return remove_file_resilient(path);
     }

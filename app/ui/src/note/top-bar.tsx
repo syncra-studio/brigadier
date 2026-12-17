@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { ChevronDown, Copy } from "../icons";
+import { ChevronDown, Copy, Folder } from "../icons";
 import { SimpleSmile, SquarePlus } from "../icons/note";
 import { Download, Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
+import { useProjects } from "../projects/projects";
+import { ProjectBadge } from "../sidebar/row";
 import { EMOJI, headOf, NOTE_WORDS } from "../../../shared/notes";
 import { PIN_WORDS } from "../../../shared/pins";
 import { applyBlock, BLOCKS } from "./blocks";
@@ -73,8 +75,41 @@ export function downloadNote(content: Content, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 0);
 }
 
+export const NO_PROJECT = "No project";
+
+/** Every project and none, the note's own marked: picking another moves it there. */
+function ProjectItems({ item, project, onMove }: { item?: string; project: string; onMove: (to: string) => void }) {
+  const projects = useProjects()?.filter((each) => !each.pending) ?? [];
+  return (
+    <DropdownMenuRadioGroup value={project} onValueChange={onMove}>
+      {[{ id: "", name: NO_PROJECT }, ...projects].map((each) => (
+        <DropdownMenuRadioItem key={each.id} value={each.id} className={item}>
+          <ProjectBadge {...each} name={each.id ? each.name : null} />
+          <span className="min-w-0 truncate">{each.name}</span>
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  );
+}
+
+/** The note's project, or that it has none: picking another moves the note there, and typing goes on. */
+function ProjectChip({ project, onMove, editor }: { project: string; onMove?: (to: string) => void; editor: () => LexicalEditor | null }) {
+  const at = useProjects()?.find((each) => each.id === project);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger disabled={!onMove} render={<button type="button" data-slot="note-project" aria-label={`Project: ${at?.name ?? NO_PROJECT}`} className="note-capsule note-file-button max-w-48" />}>
+        <ProjectBadge {...at} name={at?.name ?? null} />
+        <span className="min-w-0 truncate text-label">{at?.name ?? NO_PROJECT}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="note-menu" aria-label="Move to project" finalFocus={() => editor()?.getRootElement() ?? true}>
+        <ProjectItems project={project} onMove={onMove!} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** A note's File actions: in its tab's File menu, and its sidebar row's ⋯ and right-click menus alike. `item` is each row's look. */
-export function NoteFileItems({ item, pinned, sidebarPinned, onRename, onPin, onSidebarPin, onCopy, onDownload, onDelete }: { item?: string; pinned?: boolean; sidebarPinned?: boolean; onRename?: () => void; onPin?: () => void; onSidebarPin?: () => void; onCopy: () => void; onDownload: () => void; onDelete: () => void }) {
+export function NoteFileItems({ item, pinned, sidebarPinned, project, onMove, onRename, onPin, onSidebarPin, onCopy, onDownload, onDelete }: { item?: string; pinned?: boolean; sidebarPinned?: boolean; project: string; onMove?: (to: string) => void; onRename?: () => void; onPin?: () => void; onSidebarPin?: () => void; onCopy: () => void; onDownload: () => void; onDelete: () => void }) {
   return (
     <>
       {onRename && (
@@ -95,6 +130,17 @@ export function NoteFileItems({ item, pinned, sidebarPinned, onRename, onPin, on
           {sidebarPinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
         </DropdownMenuItem>
       )}
+      {onMove && (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className={item}>
+            <Folder aria-hidden />
+            Move to project
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <ProjectItems item={item} project={project} onMove={onMove} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
       <DropdownMenuItem className={item} onClick={onCopy}>
         <Copy aria-hidden />
         Copy as Markdown
@@ -113,7 +159,7 @@ export function NoteFileItems({ item, pinned, sidebarPinned, onRename, onPin, on
 }
 
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
-export function NoteTopBar({ content, getContent, name, listing, editor, sidebarPinned, onSidebarPin, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
+export function NoteTopBar({ content, getContent, name, listing, editor, sidebarPinned, project, onMove, onSidebarPin, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -149,6 +195,8 @@ export function NoteTopBar({ content, getContent, name, listing, editor, sidebar
             item={item}
             sidebarPinned={sidebarPinned}
             onSidebarPin={onSidebarPin}
+            project={project}
+            onMove={onMove}
             onRename={onRename && (() => (renaming.current = true))}
             onCopy={() => void copyNote(getContent ? getContent() : content).then(setNotice)}
             onDownload={() => downloadNote(getContent ? getContent() : content, name)}
@@ -171,6 +219,7 @@ export function NoteTopBar({ content, getContent, name, listing, editor, sidebar
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <ProjectChip project={project} onMove={onMove} editor={editor} />
       {notice && <span role="status" className="note-notice">{notice}</span>}
       <ConfirmDialog
         open={deleting}

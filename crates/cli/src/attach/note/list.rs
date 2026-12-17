@@ -95,7 +95,7 @@ fn load_cached(path: &Path) -> Option<CachedNote> {
 }
 
 /// The folder's pinned notes, one id a line in `.pins`.
-fn pins(dir: &Path) -> Vec<String> {
+pub(super) fn pins(dir: &Path) -> Vec<String> {
     (fs::read_to_string(dir.join(".pins"))
         .unwrap_or_default()
         .lines())
