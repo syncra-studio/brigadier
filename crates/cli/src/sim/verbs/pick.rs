@@ -163,20 +163,19 @@ fn holder_of(data: &Path, rows: &[Value], me: &str, chat: &str, x: &Device) -> O
     Some(super::place::who(data, rows, me, chat, &other))
 }
 
-/// A device of `d`'s platform free to `me`, up ones first: what to offer when `d` is taken.
-pub(super) fn other_free(
-    data: &Path,
-    me: &str,
-    chat: &str,
-    d: &Device,
-    all: &[Device],
-) -> Option<String> {
+/// A device of `d`'s platform free to `me`, up ones first: what to offer when `d` is taken, else
+/// to wait or ask, as an agent can't take it.
+pub(super) fn other_free(data: &Path, me: &str, chat: &str, d: &Device, all: &[Device]) -> String {
     let kin =
         |x: &&Device| x.udid != d.udid && x.android() == d.android() && free(data, me, chat, x);
     let up = all.iter().filter(kin).find(|x| x.booted);
-    let any = up.or_else(|| all.iter().find(kin))?;
-    Some(format!(
-        "{} is free: brigadier sim boot --device \"{}\".",
-        any.name, any.udid
-    ))
+    match up.or_else(|| all.iter().find(kin)) {
+        Some(x) => format!(
+            "{} is free: brigadier sim boot --device \"{}\".",
+            x.name, x.udid
+        ),
+        None => {
+            "No other is free: wait for that session, or ask the user about a free device.".into()
+        }
+    }
 }

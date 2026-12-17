@@ -217,10 +217,7 @@ fn verb(
             "shutdown" => "; that session can shut it down.".into(),
             _ => format!(
                 "; an agent can't take it from them. {}",
-                pick::other_free(data, me, &chat, &d, &all).unwrap_or(
-                    "No other is free: wait for that session, or ask the user about a free device."
-                        .into()
-                )
+                pick::other_free(data, me, &chat, &d, &all)
             ),
         };
         Err(format!("Not sent: {} is in use by {who}{next}", d.name))
