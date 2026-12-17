@@ -7,6 +7,7 @@ use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::{act, asks, droid, emulator, helper, holder, lock, records};
 use crate::agent::refuse;
+mod boot;
 mod known;
 mod list;
 mod manage;
@@ -37,6 +38,10 @@ const LEAD_ACTS: [&str; 6] = [
     "uninstall",
     "launch",
     "terminate",
+];
+/// The verbs that send input to the screen the agent last read.
+const INPUTS: [&str; 10] = [
+    "tap", "swipe", "pinch", "twist", "type", "key", "button", "alert", "run", "fill",
 ];
 /// The verbs that only read, list, create or let go.
 const SEES: &str = "list credentials create snapshot screenshot logs show hide release apps wait";
@@ -116,7 +121,7 @@ pub(super) fn run(
     args: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
-    lead: Option<&str>,
+    (lead, line): (bool, Option<&str>),
 ) -> Value {
     let w = match words(args) {
         Ok(w) => w,
@@ -126,14 +131,13 @@ pub(super) fn run(
     if !acts(w.verb) && !sees(w.verb) {
         return refuse(&format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
-    if let Some(line) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
+    if let Some(line) = line.filter(|_| !place::LEADS.contains(&w.verb)) {
         return refuse(line);
     }
-    let done =
-        verb(data, me, &w, rows, here, lead.is_some()).map(|text| match helper::unchecked() {
-            Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
-            _ => text,
-        });
+    let done = verb(data, me, &w, rows, here, lead).map(|text| match helper::unchecked() {
+        Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
+        _ => text,
+    });
     match done {
         Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
         Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
@@ -191,15 +195,31 @@ fn verb(
     if ["delete", "erase"].contains(&w.verb) {
         return manage::remove(data, me, &chat, &d, w, &rows_now, here);
     }
-    let busy = holder::one_at_a_time(&d.udid);
-    let _one = acts(w.verb).then(|| lock(&busy));
     if w.verb == "release" {
         return place::release(data, &chat, me, &d);
     }
     if ["show", "hide"].contains(&w.verb) {
         return place::run(data, &chat, &d, w);
     }
+    // Refused before anything is held, recorded or shown.
+    if w.verb == "shutdown" && !d.booted && !d.booting {
+        return Ok(format!("Done: {} is already shut down.", d.name));
+    }
+    if !d.booted && w.verb != "boot" && w.verb != "shutdown" {
+        return Err(format!(
+            "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
+            d.name, d.name
+        ));
+    }
+    let had = holder::holder(&d.udid).as_deref() == Some(me);
+    let leased = holder::chat_lease(data, &d.udid).as_deref() == Some(chat.as_str());
+    let undo = || {
+        if acts(w.verb) {
+            holder::undo(me, &chat, &d.udid, had, leased)
+        }
+    };
     let mut took = false;
+    // Who has it is asked before waiting on the device, so another's call is refused at once.
     if acts(w.verb) {
         // A lead's lifecycle and app verbs hold no turn lock so its worker can drive right away,
         // while respecting other sessions' leases and taking its chat's lease where it starts something.
@@ -212,7 +232,7 @@ fn verb(
                     ("boot" | "install" | "launch", None) => {
                         let taken = holder::take_lease(data, &chat, &d.udid);
                         took = taken.is_ok();
-                        holder::busy(&chat);
+                        holder::busy(&chat, me);
                         taken.err()
                     }
                     _ => None,
@@ -245,59 +265,35 @@ fn verb(
         {
             return Ok(place::leave_running(data, &chat, me, &d));
         }
-        asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
-        super::live::wait_for_owner(&d.udid)?;
+    }
+    let busy = holder::one_at_a_time(&d.udid);
+    let _one = acts(w.verb).then(|| lock(&busy));
+    if acts(w.verb) {
+        asks::ask(data, me, &d.udid, &d.name, here)
+            .map_err(|v| refused(&v))
+            .inspect_err(|_| undo())?;
+        // The owner had it meanwhile: what the agent last read may not be the screen now.
+        if super::live::wait_for_owner(&d.udid).inspect_err(|_| undo())? {
+            screen::drop_kept(me, &d.udid);
+            if INPUTS.contains(&w.verb) {
+                undo();
+                return Err("Not sent: the owner had this device while this call waited, so the screen may have changed. Snapshot again, then send it again.".into());
+            }
+        }
     }
     if !here() {
+        undo();
         return Err("Stopped.".into());
     }
-    // The chat's, so its archive or delete stops what its workers used.
-    records::used(data, &chat, &d.udid);
-    // A snapshot starts the reader; logs and screenshots don't.
-    if matches!(w.verb, "snapshot" | "wait") {
+    // A snapshot starts the reader; logs and screenshots don't. Not on another chat's device,
+    // whose reader is that chat's.
+    if matches!(w.verb, "snapshot" | "wait")
+        && (leased || holder::chat_lease(data, &d.udid).is_none())
+    {
         holder::read(me, &d.udid);
     }
     if w.verb == "boot" {
-        let at = std::time::Instant::now();
-        // The owner's boot may have finished while this call waited for the device.
-        let d = devices()?
-            .into_iter()
-            .find(|each| each.udid == d.udid)
-            .ok_or("The device is no longer available.")?;
-        // Started here: Brigadier's to shut down once no live session uses it. One already up
-        // is the owner's and stays up.
-        let mine = !d.booted && !d.booting;
-        if mine {
-            records::booted(data, &d.udid);
-        }
-        // Only one coming up shows the boot screen, not one already on.
-        let _booting = (!d.booted).then(|| super::create::Booting::start(&d.udid));
-        place::on_boot(data, &chat, &d.udid);
-        match d.android() {
-            true if !d.booted => drop(emulator::boot(data, &d.udid)?),
-            true => {}
-            false => {
-                simctl::up(data, &d.udid, mine)?;
-                let settled = simctl::settle(&d.udid);
-                super::control::enroll(data, &d);
-                settled?;
-            }
-        }
-        owed(data);
-        forget();
-        let next = place::after_boot(data, lead, me, &d.udid, &rows_now);
-        // Picked, not named: the user may have meant another.
-        let picked = match w.get("--device") {
-            None => {
-                " Picked for you: if the user named a device, boot it by --device \"<name>\" (brigadier sim list)."
-            }
-            Some(_) => "",
-        };
-        return Ok(format!(
-            "Done: {} is booted and settled ({} s).{picked} {next}",
-            label(&d),
-            at.elapsed().as_secs()
-        ));
+        return boot::boot(data, me, &chat, lead, w, &d, &rows_now, &undo);
     }
     // One still starting is up enough to stop.
     if w.verb == "shutdown" && d.booting {
@@ -310,16 +306,11 @@ fn verb(
         holder::put_down(me, &d.udid);
         return Ok(format!("Done: {} is shut down.", d.name));
     }
-    if !d.booted {
-        return Err(format!(
-            "Not sent: {} isn't booted: brigadier sim boot --device \"{}\".",
-            d.name, d.name
-        ));
-    }
     if d.android() {
-        droid::verify(&d)?;
+        droid::verify(&d).inspect_err(|_| undo())?;
     }
-    // Taking hold of a device to drive it brings it in sight (a boot already did).
+    // Taking hold of a device to drive it brings it in sight (a boot already did), once nothing
+    // refused the call.
     if took && w.verb != "shutdown" {
         holder::follow(data, &chat, &d.udid);
     }
@@ -331,8 +322,13 @@ fn verb(
     if w.verb == "shutdown" || done.as_ref().is_err_and(|e| e.contains("booted")) {
         forget();
     }
-    if w.verb == "shutdown" && done.is_ok() {
-        records::unbooted(data, &d.udid);
+    match (&done, w.verb) {
+        (Err(_), "shutdown") => {}
+        (Err(_), _) => undo(),
+        (Ok(_), "shutdown") => records::unbooted(data, &d.udid),
+        // The chat's, so its archive or delete stops what its workers used; not a read's.
+        (Ok(_), v) if acts(v) => records::used(data, &chat, &d.udid),
+        _ => {}
     }
     done
 }

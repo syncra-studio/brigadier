@@ -389,10 +389,17 @@ pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String])
     super::job_for(data, words)
 }
 
-/// Whether `args`' `--asked` quotes three or more words the user wrote in session `dir` [D21].
+/// Whether `me` is a chat's lead, not a worker: whatever its device call's `--asked` [D21].
+pub(crate) fn is_lead(data: &Path, me: &str) -> bool {
+    core::load(data, me).is_ok_and(|s| !s.naked)
+}
+
+/// Whether `args`' `--asked` quotes three or more words in a row the user wrote in session `dir`,
+/// or of a question card they said yes to [D21].
 pub(crate) fn user_asked(dir: &Path, args: &[String]) -> bool {
     let quote = asked_at(args).and_then(|i| args.get(i + 1));
-    quote.is_some_and(|q| core::archive::user_asked(dir, q))
+    let said = || [user_said(dir), confirmed_questions(dir)].concat();
+    quote.is_some_and(|q| core::archive::quoted(&said(), q))
 }
 
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the
@@ -403,7 +410,7 @@ pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
         false => "",
     };
     format!(
-        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked \"<their words, as they wrote them>\"."
+        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked and, in quotes, three or more words in a row copied from their message, or from a question card they said yes to."
     )
 }
 

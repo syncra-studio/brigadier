@@ -34,11 +34,14 @@ static HELD: Mutex<Option<HashMap<String, Hold>>> = Mutex::new(None);
 /// Device UDID to the chat session holding a sticky soft lease across turns.
 static LEASED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
-/// Chats with a turn under way that used a device; idle once that chat's turn ends.
-static WORKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// By chat, its agents with a turn under way on its devices, or the workers its lead left them
+/// to: the chat is idle once none is left.
+static WORKING: Mutex<Option<HashMap<String, HashSet<String>>>> = Mutex::new(None);
 
 fn working(chat: &str) -> bool {
-    lock(&WORKING).as_ref().is_some_and(|w| w.contains(chat))
+    lock(&WORKING)
+        .as_ref()
+        .is_some_and(|w| w.contains_key(chat))
 }
 
 fn leased_to(chat: &str) -> Vec<String> {
@@ -47,26 +50,71 @@ fn leased_to(chat: &str) -> Vec<String> {
         .collect()
 }
 
-/// `chat` works on its devices: its leases keep other chats off till its turn ends.
-pub(super) fn busy(chat: &str) {
-    let new = real_session(chat) && lock(&WORKING).get_or_insert_default().insert(chat.into());
+fn tell_working(chat: &str, on: bool) {
+    for udid in leased_to(chat) {
+        super::live::held(&udid);
+        super::views::tell_lease(&udid, on.then_some(chat));
+    }
+}
+
+/// `me` works on `chat`'s devices: its leases keep other chats off till its turn ends.
+pub(super) fn busy(chat: &str, me: &str) {
+    if !real_session(chat) {
+        return;
+    }
+    let new = {
+        let mut all = lock(&WORKING);
+        let all = all.get_or_insert_default();
+        let new = !all.contains_key(chat);
+        all.entry(chat.into()).or_default().insert(me.into());
+        new
+    };
     if new {
-        for udid in leased_to(chat) {
-            super::live::held(&udid);
-            super::views::tell_lease(&udid, Some(chat));
+        tell_working(chat, true);
+    }
+}
+
+/// `me`'s turn ended: a chat's devices stay its own, and are free to others once none of its
+/// agents works on them. A lead that hands its device to a worker keeps it for that worker.
+pub(super) fn idle(data: &Path, me: &str) {
+    let emptied: Vec<String> = match lock(&WORKING).as_mut() {
+        Some(all) => {
+            for r in all.values_mut() {
+                r.remove(me);
+            }
+            (all.iter())
+                .filter(|(_, r)| r.is_empty())
+                .map(|(c, _)| c.clone())
+                .collect()
+        }
+        None => return,
+    };
+    for chat in emptied {
+        let workers = match chat == me {
+            true => crate::workers::working(data, &chat),
+            false => vec![],
+        };
+        let quiet = {
+            let mut all = lock(&WORKING);
+            let all = all.get_or_insert_default();
+            match all.get_mut(&chat) {
+                Some(r) if r.is_empty() && workers.is_empty() => all.remove(&chat).is_some(),
+                Some(r) => {
+                    r.extend(workers);
+                    false
+                }
+                None => false,
+            }
+        };
+        if quiet {
+            tell_working(&chat, false);
         }
     }
 }
 
-/// `chat`'s turn ended: its devices stay its own but are free to others.
-pub(super) fn idle(chat: &str) {
-    let was = lock(&WORKING).as_mut().is_some_and(|w| w.remove(chat));
-    if was {
-        for udid in leased_to(chat) {
-            super::live::held(&udid);
-            super::views::tell_lease(&udid, None);
-        }
-    }
+/// Whether an agent has `udid` now: one drives it this turn, or its working chat leases it.
+pub(super) fn driven(udid: &str) -> bool {
+    holder(udid).is_some() || lease_of(udid).is_some()
 }
 
 /// Home drafts (`@home`, `@home:...`) and empty keys never hold blocking leases across sessions.
@@ -162,7 +210,7 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
     if new_lease && working(chat) {
         super::views::tell_lease(udid, Some(chat));
     }
-    busy(chat);
+    busy(chat, me);
     Ok(new_drive || new_lease || turned)
 }
 
@@ -240,7 +288,12 @@ pub(super) fn unlease(chat: &str, udid: &str) {
 
 /// `chat` releases every sticky lease it holds (archived or deleted).
 pub(super) fn unlease_session(chat: &str) {
-    idle(chat);
+    if lock(&WORKING)
+        .as_mut()
+        .is_some_and(|w| w.remove(chat).is_some())
+    {
+        tell_working(chat, false);
+    }
     let gone: Vec<String> = match lock(&LEASED).as_mut() {
         Some(leased) => {
             let gone = leased
@@ -284,6 +337,23 @@ pub(super) fn put_down(me: &str, udid: &str) {
         held.retain(|d, h| !(d == udid && h.runner == me));
     }
     clear_device(udid);
+}
+
+/// A refused or failed call lets go of what it took: `me`'s drive on `udid` unless it `had` it
+/// before, and `chat`'s lease unless it was `leased` before.
+pub(super) fn undo(me: &str, chat: &str, udid: &str, had: bool, leased: bool) {
+    let dropped = !had
+        && lock(&HELD).as_mut().is_some_and(|m| {
+            let mine = m.get(udid).is_some_and(|h| h.runner == me);
+            mine && m.remove(udid).is_some()
+        });
+    if !leased {
+        unlease(chat, udid);
+    }
+    if dropped {
+        super::live::held(udid);
+        unread(vec![udid.into()]);
+    }
 }
 
 /// By session, the devices it read without holding them (a snapshot alone): their readers go too.
