@@ -18,7 +18,7 @@ ipcRenderer.on("full-screen", (_event, on: boolean) => document.documentElement.
 
 // The platform main draws the window for, which a dev flag can stand in for (main.ts).
 /** A device window's own fit (device-windows.ts). */
-type DeviceWindowSet = { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: boolean };
+type DeviceWindowSet = { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number; zoomed?: boolean }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number };
 const platform = process.argv.find((arg) => arg.startsWith("--brigadier-platform="))?.split("=")[1] ?? process.platform;
 
 contextBridge.exposeInMainWorld("brigadier", {
@@ -75,7 +75,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
   screens: {
     service: (): Promise<{ service: string; ready: string[] } | { error: string }> => ipcRenderer.invoke("screens-service"),
-    show: (shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number }) => ipcRenderer.send("screen-show", shown),
+    show: (shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number; page: number[] }) => ipcRenderer.send("screen-show", shown),
     hide: (id: string) => ipcRenderer.send("screen-hide", id),
     onReady: (listener: (device: string) => void) => {
       const heard = (_event: unknown, device: string) => listener(device);

@@ -30,7 +30,7 @@ pub(super) const STOPPED: &str = "Stopped: the boot was cut short, so the device
 pub(super) fn boot(data: &Path, here: &dyn Fn() -> bool, avd: &str) -> Result<String, BootError> {
     // One already starting it, as Android Studio checks: a second on its folder would fail.
     if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at)) {
-        return starting(here, avd, pid);
+        return starting(data, here, avd, pid);
     }
     super::sdk::main_keys(data, avd);
     match start(data, here, avd, "host") {
@@ -41,14 +41,19 @@ pub(super) fn boot(data: &Path, here: &dyn Fn() -> bool, avd: &str) -> Result<St
 
 /// The emulator `pid` already starting `avd`, waited for till Android has booted. One that ends
 /// first, shut down or crashed, isn't started again behind the owner's back.
-fn starting(here: &dyn Fn() -> bool, avd: &str, pid: i32) -> Result<String, BootError> {
+fn starting(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    avd: &str,
+    pid: i32,
+) -> Result<String, BootError> {
     let limit = Duration::from_secs(300);
     let until = Instant::now() + limit;
     loop {
         if let Some((serial, _)) = running().into_iter().find(|(_, n)| n == avd)
             && boot_done(&serial)
         {
-            let _ = super::droid::grpc(&serial);
+            let _ = super::droid::grpc(data, &serial);
             return Ok(serial);
         }
         if !procs::info(pid).is_some_and(|p| !p.zombie) {
@@ -70,7 +75,7 @@ const IDLE: &str = "300";
 
 /// The daemon's, each minute: running emulator `d`, booted by Brigadier, hears from it.
 pub(super) fn keep(data: &Path, d: &super::simctl::Device) {
-    if let Ok(mut call) = super::droid::target(d) {
+    if let Ok(mut call) = super::droid::target(data, d) {
         call["op"] = "battery".into();
         let _ = super::helper::call(data, &|| true, call, Duration::from_secs(10));
     }
@@ -152,7 +157,7 @@ fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<S
     drop(ports);
     let serial = format!("emulator-{port}");
     // Save the token once the emulator binds, while its discovery file is still available.
-    let _ = super::droid::grpc(&serial);
+    let _ = super::droid::grpc(data, &serial);
     let limit = Duration::from_secs(300);
     let until = Instant::now() + limit;
     loop {
@@ -227,7 +232,7 @@ fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<S
     // Reaped when it ends.
     thread::spawn(move || child.wait());
     // Its gRPC token kept now, in case its discovery ini goes while it runs (droid.rs).
-    let _ = super::droid::grpc(&serial);
+    let _ = super::droid::grpc(data, &serial);
     Ok(serial)
 }
 

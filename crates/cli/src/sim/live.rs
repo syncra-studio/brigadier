@@ -169,9 +169,9 @@ fn looks(w: &Watch) -> bool {
     holder::looking(w.session.as_deref(), &w.udid).is_some()
 }
 
-/// Every view of `udid` hears who has it now, and the chat it only looks on, if any.
+/// Every view of `udid` hears who has it now, the chat it only looks on, and its recording's start.
 pub(super) fn tell_state(udid: &str) {
-    let state = state(udid);
+    let (state, recording) = (state(udid), super::control::recording(udid));
     let mut all = lock(&WATCHES);
     let Some(map) = all.as_mut() else { return };
     map.retain(|id, w| {
@@ -180,7 +180,7 @@ pub(super) fn tell_state(udid: &str) {
             || push(
                 w,
                 id,
-                json!({"ev": "state", "state": state, "looking": looking}),
+                json!({"ev": "state", "state": state, "looking": looking, "recording": recording}),
             )
     });
 }
@@ -224,7 +224,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
     }
-    let mut target = match super::droid::view(&d) {
+    let mut target = match super::droid::view(data, &d) {
         Ok(t) => t,
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
@@ -341,13 +341,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         "ok": true, "watch": id, "platform": platform, "full": full,
         "native": native.is_some(), "nativeError": native_error,
     }));
-    if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
-        push(
-            w,
-            &id,
-            json!({"ev": "state", "state": state(&d.udid), "looking": holder::looking(w.session.as_deref(), &d.udid)}),
-        );
-    }
+    tell_state(&d.udid);
     super::tail::watching(data, &d);
 }
 

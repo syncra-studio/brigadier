@@ -78,7 +78,7 @@ declare global {
       toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
       /** A device window's own fit: Stay on top, its phone's shape (the window's less `extra`), a PiP's size, presses going through, its drag. */
-      deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: boolean }): void;
+      deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number; zoomed?: boolean }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number }): void;
       /** Opens a simulator in Device Hub, behind the app. */
       openDeviceHub?(device: string): void;
       /** An SF Symbol, as a PNG at 4 px per point; null off macOS (device/capture-buttons.tsx). */
@@ -87,7 +87,7 @@ declare global {
       screens?: {
         /** The port the helpers hand screens to, and the devices whose screen the app already holds; why not, if none. */
         service(): Promise<{ service: string; ready: string[] } | { error: string }>;
-        show(shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number }): void;
+        show(shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number; page: number[] }): void;
         hide(id: string): void;
         /** A device's screen the app now holds. */
         onReady(listener: (device: string) => void): () => void;

@@ -123,7 +123,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Some(serial) if d.android() && what == "button" => {
             super::live::owner_pressed(&d.udid);
             // An agent's two fingers running in the helper lift at their next step (input.rs).
-            if let Ok(mut take) = droid::target(&d) {
+            if let Ok(mut take) = droid::target(data, &d) {
                 take["op"] = "take".into();
                 let _ = helper::post(take);
             }
@@ -260,7 +260,7 @@ fn droid(
         android::shell(serial, &all, 30).map(drop)
     };
     let grpc = |op: &str| {
-        let mut call = droid::target(d)?;
+        let mut call = droid::target(data, d)?;
         call["op"] = op.into();
         call["text"] = req["text"].clone();
         helper::call(data, &|| true, call, Duration::from_secs(10))

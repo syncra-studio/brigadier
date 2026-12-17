@@ -71,7 +71,9 @@ pub(super) fn verb(
             act::after(data, here, me, d, before, w, &format!("opened {url}"), None, armed)
         }
         "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query"), w.get("--ids").is_some()),
-        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => act::act(data, here, me, d, w),
+        "tap" | "double-tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => {
+            act::act(data, here, me, d, w)
+        }
         "set" => super::control::set(data, here, d, &w.rest),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
@@ -146,7 +148,7 @@ pub(super) fn input(
     wait: Duration,
 ) -> Result<(), String> {
     verify(d)?;
-    if let Ok(t) = target(d) {
+    if let Ok(t) = target(data, d) {
         req["grpc"] = t["grpc"].clone();
         req["token"] = t["token"].clone();
         match helper::call(data, here, req.clone(), wait) {
@@ -170,12 +172,12 @@ pub(super) fn rotation(d: &Device) -> Option<u8> {
 }
 
 /// What the helper's ops take to reach `d`: its `udid`, or an emulator's `grpc` and `token`.
-pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
+pub(super) fn target(data: &Path, d: &super::simctl::Device) -> Result<Value, String> {
     if !d.android() {
         return Ok(json!({"udid": d.udid}));
     }
     let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
-    let (port, token) = grpc(serial).ok_or(NO_GRPC)?;
+    let (port, token) = grpc(data, serial).ok_or(NO_GRPC)?;
     Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
 }
 
@@ -183,8 +185,8 @@ const NO_GRPC: &str = "This emulator has no gRPC Brigadier can reach: it was sta
 
 /// The live view's: `target`, else an emulator's adb serial, streamed and pressed over adb (the
 /// helper's adb.rs). `grpc` is null, so it goes to the Android helper as gRPC's would.
-pub(super) fn view(d: &super::simctl::Device) -> Result<Value, String> {
-    target(d).or_else(|e| if d.android() { adb_view(d) } else { Err(e) })
+pub(super) fn view(data: &Path, d: &super::simctl::Device) -> Result<Value, String> {
+    target(data, d).or_else(|e| if d.android() { adb_view(d) } else { Err(e) })
 }
 
 pub(super) fn adb_view(d: &Device) -> Result<Value, String> {
@@ -193,22 +195,26 @@ pub(super) fn adb_view(d: &Device) -> Result<Value, String> {
 }
 
 /// Which emulator runs at `serial` now: its pid.
-pub(super) fn which(serial: &str) -> Option<u32> {
+pub(super) fn which(data: &Path, serial: &str) -> Option<u32> {
     found(serial)
         .map(|(pid, _)| pid)
-        .or_else(|| kept(serial).map(|r| r.0))
+        .or_else(|| kept(data, serial).map(|r| r.0))
 }
 
 /// A running emulator's gRPC port and token (empty where it serves without one). From its
 /// discovery ini, Brigadier's record, or the command line when it asks for no authentication.
-pub(super) fn grpc(serial: &str) -> Option<(u16, String)> {
+pub(super) fn grpc(data: &Path, serial: &str) -> Option<(u16, String)> {
     let Some((pid, text)) = found(serial) else {
-        return kept(serial).map(|(_, port, token)| (port, token));
+        return kept(data, serial).map(|(_, port, token)| (port, token));
     };
-    if let Some(credentials) = text.as_deref().and_then(discovered_grpc) {
-        return Some(credentials);
+    let kept = kept(data, serial);
+    if let Some((port, token)) = text.as_deref().and_then(discovered_grpc) {
+        if !kept.is_some_and(|(p, n, t)| (p, n, t.as_str()) == (pid, port, token.as_str())) {
+            keep(data, serial, pid, port, &token);
+        }
+        return Some((port, token));
     }
-    if let Some((_, port, token)) = kept(serial).filter(|r| r.0 == pid) {
+    if let Some((_, port, token)) = kept.filter(|r| r.0 == pid) {
         return Some((port, token));
     }
     let ini = |k| android::ini(text.as_deref()?, k);
@@ -234,7 +240,7 @@ pub(super) fn grpc(serial: &str) -> Option<(u16, String)> {
     if port == 0 {
         return None;
     }
-    keep(serial, pid, port, "");
+    keep(data, serial, pid, port, "");
     Some((port, String::new()))
 }
 
@@ -245,13 +251,15 @@ fn discovered_grpc(text: &str) -> Option<(u16, String)> {
 }
 
 /// Each serial's current emulator, identified by its PID and process start time.
-fn record(serial: &str) -> Option<PathBuf> {
+fn record(data: &Path, serial: &str) -> Option<PathBuf> {
     let console: u16 = serial.strip_prefix("emulator-")?.parse().ok()?;
-    Some(brigadier_core::data_dir().join(format!("sim-records/grpc/{console}")))
+    Some(data.join(format!("sim-records/grpc/{console}")))
 }
 
-fn keep(serial: &str, pid: u32, port: u16, token: &str) {
-    let Some(file) = record(serial) else { return };
+fn keep(data: &Path, serial: &str, pid: u32, port: u16, token: &str) {
+    let Some(file) = record(data, serial) else {
+        return;
+    };
     let Some(process) = brigadier_frames::procs::info(pid as i32) else {
         return;
     };
@@ -260,8 +268,8 @@ fn keep(serial: &str, pid: u32, port: u16, token: &str) {
     let _ = brigadier_core::write_atomic(&file, line.as_bytes());
 }
 
-fn kept(serial: &str) -> Option<(u32, u16, String)> {
-    let text = fs::read_to_string(record(serial)?).ok()?;
+fn kept(data: &Path, serial: &str) -> Option<(u32, u16, String)> {
+    let text = fs::read_to_string(record(data, serial)?).ok()?;
     let mut fields = text.splitn(4, ' ');
     let pid: u32 = fields.next()?.parse().ok()?;
     brigadier_frames::procs::same(pid.try_into().ok()?, fields.next()?.parse().ok()?)?;
@@ -290,11 +298,6 @@ fn found(serial: &str) -> Option<(u32, Option<String>)> {
         let path = PathBuf::from(said.lines().next()?.trim());
         (pid_of(&path)?, fs::read_to_string(path).ok())
     };
-    if let Some((port, token)) = text.as_deref().and_then(discovered_grpc)
-        && !kept(serial).is_some_and(|(p, n, t)| (p, n, t.as_str()) == (pid, port, token.as_str()))
-    {
-        keep(serial, pid, port, &token);
-    }
     Some((pid, text))
 }
 

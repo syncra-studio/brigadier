@@ -162,10 +162,8 @@ fn usage(verb: Option<&str>) -> String {
     if out.is_empty() {
         return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
     }
-    let drives = [
-        "tap", "type", "key", "swipe", "pinch", "twist", "wait", "run",
-    ]
-    .contains(&verb);
+    let drives = "tap double-tap type key swipe pinch twist wait run";
+    let drives = drives.split(' ').any(|v| v == verb);
     for note in HELP.lines().filter(|l| !l.starts_with(' ')) {
         let opens = note
             .split_whitespace()

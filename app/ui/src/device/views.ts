@@ -297,6 +297,8 @@ const looks = new Map<string, string>();
 let looksRev = 0;
 const lookKey = (session: string, device: string) => `${session}\n${device}`;
 const names = new Map<string, string>();
+// When each device's recording under way started (ms since 1970), as Rust last said.
+const recordings = new Map<string, number>();
 const heldListeners = new Set<() => void>();
 const notifyHeld = () => {
   for (const listener of heldListeners) listener();
@@ -319,7 +321,28 @@ export function setLooking(session: string, device: string, chat: string | null 
   notifyHeld();
 }
 
-export function heard(devices: { id: string; name: string; holder?: string | null; looking?: string | null }[], session?: string) {
+/** Rust's word: `device`'s recording under way started at `since`; none, it isn't recording. */
+export function setRecording(device: string, since: number | null | undefined) {
+  if ((recordings.get(device) ?? null) === (since || null)) return;
+  if (since) recordings.set(device, since);
+  else recordings.delete(device);
+  notifyHeld();
+}
+
+/** A view's state push: Rust's word on what `session` only looks on, and `device`'s recording under way. */
+export function heardPush(session: string, device: string, push: { looking?: string | null; recording?: number | null }) {
+  if ("looking" in push) setLooking(session, device, push.looking);
+  if ("recording" in push) setRecording(device, push.recording);
+}
+
+export function useRecording(id: string | undefined): number | null {
+  return useSyncExternalStore(
+    (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
+    () => (id ? (recordings.get(id) ?? null) : null),
+  );
+}
+
+export function heard(devices: { id: string; name: string; holder?: string | null; looking?: string | null; recording?: number | null }[], session?: string) {
   let changed = false;
   for (const each of devices) {
     if (names.get(each.id) !== each.name) {
@@ -334,6 +357,7 @@ export function heard(devices: { id: string; name: string; holder?: string | nul
     }
   }
   if (changed) notifyHeld();
+  for (const each of devices) setRecording(each.id, each.recording);
   if (session !== undefined) for (const each of devices) setLooking(session, each.id, each.looking);
 }
 

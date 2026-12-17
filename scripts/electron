@@ -33,6 +33,13 @@ MINGW* | MSYS* | CYGWIN*)
   ;;
 esac
 [ "$(uname)" = Darwin ] || exec pnpm exec electron "$@"
+# The iOS Simulator helper, as scripts/package builds it, beside the debug brigadier that looks for
+# it there (sim/fetch.rs): built when missing or older than its Swift, on a Mac with Xcode's swiftc.
+sim=target/debug/brigadier-simulator
+if command -v swiftc >/dev/null &&
+  { [ ! -x "$sim" ] || [ -n "$(find app/main/simulator -maxdepth 1 -name '*.swift' -newer "$sim")" ]; }; then
+  swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14" app/main/simulator/*.swift -o "$sim"
+fi
 dev=target/dev
 [ "$name" = Brigadier ] || dev=target/dev-app
 app="$dev/$name.app"

@@ -51,18 +51,22 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
     let tool = tc["name"].as_str().unwrap_or(title);
     let mcp = tc["_meta"]["mcpServerName"].is_string();
-    let device = |cmd: &str| match cmd.is_empty() {
-        true => mcp && guard::device::mcp(tool, "").is_some(),
-        false => guard::device::refused(cmd, Some(&st.session_dir)).is_some(),
-    };
-    if (device(cmd) && sims())
-        || (!cmd.is_empty()
-            && (claude::hooks::drives(cmd)
-                || guard::starts_agent(cmd).is_some()
-                || guard::steer::kills(cmd).is_some()))
-    {
+    // Its reason, as every other agent hears it, goes as its next prompt, as a user's deny's does.
+    let why = match cmd.is_empty() {
+        true => mcp
+            .then(|| guard::device::mcp(tool, guard::device::SHELL))
+            .flatten(),
+        false => guard::device::refused(cmd, Some(&st.session_dir)),
+    }
+    .filter(|_| sims())
+    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten());
+    if let Some(why) = why {
         emit("brigadier.denied", json!({}));
+        st.held.push(json!({"type": "text", "text": why}));
         respond_perm(st, rid, deny_id);
+        if st.elicit.is_none() && st.awaiting.is_empty() {
+            st.flush_held = true;
+        }
         return;
     }
     // Native questions share session/request_permission with toolCallId starting with `interaction_`.
@@ -105,6 +109,14 @@ pub(super) fn cancel(st: &mut State) {
         );
         emit("brigadier.resolved", json!({"id": id}));
     }
+}
+
+/// A shell command another guard refuses, with its reason: the user's apps driven in front of
+/// them, an agent's CLI started, a kill by name.
+fn guarded(cmd: &str) -> Option<String> {
+    (claude::hooks::drives(cmd).then(|| claude::hooks::DRIVE.to_string()))
+        .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
+        .or_else(|| guard::steer::kills(cmd))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {

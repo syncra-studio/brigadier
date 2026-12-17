@@ -28,13 +28,11 @@ mod batch;
 /// Flags that take a value.
 const VALUED: &str = "--device --expect --last --app --grep --ms --for --query --edge --at --in --corner --model --os --name --credential --field";
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
+const ACTS: &str = "boot shutdown install launch open tap double-tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
 const LEAD_ACTS: &str = "boot shutdown install uninstall launch terminate";
 /// The verbs that send input to the screen the agent last read.
-const INPUTS: [&str; 10] = [
-    "tap", "swipe", "pinch", "twist", "type", "key", "button", "alert", "run", "fill",
-];
+const INPUTS: &str = "tap double-tap swipe pinch twist type key button alert run fill";
 /// The verbs that only read, list, create or let go.
 const SEES: &str = "list credentials create snapshot screenshot logs show hide release apps wait";
 
@@ -263,7 +261,7 @@ fn verb(
         // The owner had it meanwhile: what the agent last read may not be the screen now.
         if super::live::wait_for_owner(&d.udid).inspect_err(|_| undo())? {
             screen::drop_kept(me, &d.udid);
-            if INPUTS.contains(&w.verb) {
+            if INPUTS.split(' ').any(|v| v == w.verb) {
                 undo();
                 return Err("Not sent: the owner had this device while this call waited, so the screen may have changed. Snapshot again, then send it again.".into());
             }
@@ -443,7 +441,7 @@ fn on_device(
             w.get("--query"),
             w.get("--ids").is_some(),
         ),
-        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => {
+        "tap" | "double-tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => {
             act::act(data, here, me, d, w)
         }
         "set" => super::control::set(data, here, d, &w.rest),

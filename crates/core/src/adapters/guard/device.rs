@@ -62,37 +62,73 @@ pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
     }
 }
 
+/// The way past for an MCP tool the agent calls itself: the shell, where `--asked` goes.
+pub const SHELL: &str = "do it in the shell instead, ending the command with `# --asked`";
+
 /// An MCP tool that boots, opens, runs on, shuts down, creates, deletes or erases a simulator or
-/// emulator, by its name: such a verb, then such a noun. XcodeBuildMCP's `boot_sim`, `open_sim`,
-/// `erase_sims` and `build_run_sim` (which opens Apple's window), ios-simulator-mcp's
-/// `open_simulator`, an Android server's `start_emulator`. Building, installing, launching an app
-/// and logs pass. `add` is the way past, where `--asked` goes.
+/// emulator, by its name: such a verb and such a noun side by side, either way round, past words
+/// that only say which (`ios`, `android`): XcodeBuildMCP's `boot_sim`, `open_sim`, `erase_sims`
+/// and `build_run_sim` (which opens Apple's window), ios-simulator-mcp's `open_simulator`,
+/// `boot_ios_simulator`, `simulator_boot`, `bootSimulator`, `bootsimulator`, an Android server's
+/// `start_emulator`. Building, installing, launching an app (`launch_app_sim`) and logs pass.
+/// `add` is the way past, where `--asked` goes.
 /// shortcut: told by the tool's name, `mcp__<server>__` cut; upgrade if one slips past.
 pub fn mcp(tool: &str, add: &str) -> Option<String> {
-    let name = tool
-        .rsplit("__")
-        .next()
-        .unwrap_or(tool)
-        .to_ascii_lowercase();
-    let words: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    let verb = |w: &str| {
-        let verbs = [
-            "boot", "open", "run", "start", "launch", "shutdown", "stop", "kill",
-        ];
-        verbs.contains(&w) || ["create", "delete", "erase"].contains(&w)
+    let name = tool.rsplit("__").next().unwrap_or(tool);
+    let verbs = [
+        "boot", "open", "run", "start", "launch", "shutdown", "stop", "kill", "create", "delete",
+        "erase",
+    ];
+    let nouns = [
+        "sim",
+        "sims",
+        "simulator",
+        "simulators",
+        "emulator",
+        "emulators",
+        "avd",
+        "avds",
+    ];
+    let which = [
+        "ios", "android", "iphone", "ipad", "apple", "xcode", "the", "a", "new", "all", "device",
+        "devices",
+    ];
+    // Words split at any other character, a whole `iOS` or `iPhone` dropped, then where a lower
+    // case letter meets an upper case one or a capitals' run meets a word (`IOSSimulator`).
+    let mut words: Vec<String> = vec![];
+    for part in name.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if which.contains(&part.to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        let c: Vec<char> = part.chars().collect();
+        let up = |j: usize| c.get(j).is_some_and(char::is_ascii_uppercase);
+        let low = |j: usize| c.get(j).is_some_and(char::is_ascii_lowercase);
+        words.push(String::new());
+        for (i, ch) in c.iter().enumerate() {
+            if i > 0 && up(i) && (low(i - 1) || (up(i - 1) && low(i + 1))) {
+                words.push(String::new());
+            }
+            words
+                .last_mut()
+                .expect("pushed")
+                .push(ch.to_ascii_lowercase());
+        }
+    }
+    words.retain(|w| !w.is_empty() && !which.contains(&w.as_str()));
+    let verb = |w: &str| verbs.contains(&w);
+    let noun = |w: &str| nouns.contains(&w);
+    // Joined with no mark between: `bootsimulator`, `simulatorboot`.
+    let joined = |w: &str| {
+        let split = |a: &dyn Fn(&str) -> bool, b: &dyn Fn(&str) -> bool| {
+            (1..w.len()).any(|i| a(&w[..i]) && b(&w[i..]))
+        };
+        split(&verb, &noun) || split(&noun, &verb)
     };
-    let noun = |w: &str| {
-        let nouns = [
-            "sim",
-            "sims",
-            "simulator",
-            "simulators",
-            "emulator",
-            "emulators",
-        ];
-        nouns.contains(&w) || ["avd", "avds"].contains(&w)
-    };
-    let lifecycle = (words.windows(2)).any(|p| verb(p[0]) && noun(p[1]));
+    // A noun then a verb boots it only as the name's end: `sim_launch_app` launches an app.
+    let last = words.len().saturating_sub(1);
+    let lifecycle = words.iter().any(|w| joined(w))
+        || (words.windows(2)).any(|p| verb(&p[0]) && noun(&p[1]))
+        || (last > 0 && noun(&words[last - 1]) && verb(&words[last]));
     let way = sim_verbs(&["boot", "launch", "shutdown", "create", "erase"]);
     lifecycle.then(|| outside(&format!("`{tool}`"), &way, add))
 }

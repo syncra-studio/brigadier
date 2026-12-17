@@ -148,7 +148,7 @@ export function DeviceTab({
   const onButton = acts ? on.bodyButton : undefined;
   const [showLogs, setShowLogs] = useState(false);
   const own = useRef<HTMLDivElement>(null);
-  const onTop = useWindowFit(place, own);
+  const onTop = useWindowFit(place, own, zoom !== "fit");
   // A file from Finder dropped anywhere on the view installs or adds it (drop.tsx); the gallery's views have no device.
   const drop = useDeviceDrop(device, chat, acts && Boolean(on.control));
 
@@ -294,7 +294,7 @@ const NAME = 160;
  * Its own window kept to the phone (app/main/device-windows.ts): a window's resize keeps the phone's shape, the bar's
  * width the least it goes to, and Stay on top (on at first); a PiP's window is just the size of what it shows.
  */
-function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>) {
+function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>, zoomed: boolean) {
   const [top, setTop] = useState(true);
   useEffect(() => void (place === "window" && window.brigadier?.deviceWindowSet?.({ top })), [place, top]);
   useEffect(() => {
@@ -320,13 +320,13 @@ function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>) {
       const text = document.createRange();
       if (name) text.selectNodeContents(name);
       const full = Math.min(name ? text.getBoundingClientRect().width : 0, NAME);
-      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - shown + full + 24) } });
+      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - shown + full + 24), x: stage.left, y: stage.top, zoomed } });
     };
     const sizes = new ResizeObserver(tell);
     sizes.observe(root);
     for (const each of root.querySelectorAll(".device-box, [data-slot=device-bar]")) sizes.observe(each);
     return () => sizes.disconnect();
-  }, [place, own]);
+  }, [place, own, zoomed]);
   return place === "window" ? { on: top, set: setTop } : undefined;
 }
 

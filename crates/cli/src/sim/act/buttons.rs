@@ -86,7 +86,7 @@ pub(in crate::sim) fn read_back(
             })
         })(),
         "shake" => (|| {
-            let mut req = droid::target(d)?;
+            let mut req = droid::target(data, d)?;
             req["op"] = "button".into();
             req["name"] = "shake".into();
             let got = helper::call(data, here, req, Duration::from_secs(10))?;
@@ -225,7 +225,8 @@ fn volume(serial: &str) -> Result<String, String> {
 /// Whether verb `w` needs the screen awake and unlocked: input, an open, a launch, a recording.
 pub(in crate::sim) fn wakes(w: &crate::sim::verbs::Words) -> bool {
     match w.verb {
-        "open" | "launch" | "tap" | "swipe" | "pinch" | "twist" | "type" | "alert" | "fill" => true,
+        "open" | "launch" | "tap" | "double-tap" | "swipe" | "pinch" | "twist" | "type"
+        | "alert" | "fill" => true,
         "key" => w.rest.first() != Some(&"lock"),
         "record" => w.rest.first() == Some(&"start"),
         _ => false,

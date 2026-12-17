@@ -40,7 +40,7 @@ pub(super) fn act(
     // Only an element to find needs the screen read: the rest go without it.
     let finds = match w.verb {
         "alert" => true,
-        "tap" => point(arg).is_none(),
+        "tap" | "double-tap" => point(arg).is_none(),
         "type" => w.rest.len() > 1 && point(arg).is_none(),
         _ => false,
     };
@@ -67,7 +67,7 @@ pub(super) fn act(
     }
     // tap's, and type's field when it's given one: a ref, a point, or words on the screen.
     let aimed = match (w.verb, w.rest.len()) {
-        ("tap", _) | ("type", 2..) => Some(target(
+        ("tap" | "double-tap", _) | ("type", 2..) => Some(target(
             data,
             here,
             me,
@@ -80,9 +80,11 @@ pub(super) fn act(
     };
     let call = |req: Value| send(data, here, d, req, Duration::from_secs(15));
     let size = before.size;
-    let tap = |(x, y): (f64, f64)| {
+    // `n` taps in one helper call: a double-tap's second comes at a finger's pace.
+    let taps = |(x, y): (f64, f64), n: u8| {
         super::live::tapped(u, x / size.0, y / size.1);
-        call(json!({"op": "touch", "udid": u, "points": [[x, y]], "screen": [size.0, size.1]}))
+        let screen = [size.0, size.1];
+        call(json!({"op": "touch", "udid": u, "points": [[x, y]], "screen": screen, "taps": n}))
     };
     let arm = || screen::arm(data, here, d);
     let (what, aim, armed) = match w.verb {
@@ -90,17 +92,17 @@ pub(super) fn act(
             let n = alert::button(&before, d.android(), alert::action(&w.rest)?)?;
             let e = before.get(n).expect("selected from this screen");
             let armed = arm();
-            tap(e.aim())?;
+            taps(e.aim(), 1)?;
             (format!("{arg} alert via \"{}\"", e.label), Some(n), armed)
         }
-        "tap" => {
+        "tap" | "double-tap" => {
             let (aim, at) = aimed.expect("tap aims");
             let armed = arm();
-            tap(at)?;
+            taps(at, 1 + u8::from(w.verb == "double-tap"))?;
             let said = aim
                 .and_then(|n| before.get(n))
                 .map_or(format!("{},{}", at.0, at.1), |e| e.line());
-            (format!("tapped {said}"), aim, armed)
+            (format!("{}ped {said}", w.verb), aim, armed)
         }
         "swipe" => {
             let (w2, h2) = (size.0 / 2.0, size.1 / 2.0);
@@ -148,7 +150,7 @@ pub(super) fn act(
                 (Some((n, at)), Some(text)) => {
                     let was = n.and_then(|n| before.get(n).cloned());
                     let armed = arm();
-                    tap(at)?;
+                    taps(at, 1)?;
                     let focus = |s: &Screen| s.keyboard || s.items.iter().any(|(_, e)| e.focused());
                     let most = Duration::from_secs(3);
                     before = screen::settled(data, here, me, d, most, armed, Some(&focus));
@@ -291,7 +293,7 @@ pub(super) fn after(
     let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
     let wanted = expect.map(|_| &want as &dyn Fn(&Screen) -> bool);
     // Run's next step can send input immediately while the old screen is still sliding out.
-    let armed = if w.verb == "tap" && expect.is_some() && !w.batch {
+    let armed = if ["tap", "double-tap"].contains(&w.verb) && expect.is_some() && !w.batch {
         armed.prove_early()
     } else {
         armed

@@ -65,8 +65,8 @@ static SAVING: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 static SAVED: Condvar = Condvar::new();
 
 /// A recording taken out of the record to be finished (`save`); one an agent started counts as
-/// being saved till it's dropped, so `saved` waits for it.
-pub(in crate::sim) struct Taken(Active);
+/// being saved till it's dropped, so `saved` waits for it. Its device's views hear it ended then.
+pub(in crate::sim) struct Taken(Active, String);
 
 /// `udid`'s recording out of `all`, its note gone.
 fn take(all: &mut HashMap<String, Active>, udid: &str) -> Option<Taken> {
@@ -78,11 +78,12 @@ fn take(all: &mut HashMap<String, Active>, udid: &str) -> Option<Taken> {
             .entry(s.clone())
             .or_default() += 1;
     }
-    Some(Taken(a))
+    Some(Taken(a, udid.into()))
 }
 
 impl Drop for Taken {
     fn drop(&mut self) {
+        super::super::live::tell_state(&self.1);
         let Some((s, _)) = &self.0.by else { return };
         let mut all = lock(&SAVING);
         let all = all.get_or_insert_default();
@@ -326,6 +327,7 @@ fn begin(udid: &str, a: Active) -> Value {
         .get_or_insert_default()
         .insert(udid.into(), a);
     keep_note(udid);
+    super::super::live::tell_state(udid);
     json!({})
 }
 
@@ -400,7 +402,8 @@ pub(crate) fn stop_for_shutdown(udid_or_serial: &str) {
     };
     let Some(udid) = key else { return };
     wait_starting(&udid);
-    if let Some(t) = take(lock(&RECORDING).get_or_insert_default(), &udid) {
+    let t = take(lock(&RECORDING).get_or_insert_default(), &udid);
+    if let Some(t) = t {
         let _ = save(t, None);
     }
 }

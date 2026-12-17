@@ -6,7 +6,7 @@ Quick start:
   3. brigadier sim run 'tap "Sign in" --expect "Welcome"' 'type "Email" "a@b.co"' 'wait "Inbox"'
   4. brigadier sim shutdown                            when you're done; archiving or deleting the chat does it too
 
-Who runs what: a chat's lead runs the lifecycle, app and read verbs itself and holds nothing by them, so its workers drive at once: list, boot, shutdown, create, delete, erase, install, uninstall, launch, terminate, apps, show, hide, release, snapshot, screenshot, logs. A worker drives the screen and conditions: tap, type, credentials, fill, key, swipe, pinch, twist, run, wait, alert, open, set, permission, location, push, appearance, status-bar, clipboard, add-media, record. Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
+Who runs what: a chat's lead runs the lifecycle, app and read verbs itself and holds nothing by them, so its workers drive at once: list, boot, shutdown, create, delete, erase, install, uninstall, launch, terminate, apps, show, hide, release, snapshot, screenshot, logs. A worker drives the screen and conditions: tap, double-tap, type, credentials, fill, key, swipe, pinch, twist, run, wait, alert, open, set, permission, location, push, appearance, status-bar, clipboard, add-media, record. Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
 
 Devices:
   brigadier sim list                          name, OS, booted|booting|shut down, who has it, UDID or AVD name
@@ -32,6 +32,7 @@ Your own build tools land on the device you booted when given its UDID (on Andro
 Reading and driving:
   brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>] [--ids]   the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim tap <ref|x,y|id:<identifier>|"words"> [--expect "<words>"]   always --expect on a tap that should open a screen
+  brigadier sim double-tap <ref|x,y|id:<identifier>|"words">   two quick taps there: zooms a map, a photo or a page, selects a word
   brigadier sim type [<ref>|id:<identifier>|"words"] "<text>"   into that field (tapped first), else the focused one
   brigadier sim credentials [<site>]          the Vault's saved logins: ids and labels, never a secret
   brigadier sim fill [<ref>|x,y] --credential <id> [--field password|username|both]   types it into that field (tapped first), else the focused one, privately; you see only a receipt

@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { reloadAfterCrash } from "./crashes";
+import { reshapeScreens, type Shown } from "./screens";
 import { mainFor, mainWindows, oldestMain, onMains, showChat } from "./windows";
 
 import { app, BrowserWindow, ipcMain, nativeImage, screen, shell } from "electron";
@@ -43,8 +44,9 @@ const sessionOf = new WeakMap<BrowserWindow, string>();
 const pips = new WeakSet<BrowserWindow>();
 // PiPs being dragged by their page: their place is told once let go.
 const dragging = new WeakSet<BrowserWindow>();
-// Each window's phone shape, for a turn and macOS's own resize (keep below); and those the user is resizing now, with the edges they hold.
-type Shape = { ratio: number; extraW: number; extraH: number };
+// Each window's phone shape, for a turn and macOS's own resize (keep below): its stage's ratio, the window's extras round
+// it and its corner; and the screen's turn once the window has turned. And those the user is resizing now, with the edges they hold.
+type Shape = { ratio: number; extraW: number; extraH: number; x: number; y: number; zoomed?: boolean; turn?: number };
 const shapes = new WeakMap<BrowserWindow, Shape>();
 const holds = new WeakMap<BrowserWindow, { left: boolean; top: boolean; across: boolean }>();
 // A PiP's margin from its display's edges, placed at a corner.
@@ -130,7 +132,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
   };
   window.on("moved", tell);
   window.on("resized", () => (holds.delete(window), tell()));
-  if (!pip && process.platform === "darwin") keep(window);
+  if (!pip && process.platform === "darwin") (keep(window), reshapeScreens(window, (shown, size) => reshaped(window, shown, size)));
   window.once("ready-to-show", () => {
     if (window.isDestroyed()) return;
     if (behind) (window.showInactive(), window.blur());
@@ -170,18 +172,44 @@ function keep(window: BrowserWindow): void {
   });
 }
 
+/**
+ * Where a device window's screen is at its size now, `size`, from where its page last put it: the phone scaled from the
+ * stage's corner, or, if the window turned since, turned a quarter round the stage's middle, as the page will draw it. At
+ * a fixed zoom the phone keeps its size, so the page alone places it.
+ */
+function reshaped(window: BrowserWindow, shown: Shown, [w, h]: [number, number]): Shown {
+  const shape = shapes.get(window);
+  const [pw, ph] = shown.page ?? [w, h];
+  if (!shape || shape.zoomed || (Math.abs(pw! - w) < 0.5 && Math.abs(ph! - h) < 0.5)) return shown;
+  const { extraW, extraH, x, y } = shape;
+  const [aw, ah, bw, bh] = [pw! - extraW, ph! - extraH, w - extraW, h - extraH];
+  if (aw <= 0 || ah <= 0 || bw <= 0 || bh <= 0) return shown;
+  const across = aw > ah !== bw > bh;
+  const turn = across ? (shape.turn ?? shown.turn) : shown.turn;
+  const k = across ? bw / ah : bw / aw;
+  const left = (((turn - shown.turn) % 4) + 4) % 4 === 1;
+  const move = ([rx, ry, rw, rh]: number[]) => {
+    const [u, v] = [rx! + rw! / 2 - x - aw / 2, ry! + rh! / 2 - y - ah / 2];
+    const [cu, cv, cw, ch] = !across ? [u, v, rw!, rh!] : left ? [v, -u, rh!, rw!] : [-v, u, rh!, rw!];
+    return [x + bw / 2 + (cu - cw / 2) * k, y + bh / 2 + (cv - ch / 2) * k, cw * k, ch * k];
+  };
+  const [rect, [cx, cy, cw, ch]] = [move(shown.rect), move(shown.clip)];
+  const [x1, y1] = [Math.max(0, cx!), Math.max(0, cy!)];
+  return { ...shown, rect, clip: [x1, y1, Math.max(0, Math.min(w, cx! + cw!) - x1), Math.max(0, Math.min(h, cy! + ch!) - y1)], radius: shown.radius * k, turn };
+}
+
 /** A device window's page fits its window to what it shows (DeviceWindowSet in preload.ts). */
-function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: boolean }): void {
+function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number; zoomed?: boolean }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number }): void {
   if (set.top !== undefined && !pips.has(window)) window.setAlwaysOnTop(set.top);
   // The phone turned a quarter (live.tsx): its sides swap round the same bar and margins, before the page turns it.
   const shape = shapes.get(window);
-  if (set.turned && shape && !pips.has(window)) {
+  if (set.turned !== undefined && shape && !pips.has(window)) {
     const { ratio, extraW, extraH } = shape;
     const [w, h] = window.getContentSize();
     const area = screen.getDisplayMatching(window.getBounds()).workArea;
     const k = Math.min(1, (area.width - extraW) / (h - extraH), (area.height - extraH) / (w - extraW));
     const [tw, th] = [Math.round(extraW + (h - extraH) * k), Math.round(extraH + (w - extraW) * k)];
-    shapes.set(window, { ratio: 1 / ratio, extraW, extraH });
+    shapes.set(window, { ...shape, ratio: 1 / ratio, turn: set.turned });
     window.setMinimumSize(1, 1);
     const b = window.getBounds();
     window.setBounds({ x: Math.max(area.x, Math.min(b.x, area.x + area.width - tw)), y: Math.max(area.y, Math.min(b.y, area.y + area.height - th)), width: tw, height: th });
@@ -201,8 +229,8 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
   // A window's resize keeps the phone's shape: the window less its bar and margins (`extra`) is the phone's.
   const aspect = set.aspect;
   if (aspect && !pips.has(window) && aspect.ratio > 0 && Number.isFinite(aspect.ratio)) {
-    const { ratio, extraW, extraH } = aspect;
-    shapes.set(window, { ratio, extraW, extraH });
+    const { ratio, extraW, extraH, x, y, zoomed } = aspect;
+    shapes.set(window, { ratio, extraW, extraH, x, y, zoomed });
     if (process.platform !== "darwin") window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
     // No taller than the screen it's on, nor wider.
     const area = screen.getDisplayMatching(window.getBounds()).workArea;
