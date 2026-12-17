@@ -226,6 +226,7 @@ fn verb(
                     (_, Some(other)) => Some(other),
                     ("boot" | "install" | "launch", None) => {
                         let taken = holder::take_lease(data, &chat, &d.udid);
+                        took = taken.is_ok();
                         holder::busy(&chat);
                         taken.err()
                     }
