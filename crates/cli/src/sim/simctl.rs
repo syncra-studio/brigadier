@@ -193,11 +193,13 @@ pub(super) fn up(
                 if stopped {
                     super::records::unbooted(data, udid);
                 }
-                return Err(match here() {
+                let mut e: BootError = match here() {
                     true => BootError::timeout(limit, stopped),
                     false if stopped => super::emulator::STOPPED.into(),
                     false => "Stopped.".into(),
-                });
+                };
+                e.timed_out |= !stopped; // Still coming up: Brigadier's to shut down.
+                return Err(e);
             }
             Ok(None) => thread::sleep(Duration::from_millis(250)),
         }
@@ -309,6 +311,7 @@ pub(super) fn end_clipboard_syncs(data: &std::path::Path) {
 /// for up to 15 s, and one already down or gone is done.
 pub(super) fn shutdown(udid: &str) -> Result<(), String> {
     super::control::stop_for_shutdown(udid);
+    super::control::stop_route(udid);
     super::live::shutting_down(udid);
     lock(&SETTLED).get_or_insert_default().remove(udid);
     if let Some(pid) = lock(&SYNCS).get_or_insert_default().remove(udid)

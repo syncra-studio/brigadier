@@ -463,10 +463,16 @@ fn keep_note(udid: &str) {
 pub(in crate::sim) fn finish_left() {
     let dir = note("");
     for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        // Read and taken holding the lock: one this daemon started meanwhile is left alone.
+        let all = lock(&RECORDING);
+        if (all.as_ref()).is_some_and(|a| a.contains_key(&*e.file_name().to_string_lossy())) {
+            continue;
+        }
         let v: Value = (fs::read(e.path()).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let _ = fs::remove_file(e.path());
+        drop(all);
         let file = PathBuf::from(v["file"].as_str().unwrap_or_default());
         let (serial, remote) = (v["serial"].as_str(), v["remote"].as_str());
         let live = (v["pid"].as_i64().zip(v["start"].as_u64()))
