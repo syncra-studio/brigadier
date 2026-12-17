@@ -22,7 +22,6 @@ import { snoozedWords } from "../../../shared/snooze";
 import { PictureInPicture } from "../icons/note";
 import { useElsewhere } from "../windows/windows";
 import { useScheduledRun } from "../scheduled/store";
-import { SpaceMark } from "./space-mark";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 /** What a dragged session row carries: its id, dropped among the pinned or in its own list to go there. */
@@ -184,7 +183,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick,
   onRename,
   keycap,
-  badge,
   onNewFolder,
 }: {
   row: SessionRow;
@@ -206,8 +204,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick?: (event: MouseEvent, row: SessionRow) => void;
   /** ⌘ held: its ⌘1–9, in the mark's slot. */
   keycap?: string | undefined;
-  /** With `badged`, what it shows in place of its project's: the Inbox's, its space. */
-  badge?: { id: string; name: string; icon?: string | null; colour?: number | null } | undefined;
   /** In a space: New Folder first in its menu, holding it. */
   onNewFolder?: ((row: SessionRow) => void) | undefined;
 }) {
@@ -245,8 +241,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             }
           >
             {/* A chat with no project: the OpenAI SDK Chat icon, as its tab [D218 D214]. */}
-            {badged && badge && <SpaceMark space={badge} />}
-            {badged && !badge && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
+            {badged && (project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />)}
             {/* A pinned chat in its project's list, under its pin (iKtFT). */}
             {!badged && row.pinned && <Pin aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />}
             {/* A schedule's run: its Clock where a pinned row has its pin. */}

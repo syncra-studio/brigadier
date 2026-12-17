@@ -6,7 +6,7 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, House, Mcp, Stack, StickyNote, ToolsSkills } from "../icons";
+import { Clock, Folder, FolderOpen, Globe, Mcp, Stack, StickyNote, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -29,7 +29,7 @@ import { LiveIcon } from "../sidebar/live";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
 import { SpaceMark } from "../sidebar/space-mark";
-import { editFolder, useSpaces } from "../sidebar/spaces";
+import { openFolder as unfold, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { APP_PAGES } from "../../../shared/pins";
@@ -56,7 +56,7 @@ export function closeSheets(): void {
   sheet.set({ open: false, detail: null });
 }
 
-/** Goes to a chat or Home, a page the Library shows left too, as that also waits for the hash. */
+/** Goes to a chat, a page the Library shows left too, as that also waits for the hash. */
 const goTo = (hash: string) => (leavePlace(), void (window.location.hash = hash));
 export const openChat = (id: string) => goTo(`#thread/${encodeURIComponent(id)}`);
 export const openHome = (project: string | null) => (closeSheets(), leavePlace(), newSession(project));
@@ -77,7 +77,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
     // Its space, with it and the folders it's in open, as its tile opens it.
     setSpaceHere(folder.space);
-    for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(at.id, { open: true });
+    for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) unfold(at, true);
     showSidebar();
   };
 
@@ -92,7 +92,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       openHome(project?.id ?? null);
       void tabsRead(HOME).then(() => selectTab(HOME, tab.id));
     };
-    return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: row?.title ?? project?.name ?? "Home", typed: true, run }];
+    return [{ id: `tab:${owner}:${tab.id}`, title: titleOf(tab), also: "tab", icon: <TabIcon owner={owner} tab={tab} />, place: row?.title ?? project?.name ?? "New chat", typed: true, run }];
   });
   function titleOf(tab: Tab): string {
     if (tab.kind === "browser") return browserPage(tab.id)?.title || tabName(tab);
@@ -105,7 +105,6 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   const server = <NavBadge icon={Mcp} tone="bg-group-purple" />;
 
   return [
-    { id: "home", title: "Home", also: "start", icon: <House />, place: "Page", run: () => goTo("") },
     ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, keys: keysOf(page)?.[0], place: "Page", run: () => openAppPage(page) })),
     { id: "library", title: "Library", also: "projects archive", icon: <Stack />, keys: keysOf("library")[0], place: "Page", run: () => pressShortcut("library") },
     ...PARTS.map(({ pane, label, icon }) => ({
@@ -120,7 +119,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         if (!sidebarIs(LIBRARY_OPEN)) pressShortcut("library");
       },
     })),
-    ...[spaces.inbox, ...spaces.list]
+    ...spaces.list
       .filter((each) => each.id !== here)
       .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => setSpaceHere(each.id) })),
     // The project in front first, as its General is listed with nothing typed.

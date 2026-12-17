@@ -16,7 +16,6 @@ import { placeOf, useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
-import { spaceToAdd } from "./here";
 import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
@@ -24,8 +23,9 @@ import { pinOut } from "./pin-drag";
 import { Pins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
-import { lay, Slide, snoozedOpen } from "./slide";
-import { ALL, finished, type Space, TopPill } from "./space";
+import { lay, Slide } from "./slide";
+import { ALL } from "./here";
+import { finished, type Space, TopPill } from "./space";
 import { spaceTint } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
@@ -33,13 +33,13 @@ import { glide, press, SPRINGS } from "./motion";
 import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
+import type { Space as UserSpace } from "../../../shared/spaces";
 import { nextProjectTint, useWarmProjects } from "../projects/adding";
 import { CreateSpace } from "./create-space";
 
 /*
- * The app's sidebar (oRRjI, fn0j4): the top pill, the pinned places, then one slide under its header: the Inbox, every
- * chat by what needs you, what works and the rest, each badged with its space; or one of the user's spaces, its chats and
- * projects as groups (slide.tsx). The foot has the Library, the Inbox, every space's icon and +. Two fingers across the
+ * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
+ * (slide.tsx). Every space is walled: its own projects, folders and chats. The foot has the Library, every space's icon and +. Two fingers across the
  * list, ⌃1–9 or a foot icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
@@ -86,14 +86,14 @@ export function AppSidebar({
   projects: Project[];
   /** The open session's id. */
   active: string | null;
-  /** The space showing: ALL (the Inbox) or one of the user's. */
+  /** The space showing. */
   space: string;
   onSpace: (space: string) => void;
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The Library shown while hidden, given every project (in the sidebar or not) with its chats and the rename, which only the sidebar has the rows for. */
-  rail?: (sidebar: { spaces: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
+  /** The Library shown while hidden, given every project (in the sidebar or not) with its chats, the user's spaces (`walled`) and the rename, which only the sidebar has the rows for. */
+  rail?: (sidebar: { spaces: Space[]; walled: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
 }) {
@@ -133,20 +133,19 @@ export function AppSidebar({
     const all = shown ?? NO_ROWS;
     return projects.filter((project) => !leaving.has(project.id)).map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }));
   }, [shown, projects, leaving]);
-  // The Inbox, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
+  // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
+  // view a run that needs you too.
   const slides = useMemo<Space[]>(() => {
     const all = shown ?? NO_ROWS;
     const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
-    const hidden = (row: SessionRow) => row.project !== null && !listed.some((each) => each.id === row.project);
-    return [
-      { id: ALL, inbox: seen.inbox, rows: all.filter((row) => listedIn("inbox", row)) },
-      ...(draft ? [...seen.list, draft] : seen.list).map((each) => ({
-        id: each.id,
-        space: each,
-        projects: listed.filter((project) => seen.ofProject(project) === each.id),
-        rows: all.filter((row) => !hidden(row) && seen.ofRow(row) === each.id && listedIn("space", row, seen.within(row))),
-      })),
-    ];
+    const hidden = new Set(everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [each.id] : [])));
+    const shows = (each: UserSpace, row: SessionRow) => listedIn("space", row, seen.within(row)) || (each.view !== "projects" && listedIn("inbox", row));
+    return (draft ? [...seen.list, draft] : seen.list).map((each) => ({
+      id: each.id,
+      space: each,
+      projects: listed.filter((project) => seen.ofProject(project) === each.id),
+      rows: all.filter((row) => !(row.project && hidden.has(row.project)) && seen.ofRow(row) === each.id && shows(each, row)),
+    }));
   }, [shown, everyProject, seen, draft]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
@@ -169,8 +168,7 @@ export function AppSidebar({
   }, [edited, editing]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
-  const snoozeOpen = snoozedOpen.use();
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen, slides, snoozeOpen)), [slides, active, more, seen, snoozeOpen]);
+  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen)), [slides, active, more, seen]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -191,9 +189,8 @@ export function AppSidebar({
   const tintAt = useCallback(
     (index: number) => {
       if (index === slides.length) return cssTint(nextProjectTint(seen.list));
-      const own = slides[index]?.space ?? slides[index]?.inbox;
-      const hue = own && spaceTint(own);
-      return hue !== undefined ? cssTint(hue, own!.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
+      const own = slides[index]?.space;
+      return own ? cssTint(spaceTint(own), own.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
     [slides, seen.list, cssTint],
   );
@@ -273,7 +270,7 @@ export function AppSidebar({
         // Focus follows, so the next E or U lands on it.
         requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > [data-nav-row]`)?.focus());
       };
-      // ⌘1–9 the first nine rows; ⌃1–9 the Inbox then the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
+      // ⌘1–9 the first nine rows; ⌃1–9 the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
       const digit = Number(event.code.slice(-1));
       const stepSpace = (by: number) => {
         const to = cur.slides[cur.slides.indexOf(cur.current) + by];
@@ -288,7 +285,7 @@ export function AppSidebar({
         "show-space": digit >= 1 && digit <= 9 && (() => cur.slides[digit - 1] && pickSpace(cur.slides[digit - 1]!.id)),
         "previous-space": () => stepSpace(-1),
         "next-space": () => stepSpace(1),
-        clear: cur.current.space && (() => archiveRows(cur.current.rows.filter(finished))),
+        clear: () => archiveRows(cur.current.rows.filter(finished)),
         pin: cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
         "focus-sidebar": () => focusRows(),
         "copy-current": copyCurrent,
@@ -311,19 +308,16 @@ export function AppSidebar({
     return () => askRename.removeEventListener("ask", open);
   }, []);
 
-  // ⌘K's New folder: the sidebar shown, and from the Inbox the space its adds go to.
+  // ⌘K's New folder: the sidebar shown.
   useEffect(() => {
     const add = () => {
-      const { current, slides } = latestRef.current;
-      const to = current.space ? current.id : (slides.find((each) => each.id === spaceToAdd()) ?? slides[1])!.id;
       setLibrary(false);
       setOpen(true);
-      onSpace(to);
-      void newFolder({ space: to, project: null, parent: null, place: Date.now() }, []);
+      void newFolder({ space: latestRef.current.current.id, project: null, parent: null, place: Date.now() }, []);
     };
     askFolder.addEventListener("ask", add);
     return () => askFolder.removeEventListener("ask", add);
-  }, [setOpen, setLibrary, onSpace]);
+  }, [setOpen, setLibrary]);
 
   useNewChatInFolder(active, seen.ofRow);
   // New Folder from a chat's menu: where the chat is, holding it.
@@ -340,17 +334,15 @@ export function AppSidebar({
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
   }, []);
-  const spaceOf = (each: SessionRow) => slides.find((slide) => slide.id === seen.ofRow(each))?.space;
   const row = (each: SessionRow, badged: boolean, indent = 0) => (
     <SessionRowItem
       key={each.id}
       row={each}
       indent={indent}
-      onNewFolder={current.space && !each.pinned && !each.archived ? newFolderOf : undefined}
+      onNewFolder={!each.pinned && !each.archived ? newFolderOf : undefined}
       project={each.project === null ? undefined : projectOf.get(each.project)}
       active={each.id === active}
       badged={badged}
-      badge={badged && !current.space ? spaceOf(each) : undefined}
       offline={offline}
       onOpen={onOpen}
       picked={picks.has(each.id)}
@@ -366,7 +358,7 @@ export function AppSidebar({
     <SidebarPanel
       rail={
         <div ref={library} className="h-full">
-          {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], onRename: setRenaming })}
+          {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], walled: slides.filter((each) => each.id !== draft?.id), onRename: setRenaming })}
         </div>
       }
       onKeyDown={walk}
@@ -383,7 +375,7 @@ export function AppSidebar({
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
           {/* New space's Create page or Space settings, in the column the space lives in; its list kept under it for the swipe. */}
           <div className="grid min-h-0 flex-1 grid-rows-1">
-            <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "invisible")}>
+            <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "undrawn")}>
               <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
               <Pins active={active} rows={shown} />
               <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
@@ -415,7 +407,7 @@ export function AppSidebar({
               </div>
             </div>
             {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
-            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space ?? current.inbox} projects={projects} seen={seen} />}
+            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
             spaces={slides}
@@ -428,12 +420,12 @@ export function AppSidebar({
               const held = shown?.find((each) => each.id === id);
               if (!held) return undefined;
               const from = seen.ofRow(held);
-              if (to && to !== ALL && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
+              if (to && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
               return { at: from, loose: !held.project };
             }}
             onProject={(id, to) => {
               const project = projectOf.get(id);
-              if (project && to !== ALL && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
+              if (project && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
             }}
           />
         </div>

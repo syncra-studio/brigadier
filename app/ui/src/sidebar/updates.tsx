@@ -5,11 +5,10 @@ import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { ProgressLine } from "../components/progress-line";
-import { spacingPx } from "../components/tooltip";
-import { ArrowRotateCw, Check, DownloadSimple, Spinner } from "../icons";
+import { SettingsRow } from "../components/settings-row";
+import { Check, Spinner } from "../icons";
 import { BrigadierMark } from "../onboarding/mark";
 import { type Agent, type AppUpdate, checkAll, lastAgentCheckAt, store, useAgents } from "../onboarding/api";
 import { runFailure, useAgentSetup } from "../onboarding/agents";
@@ -17,8 +16,8 @@ import { versionText } from "../accounts/parts";
 import { useOnline } from "../daemon";
 
 /*
- * The update pill at the Library strip's foot [D57]: one, whatever kinds of update
- * there are; a click opens its menu, one update at a time under a tab each [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
+ * Updates, a row in the Library's This Mac: what has one in words, and only then a button, whose menu shows
+ * one update at a time under a tab each [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
  * after launch and every six hours, as the old app did; Update runs the agent's own, as its page's does. Brigadier's own
  * shows once main finds it: Download fetches it, its bytes and speed counted, then "Restart to update", which waits while an agent uses the computer or waits in line for it (app/main/update.ts) [D2003, D1].
  */
@@ -45,7 +44,7 @@ type UpdateItem = {
 /** The old app's: the agents are checked a minute after launch, then this often. */
 const FIRST_CHECK_MS = 60_000;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
-/** Skipped versions (`name@version`), this window's own choice, kept across launches as the old app kept them; one list for the row's pill and the strip's. */
+/** Skipped versions (`name@version`), this window's own choice, kept across launches as the old app kept them; one list for the row and the Library button's dot. */
 const SKIPPED = "skipped-updates";
 function readSkipped(): string[] {
   try {
@@ -131,7 +130,7 @@ function itemOf(agent: Agent, skipped: readonly string[], failed: string | undef
 const ITEM_MS = 200;
 
 /** Something only sometimes there: it grows and fades in, and shrinks and fades out, so its neighbours glide. */
-function BarItem({ show, axis = "x", children }: { show: boolean; axis?: "x" | "y"; children: ReactNode }) {
+function BarItem({ show, children }: { show: boolean; children: ReactNode }) {
   const [kept, setKept] = useState(show);
   const [opened, setOpened] = useState(show);
   useEffect(() => {
@@ -159,8 +158,8 @@ function BarItem({ show, axis = "x", children }: { show: boolean; axis?: "x" | "
   const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!show && (!kept || instant)) return null;
   return (
-    <div inert={!show} aria-hidden={!show || undefined} data-axis={axis} data-open={(show && (opened || instant)) || undefined} className="bar-item shrink-0 motion-reduce:transition-none">
-      <div className={cx("flex overflow-hidden", axis === "x" ? "min-w-0 items-center" : "min-h-0 flex-col")}>{children}</div>
+    <div inert={!show} aria-hidden={!show || undefined} data-open={(show && (opened || instant)) || undefined} className="bar-item shrink-0 motion-reduce:transition-none">
+      <div className="flex min-w-0 items-center overflow-hidden">{children}</div>
     </div>
   );
 }
@@ -181,19 +180,6 @@ function rowLabel(items: readonly UpdateItem[]) {
   if (items.every((item) => item.progress.type === "updated")) return `${names} updated`;
   if (items.some((item) => item.action.type === "restart")) return items.some((item) => item.action.type === "restart" && item.action.waiting) ? "Restart to update once computer use ends" : "Restart to update";
   return `${names} ${items.length > 1 ? "updates" : "update"} available`;
-}
-
-/** What has an update, by its mark: three at most, or two and how many more. */
-function Marks({ items, column }: { items: readonly UpdateItem[]; column: boolean }) {
-  const count = items.length;
-  return (
-    <span className={cx("flex shrink-0 items-center gap-1 text-foreground", column && "flex-col")}>
-      {items.slice(0, count > 3 ? 2 : 3).map((item) => (
-        <Glyph key={item.target} item={item} pixels={14} className="size-icon-sm shrink-0" />
-      ))}
-      {count > 3 && <span className="text-2xs font-medium tabular-nums">+{count - 2}</span>}
-    </span>
-  );
 }
 
 export const MB = 1_000_000;
@@ -322,43 +308,38 @@ export function useUpdatesWaiting() {
   return appItem(appUpdate.use(), skipped) !== null || (list ?? []).some((agent) => agent.outdated && !skipped.includes(`${agent.name}@${agent.latest}`));
 }
 
-// Ref-counted singleton timer so dual-mounted expanded/rail `UpdatesRow` instances never double-poll.
-let updateWatchers = 0;
-let firstTimer: number | undefined;
-let repeatTimer: number | undefined;
+/** The checks themselves, and a finished run's close, whatever the Library shows. Mounted once, with the Library. */
+export function UpdateChecks() {
+  const online = useOnline();
+  useAgentSetup(useAgents().list, online);
+  useEffect(() => {
+    if (!online) return;
+    let repeat: number | undefined;
+    const first = window.setTimeout(() => {
+      // Skip the 1-minute recheck if boot's `loadProfile()` already ran a live check recently.
+      if (Date.now() - lastAgentCheckAt() > 5 * 60_000) void checkAll(true);
+      repeat = window.setInterval(() => void checkAll(), CHECK_EVERY_MS);
+    }, FIRST_CHECK_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(repeat);
+    };
+  }, [online]);
+  return null;
+}
 
-/** The foot's one update pill, there only while something has a newer version: an outlined chip of what it does and the marks, standing up in the Library strip. */
+/** This Mac's Updates row. */
 export function UpdatesRow() {
   const online = useOnline();
   const { list } = useAgents();
   const setup = useAgentSetup(list, online);
-  // Beside the Library strip's foot, as the old strip's [D56].
-  const placement = { side: "right", align: "end", sideOffset: () => spacingPx() * 3 } as const;
   const skipped = skippedVersions.use();
   const app = appItem(appUpdate.use(), skipped);
-  useEffect(() => {
-    if (!online) return;
-    if (++updateWatchers === 1) {
-      firstTimer = window.setTimeout(() => {
-        // Skip the 1-minute recheck if boot's `loadProfile()` already ran a live check recently.
-        if (Date.now() - lastAgentCheckAt() > 5 * 60_000) void checkAll(true);
-        repeatTimer = window.setInterval(() => void checkAll(), CHECK_EVERY_MS);
-      }, FIRST_CHECK_MS);
-    }
-    return () => {
-      if (--updateWatchers === 0) {
-        clearTimeout(firstTimer);
-        clearInterval(repeatTimer);
-        firstTimer = undefined;
-        repeatTimer = undefined;
-      }
-    };
-  }, [online]);
   const [updated, setUpdated] = useState<readonly string[]>([]);
   // The version each agent's updater ended well for while the CLI in use stayed on an older one.
   const [unchanged, setUnchanged] = useState<Readonly<Record<string, string | null | undefined>>>({});
   const items = [...(app ? [app] : []), ...(list ?? []).flatMap((agent) => itemOf(agent, skipped, setup.failed[agent.name], setup.starting[agent.name] === "update", Boolean(setup.verifying[agent.name]), updated.includes(agent.name), Boolean(agent.latest) && unchanged[agent.name] === agent.latest) ?? [])];
-  // One that was updating and is now neither there nor outdated went through. Before paint, so the pill never starts to leave first.
+  // One that was updating and is now neither there nor outdated went through. Before paint, so the button never starts to leave first.
   const before = useRef(items);
   useLayoutEffect(() => {
     const prev = before.current.filter((item) => item.progress.type === "updating");
@@ -405,7 +386,7 @@ export function UpdatesRow() {
     }
   };
   const [open, setOpen] = useState(false);
-  // Kept while the chip leaves, so it doesn't empty as it shrinks.
+  // Kept while the menu closes, so it doesn't empty as it goes.
   const lastRef = useRef(items);
   if (items.length > 0) lastRef.current = items;
   const shown = items.length > 0 ? items : lastRef.current;
@@ -428,17 +409,14 @@ export function UpdatesRow() {
   // Each one not started yet, through its own button's action: Brigadier's download, an agent's own updater.
   const waiting = items.filter((item) => item.progress.type === "available" && item.action.type !== "restart");
   return (
-    <BarItem show={!empty || open} axis="y">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          render={<TooltipIconButton look="chip" side={placement.side} tooltip={percent === null ? rowLabel(shown) : `${rowLabel(shown)} · ${percent}%`} className="mb-1 w-8 flex-col py-2" />}
-        >
-          {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : finished ? <Check aria-hidden /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />}
-          {percent !== null && <span className="text-2xs font-medium tabular-nums">{percent}%</span>}
-          <Marks items={shown} column />
+    <SettingsRow label={empty && !open ? "Brigadier and your agents are up to date." : rowLabel(shown)}>
+      {(!empty || open) && <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger render={<Button size="sm" variant={busy || finished ? "secondary" : "default"} />}>
+          {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : finished ? <Check aria-hidden /> : null}
+          {percent !== null ? <span className="tabular-nums">{percent}%</span> : busy ? "Updating" : finished ? "Updated" : restart ? "Restart" : "Update"}
         </PopoverTrigger>
         {/* One update at a time, a tab each along the top wearing its state [D1]. */}
-        <PopoverContent {...placement} padded={false} className="flex max-h-available w-96 max-w-available flex-col">
+        <PopoverContent side="right" align="start" padded={false} className="flex max-h-available w-96 max-w-available flex-col">
           <Tabs.Root value={current?.target ?? null} onValueChange={(value) => setChosen(String(value))} className="flex min-h-0 flex-col">
             <div className="flex shrink-0 items-center gap-1 border-b border-divider p-1.5">
             <Tabs.List activateOnFocus aria-label="Updates" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
@@ -471,8 +449,8 @@ export function UpdatesRow() {
             )}
           </Tabs.Root>
         </PopoverContent>
-      </Popover>
-    </BarItem>
+      </Popover>}
+    </SettingsRow>
   );
 }
 

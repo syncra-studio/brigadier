@@ -5,11 +5,12 @@ import { useDaemonProjects } from "../daemon";
 import { Folder as FolderIcon, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { useScheduled } from "../scheduled/store";
+import { useSettings } from "../settings/api";
 import { useKeptPulls } from "./live-pulls";
 import { keepRuns, useKeptRuns } from "./live-scheduled";
-import { newFolder, useSpaces } from "./spaces";
+import { hideLive, newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
-import { flagValue } from "../../../shared/scheduled";
+import { flagValue, SCHEDULE_WORDS } from "../../../shared/scheduled";
 import type { Folder, Live } from "../../../shared/spaces";
 
 export { Count, Drawer, LiveIcon, WaitsMark } from "./live-parts";
@@ -31,15 +32,18 @@ export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionR
   return pulls ?? runs;
 }
 
-/** The space right-click's Live folder: its pull requests, or a schedule's runs, each offered while it has none. */
+/** The space right-click's Live folder: its pull requests, or a schedule's runs, each offered while it has none, or hides its own. */
 export function LiveFolderItems({ space }: { space: string }) {
   const { schedules } = useScheduled();
   const projects = useDaemonProjects();
-  const { folders, ofProject } = useSpaces();
+  const { list, folders, ofProject } = useSpaces();
+  const own = list.find((each) => each.id === space);
+  const hides = (kind: Live["kind"]) => Boolean(own?.hidden_live?.includes(kind));
+  const auto = Boolean(useSettings().value?.live_pr_folders);
   const kept = (live: Live) => folders.some((each) => each.live?.kind === live.kind && (live.kind === "pulls" ? each.space === space : each.live?.kind === "runs" && each.live.schedule === live.schedule));
   const free = (schedules ?? []).filter((each) => !kept({ kind: "runs", schedule: each.id }));
   const pulls = !kept({ kind: "pulls" });
-  if (!pulls && !free.length) return null;
+  if (!pulls && !free.length && !hides("runs")) return null;
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -48,12 +52,18 @@ export function LiveFolderItems({ space }: { space: string }) {
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         {pulls && (
-          <DropdownMenuItem onClick={() => void newFolder({ space, project: null, parent: null, place: Date.now() }, [], { name: "Pull requests", live: { kind: "pulls" } })}>
+          <DropdownMenuItem onClick={() => void (own && auto && hides("pulls") ? hideLive(own, "pulls", false) : newFolder({ space, project: null, parent: null, place: Date.now() }, [], { name: "Pull requests", live: { kind: "pulls" } }))}>
             <PullRequestOpen />
             Pull requests
           </DropdownMenuItem>
         )}
-        {pulls && free.length > 0 && <DropdownMenuSeparator />}
+        {own && hides("runs") && (
+          <DropdownMenuItem onClick={() => void hideLive(own, "runs", false)}>
+            <Clock />
+            {SCHEDULE_WORDS.title}
+          </DropdownMenuItem>
+        )}
+        {(pulls || hides("runs")) && free.length > 0 && <DropdownMenuSeparator />}
         {free.length > 0 && <DropdownMenuLabel>Schedules</DropdownMenuLabel>}
         {free.map((each) => {
           const project = projects?.find((one) => one.id === flagValue(each.start, "--project"));

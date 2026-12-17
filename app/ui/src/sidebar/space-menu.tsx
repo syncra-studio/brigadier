@@ -5,45 +5,59 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { useSidebar } from "../components/sidebar";
-import { ArrowLeft, ArrowRight, ChatCompose, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
+import { ArrowLeft, ArrowRight, ChatCompose, Check, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
+import { Folders, Tray } from "../icons/sidebar";
 import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
-import { ALL, setSpaceHere, spaceHere } from "./here";
+import { setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
-import { deleteSpace, editedSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
+import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
 import type { Space } from "../../../shared/spaces";
 
 /*
- * A space's menu (add a project, its settings, delete with its one-line ask), a project's Move to space,
+ * A space's menu (add a project, its settings, its view, delete with its one-line ask), a project's Move to space,
  * and the one line after the update saying + makes a space.
  */
 
 /** The space whose Delete asks. */
 const deleting = store<string | null>(null);
 
-/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, a move one place left or right, then Delete unless it's the only one. The Inbox's: its settings alone. */
+/** How a space's list can show its chats: by what they need, or by project. */
+const VIEWS = [
+  ["inbox", "Inbox view", Tray],
+  ["projects", "Projects view", Folders],
+] as const;
+
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
   const { list } = useSpaces();
+  const { setLibrary } = useSidebar();
   const left = spaceStep(list, space.id, -1);
   const right = spaceStep(list, space.id, 1);
-  const settings = (
-    <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
-      <SettingsSlider />
-      Space settings…
-    </DropdownMenuItem>
-  );
-  if (space.id === ALL) return settings;
+  const view = list.find((each) => each.id === space.id)?.view ?? "inbox";
   return (
     <>
       <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      {settings}
+      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space), setLibrary(false))}>
+        <SettingsSlider />
+        Space settings…
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      {VIEWS.map(([id, name, Icon]) => (
+        <DropdownMenuItem key={id} aria-current={id === view || undefined} onClick={() => id !== view && void editSpace(space.id, { view: id })}>
+          <Icon />
+          <span className="flex-1">{name}</span>
+          {id === view && <Check />}
+        </DropdownMenuItem>
+      ))}
+      {(left || right) && <DropdownMenuSeparator />}
       {left && (
         <DropdownMenuItem onClick={left}>
           <ArrowLeft />
@@ -71,7 +85,7 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
 
 /**
  * Right-clicked anywhere in a space a row's own menu doesn't take (the pill, the gaps, New chat): a new
- * chat, folder or project there, its own actions, then New space. The Inbox's: its settings, then New space.
+ * chat, folder or project there, its own actions, then New space.
  */
 export function SpaceContextMenu({ space, only, onNewSpace, render, children }: {
   space?: Space;
@@ -86,16 +100,12 @@ export function SpaceContextMenu({ space, only, onNewSpace, render, children }: 
       <ContextMenuContent>
         {space && (
           <>
-            {space.id !== ALL && (
-              <>
-                <DropdownMenuItem onClick={() => newSession(null)}>
-                  <ChatCompose />
-                  New chat
-                </DropdownMenuItem>
-                <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
-                <LiveFolderItems space={space.id} />
-              </>
-            )}
+            <DropdownMenuItem onClick={() => newSession(null)}>
+              <ChatCompose />
+              New chat
+            </DropdownMenuItem>
+            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+            <LiveFolderItems space={space.id} />
             <SpaceMenuItems space={space} only={only} />
             <DropdownMenuSeparator />
           </>

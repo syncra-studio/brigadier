@@ -7,7 +7,6 @@ import { Input } from "../components/input";
 import { ChevronDown, ChevronRight, Pencil } from "../icons";
 import { SimpleSmile } from "../icons/note";
 import type { Project } from "../projects/projects";
-import { ALL } from "./here";
 import { ProjectBadge, TAGS } from "./row";
 import { LookPopover } from "./space-look";
 import { SpaceMark, spaceTint } from "./space-mark";
@@ -18,7 +17,7 @@ import type { Space } from "../../../shared/spaces";
 /*
  * New space: a page in the sidebar's own column, where the space will live. Its name, its look (the window wears it as
  * it's picked) and the projects that move in; Create makes it, Cancel, Esc or leaving it makes nothing. Space settings
- * is the same page on a space there is, or the Inbox (`kept`): its name and look, kept by Save.
+ * is the same page on a space there is (`kept`): its name and look, kept by Save.
  */
 
 /** The look popover from the page's icon or its Theme row, picking into the draft. */
@@ -71,7 +70,7 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
           set={set}
           trigger={
             <button type="button" aria-label="Choose icon and colour" className="relative flex size-16 shrink-0 cursor-pointer items-center justify-center rounded-surface bg-fill-subtle hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill">
-              {draft.icon || draft.id === ALL ? <SpaceMark space={draft} size="size-9 text-xs" glyph="size-3/5" /> : <SimpleSmile className="size-7 text-faint-foreground" />}
+              {draft.icon ? <SpaceMark space={draft} size="size-9 text-xs" glyph="size-3/5" /> : <SimpleSmile className="size-7 text-faint-foreground" />}
               <span aria-hidden className="absolute -end-1 -bottom-1 flex size-5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
                 <Pencil className="size-icon-xs" />
               </span>
@@ -100,8 +99,8 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
           set={set}
           trigger={
             <Row label="Theme">
-              {tint !== undefined && <span aria-hidden className={cx("size-2.5 shrink-0 rounded-capsule", TAGS[tint])} />}
-              <span className="truncate">{tint === undefined ? "None" : PROJECT_ICONS.colours[tint]}</span>
+              <span aria-hidden className={cx("size-2.5 shrink-0 rounded-capsule", TAGS[tint])} />
+              <span className="truncate">{PROJECT_ICONS.colours[tint]}</span>
             </Row>
           }
         />

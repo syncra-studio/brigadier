@@ -1753,22 +1753,15 @@
   }
 }
 
-/* Something on a bar or in a list that is only sometimes there: it grows along data-axis while data-open. */
+/* Something on a bar or in a list that is only sometimes there: it grows in while data-open. */
 @utility bar-item {
   display: grid;
   grid-template-columns: 0fr;
   opacity: 0;
-  transition: grid-template-columns 200ms var(--ease-standard), grid-template-rows 200ms var(--ease-standard), opacity 200ms var(--ease-standard);
-  &[data-axis="y"] {
-    grid-template-columns: 1fr;
-    grid-template-rows: 0fr;
-  }
+  transition: grid-template-columns 200ms var(--ease-standard), opacity 200ms var(--ease-standard);
   &[data-open] {
     grid-template-columns: 1fr;
     opacity: 1;
-  }
-  &[data-axis="y"][data-open] {
-    grid-template-rows: 1fr;
   }
 }
 
@@ -1965,9 +1958,6 @@
   &[data-state="expanded"] {
     --sidebar-fold: 0;
   }
-  &:has([data-slot="awake-bulb"]) {
-    --toggle-room: calc(var(--spacing) * 35.5);
-  }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge, or past the toggle where that's
      further. Shown and hidden are its two ends, and the fold carries it straight between them, so it never doubles back. */
   & > .titlebar-clear {
@@ -2106,8 +2096,9 @@
   font-size: var(--text-xs);
 }
 /* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
-   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
-   tile to its slot. */
+   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. An add tile over the count
+   (data-more) takes the last row's free slot, or with none a narrow one every row makes room for, so nothing under
+   them moves. sidebar/tile-drag.ts moves each tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
@@ -2118,8 +2109,10 @@
     --tiles-most: 4;
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
+    --tiles-free: min(1, var(--tiles-rows) * var(--tiles-across) - var(--tiles));
+    --tiles-slot: calc((100cqw - var(--tiles-room, 0px) - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
     flex: none;
-    width: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
+    width: var(--tiles-slot);
     @container (width < 13.25rem) {
       --tiles-most: 3;
     }
@@ -2129,6 +2122,12 @@
     @container (width < 6.375rem) {
       --tiles-most: 1;
     }
+  }
+  &[data-more]:has(> [data-tile-slot="add"]) > * {
+    --tiles-room: calc((1 - var(--tiles-free)) * var(--spacing) * 7.25);
+  }
+  &[data-more] > [data-tile-slot="add"] {
+    width: calc(var(--tiles-free) * var(--tiles-slot) + (1 - var(--tiles-free)) * var(--spacing) * 5);
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
   & > [data-lifted] > * {
@@ -2143,7 +2142,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(var(--spacing) * 11.75);
+  height: calc(var(--spacing) * 9);
   padding-inline: var(--spacing);
   border-radius: var(--radius-surface);
   background-color: var(--color-fill);
@@ -2208,7 +2207,7 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Clear on the pinned's line (iKtFT): hovered, it says how many it archives. */
+/* Unpin on the pinned's line (iKtFT): hovered, its arrow lifts. */
 @utility sidebar-clear {
   display: flex;
   align-items: center;
@@ -2223,7 +2222,7 @@
   &:hover:not(:disabled) {
     color: var(--color-foreground);
     & > svg {
-      transform: translateY(2px);
+      transform: translateY(-2px);
     }
   }
   &:disabled {
@@ -2233,7 +2232,7 @@
     @apply focus-ring;
   }
 }
-/* Cancel and Clear, once the line asks in its place. */
+/* Cancel and Unpin, once the line asks in its place. */
 @utility sidebar-clear-answer {
   padding-inline: var(--spacing);
   border-radius: var(--radius-sm);
@@ -2243,19 +2242,6 @@
   }
   &:focus-visible {
     @apply focus-ring;
-  }
-}
-@utility sidebar-clear-more {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  transition:
-    max-width var(--duration-sidebar-clear) var(--ease-sidebar-quick),
-    opacity var(--duration-sidebar-clear);
-  :is(:hover, :focus-visible) > & {
-    max-width: calc(var(--spacing) * 20);
-    opacity: 1;
   }
 }
 /* A session row's Pin and Archive spring as they're pressed (sidebar/motion.ts press), in place of the kit's press. */
@@ -2339,6 +2325,16 @@
     @apply focus-ring;
   }
 }
+/* How much usage is gone, round the Library's icon at the foot. */
+@utility library-ring {
+  .sidebar-foot-button > & {
+    position: absolute;
+    inset: 0;
+    width: calc(var(--spacing) * 6.5);
+    height: calc(var(--spacing) * 6.5);
+    margin: auto;
+  }
+}
 /* A space's icon in the foot (erUtr): the one showing lit and a little larger, the others dimmed until pointed at. */
 @utility sidebar-space-icon {
   position: relative;
@@ -2396,23 +2392,6 @@
   height: 7px;
   border-radius: var(--radius-capsule);
   background-color: var(--color-link);
-  outline: 1.5px solid var(--color-ground);
-}
-/* The Inbox's count of sessions waiting on you, where a project shows its dot. */
-@utility sidebar-space-count {
-  position: absolute;
-  top: -1px;
-  inset-inline-start: 15px;
-  min-width: 13px;
-  height: 13px;
-  padding-inline: 3px;
-  border-radius: var(--radius-capsule);
-  background-color: var(--color-link);
-  color: var(--color-ground);
-  font-size: var(--text-badge);
-  font-weight: var(--font-weight-semibold);
-  line-height: 13px;
-  text-align: center;
   outline: 1.5px solid var(--color-ground);
 }
 /* The footer + button: fades and shrinks out while the New project page is open. */
@@ -2487,7 +2466,7 @@
   }
 }
 /* The Library at the window's edge: its 104 rail, a hairline, then its bare pane as wide as what it shows: a list alone
-   (Archive, Projects with none) 336; a list beside its detail, every other page, one width so a tile changes nothing,
+   (This Mac, Archive, Projects with none) 336; every other, one width so a tile changes nothing,
    the list's 296 and a reading width, but never past 90% of the window with the rail. */
 [data-library] {
   --library-pane-width: 21rem;
@@ -2502,6 +2481,11 @@
   padding-top: calc(var(--spacing) * 15.5);
   :root:is([data-fullscreen], [data-platform="win32"], [data-platform="linux"]) & {
     padding-top: calc(var(--spacing) * 3.5);
+  }
+  /* Its arrow back, as big as the parts' icons. */
+  & .sidebar-foot-button svg {
+    width: var(--spacing-icon-mark);
+    height: var(--spacing-icon-mark);
   }
 }
 /* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
@@ -2551,8 +2535,8 @@
     @apply focus-ring;
   }
 }
-/* A page in the Library's pane (library-pages.tsx): its list bare on the window's ground, one width in every page, what
-   it opens a card as the thread's, as Projects' list and the chosen project. */
+/* Settings in the Library's pane (settings/shell.tsx): its nav bare on the window's ground, its page a card as the
+   thread's, as Projects' list and the chosen project. */
 @utility library-sheet {
   & .page-card {
     background-color: transparent;
@@ -2572,6 +2556,15 @@
 @utility library-detail {
   border-radius: var(--radius-content-card);
   @apply space-tint;
+}
+/* A space's card in the Library's Spaces, in its own colour; lit while what's dragged would land on it. */
+@utility library-space {
+  border-radius: var(--radius-panel);
+  background-color: color-mix(in srgb, var(--tint) 45%, var(--color-background));
+  &[data-drop] {
+    outline: var(--focus-ring-width) solid var(--color-ring);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
 }
 /* The composer's usage ring track. */
 @utility usage-ring-track {
