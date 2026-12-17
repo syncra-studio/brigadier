@@ -24,6 +24,11 @@ type Owners = BTreeMap<String, Away>;
 /// shows the chat, or it's in a window of its own, which is always open) else of all, the chat that
 /// last placed it, else the first.
 pub(super) fn owners(data: &Path, all: &All) -> Owners {
+    owners_with(data, all, "")
+}
+
+/// `owners`, `also` counted live though it's just been deleted or archived.
+fn owners_with(data: &Path, all: &All, also: &str) -> Owners {
     let pages = lock(&PAGES);
     let seen = |id: &str, d: &str| {
         pages.iter().any(|p| p.home && p.session == id)
@@ -33,7 +38,11 @@ pub(super) fn owners(data: &Path, all: &All) -> Owners {
                 .is_some_and(|v| v.windows.iter().any(|w| w.device == d))
     };
     let mut showing: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for (id, views) in all.sessions.iter().filter(|(id, _)| live_owner(data, id)) {
+    for (id, views) in all
+        .sessions
+        .iter()
+        .filter(|(id, _)| *id == also || live_owner(data, id))
+    {
         for d in views.devices() {
             showing.entry(d).or_default().push(id);
         }
@@ -76,7 +85,7 @@ pub(super) fn moved(
     session: &str,
     views: &mut Views,
 ) -> Vec<(String, Views)> {
-    let (before, after) = (owners(data, &read(data)), owners(data, all));
+    let (before, after) = (owners_with(data, &read(data), session), owners(data, all));
     views.away = away(&after, session, views);
     retold(all, session, &before, &after)
 }
