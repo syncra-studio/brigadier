@@ -39,10 +39,13 @@ pub fn drives(command: &str) -> bool {
     let found = |file: &str, words: std::vec::IntoIter<String>| {
         let ran = match file {
             "cliclick" => true,
-            "osascript" => to_app(&format!(
-                "osascript {}",
-                words.collect::<Vec<_>>().join(" ")
-            )),
+            // Without `-e` or a heredoc, it runs a file or what's piped: the line as said is read.
+            "osascript" => {
+                let words: Vec<String> = words.collect();
+                let piped = !words.iter().any(|w| w == "-e" || w.starts_with('\0'));
+                to_app(&format!("osascript {}", words.join(" ")))
+                    || (piped && to_app(&said(command)))
+            }
             sh => SHELLS.contains(&sh) && to_app(&said(command)),
         };
         ran.then(String::new)

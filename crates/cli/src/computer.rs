@@ -423,7 +423,7 @@ pub fn agent(
     let use_ = ("Computer use", &["computer"][..]);
     let drives = |v: &str| !help && v != "help" && on(data); // off: its own words first, no worker
     let args = &match crate::routing::asked::lead(data, me, use_, args, &drives) {
-        Ok(_) => args.to_vec(), // `--asked` kept: the user named another browser (verbs.rs)
+        Ok(kept) => verbs::web::asked_back(args, kept), // the user named another browser
         Err(no) => return no,
     };
     crate::offer::used(data, me, args, verbs::agent(data, me, args, rows, here))
