@@ -6,11 +6,13 @@
 // While agents use the computer or wait in line for it, the icon wears a dot and the menu names each one's chat, with
 // Stop and Open chat [D907, D957].
 // While sessions need you, it wears the dot and their count, the Dock badge's (notices.ts).
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { app, type BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import { app, type BrowserWindow, dialog, type DownloadItem, ipcMain, Menu, nativeImage, powerMonitor, screen, session, type Session, Tray } from "electron";
 
+import { cliPath } from "./daemon";
 import { frontMain, mainCount, mainWindows, showChat } from "./windows";
 
 /** A menu bar icon's height on macOS, in points: it draws the PNG by height, in its text colour. */
@@ -43,8 +45,8 @@ let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = 
 let running: { id: string; title: string }[] = [];
 let using: { id: string; chat: string; title: string; queued: boolean }[] = [];
 let needs = 0;
-/** What a real Quit would end, as the page counts it (settings/notices.ts): chats and workers at work, background commands. */
-let working = { chats: 0, workers: 0, background: 0 };
+/** The browser's downloads, until done: a Quit ends them too. */
+const downloads = new Set<DownloadItem>();
 let menuScheduled = false;
 let lastMenuSig = "";
 let lastIconActive: boolean | null = null;
@@ -56,6 +58,7 @@ const cut = (text: string) => {
 };
 
 function showMain(): void {
+  for (const window of mainWindows()) cancelHide(window);
   const main = frontMain();
   if (!main) return;
   if (main.isMinimized()) main.restore();
@@ -127,7 +130,22 @@ function setMenu(): void {
 
 /** The item, once the app is ready. A desktop with no menu bar host just has no item, and closing the window quits. */
 export function serveTray(): void {
-  app.on("before-quit", () => (quitting = true));
+  // Every Quit asks first, the Dock's too, but one already answered, an update's restart and a shut down or log out.
+  app.on("before-quit", (event) => {
+    if (quitting || mainCount() === 0) return void (quitting = true);
+    event.preventDefault();
+    void askQuit();
+  });
+  powerMonitor.on("shutdown", allowQuit);
+  // A source run that another worktree's `pnpm dev-app` replaces stops nothing (daemon.ts).
+  if (!app.isPackaged) process.prependListener("SIGUSR2", allowQuit);
+  const watch = (target: Session) =>
+    target.on("will-download", (_event, item) => {
+      downloads.add(item);
+      item.once("done", () => downloads.delete(item));
+    });
+  watch(session.defaultSession);
+  app.on("session-created", watch);
   app.on("activate", showMain);
   app.on("second-instance", showMain);
   ipcMain.on("running", (_event, sessions: typeof running) => ((running = sessions), setMenu()));
@@ -136,7 +154,6 @@ export function serveTray(): void {
     setMenu();
     for (const id of stops.splice(0)) event.sender.send("computer-stop", id);
   });
-  ipcMain.on("working", (_event, counts: typeof working) => (working = counts));
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
   // A test copy started behind the user's windows stays there (main.ts).
   ipcMain.on("show-window", () => process.env.BRIGADIER_BEHIND === "1" || showMain());
@@ -168,39 +185,70 @@ export function serveTray(): void {
 
 /** Lets the windows close and the app quit, for the update's restart, which closes them before `before-quit` (update.ts). */
 export const allowQuit = () => void (quitting = true);
+const quit = () => (allowQuit(), app.quit());
+
+/** Windows leaving full screen to hide, each with its hide: a second close waits on the same one, a show cancels it. */
+const hiding = new Map<BrowserWindow, () => void>();
+
+function cancelHide(window: BrowserWindow): void {
+  const hide = hiding.get(window);
+  if (!hide) return;
+  hiding.delete(window);
+  window.off("leave-full-screen", hide);
+}
 
 /** Hides a main window behind the item, and the Dock icon with it. */
 function hideToTray(window: BrowserWindow): void {
   const hide = () => {
+    hiding.delete(window);
     window.hide();
     app.dock?.hide();
   };
+  if (hiding.has(window)) return;
   // Hidden while full screen, macOS brings it back square, without its buttons and stuck in place: it leaves full screen first.
   if (!window.isFullScreen()) return hide();
+  hiding.set(window, hide);
   window.once("leave-full-screen", hide);
   window.setFullScreen(false);
 }
 
 let asking = false;
+const NONE = { chats: 0, workers: 0, background: 0 };
+
+/** What a real Quit would end, as Rust counts it (`brigadier quit --check`); none when it can't say. */
+const working = () =>
+  new Promise<typeof NONE>((resolve) =>
+    execFile(cliPath, ["quit", "--check"], { timeout: 5000, windowsHide: true }, (error, stdout) => {
+      try {
+        resolve(error ? NONE : { ...NONE, ...(JSON.parse(stdout) as Partial<typeof NONE>) });
+      } catch {
+        resolve(NONE);
+      }
+    }),
+  );
 const count = (n: number, one: string, many = `${one}s`) => n > 0 && `${n} ${n === 1 ? one : many}`;
 
 /**
- * The user's Quit (the app menu, ⌘Q, the item's): with work running it asks first, keeping it running behind the item by
- * default. Nothing else comes here, so an update's restart, a shutdown, a log out, app.exit and a signal quit as before.
+ * The user's Quit (the app menu, ⌘Q, the item's, the Dock's): with work running it asks first, keeping it running behind
+ * the item by default. An update's restart, a shutdown, a log out, closing the last window, app.exit and a signal quit as before.
  */
 export async function askQuit(): Promise<void> {
   if (asking) return;
-  const { chats, workers, background } = working;
-  const parts = [count(chats, "chat"), count(workers, "worker"), count(background, "background command")].filter((part) => part !== false);
-  if (parts.length === 0) return app.quit();
+  asking = true;
+  const { chats, workers, background } = await working();
+  const fetching = [...downloads].filter((item) => item.getState() === "progressing").length;
+  const parts = [count(chats, "chat"), count(workers, "worker"), count(background, "background command"), count(fetching, "download")].filter((part) => part !== false);
+  if (parts.length === 0) {
+    asking = false;
+    return quit();
+  }
   // Hidden off Linux only, where closing quits (keepOnClose).
   const keep = tray !== null && process.platform !== "linux";
   const where = process.platform === "darwin" ? "the menu bar" : "the notification area";
   const buttons = [...(keep ? [`Keep running in ${where}`] : []), "Stop and quit", "Cancel"];
   const words = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
-  const busy = chats + workers + background > 1;
+  const busy = chats + workers + background + fetching > 1;
   app.focus({ steal: true });
-  asking = true;
   const { response } = await dialog.showMessageBox({
     type: "warning",
     message: `${words} ${busy ? "are" : "is"} still running`,
@@ -210,7 +258,7 @@ export async function askQuit(): Promise<void> {
     cancelId: buttons.length - 1,
     noLink: true,
   }).finally(() => (asking = false));
-  if (buttons[response] === "Stop and quit") app.quit();
+  if (buttons[response] === "Stop and quit") quit();
   else if (keep && response === 0) for (const window of mainWindows()) hideToTray(window);
 }
 
