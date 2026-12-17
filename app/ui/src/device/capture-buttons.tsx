@@ -41,10 +41,10 @@ function SfSymbol({ name, scale = 1, fallback }: { name: string; scale?: number;
   );
 }
 
-// Device Hub's: a white wash under the pointer (5%, measured 5.1%) and a stronger one held (12%, measured 13.4%), both
-// at once, a 32x28 pill 2px past each side of the button, behind its symbol; nothing shrinks.
+// Device Hub's: a white symbol; a white wash under the pointer (5%, measured 5.1%) and a stronger one held, both at
+// once, a 32x28 pill 2px past each side of the button, behind its symbol; nothing shrinks.
 const BUTTON =
-  "relative isolate inline-flex size-control-sm rounded-capsule before:absolute before:-inset-x-0.5 before:inset-y-0 before:-z-1 before:rounded-capsule hover:before:bg-fill-subtle active:before:bg-fill-hover";
+  "relative isolate inline-flex size-control-sm rounded-capsule text-primary before:absolute before:-inset-x-0.5 before:inset-y-0 before:-z-1 before:rounded-capsule hover:before:bg-fill-subtle active:before:bg-capture-press";
 
 export function ScreenshotButton({ onClick }: { onClick: () => void }) {
   return (
@@ -67,7 +67,7 @@ export function RecordButton({ recording, onClick }: { recording: number | null;
         <SfSymbol name="record.circle" fallback={<RecordCircle />} />
       </Button>
       <span className={cx("capture-swap flex items-center gap-3 ps-1.5", !on && "capture-gone")}>
-        {shown !== null && <Elapsed since={shown} live={on} className="text-label font-medium text-foreground tabular-nums" />}
+        {shown !== null && <Elapsed since={shown} live={on} className="text-label font-medium text-primary tabular-nums" />}
         <button type="button" className="flex size-control-sm shrink-0 items-center justify-center rounded-capsule capture-stop" title={W.stopRecording} aria-label={W.stopRecording} tabIndex={on ? undefined : -1} onClick={onClick}>
           <SfSymbol name="stop.fill" scale={2 / 3} fallback={<Stop className="size-2" />} />
         </button>
