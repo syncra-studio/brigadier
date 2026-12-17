@@ -7,6 +7,7 @@ use crate::sim::{android, droid, lock};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -71,16 +72,21 @@ pub(in crate::sim) fn place(text: &str) -> Option<(f64, f64)> {
 }
 
 /// Starts replaying `points` (lat, lon) into the emulator; the first is sent before it answers.
-pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result<(), String> {
+pub(super) fn start(
+    data: &Path,
+    udid: &str,
+    serial: &str,
+    points: Vec<(f64, f64)>,
+) -> Result<(), String> {
     if points.is_empty() {
         return Err("Not sent: the file has no points.".into());
     }
-    let pid = droid::which(serial)
+    let pid = droid::which(data, serial)
         .ok_or("Not sent: the emulator isn't answering: brigadier sim list.")?;
     let serial = serial.to_string();
     let same = {
-        let serial = serial.clone();
-        move || droid::which(&serial) == Some(pid)
+        let (data, serial) = (data.to_path_buf(), serial.clone());
+        move || droid::which(&data, &serial) == Some(pid)
     };
     replay(udid, points, same, move |lat, lon| {
         android::location(&serial, &lat.to_string(), &lon.to_string())

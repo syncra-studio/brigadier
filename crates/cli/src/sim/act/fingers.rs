@@ -110,7 +110,7 @@ pub(super) fn gesture(
             .filter(|ms| (0.0..=10_000.0).contains(ms))
             .ok_or("Not sent: --ms is 0 to 10000 milliseconds.")?,
     };
-    let mut req = droid::target(d)?;
+    let mut req = droid::target(data, d)?;
     let picture = |req: &serde_json::Value| {
         let mut req = req.clone();
         req["op"] = "picture".into();

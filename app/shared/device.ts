@@ -41,7 +41,8 @@ export type SimPush = { sim: string } & (
   /** The app's screens port couldn't take the screen: this view takes frames now. */
   | { ev: "native"; ok: false; error: string }
   /** `looking`: the chat whose agent works on the device while this view only looks (Rust's holder.rs `looking`). */
-  | { ev: "state"; state: DeviceState; looking?: string | null }
+  /** `recording`: when the device's recording under way started, in ms since 1970, whoever started it. */
+  | { ev: "state"; state: DeviceState; looking?: string | null; recording?: number | null }
   | { ev: "logs"; lines: LogLine[] }
   | { ev: "input"; ok: true }
   | { ev: "input"; ok: false; error: string; op?: string }

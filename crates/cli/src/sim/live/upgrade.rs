@@ -64,7 +64,7 @@ fn later(data: std::path::PathBuf, d: Device, stream: String) {
                 }
                 side(map, &stream)
             };
-            let Ok(grpc) = droid::target(&d) else {
+            let Ok(grpc) = droid::target(&data, &d) else {
                 continue;
             };
             // The helper leaves the adb stream running until the gRPC stream opens.

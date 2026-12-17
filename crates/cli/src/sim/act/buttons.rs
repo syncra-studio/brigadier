@@ -86,7 +86,7 @@ pub(in crate::sim) fn read_back(
             })
         })(),
         "shake" => (|| {
-            let mut req = droid::target(d)?;
+            let mut req = droid::target(data, d)?;
             req["op"] = "button".into();
             req["name"] = "shake".into();
             let got = helper::call(data, here, req, Duration::from_secs(10))?;

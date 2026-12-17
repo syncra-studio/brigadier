@@ -52,7 +52,7 @@ impl Drop for Armed {
 }
 
 pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Armed {
-    let request = droid::target(d).ok().and_then(|mut req| {
+    let request = droid::target(data, d).ok().and_then(|mut req| {
         req["op"] = "quiet".into();
         let got = helper::call(data, here, req.clone(), Duration::from_secs(5)).ok()?;
         let token = got["quiet"].as_str()?;
@@ -72,7 +72,7 @@ pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> A
 /// The screen's picture, coarsened, as a hash (the helpers' `picture`); a few tries, as the
 /// surface can come a moment after the arm.
 fn picture(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Option<String> {
-    let mut req = droid::target(d).ok()?;
+    let mut req = droid::target(data, d).ok()?;
     req["op"] = "picture".into();
     (0..3).find_map(|i| {
         thread::sleep(Duration::from_millis(50 * i));

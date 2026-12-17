@@ -88,7 +88,7 @@ fn droid(
     let first = value.first().copied().unwrap_or("");
     let sh = |args: &[&str]| android::shell(s, args, 30);
     let grpc = |op: &str, mut req: Value| {
-        let t = droid::target(d)?;
+        let t = droid::target(data, d)?;
         req["op"] = op.into();
         req["grpc"] = t["grpc"].clone();
         req["token"] = t["token"].clone();
@@ -125,7 +125,7 @@ fn droid(
                 std::fs::read_to_string(first).map_err(|e| format!("Not sent: {first}: {e}."))?;
             let points = route::points(&text, first)?;
             let n = points.len();
-            route::start(&d.udid, s, points).map_err(|e| {
+            route::start(data, &d.udid, s, points).map_err(|e| {
                 if e.contains("no points") {
                     format!("Not sent: {first} has no GPX or KML points.")
                 } else {
