@@ -311,7 +311,8 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
         return refuse(&format!("Couldn't write {}: {e}", path.display()));
     }
     let path = path.display().to_string();
-    json!({"ok": true, "path": path, "bytes": out.len(), "text": format!("{id}#{at}, whole: {path} ({} bytes)\n", out.len())})
+    // The bare path, so a script can open it as printed.
+    json!({"ok": true, "path": path, "bytes": out.len(), "text": format!("{path}\n")})
 }
 
 /// `name` made new in `dir`, neither followed as a link: the agent can write its own `tmp/`, and a
