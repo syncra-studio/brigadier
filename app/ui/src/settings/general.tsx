@@ -34,6 +34,7 @@ export const GENERAL_ROWS = {
   feedback: GENERAL_WORDS.feedback,
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
+  betaUpdates: { label: "Beta updates", description: "Get early pre-release builds before they reach stable", section: "About" },
   updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
 } as const;
 
@@ -109,6 +110,7 @@ export function GeneralPage() {
               <span className="text-label text-muted-foreground tabular-nums">{daemon?.build}</span>
             </SettingsRow>
           )}
+          {settings && <BetaUpdatesRow checked={Boolean(settings.beta_updates)} disabled={!daemon} />}
           <UpdatesRow update={update} />
         </SettingsCard>
       </SettingsSection>
@@ -212,6 +214,23 @@ function useUpdateStatus() {
   return update;
 }
 
+/** Settings › About's Beta updates switch: saves in Rust and switches main's updater channel at once. */
+function BetaUpdatesRow({ checked, disabled }: { checked: boolean; disabled: boolean }) {
+  const save = useSave();
+  return (
+    <SwitchRow
+      row={GENERAL_ROWS.betaUpdates}
+      checked={checked}
+      disabled={disabled}
+      save={save}
+      onChange={async (on) => {
+        await setSetting("beta_updates", on);
+        window.brigadier?.setBetaUpdates(on);
+      }}
+    />
+  );
+}
+
 /** Updates, the old app's row: the channel, then what Check now found, Download for a newer one [D1], and Restart once it's downloaded. */
 function UpdatesRow({ update }: { update: UpdateStatus | null }) {
   if (!update) return null;
@@ -227,7 +246,7 @@ function UpdatesRow({ update }: { update: UpdateStatus | null }) {
       : status.state === "checking"
         ? "Checking…"
         : status.state === "latest"
-          ? "Up to date."
+          ? `Up to date · ${channel} channel`
           : status.state === "available"
             ? `Brigadier ${status.version} is available${status.size ? ` (${Math.round(status.size / MB)} MB)` : ""}.`
             : status.state === "downloading"

@@ -5,28 +5,115 @@ name: Release
 # notarized. Windows ships unsigned [D39].
 #
 # Cutting a release:
-# 1. A big change: use it with `pnpm dev-app` before merging it.
-# 2. Set the version to X.Y.Z-beta.N in package.json and in Cargo.toml's [workspace.package]
-#    (scripts/limits fails if they differ), run cargo check so Cargo.lock follows, and merge.
-# 3. Tag the merge vX.Y.Z-beta.N and push the tag; wait for this workflow's draft release.
-# 4. Write the notes: what changed for users, in plain words. Publish it as a pre-release.
-# 5. Install it once over the daily app and use it for a day or two.
-# 6. Then X.Y.Z the same way, published as the latest release.
+# - Beta builds: run nightly at 03:00 UTC when main has new commits since the last tag, or any time
+#   via Actions › Release › Run workflow (mode: beta). Published automatically as a pre-release
+#   at <next-patch>-beta.<commit-count>, picked up by Brigadier installs with Settings › Beta updates on.
+# - Stable release:
+#   1. Set the version to X.Y.Z in package.json and Cargo.toml's [workspace.package]
+#      (scripts/limits fails if they differ), run cargo check so Cargo.lock follows, and merge.
+#   2. Tag the merge vX.Y.Z and push the tag; wait for this workflow's draft release.
+#   3. Write the notes: what changed for users, in plain words. Publish it as the latest release.
 on:
   push:
     tags: ["v*"]
+  schedule:
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
-      publish:
-        description: Put the packages on a draft release
-        type: boolean
-        default: false
+      mode:
+        description: Build mode (beta publishes a pre-release, draft makes a draft at package.json's version, dry-run builds only)
+        type: choice
+        default: beta
+        options:
+          - beta
+          - draft
+          - dry-run
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      version: ${{ steps.plan.outputs.version }}
+      override_version: ${{ steps.plan.outputs.override_version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      draft: ${{ steps.plan.outputs.draft }}
+      prev_tag: ${{ steps.plan.outputs.prev_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: |
+          pkg_ver=$(node -p 'require("./package.json").version')
+          last_tag=$(git tag -l 'v*' --merged HEAD --sort=-creatordate | head -n 1 || true)
+          mode="${{ github.event.inputs.mode }}"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ -n "$last_tag" ] && [ "$(git rev-parse "$last_tag^{commit}")" = "$(git rev-parse HEAD)" ]; then
+              echo "No new commits since $last_tag; skipping nightly beta."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            mode="beta"
+          fi
+          if [ "$mode" = "beta" ]; then
+            base="${pkg_ver%%+*}"
+            case "$base" in
+              *-*) next_base="${base%%-*}" ;;
+              *)
+                IFS=. read -r maj min pat <<< "$base"
+                next_base="$maj.$min.$((pat + 1))"
+                ;;
+            esac
+            count=$(git rev-list --count HEAD)
+            version="$next_base-beta.$count"
+            if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+              n=1
+              while git rev-parse -q --verify "refs/tags/v$version.$n" >/dev/null; do n=$((n + 1)); done
+              version="$version.$n"
+            fi
+            {
+              echo "run=true"
+              echo "version=$version"
+              echo "override_version=true"
+              echo "publish=true"
+              echo "prerelease=true"
+              echo "draft=false"
+              echo "prev_tag=$last_tag"
+            } >> "$GITHUB_OUTPUT"
+          else
+            case "$GITHUB_REF" in
+              refs/tags/*)
+                [ "$GITHUB_REF_NAME" = "v$pkg_ver" ] || { echo "::error::Tag $GITHUB_REF_NAME isn't v$pkg_ver"; exit 1; }
+                ;;
+            esac
+            prerelease=false
+            case "${pkg_ver%%+*}" in *-*) prerelease=true ;; esac
+            publish=false
+            if [ "${{ github.event_name }}" = "push" ] || [ "$mode" = "draft" ]; then publish=true; fi
+            {
+              echo "run=true"
+              echo "version=$pkg_ver"
+              echo "override_version=false"
+              echo "publish=$publish"
+              echo "prerelease=$prerelease"
+              echo "draft=true"
+              echo "prev_tag=$last_tag"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
   mac:
+    needs: [plan]
+    if: needs.plan.outputs.run == 'true'
     runs-on: macos-15
     outputs:
       signed: ${{ steps.check.outputs.signed }}
@@ -78,6 +165,23 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Set beta version
+        if: needs.plan.outputs.override_version == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = v;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            const cargo = fs.readFileSync("Cargo.toml", "utf8");
+            const next = cargo.replace(/(\[workspace\.package\]\r?\nversion = ")[^"]+(")/, `$1${v}$2`);
+            if (next === cargo) throw new Error("Failed to update Cargo.toml version");
+            fs.writeFileSync("Cargo.toml", next);
+          '
+          cargo update --workspace
       # Set only with the secret: electron-builder reads an empty CSC_LINK as a path.
       - name: Signing certificate
         if: env.SIGNING == 'true'
@@ -146,9 +250,12 @@ jobs:
             out/*.zip
             out/*.blockmap
             out/latest-mac.yml
+            out/beta-mac.yml
             out/contents-mac-*.txt
 
   windows:
+    needs: [plan]
+    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     defaults:
       run:
@@ -165,6 +272,23 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Set beta version
+        if: needs.plan.outputs.override_version == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = v;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            const cargo = fs.readFileSync("Cargo.toml", "utf8");
+            const next = cargo.replace(/(\[workspace\.package\]\r?\nversion = ")[^"]+(")/, `$1${v}$2`);
+            if (next === cargo) throw new Error("Failed to update Cargo.toml version");
+            fs.writeFileSync("Cargo.toml", next);
+          '
+          cargo update --workspace
       # Android's screen reader is built here, with the runner's JDK and Android SDK.
       - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager$EXT" "platforms;android-36" "build-tools;36.0.0" >/dev/null
         env:
@@ -187,9 +311,12 @@ jobs:
             out/Brigadier-Voice-*-x64-win.zip
             out/*.blockmap
             out/latest.yml
+            out/beta.yml
             out/contents-win.txt
 
   linux:
+    needs: [plan]
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -205,6 +332,23 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Set beta version
+        if: needs.plan.outputs.override_version == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = v;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            const cargo = fs.readFileSync("Cargo.toml", "utf8");
+            const next = cargo.replace(/(\[workspace\.package\]\r?\nversion = ")[^"]+(")/, `$1${v}$2`);
+            if (next === cargo) throw new Error("Failed to update Cargo.toml version");
+            fs.writeFileSync("Cargo.toml", next);
+          '
+          cargo update --workspace
       # Android's screen reader is built here, with the runner's JDK and Android SDK.
       - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager$EXT" "platforms;android-36" "build-tools;36.0.0" >/dev/null
         env:
@@ -229,20 +373,21 @@ jobs:
             out/*.deb
             out/*.rpm
             out/latest-linux.yml
+            out/beta-linux.yml
             out/Brigadier-Simulator-*-x64-linux.tar.gz
             out/Brigadier-Voice-*-x64-linux.tar.gz
             out/contents-*.txt
 
   publish:
-    needs: [mac, windows, linux]
-    # A tag's push, or a dispatch with publish on: a dispatch run on a tag with publish off never publishes.
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    needs: [plan, mac, windows, linux]
+    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Secret groups
         run: |
@@ -261,14 +406,22 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
       - name: Ready to publish
         run: |
-          version=$(node -p 'require("./package.json").version')
+          version="${{ needs.plan.outputs.version }}"
           [ "${{ needs.mac.outputs.signed }}" = true ] || { echo "::error::Both Mac packages must be Developer ID signed and notarized"; exit 1; }
           [ -n "$GPG_KEY" ] || { echo "::error::The checksums must be GPG-signed: GPG_PRIVATE_KEY is not set"; exit 1; }
-          case "$GITHUB_REF" in refs/tags/*) [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME isn't v$version"; exit 1; } ;; esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          # A pre-release version (1.2.0-beta.1) makes a pre-release: /releases/latest, which stable installs and
-          # brigadier.sh read, never points at one; beta installs find it in the releases feed (electron-updater).
-          case "${version%%+*}" in *-*) echo "PRERELEASE=true" >> "$GITHUB_ENV" ;; esac
+          # A pre-release version (1.1.1-beta.2415) makes a pre-release: /releases/latest, which stable installs and
+          # brigadier.sh read, never points at one; installs with Beta updates on find it in the releases feed.
+          if [ "${{ needs.plan.outputs.prerelease }}" = "true" ]; then echo "PRERELEASE=true" >> "$GITHUB_ENV"; fi
+          if [ "${{ needs.plan.outputs.draft }}" = "true" ]; then
+            echo "DRAFT=true" >> "$GITHUB_ENV"
+            : > "$RUNNER_TEMP/notes.md"
+          else
+            prev="${{ needs.plan.outputs.prev_tag }}"
+            range="${prev:+$prev..}HEAD"
+            git log "$range" --first-parent --no-merges --pretty=format:"- %s" -n 30 > "$RUNNER_TEMP/notes.md"
+            [ -s "$RUNNER_TEMP/notes.md" ] || echo "- Beta build from $(git rev-parse --short HEAD)" > "$RUNNER_TEMP/notes.md"
+          fi
         env:
           GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -297,7 +450,7 @@ jobs:
       - run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/publish/v$VERSION" -f sha="$GITHUB_SHA" >/dev/null
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: gh release create "v$VERSION" --draft ${PRERELEASE:+--prerelease} --target "$GITHUB_SHA" --title "Brigadier $VERSION" --notes "" dist/*
+      - run: gh release create "v$VERSION" ${DRAFT:+--draft} ${PRERELEASE:+--prerelease} --target "$GITHUB_SHA" --title "Brigadier $VERSION" --notes-file "$RUNNER_TEMP/notes.md" dist/*
         env:
           GH_TOKEN: ${{ github.token }}
       - if: always()

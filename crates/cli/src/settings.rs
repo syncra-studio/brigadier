@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 35] = [
+const KEYS: [(&str, &[&str]); 36] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -106,6 +106,8 @@ const KEYS: [(&str, &[&str]); 35] = [
     ("vault_auto_submit", SWITCH_OFF),
     ("vault_allow_insecure", SWITCH_OFF),
     ("apple_passwords_mode", &["off", "pause-to-unlock"]),
+    // Opt into pre-release beta builds alongside stable updates; off until turned on.
+    ("beta_updates", SWITCH_OFF),
 ];
 
 const STYLES: &[&str] = &["repository", "conventional", "custom"];

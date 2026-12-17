@@ -118,6 +118,7 @@ declare global {
       updateStatus(): Promise<UpdateStatus>;
       onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
       checkForUpdates(): void;
+      setBetaUpdates(on: boolean): void;
       /** Several main windows: says the chat this one shows; hears the chats the others show; brings the one with `chat` forward; opens one. */
       windowShows(chat: string | null): void;
       onWindows(listener: (chats: string[]) => void): () => void;
