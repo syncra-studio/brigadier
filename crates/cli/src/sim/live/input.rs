@@ -63,7 +63,7 @@ pub fn input(conn: u64, req: &Value) -> Value {
     let two = (req["touches"].as_array().into_iter().flatten()).any(|p| p["down"] == true);
     let owners =
         req["press"]["phase"] == "down" || key || two || (b.is_object() && b["phase"] != "up");
-    if owners && holder::holder(&udid).is_some() {
+    if owners && holder::driven(&udid) {
         pause(&udid);
     } else if req["keyframe"] != true {
         still_using(&udid);

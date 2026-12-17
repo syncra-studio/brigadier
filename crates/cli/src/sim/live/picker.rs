@@ -20,7 +20,7 @@ pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
     let Ok(Some(d)) = found else {
         return json!({"ok": false, "error": "The device went."});
     };
-    if holder::holder(&udid).is_some() {
+    if holder::driven(&udid) {
         pause(&udid);
     }
     let done = match &d.serial {

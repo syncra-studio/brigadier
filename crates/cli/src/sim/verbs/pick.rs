@@ -73,13 +73,28 @@ pub(super) fn device(
     };
     let boot = w.verb == "boot";
     let kinds = |x: &&Device| !boot || kind.is_empty() || fits(x);
+    // A boot passes over the chat's device another of its agents drives: it boots another.
+    let others = |x: &&Device| boot && holder::holder(&x.udid).is_some_and(|h| h != me);
     let driven: Vec<&Device> = all.iter().filter(|x| held(x) && kinds(x)).collect();
-    let mine_all: Vec<&Device> = all.iter().filter(|x| leased(x) && kinds(x)).collect();
+    let mine_all: Vec<&Device> = (all.iter())
+        .filter(|x| leased(x) && kinds(x) && !others(x))
+        .collect();
     let up: Vec<&Device> = mine_all.iter().copied().filter(|x| x.booted).collect();
-    if driven.is_empty() && up.len() > 1 && !boot {
+    if driven.len() > 1 {
         return Err(format!(
-            "This chat has more than one device up: name one with --device ({}).",
-            names(&up)
+            "You drive more than one device: name one with --device ({}).",
+            names(&driven)
+        ));
+    }
+    let two = match up.len() {
+        0 => mine_all.len() > 1,
+        n => n > 1 && !boot,
+    };
+    if driven.is_empty() && two {
+        let both = if up.is_empty() { &mine_all } else { &up };
+        return Err(format!(
+            "This chat has more than one device: name one with --device ({}).",
+            names(both)
         ));
     }
     let mine = (driven.iter().copied().find(|x| x.booted))
@@ -87,8 +102,8 @@ pub(super) fn device(
         .or_else(|| up.first().copied())
         .or_else(|| mine_all.first().copied());
     let mut free: Vec<&Device> = all.iter().filter(|x| x.booted && is_free(x)).collect();
-    // Seeing one (show, hide, a screenshot, logs) needs no lease, so another's will do; shutdown refuses naming it.
-    if free.is_empty() && (!super::acts(w.verb) || w.verb == "shutdown") {
+    // Shutdown refuses naming the one another has; a read never lands on another's busy device.
+    if free.is_empty() && w.verb == "shutdown" {
         free = all.iter().filter(|x| x.booted).collect();
     }
     if let (None, true) = (mine, boot) {
@@ -103,19 +118,26 @@ pub(super) fn device(
                 ))
             })
             .collect();
-        return up.or(down).cloned().ok_or(format!(
-            "Not sent: no {} is free. In use: {}. Wait for that session, or ask the owner.",
-            match kind {
-                "android" => "Android emulator",
-                "ios" => "iPhone simulator",
-                _ if simctl::NO_IOS => "Android emulator",
-                _ => "simulator or emulator",
-            },
-            match taken.is_empty() {
-                true => "none".to_string(),
-                false => taken.join(", "),
-            }
-        ));
+        let what = match kind {
+            "android" => "Android emulator",
+            "ios" => "iPhone simulator",
+            _ if simctl::NO_IOS => "Android emulator",
+            _ => "simulator or emulator",
+        };
+        let create = match kind {
+            "" if simctl::NO_IOS => "android",
+            "" => "ios|android",
+            k => k,
+        };
+        return up.or(down).cloned().ok_or(match taken.is_empty() {
+            true => format!(
+                "Not sent: there's no {what} on this machine yet. Ask the owner whether to make one, then brigadier sim create {create}."
+            ),
+            false => format!(
+                "Not sent: no {what} is free. In use: {}. Wait for that session, or ask the owner.",
+                taken.join(", ")
+            ),
+        });
     }
     match (mine, free.as_slice()) {
         (Some(d), _) => Ok(d.clone()),

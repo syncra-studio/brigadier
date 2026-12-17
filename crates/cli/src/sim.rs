@@ -189,23 +189,23 @@ pub fn artifact_extension(arg: &str) -> Option<&'static str> {
 /// its next turn `running` already: that turn keeps its yes, its card and the device.
 pub fn turn_ended(data: &Path, id: &str, running: bool) {
     if !running {
-        return gone(id);
+        return gone(data, id);
     }
     let (data, id) = (data.to_path_buf(), id.to_string());
     // Its log is read, so not on the daemon's own pass.
     std::thread::spawn(move || asks::ended(&id, asks::turn(&data, &id).as_deref()));
 }
 
-fn gone(id: &str) {
+fn gone(data: &Path, id: &str) {
     asks::ended(id, None);
     holder::release(id);
-    holder::idle(id);
+    holder::idle(data, id);
 }
 
 /// Session `id` was deleted: its hold, sticky leases, views, and asks go, and so do the apps it
 /// installed and the devices the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
-    gone(id);
+    gone(data, id);
     holder::unlease_session(id);
     views::remove_session(data, id);
     records::gone(data, id);

@@ -114,15 +114,23 @@ fn where_words(at: &str) -> &'static str {
     }
 }
 
-/// Adds a newly booted device to this session's Devices panel (or keeps it where it already is).
-pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) {
+/// Adds a newly booted device to this session's Devices panel (or keeps it where it already is):
+/// whether it opened a view for it.
+pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) -> bool {
     crate::sim::holder::followed(chat, udid);
-    if let Ok(placed) = views::place(data, chat, udid, Spot::Stay)
-        && placed.now == "panel"
-    {
+    let Ok(placed) = views::place(data, chat, udid, Spot::Stay) else {
+        return false;
+    };
+    if placed.now == "panel" {
         let args = ["panel", &placed.chat, "view", "device"].map(String::from);
         let _ = crate::panel::run(data, &args);
     }
+    placed.was.is_none()
+}
+
+/// A boot that failed: the view it opened goes.
+pub(in crate::sim) fn off_boot(data: &Path, chat: &str, udid: &str) {
+    let _ = views::place(data, chat, udid, Spot::Hide);
 }
 
 pub(in crate::sim) fn run(

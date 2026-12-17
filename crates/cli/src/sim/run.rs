@@ -155,7 +155,7 @@ pub(super) fn wait(
 fn afresh(owner: bool) -> &'static str {
     match owner {
         true => {
-            " (The owner had the device: this step read the screen afresh after their Continue.)"
+            " (The owner had the device: this step read the screen afresh once they pressed Resume agent.)"
         }
         false => "",
     }

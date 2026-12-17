@@ -133,7 +133,7 @@ pub(super) fn gesture(
     }
     // Checked last, after the picture and the arming: the owner may have pressed meanwhile.
     if crate::sim::live::taken(&d.udid) {
-        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
+        return Err("Stopped: the owner took this device over. Snapshot again once they press Resume agent: it waits for them.".into());
     }
     helper::call(
         data,
