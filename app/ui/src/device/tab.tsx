@@ -209,7 +209,7 @@ export function DeviceTab({
       </span>
     </>
   ) : (
-    <StatusPill driving={driving} recording={flags.recording} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} onOpenChat={on.openChat} onUseHere={on.useHere} onStopRecording={() => run("record")} />
+    <StatusPill driving={driving} recording={flags.recording} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} onOpenChat={on.openChat} onUseHere={on.useHere} />
   );
   const bar = (side: "top" | "bottom") => (
     <DeviceBar
