@@ -4,8 +4,9 @@ import { memo, useEffect, useMemo, useReducer } from "react";
 import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { byUrgency, dismissArgs, inTrouble, LOOK_MS, type LivePull, livePulls, PULL_FILTERS, PULL_PREFS, pullBadge, pullReads, pullsQuery, type PullTone, staleWords } from "../../../app/shared/live-folders";
 import type { Live, PullFolderPrefs } from "../../../app/shared/spaces";
+import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { store } from "../../../app/shared/store";
-import { PR_LOOK, SidebarSpinner, Warning } from "../../../app/ui/src/icons";
+import { HandRaised, PR_LOOK, SidebarSpinner, Warning } from "../../../app/ui/src/icons";
 import { Clock, PullRequestOpen } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
 import { forMac } from "../compose/state";
@@ -16,7 +17,7 @@ import { goPrChat, openPr } from "../prs/open";
 import { color, colorOf, space as sp } from "../theme";
 import type { Choice } from "./actions";
 import { INBOX_SPACE } from "./ground";
-import { Held, SidebarMark, st } from "./rows";
+import { Held, Rolled, st } from "./rows";
 import { SpaceMark } from "./SpaceMark";
 import { sendSpaceCmd } from "./spaces";
 
@@ -186,14 +187,21 @@ export const liveIcon = (kind: Live["kind"]) => (kind === "pulls" ? <PullRequest
 export type LiveMark = "trouble" | "needs" | "working" | null;
 export const troubled = (pulls: ListedPull[]): LiveMark => (pulls.some(inTrouble) ? "trouble" : null);
 
-/** In the Inbox a kept folder's space, and closed, what's most pressing in it. */
-export const LiveEnd = ({ from, mark }: { from?: ListedSpace; mark?: LiveMark }) => (
+/**
+ * In the Inbox a kept folder's space, and closed, what's most pressing in it, as the desktop's: its pull requests'
+ * trouble (TroubleMark), its schedules' stand (StandMark), else its chats' one mark (`Rolled`).
+ */
+export const LiveEnd = ({ from, mark, rows }: { from?: ListedSpace; mark?: LiveMark; rows?: Listed[] }) => (
   <>
     {from ? <SpaceMark space={from} size={16} /> : null}
     {mark === "trouble" ? (
-      <View accessible accessibilityRole="image" accessibilityLabel="Conflicts or failing checks"><Warning width={15} height={15} color={color.warning} /></View>
-    ) : mark ? (
-      <SidebarMark mark={mark} label={mark === "needs" ? "A run needs you" : "A run is under way"} />
+      <View accessible accessibilityRole="image" accessibilityLabel="Conflicts or failing checks"><Warning className="size-icon-sm text-warning" /></View>
+    ) : mark === "needs" ? (
+      <View accessible accessibilityRole="image" accessibilityLabel={SCHEDULE_WORDS.waits}><HandRaised className="size-icon-md text-group-yellow" /></View>
+    ) : mark === "working" ? (
+      <View accessible accessibilityRole="image" accessibilityLabel="Running"><Spin><SidebarSpinner className="size-icon-md text-foreground" /></Spin></View>
+    ) : rows ? (
+      <Rolled rows={rows} />
     ) : null}
   </>
 );

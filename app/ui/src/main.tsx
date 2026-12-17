@@ -12,7 +12,7 @@ import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRow
 import { HomeDraft } from "./home/home";
 import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { prInPane, prPageOf, reviewChats } from "./pull-requests/route";
-import { notesPageOf } from "./notes/route";
+import { newNote, notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
 import { ScheduleWaiting } from "./scheduled/bar";
 import { useScheduled, useScheduledFromRust } from "./scheduled/store";
@@ -22,6 +22,7 @@ import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
+import { closeSheets } from "./palette/places";
 import { ExtensionsSheet } from "./settings/plugins-sheet";
 import { AddProjectSheet } from "./projects/sheet";
 import { landing, listenToMenu } from "./projects/adding";
@@ -36,7 +37,7 @@ import { RowsHere, SessionThread, useRowHere } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
 import { HOME } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
-import { FakeCaption, TitlebarNav } from "./shell/titlebar";
+import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
@@ -151,6 +152,8 @@ function App() {
   const inPane = prInPane.use();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Over any page or sheet, Settings' too, which closes; not under a dialog or a menu.
+      if (matches(event, "new-note") && !blocked("[data-sheet]")) return (event.preventDefault(), closeSheets(), newNote());
       if (!matches(event, "scheduled")) return;
       event.preventDefault();
       if (scheduledPageOf(window.location.hash) === null) openScheduled();

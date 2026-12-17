@@ -86,7 +86,7 @@ export function loadComputers() {
 }
 
 /** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "tabs", "workers"];
+export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "tabs", "workers", "pr", "pr-merged"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
@@ -114,8 +114,40 @@ const REPLIES: [string, Record<string, any>][] = [
   ["rewind s1", { ok: true, restore: true, paths: ["src/auth/login.ts", "src/auth/login.test.ts"], hand: [], leftOut: [], nested: [], stale: [], commits: false }],
 ];
 
+// `-screen pr` and `pr-merged`: PR #12 as the host reads it, open with a check running, or merged.
+function samplePr(merged: boolean) {
+  const t = Date.now();
+  const min = (n: number) => t - n * 60_000;
+  const comments = [
+    { id: "c1", author: "ada", path: null, line: null, body: "Waits for the redirect before it checks the user, so the test no longer races the page.", atMs: min(50), url: null, node: "n1" },
+    { id: "c2", author: "grace", path: "src/auth/login.test.ts", line: 4, body: "Could this wait for the URL instead of a fixed time?", atMs: min(30), url: null, node: "n2", thread: "t1" },
+  ];
+  const commits = [{ sha: "b".repeat(40), message: "Wait for the redirect", author: "ada", atMs: min(55) }, { sha: "c".repeat(40), message: "Use the test password", author: "ada", atMs: min(52) }];
+  return {
+    commits, id: "p12", number: 12, title: "Wait for the redirect in the login test", url: "https://github.com/octo/app/pull/12", repo: "octo/app", head: "a".repeat(40), host: "GitHub",
+    state: merged ? "merged" : "open", status: merged ? "merged" : "checks_running", blockers: null, branch: "fix/login-redirect", base: "main", openedBy: "ada",
+    openedAtMs: min(60), checkedAtMs: t, problem: null, events: [], additions: 12, deletions: 3, files: 2, commitCount: 2, mergeState: merged ? null : "unstable", onBranch: false,
+    body: "The login test failed on CI because it checked the user before the redirect finished.\n\n- Wait for `/home` before the check\n- Use the test password", comments,
+    checks: [
+      { id: "k1", name: "test (ubuntu)", state: merged ? "passed" : "running", durationMs: merged ? 94_000 : null, logTail: null, url: null },
+      { id: "k2", name: "lint", state: "passed", durationMs: 31_000, logTail: null, url: null },
+      { id: "k3", name: "typecheck", state: "passed", durationMs: 52_000, logTail: null, url: null },
+    ],
+    reviewers: [{ login: "grace", state: merged ? "approved" : "commented" }, { login: "linus", state: "requested" }],
+    timeline: [
+      { kind: "commits", id: "e1", atMs: min(55), actor: "ada", commits },
+      { kind: "comment", id: "c1", atMs: min(50), actor: "ada" },
+      { kind: "requested", id: "e2", atMs: min(45), actor: "ada", who: ["grace", "linus"] },
+      { kind: "review", id: "r1", atMs: min(30), actor: "grace", state: "commented", was: null, said: false, threads: [{ id: "t1", path: "src/auth/login.test.ts", resolved: false, outdated: false, comments: ["c2"] }] },
+      ...(merged ? [{ kind: "review", id: "r2", atMs: min(10), actor: "grace", state: "approved", was: null, said: false, threads: [] }, { kind: "merged", id: "e3", atMs: min(5), actor: "ada", sha: "d".repeat(40), base: "main" }] : []),
+    ],
+    ref: "github.com/octo/app#12", node: "pr12", viewer: "ada", canEdit: true, authored: true, pending: null, autoMerge: null,
+  };
+}
+
 export function loadSheets(screen: string) {
-  canned.reply = (args) => REPLIES.find(([at]) => args.join(" ").startsWith(at))?.[1];
+  const pr = screen.startsWith("pr") ? samplePr(screen === "pr-merged") : null;
+  canned.reply = (args) => (pr && args[0] === "host" && args[2] === "view" ? { ok: true, pr } : REPLIES.find(([at]) => args.join(" ").startsWith(at))?.[1]);
   const s1 = lists.get().rows[0]!;
   const extra = {
     background: [{ pid: 4242, start_us: (Date.now() - 40 * 60_000) * 1000, started: Date.now() - 40 * 60_000, label: "pnpm dev", ports: [5173], apps: [] }],
@@ -159,6 +191,7 @@ export function loadSheets(screen: string) {
     if (now.session) thread.set({ ...now, session: { ...now.session, approvals: [], questions: [] } });
     sheet.set({ ...at, kind: "workers" });
   }
+  if (pr) sheet.set({ ...at, kind: "pr", pr: { number: 12, title: pr.title, state: pr.state as "open", health: "running", failed: 0, url: pr.url } });
   if (screen === "plan") sheet.set({ ...at, kind: "plan" });
   if (screen === "fork") sheet.set({ ...at, kind: "fork" });
   if (screen === "rewind") sheet.set({ ...at, kind: "rewind", cid: "c1", text: "The login test fails on CI, can you fix it?" });

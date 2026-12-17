@@ -26,10 +26,22 @@ const ended = new Set<(pk: string, paused?: number) => void>();
 const closed = new Set<(paused?: number) => void>();
 const moved = new Set<() => void>();
 let focused = "";
-// Until when (ms) a stream's end isn't shown: iOS cuts the app's sockets once it is suspended, and the app signs in
-// again quietly on its way back before anything says it is reconnecting [w01].
+// Until when (ms) a stream's end isn't shown: iOS cuts the app's sockets once it is suspended, a network moves, a
+// computer restarts; the app signs in again quietly before anything says it is reconnecting [w01].
 let hushed = 0;
-export const hush = (until: number) => void (hushed = until);
+let hushTimer: ReturnType<typeof setTimeout> | undefined;
+/** How long a cut stream, a return to the app, or a launch with saved lists signs in quietly. */
+export const QUIET_MS = 5_000;
+/** Whether the app is in such a quiet time: what says "Connecting…" waits till it ends. */
+export const quiet = store(false);
+export function hush(until: number) {
+  hushed = until;
+  clearTimeout(hushTimer);
+  quiet.set(Date.now() < until);
+  if (until !== Infinity && until > Date.now()) hushTimer = setTimeout(() => quiet.set(false), until - Date.now());
+}
+/** A live stream cut on its own (not a close of ours) comes back quietly for a while, if nothing longer hushes it already. */
+const grace = () => hushed < Date.now() + QUIET_MS && hush(Date.now() + QUIET_MS);
 
 /** What a request whose reply its page couldn't read is answered with: an error and Try again, not a page waiting on. */
 const BAD_REPLY = { ok: false, error: "bad_reply", message: "Couldn't read your computer's answer" };
@@ -122,16 +134,19 @@ function make(pk: string) {
     if (pk === focused) for (const f of closed) f(paused);
   }
 
-  /** Ends the open stream; given `n`, only if that is still the open one (a superseded attempt never ends a newer). */
-  function close(n?: number) {
+  /**
+   * Ends the open stream; given `n`, only if that is still the open one (a superseded attempt never ends a newer).
+   * `dead`: a stream found dead, a cut as iOS makes, hushed; never a close of our own (a forget).
+   */
+  function close(n?: number, dead = false) {
     if (n !== undefined && (n < 0 || n !== stream)) return;
     attempt++;
     closes++;
     const was = live;
     Link.close(pk);
+    if (dead && shown === stream) grace();
     lost();
-    // Only a cut iOS made is hushed, never a close of our own (a forget, a stream found dead).
-    shown = -1;
+    if (!dead) shown = -1;
     // Its native `closed` event is dropped now (the stream's number is gone), so the open stream's end is told here.
     if (was) tellClosed();
   }
@@ -171,6 +186,7 @@ function make(pk: string) {
     ended(n: number, paused?: number) {
       if (n === probe) return endProbe();
       if (n !== stream) return;
+      if (paused === undefined && shown === stream) grace();
       lost();
       tellClosed(paused);
     },
@@ -185,10 +201,10 @@ function make(pk: string) {
         request({ op: "hello", proto: PROTO, build: Link.build }, (r) => {
           if (mine !== heartbeat || n !== stream || hushed === Infinity) return;
           if (r.ok || (r.error === "timeout" && received !== before)) alive();
-          else close(n);
+          else close(n, true);
         }, ms);
       } catch {
-        close(n);
+        close(n, true);
       }
     },
     /** The stream the screens take as live (`shown`), -1 when none. */

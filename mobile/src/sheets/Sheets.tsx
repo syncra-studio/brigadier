@@ -197,7 +197,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       );
     case "pr": {
       const backPr = open.fromPrs ? () => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs }) : open.fromTabs ? backToTabs : () => sheet.set({ id, kind: "prs" });
-      return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={backPr}><PrView id={id} pr={open.pr} onClose={open.fromTabs ? close : () => sheet.set({ id, kind: "prs" })} /></SheetFlow>;
+      return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={backPr}><PrView id={id} pr={open.pr} onClose={close} /></SheetFlow>;
     }
     case "pr-attach":
       return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={() => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs })}><AttachPr id={id} onClose={() => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs })} /></SheetFlow>;

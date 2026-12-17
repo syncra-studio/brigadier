@@ -2,7 +2,7 @@
 // iPhone's key over the exact command, once, with a nonce the Mac gave this stream, and no prompt [phone-polish D20].
 import Link from "../../modules/link";
 import type { Frame } from "../../../app/shared/client";
-import { ask, macNow, request as requestFrame, streamNow } from "../link";
+import { linkOf, macNow } from "../link";
 
 /** What the signature names: an answer's session, request and answer; any other command's session (or new id) and verb. */
 export function names(args: string[]): [string, string, string] {
@@ -10,29 +10,29 @@ export function names(args: string[]): [string, string, string] {
 }
 
 /**
- * Runs `given` with a fresh signature; it never throws. Errors of its own: "notSigned" (U couldn't sign), "closed" (the stream ended or changed: nothing more is sent).
+ * Runs `given` with a fresh signature on computer `mac` (the focused one by default); it never throws. Errors of its own: "notSigned" (U couldn't sign), "closed" (the stream ended or changed: nothing more is sent).
  */
-export async function signed(given: string[], ms?: number): Promise<Frame> {
+export async function signed(given: string[], ms?: number, mac = macNow()): Promise<Frame> {
   // A copy: what is named, signed and sent can't change underneath.
   const args = [...given];
   const [session, request, action] = names(args);
-  const at = streamNow();
-  const pk = macNow();
+  const link = linkOf(mac);
+  const at = link.streamNow();
   const lost = { ok: false, error: "closed" };
   if (at < 0) return lost;
   try {
-    const challenge = await ask({ op: "challenge", session, request, action });
-    if (!challenge.ok || streamNow() !== at) return challenge.ok ? lost : challenge;
+    const challenge = await link.ask({ op: "challenge", session, request, action });
+    if (!challenge.ok || link.streamNow() !== at) return challenge.ok ? lost : challenge;
     let sig: string;
     try {
       // The argv signed is the one sent: the client's frame holds `args` as this same JSON.
-      sig = await Link.act(pk, challenge.nonce, session, request, action, JSON.stringify(args));
+      sig = await Link.act(mac, challenge.nonce, session, request, action, JSON.stringify(args));
     } catch {
       return { ok: false, error: "notSigned", message: "This iPhone couldn't sign it. Nothing was sent." };
     }
     // The signature covers that stream's handshake: on any other it is void, and the command isn't for it.
-    if (streamNow() !== at) return lost;
-    return await new Promise<Frame>((done) => requestFrame({ op: "run", args, act: { nonce: challenge.nonce, sig } }, done, ms));
+    if (link.streamNow() !== at) return lost;
+    return await new Promise<Frame>((done) => link.request({ op: "run", args, act: { nonce: challenge.nonce, sig } }, done, ms));
   } catch {
     return lost;
   }

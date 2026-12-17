@@ -7,9 +7,9 @@ import { Plus, Spinner } from "../icons";
 import type { useAgentSetup } from "../onboarding/agents";
 import type { Agent } from "../onboarding/api";
 import { AccountRow } from "./account-row";
-import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn, useNow } from "./api";
+import { type Account, type SwitchAgent, addAccount, addLogin, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn, useNow } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, useFailed } from "./parts";
-import { type AtLimit, accountName, byModel, IN_USE, inUseOf, nowOn, PICK_FULL } from "../../../shared/accounts";
+import { ADD_LOGIN, type AtLimit, accountName, byModel, IN_USE, inUseOf, nowOn, PICK_FULL } from "../../../shared/accounts";
 
 /** Fast poll while waiting for a sign-in link/code, then steady poll while waiting on the browser. */
 const FAST_POLL_MS = 500;
@@ -148,6 +148,8 @@ export function AccountRows({
   const freeModels = oneHome ? (agent.models ?? []).filter((m) => !m.local && m.id.startsWith(`${agent.name}/`)) : [];
 
   const anySignedIn = rows.some((each) => each.check.signed_in === true);
+  // Its computer's login, taken out of Brigadier: no Sign in to it, only Add back.
+  const loginRemoved = accounts?.accounts?.login_removed === true;
   const activeId = nowOn(accounts);
   const pickedId = accounts?.accounts?.use;
   const nowIn = inUseOf(accounts);
@@ -276,7 +278,7 @@ export function AccountRows({
       ) : (
         <div className="flex flex-col">
           <div className="flex flex-wrap items-center gap-4 px-4 py-3">
-            {!anySignedIn && agent.sign_in ? (
+            {!anySignedIn && agent.sign_in && !loginRemoved ? (
               <>
                 <Button variant="default" size="sm" disabled={!online || !agent.path || agentBusy} onClick={() => void setup.begin(agent, "sign-in")}>
                   {agent.sign_in}
@@ -317,6 +319,16 @@ export function AccountRows({
                     className="cursor-pointer text-label font-medium text-link hover:underline focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-disabled"
                   >
                     Import existing profile…
+                  </button>
+                )}
+                {loginRemoved && (
+                  <button
+                    type="button"
+                    disabled={!online || agentBusy}
+                    onClick={() => void act("add", () => addLogin(agent.name))}
+                    className="cursor-pointer text-label font-medium text-link hover:underline focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-disabled"
+                  >
+                    {ADD_LOGIN}
                   </button>
                 )}
               </>

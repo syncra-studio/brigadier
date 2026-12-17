@@ -15,7 +15,7 @@ import { Confirm } from "../act/Confirm";
 import { forMac } from "../compose/state";
 import { barIcon } from "../desk";
 import { haptic } from "../haptics";
-import { focus, linkOf, macNow } from "../link";
+import { focus, linkOf, macNow, quiet } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
 import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -24,7 +24,7 @@ import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
 import { color, opacity, space, spacing } from "../theme";
-import { actionsOf, archiveRows, askDelete, deleteFailedAlert, deleting, labelsInUse, type Opens, projectChoices } from "./actions";
+import { actionsOf, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, type Opens, projectChoices, pruneGone } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
@@ -32,6 +32,7 @@ import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from
 import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, ListViewMenu, SpaceDock, SpaceMark, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
+import { standingOf } from "./standing";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 import { view } from "./view";
 
@@ -48,20 +49,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const spaceReq = useSyncExternalStore(spaceSheetAsk.subscribe, spaceSheetAsk.get);
-  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs } = useSessions(pc);
+  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc);
   const every = useSessions("all");
   const line = useStanding();
-  const coming = (s: Status | undefined) => s === "connecting" || s === "connected";
-  const connecting = !paired || (pc !== "all" ? coming(paired.status[pc]) : Object.values(paired.status).some(coming));
-  const down = connecting ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
+  const { trying, down } = standingOf(paired, pc);
   const standing = down ? (
     <View style={[st.offline, { gap: space(1) }]}>
       <Text style={st.empty}>{line(paired!.status[down.pk] ?? "cancelled", down)}</Text>
       {onConnect ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null}
     </View>
   ) : null;
-  const up = (s: Status | undefined) => s === undefined || coming(s);
-  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
   const failed = useRef(new Map<string, boolean>());
   if (ready) failed.current.set(pc, false);
   else if (!trying) failed.current.set(pc, true);
@@ -75,7 +72,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     const t = setTimeout(() => setCoverTimedOut(true), 2500);
     return () => clearTimeout(t);
   }, [ready, pc]);
-  const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut;
+  // Saved lists show at once, never under the cover.
+  const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut && !saved.length && !projects.length;
+  const hushed = useSyncExternalStore(quiet.subscribe, quiet.get);
   useEffect(() => {
     if (front && pc !== "all") focus(pc);
   }, [front, pc]);
@@ -90,10 +89,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const [overlayRev, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const offs = pcs.flatMap((each) => [actionsOf(each.pk).queues.subscribe(redraw), forMac(each.pk).uncertain.subscribe(redraw)]);
-    offs.push(starts.subscribe(redraw));
+    offs.push(starts.subscribe(redraw), goneNow.subscribe(redraw));
     return () => offs.forEach((off) => off());
   }, [connected]);
-  useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
+  useEffect(() => pcs.forEach((each) => (actionsOf(each.pk).caught(all[each.pk]?.rows), pruneGone(each.pk, all[each.pk]?.rows))), [all, connected]);
 
   const everyRow = useMemo(() => {
     const byMac = new Map<string, Listed[]>();
@@ -107,7 +106,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       const pending = actionsOf(pk).queues.get();
       const laid = laidOver(list, pending) ?? list;
       const { moving } = forMac(pk);
+      const gone = goneNow.get();
       for (const row of laid) {
+        if (gone.has(`${pk}:${row.id}`)) continue; // Deleting: gone from the list at once, as Rust's row will be [D35].
         // A chat just started works from its first row, before its message is in Rust's log.
         const start = starts.get().get(row.id);
         out.push(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row));
@@ -324,7 +325,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         renderSectionHeader={({ section: { key, title, open, noFold, showView } }: { section: Section }) =>
           title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={showView ? viewMenu : null} onToggle={() => toggle(key)} /> : null
         }
-        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : undefined}
+        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
           item.kind === "newchat" ? (
             <NewChatLine
@@ -334,14 +335,14 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           ) : item.kind === "divider" ? (
             <SpaceDivider />
           ) : item.kind === "chats-head" ? (
-            <ChatsGroupRow open={item.open} count={item.count} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
+            <ChatsGroupRow open={item.open} count={item.count} rows={item.rows} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
           ) : item.kind === "project" ? (
             <ProjectRow
               project={item.project}
               computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined}
               count={item.count}
               open={item.open}
-              dot={item.dot}
+              rows={item.rows}
               onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)}
               onNew={() => onNew(item.project)}
               menu={connectedSet.has(item.project.mac) ? [
@@ -358,7 +359,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
               pinned={Boolean(item.folder.pinned)}
               onToggle={() => toggle(`folder:${item.folder.mac}:${item.folder.id}`)}
               icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
-              end={item.folder.live ? <LiveEnd from={item.from} mark={item.open ? null : item.mark} /> : undefined}
+              end={<LiveEnd from={item.from} mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
               menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), ...folderChoices(item.folder)] : undefined}
             />
           ) : item.kind === "auto" ? (
@@ -464,12 +465,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           destructive
           shown={asked.rows.length === 1 ? undefined : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
           rows={asked.rows.length === 1 ? asked.rows.map((row) => ({ Icon: Chat, title: row.title || SIDEBAR_WORDS.untitled, line: row.project ? projectOf.get(`${asked.mac}:${row.project}`)?.name : undefined })) : undefined}
-          args={asked.rows.map((row) => ["delete", row.id, "--branch", "keep"])}
-          onDone={(reply, at = 0) => {
+          onConfirm={() => void deleteRows(asked.rows, asked.mac)}
+          onDone={(reply) => {
             deleting.set(null);
-            const next = (went: boolean) => (went ? deletePicked(deleteNext.current) : (deleteNext.current = []));
-            if (reply && !reply.ok) return deleteFailedAlert(asked.rows.slice(at), reply, asked.mac, next);
-            next(!!reply);
+            reply ? deletePicked(deleteNext.current) : (deleteNext.current = []);
           }}
         />
       ) : null}

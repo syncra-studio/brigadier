@@ -70,15 +70,17 @@ export function KeptPanes<P extends string>({ panes, pane, children }: { panes: 
  * elsewhere (a chat's own page) leaves the Library.
  */
 export function PagePaneView({ pane, shown, pulls }: { pane: PagePane; shown: boolean; pulls: DrawPulls }) {
-  const { library, setLibrary } = useSidebar();
-  const here = library && shown;
+  const { open, library, setLibrary } = useSidebar();
+  const picked = library && shown;
+  // With the sidebar hidden the pane is off screen: it takes no opens, but still leaves with the page.
+  const here = picked && open;
   useEffect(() => {
-    if (!here) return;
+    if (!picked) return;
     const leave = () => setLibrary(false);
     addEventListener("hashchange", leave);
     const unclose = closesPlace(leave);
     return () => (removeEventListener("hashchange", leave), unclose());
-  }, [here, setLibrary]);
+  }, [picked, setLibrary]);
   return (
     <div className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 ps-3 py-2.5">
       <Suspense fallback={null}>

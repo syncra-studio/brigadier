@@ -1,5 +1,5 @@
-//! Where a worker's model runs: the account by D2040, and with automatic switching the one with
-//! room, its pick reserved till it ends [D2040, D51, D343].
+//! Where a worker's model runs: the account by D2040, and where the user moves work to other
+//! accounts the one with room, its pick reserved till it ends [D2040, D51, D343].
 
 use super::receipt::label;
 use super::*;
@@ -46,9 +46,12 @@ pub(super) fn fell_back(
     }
     // Its Use pick usable since `place` chose the login: nothing to tell, but the login it runs on
     // must still be one Providers shows [C36].
-    match adapters::get(agent).is_none_or(|a| accounts::login_ok(data, a)) {
-        true => Ok(None),
-        false => Err("This computer's login is signed out. Sign in to start this worker.".into()),
+    match adapters::get(agent) {
+        Some(a) if core::account::login_off(data, agent) => Err(accounts::no_account(a, "worker")),
+        Some(a) if !accounts::login_ok(data, a) => {
+            Err("This computer's login is signed out. Sign in to start this worker.".into())
+        }
+        _ => Ok(None),
     }
 }
 
@@ -145,6 +148,13 @@ impl Snapshot {
     }
 }
 
+/// Whether new work on `a` spreads across its accounts by quota: only where it keeps several and
+/// the user moves work to other accounts at a limit; else it starts on its base alone, as a
+/// one-login agent's does [D51, D182].
+pub(crate) fn spreads(v: &Value, a: &dyn adapters::Adapter) -> bool {
+    a.accounts().is_some() && v["move_accounts"] == true
+}
+
 /// Read-only `place` over a `Snapshot`, doing zero disk I/O per job entry.
 pub(super) fn place_in(
     snap: &Snapshot,
@@ -153,15 +163,13 @@ pub(super) fn place_in(
     base: &str,
 ) -> Result<String, Option<u64>> {
     let name = a.name();
-    let auto = a.accounts().is_some();
-    let ids: Vec<String> = match auto {
-        true => (accounts_of(&snap.accounts, name)
-            .into_iter()
-            .map(|(id, _)| id))
+    let auto = spreads(&snap.accounts, a);
+    // `base` alone unless work spreads, while it's listed and usable: never a removed login [#1056].
+    let ids: Vec<String> = (accounts_of(&snap.accounts, name).into_iter())
+        .map(|(id, _)| id)
+        .filter(|id| auto || id == base)
         .filter(|id| usage::usable_in(&snap.usage, name, id).unwrap_or(true))
-        .collect(),
-        false => vec![base.to_string()],
-    };
+        .collect();
     let mut soonest: Option<u64> = None;
     let mut with_room = vec![];
     for id in ids {
@@ -171,33 +179,21 @@ pub(super) fn place_in(
         } else {
             0
         };
-        match room_in(
-            &snap.data,
-            &snap.accounts,
-            &snap.usage,
-            name,
-            &id,
-            model,
-            n,
-            snap.now,
-        ) {
+        match room_in(&snap.accounts, &snap.usage, name, &id, model, n, snap.now) {
             Ok((_, rank)) => with_room.push((id, rank)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
     }
     with_room.sort_by_key(|r| r.1);
     let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room.iter().find(|r| {
-        r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5
-    });
+    let kept = with_room.iter().find(|r| r.0 == base);
     Ok(kept.unwrap_or(first).0.clone())
 }
 
-/// Where `model` of `agent` runs [D2040, D51], under the caller's lock: across usable accounts on
-/// multi-account providers, picks the account with room whose shortest window resets soonest
-/// (`base` kept unless another resets more than 5 minutes sooner or is more than 5 points ahead),
-/// its pick reserved for `wid`. Room: the shortest window under 90% where it's shorter than a day,
-/// each other under 98%, or unknown, and no limit lately. Each live reservation counts on its
+/// Where `model` of `agent` runs [D2040, D51], under the caller's lock: `base` alone unless work
+/// `spreads`; then `base` while it has room, else across usable accounts the account with room
+/// whose shortest window resets soonest, its pick reserved for `wid`. Room: each window under 100%, or unknown, and no limit
+/// lately. Each live reservation counts on its
 /// account's shortest window, 10 points of 5 hours and less of a longer one, until its worker
 /// ends, a newer sample comes or an hour passes (proposed, Codex review 3).
 /// Its quota at the start, or the soonest reset of those without room. `wid` "": placed only to
@@ -218,7 +214,7 @@ pub(super) fn place(
     let v = accounts::load(data);
     let u = usage::load(data);
     let now = log::now_ms();
-    let auto = a.accounts().is_some();
+    let auto = spreads(&v, a);
     let mut held = read(&data.join(RESERVED));
     prune_in(data, &u, &mut held, now);
     let ids: Vec<String> = match auto {
@@ -247,16 +243,15 @@ pub(super) fn place(
         } else {
             0
         } as u32;
-        match room_in(data, &v, &u, name, &id, model, n, now) {
+        match room_in(&v, &u, name, &id, model, n, now) {
             Ok((quota, rank)) => with_room.push((id, rank, quota)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
     }
     with_room.sort_by_key(|r| r.1);
     let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room.iter().find(|r| {
-        r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5
-    });
+    // `base` while it has room: work moves only at a limit, as Settings words it [D51].
+    let kept = with_room.iter().find(|r| r.0 == base);
     let (id, _, quota) = kept.unwrap_or(first).clone();
     if auto && !wid.is_empty() {
         // One per worker: an answer tried again, or a move, replaces its last.
@@ -318,21 +313,10 @@ pub(crate) fn room(
     model: &str,
     n: u32,
 ) -> Result<(Value, (u64, u32)), Option<u64>> {
-    room_in(
-        data,
-        v,
-        &usage::load(data),
-        name,
-        id,
-        model,
-        n,
-        log::now_ms(),
-    )
+    room_in(v, &usage::load(data), name, id, model, n, log::now_ms())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn room_in(
-    data: &Path,
     v: &Value,
     u: &Value,
     name: &str,
@@ -351,9 +335,9 @@ fn room_in(
         .collect();
     // A limit lately keeps it out until its time unless a sample newer than the mark says
     // otherwise: one model's window at its limit leaves another with room on the account. So does
-    // one of the same login under another home, while each is still that login.
+    // one of the same login under another home, a linked one too, while each is still that login.
     let same = (accounts_of(v, name).into_iter())
-        .filter(|(x, _)| x != id && usage::same_login(data, u, name, x, id))
+        .filter(|(x, _)| x != id && usage::one_quota(u, name, x, id))
         .map(|(x, _)| format!("{name}/{x}"));
     for key in std::iter::once(key.clone()).chain(same) {
         let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
@@ -362,15 +346,13 @@ fn room_in(
             return Err(Some(until));
         }
     }
-    // Every window it runs under: the shortest at 90 unless it's a day or more, each other at
-    // 98, reservations counted on the shortest only, by its length [D343].
+    // Every window it runs under, full only at 100, reservations counted on the shortest only, by
+    // its length [D343].
     let short = ws.iter().min_by_key(|w| w.minutes.unwrap_or(u64::MAX));
     let shortest = |w: &usage::Window| short.is_some_and(|s| s.minutes == w.minutes);
     let taken = |w: &usage::Window| (3000 * n).div_ceil(w.minutes.unwrap_or(300).max(300) as u32);
     let used = |w: &usage::Window| w.used.map(|u| u + if shortest(w) { taken(w) } else { 0 });
-    let brief = |w: &usage::Window| w.minutes.is_none_or(|m| m < 24 * 60);
-    let most = |w: &usage::Window| if shortest(w) && brief(w) { 90 } else { 98 };
-    let full = ws.iter().find(|w| used(w).is_some_and(|u| u >= most(w)));
+    let full = ws.iter().find(|w| used(w).is_some_and(|u| u >= 100));
     if let Some(w) = full {
         return Err(w.resets);
     }

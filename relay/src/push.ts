@@ -9,18 +9,52 @@ const MAX = 4096;
 // Apple wants a provider token renewed no more often than every 20 minutes and at least every 60.
 const RENEW_MS = 40 * 60_000;
 
+type Phase = "working" | "needs" | "done" | "error";
+
+// The phone's one card per computer: every running chat as a row (crates/daemon/src/remote/activity.rs).
 export type ActivityPush = {
   event: "update" | "end";
   ts: number;
   dismiss?: number;
   cs: {
-    state: "working" | "needs" | "done" | "error";
-    detail: string;
-    startedAt: number;
-    pendingCount: number;
-    title?: string;
+    state: Phase;
+    working: number;
+    needs: number;
+    more: number;
+    rows: { id: string; project: string; icon: string; logo?: string; title: string; mark: string }[];
   };
 };
+
+// A logo file's name the card reads (mobile/src/lists/logos.ts): a plain id, no path; any other is left off.
+const LOGO = /^[A-Za-z0-9_-]{1,64}$/;
+const PHASES = new Set(["working", "needs", "done", "error"]);
+// A row's one mark, as the app shows it ("" none).
+const MARKS = new Set(["working", "approval", "question", "failed", "limit", "unread", ""]);
+const count = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 999;
+const time = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0;
+const text = (s: unknown, max: number) => typeof s === "string" && s.length <= max;
+
+// A computer's `{"t":"activity",...}`, kept to the fields the card reads, or null.
+export function parseActivity(p: Record<string, unknown>): ActivityPush | null {
+  if (p.t !== "activity" || typeof p.token !== "string" || !/^[0-9a-f]{64,512}$/.test(p.token)) return null;
+  if (p.event !== "update" && p.event !== "end") return null;
+  if (!time(p.ts) || (p.ts as number) <= 0 || (p.dismiss !== undefined && !time(p.dismiss))) return null;
+  const cs = p.cs as Record<string, unknown> | null | undefined;
+  if (!cs || typeof cs !== "object" || !PHASES.has(cs.state as string) || !count(cs.working) || !count(cs.needs) || !count(cs.more)) return null;
+  if (!Array.isArray(cs.rows) || cs.rows.length > 4) return null;
+  const rows: ActivityPush["cs"]["rows"] = [];
+  for (const r of cs.rows as Record<string, unknown>[]) {
+    if (!r || typeof r !== "object" || typeof r.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(r.id)) return null;
+    if (!text(r.project, 64) || !text(r.icon, 64) || !text(r.title, 120) || !MARKS.has(r.mark as string)) return null;
+    rows.push({ id: r.id, project: r.project as string, icon: r.icon as string, ...(typeof r.logo === "string" && LOGO.test(r.logo) ? { logo: r.logo } : {}), title: r.title as string, mark: r.mark as string });
+  }
+  return {
+    event: p.event,
+    ts: p.ts as number,
+    ...(p.dismiss !== undefined ? { dismiss: p.dismiss as number } : {}),
+    cs: { state: cs.state as Phase, working: cs.working as number, needs: cs.needs as number, more: cs.more as number, rows },
+  };
+}
 
 const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 

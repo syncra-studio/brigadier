@@ -138,8 +138,8 @@ export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
-  /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
-  accounts: { vendor: string; home?: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null } | null;
+  /** `note`: what Rust's last settle of a sign-in said, for 10 min [D221]; `login_removed`: its computer's login taken out of Brigadier. */
+  accounts: { vendor: string; home?: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null; login_removed?: boolean } | null;
   /** Single-login agent usage limits, when its adapter reports them. */
   usage?: Limit[] | null;
 };
@@ -174,23 +174,21 @@ export const isBurned = (account: Account | undefined, now = Date.now()): boolea
 
 /**
  * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, usable, no limit
- * lately, and general (non-scoped) active windows under 90% (shortest < 24h) / 98% (longer) [D343].
+ * lately, and general (non-scoped) active windows under 100% [D343].
  */
 export const hasRoom = (account: Account | undefined, now = Date.now()): boolean => {
   if (!account || account.check.signed_in !== true || account.check.kept_apart === false || account.check.profile_unavailable) return false;
   if (account.limited_until !== null && now < account.limited_until) return false;
   const general = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped);
-  return general.every((limit) => {
-    const short = /hour|min/i.test(limit.name);
-    return limit.used < (short ? 90 : 98);
-  });
+  return general.every((limit) => limit.used < 100);
 };
 
 /**
  * The healthy account to use for `agent` (with `model` where known): starts from `nowOn`, and when `allowSwitch` is on
- * and that account has no room left (e.g. 100% burned), picks the signed-in account with the most headroom instead.
+ * (the user moves work to other accounts) and that account has no room left, picks the signed-in account with the most
+ * headroom instead.
  */
-export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, now = Date.now(), allowSwitch = true): string | undefined {
+export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, now = Date.now(), allowSwitch = false): string | undefined {
   const base = nowOn(agent, model);
   if (!agent?.accounts || !allowSwitch) return base;
   const list = agent.accounts.list;
@@ -212,7 +210,7 @@ export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now()
   }
   const general = activeLimits(agent.usage, now).filter((limit) => !limit.scoped);
   if (general.length === 0) return true;
-  return general.every((limit) => limit.used < (/hour|min/i.test(limit.name) ? 90 : 98));
+  return general.every((limit) => limit.used < 100);
 }
 
 /** `accounts` with `id` picked with Use, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
@@ -361,7 +359,7 @@ export const AT_LIMIT = {
   description: "When an account runs out, Brigadier can carry on with another. It never does unless you choose it here.",
   options: {
     wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
-    accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation" },
+    accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation, and starts new work on them too" },
     switch: { label: "Other accounts, then the next agent", hint: "Once all are at their limit, carries on with the next agent in Routing" },
   },
 } as const;
@@ -393,8 +391,10 @@ export const SWITCH_ASKS = {
   agents: (targets: string[]) =>
     `When an agent's accounts are all at their limit, the conversation goes to another vendor's agent${targets.length ? ` (${listNames(targets)})` : ""}, and that agent sees the whole thread, including what it read. You turn it on at your own risk.`,
   removeTitle: (name: string) => `Remove ${name}?`,
-  remove: (label: string, keptApart: boolean | undefined, chats: number | null | undefined, external?: boolean) =>
-    `${external ? "Brigadier disconnects this profile. Its folder and sign-in stay in place." : keptApart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${chats === null ? " Chats on this account will go on with this computer's login." : chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on this account will go on with this computer's login.` : ""}`,
+  remove: (label: string, keptApart: boolean | undefined, chats: number | null | undefined, external?: boolean, loginRemoved?: boolean, to = loginRemoved ? "another account" : "this computer's login") =>
+    `${external ? "Brigadier disconnects this profile. Its folder and sign-in stay in place." : keptApart === false ? "Its sign-in kind isn't kept in its own folder, so it isn't signed out: only its folder is deleted." : `${label} signs it out with its own sign-out, then its folder is deleted.`} Your history stays.${chats === null ? ` Chats on this account will go on with ${to}.` : chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on this account will go on with ${to}.` : ""}`,
+  removeLogin: (label: string, chats: number | null | undefined) =>
+    `Brigadier stops using this login. ${label} stays signed in on this computer, and you can add it back here.${chats ? ` ${chats} chat${chats === 1 ? "" : "s"} on it will go on with another account.` : ""}`,
 } as const;
 
 /** What an agent switched off means, on its page's line. */
@@ -402,6 +402,7 @@ const OFF_NOTE = "Off: its models are hidden from the model picker, and it gets 
 
 /** The computer's own login, as an account row names it. */
 export const OWN_LOGIN = "Default CLI login";
+export const ADD_LOGIN = `Add back ${OWN_LOGIN}`;
 
 export const PROFILE_UNAVAILABLE = "Linked profile folder unavailable";
 

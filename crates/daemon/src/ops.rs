@@ -141,6 +141,9 @@ pub(super) fn serve(
     let gitting = Arc::new(AtomicU64::new(0));
     // The thread this connection watches, by session, for its older pages.
     let shown: Shown = Arc::default();
+    // A second thread followed beside it (`"side": true`): a note's chat, while its page keeps the session's open.
+    let side = Arc::new(AtomicU64::new(0));
+    let side_shown: Shown = Arc::default();
     let hello = json!({"status": "running", "pid": process::id(), "version": env!("CARGO_PKG_VERSION"), "build": wire::build()});
     let _ = out.send(hello.to_string());
     while let Ok(text) = wire::read_frame(&mut stream) {
@@ -179,13 +182,21 @@ pub(super) fn serve(
                 );
             }
             "thread_unwatch" => {
+                let (watching, shown) = match req["side"] == true {
+                    true => (&side, &side_shown),
+                    false => (&watching, &shown),
+                };
                 watching.fetch_add(1, Ordering::SeqCst);
-                *lock(&shown) = None;
+                *lock(shown) = None;
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // A peek is the same snapshot with nothing followed after it, so the open thread stays watched.
             op @ ("thread" | "peek") => {
                 let follow = op == "thread";
+                let (watching, shown) = match req["side"] == true {
+                    true => (&side, &side_shown),
+                    false => (&watching, &shown),
+                };
                 let id = req["session"].as_str().unwrap_or("").to_string();
                 let title = lock(state)
                     .rows
@@ -460,6 +471,7 @@ pub(super) fn serve(
     }
     here.store(false, Ordering::SeqCst);
     watching.fetch_add(1, Ordering::SeqCst);
+    side.fetch_add(1, Ordering::SeqCst);
     for entry in lock(&terms).values() {
         entry.0.fetch_add(1, Ordering::SeqCst);
     }

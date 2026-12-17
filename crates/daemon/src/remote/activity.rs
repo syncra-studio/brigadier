@@ -1,185 +1,91 @@
-//! iOS Live Activity tracking and APNs `liveactivity` push updates for active watched sessions.
+//! The phone's one Live Activity card per Mac: every running chat as a row, kept current by
+//! APNs `liveactivity` pushes while the phone is locked. One watch per device.
 
 use super::{HOST, State, allow};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const MAX_WATCHES: usize = 4;
 const MAX_AGE: Duration = Duration::from_secs(8 * 3600);
 const THROTTLE: Duration = Duration::from_secs(15);
 const IDLE_GRACE: Duration = Duration::from_secs(2);
 const END_RETRY: Duration = Duration::from_secs(15);
+/// The rows a card carries: the lock screen's four; the rest are counted in `more`.
+const ROWS: usize = 4;
+/// How long a finished or failed chat stays on the card.
+const RECENT_MS: f64 = 10.0 * 60_000.0;
 
 #[derive(Default)]
 pub(super) struct Activity {
     loaded: bool,
-    watches: HashMap<(String, String), Watch>,
+    watches: HashMap<String, Watch>,
 }
 
 struct Watch {
     token: String,
-    started_at: u64,
     registered_unix: u64,
     registered: Instant,
     last_ts: u64,
-    last_sent: Option<Snapshot>,
+    last_sent: Option<(&'static str, Value)>,
     last_sent_at: Option<Instant>,
     idle_since: Option<Instant>,
     ending: Option<(Instant, u8)>,
 }
 
-#[derive(PartialEq, Eq, Clone)]
-struct Snapshot {
-    event: &'static str,
-    state: &'static str,
-    detail: String,
-    title: String,
-    pending_count: usize,
-}
-
 pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
     let re = &req["id"];
-    let Some(obj) = req.as_object() else {
+    // `session` and `started_at` come from phones before the one card; read as the device's.
+    let known = req.as_object().is_some_and(|o| {
+        o.keys()
+            .all(|k| matches!(k.as_str(), "id" | "op" | "session" | "token" | "started_at"))
+    });
+    let Some(token) = req["token"].as_str().filter(|_| known) else {
         return json!({"re": re, "ok": false, "error": allow::REFUSED});
     };
-    let known = obj
-        .keys()
-        .all(|k| matches!(k.as_str(), "id" | "op" | "session" | "token" | "started_at"));
-    let Some(session) = req["session"].as_str() else {
-        return json!({"re": re, "ok": false, "error": allow::REFUSED});
-    };
-    let Some(token) = req["token"].as_str() else {
-        return json!({"re": re, "ok": false, "error": allow::REFUSED});
-    };
-    if !known {
-        return json!({"re": re, "ok": false, "error": allow::REFUSED});
-    }
     load(s, &s.data.clone());
     if token.is_empty() {
-        if session == "*" {
-            s.activity.watches.retain(|(d, _), _| d != device);
-            save(s, &s.data);
-            return json!({"re": re, "ok": true});
-        }
-        if brigadier_core::check_id(session).is_err() {
-            return json!({"re": re, "ok": false, "error": allow::REFUSED});
-        }
-        s.activity
-            .watches
-            .remove(&(device.to_string(), session.to_string()));
+        s.activity.watches.remove(device);
         save(s, &s.data);
         return json!({"re": re, "ok": true});
     }
-
     let valid_hex = token.len().is_multiple_of(2)
         && (64..=512).contains(&token.len())
         && token
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    let visible = brigadier_core::check_id(session).is_ok()
-        && HOST.get().and_then(|h| (h.row)(session)).is_some();
-    let started_arg = match &req["started_at"] {
-        Value::Null => None,
-        v => match v.as_u64().or_else(|| {
-            v.as_f64()
-                .filter(|n| n.is_finite() && *n >= 0.0)
-                .map(|n| n as u64)
-        }) {
-            Some(n) => Some(n),
-            None => return json!({"re": re, "ok": false, "error": allow::REFUSED}),
-        },
-    };
-    if !valid_hex || !visible {
+    if !valid_hex {
         return json!({"re": re, "ok": false, "error": allow::REFUSED});
     }
-
-    let key = (device.to_string(), session.to_string());
-    if !s.activity.watches.contains_key(&key) {
-        while s
-            .activity
-            .watches
-            .keys()
-            .filter(|(d, _)| d == device)
-            .count()
-            >= MAX_WATCHES
-        {
-            let oldest = s
-                .activity
-                .watches
-                .iter()
-                .filter(|((d, _), _)| d == device)
-                .min_by_key(|(_, w)| w.registered)
-                .map(|(k, _)| k.clone());
-            let Some(oldest) = oldest else { break };
-            s.activity.watches.remove(&oldest);
-        }
-    }
-
     let now_s = unix_s();
-    let initial = HOST
-        .get()
-        .and_then(|h| (h.row)(session))
-        .and_then(|r| initial_snapshot(&r));
-    match s.activity.watches.get_mut(&key) {
-        Some(existing) => {
-            if existing.token != token {
-                existing.token = token.to_string();
-                existing.last_sent = initial;
-                existing.last_sent_at = Some(Instant::now());
-            }
-            if let Some(ts) = started_arg {
-                existing.started_at = ts;
-            }
-            existing.registered = Instant::now();
-            existing.registered_unix = now_s;
-            existing.idle_since = None;
-            existing.ending = None;
-        }
-        None => {
-            s.activity.watches.insert(
-                key,
-                Watch {
-                    token: token.to_string(),
-                    started_at: started_arg.unwrap_or(now_s),
-                    registered_unix: now_s,
-                    registered: Instant::now(),
-                    last_ts: now_s,
-                    last_sent: initial,
-                    last_sent_at: Some(Instant::now()),
-                    idle_since: None,
-                    ending: None,
-                },
-            );
-        }
+    let same = s
+        .activity
+        .watches
+        .get(device)
+        .is_some_and(|w| w.token == token);
+    if !same {
+        let last_ts = s.activity.watches.get(device).map_or(now_s, |w| w.last_ts);
+        s.activity.watches.insert(
+            device.to_string(),
+            Watch {
+                token: token.to_string(),
+                registered_unix: now_s,
+                registered: Instant::now(),
+                last_ts,
+                last_sent: None,
+                last_sent_at: None,
+                idle_since: None,
+                ending: None,
+            },
+        );
+    } else if let Some(w) = s.activity.watches.get_mut(device) {
+        w.registered = Instant::now();
+        w.registered_unix = now_s;
+        w.idle_since = None;
+        w.ending = None;
     }
     save(s, &s.data);
     json!({"re": re, "ok": true, "push": can_push(s, &s.data)})
-}
-
-fn initial_snapshot(r: &Value) -> Option<Snapshot> {
-    if !r["archived"].is_null() || !r["lifecycle"].is_null() {
-        return None;
-    }
-    let title = r["title"].as_str().unwrap_or("").trim().to_string();
-    match r["mark"].as_str() {
-        Some("needs") => Some(Snapshot {
-            event: "update",
-            state: "needs",
-            detail: needs_detail(r),
-            title,
-            pending_count: 0,
-        }),
-        Some("working") => Some(Snapshot {
-            event: "update",
-            state: "working",
-            detail: working_detail(r).to_string(),
-            title,
-            pending_count: 0,
-        }),
-        _ => None,
-    }
 }
 
 fn load(s: &mut State, data: &Path) {
@@ -195,16 +101,10 @@ fn load(s: &mut State, data: &Path) {
     };
     let now_s = unix_s();
     for item in saved {
-        let (Some(device), Some(session), Some(token)) = (
-            item["device"].as_str(),
-            item["session"].as_str(),
-            item["token"].as_str(),
-        ) else {
+        let (Some(device), Some(token)) = (item["device"].as_str(), item["token"].as_str()) else {
             continue;
         };
-        let started_at = item["started_at"].as_u64().unwrap_or(now_s);
         let registered_unix = item["registered_unix"].as_u64().unwrap_or(now_s);
-        let last_ts = item["last_ts"].as_u64().unwrap_or(0);
         let age = now_s.saturating_sub(registered_unix);
         if age >= MAX_AGE.as_secs() {
             continue;
@@ -213,13 +113,12 @@ fn load(s: &mut State, data: &Path) {
             .checked_sub(Duration::from_secs(age))
             .unwrap_or_else(Instant::now);
         s.activity.watches.insert(
-            (device.to_string(), session.to_string()),
+            device.to_string(),
             Watch {
                 token: token.to_string(),
-                started_at,
                 registered_unix,
                 registered,
-                last_ts,
+                last_ts: item["last_ts"].as_u64().unwrap_or(0),
                 last_sent: None,
                 last_sent_at: None,
                 idle_since: None,
@@ -238,16 +137,11 @@ fn save(s: &State, data: &Path) {
         let _ = std::fs::remove_file(path);
         return;
     }
-    let list: Vec<Value> = s
-        .activity
-        .watches
-        .iter()
-        .map(|((device, session), w)| {
+    let list: Vec<Value> = (s.activity.watches.iter())
+        .map(|(device, w)| {
             json!({
                 "device": device,
-                "session": session,
                 "token": w.token,
-                "started_at": w.started_at,
                 "registered_unix": w.registered_unix,
                 "last_ts": w.last_ts,
             })
@@ -263,9 +157,7 @@ fn can_push(s: &State, data: &Path) -> bool {
 }
 
 pub(super) fn forget_device(s: &mut State, device: &str) {
-    let before = s.activity.watches.len();
-    s.activity.watches.retain(|(d, _), _| d != device);
-    if s.activity.watches.len() != before {
+    if s.activity.watches.remove(device).is_some() {
         save(s, &s.data);
     }
 }
@@ -297,126 +189,59 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
         return;
     }
 
-    let active_ids: HashSet<&str> = rows
-        .iter()
-        .filter(|(_, r)| {
-            r["archived"].is_null()
-                && r["lifecycle"].is_null()
-                && r["noteChat"] != true
-                && r["worker"].is_null()
-                && matches!(r["mark"].as_str(), Some("working" | "needs"))
-        })
-        .map(|(id, _)| id.as_str())
-        .collect();
-
     let now_s = unix_s();
     let now_i = Instant::now();
+    let (running, cs) = card(rows, now_s);
+    let state = cs["state"].as_str().unwrap_or("done");
+    let (event, dismiss) = match (running, state) {
+        (true, _) => ("update", None),
+        (false, "error") => ("end", Some(now_s + 60)),
+        _ => ("end", Some(now_s + 30)),
+    };
     let mut pending = vec![];
-    for (key, w) in &mut s.activity.watches {
-        let session = &key.1;
-        let row = HOST
-            .get()
-            .and_then(|h| (h.row)(session))
-            .or_else(|| rows.get(session).cloned());
-        let pending_count = active_ids
-            .len()
-            .saturating_sub(usize::from(active_ids.contains(session.as_str())));
-
-        let (event, state, detail, dismiss) = match &row {
-            None => ("end", "done", "Done".to_string(), Some(now_s)),
-            Some(r) if !r["archived"].is_null() || !r["lifecycle"].is_null() => {
-                ("end", "done", "Done".to_string(), Some(now_s))
-            }
-            Some(r) if r["notice"]["held"] == true => {
-                ("update", "working", "Switching account".to_string(), None)
-            }
-            Some(r) => match r["mark"].as_str() {
-                Some("needs") => ("update", "needs", needs_detail(r), None),
-                Some("working") => ("update", "working", working_detail(r).to_string(), None),
-                Some("amber") => (
-                    "end",
-                    "error",
-                    error_detail(r).to_string(),
-                    Some(now_s + 60),
-                ),
-                _ => ("end", "done", "Done".to_string(), Some(now_s + 30)),
-            },
-        };
-
-        // Brief grace period before ending a done session so queued follow-up turns don't kill the LA.
-        if event == "end" && state == "done" && row.is_some() {
+    for (device, w) in &mut s.activity.watches {
+        // A short grace before ending, so a queued follow-up turn doesn't end the card.
+        if event == "end" {
             let since = *w.idle_since.get_or_insert(now_i);
             if since.elapsed() < IDLE_GRACE {
                 continue;
             }
-        } else {
-            w.idle_since = None;
-        }
-        if event != "end" {
-            w.ending = None;
-        }
-
-        let title = row
-            .as_ref()
-            .and_then(|r| r["title"].as_str())
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        let snap = Snapshot {
-            event,
-            state,
-            detail: detail.clone(),
-            title: title.clone(),
-            pending_count,
-        };
-        if event == "end" {
             if let Some((at, attempts)) = w.ending
                 && (attempts >= 3 || at.elapsed() < END_RETRY)
             {
                 continue;
             }
         } else {
-            if w.last_sent.as_ref() == Some(&snap) {
+            w.idle_since = None;
+            w.ending = None;
+            if w.last_sent.as_ref().is_some_and(|(_, prev)| *prev == cs) {
                 continue;
             }
-            let same_kind = w
-                .last_sent
-                .as_ref()
-                .is_some_and(|prev| prev.event == event && prev.state == state);
-            if same_kind && w.last_sent_at.is_some_and(|at| at.elapsed() < THROTTLE) {
+            // A new state or one more chat needing you goes at once; the rest at most every 15s.
+            let urgent = w.last_sent.as_ref().is_none_or(|(e, prev)| {
+                *e != event
+                    || prev["state"] != cs["state"]
+                    || prev["needs"].as_u64() < cs["needs"].as_u64()
+            });
+            if !urgent && w.last_sent_at.is_some_and(|at| at.elapsed() < THROTTLE) {
                 continue;
             }
         }
-
         let ts = now_s.max(w.last_ts + 1);
         w.last_ts = ts;
-        let mut cs = json!({
-            "state": state,
-            "detail": detail,
-            "startedAt": w.started_at,
-            "pendingCount": pending_count,
-        });
-        if !title.is_empty() {
-            cs["title"] = title.into();
-        }
-        let mut payload = json!({
-            "t": "activity",
-            "token": w.token,
-            "event": event,
-            "ts": ts,
-            "cs": cs
-        });
+        let mut payload =
+            json!({"t": "activity", "token": w.token, "event": event, "ts": ts, "cs": cs});
         if let Some(d) = dismiss {
             payload["dismiss"] = d.into();
         }
-        pending.push((key.clone(), w.token.clone(), payload, snap, event == "end"));
+        pending.push((device.clone(), w.token.clone(), payload));
     }
 
-    for (key, token, payload, snap, ended) in pending {
-        if let Some(w) = s.activity.watches.get_mut(&key) {
-            w.last_sent = Some(snap);
+    for (device, token, payload) in pending {
+        if let Some(w) = s.activity.watches.get_mut(&device) {
+            w.last_sent = Some((event, cs.clone()));
             w.last_sent_at = Some(now_i);
-            if ended {
+            if event == "end" {
                 let prev = w.ending.map_or(0, |(_, n)| n);
                 w.ending = Some((now_i, prev.saturating_add(1)));
             }
@@ -425,19 +250,98 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-fn clip_detail(prefix: &str, raw: &str) -> String {
-    let clean: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if clean.is_empty() {
-        return prefix.to_string();
+/// The card: its rows by urgency (needs you, failed, working, just finished), each with its
+/// mark, at most `ROWS`, with the counts of all. True while any chat works or needs you.
+fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
+    let now_ms = now_s as f64 * 1000.0;
+    let mut listed: Vec<(u8, f64, Value)> = vec![];
+    let (mut working, mut needs) = (0, 0);
+    for (id, r) in rows {
+        let shown = (r["archived"].is_null() || r["archived"] == false)
+            && r["lifecycle"]["op"] != "delete"
+            && r["noteChat"] != true
+            && r["worker"].is_null();
+        if !shown {
+            continue;
+        }
+        let r = &HOST
+            .get()
+            .and_then(|h| (h.row)(id))
+            .unwrap_or_else(|| r.clone());
+        let mut finished = r["finished"].as_f64().unwrap_or(0.0);
+        // A turn that failed while open has no end of its own: its last word stands in.
+        if r["mark"] == "amber" && finished < r["sent"].as_f64().unwrap_or(0.0) {
+            finished = r["updated"].as_f64().unwrap_or(0.0);
+        }
+        let recent = finished > 0.0 && now_ms - finished < RECENT_MS;
+        let rank = match r["mark"].as_str() {
+            Some("needs") => 0,
+            Some("amber") if recent => 1,
+            Some("working") => 2,
+            Some("amber") => continue,
+            _ if recent => 3,
+            _ => continue,
+        };
+        match rank {
+            0 => needs += 1,
+            2 => working += 1,
+            _ => {}
+        }
+        let project = (r["project"].as_str())
+            .and_then(|p| HOST.get().and_then(|h| (h.project)(p)))
+            .unwrap_or(Value::Null);
+        let icon = match (project["icon"].as_str(), project["colour"].as_u64()) {
+            (Some(i), _) if !i.starts_with("image:") => i.to_string(),
+            (_, Some(c)) => format!("tag:{c}"),
+            _ => String::new(),
+        };
+        let mut row = json!({
+            "id": id,
+            "project": clip(project["name"].as_str().unwrap_or(""), 32),
+            "icon": icon,
+            "title": clip(r["title"].as_str().unwrap_or(""), 48),
+            "mark": mark_of(r),
+        });
+        // A picked image, or none (its folder's): the phone may keep its logo for the card, under its id.
+        if !project.is_null()
+            && project["icon"]
+                .as_str()
+                .is_none_or(|i| i.is_empty() || i.starts_with("image:"))
+        {
+            row["logo"] = r["project"].clone();
+        }
+        listed.push((rank, r["updated"].as_f64().unwrap_or(0.0), row));
     }
-    let full = format!("{prefix}: {clean}");
-    if full.encode_utf16().count() <= 60 {
-        return full;
+    listed.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    let more = listed.len().saturating_sub(ROWS);
+    let failed = listed.iter().take(ROWS).any(|l| l.0 == 1);
+    let rows: Vec<Value> = listed.into_iter().take(ROWS).map(|(_, _, r)| r).collect();
+    let state = if needs > 0 {
+        "needs"
+    } else if working > 0 {
+        "working"
+    } else if failed {
+        "error"
+    } else {
+        "done"
+    };
+    let running = needs + working > 0;
+    (
+        running,
+        json!({"state": state, "working": working, "needs": needs, "more": more, "rows": rows}),
+    )
+}
+
+/// Whitespace folded and cut to `max` UTF-16 units, as Swift counts them, with "…".
+fn clip(raw: &str, max: usize) -> String {
+    let clean: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.encode_utf16().count() <= max {
+        return clean;
     }
     let mut out = String::new();
     let mut units = 0;
-    for ch in full.chars() {
-        if units + ch.len_utf16() > 59 {
+    for ch in clean.chars() {
+        if units + ch.len_utf16() > max - 1 {
             break;
         }
         out.push(ch);
@@ -446,43 +350,20 @@ fn clip_detail(prefix: &str, raw: &str) -> String {
     format!("{}…", out.trim_end())
 }
 
-fn needs_detail(row: &Value) -> String {
-    let text = row["notice"]["text"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let (empty, prefix) = match row["state"].as_str() {
-        Some("waiting_answer") if row["reason"].get("approval").is_some() => {
-            ("Needs approval", "Approve")
+/// The row's one mark, as the app's SidebarMark and glyphOf (mobile/src/lists/rows.tsx) pick it.
+fn mark_of(row: &Value) -> &'static str {
+    match row["mark"].as_str() {
+        Some("working") => "working",
+        Some("needs" | "amber") if row["state"] == "limited" => "limit",
+        Some("amber") => "failed",
+        Some("needs")
+            if row["state"] == "waiting_answer" && row["reason"].get("approval").is_some() =>
+        {
+            "approval"
         }
-        Some("waiting_answer") => ("Waiting for answer", "Question"),
-        Some("sign_in") => ("Needs sign-in", "Sign in"),
-        _ => ("Needs you", "Needs you"),
-    };
-    text.map_or_else(|| empty.into(), |t| clip_detail(prefix, t))
-}
-
-fn working_detail(row: &Value) -> &'static str {
-    if row["switching"] == true {
-        return "Switching model";
-    }
-    match row["state"].as_str() {
-        Some("logged" | "starting") => "Starting",
-        Some("retrying" | "reconnecting") => "Reconnecting",
-        Some("checking") => "Running checks",
-        Some("limited") => "Waiting for limit",
-        _ => "Working",
-    }
-}
-
-fn error_detail(row: &Value) -> &'static str {
-    match row["state"].as_str() {
-        Some("limited") => "Usage limit",
-        Some("out_of_credits") => "Out of credits",
-        Some("interrupted") => "Interrupted",
-        Some("stalled") => "Stalled",
-        Some("stopped") => "Stopped",
-        _ => "Failed",
+        Some("needs") => "question",
+        Some("unread") => "unread",
+        _ => "",
     }
 }
 

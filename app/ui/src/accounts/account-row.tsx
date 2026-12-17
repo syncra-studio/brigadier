@@ -134,7 +134,8 @@ export function AccountRow({
   if (signedIn && !opens && !limited && !usesQuota(account)) line.push("No usage limits");
   if (oneHomeLogin && signedIn && line.length === 0) line.push(c.plan ? `${planName(c.plan)} subscription` : "Connected login");
 
-  const menu = !oneHomeLogin && (Boolean(onRename) || !own);
+  // The computer's login is removed from Brigadier only, never signed out.
+  const menu = !oneHomeLogin;
   const limitsId = useId();
   const usage = !c.installed || !signedIn || oneHomeLogin
     ? null
@@ -238,11 +239,9 @@ export function AccountRow({
                     Sign in again
                   </DropdownMenuItem>
                 )}
-                {!own && (
-                  <DropdownMenuItem variant="destructive" disabled={!online || Boolean(account.sign_in?.running)} onClick={onRemove}>
-                    {account.external ? "Disconnect" : "Remove"}
-                  </DropdownMenuItem>
-                )}
+                <DropdownMenuItem variant="destructive" disabled={!online || Boolean(account.sign_in?.running)} onClick={onRemove}>
+                  {account.external ? "Disconnect" : "Remove"}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           )}

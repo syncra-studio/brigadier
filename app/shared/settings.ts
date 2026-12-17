@@ -65,6 +65,8 @@ export type Settings = {
   vault_allow_insecure: boolean;
   /** No longer shown: kept so saved settings still load (agents pause at a login under Agent sign-in's "Pause for me"). */
   apple_passwords_mode: "off" | "pause-to-unlock";
+  /** Opt into pre-release beta builds alongside stable updates; off until turned on. */
+  beta_updates: boolean;
 };
 
 export type GitStyle = "repository" | "conventional" | "custom";

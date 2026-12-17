@@ -13,12 +13,17 @@
     "ios": {
       "bundleIdentifier": "sh.brigadier.mobile",
       "appleTeamId": "7JQSPMWT79",
-      "buildNumber": "21",
+      "buildNumber": "22",
       "supportsTablet": true,
       "requireFullScreen": true,
       "associatedDomains": [
         "applinks:brigadier.sh"
       ],
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.sh.brigadier.mobile"
+        ]
+      },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Face ID confirms it's you when you pair this iPhone with a computer.",

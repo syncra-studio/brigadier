@@ -144,6 +144,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("update-status", heard);
   },
   checkForUpdates: () => ipcRenderer.send("check-for-updates"),
+  setBetaUpdates: (on: boolean) => ipcRenderer.send("set-beta-updates", on),
   notificationState: () => ipcRenderer.invoke("notification-state"),
   openNotificationSettings: () => ipcRenderer.send("open-notification-settings"),
   showWindow: () => ipcRenderer.send("show-window"),

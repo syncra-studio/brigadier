@@ -169,7 +169,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         )));
     }
     let backend = models::start_backend(args, project.as_ref());
-    let account = models::start_account(args, project.as_ref(), backend);
+    let account = models::start_account(data, args, project.as_ref(), backend);
     if adapters::get(backend).is_none() {
         return Err(io::Error::other(format!("unknown backend {backend}")));
     }

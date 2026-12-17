@@ -1,8 +1,59 @@
 // A session's pull requests, as the desktop's panel and the phone both name them [D143, D160, D168, D202].
 import { macWord } from "./files";
+import type { PrItem, PullRequest } from "./pull-requests";
 
 /** A PR's state as the host says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
 export const STATE_WORDS: Record<"open" | "draft" | "merged" | "closed", string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
+
+/** "20 s ago", "14 min ago", "3 h ago", "2 d ago", as the PR page says them. */
+export function ago(ms: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+/** Merge pull request's methods, each its confirm's words [D164]. */
+export const MERGE_METHODS = [
+  { value: "squash", label: "Squash", confirm: "Squash and merge" },
+  { value: "merge", label: "Merge commit", confirm: "Create merge commit" },
+  { value: "rebase", label: "Do not squash", confirm: "Merge without squashing" },
+] as const;
+
+/** Submit review's decisions [D166]. */
+export const REVIEW_DECISIONS = [
+  { value: "approve", label: "Approve" },
+  { value: "comment", label: "Comment" },
+  { value: "changes", label: "Request changes" },
+] as const;
+
+/** A reviewer's and a check's state, in words. */
+export const REVIEW_WORDS = { approved: "Approved", changes: "Changes requested", commented: "Commented", requested: "Waiting for review" };
+export const CHECK_WORDS = { failed: "Failed test", running: "Check running", passed: "Passed test", skipped: "Skipped test" };
+/** What a review said, on the timeline. */
+export const reviewDid = (state: string) => (state === "approved" ? "approved these changes" : state === "changes" ? "requested changes" : "reviewed");
+/** The timeline's plain events, in words [D165]. */
+export const DID: Partial<Record<PrItem["kind"], string>> = {
+  closed: "closed this pull request",
+  reopened: "reopened this pull request",
+  ready: "marked this pull request as ready for review",
+  draft: "converted this pull request to draft",
+  force_pushed: "force-pushed the branch",
+  merged: "merged this pull request",
+};
+
+/** Why Merge can't be pressed now; null when it can [D164]. */
+export function mergeBlocked(pr: PullRequest): string | null {
+  if (pr.state === "closed") return "Reopen this pull request before merging";
+  if (pr.state === "draft") return "Mark this pull request ready for review before merging";
+  if (pr.blockers?.conflicts || pr.mergeState === "dirty") return "Resolve merge conflicts before merging";
+  if (pr.checks.some((check) => check.state === "failed")) return "Fix failing checks before merging";
+  if (pr.checks.some((check) => check.state === "running")) return "Wait for checks to finish before merging";
+  if (pr.mergeState === "blocked") return "This pull request can’t be merged yet";
+  if (!pr.mergeState || pr.mergeState === "unknown") return `${pr.host || "The host"} is still checking whether this can be merged`;
+  return null;
+}
 
 /** A PR or MR named by a pasted link or shorthand (`host/path#n` or `owner/name#n`), as its ref; null for anything else [D160]. */
 export function pastedRef(text: string): string | null {

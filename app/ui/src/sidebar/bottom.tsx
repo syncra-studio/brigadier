@@ -11,8 +11,7 @@ import { Clock } from "../icons/source";
 import { newSchedule } from "../scheduled/route";
 import { useWaitingRuns } from "../scheduled/store";
 import { openAddProject } from "../projects/store";
-import { newId } from "../session/store";
-import { HOME, openTab } from "../shell/tab-store";
+import { newNote } from "../notes/route";
 import { Stack } from "../icons/tab";
 import { keysOf } from "../shortcuts";
 import { FootButton, openLibrary } from "./library";
@@ -156,7 +155,7 @@ type FootProps = {
  * The foot's +: what you write first (a chat, a note, a window), then what makes the sidebar (a space, a project, a
  * folder, a live one). A folder needs a space: not on the Inbox.
  */
-function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; active: string | null; hidden: boolean; onNewSpace: () => void }) {
+function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: boolean; onNewSpace: () => void }) {
   const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
   // A picked item keeps the focus it moved; only a dismissed menu hands it back to the +.
   const picked = useRef(false);
@@ -186,7 +185,7 @@ function PlusMenu({ space, active, hidden, onNewSpace }: { space?: UserSpace; ac
           New chat
           {keys("new-session")}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => openTab(active ?? HOME, "note", newId())}>
+        <DropdownMenuItem onClick={newNote}>
           <StickyNote />
           New note
           {keys("new-note")}
@@ -236,7 +235,7 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
       <span className="min-w-2.5 flex-1" />
       <SpaceIcons {...props} drag={drag} />
       <span className="min-w-2.5 flex-1" />
-      <PlusMenu space={space} active={props.active} hidden={fresh} onNewSpace={onNewSpace} />
+      <PlusMenu space={space} hidden={fresh} onNewSpace={onNewSpace} />
     </div>
   );
 }

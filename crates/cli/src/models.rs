@@ -169,6 +169,7 @@ fn account_picks(
     let mut picks = BTreeMap::new();
     if let Some(project) = project
         && let (Some(agent), Some(account)) = (project.default_agent, project.default_account)
+        && (!account.is_empty() || !core::account::login_off(data, &agent))
     {
         picks.insert(agent, account);
     }
