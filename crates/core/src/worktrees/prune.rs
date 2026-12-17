@@ -97,6 +97,30 @@ pub(super) fn unregister(owned: &Owned) -> io::Result<()> {
     Ok(())
 }
 
+/// Canonicalizes `path` even when its leaf (or trailing dirs) was already moved or removed,
+/// by canonicalizing the deepest existing ancestor and rejoining the remaining components.
+fn canonical_existing(path: &Path) -> Option<PathBuf> {
+    if let Ok(c) = brigadier_frames::canonical(path) {
+        return Some(c);
+    }
+    let mut tail = vec![];
+    let mut cur = path;
+    while let Some(name) = cur.file_name() {
+        tail.push(name);
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        cur = parent;
+        if let Ok(mut base) = brigadier_frames::canonical(cur) {
+            for part in tail.into_iter().rev() {
+                base.push(part);
+            }
+            return Some(base);
+        }
+    }
+    None
+}
+
 /// Removes any `<common>/worktrees/<name>` admin dir whose `gitdir` points at `worktree_path`
 /// (or inside it). Safe when `repo` or `.git/worktrees` is already gone.
 pub(super) fn unregister_by_path(repo: &Path, worktree_path: &Path) -> io::Result<()> {
@@ -104,7 +128,7 @@ pub(super) fn unregister_by_path(repo: &Path, worktree_path: &Path) -> io::Resul
         return Ok(());
     };
     let expected_git = worktree_path.join(".git");
-    let canon_path = brigadier_frames::canonical(worktree_path).ok();
+    let canon_path = canonical_existing(worktree_path);
     let canon_git = canon_path.as_ref().map(|p| p.join(".git"));
     for entry in fs::read_dir(&wt_root).into_iter().flatten().flatten() {
         let admin = entry.path();
@@ -114,15 +138,16 @@ pub(super) fn unregister_by_path(repo: &Path, worktree_path: &Path) -> io::Resul
         let Ok(Some(target)) = read_gitdir(&admin) else {
             continue;
         };
-        let matches = os::same_path(&target, &expected_git)
-            || canon_git
-                .as_ref()
-                .is_some_and(|g| os::same_path(&target, g))
-            || os::path_starts_with(&target, worktree_path)
-            || canon_path
-                .as_ref()
-                .is_some_and(|p| os::path_starts_with(&target, p));
-        if matches {
+        let canon_target = canonical_existing(&target);
+        let fits = |t: &Path| {
+            os::same_path(t, &expected_git)
+                || canon_git.as_ref().is_some_and(|g| os::same_path(t, g))
+                || os::path_starts_with(t, worktree_path)
+                || canon_path
+                    .as_ref()
+                    .is_some_and(|p| os::path_starts_with(t, p))
+        };
+        if fits(&target) || canon_target.as_deref().is_some_and(fits) {
             let _ = os::remove_tree(&admin);
         }
     }
@@ -207,8 +232,11 @@ pub fn prune_brigadier(data: &Path, repo: &Path) -> usize {
         let Ok(Some(target)) = read_gitdir(&admin) else {
             continue;
         };
-        let is_brigadier = os::path_starts_with(&target, &sessions)
-            || os::path_starts_with(&target, &canon_sessions);
+        let canon_target = canonical_existing(&target);
+        let under = |t: &Path| {
+            os::path_starts_with(t, &sessions) || os::path_starts_with(t, &canon_sessions)
+        };
+        let is_brigadier = under(&target) || canon_target.as_deref().is_some_and(under);
         if !is_brigadier {
             continue;
         }
@@ -243,12 +271,14 @@ pub(super) fn check_registration(owned: &Owned) -> io::Result<bool> {
         let canon = owned
             .path
             .as_deref()
-            .and_then(|p| brigadier_frames::canonical(Path::new(p)).ok())
+            .and_then(|p| canonical_existing(Path::new(p)))
             .map(|p| p.join(".git"));
-        let matches = expected
-            .as_deref()
-            .is_some_and(|e| os::same_path(e, &target))
-            || canon.as_deref().is_some_and(|c| os::same_path(c, &target));
+        let canon_target = canonical_existing(&target);
+        let fits = |t: &Path| {
+            expected.as_deref().is_some_and(|e| os::same_path(e, t))
+                || canon.as_deref().is_some_and(|c| os::same_path(c, t))
+        };
+        let matches = fits(&target) || canon_target.as_deref().is_some_and(fits);
         if !matches {
             if owned.path.as_deref().is_some_and(|p| Path::new(p).exists()) {
                 return err("The worktree's registration now belongs to another checkout.".into());
