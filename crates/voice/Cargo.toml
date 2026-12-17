@@ -11,6 +11,9 @@ serde_json.workspace = true
 # Reads the phone's m4a and the desktop's wav [D151].
 symphonia = { version = "=0.6.1", optional = true, default-features = false, features = ["aac", "isomp4", "wav", "pcm"] }
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 # Metal on macOS; the CPU elsewhere.
 [target.'cfg(target_os = "macos")'.dependencies]
 transcribe-cpp = { version = "=0.6.0", optional = true }
