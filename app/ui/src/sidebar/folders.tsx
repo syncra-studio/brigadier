@@ -12,13 +12,13 @@ import { newSession } from "../home/start";
 import { ChatCompose, DotsHorizontal, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
 import { Count, Drawer, LiveIcon, useLive } from "./live";
-import { FolderShape, FromSpace, LivePeek, usePeek } from "./live-parts";
+import { FolderShape, LivePeek, usePeek } from "./live-parts";
 import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
 import { PinMenuItem } from "./pin-menu";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
-import { deleteFolder, editFolder, namingFolder, newFolder, putInFolder, type Spaces } from "./spaces";
+import { deleteFolder, editFolder, namingFolder, newFolder, openFolder, putInFolder, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
-import type { Folder, Space } from "../../../shared/spaces";
+import type { Folder } from "../../../shared/spaces";
 
 /*
  * Folders of chats, at the top of their space or in one another, as Arc's: open, their chats a step in; closed, only the open chat shows and
@@ -99,14 +99,14 @@ export function Level({ entries, parent, depth, project, zone, ...props }: Level
   );
 }
 
-/** A folder's row and what's in it; pinned, in the pinned section, its Unpin shows as a chat's does. `from`: in the Inbox, its space. */
-export function FolderItem({ entry, depth, from, ...props }: Omit<LevelProps, "project" | "zone"> & { entry: FolderEntry; depth: number; from?: Space }) {
+/** A folder's row and what's in it; pinned, in the pinned section, its Unpin shows as a chat's does. */
+export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project" | "zone"> & { entry: FolderEntry; depth: number }) {
   const { folder, rows } = entry;
   const { active } = props;
   const naming = namingFolder.use() === folder.id;
   const lit = litFolder.use() === folder.id;
   const head = useRef<HTMLDivElement>(null);
-  const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(folder.open, () => void editFolder(folder.id, { open: !folder.open }));
+  const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(folder.open, () => openFolder(folder, !folder.open));
   const live = useLive(folder, rows, props.row, depth + 1);
   const menu = <FolderMenuItems folder={folder} entry={entry} live={live} />;
   const icon = folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : <FolderShape open={folder.open} />;
@@ -155,9 +155,8 @@ export function FolderItem({ entry, depth, from, ...props }: Omit<LevelProps, "p
                 >
                   {icon}
                   <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                  {(!folder.open || from || Boolean(live?.count)) && (
+                  {(!folder.open || Boolean(live?.count)) && (
                     <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
-                      {from && <FromSpace space={from} />}
                       {Boolean(live?.count) && <Count>{live!.count}</Count>}
                       {!folder.open && (live?.mark ?? <Rolled rows={rows} active={active} />)}
                     </span>
@@ -302,7 +301,7 @@ function FolderMenuItems({ folder, entry, live }: { folder: Folder; entry: Folde
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => {
-              if (!folder.open) void editFolder(folder.id, { open: true });
+              if (!folder.open) openFolder(folder, true);
               void newFolder({ space: folder.space, project: folder.project, parent: folder.id, place: Date.now() }, []);
             }}
           >

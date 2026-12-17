@@ -47,23 +47,16 @@ export function useTabKeys(owner: string, archived: boolean): void {
   }, [owner, archived]);
 }
 
-// shortcut: the wait before the badges show is our own pick; it keeps ⌘T and the like from flashing them.
-const HOLD_MS = 250;
 const MAC = window.brigadier?.platform === "darwin";
-/** ⌘ held alone for a moment, for the sidebar rows' ⌘1…⌘9 badges [D48]; any other key, letting go or leaving the window ends it. */
+/** ⌘ held alone, for the sidebar rows' ⌘1…⌘9 badges [D48]; any other key, letting go or leaving the window ends it. */
 export function useCommandHeld(): boolean {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    let timer = 0;
-    const end = () => {
-      clearTimeout(timer);
-      setHeld(false);
-    };
+    const end = () => setHeld(false);
     const onDown = (event: KeyboardEvent) => {
-      end();
       // Ctrl off macOS, as its ⌘1–9 are Ctrl+1–9 there.
       const alone = MAC ? event.key === "Meta" && !event.ctrlKey : event.key === "Control" && !event.metaKey;
-      if (alone && !event.altKey && !event.shiftKey) timer = window.setTimeout(() => setHeld(true), HOLD_MS);
+      setHeld(alone && !event.altKey && !event.shiftKey);
     };
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", end, true);

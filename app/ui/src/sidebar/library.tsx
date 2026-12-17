@@ -1,49 +1,40 @@
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { newSession } from "../home/start";
-import { Archive, ArrowLeft, ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plugin, Plus, PullRequestOpen, Settings } from "../icons";
-import { Stack, StickyNote } from "../icons/tab";
+import { Archive, ArrowLeft, Desktop, Settings } from "../icons";
+import { Grid, Stack } from "../icons/tab";
 import { store } from "../onboarding/api";
-import { keepInSidebar } from "../projects/projects";
-import { openAddProject } from "../projects/store";
-import { Clock } from "../icons/source";
-import { useWaitingRuns } from "../scheduled/store";
-import { SearchField } from "../settings/archived-toolbar";
-import { openSettings } from "../settings/shell";
+import { LibrarySettings, setLibrarySettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
-import { CardButton } from "./card-button";
-import { ArchivePane, when } from "./library-archive";
-import { type DrawPulls, KeptPanes, type PagePane, PagePaneView } from "./library-pages";
-import { askProjectRename, ProjectMenuItems } from "./project-row";
-import { ProjectBadge, SessionRowItem } from "./row";
-import { ALL, type Space } from "./space";
-import { useSpaces } from "./spaces";
-import { UpdatesRow } from "./updates";
+import { closesPlace } from "./in-place";
+import { ArchivePane } from "./library-archive";
+import { MacPane } from "./library-mac";
+import { ProjectsPane } from "./library-projects";
+import { SpacesPane } from "./library-spaces";
+import { spring, SPRINGS } from "./motion";
+import type { Space } from "./space";
+import { UpdateChecks } from "./updates";
 import type { SessionRow } from "./words";
-import { attentionOf } from "../../../shared/rows";
-import { plural, SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
- * The Library: takes the window's edge with no row above it. Its rail holds Projects, then Pull requests, Scheduled, Notes and
- * Extensions (each the page its sheet shows, in place), and Archive last, with the traffic lights inside its top, and at its
- * foot only a left arrow back to the sidebar and the gear.
- * Beside a hairline sits the bare pane on the window's ground, ~336px for Archive and wide for the rest.
+ * The Library, the app's control room: takes the window's edge with no row above it. Its rail, the traffic lights inside its
+ * top, holds This Mac (usage, keep awake, updates), every space side by side, every project, and the Archive; at its foot,
+ * apart, Settings, its whole page in place, then a left arrow back to the sidebar. Beside a hairline sits the bare pane on
+ * the window's ground, ~336px for This Mac and Archive and wide for the rest.
  */
 
-type Pane = "projects" | PagePane | "archive";
-const VALID_PANES: readonly Pane[] = ["projects", "pulls", "scheduled", "notes", "extensions", "archive"];
+type Pane = "mac" | "spaces" | "projects" | "archive" | "settings";
+const VALID_PANES: readonly Pane[] = ["mac", "spaces", "projects", "archive", "settings"];
 const KEY = "library";
 
 function readPane(): Pane {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { pane?: unknown };
-    return VALID_PANES.includes(saved.pane as Pane) ? (saved.pane as Pane) : "projects";
+    return VALID_PANES.includes(saved.pane as Pane) ? (saved.pane as Pane) : "mac";
   } catch {
-    return "projects";
+    return "mac";
   }
 }
 
@@ -82,26 +73,72 @@ export function FootButton({ tip, shortcut, side = "top", className, ...props }:
   );
 }
 
+const MAC = !window.brigadier || window.brigadier.platform === "darwin";
 /** Its rail, which ⌘K lists too. */
 export const PARTS: { pane: Pane; label: string; icon: ReactNode }[] = [
+  { pane: "mac", label: MAC ? "This Mac" : "This PC", icon: <Desktop /> },
+  { pane: "spaces", label: "Spaces", icon: <Grid /> },
   { pane: "projects", label: "Projects", icon: <Stack /> },
-  { pane: "pulls", label: "Pull requests", icon: <PullRequestOpen /> },
-  { pane: "scheduled", label: "Scheduled", icon: <Clock /> },
-  { pane: "notes", label: "Notes", icon: <StickyNote /> },
-  { pane: "extensions", label: "Extensions", icon: <Plugin /> },
   { pane: "archive", label: "Archive", icon: <Archive /> },
 ];
+const SETTINGS: (typeof PARTS)[number] = { pane: "settings", label: "Settings", icon: <Settings /> };
 
-export function Library({ spaces, space, active, offline, onOpen, onRename, onSpace, pulls }: {
+function Tile({ part, on }: { part: (typeof PARTS)[number]; on: boolean }) {
+  return (
+    <button type="button" aria-current={on ? "page" : undefined} className="app-no-drag library-tile" onClick={() => showPane(part.pane)}>
+      {part.icon}
+      {part.label}
+    </button>
+  );
+}
+
+/**
+ * The Library's panes, mounted as it comes in (a swipe's too) and kept, hidden, while it's open, so a tile shows its pane
+ * whole, read and scrolled where it was: the one showing at once, the rest once the Library has landed. All go once it
+ * has slid shut.
+ */
+function KeptPanes<P extends string>({ panes, pane, children }: { panes: readonly P[]; pane: P; children: (each: P) => ReactNode }) {
+  const { library, libraryShown } = useSidebar();
+  const [held, setHeld] = useState(false);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const landed = spring(SPRINGS.library).duration + 50;
+    if (libraryShown) setHeld(true);
+    const timer = setTimeout(() => (libraryShown ? setAll(true) : (setHeld(false), setAll(false))), landed);
+    return () => clearTimeout(timer);
+  }, [libraryShown]);
+  // The pane showing takes the keys, so Esc reaches the Library. Projects' search keeps the focus it takes.
+  const shown = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = shown.current;
+    if (library && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+  }, [library, pane]);
+  // Another tile's pane comes in whole, at its width, with a quick fade; only the card's edge moves.
+  const paneWas = useRef(pane);
+  useLayoutEffect(() => {
+    if (paneWas.current !== pane) shown.current?.animate({ opacity: [0, 1] }, spring(SPRINGS.quick));
+    paneWas.current = pane;
+  }, [pane]);
+  if (!libraryShown && !held) return null;
+  return panes.filter((each) => each === pane || all).map((each) => (
+    <div key={each} ref={each === pane ? shown : undefined} tabIndex={-1} hidden={each !== pane} className="flex min-h-0 flex-1 flex-col outline-none">
+      {children(each)}
+    </div>
+  ));
+}
+
+export function Library({ spaces, walled, space, active, offline, onOpen, onRename, onSpace }: {
+  /** Every project with its chats, in the sidebar or not. */
   spaces: Space[];
-  /** The open space id (ALL or a project's id), used to brighten that project's column. */
+  /** The user's spaces, each with its own projects and chats. */
+  walled: Space[];
+  /** The space showing. */
   space: string;
   active: string | null;
   offline: boolean;
   onOpen: (id: string) => void;
   onRename: (row: SessionRow) => void;
   onSpace: (id: string) => void;
-  pulls: DrawPulls;
 }) {
   const sidebar = useSidebar();
   const { library, setLibrary } = sidebar;
@@ -117,261 +154,53 @@ export function Library({ spaces, space, active, offline, onOpen, onRename, onSp
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
   }, [library, setLibrary, sidebar]);
-  const label = PARTS.find((each) => each.pane === pane)!.label;
   const close = () => setLibrary(false);
-  const waiting = useWaitingRuns().length;
+  // Going to a chat or a page, its own place even when no hash changes, leaves Settings behind, as its sheet does.
+  const settled = library && pane === "settings";
+  useEffect(() => {
+    if (!settled) return;
+    const leave = () => setLibrary(false);
+    addEventListener("hashchange", leave);
+    const unclose = closesPlace(leave);
+    return () => (removeEventListener("hashchange", leave), unclose());
+  }, [settled, setLibrary]);
+  const openSettings = (route: string) => (setLibrarySettings(route), showPane("settings"));
   return (
     <div
       className="flex h-full pe-2.5"
       onKeyDown={(event) => event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node) && close()}
     >
+      <UpdateChecks />
       <nav aria-label="Library" className="app-drag library-rail flex shrink-0 flex-col items-center gap-3.5">
         {PARTS.map((each) => (
-          <button
-            key={each.pane}
-            type="button"
-            aria-current={each.pane === pane ? "page" : undefined}
-            className="app-no-drag relative library-tile"
-            onClick={() => showPane(each.pane)}
-          >
-            {each.icon}
-            {each.label}
-            {each.pane === "scheduled" && waiting > 0 && <span className="sidebar-tile-count">{waiting}</span>}
-          </button>
+          <Tile key={each.pane} part={each} on={each.pane === pane} />
         ))}
         <span className="flex-1" />
-        <div className="app-no-drag flex flex-col items-center">
-          <UpdatesRow />
-        </div>
-        <div className="app-no-drag flex h-12.5 w-full shrink-0 items-center justify-between px-3.5">
+        <Tile part={SETTINGS} on={pane === "settings"} />
+        <div className="app-no-drag flex h-12.5 shrink-0 items-center">
           <FootButton tip="Back to the sidebar" shortcut={keysOf("library")[0]} onClick={close}>
             <ArrowLeft />
           </FootButton>
-          <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings("general")}>
-            <Settings />
-          </FootButton>
         </div>
       </nav>
-      <section aria-label={label} className="app-drag library-pane flex min-w-0 shrink-0 flex-col overflow-hidden">
+      <section aria-label={[...PARTS, SETTINGS].find((each) => each.pane === pane)!.label} className="app-drag library-pane flex min-w-0 shrink-0 flex-col overflow-hidden">
         <KeptPanes panes={VALID_PANES} pane={pane}>
           {(each) =>
-            each === "projects" ? (
-              <ProjectsPane shown={each === pane} spaces={spaces} space={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
+            each === "mac" ? (
+              <MacPane onSettings={openSettings} />
+            ) : each === "spaces" ? (
+              <SpacesPane spaces={walled} current={space} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
+            ) : each === "projects" ? (
+              <ProjectsPane shown={each === pane} spaces={spaces} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onSpace={onSpace} onClose={close} />
             ) : each === "archive" ? (
               <ArchivePane onClose={close} />
             ) : (
-              <PagePaneView pane={each} shown={each === pane} pulls={pulls} />
+              // Only while it shows: hidden, it would hold its dialogs beside the sheet's.
+              each === pane && <LibrarySettings />
             )
           }
         </KeptPanes>
       </section>
-    </div>
-  );
-}
-
-const placeOf = (row: SessionRow) => row.placed ?? row.sent;
-const byPinThenSend = (a: SessionRow, b: SessionRow) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || placeOf(b) - placeOf(a);
-/** When a project was last used: its latest session, else when it was added. */
-const lastUsed = (each: Space) => Math.max(each.project!.added, ...each.rows.map(placeOf));
-
-/**
- * Projects: a search over one list of the projects added, in sections (each space's, then the rest newest first), each row
- * with its sidebar toggle; beside it the chosen project's sessions and Open, which lands on its space. ↑↓ choose, ↵ opens.
- */
-function ProjectsPane({ shown, spaces, space, active, offline, onOpen, onRename, onSpace, onClose }: {
-  shown: boolean;
-  spaces: Space[];
-  space: string;
-  active: string | null;
-  offline: boolean;
-  onOpen: (id: string) => void;
-  onRename: (row: SessionRow) => void;
-  onSpace: (id: string) => void;
-  onClose: () => void;
-}) {
-  const { library } = useSidebar();
-  const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
-  const side = useRef<HTMLDivElement>(null);
-  // The search takes the keys as Projects shows, not when it's mounted hidden.
-  useEffect(() => {
-    if (library && shown) side.current?.querySelector("input")?.focus({ preventScroll: true });
-  }, [library, shown]);
-  const typed = query.trim().toLowerCase();
-  const found = spaces.filter((each) => each.project?.name.toLowerCase().includes(typed));
-  // Those in the sidebar under their space's name (no name with one space), then the rest newest first.
-  const seen = useSpaces();
-  const kept = found.filter((each) => !each.project!.out_of_sidebar);
-  const sections: [string, Space[]][] = [
-    ...seen.list.map((one): [string, Space[]] => [seen.list.length > 1 ? one.name : "", kept.filter((each) => seen.ofProject(each.project!) === one.id)]),
-    [SIDEBAR_WORDS.notInSidebar, found.filter((each) => each.project!.out_of_sidebar).toSorted((a, b) => lastUsed(b) - lastUsed(a))],
-  ];
-  const order = sections.flatMap(([, list]) => list);
-  const keys = order.map((each) => each.id);
-  const chosenKey = keys.find((key) => key === picked) ?? keys[0];
-  const chosen = order.find((each) => each.id === chosenKey);
-  useEffect(() => {
-    if (chosenKey) side.current?.querySelector(`[data-choose="${CSS.escape(chosenKey)}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [chosenKey]);
-  const open = (each: Space) => {
-    if (each.project!.out_of_sidebar) void keepInSidebar(each.project!, true);
-    onSpace(each.id);
-    onClose();
-  };
-  const toggle = (each: Space) => {
-    const on = Boolean(each.project!.out_of_sidebar);
-    void keepInSidebar(each.project!, on);
-    if (!on && each.id === space) onSpace(ALL);
-  };
-  const now = Date.now();
-  return (
-    <div className="app-no-drag flex min-h-0 flex-1 gap-3 ps-3 py-2.5">
-      <div
-        ref={side}
-        className="flex w-65.5 shrink-0 flex-col gap-2.5"
-        onKeyDown={(event) => {
-          const target = event.target as HTMLElement;
-          const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-          if (step && chosenKey) {
-            event.preventDefault();
-            const to = keys[Math.min(Math.max(keys.indexOf(chosenKey) + step, 0), keys.length - 1)]!;
-            setPicked(to);
-            if (target.dataset.choose) side.current?.querySelector<HTMLElement>(`[data-choose="${CSS.escape(to)}"]`)?.focus();
-          } else if (event.key === "Enter" && chosenKey && (target.tagName === "INPUT" || target.dataset.choose)) {
-            event.preventDefault();
-            if (chosen) open(chosen);
-          }
-        }}
-      >
-        <div className="flex shrink-0 items-center gap-1">
-          <SearchField label={`Search ${plural(spaces.filter((each) => each.project).length, "project")}`} value={query} onChange={setQuery} />
-          <CardButton tip="Add project" className="size-7 svg:size-icon-md" onClick={() => openAddProject()}>
-            <Plus />
-          </CardButton>
-        </div>
-        <div className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {keys.length === 0 ? (
-            <div className="flex flex-col items-start gap-1 px-2 py-2">
-              <p className="text-xs text-faint-foreground">{typed ? `No project matches “${query.trim()}”` : "No projects yet."}</p>
-              <button type="button" className="cursor-pointer rounded-control text-xs text-link hover:underline focus-visible:focus-ring" onClick={() => openAddProject()}>
-                Add project
-              </button>
-            </div>
-          ) : (
-            sections.map(([title, list], index) => list.length > 0 && (
-              <section key={index} className="flex flex-col">
-                {title ? <p className="px-2 pt-3 pb-1 text-2xs font-semibold text-faint-foreground">{title}</p> : <div className="pt-2" />}
-                <ul className="flex flex-col gap-px">
-                  {list.map((each) => {
-                    const project = each.project!;
-                    const kept = !project.out_of_sidebar;
-                    const tip = kept ? SIDEBAR_WORDS.removeFromSidebar : SIDEBAR_WORDS.addToSidebar;
-                    return (
-                      <li key={each.id} className={cx("group/row flex h-row items-center rounded-control hover:bg-fill", each === chosen && "bg-fill")}>
-                        <button
-                          type="button"
-                          data-choose={each.id}
-                          aria-current={each === chosen || undefined}
-                          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.25 ps-2 pe-1 text-start text-label focus-visible:focus-ring"
-                          onClick={() => setPicked(each.id)}
-                        >
-                          <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} size="size-4 text-badge" />
-                          <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                          {attentionOf(each.rows, active) && <span className="size-1.5 shrink-0 rounded-capsule bg-link" />}
-                          <span className="shrink-0 text-2xs text-faint-foreground">{kept ? each.rows.length || "" : when(lastUsed(each), now)}</span>
-                        </button>
-                        <CardButton
-                          tip={tip}
-                          aria-pressed={kept}
-                          className={cx("me-1", kept ? "text-link hover:text-link" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100")}
-                          onClick={() => toggle(each)}
-                        >
-                          {kept ? <PinFilled /> : <Pin />}
-                        </CardButton>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))
-          )}
-        </div>
-      </div>
-      {chosen && <ProjectDetail item={chosen} active={active} offline={offline} onOpen={onOpen} onRename={onRename} onClose={onClose} onLand={() => open(chosen)} />}
-    </div>
-  );
-}
-
-/** The chosen project: its name with Rename and More, its sessions and New session, and Open at the foot. */
-function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLand }: {
-  item: Space;
-  active: string | null;
-  offline: boolean;
-  onOpen: (id: string) => void;
-  onRename: (row: SessionRow) => void;
-  onClose: () => void;
-  onLand: () => void;
-}) {
-  const project = item.project!;
-  const rows = item.rows.toSorted(byPinThenSend);
-  return (
-    <div className="library-detail flex min-w-0 flex-1 flex-col p-2">
-      <header className="flex h-9.5 shrink-0 items-center gap-2.25 px-2 text-sm font-semibold">
-        <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} size="size-5.5 text-badge" />
-        <span className="min-w-0 flex-1 truncate">{project.name}</span>
-        <CardButton tip="Rename" onClick={() => askProjectRename(project)}>
-          <Pencil />
-        </CardButton>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger render={<CardButton tip="More" />}>
-            <DotsHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-48">
-            <ProjectMenuItems project={project} chats={item.rows} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
-      <div className="scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto pt-0.5">
-        {rows.length > 0 ? (
-          <ul className="flex flex-col gap-px">
-            {rows.map((row) => (
-              <SessionRowItem
-                key={row.id}
-                row={row}
-                project={project}
-                active={row.id === active}
-                offline={offline}
-                onOpen={(id) => {
-                  onOpen(id);
-                  onClose();
-                }}
-                onRename={onRename}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="px-2.5 py-1.5 text-xs text-faint-foreground">No chats yet.</p>
-        )}
-        <button
-          type="button"
-          className="flex h-nav-row shrink-0 cursor-pointer items-center gap-2 rounded-control px-2.5 text-start text-label text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
-          onClick={() => {
-            newSession(project.id);
-            onClose();
-          }}
-        >
-          <Plus aria-hidden className="size-icon-sm shrink-0" />
-          New chat
-        </button>
-      </div>
-      <button
-        type="button"
-        className="flex h-nav-row shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control text-label text-link hover:bg-fill focus-visible:focus-ring svg:size-icon-sm"
-        onClick={onLand}
-      >
-        Open {project.name}
-        <ArrowRight aria-hidden />
-      </button>
     </div>
   );
 }

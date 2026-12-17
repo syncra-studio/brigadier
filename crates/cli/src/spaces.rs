@@ -168,6 +168,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(folded) = field(&edit, "folded")? {
                     next.folded = folded;
                 }
+                if let Some(view) = field(&edit, "view")? {
+                    next.view = view;
+                }
+                if let Some(hidden) = field::<Vec<String>>(&edit, "hidden_live")? {
+                    if let Some(kind) = hidden.iter().find(|k| *k != "pulls" && *k != "runs") {
+                        return err(format!("no live folder {kind}"));
+                    }
+                    next.hidden_live = hidden;
+                }
                 spaces::check_look(&next)?;
                 old = spaces::image(space)
                     .filter(|_| next.icon != space.icon)

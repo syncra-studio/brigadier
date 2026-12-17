@@ -17,6 +17,10 @@ export type Space = {
   intensity?: number | null;
   /** Its Chats group closed. */
   folded?: boolean;
+  /** What its list shows under its folders: its chats by where they stand, or by project; none: "inbox". */
+  view?: "inbox" | "projects" | null;
+  /** The live folders it hides of those that show by themselves. */
+  hidden_live?: Live["kind"][];
 };
 
 /**

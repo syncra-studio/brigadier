@@ -36,6 +36,20 @@ pub struct Space {
     /// Its Chats group (the loose chats) closed, as a project's `folded`.
     #[serde(default)]
     pub folded: bool,
+    /// How its sidebar lists its chats; None: by what they need, the Inbox view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<View>,
+    /// The live folders it hides of those that show by themselves: "pulls", "runs".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_live: Vec<String>,
+}
+
+/// A space's chats in the sidebar: by what they need (Needs you, Working, Quiet), or by project.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    Inbox,
+    Projects,
 }
 
 /// A folder of chats, inside `parent` or at the top of its space: of any of the space's chats
@@ -121,6 +135,8 @@ fn main_space() -> Space {
         colour: None,
         intensity: None,
         folded: false,
+        view: None,
+        hidden_live: Vec::new(),
     }
 }
 
@@ -226,6 +242,8 @@ impl Saved {
             colour: None,
             intensity: None,
             folded: false,
+            view: None,
+            hidden_live: Vec::new(),
         })
     }
 

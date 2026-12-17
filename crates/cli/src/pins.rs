@@ -178,16 +178,12 @@ struct Saved {
 fn defaults() -> Saved {
     Saved {
         rev: 0,
-        pins: vec![
-            Pin::Page {
-                id: "page:pulls".into(),
-                page: "pulls".into(),
-            },
-            Pin::Page {
-                id: "page:scheduled".into(),
-                page: "scheduled".into(),
-            },
-        ],
+        pins: ["notes", "pulls", "scheduled", "extensions"]
+            .map(|page| Pin::Page {
+                id: format!("page:{page}"),
+                page: page.into(),
+            })
+            .into(),
     }
 }
 

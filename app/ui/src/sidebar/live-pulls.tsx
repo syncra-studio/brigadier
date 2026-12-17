@@ -4,30 +4,28 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
-import { showToast } from "../components/toast";
 import { openLink } from "../browser/links";
 import { useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
 import { Branch, Chat, Check, Comment, ExternalLink, Eye, EyeOff, Filter, Pencil, SidebarSpinner, Warning, XCircleFilled } from "../icons";
 import { StateIcon } from "../landing/pr-parts";
 import type { PullRequest } from "../landing/pull-requests";
-import { errorText, store } from "../onboarding/api";
+import { store } from "../onboarding/api";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { openReview } from "../pull-requests/review";
 import { openPrPage, prPageHash } from "../pull-requests/route";
 import { fetchScopes, type Scopes, scopesCache, useLiveSearch } from "../pull-requests/sections";
 import { useUpdateBranch, useWatch } from "../pull-requests/watch";
-import { setSetting, useSettings } from "../settings/api";
-import { ALL } from "./here";
-import { AutoFolder, closedIn, FromSpace, openChat, QuietLine } from "./live-parts";
+import { useSettings } from "../settings/api";
+import { AutoFolder, openChat, QuietLine } from "./live-parts";
 import { stepIn } from "./row";
-import { dismissPull, draftPulls, filterPulls, restorePulls, useSpaces } from "./spaces";
+import { dismissPull, draftPulls, filterPulls, hideLive, restorePulls, useSpaces } from "./spaces";
 import { inTrouble, livePulls, type LivePull, PULL_FILTERS, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
-import type { PullFilter, Space } from "../../../shared/spaces";
+import type { PullFilter } from "../../../shared/spaces";
 
 /*
  * Pull requests folders, the one a space shows by itself and one kept, drawn the same: the open pull requests its chats
  * have with the ones its filter finds in its projects' repositories, the most urgent first. Rust keeps each one's filter,
- * drafts and dismissed by its `id`: a kept folder's own, else its space's (the Inbox's, every space's).
+ * drafts and dismissed by its `id`: a kept folder's own, else its space's.
  */
 
 const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-warning", good: "text-success", quiet: "text-faint-foreground" };
@@ -39,10 +37,10 @@ function usePulls(id: string, space: string, on: boolean, here: boolean) {
   const online = useOnline();
   const projects = useDaemonProjects();
   const rows = useRows();
-  const { ofProject, ofRow, pullPrefs, list } = useSpaces();
+  const { ofProject, ofRow, pullPrefs } = useSpaces();
   const prefs = pullPrefs[id] ?? PULL_PREFS;
   const [scopes, setScopes] = useState<Scopes | null>(scopesCache?.value ?? null);
-  const inside = new Set(projects?.filter((each) => space === ALL || ofProject(each) === space).map((each) => each.id));
+  const inside = new Set(projects?.filter((each) => ofProject(each) === space).map((each) => each.id));
   // Read again on reconnect and as projects come; one the last read missed asks past the cache.
   const fresh = !!scopes && [...inside].some((each) => !scopes.projects.some((one) => one.id === each));
   const ids = [...inside].join(" ");
@@ -50,19 +48,10 @@ function usePulls(id: string, space: string, on: boolean, here: boolean) {
   const query = on && scopes ? pullsQuery(prefs, scopes.projects.filter((each) => inside.has(each.id)).flatMap((each) => each.repos)) : null;
   const { found, again } = useLiveSearch(query, here);
   const pulls = useMemo(() => {
-    const chats = on ? (rows ?? []).filter((row) => row.prs?.prs.length && !row.archived && !row.worker && (space === ALL || ofRow(row) === space)) : [];
+    const chats = on ? (rows ?? []).filter((row) => row.prs?.prs.length && !row.archived && !row.worker && ofRow(row) === space) : [];
     return livePulls(chats, found?.prs ?? [], prefs);
   }, [on, rows, found, prefs, space, ofRow]);
-  /** The space one is from: its chat's, else its repository's project's. */
-  const from = (pull: LivePull): Space | undefined => {
-    const row = pull.session && rows?.find((each) => each.id === pull.session);
-    const path = pull.ref.split("#")[0]!.toLowerCase();
-    const scope = scopes?.projects.find((each) => each.repos.some((repo) => `/${path}`.endsWith(`/${repo.toLowerCase()}`)));
-    const project = projects?.find((each) => each.id === scope?.id);
-    const at = row ? ofRow(row) : project && ofProject(project);
-    return list.find((each) => each.id === at);
-  };
-  return { pulls, prefs, again, from, stale: staleWords(found?.authIssue, found?.error), why: found?.authIssue?.message ?? found?.error ?? undefined, read: Boolean(scopes && (!query || found)) };
+  return { pulls, prefs, again, stale: staleWords(found?.authIssue, found?.error), why: found?.authIssue?.message ?? found?.error ?? undefined, read: Boolean(scopes && (!query || found)) };
 }
 
 type Pulls = ReturnType<typeof usePulls>;
@@ -76,16 +65,16 @@ const TroubleMark = ({ pulls }: { pulls: LivePull[] }) =>
   ) : null;
 
 /** A folder's rows: its pull requests, or that there are none, over why the last read failed. */
-function pullRows(id: string, depth: number, { pulls, from, again, stale, why, read }: Pulls, badged: boolean): ReactNode[] {
+function pullRows(id: string, depth: number, { pulls, again, stale, why, read }: Pulls): ReactNode[] {
   return [
-    ...pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} depth={depth} space={badged ? from(pull) : undefined} again={again} />),
+    ...pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} depth={depth} again={again} />),
     ...(pulls.length || !read || stale ? [] : [<QuietLine key="none" id={`none:${id}`} depth={depth}>No pull requests</QuietLine>]),
     ...(stale ? [<QuietLine key="stale" id={`stale:${id}`} depth={depth} title={why} onClick={again}>{stale}</QuietLine>] : []),
   ];
 }
 
 /** One: its state mark, title and what's most urgent about it; a click opens it as the Pull requests page does, resting on it, its card. */
-function PullRow({ id, pull, depth, space, again }: { id: string; pull: LivePull; depth: number; space: Space | undefined; again: () => void }) {
+function PullRow({ id, pull, depth, again }: { id: string; pull: LivePull; depth: number; again: () => void }) {
   const badge = pullBadge(pull);
   return (
     <li data-flip={`p:${id}:${pull.ref}`}>
@@ -93,7 +82,6 @@ function PullRow({ id, pull, depth, space, again }: { id: string; pull: LivePull
         <NavRow {...stepIn(depth)} onClick={() => openPrPage(pull)}>
           <StateIcon state={pull.draft ? "draft" : pull.state} />
           <span className="min-w-0 flex-1 truncate">{pull.title}</span>
-          {space && <FromSpace space={space} />}
           <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
             {pull.running && badge.label === "Running" && <SidebarSpinner className="size-icon-sm motion-safe:animate-row-spin" />}
             {badge.label}
@@ -204,39 +192,36 @@ function PullsMenu({ id, prefs }: { id: string; prefs: Pulls["prefs"] }) {
 export function useKeptPulls(id: string, space: string, on: boolean, depth: number) {
   const read = usePulls(id, space, on, on);
   if (!on) return null;
-  return { count: read.pulls.length, tip: undefined, items: pullRows(id, depth, read, false), menu: <PullsMenu id={id} prefs={read.prefs} />, mark: <TroubleMark pulls={read.pulls} />, gone: "No pull request is closed." };
+  return { count: read.pulls.length, tip: undefined, items: pullRows(id, depth, read), menu: <PullsMenu id={id} prefs={read.prefs} />, mark: <TroubleMark pulls={read.pulls} />, gone: "No pull request is closed." };
 }
 
-const closed = closedIn("sidebar.pullsFolded");
-
-/** A slide's own Pull requests folder, the Inbox's of every space: not where the space keeps one, nor with the setting off. */
+/** A space's own Pull requests folder: not where the space keeps or hides one, nor with the setting off. */
 export function SessionPullsFolder({ space, here }: { space: string; here: boolean }) {
-  const { folders } = useSpaces();
-  const on = Boolean(useSettings().value?.live_pr_folders) && !folders.some((each) => each.live?.kind === "pulls" && each.space === space);
+  const { folders, list } = useSpaces();
+  const own = list.find((one) => one.id === space);
+  const on = Boolean(useSettings().value?.live_pr_folders) && !own?.hidden_live?.includes("pulls") && !folders.some((each) => each.live?.kind === "pulls" && each.space === space);
   const read = usePulls(space, space, on, here);
-  const open = !closed.use().includes(space);
   const stays = touched.use().includes(space);
   return (
     <AutoFolder
       kind="pulls"
+      space={space}
       title="Pull requests"
       shown={on && (read.pulls.length > 0 || stays)}
       ready={read.read}
-      open={open}
-      onToggle={() => closed.toggle(space)}
       count={read.pulls.length}
       mark={<TroubleMark pulls={read.pulls} />}
       menu={
         <>
           <PullsMenu id={space} prefs={read.prefs} />
-          <DropdownMenuItem onClick={() => setSetting("live_pr_folders", false).catch((cause: unknown) => showToast(errorText(cause), { tone: "error" }))}>
+          <DropdownMenuItem onClick={() => void (own && hideLive(own, "pulls", true))}>
             <EyeOff />
-            Hide auto PR folders
+            Hide folder
           </DropdownMenuItem>
         </>
       }
     >
-      {pullRows(space, 1, read, space === ALL)}
+      {pullRows(space, 1, read)}
     </AutoFolder>
   );
 }
