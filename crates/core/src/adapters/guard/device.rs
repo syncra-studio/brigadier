@@ -93,19 +93,25 @@ pub fn mcp(tool: &str, add: &str) -> Option<String> {
         "ios", "android", "iphone", "ipad", "apple", "xcode", "the", "a", "new", "all", "device",
         "devices",
     ];
-    // Words split at any other character and where a lower case letter meets an upper case one.
-    let mut words: Vec<String> = vec![String::new()];
-    let mut lower = false;
-    for c in name.chars() {
-        if !c.is_ascii_alphanumeric() || (lower && c.is_ascii_uppercase()) {
-            words.push(String::new());
+    // Words split at any other character, a whole `iOS` or `iPhone` dropped, then where a lower
+    // case letter meets an upper case one or a capitals' run meets a word (`IOSSimulator`).
+    let mut words: Vec<String> = vec![];
+    for part in name.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if which.contains(&part.to_ascii_lowercase().as_str()) {
+            continue;
         }
-        lower = c.is_ascii_lowercase();
-        if c.is_ascii_alphanumeric() {
+        let c: Vec<char> = part.chars().collect();
+        let up = |j: usize| c.get(j).is_some_and(char::is_ascii_uppercase);
+        let low = |j: usize| c.get(j).is_some_and(char::is_ascii_lowercase);
+        words.push(String::new());
+        for (i, ch) in c.iter().enumerate() {
+            if i > 0 && up(i) && (low(i - 1) || (up(i - 1) && low(i + 1))) {
+                words.push(String::new());
+            }
             words
                 .last_mut()
-                .expect("one at least")
-                .push(c.to_ascii_lowercase());
+                .expect("pushed")
+                .push(ch.to_ascii_lowercase());
         }
     }
     words.retain(|w| !w.is_empty() && !which.contains(&w.as_str()));

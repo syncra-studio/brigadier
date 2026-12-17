@@ -59,7 +59,8 @@ pub fn confirmed_questions(dir: &Path) -> Vec<String> {
 }
 
 /// What the user wrote themselves in session `dir`, as `plain` text: their messages and the
-/// answers they typed. A card option they picked is left out: its words are the agent's.
+/// answers they typed. A card option they picked is left out: its words are the agent's; so is
+/// an answer given for them (`control.by`: the night, a parent).
 pub fn user_wrote(dir: &Path) -> Vec<String> {
     let key = |t: &str| {
         let t = t.to_lowercase().replace("(recommended)", "");
@@ -78,7 +79,7 @@ pub fn user_wrote(dir: &Path) -> Vec<String> {
                 .flat_map(|q| q["options"].as_array().into_iter().flatten())
                 .filter_map(|o| o["label"].as_str().map(key));
             labels.insert(id.into(), opts.collect());
-        } else if i["kind"] == "input" && i["origin"] == "user" {
+        } else if i["kind"] == "input" && i["origin"] == "user" && i["control"]["by"].is_null() {
             let c = &i["control"];
             let given: Vec<&str> = match (c["kind"] == "answer", c["reply"].as_str()) {
                 (true, None) => (c["answers"].as_array().into_iter().flatten())
@@ -90,7 +91,12 @@ pub fn user_wrote(dir: &Path) -> Vec<String> {
             let picked = labels.get(c["request"].as_str().unwrap_or("")).cloned();
             all.extend(
                 (given.into_iter())
-                    .filter(|t| !picked.as_ref().is_some_and(|p| p.contains(&key(t))))
+                    // Several picked on one card come joined with ", ".
+                    .filter(|t| {
+                        !picked.as_ref().is_some_and(|p| {
+                            p.contains(&key(t)) || t.split(", ").all(|o| p.contains(&key(o)))
+                        })
+                    })
                     .map(plain),
             );
         }
