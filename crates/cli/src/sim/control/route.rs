@@ -33,6 +33,11 @@ pub(in crate::sim) fn stop(udid: &str) -> bool {
     std::mem::take(&mut *lock(&slot(udid))) != 0
 }
 
+/// Whether a replay runs on `udid`.
+pub(in crate::sim) fn running(udid: &str) -> bool {
+    *lock(&slot(udid)) != 0
+}
+
 /// By device, the session that started its replay through `sim set route`, and that replay's number.
 static STARTED: Mutex<Option<HashMap<String, (String, u64)>>> = Mutex::new(None);
 

@@ -13,7 +13,9 @@ mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
 pub(super) use record::{end_by, finish_left, recording, save, saved, stop_for_shutdown};
-pub(super) use route::{ended as routes_ended, place, started_by as route_by, stop as stop_route};
+pub(super) use route::{
+    ended as routes_ended, place, running as routing, started_by as route_by, stop as stop_route,
+};
 use serde_json::{Value, json};
 pub(super) use set::set;
 use std::collections::HashMap;

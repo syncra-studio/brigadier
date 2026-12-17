@@ -33,6 +33,7 @@ mod tail;
 mod tools;
 mod verbs;
 pub mod views;
+mod warm;
 
 pub(crate) use act::{played, shown};
 pub use asks::answered;
@@ -314,25 +315,26 @@ pub fn startup_sweep(data: &Path) {
 
 /// Each minute while Brigadier has a device it booted or shows, for those it booted or a session
 /// uses: an emulator hears from it, so its idle timeout ends only one left behind, and a
-/// simulator's clipboard syncs with the Mac's. With none, no device list is read.
+/// simulator's clipboard syncs with the Mac's; one it booted and left unused shuts down. With
+/// none, no device list is read.
 fn keep(data: &Path) {
+    let mut quiet = std::collections::HashMap::new();
     loop {
         records::lapsed(data);
         let mine = records::all_booted(data);
         let none = mine.is_empty() && live::viewed().is_empty();
-        for d in (!none)
-            .then(verbs::devices)
-            .and_then(Result::ok)
-            .unwrap_or_default()
-        {
+        let all = (!none).then(verbs::devices).and_then(Result::ok);
+        let all = all.unwrap_or_default();
+        for d in &all {
             if !d.booted || !(mine.contains(&d.udid) || records::in_use(data, &d.udid)) {
                 continue;
             }
             match d.android() {
-                true => emulator::keep(data, &d),
+                true => emulator::keep(data, d),
                 false => simctl::sync_clipboard(data, &d.udid),
             }
         }
+        warm::idle(data, &all, &mine, &mut quiet);
         std::thread::sleep(Duration::from_secs(60));
     }
 }
