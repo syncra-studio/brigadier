@@ -81,30 +81,35 @@ export function MenuRow({ icon, title, detail, hint, mono: code = false, disable
 
 /** Each session's `/` list as its composer last read it, for the chips its answers draw, as the desktop's listedOf [D251]. */
 export const listedOf = store<ReadonlyMap<string, Command[]>>(new Map());
+const NONE: Command[] = [];
 
 /**
  * The agent's commands from Rust and this session's chats, for the `/` and + menus, asked as the thread opens, again as
- * a turn starts or ends (`fresh`) and as a menu opens (`opened`); null while not read yet.
+ * a turn starts or ends (`fresh`) and as a menu opens (`opened`); null while not read yet. `home`: Home's draft's agent
+ * and project, as the desktop's useComposerCommands asks them: its backend undefined till known (loading), null none to ask [D178].
  */
-export function useCommands(id: string, fresh: unknown, opened: number) {
+export function useCommands(id: string, fresh: unknown, opened: number, home?: { backend?: string | null; project?: string }) {
   const { run } = forMac();
   const pk = macNow();
+  // Home's list is kept by what it was asked for: another agent's or project's never reads as this one's.
+  const key = home ? `${id} ${home.backend} ${home.project}` : id;
   // Till its composer reads it, the list as this computer last gave it, on the device [D98].
-  const listed = useSyncExternalStore(listedOf.subscribe, () => listedOf.get().get(id) ?? cached<Record<string, Command[]>>(pk, "commands")?.[id] ?? null);
+  const listed = useSyncExternalStore(listedOf.subscribe, () => (home && !home.backend ? (home.backend === null ? NONE : null) : (listedOf.get().get(key) ?? cached<Record<string, Command[]>>(pk, "commands")?.[key] ?? null)));
   // None till the computer answers, so the + sheet waits rather than says there are none.
   const [chats, setChats] = useState<Mention[] | null>(null);
   useEffect(() => {
+    if (home && !home.backend) return;
     let live = true;
-    void run(["commands", id]).then((reply) => {
+    void run(["commands", id, ...(home ? ["--backend", home.backend!, ...(home.project ? ["--project", home.project] : [])] : [])]).then((reply) => {
       if (!live) return;
       const list: (ListedCommand & { icon?: string | null })[] = reply.ok ? (reply.commands ?? []) : [];
       const commands = list.map((each) => ({ ...listedCommand(each), icon: each.icon }));
-      listedOf.set(new Map(listedOf.get()).set(id, commands));
+      listedOf.set(new Map(listedOf.get()).set(key, commands));
       // shortcut: the newest 20 sessions' lists only, by when they were read; enough for the threads the cache keeps.
-      if (reply.ok) keep(pk, "commands", Object.fromEntries([...Object.entries(cached<Record<string, Command[]>>(pk, "commands") ?? {}).filter(([each]) => each !== id).slice(-19), [id, commands]]));
+      if (reply.ok) keep(pk, "commands", Object.fromEntries([...Object.entries(cached<Record<string, Command[]>>(pk, "commands") ?? {}).filter(([each]) => each !== key).slice(-19), [key, commands]]));
     });
     try {
-      request({ op: "mention", owner: id, q: "" }, (reply) => {
+      request({ op: "mention", owner: id, q: "", ...(home?.project ? { project: home.project } : {}) }, (reply) => {
         if (live) setChats(reply.ok && Array.isArray(reply.groups) ? reply.groups.flatMap((group: MentionGroup) => (group.items ?? []).filter((item) => item.type === "chat")) : []);
       });
     } catch {
@@ -112,7 +117,7 @@ export function useCommands(id: string, fresh: unknown, opened: number) {
       setChats([]);
     }
     return () => void (live = false);
-  }, [id, fresh, opened]);
+  }, [key, fresh, opened]);
   return { listed, chats };
 }
 
@@ -133,14 +138,14 @@ export function Commands({ listed, extra, query, onPick }: { listed: Command[] |
 }
 
 /** The `@` menu: the Mac's groups for the query, only the last asked shown [D127]; `onDirect`, a Message directly row. */
-export function Mentions({ id, query, onPick, onDirect }: { id: string; query: string; onPick: (item: Mention) => void; onDirect?: (worker: Mention) => void }) {
+export function Mentions({ id, project, query, onPick, onDirect }: { id: string; /** Home's draft's project. */ project?: string; query: string; onPick: (item: Mention) => void; onDirect?: (worker: Mention) => void }) {
   const [found, setFound] = useState<{ query: string; groups: MentionGroup[] } | null>(null);
   const asked = useRef(query);
   useEffect(() => {
     asked.current = query;
     const go = () => {
       try {
-        request({ op: "mention", owner: id, q: query }, (reply) => {
+        request({ op: "mention", owner: id, q: query, ...(project ? { project } : {}) }, (reply) => {
           if (reply.ok && reply.query === asked.current) setFound({ query: reply.query, groups: reply.groups });
         });
       } catch {
@@ -150,7 +155,7 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
     if (!query) return void go();
     const timer = setTimeout(go, 150);
     return () => clearTimeout(timer);
-  }, [id, query]);
+  }, [id, project, query]);
   const answered = found?.query === query;
   // Files and folders are the session's checkout's, as git lists them (the Mac keeps out any other); Message directly only where it goes.
   const groups = (found?.groups ?? []).map((group) => ({ ...group, items: group.items.filter((item) => item.type !== "direct" || onDirect) }));

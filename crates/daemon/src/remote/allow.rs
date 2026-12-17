@@ -133,8 +133,14 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
         // as git lists them; any other path is taken out of the reply (`bridge`).
         "mention" => {
             copy("q", &text)?;
+            // Home's draft's project, as `commands @home --project` takes it; a session's is its own.
+            if let Some(p) = req.get("project") {
+                (req["owner"] == "@home").then_some(()).ok_or(REFUSED)?;
+                cx.project(p.as_str().ok_or(REFUSED)?)?;
+                out.insert("project".into(), p.clone());
+            }
             out.insert("phone".into(), true.into());
-            &["q", "owner"]
+            &["q", "owner", "project"]
         }
         "paths" => super::lookup::paths(cx, req, &mut out)?,
         // The sidebar's search over message text, read only: what its hits name, the phone lists.
@@ -161,8 +167,13 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
         _ => Some(("session", &req["session"])),
     };
     if let Some((key, id)) = session {
-        cx.visible(id.as_str().ok_or(REFUSED)?)?;
-        out.insert(key.into(), id.clone());
+        let id = id.as_str().ok_or(REFUSED)?;
+        // The `@` menu of a visible session's draft or Home's.
+        match op {
+            "mention" => draft_target(cx, id)?,
+            _ => drop(cx.visible(id)?),
+        }
+        out.insert(key.into(), id.into());
     }
     let known = ["id", "op", "args", "session"];
     let keys = req.as_object().ok_or(REFUSED)?.keys();
