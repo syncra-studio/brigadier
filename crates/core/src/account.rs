@@ -51,13 +51,16 @@ pub(crate) fn require_available(spec: &Spec) -> Result<(), &'static str> {
 pub fn drop_gone(dir: &Path, f: &mut Fold) {
     if let Some(data) = dir.parent().and_then(Path::parent) {
         f.drop_accounts(|id| gone(data, id));
-        // A login picked for the next turn that Remove took: the pick goes, the chat stays on its own [D226, C40].
-        if (f.picked.as_ref()).is_some_and(|p| {
-            p.account
-                .as_deref()
+        // A login picked for the next turn that Remove took [D226, C40]: another agent's pick goes on
+        // with that agent's own account; another login of this one leaves nothing to switch to.
+        let taken = |p: &crate::fold::Picked| {
+            (p.account.as_deref())
                 .is_some_and(|id| gone(data, id) || (id.is_empty() && login_off(data, &p.backend)))
-        }) {
-            f.picked = None;
+        };
+        match f.picked.as_ref().filter(|p| taken(p)) {
+            Some(p) if p.backend == f.backend => f.picked = None,
+            Some(_) => f.picked.iter_mut().for_each(|p| p.account = None),
+            None => {}
         }
         let b = f.backend.clone();
         if !b.is_empty()
@@ -75,16 +78,42 @@ pub fn login_off(data: &Path, agent: &str) -> bool {
     !store(data)["logins_off"][agent].is_null()
 }
 
-/// The added account work on a removed login goes on with: the agent's Use pick, else its first.
+/// The added account work on a removed login goes on with, by `base`: its folder there.
 pub fn stand_in(data: &Path, agent: &str) -> Option<String> {
-    let v = store(data);
-    let ids: Vec<&str> = (v["accounts"].as_array().into_iter().flatten())
-        .filter(|e| e["agent"] == agent && !marked(e))
+    let usage = std::fs::read(data.join("usage.json")).ok();
+    let u = usage
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let there = |id: &str| check_id(id).is_ok() && account_home(data, id).is_dir();
+    base(&store(data), &u, agent, there).filter(|id| !id.is_empty())
+}
+
+/// Whether `agent`'s account `id` ("" its computer's login) can take work by accounts.json `v` and
+/// usage.json `u`: listed, not being removed, and not known unusable [#1056].
+pub fn eligible(v: &Value, u: &Value, agent: &str, id: &str) -> bool {
+    let listed = match id {
+        "" => v["logins_off"][agent].is_null(),
+        id => (v["accounts"].as_array().into_iter().flatten())
+            .any(|e| e["agent"] == agent && e["id"] == id && !marked(e)),
+    };
+    listed && u[format!("{agent}/{id}")]["usable"] != false
+}
+
+/// The one rule for the account new work on `agent` starts from, placement's, Providers' and a
+/// removed login's stand-in's [D2082, #1056]: its Use pick while `eligible`, else the computer's
+/// login, or with that removed the first added one eligible; None where none is. `there`: whether
+/// an added one's folder is, where the caller looks.
+pub fn base(v: &Value, u: &Value, agent: &str, there: impl Fn(&str) -> bool) -> Option<String> {
+    let ok = |id: &str| eligible(v, u, agent, id) && (id.is_empty() || there(id));
+    let pick = v["use"][agent].as_str().unwrap_or("");
+    if ok(pick) || v["logins_off"][agent].is_null() {
+        return Some(if ok(pick) { pick } else { "" }.into());
+    }
+    (v["accounts"].as_array().into_iter().flatten())
+        .filter(|e| e["agent"] == agent)
         .filter_map(|e| e["id"].as_str())
-        .filter(|id| check_id(id).is_ok() && !gone(data, id))
-        .collect();
-    let pick = v["use"][agent].as_str().filter(|u| ids.contains(u));
-    pick.or(ids.first().copied()).map(String::from)
+        .find(|id| ok(id))
+        .map(String::from)
 }
 
 /// When each removed account went, by id, for the session folder `dir`: from then its chats are on
