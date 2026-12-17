@@ -243,7 +243,7 @@ export function DeviceTab({
       <MenuDevice value={{ device: device.id, chat }}>
         <div ref={own} data-pane="device" data-ground data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip flex w-max flex-col items-center gap-2 p-2 outline-none">
           <div className={cx("flex justify-center", reveal)}>{bar("top")}</div>
-          <div data-width={pipWidth} className="device-wide relative flex justify-center app-drag">
+          <div data-width={pipWidth} className="device-wide relative flex justify-center">
             {phone(width ? undefined : "w-full")}
             <TooltipIconButton tooltip={W.backToPanel} shortcut={SHOWN.pip} side="top" size="icon-round" onClick={() => on.move?.("panel")} className={cx("glass app-no-drag absolute -start-1 -top-1", SURFACE, reveal)}>
               <X />
@@ -361,7 +361,7 @@ function Notice({ name, state, action }: { name: string; state: DeviceState; act
     state.kind === "off"
       ? [Phone, W.shutDownTitle, W.offLine, W.boot]
       : state.kind === "elsewhere"
-        ? [ExternalLink, W.shownElsewhere, W.shownElsewhereLine(state.name), W.showHere]
+        ? [ExternalLink, W.shownElsewhere, W.shownElsewhereLine(state.name, state.chat), W.bringBack]
         : state.kind === "notDownloaded"
           ? [Download, W.notDownloaded, W.notDownloadedLine(state.size), <><Download aria-hidden />{W.download}</>]
           : [Phone, W.missing[state.what].title, W.missing[state.what].line, <>{W.missing[state.what].install}{state.what === "xcode" && <ArrowUpRight aria-hidden />}</>];

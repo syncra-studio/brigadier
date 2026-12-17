@@ -14,13 +14,18 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 mod front;
+mod one;
+mod place;
 pub(super) use front::front;
+pub(super) use place::{Spot, place};
 
 /// Each session's layout; an older project-keyed file reads as empty.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct All {
     sessions: BTreeMap<String, Views>,
+    /// Each device's chat that last placed it or brought it back: where its live view is.
+    live: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -32,6 +37,9 @@ struct Views {
     expanded: bool,
     pips: Vec<Pip>,
     windows: Vec<Window>,
+    /// Its devices whose live view is in another chat, told to its pages, never kept.
+    #[serde(skip)]
+    away: BTreeMap<String, one::Away>,
 }
 
 impl Views {
@@ -90,6 +98,8 @@ struct Window {
 struct Page {
     conn: u64,
     out: Sender<String>,
+    /// The session whose layout it shows.
+    session: String,
     main: bool,
     shows: String,
     /// The main window, whatever page it shows, and whether it's in sight (not minimized or hidden).
@@ -129,6 +139,7 @@ fn state(views: &Views, session: &str) -> Value {
     let mut v = serde_json::to_value(views).unwrap_or_default();
     v["ok"] = true.into();
     v["session"] = session.into();
+    v["away"] = json!(views.away);
     v
 }
 
@@ -152,6 +163,13 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let session = req["session"].as_str().unwrap_or("");
     let mut all = read(data);
     let mut views = all.sessions.remove(session).unwrap_or_default();
+    one::told(data, &all, session, &mut views);
+    if let Some(device) = req["claim"].as_str() {
+        all.live.insert(device.into(), session.into());
+        super::holder::try_lease(data, session, device);
+        let rev = views.rev;
+        return keep(data, all, session, views, rev, None);
+    }
     if let Some(device) = req["window"].as_str() {
         let Some(at) = views.windows.iter().position(|w| w.device == device) else {
             return state(&views, session);
@@ -173,16 +191,20 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         return keep(data, all, session, views, rev, None);
     }
     let Some(set) = req.get("set") else {
+        let before = one::owners(data, &read(data));
         let mut pages = lock(&PAGES);
         pages.retain(|p| p.conn != conn);
         pages.push(Page {
             conn,
             out: out.clone(),
+            session: session.into(),
             main: req["main"] == true,
             shows: req["shows"].as_str().unwrap_or("").into(),
             home: req["home"] == true,
             visible: req["visible"] != false,
         });
+        drop(pages);
+        one::seen(data, all, session, &mut views, &before);
         let mut now = state(&views, session);
         if req["home"] == true {
             now["every"] = every(data);
@@ -201,6 +223,9 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     };
     let prev_devices = views.devices();
     let next_devices = next.devices();
+    for d in next_devices.difference(&prev_devices) {
+        all.live.insert(d.clone(), session.into());
+    }
     let kept = keep(data, all, session, next, views.rev, None);
     if kept["ok"] == true {
         let added: Vec<String> = next_devices.difference(&prev_devices).cloned().collect();
@@ -233,17 +258,21 @@ fn keep(
     }
     next.rev = rev + 1;
     let empty = next.tabs.is_empty() && next.pips.is_empty() && next.windows.is_empty();
-    let views = next.clone();
+    let mut views = next.clone();
     if empty {
         all.sessions.remove(session);
     } else {
         all.sessions.insert(session.into(), next);
     }
+    let others = one::moved(data, &mut all, session, &mut views);
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if let Err(e) = core::write_atomic(&data.join("sim-views.json"), &bytes) {
         return json!({"ok": false, "error": e.to_string()});
     }
     broadcast(&views, session, show);
+    for (id, told) in others {
+        broadcast(&told, &id, None);
+    }
     state(&views, session)
 }
 
@@ -256,132 +285,6 @@ fn broadcast(views: &Views, session: &str, show: Option<Value>) {
     }
     let push = push.to_string();
     lock(&PAGES).retain(|page| page.out.send(push.clone()).is_ok());
-}
-
-/// Where an agent's `sim show` puts a device, or `Hide` for nowhere.
-pub(super) enum Spot<'a> {
-    /// The Devices panel, opened in this session.
-    Panel,
-    /// At this corner; None keeps the one it has, else the app's own default.
-    Pip(Option<&'a str>),
-    Window,
-    /// Where it is already, opening the Devices panel in this session if the view is there or new.
-    Stay,
-    Hide,
-}
-
-/// What's true once a device is placed: where it was, and whether a main window shows this chat.
-pub(super) struct Placed {
-    pub was: Option<&'static str>,
-    /// Where it is now: `panel`, `pip` or `window`; "" once hidden.
-    pub now: &'static str,
-    /// The chat whose Devices panel comes forward.
-    pub chat: String,
-    /// A picture in picture's corner now.
-    pub corner: String,
-    pub chat_open: bool,
-    /// The main window is open, whatever it shows: it opens every session's device windows.
-    pub main_open: bool,
-    /// Its chat page is minimized or hidden.
-    pub hidden: bool,
-}
-
-fn place_of(views: &Views, device: &str) -> Option<&'static str> {
-    let is = |d: &String| d == device;
-    match () {
-        _ if views.windows.iter().any(|w| is(&w.device)) => Some("window"),
-        _ if views.pips.iter().any(|p| is(&p.device)) => Some("pip"),
-        _ if views.tabs.iter().any(is) => Some("panel"),
-        _ => None,
-    }
-}
-
-/// An agent's move of `device` in `session`'s layout, kept as a page's own move is.
-pub(super) fn place(
-    data: &Path,
-    session: &str,
-    device: &str,
-    spot: Spot,
-) -> Result<Placed, String> {
-    let _one = lock(&FILE);
-    let mut all = read(data);
-    let mut views = all.sessions.remove(session).unwrap_or_default();
-    let (rev, was) = (views.rev, place_of(&views, device));
-    let pip = (views.pips.iter().find(|p| p.device == device)).map(|p| (p.corner.clone(), p.width));
-    let window = (views.windows.iter().find(|w| w.device == device)).map(|w| (w.x, w.y, w.w, w.h));
-    let d = device.to_string();
-    let mut at = String::new();
-    let name = match (spot, was) {
-        (Spot::Stay, Some(was)) => {
-            at = pip.map(|p| p.0).unwrap_or_default();
-            if was == "panel" {
-                views.active = Some(d);
-            }
-            was
-        }
-        (spot, _) => {
-            views.remove_device(device);
-            match spot {
-                Spot::Panel | Spot::Stay => {
-                    views.tabs.push(d.clone());
-                    views.active = Some(d);
-                    "panel"
-                }
-                Spot::Pip(corner) => {
-                    let (kept, width) = pip.unwrap_or(("tr".into(), 180));
-                    at = corner.map(String::from).unwrap_or(kept);
-                    let corner = at.clone();
-                    views.pips.push(Pip {
-                        device: d,
-                        corner,
-                        width,
-                        x: None,
-                        y: None,
-                    });
-                    "pip"
-                }
-                Spot::Window => {
-                    let (x, y, w, h) = window.unwrap_or((160, 80, 380, 820));
-                    views.windows.push(Window {
-                        device: d,
-                        x,
-                        y,
-                        w,
-                        h,
-                    });
-                    "window"
-                }
-                Spot::Hide => "",
-            }
-        }
-    };
-    if name == "pip" {
-        views.expanded = false;
-    }
-    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name, "chat": session}));
-    let kept = keep(data, all, session, views, rev, show);
-    if kept["ok"] != true {
-        return Err(kept["error"]
-            .as_str()
-            .unwrap_or("The layout wasn't kept.")
-            .into());
-    }
-    // Hide closes the view; the device stays attached and running.
-    let pages = lock(&PAGES);
-    let showing = || {
-        pages
-            .iter()
-            .filter(|p| p.home && p.main && p.shows == session)
-    };
-    Ok(Placed {
-        was,
-        now: name,
-        corner: at,
-        chat: session.into(),
-        chat_open: showing().next().is_some(),
-        main_open: pages.iter().any(|p| p.home),
-        hidden: showing().next().is_some() && !showing().any(|p| p.visible),
-    })
 }
 
 /// Carries a Home draft's open device views into the newly started session `to`, clearing `home`.
@@ -398,7 +301,12 @@ pub fn carry(data: &Path, home: &str, to: &str) {
     }
     let home_rev = carried.rev;
     carried.rev = 1;
+    all.live
+        .values_mut()
+        .filter(|s| *s == home)
+        .for_each(|s| *s = to.into());
     all.sessions.insert(to.into(), carried.clone());
+    one::told(data, &all, to, &mut carried);
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
         let empty = Views {
@@ -435,13 +343,17 @@ pub(super) fn remove_session(data: &Path, session: &str) {
     let Some(old) = all.sessions.remove(session) else {
         return;
     };
-    let empty = Views {
+    let mut empty = Views {
         rev: old.rev + 1,
         ..Views::default()
     };
+    let others = one::moved(data, &mut all, session, &mut empty);
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
         broadcast(&empty, session, None);
+        for (id, told) in others {
+            broadcast(&told, &id, None);
+        }
     }
 }
 
@@ -470,6 +382,7 @@ pub fn remove_project_home(data: &Path, project: &str) {
 pub(super) fn remove_device(data: &Path, device: &str) {
     let _one = lock(&FILE);
     let mut all = read(data);
+    all.live.remove(device);
     let mut changed = vec![];
     for (session, views) in &mut all.sessions {
         if views.remove_device(device) {
@@ -484,7 +397,8 @@ pub(super) fn remove_device(data: &Path, device: &str) {
         .retain(|_, v| !v.tabs.is_empty() || !v.pips.is_empty() || !v.windows.is_empty());
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
-        for (session, views) in changed {
+        for (session, mut views) in changed {
+            one::told(data, &all, &session, &mut views);
             broadcast(&views, &session, None);
         }
     }

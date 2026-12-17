@@ -30,6 +30,8 @@ const lists = new Map<number, DeviceBounds[]>();
 const sessionOf = new WeakMap<BrowserWindow, string>();
 // The pictures in picture among them.
 const pips = new WeakSet<BrowserWindow>();
+// PiPs being dragged by their page: their place is told once let go.
+const dragging = new WeakSet<BrowserWindow>();
 // A PiP's margin from its display's edges, placed at a corner.
 const MARGIN = 24;
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
@@ -86,9 +88,11 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
   sessionOf.set(window, session ?? "");
   if (pip) {
     pips.add(window);
-    // Over full-screen apps and on every Space, as a PiP floats.
+    // On every Space and over the app's own full-screen window, as a PiP floats. Without skipTransformProcessType,
+    // macOS's Electron hides the Dock icon to float over other apps' full screen, which leaves a full-screen main
+    // window with no controls until a relaunch.
     window.setAlwaysOnTop(true, "floating");
-    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   }
   // Its device now, which its title's picker can change (D131).
   const own = () => [...deviceWindows].find(([, each]) => each === window)?.[0];
@@ -104,6 +108,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
     if (!quitting) keeper()?.send("device-window", "closed", device, sessionOf.get(window));
   });
   const tell = (): void => {
+    if (dragging.has(window)) return;
     const b = window.getBounds();
     const device = own();
     if (device !== undefined) keeper()?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height }, pips.has(window));
@@ -119,9 +124,14 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
 }
 
 /** A device window's page fits its window to what it shows (DeviceWindowSet in preload.ts). */
-function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean }): void {
+function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean } }): void {
   if (set.top !== undefined && !pips.has(window)) window.setAlwaysOnTop(set.top);
   if (set.through !== undefined && pips.has(window)) window.setIgnoreMouseEvents(set.through, { forward: true });
+  if (set.move && pips.has(window)) {
+    dragging.add(window);
+    window.setPosition(Math.round(set.move.x), Math.round(set.move.y));
+    if (set.move.done) (dragging.delete(window), window.emit("moved"));
+  }
   // A PiP's size is its page's, its middle and top kept where they were.
   if (set.size && pips.has(window)) {
     const b = window.getBounds();

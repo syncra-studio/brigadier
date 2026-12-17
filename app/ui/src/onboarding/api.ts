@@ -77,8 +77,8 @@ declare global {
       /** From a device's window: the main window comes forward and gets `command` as a menu's. */
       toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
-      /** A device window's own fit: Stay on top, its phone's shape (the window's less `extra`), a PiP's size, presses going through. */
-      deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean }): void;
+      /** A device window's own fit: Stay on top, its phone's shape (the window's less `extra`), a PiP's size, presses going through, its drag. */
+      deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean } }): void;
       /** Opens a simulator in Device Hub, behind the app. */
       openDeviceHub?(device: string): void;
       /** An SF Symbol, as a PNG at 4 px per point; null off macOS (device/capture-buttons.tsx). */
