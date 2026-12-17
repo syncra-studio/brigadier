@@ -15,7 +15,7 @@ import { Confirm } from "../act/Confirm";
 import { forMac } from "../compose/state";
 import { barIcon } from "../desk";
 import { haptic } from "../haptics";
-import { focus, linkOf, macNow } from "../link";
+import { focus, linkOf, macNow, quiet } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
 import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -48,10 +48,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const spaceReq = useSyncExternalStore(spaceSheetAsk.subscribe, spaceSheetAsk.get);
-  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs } = useSessions(pc);
+  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc);
   const every = useSessions("all");
   const line = useStanding();
-  const coming = (s: Status | undefined) => s === "connecting" || s === "connected";
+  // A lost stream always tries again: still connecting.
+  const coming = (s: Status | undefined) => s === "connecting" || s === "connected" || s === "lost";
   const connecting = !paired || (pc !== "all" ? coming(paired.status[pc]) : Object.values(paired.status).some(coming));
   const down = connecting ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
   const standing = down ? (
@@ -75,7 +76,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     const t = setTimeout(() => setCoverTimedOut(true), 2500);
     return () => clearTimeout(t);
   }, [ready, pc]);
-  const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut;
+  // Saved lists show at once, never under the cover.
+  const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut && !saved.length && !projects.length;
+  const hushed = useSyncExternalStore(quiet.subscribe, quiet.get);
   useEffect(() => {
     if (front && pc !== "all") focus(pc);
   }, [front, pc]);
@@ -326,7 +329,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         renderSectionHeader={({ section: { key, title, open, noFold, showView } }: { section: Section }) =>
           title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={showView ? viewMenu : null} onToggle={() => toggle(key)} /> : null
         }
-        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : undefined}
+        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
           item.kind === "newchat" ? (
             <NewChatLine

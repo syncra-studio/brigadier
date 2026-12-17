@@ -7,10 +7,10 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { CONNECTION_WORDS } from "../app/shared/words";
-import { dropLink, focus, hush, linkOf, onEnded, ways } from "./src/link";
+import { dropLink, focus, hush, linkOf, onEnded, quiet, QUIET_MS, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
-import { drop, seed, showing, start, stop, thread } from "./src/mac/mac";
+import { computers, drop, seed, showing, start, stop, thread } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, offline, POWER_SHEETS, powers, sample, SAMPLE_MAC, SAMPLE_MACS, sampleAt, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
@@ -36,11 +36,6 @@ import { DrawBoundary } from "./src/thread/Row";
 const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
 // How often a stream on Tailscale or the relay looks for a better way beside it.
 const BETTER_MS = 30_000;
-// Back within this, a stream iOS cut while the app was suspended signs in again quietly; the computer keeps its sign-in
-// that long (`IDLE` in crates/daemon/src/remote/devices.rs), so it resumes. Longer away, it shows as it reconnects.
-const AWAY_MS = 15 * 60_000;
-// How long, once back, the quiet sign-in has before the screens say it is reconnecting.
-const QUIET_MS = 5_000;
 
 type How = "open" | "launch" | "again" | "quiet";
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
@@ -128,6 +123,8 @@ export default function App() {
     const r = result === "ok" && linkOf(mac.pk).streamNow() < 0 ? "lost" : result;
     if (r !== "ok" && p.again && now.current.shown) return void reach(mac, how);
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
+    // Not back yet in the quiet time: still shown live, it tries again soon.
+    if ((r === "lost" || r === "unreachable" || (typeof r === "object" && "seen" in r)) && held(mac.pk) && quiet.get()) return retry(mac.pk, 1000, BETTER_MS);
     if (r !== "ok") reveal(mac.pk);
     const next: Status = r === "ok" ? "connected" : r === "limited" ? "unreachable" : r;
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
@@ -137,7 +134,8 @@ export default function App() {
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
     if (r === "lost") retry(mac.pk, 1000, BETTER_MS);
     else if (r === "limited") retry(mac.pk, 15_000, 120_000);
-    else if (r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk, 30_000, 120_000);
+    // A computer or relay restarting is back in seconds: 1, 2, 4, 8, 16, then every 30 s.
+    else if (r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk, 1000, BETTER_MS);
     else if (typeof r === "object" && "paused" in r) retry(mac.pk, 60_000, 300_000);
     if (r !== "ok") return;
     p.woke = false;
@@ -268,11 +266,14 @@ export default function App() {
         const list = await Link.macs();
         reconcileShowing(list);
         setMacs(list);
+        // Saved lists show at once, and sign in quietly for a while before anything says it is connecting.
+        const saved = list.some((mac) => computers.get()[mac.pk]?.rows.length || computers.get()[mac.pk]?.projects.length);
+        if (saved) hush(Date.now() + QUIET_MS);
         // The computer in front's saved list is ready under the loader while it signs in [D108 D20].
         const next = home(list);
         if (next.at === "mac") focus(next.mac.pk);
-        // Mount the loader under the native splash before Sessions takes over on layout.
-        covering.set(next.at === "mac");
+        // Mount the loader under the native splash before Sessions takes over on layout, unless saved lists show.
+        covering.set(next.at === "mac" && !saved);
         setAt(next);
       } catch {
         setAt({ at: "notice", problem: "keychain", retry: load });
@@ -301,29 +302,24 @@ export default function App() {
         void better(true);
       }
     });
-    const ping = (quiet = false) => {
+    const ping = (fast = false) => {
       if (now.current.away) return;
       for (const mac of kept.current) {
         const p = of(mac.pk);
-        if (!p.busy && statusNow.current[mac.pk] === "connected") linkOf(mac.pk).ping(quiet ? 4_000 : 10_000, () => (p.woke = false));
+        if (!p.busy && statusNow.current[mac.pk] === "connected") linkOf(mac.pk).ping(fast ? 1_500 : 10_000, () => (p.woke = false));
       }
     };
-    let left = 0;
-    let quiet: ReturnType<typeof setTimeout> | undefined;
+    // A quiet time over: what didn't come back in it shows now.
+    const hushed = quiet.subscribe(() => !quiet.get() && kept.current.forEach((mac) => reveal(mac.pk)));
     const wake = AppState.addEventListener("change", (state) => {
       if (state === "background") {
         now.current.away = true;
-        left = Date.now();
-        clearTimeout(quiet);
         hush(Infinity);
       }
       if (state !== "active" || !now.current.away) return;
       now.current.away = false;
-      const short = Date.now() - left < AWAY_MS;
-      hush(short ? Date.now() + QUIET_MS : 0);
-      const revealAll = () => kept.current.forEach((mac) => reveal(mac.pk));
-      if (short) quiet = setTimeout(revealAll, QUIET_MS);
-      else revealAll();
+      // However long away, the sign-in is silent (D20): it comes back quietly.
+      hush(Date.now() + QUIET_MS);
       for (const mac of kept.current) {
         of(mac.pk).woke = true;
         if (linkOf(mac.pk).streamNow() < 0) again(mac);
@@ -349,7 +345,7 @@ export default function App() {
       // The relay's pause is no cut to hush.
       if (paused !== undefined) linkOf(pk).reveal();
       stop(pk);
-      // Cut while hushed (away, or just back): sign in quietly when active, or schedule retry if inactive (Face ID/CC).
+      // Cut while hushed (away, just back, or a cut of its own): sign in again at once when active, or schedule retry if inactive (Face ID/CC).
       if (mac && held(pk)) {
         if (AppState.currentState === "active") again(mac, "quiet");
         else ((of(pk).woke = true), retry(pk));
@@ -368,7 +364,7 @@ export default function App() {
       for (const stop of stops) stop();
       path.remove();
       wake.remove();
-      clearTimeout(quiet);
+      hushed();
       clearInterval(tick);
       clearInterval(retries);
       unsubscribe();

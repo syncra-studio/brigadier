@@ -8,6 +8,7 @@ import { onHand } from "../../../app/shared/workers";
 import { ChevronRight, ExclamationMarkCircle, Info, Warning, X } from "../../../app/ui/src/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { thread } from "../mac/mac";
+import { quiet } from "../link";
 import { store } from "../../../app/shared/store";
 import { sheet } from "../sheets/open";
 import { color, space, touch } from "../theme";
@@ -100,9 +101,11 @@ export function useNotices(id: string, connected: boolean): (Notice & { dismiss:
   });
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const standing = useSyncExternalStore(down.subscribe, down.get);
+  const hushed = useSyncExternalStore(quiet.subscribe, quiet.get);
   const notices: Notice[] = [];
   if (failedKind) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failedKind]} failed. Its step above says why.` });
-  if (!connected) notices.push(standing?.id === id ? { id: "down", level: "info", text: standing.words, retry: standing.retry } : { id: "offline", level: "info", text: "Reconnecting to your computer…" });
+  // Coming back quietly, it says nothing till the quiet time ends.
+  if (!connected && (standing?.id === id || !hushed)) notices.push(standing?.id === id ? { id: "down", level: "info", text: standing.words, retry: standing.retry } : { id: "offline", level: "info", text: "Reconnecting to your computer…" });
   return notices.filter((notice) => !gone.has(notice.id)).map((notice) => ({ ...notice, dismiss: () => setGone(new Set(gone).add(notice.id)) }));
 }
 

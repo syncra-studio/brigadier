@@ -11,7 +11,7 @@ import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { shownStream } from "../link";
+import { hush, shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { loadThreadSettings } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
@@ -230,7 +230,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   };
   const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
   // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
-  const submit = (other: boolean) => void (shell || to || toWorker || !own.typed(partsNow(), setField) ? (own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$), submitAs(other)) : undefined);
+  // Sent while not connected: the quiet time ends, and it says it is reconnecting.
+  const submit = (other: boolean) => void (!connected && hush(0), shell || to || toWorker || !own.typed(partsNow(), setField) ? (own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$), submitAs(other)) : undefined);
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = useStuck(row?.queue?.items);
