@@ -82,12 +82,6 @@ pub(super) fn wait_starting(udid: &str) {
     }
 }
 
-fn desk() -> PathBuf {
-    let dir = std::env::home_dir().unwrap_or_default().join("Desktop");
-    let _ = fs::create_dir_all(&dir);
-    dir
-}
-
 /// A new file to write `udid`'s capture in while it's made: in Brigadier's own folder, on the
 /// Desktop's volume, so `place` moves it whole in one step.
 pub(super) fn part(udid: &str, ext: &str) -> PathBuf {
@@ -99,14 +93,14 @@ pub(super) fn part(udid: &str, ext: &str) -> PathBuf {
     dir.join(format!("{udid}-{at}.{ext}"))
 }
 
-/// Moves finished `part` to the Desktop, named as Device Hub names its captures: "<kind> <device>
-/// <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<ext>". A link takes only a free name and shows the whole file
-/// at once.
+/// Links finished `part` onto the Desktop whole, at a free name as Device Hub names its captures:
+/// "<kind> <device> <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<ext>".
 pub(super) fn place(part: &Path, kind: &str, name: &str) -> Result<PathBuf, String> {
     let ext = part.extension().unwrap_or_default().to_string_lossy();
     let stamp = stamp();
     let clean = name.replace(|c: char| !c.is_alphanumeric() && !" .()".contains(c), "-");
-    let dir = desk();
+    let dir = std::env::home_dir().unwrap_or_default().join("Desktop");
+    let _ = fs::create_dir_all(&dir);
     for n in 1u32.. {
         let to = match n {
             1 => dir.join(format!("{kind} {clean} {stamp}.{ext}")),
@@ -117,12 +111,10 @@ pub(super) fn place(part: &Path, kind: &str, name: &str) -> Result<PathBuf, Stri
             Ok(()) => {}
             // Another volume: copied in hidden, then renamed in.
             Err(_) if !to.exists() => {
-                let hidden = dir.join(format!(".{}", to.file_name().unwrap_or_default().display()));
+                let hidden = dir.join(format!(".{kind} {clean} {stamp} {n}.part"));
                 let moved = fs::copy(part, &hidden).and_then(|_| fs::rename(&hidden, &to));
-                if let Err(e) = moved {
-                    let _ = fs::remove_file(&hidden);
-                    return Err(format!("Couldn't save it to the Desktop: {e}"));
-                }
+                let _ = fs::remove_file(&hidden);
+                moved.map_err(|e| format!("Couldn't save it to the Desktop: {e}"))?;
             }
             Err(_) => continue,
         }
