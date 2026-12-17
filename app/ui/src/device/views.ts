@@ -17,11 +17,13 @@ export type Corner = "tl" | "tr" | "bl" | "br";
 export type Pip = { device: string; corner: Corner; width: number; x?: number; y?: number };
 export type Bounds = { x: number; y: number; w: number; h: number };
 export type DeviceWindow = Bounds & { device: string };
-export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[] };
 export type Where = "panel" | "pip" | "window";
+/** Rust's word on which devices have their one live view in another chat, and where. */
+export type Away = Record<string, { chat: string; in: Where }>;
+export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[]; away: Away };
 
 const PIP_WIDTH = 180;
-const EMPTY: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [] };
+const EMPTY: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [], away: {} };
 
 type Slot = { rev: number; views: Views; loaded: boolean };
 const bySession = new Map<string, Slot>();
@@ -101,6 +103,7 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
     expanded: Boolean(reply.expanded),
     pips: reply.pips ?? [],
     windows: reply.windows ?? [],
+    away: reply.away ?? {},
   };
   const back =
     opensPanel &&
@@ -257,6 +260,9 @@ export function toPanel(device: string) {
   });
   if (shows) setPanelDevice(shows, true);
 }
+
+/** This chat's view of `device` becomes its one live view; the other chat's says so. */
+export const bringBack = (device: string) => ask({ op: "sim_views", session, claim: device }, (reply) => land(reply, false, true));
 
 export const closeTab = (device: string) => change((now) => without(now, device));
 export const setExpanded = (expanded: boolean) => change((now) => ({ ...now, expanded }));

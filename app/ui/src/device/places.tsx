@@ -187,8 +187,29 @@ export function DeviceWindowPage({ device, pip }: { device: string; pip?: boolea
       const now = !under || under === document.documentElement || under === document.body || under.hasAttribute("data-ground");
       if (now !== through) window.brigadier?.deviceWindowSet?.({ through: (through = now) });
     };
-    addEventListener("mousemove", heard);
-    return () => removeEventListener("mousemove", heard);
+    // Dragged by anything but its live screen and its controls, as macOS's own PiP is: the window follows the pointer.
+    // A native drag region would take the presses the lines above need, so the page moves it.
+    let drag: { x: number; y: number; dx: number; dy: number; moved: boolean } | undefined;
+    let dropped = 0;
+    const down = (event: PointerEvent) => {
+      const at = event.target instanceof Element ? event.target : null;
+      if (event.button !== 0 || !at || at.closest("[data-screen], button, a, input, select, textarea, [role=menuitem], [data-slot=device-logs]")) return;
+      drag = { x: event.screenX, y: event.screenY, dx: window.screenX - event.screenX, dy: window.screenY - event.screenY, moved: false };
+    };
+    const move = (event: PointerEvent, done = false) => {
+      if (!drag || (!drag.moved && Math.hypot(event.screenX - drag.x, event.screenY - drag.y) < 4)) return;
+      drag.moved = true;
+      window.brigadier?.deviceWindowSet?.({ move: { x: event.screenX + drag.dx, y: event.screenY + drag.dy, done } });
+    };
+    const up = (event: PointerEvent) => {
+      if (drag?.moved) (move(event, true), (dropped = event.timeStamp));
+      drag = undefined;
+    };
+    // The click a drag ends with isn't one.
+    const click = (event: MouseEvent) => void (event.timeStamp - dropped < 300 && (event.stopPropagation(), event.preventDefault()));
+    const on = [["mousemove", heard], ["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["click", click]] as const;
+    for (const [name, listen] of on) addEventListener(name, listen as EventListener, true);
+    return () => on.forEach(([name, listen]) => removeEventListener(name, listen as EventListener, true));
   }, [pip]);
   if (pip)
     return (

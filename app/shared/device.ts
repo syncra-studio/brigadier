@@ -21,8 +21,8 @@ export type DeviceState =
   | { kind: "downloading"; done: number; size: number }
   | { kind: "downloadFailed"; reason: string }
   | { kind: "missing"; what: Missing; runtime?: string }
-  /** Its window of its own shows it (D57); Show here brings it back. */
-  | { kind: "elsewhere"; name: string };
+  /** Another chat has its live view, `chat` its title (sim/views/one.rs); Bring back brings it here. */
+  | { kind: "elsewhere"; name: string; chat: string };
 export type LogLine = { at: string; error?: boolean; text: string };
 
 /**
@@ -325,9 +325,9 @@ export const DEVICE_WORDS = {
   inPip: "In picture in picture",
   close: "Close",
   expand: "Expand",
-  shownElsewhere: "Shown in its own window",
-  shownElsewhereLine: (name: string) => `${name} is open in a window of its own.`,
-  showHere: "Show here",
+  shownElsewhere: "Shown in another chat",
+  shownElsewhereLine: (name: string, chat: string) => `${name} is live in ${chat}. It takes taps in one place at a time.`,
+  anotherChat: "another chat",
   shutDownTitle: "Shut down",
   noDevices: "No devices here yet",
   noDevicesLine: "Add one in Settings, or ask an agent to boot one.",

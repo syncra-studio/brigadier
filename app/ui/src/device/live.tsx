@@ -22,7 +22,7 @@ import { useBootFrom } from "./add";
 import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLease, useShownTimes, useViews, type Where } from "./views";
+import { around, bringBack, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLease, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -76,7 +76,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const lease = liveLease ?? device?.lease ?? null;
   // Another chat's agent works on it: this chat looks on, its presses refused by Rust (live/input.rs).
   const leasedElsewhere = Boolean(lookingOn(lease, sessionKey, null));
-  const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
+  // Rust's word: another chat has this device's one live view (sim/views/one.rs).
+  const away = device ? views.away[device.id] : undefined;
+  const elsewhere = Boolean(away);
   const reshown = useShownTimes(device?.id);
   // A window or PiP of its own is titled with its device's name, as Simulator's are.
   useEffect(() => void (place !== "panel" && device && (document.title = device.name)), [place, device?.name]);
@@ -341,7 +343,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   if (!device) return <EmptyState variant="centered" icon={Phone} title={W.none} detail={W.noneLine} className="m-auto" />;
 
   const shownState: DeviceState = elsewhere
-    ? { kind: "elsewhere", name: device.name }
+    ? { kind: "elsewhere", name: device.name, chat: rows?.find((row) => row.id === away?.chat)?.title || W.anotherChat }
     : reconnecting
     ? state
     : booting
@@ -359,7 +361,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
               : state;
   const action =
     shownState.kind === "elsewhere"
-      ? () => toPanel(device.id)
+      ? () => bringBack(device.id)
       : shownState.kind === "off" || bootFailed
       ? () => boot()
       : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
