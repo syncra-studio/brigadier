@@ -114,8 +114,8 @@ pub(super) fn active_lease(data: &Path, udid: &str) -> Option<String> {
 }
 
 /// Active turn drive for `me` (in `chat`) on `udid`, unless another agent is driving it or another
-/// live chat holds its lease. Also establishes `chat`'s sticky lease.
-pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<(), String> {
+/// live chat holds its lease. Also establishes `chat`'s sticky lease. Whether it newly took hold.
+pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool, String> {
     if let Some(other) = active_lease(data, udid).filter(|c| c != chat) {
         return Err(other);
     }
@@ -158,7 +158,26 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<(), 
         super::views::tell_lease(udid, Some(chat));
     }
     busy(chat);
-    Ok(())
+    Ok(new_drive || new_lease)
+}
+
+/// By chat, the device its Devices panel last followed its agent to.
+static FOLLOWED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// `chat`'s agent took hold of `udid`: the panel follows once, so the owner's own pick stands
+/// while the agent keeps that device.
+pub(super) fn follow(data: &Path, chat: &str, udid: &str) {
+    let was = lock(&FOLLOWED).as_ref().and_then(|m| m.get(chat).cloned());
+    if was.as_deref() != Some(udid) && super::views::front(data, chat, udid) {
+        followed(chat, udid);
+    }
+}
+
+/// `chat`'s agent put `udid` in sight itself (a boot or `sim show`).
+pub(super) fn followed(chat: &str, udid: &str) {
+    lock(&FOLLOWED)
+        .get_or_insert_default()
+        .insert(chat.into(), udid.into());
 }
 
 /// Explicitly claims or transfers the soft lease on `udid` to `chat` (from the UI or a lead's boot).
