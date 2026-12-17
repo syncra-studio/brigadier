@@ -169,8 +169,7 @@ fn looks(w: &Watch) -> bool {
     holder::looking(w.session.as_deref(), &w.udid).is_some()
 }
 
-/// Every view of `udid` hears who has it now, the chat it only looks on, if any, and when its
-/// recording under way started.
+/// Every view of `udid` hears who has it now, the chat it only looks on, and its recording's start.
 pub(super) fn tell_state(udid: &str) {
     let (state, recording) = (state(udid), super::control::recording(udid));
     let mut all = lock(&WATCHES);
@@ -341,15 +340,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         "ok": true, "watch": id, "platform": platform, "full": full,
         "native": native.is_some(), "nativeError": native_error,
     }));
-    let recording = super::control::recording(&d.udid);
-    if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
-        let looking = holder::looking(w.session.as_deref(), &d.udid);
-        push(
-            w,
-            &id,
-            json!({"ev": "state", "state": state(&d.udid), "looking": looking, "recording": recording}),
-        );
-    }
+    tell_state(&d.udid);
     super::tail::watching(data, &d);
 }
 

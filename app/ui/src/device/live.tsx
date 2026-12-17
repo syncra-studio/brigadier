@@ -23,7 +23,7 @@ import { useBootFrom } from "./add";
 import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, bringBack, closeTab, setHolder, setLooking, setRecording, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooks, useRecording, useShownTimes, useViews, type Where } from "./views";
+import { around, bringBack, closeTab, heardPush, setHolder, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooks, useRecording, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -127,8 +127,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     return () => clearInterval(again);
   }, [active, unwatched, daemon, booting, list]);
   // If a device shuts down unexpectedly while recording, finalize once from the active view.
-  const recording = useRecording(device?.id);
-  const cut = Boolean(active && recording && device && !device.booted && !elsewhere);
+  const recording = useRecording(device?.id), cut = Boolean(active && recording && device && !device.booted && !elsewhere);
   useEffect(() => {
     if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : captureFailed(device.id, true, reply.error), list()));
   }, [cut, device?.id, list]);
@@ -208,8 +207,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         }
         setTold(true);
         if (push.state.kind === "live" && !push.state.driver) setHolder(device.id, null);
-        if ("looking" in push) setLooking(sessionKey, device.id, push.looking);
-        if ("recording" in push) setRecording(device.id, push.recording);
+        heardPush(sessionKey, device.id, push);
       } else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
         // Another app's logs start afresh.

@@ -329,6 +329,12 @@ export function setRecording(device: string, since: number | null | undefined) {
   notifyHeld();
 }
 
+/** A view's state push: Rust's word on what `session` only looks on, and `device`'s recording under way. */
+export function heardPush(session: string, device: string, push: { looking?: string | null; recording?: number | null }) {
+  if ("looking" in push) setLooking(session, device, push.looking);
+  if ("recording" in push) setRecording(device, push.recording);
+}
+
 export function useRecording(id: string | undefined): number | null {
   return useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
