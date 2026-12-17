@@ -24,7 +24,7 @@ import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
 import { color, opacity, space, spacing } from "../theme";
-import { actionsOf, archiveRows, askDelete, deleteFailedAlert, deleting, labelsInUse, type Opens, projectChoices } from "./actions";
+import { actionsOf, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, type Opens, projectChoices, pruneGone } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
@@ -90,10 +90,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const [overlayRev, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const offs = pcs.flatMap((each) => [actionsOf(each.pk).queues.subscribe(redraw), forMac(each.pk).uncertain.subscribe(redraw)]);
-    offs.push(starts.subscribe(redraw));
+    offs.push(starts.subscribe(redraw), goneNow.subscribe(redraw));
     return () => offs.forEach((off) => off());
   }, [connected]);
-  useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
+  useEffect(() => pcs.forEach((each) => (actionsOf(each.pk).caught(all[each.pk]?.rows), pruneGone(each.pk, all[each.pk]?.rows))), [all, connected]);
 
   const everyRow = useMemo(() => {
     const byMac = new Map<string, Listed[]>();
@@ -107,7 +107,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       const pending = actionsOf(pk).queues.get();
       const laid = laidOver(list, pending) ?? list;
       const { moving } = forMac(pk);
+      const gone = goneNow.get();
       for (const row of laid) {
+        if (gone.has(`${pk}:${row.id}`)) continue; // Deleting: gone from the list at once, as Rust's row will be [D35].
         // A chat just started works from its first row, before its message is in Rust's log.
         const start = starts.get().get(row.id);
         out.push(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row));
@@ -464,12 +466,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           destructive
           shown={asked.rows.length === 1 ? undefined : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
           rows={asked.rows.length === 1 ? asked.rows.map((row) => ({ Icon: Chat, title: row.title || SIDEBAR_WORDS.untitled, line: row.project ? projectOf.get(`${asked.mac}:${row.project}`)?.name : undefined })) : undefined}
-          args={asked.rows.map((row) => ["delete", row.id, "--branch", "keep"])}
-          onDone={(reply, at = 0) => {
+          onConfirm={() => void deleteRows(asked.rows, asked.mac)}
+          onDone={(reply) => {
             deleting.set(null);
-            const next = (went: boolean) => (went ? deletePicked(deleteNext.current) : (deleteNext.current = []));
-            if (reply && !reply.ok) return deleteFailedAlert(asked.rows.slice(at), reply, asked.mac, next);
-            next(!!reply);
+            reply ? deletePicked(deleteNext.current) : (deleteNext.current = []);
           }}
         />
       ) : null}

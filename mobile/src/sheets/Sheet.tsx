@@ -64,8 +64,10 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
     } finally {
       release();
     }
-    // Still here a moment later: the owner refused to close.
-    later(() => kept.current.open && setShown(true), 300);
+    // Still here a moment later: the owner refused to close. A swipe reports the dismiss while the sheet still slides
+    // away; shown again before that ends, iOS drops it, the app thinking it up.
+    setShown(false);
+    later(() => kept.current.open && setShown(true), 600);
   };
   const [bar, setBar] = useState<ReactNode>(null);
   const [wide, setWide] = useState<number | null>(null);

@@ -20,7 +20,7 @@ export type ConfirmRow = { Icon?: ComponentType<IconProps>; title: string; line?
  * as rows, then one button; ✕ or a drag cancels [D144 D150]. Then signed with no prompt. `onDone` gets the Mac's
  * reply, or null when cancelled here. As tall as it holds.
  */
-export function Confirm({ title, body, confirm = "Confirm", destructive, disabled, shown = "", rows = [], note, args, mac, onDone }: {
+export function Confirm({ title, body, confirm = "Confirm", destructive, disabled, shown = "", rows = [], note, args = [], onConfirm, mac, onDone }: {
   title: string;
   body?: string;
   confirm?: string;
@@ -35,7 +35,9 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
   /** Under the rows: how to switch it back. */
   note?: string;
   /** Several commands: signed in turn, stopping at the first that fails; `onDone` gets its reply and its index. */
-  args: string[] | string[][];
+  args?: string[] | string[][];
+  /** Instead of `args`: the sheet closes at once and this goes on behind it, as the desktop's delete. */
+  onConfirm?: () => void;
   /** The Mac it was asked on: on any other, nothing is signed or sent. */
   mac?: string;
   onDone: (reply: Frame | null, at?: number) => void;
@@ -52,6 +54,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
     going.current = true;
     setBusy(true);
     setError(null);
+    onConfirm?.();
     const all = (typeof args[0] === "string" ? [args] : args) as string[][];
     let reply: Frame = { ok: true };
     for (; done.current < all.length; done.current++) {

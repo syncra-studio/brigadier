@@ -175,6 +175,10 @@ fn moved(data: &Path, spec: &Spec, base: &str, to: &str, what: &str) -> Option<S
     let (v, a) = (load(data), agent(&spec.backend).ok()?);
     let model = spec.model.as_deref().unwrap_or("");
     let full = match crate::routing::room(data, &v, a.name(), base, model, 0) {
+        _ if !crate::models::fits(data, spec, base) => {
+            " can't run the model or effort picked".to_string()
+        }
+        // Room of its own, taken by the work already running on it [D343].
         Ok(_) => " has less room".to_string(),
         Err(_) => format!(" is full{}", until(data, &v, a.name(), base, model)),
     };

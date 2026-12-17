@@ -186,16 +186,13 @@ pub(super) fn place_in(
     }
     with_room.sort_by_key(|r| r.1);
     let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room.iter().find(|r| {
-        r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5
-    });
+    let kept = with_room.iter().find(|r| r.0 == base);
     Ok(kept.unwrap_or(first).0.clone())
 }
 
 /// Where `model` of `agent` runs [D2040, D51], under the caller's lock: `base` alone unless work
-/// `spreads`; then across usable accounts, the account with room whose shortest window resets
-/// soonest (`base` kept unless another resets more than 5 minutes sooner or is more than 5 points
-/// ahead), its pick reserved for `wid`. Room: each window under 100%, or unknown, and no limit
+/// `spreads`; then `base` while it has room, else across usable accounts the account with room
+/// whose shortest window resets soonest, its pick reserved for `wid`. Room: each window under 100%, or unknown, and no limit
 /// lately. Each live reservation counts on its
 /// account's shortest window, 10 points of 5 hours and less of a longer one, until its worker
 /// ends, a newer sample comes or an hour passes (proposed, Codex review 3).
@@ -253,9 +250,8 @@ pub(super) fn place(
     }
     with_room.sort_by_key(|r| r.1);
     let first = with_room.first().ok_or(soonest)?;
-    let kept = with_room.iter().find(|r| {
-        r.0 == base && r.1.0 <= first.1.0.saturating_add(300_000) && r.1.1 <= first.1.1 + 5
-    });
+    // `base` while it has room: work moves only at a limit, as Settings words it [D51].
+    let kept = with_room.iter().find(|r| r.0 == base);
     let (id, _, quota) = kept.unwrap_or(first).clone();
     if auto && !wid.is_empty() {
         // One per worker: an answer tried again, or a move, replaces its last.

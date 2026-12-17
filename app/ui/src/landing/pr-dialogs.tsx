@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ErrorLine } from "../components/error-line";
 import { Segmented } from "../components/segmented";
 import { Textarea } from "../components/textarea";
+import { MERGE_METHODS, REVIEW_DECISIONS } from "../../../shared/prs";
 import { prAct, said } from "./pr-act";
 import type { PullRequest } from "./pull-requests";
 
@@ -14,11 +15,7 @@ import type { PullRequest } from "./pull-requests";
  * refused, it stays open with GitHub's words and what was picked or written, and the tab reads the PR again either way.
  */
 
-const METHODS = [
-  { value: "squash", label: "Squash", confirm: "Squash and merge" },
-  { value: "merge", label: "Merge commit", confirm: "Create merge commit" },
-  { value: "rebase", label: "Do not squash", confirm: "Merge without squashing" },
-] as const;
+const METHODS = MERGE_METHODS;
 type Method = (typeof METHODS)[number]["value"];
 
 /** Merge pull request: a method, then the merge, only while GitHub still has the head commit shown [D164, D1077]. */
@@ -59,11 +56,7 @@ export function MergeDialog({ pr, open, onOpenChange, onDone }: { pr: PullReques
   );
 }
 
-const DECISIONS = [
-  { value: "approve", label: "Approve" },
-  { value: "comment", label: "Comment" },
-  { value: "changes", label: "Request changes" },
-] as const;
+const DECISIONS = REVIEW_DECISIONS;
 type Decision = (typeof DECISIONS)[number]["value"];
 
 /**

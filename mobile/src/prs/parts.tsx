@@ -19,13 +19,13 @@ export function Field({ label, value, onChange, multiline = false, disabled }: {
   return <Input label={label} value={value} onChange={onChange} multiline={multiline} editable={!disabled} autoCapitalize="none" autoCorrect={false} />;
 }
 
-export function Writer({ label, initial = "", busy, optional, onSend, onCancel }: { label: string; initial?: string; busy: boolean; optional?: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {
+export function Writer({ label, verb = label, initial = "", busy, optional, onSend, onCancel }: { label: string; /** Its button's words, when not the label. */ verb?: string; initial?: string; busy: boolean; optional?: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {
   const [text, setText] = useState(initial);
   return <View style={{ gap: space(2) }}>
     <Field label={label} value={text} onChange={setText} multiline disabled={busy} />
     <View style={{ flexDirection: "row", gap: space(2), flexWrap: "wrap" }}>
       {onCancel ? <DialogButton title="Cancel" variant="secondary" disabled={busy} onPress={onCancel} /> : null}
-      <DialogButton title={label} busy={busy} disabled={!optional && !text.trim()} onPress={() => void onSend(text).then((ok) => ok && setText(""))} />
+      <DialogButton title={verb} busy={busy} disabled={!optional && !text.trim()} onPress={() => void onSend(text).then((ok) => ok && setText(""))} />
     </View>
   </View>;
 }
