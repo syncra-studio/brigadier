@@ -14,7 +14,7 @@ import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
-import { captureFile, captureResponse, serveCaptures } from "./captures";
+import { captureFile, captureResponse, ranged, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
@@ -112,6 +112,8 @@ function serveUi(): void {
     if (url.host === APP_ID && url.pathname.startsWith("/attachment/")) {
       const file = await attachmentFile(dataDir, url.pathname);
       if (!file) return new Response(null, { status: 404 });
+      // A recording a reply plays seeks by ranges, as a capture does.
+      if (/\.(mp4|mov|webm)$/i.test(file)) return ranged(file, request);
       const fetched = await net.fetch(pathToFileURL(file).toString());
       return /\.svg$/i.test(file) ? locked(fetched) : fetched;
     }

@@ -6,12 +6,12 @@ import { marked, type TokensList } from "marked";
 
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, nestUnderItems, type Node, remarkRefs, textOf } from "../../../shared/markdown";
 import { SessionOfThread } from "../accounts/limit";
-import { drawable, ImageWords, InLink, ReplyImage, Streaming } from "../components/thread/image";
+import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming, VIDEO_FILE } from "../components/thread/image";
 import { Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
 import { Diagram } from "./diagram";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
-import { linkPath } from "../../../shared/markdown";
+import { linkPath, pathOf } from "../../../shared/markdown";
 import { RefWord } from "./refs";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { pastedRef } from "../pull-requests/route";
@@ -207,7 +207,9 @@ function Img({ src, keep, ...image }: { src?: string; alt?: string; title?: stri
   }, [files, local]);
   if (local && url?.src !== local) return null;
   if (local && url?.url) return <img src={url.url} {...image} />;
-  if (!files && owner && src && (RELATIVE.test(src) || /^file:/i.test(src))) return <ReplyImage key={src} src={src} owner={owner} keep={keep} {...image} />;
+  const reply = !files && owner && src && (RELATIVE.test(src) || /^file:/i.test(src));
+  if (reply && VIDEO_FILE.test(pathOf(src))) return <ReplyVideo key={src} src={src} alt={image.alt} owner={owner} keep={keep} />;
+  if (reply) return <ReplyImage key={src} src={src} owner={owner} keep={keep} {...image} />;
   return <ImageWords src={src} alt={image.alt} onOpen={local && files ? () => files.open(local) : undefined} />;
 }
 
