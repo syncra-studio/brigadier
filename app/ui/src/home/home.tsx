@@ -349,7 +349,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         focus={draft.focus}
         onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
         // Home's own draft as a schedule: it empties as a send does, and nothing starts now.
-        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, when, done) => model && !accountBlocked && scheduleDraft({ name: "", when, start: startArgs(id ?? null, { workIn: "worktree", base: from, worktree: null }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
+        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, { when, limit, decide, scratch }, done) => model && !accountBlocked && scheduleDraft({ name: "", when, limit, decide, start: startArgs(id ?? null, { workIn: "worktree", base: from, worktree: null, scratch }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
           keepDraft(daemonRun, key, EMPTY_DRAFT);
           setHomeDraft({ overnight: undefined });
           done();

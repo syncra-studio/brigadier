@@ -7,7 +7,7 @@ use brigadier_frames::{procs, take_lock};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
@@ -20,7 +20,7 @@ const QUIET: Duration = Duration::from_secs(5 * 60);
 pub fn tidy(data: &Path, rows: &BTreeMap<String, Value>) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     static TIDYING: Mutex<()> = Mutex::new(());
-    let mut last = LAST.lock().unwrap();
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
     if last.is_some_and(|l| l.elapsed() < QUIET) {
         return;
     }
@@ -43,8 +43,10 @@ pub fn tidy(data: &Path, rows: &BTreeMap<String, Value>) {
         .collect();
     let data = data.to_path_buf();
     thread::spawn(move || {
-        let Ok(_one) = TIDYING.try_lock() else {
-            return;
+        let _one = match TIDYING.try_lock() {
+            Ok(one) => one,
+            Err(TryLockError::Poisoned(one)) => one.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
         };
         for id in ids {
             if let Err(e) = give_up(&data, &id) {

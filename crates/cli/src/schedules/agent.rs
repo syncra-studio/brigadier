@@ -96,7 +96,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
 fn line(s: &Schedule, me: &str) -> String {
     let mine =
         s.chat.as_deref() == Some(me) || s.runs.iter().any(|r| r.session.as_deref() == Some(me));
-    let state = match (s.on, s.next) {
+    let state = match (s.on && !s.archived, s.next) {
         (true, Some(n)) => format!("on, next {}", date(n)),
         _ => "off".into(),
     };

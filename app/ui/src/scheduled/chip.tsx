@@ -3,25 +3,36 @@ import { useState } from "react";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
+import { SettingsCard } from "../components/settings-card";
+import { Switch } from "../components/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Clock } from "../icons/source";
 import type { Schedule, When } from "../../../shared/schedules";
-import { atWords, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { atWords, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import { openScheduled } from "./route";
 import { addSchedule, type Given, runSchedule } from "./store";
-import { ready, usePicking, WhenPicker, whenOf } from "./when";
+import { Away, FormRow } from "./advanced";
+import { ready, usePicking, WhenRows, whenOf } from "./when";
 
-/** Home's composer's Schedule, the moon's twin beside it: how often and when, then Schedule. Nothing starts now. With no prompt yet it only says, in its tip, to write one. */
-export function ScheduleChip({ enabled, from, onSchedule }: { enabled: boolean; from?: string | null; onSchedule: (when: When) => void }) {
+/** What Home's Schedule picks: when, a run's time limit and decide minutes (0 for none), and whether it works in no checkout. */
+export type Timing = { when: When; limit: number; decide: number; scratch: boolean };
+
+/** Home's composer's Schedule, the moon's twin beside it: when, what a run does while you're away, and where it works (`from`, a project's), then Schedule. Nothing starts now. With no prompt yet it only says, in its tip, to write one. */
+export function ScheduleChip({ enabled, from, onSchedule }: { enabled: boolean; from?: string | null; onSchedule: (timing: Timing) => void }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = usePicking();
+  const [limit, setLimit] = useState(0);
+  // As New schedule's: it decides itself after 10 minutes, so a run never hangs on a question while you're away.
+  const [deciding, setDeciding] = useState(true);
+  const [decide, setDecide] = useState("10");
+  const [scratch, setScratch] = useState(false);
+  const when = whenOf(picked);
   const go = () => {
-    const when = whenOf(picked);
     if (!when || !ready(picked)) return;
     setOpen(false);
-    onSchedule(when);
+    onSchedule({ when, limit, decide: deciding ? Math.min(Math.max(Number(decide) || 10, 1), 1440) : 0, scratch: Boolean(from) && scratch });
   };
   return (
     <Popover open={open && enabled} onOpenChange={(next) => setOpen(next && enabled)}>
@@ -37,8 +48,16 @@ export function ScheduleChip({ enabled, from, onSchedule }: { enabled: boolean; 
         </TooltipContent>
       </Tooltip>
       <PopoverContent side="top" align="end" className="flex w-96 flex-col gap-3 p-3" onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && (event.preventDefault(), go())}>
-        <WhenPicker value={picked} onChange={setPicked} />
-        {from && <p className="truncate text-xs text-muted-foreground">{W.from(from)}</p>}
+        <WhenRows value={picked} onChange={setPicked} />
+        <p className="text-sm text-quiet-foreground">{when ? readBack(when) : picked.kind === "hourly" || picked.kind === "every" ? W.pickMinute : W.pickTime}</p>
+        <Away limit={limit} onLimit={setLimit} deciding={deciding} onDeciding={setDeciding} decide={decide} onDecide={setDecide} />
+        {from && (
+          <SettingsCard>
+            <FormRow label={W.noCheckout} line={scratch ? W.noCheckoutTip : W.from(from)}>
+              <Switch aria-label={W.noCheckout} checked={scratch} onCheckedChange={setScratch} />
+            </FormRow>
+          </SettingsCard>
+        )}
         <Button className="self-end" disabled={!ready(picked)} onClick={go}>
           {W.schedule}
           <Kbd>↵</Kbd>

@@ -4,14 +4,14 @@ import { cx } from "../components/cx";
 import { Input } from "../components/input";
 import { itemClasses, MenuRow } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { Segment, Segmented, SegmentedRoot } from "../components/segmented";
+import { Segment, SegmentedRoot } from "../components/segmented";
 import { Select, SelectTrigger } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { PickerSearch } from "../home/pills";
 import { Check } from "../icons";
 import type { When } from "../../../shared/schedules";
 import { FormRow } from "./advanced";
-import { DAYS, dayOfMonth, EVERY_HOURS, firstRun, OFTEN, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { DAYS, dayOfMonth, EVERY_HOURS, firstRun, OFTEN, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 
 /** What the When controls hold, every kind's at once, so changing how often keeps the time typed. */
 export type Picking = { kind: When["kind"]; time: string; minute: string; date: string; days: number[]; hours: string; day: string };
@@ -75,36 +75,6 @@ const DAY = cx(
   "h-6 w-6 shrink-0 cursor-pointer rounded-capsule border border-transparent text-label text-faint-foreground transition-colors",
   "hover:text-foreground focus-visible:focus-ring data-pressed:bg-fill-subtle data-pressed:text-foreground",
 );
-
-// The popover's row fits five; the form has every kind.
-const SIDE_BY_SIDE = OFTEN.filter((each) => each.value !== "every" && each.value !== "monthly");
-
-/** How often and when, then what that reads as: the same in the composer's Schedule popover and the form. */
-export function WhenPicker({ value, onChange }: { value: Picking; onChange: (next: Picking) => void }) {
-  const set = (change: Partial<Picking>) => onChange({ ...value, ...change });
-  const when = whenOf(value);
-  return (
-    <div className="flex flex-col gap-2.5">
-      <Segmented label={W.often} value={value.kind} options={SIDE_BY_SIDE} onChange={(kind) => set({ kind })} fill />
-      <div className="flex items-center gap-2">
-        {value.kind === "once" && (
-          <div className="w-36 shrink-0">
-            <Input aria-label={W.date} type="date" value={value.date} onValueChange={(date) => set({ date })} />
-          </div>
-        )}
-        <div className="w-20 shrink-0">
-          {value.kind === "hourly" ? (
-            <Input aria-label={W.minute} inputMode="numeric" value={value.minute} onValueChange={(minute) => set({ minute })} />
-          ) : (
-            <Input aria-label={W.time} value={value.time} onValueChange={(time) => set({ time })} />
-          )}
-        </div>
-        {value.kind === "weekly" && <Days value={value.days} onChange={(days) => set({ days })} />}
-      </div>
-      <p className="text-sm text-quiet-foreground">{when ? readBack(when) : value.kind === "hourly" ? W.pickMinute : W.pickTime}</p>
-    </div>
-  );
-}
 
 const Days = ({ value, onChange }: { value: number[]; onChange: (days: number[]) => void }) => (
   <SegmentedRoot aria-label={W.days} multiple value={value.map(String)} onValueChange={(days) => onChange(days.map(Number))} className="flex items-center gap-0.5">

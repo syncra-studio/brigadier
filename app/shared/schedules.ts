@@ -38,7 +38,9 @@ export type Schedule = {
   decide?: number;
   /** Newest first, the last 50. */
   runs: ScheduleRun[];
+  /** Out of the sidebar and never run, `on` kept for when it's back; `on` and `unarchive` bring it back. */
+  archived?: boolean;
 };
 
-/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `run <id>` and `delete <id>`. The JSON's `limit` and `decide` take 0 for none. */
+/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `archive <id>`, `unarchive <id>`, `run <id>` and `delete <id>`. The JSON's `limit` and `decide` take 0 for none. */
 export type Schedules = { schedules: Schedule[]; rev: number };
