@@ -17,7 +17,7 @@ export { BROWSER_ROWS };
 const PAGE_DESCRIPTION = "The built-in browser, where links open, and what it keeps.";
 
 /** Where a kind of link opens: Brigadier's browser or the default one. */
-function LinkRow({ setting, row }: { setting: "web_links_in" | "local_links_in"; row: { label: string; description: string } }) {
+function LinkRow({ setting, row }: { setting: "web_links_in" | "local_links_in" | "agent_browser"; row: { label: string; description: string } }) {
   const value = useSettings().value?.[setting];
   const save = useSave();
   return (
@@ -56,6 +56,7 @@ export function BrowserPage({ detail = "" }: { detail?: string }) {
         <SettingsCard>
           <LinkRow setting="web_links_in" row={BROWSER_ROWS.webLinks} />
           <LinkRow setting="local_links_in" row={BROWSER_ROWS.localLinks} />
+          <LinkRow setting="agent_browser" row={BROWSER_ROWS.agentBrowser} />
           <CleanupRow />
           <SettingsRow label={BROWSER_ROWS.data.label} description={BROWSER_ROWS.data.description}>
             <Button variant="soft" size="sm" onClick={() => setClearing(true)}>
