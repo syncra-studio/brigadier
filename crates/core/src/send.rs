@@ -286,7 +286,7 @@ fn sent(
     };
     // Settings › Routing's rules hold at every launch: a model one bars is refused, an effort above
     // a cap runs at the cap; a turn already running goes on [D376, D388 Q9 Q10, D392 P9].
-    let run = match run.ruled(&b) {
+    let mut run = match run.ruled(&b) {
         Ok(run) => run,
         Err(e) => return json!({"ok": false, "result": "refused", "error": e}),
     };
@@ -367,6 +367,8 @@ fn sent(
                     Ok((len, again)) => {
                         refolded = again;
                         f = &refolded;
+                        // Built afresh only from a fold read again [#1062].
+                        run = as_run(spec, f, &b, None);
                         replace = Some(len);
                     }
                     Err(reply) => return reply,
@@ -415,11 +417,7 @@ fn sent(
     };
     let mut run = Spec {
         cid: Some(cid.into()),
-        ..if picking {
-            run
-        } else {
-            as_run(spec, f, &b, None)
-        }
+        ..run
     };
     (run.effort, run.ruled) = (ruled.effort.clone().or(run.effort), ruled);
     crate::summary::mark(&mut run, origin);
