@@ -414,15 +414,12 @@ pub fn agent(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
-    let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
-    if cfg!(target_os = "linux") && !verbs::asks_help(args) {
-        return crate::agent::refuse(
-            "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
-        );
-    }
+    let help = match verbs::precheck(data, args) {
+        Ok(help) => help,
+        Err(no) => return no,
+    };
     let use_ = ("Computer use", &["computer"][..]);
-    let drives = |v: &str| !help && v != "help" && on(data); // off: its own words first, no worker
-    let args = &match crate::routing::asked::lead(data, me, use_, args, &drives) {
+    let args = &match crate::routing::asked::lead(data, me, use_, args, &|v| !help && v != "help") {
         Ok(kept) => verbs::web::asked_back(args, kept), // the user named another browser
         Err(no) => return no,
     };
