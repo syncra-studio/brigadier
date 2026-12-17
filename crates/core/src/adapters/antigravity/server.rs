@@ -115,6 +115,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Antigravity didn't start: {e}"))?;
+    let agy = Agy(child.id() as i32);
+    #[cfg(unix)]
+    on_stop(agy.0);
     let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let state: Shared = Arc::new(Mutex::new(State {
         server: child.stdin.take().ok_or("no stdin")?,
@@ -196,6 +199,45 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// agy, ended with all it started when this helper ends however it does: its subagents leave its
+/// group, and once it's gone they're reparented where nothing finds them.
+struct Agy(i32);
+
+impl Drop for Agy {
+    fn drop(&mut self) {
+        end(self.0);
+    }
+}
+
+fn end(pid: i32) {
+    use brigadier_frames::procs;
+    let all = procs::all();
+    let mut tree = procs::descendants(&all, pid);
+    tree.extend(all.iter().find(|p| p.pid == pid).copied());
+    for p in tree {
+        procs::kill_checked(p.pid, p.start_us);
+    }
+}
+
+/// A stop's TERM ends agy's whole tree first. Blocked in every thread (agy, started before, isn't
+/// blocked), it's taken by one of its own.
+#[cfg(unix)]
+fn on_stop(pid: i32) {
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        thread::spawn(move || {
+            let mut sig = 0;
+            libc::sigwait(&set, &mut sig);
+            end(pid);
+            process::exit(128 + sig);
+        });
+    }
 }
 
 pub(super) fn emit(kind: &str, data: Value) {
