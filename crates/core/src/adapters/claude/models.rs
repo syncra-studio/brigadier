@@ -24,6 +24,11 @@ pub const SEEDS: &[super::super::Seed] = &[
     ("review", "opus", None, 30),
 ];
 
+/// Haiku 5.5 bills every token of a request at 5× once its prompt passes 100k (price list).
+pub fn cliff(model: &str) -> Option<u64> {
+    (model == "haiku" || model.starts_with("claude-haiku-5-5")).then_some(100_000)
+}
+
 /// Its models, usage and plan; none where its list can't be read.
 pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
     listed(spec, exe, cwd).unwrap_or_default()
@@ -429,6 +434,9 @@ fn info(
         default_effort: settings_effort(settings, &resolved, &efforts)
             .or(applied.get(id).filter(|e| efforts.contains(e)).cloned()),
         efforts,
+        // A long-context row says so: "Opus 5.5 with 1M context" or its `[1m]` id.
+        window: (id.ends_with("[1m]") || s(m, &["description"]).contains("1M context"))
+            .then_some(1_000_000),
         ..ModelInfo::plain(id, false)
     };
     Some((info, resolved))

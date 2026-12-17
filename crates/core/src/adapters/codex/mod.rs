@@ -14,7 +14,7 @@ use std::time::Duration;
 mod control;
 mod events;
 mod grants;
-mod models;
+pub(super) mod models;
 mod plugins;
 mod record;
 pub(super) mod rules;
