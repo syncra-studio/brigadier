@@ -103,7 +103,7 @@ pub(super) fn run(
         r
     });
     reply.map(|mut r| {
-        if let Some(w) = standing.filter(|_| r["ok"] == true) {
+        if let Some(w) = standing.filter(|_| r["ok"] == true && !call.has("--raw")) {
             r["text"] = format!(
                 "{}\n[{id} is your worker: {w}]\n",
                 r["text"].as_str().unwrap_or("").trim_end()

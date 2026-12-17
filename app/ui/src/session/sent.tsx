@@ -63,7 +63,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
           <UserBubble
             key={each.cid}
             keep={each.cid}
-            text={each.op[2] ?? plainText(each.draft.parts)}
+            text={(each.op[0] === "send" ? each.op[2] : undefined) ?? plainText(each.draft.parts)}
             time={each.at} older={hover || each !== shown.at(-1)}
             dated={dated}
             owner={id}
