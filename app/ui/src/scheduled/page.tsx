@@ -71,8 +71,9 @@ export function ScheduledPage({ picked, here = true }: { picked: string; here?: 
     if (picked && !found.some((each) => each.id === picked)) setQuery("");
   }, [picked]);
   const sections: [string, Schedule[]][] = [
-    ["Active", found.filter((each) => each.on)],
-    [W.paused, found.filter((each) => !each.on)],
+    ["Active", found.filter((each) => each.on && !each.archived)],
+    [W.paused, found.filter((each) => !each.on && !each.archived)],
+    ["Archived", found.filter((each) => each.archived)],
   ];
   // The one picked, else the one just made (under an id of the page's own until Rust answers), else the first.
   const chosen =
@@ -113,10 +114,10 @@ export function ScheduledPage({ picked, here = true }: { picked: string; here?: 
                     <li key={each.id} ref={each.id === picked ? reveal : undefined}>
                       <NavRow title={whenWords(each.when, now)} aria-current={each === chosen ? "page" : undefined} onClick={() => openScheduled(each.id)}>
                         <span aria-hidden className="flex w-icon-md shrink-0 justify-center">
-                          <span className={cx("size-1.5 rounded-capsule", each.on ? "bg-group-green" : "bg-fill-active")} />
+                          <span className={cx("size-1.5 rounded-capsule", each.on && !each.archived ? "bg-group-green" : "bg-fill-active")} />
                         </span>
                         <span className="min-w-0 flex-1 truncate">{each.name}</span>
-                        {waiting.some((run) => run.schedule === each.id) ? <WaitsMark /> : <span className="shrink-0 text-2xs text-faint-foreground">{!each.on ? W.paused : each.next && soonWords(each.next, now)}</span>}
+                        {waiting.some((run) => run.schedule === each.id) ? <WaitsMark /> : <span className="shrink-0 text-2xs text-faint-foreground">{each.archived ? "Archived" : !each.on ? W.paused : each.next && soonWords(each.next, now)}</span>}
                       </NavRow>
                     </li>
                   ))}
@@ -183,7 +184,7 @@ function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }
           {W.editItem}
         </Button>
         {/* Picked too: it changes section, and one shown only for being first would give way to the next. */}
-        <Switch aria-label={`${W.on}, ${schedule.name}`} checked={schedule.on} disabled={!daemon} onCheckedChange={(on) => (openScheduled(schedule.id), setScheduleOn(schedule.id, on))} />
+        <Switch aria-label={`${W.on}, ${schedule.name}`} checked={schedule.on && !schedule.archived} disabled={!daemon} onCheckedChange={(on) => (openScheduled(schedule.id), setScheduleOn(schedule.id, on))} />
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<CardButton tip={W.more} />}>
             <DotsHorizontal />

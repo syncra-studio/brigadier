@@ -90,20 +90,23 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let (data, sid) = (data.to_path_buf(), id.clone());
         once(id, &row.clone(), move || ask(&data, &sid));
     }
-    // A scheduled Full access run's allow card has nobody to answer it: denied as the night denies one.
-    let unattended = |id: &str, r: &Value| {
-        r["state"] == "waiting_answer"
-            && r["level"] == "full"
-            && crate::schedules::unattended(data, id)
+    // Waiting on the user in a scheduled run's chat, or a worker under one; a link file each.
+    let scheduled = |id: &str, r: &Value| {
+        let chat = workers::place(data, id).0;
+        r["state"] == "waiting_answer" && rows.get(&chat).is_some_and(|c| c["schedule"].is_string())
     };
-    for (id, row) in rows.iter().filter(|(id, r)| unattended(id, r)) {
-        let (data, sid) = (data.to_path_buf(), id.clone());
+    let scheduled: Vec<_> = rows.iter().filter(|(id, r)| scheduled(id, r)).collect();
+    // A scheduled Full access run's allow card has nobody to answer it: denied as the night denies one.
+    let unattended =
+        |id: &str, r: &Value| r["level"] == "full" && crate::schedules::unattended(data, id);
+    for (id, row) in scheduled.iter().filter(|(id, r)| unattended(id, r)) {
+        let (data, sid) = (data.to_path_buf(), id.to_string());
         once(&format!("{id} scheduled"), row, move || {
             deny(&data, &sid).map(|()| 2_000)
         });
     }
     // A scheduled run's question left unanswered past its schedule's minutes: decided by its agent.
-    for (id, row) in rows.iter().filter(|(_, r)| r["state"] == "waiting_answer") {
+    for (id, row) in scheduled {
         let (data, sid) = (data.to_path_buf(), id.clone());
         once(&format!("{id} decide"), row, move || {
             crate::schedules::decide(&data, &sid)

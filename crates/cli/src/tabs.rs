@@ -104,6 +104,24 @@ struct Tabs {
     /// Each agent's tab group here, by its session's id (group.rs) [mockup-rebuild D12].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     groups: BTreeMap<String, group::Group>,
+    /// The terminal the last change brought to the front, for the app's panel to show: the tab it
+    /// was opened from stays in front, so the app has nothing to write back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    terminal: Option<String>,
+}
+
+impl Tabs {
+    fn front_terminal(&mut self) {
+        let front = self.tabs.iter().find(|t| t.id == self.active);
+        self.terminal = front.filter(|t| t.kind == TERMINAL).map(|t| t.id.clone());
+        if let Some(t) = front.filter(|_| self.terminal.is_some()) {
+            let back = self
+                .tabs
+                .iter()
+                .find(|o| o.id == t.opener && o.kind != TERMINAL);
+            self.active = back.map_or(CHAT.into(), |o| o.id.clone());
+        }
+    }
 }
 
 fn file(data: &Path, id: &str) -> PathBuf {
@@ -158,6 +176,7 @@ fn read(path: &Path) -> Tabs {
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
+    tabs.front_terminal();
     // A tab of an old mockup's group is a plain browser tab of the user's. Not written here, off
     // the lock: the next change writes it so, `group` never serialized.
     let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
@@ -174,7 +193,7 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 }
 
 fn state(tabs: &Tabs) -> Value {
-    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups})
+    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "terminal": tabs.terminal})
 }
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
@@ -455,8 +474,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         _ => return Err(io::Error::other(USAGE)),
     }
     crate::has(args, "--behind").then(|| now.active.clone_from(&was.active));
+    now.front_terminal();
     now.regroup(id);
-    if now != was {
+    // Brought to the front again, it's said again: the user may have hidden the panel since.
+    if now != was || now.terminal.is_some() {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);

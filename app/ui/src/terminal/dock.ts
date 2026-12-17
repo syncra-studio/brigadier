@@ -14,6 +14,8 @@ export const stripOf = (now: Tabs): Tabs => (now.tabs.every(onStrip) ? now : { .
 export type Dock = { open: boolean; front?: string; keys?: boolean };
 const SHUT: Dock = { open: false };
 const docks = new Map<string, Dock>();
+/** What had the keyboard before the panel took it: closing its last terminal gives it back, as a dialog does. */
+const before = new Map<string, HTMLElement>();
 export const useDock = (owner: string): Dock => useSyncExternalStore(subscribe, () => docks.get(own(owner)) ?? SHUT);
 export const dockOf = (owner: string): Dock => docks.get(own(owner)) ?? SHUT;
 export const setDock = (owner: string, dock: Dock): void => setDockKey(own(owner), dock);
@@ -21,6 +23,18 @@ export const setDock = (owner: string, dock: Dock): void => setDockKey(own(owner
 export function setDockKey(key: string, dock: Dock): void {
   docks.set(key, dock);
   notify();
+}
+/** Forgets the panels of chats that are gone. */
+export function dropDocks(gone: (key: string) => boolean): void {
+  for (const key of [...docks.keys()]) if (gone(key)) docks.delete(key);
+  for (const key of [...before.keys()]) if (gone(key)) before.delete(key);
+}
+
+/** The keyboard came into the panel, from `from`, or left it: the panel's own focus events say so. */
+export function panelKeys(owner: string, keys: boolean, from?: Element | null): void {
+  if (keys && from instanceof HTMLElement) before.set(own(owner), from);
+  const dock = dockOf(owner);
+  if (Boolean(dock.keys) !== keys) setDock(owner, { ...dock, keys });
 }
 
 /** The chat's terminals, and the one in front: the one picked, else the last opened. */
@@ -30,7 +44,7 @@ export function termsOf(owner: string): { terms: Tab[]; front?: string } {
 }
 
 /** Whether the keyboard is in the open panel: there ⌘W and the tab-stepping keys are its terminals', as VS Code's. */
-export const panelHasKeys = (): boolean => document.activeElement?.closest("[data-terminal-panel]:not([inert])") != null;
+export const panelHasKeys = (owner: string): boolean => dockOf(owner).open && Boolean(dockOf(owner).keys);
 
 /** Brings a terminal to the front with the keyboard; `step` from the one in front, round. */
 export function showTerminal(owner: string, id: string): void {
@@ -48,8 +62,10 @@ export function closeTerminal(owner: string, id: string): void {
   const at = terms.findIndex((tab) => tab.id === id);
   const next = terms[at + 1] ?? terms[at - 1];
   if (!next) {
-    // The keyboard goes back to the chat's composer, where one is in view.
-    if (panelHasKeys()) [...document.querySelectorAll<HTMLElement>("[data-slot=composer-card] [contenteditable=true]")].find((each) => each.checkVisibility() && !each.closest("[inert]"))?.focus();
+    // The keyboard goes back where it came from, the composer most often.
+    const back = before.get(own(owner));
+    before.delete(own(owner));
+    if (panelHasKeys(owner) && back?.isConnected) back.focus();
     setDock(owner, { open: false });
   } else if (id === front) showTerminal(owner, next.id);
   closeTab(owner, id);

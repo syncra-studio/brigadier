@@ -17,8 +17,6 @@ let rev: number | null = null;
 let rust: Schedule[] | null = null;
 const pending: Action[] = [];
 let state: ScheduledState = { schedules: null, error: null, failed: null };
-// Archived, kept out of sight until its Undo has gone, then deleted.
-const hidden = new Set<string>();
 // The sessions the schedules' runs started, for the sidebar's Clock on their rows.
 let runs = new Set<string>();
 // Rust doesn't say when a run is recorded, and a late or skipped one starts no session: read again just after the soonest.
@@ -27,7 +25,7 @@ const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 function draw(change: Partial<ScheduledState> = {}): void {
-  state = { ...state, ...change, schedules: rust && pending.reduce((now, action) => action.change(now), rust).filter((each) => !hidden.has(each.id)) };
+  state = { ...state, ...change, schedules: rust && pending.reduce((now, action) => action.change(now), rust) };
   runs = new Set((state.schedules ?? []).flatMap((each) => each.runs.flatMap((run) => (run.session ? [run.session] : []))));
   for (const listener of listeners) listener();
 }
@@ -117,10 +115,10 @@ export function addSchedule(given: Given, done?: (made: Schedule | null, error?:
   });
 }
 
-/** Hides one, or shows it again, here only: Rust's list is untouched. */
-export const hideSchedule = (id: string, hide: boolean) => (hide ? hidden.add(id) : hidden.delete(id), draw());
+/** Archives one, out of the sidebar and never run, or brings it back. */
+export const archiveSchedule = (id: string, archived: boolean) => act({ args: [archived ? "archive" : "unarchive", id], change: swap(id, (each) => ({ ...each, archived })) });
 
 export const editSchedule = (id: string, given: Partial<Given>) => act({ args: ["edit", id, JSON.stringify(given)], change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })) });
-export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? each.next : null })) });
+export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? each.next : null, archived: on ? false : each.archived })) });
 export const runSchedule = (id: string) => act({ args: ["run", id], change: (now) => now });
 export const deleteSchedule = (id: string) => act({ args: ["delete", id], change: (now) => now.filter((each) => each.id !== id) });

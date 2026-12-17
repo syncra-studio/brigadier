@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import { ask, type Row, setGitHandler, useDaemon } from "../daemon";
+import { ask, type Row, setGitHandler, useOnline, useRows } from "../daemon";
 import { useHomeProject, useStart } from "../home/start";
 import type { ComposerRow } from "../session/composer";
 import { store } from "../onboarding/api";
@@ -240,7 +240,8 @@ export const pickRepo = (owner: string, repo: string) => repoPicks.set({ ...repo
 
 /** Follows `owner`'s checkout while it's on screen: a session's, or Home's project's [D1039]. */
 export function useGitWatch(owner: string | null): void {
-  const { daemon, rows } = useDaemon();
+  const daemon = useOnline();
+  const rows = useRows();
   const repo = useRepoPick(owner ?? "");
   const project = useHomeProject();
   // A Local or existing checkout is there once Rust has the session: no wait for its agent to start [D85].

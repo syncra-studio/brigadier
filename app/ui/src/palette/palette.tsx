@@ -7,10 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../compon
 import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
 import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
 import { newChat, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
+import { useDevicesExpanded } from "../shell/right-panel";
 import { CHAT, HOME, tabsOf } from "../shell/tab-store";
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
@@ -243,8 +244,6 @@ function ResultRow({ result, projects, rows }: { result: Result; projects: Map<s
 }
 
 type PaletteProps = {
-  /** undefined until the first list arrives. */
-  rows: PaletteRow[] | undefined;
   projects: Project[];
   offline: boolean;
   search: TextSearch;
@@ -260,10 +259,11 @@ type PaletteProps = {
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-function PaletteBody({ rows: every, projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd }: PaletteProps) {
+function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
-  // An archived worker is its parent's, no chat of its own [D3012].
+  // Every row only while it's open. An archived worker is its parent's, no chat of its own [D3012].
+  const every = useShown(useRows());
   const rows = every?.filter((row) => !(row.archived && row.worker));
   const commands = [...useCommands(every ?? [], front), ...usePlaces(every ?? [], projects, front)];
   const text = useTextSearch(only ? "" : query, search, offline);
@@ -411,9 +411,12 @@ export const closeSearch = () => opened.set(false);
  * Home's form in it and shows it in the sidebar, as the old app did.
  */
 export function GlobalSearch() {
-  const { daemon, rows, projects } = useDaemon();
-  const shown = useShown(rows);
+  const online = useOnline();
+  const projects = useDaemonProjects();
+  const devices = useDevicesExpanded(HOME);
   const open = opened.use();
+  const { hash } = window.location;
+  const thread = useRow(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : undefined);
   const only = open === "commands";
   const home = useHomeDraft().project;
   const onboarded = useProfile().value?.onboarded;
@@ -425,15 +428,15 @@ export function GlobalSearch() {
       event.preventDefault();
       const now = opened.get();
       // On Home, its composer on screen (no tab, sheet, Library or devices over it), ⌘T goes to it as ⌘N does.
-      const covered = (now ? "" : "[data-slot=dialog-content]:not([data-closed]), ") + "[data-library-open][data-state=expanded], [data-slot=page-surface].hidden";
-      if (to === "new" && window.location.hash === "" && tabsOf(HOME).active === CHAT && !document.querySelector(covered)) return (opened.set(false), newChat());
+      const covered = (now ? "" : "[data-slot=dialog-content]:not([data-closed]), ") + "[data-library-open][data-state=expanded]";
+      if (to === "new" && window.location.hash === "" && tabsOf(HOME).active === CHAT && !devices && !document.querySelector(covered)) return (opened.set(false), newChat());
       // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns search to the commands; ⌘K or ⌘T turns the other to its own.
       opened.set(now === to || (now === "commands" && to === "search") ? false : to);
       if (now && opened.get()) focusField();
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [onboarded]);
+  }, [onboarded, devices]);
   // A new session started from it, or anything else that leaves the page, closes it.
   useEffect(() => {
     if (!open) return;
@@ -442,16 +445,14 @@ export function GlobalSearch() {
     return () => removeEventListener("hashchange", close);
   }, [open]);
   if (!onboarded) return null;
-  const { hash } = window.location;
-  const inFront = hash.startsWith("#thread/") ? shown?.find((row) => hash === `#thread/${encodeURIComponent(row.id)}`)?.project : hash === "" ? home : null;
+  const inFront = hash.startsWith("#thread/") ? thread?.project : hash === "" ? home : null;
   return (
     <SearchPalette
       open={open !== false}
       onOpenChange={(now) => opened.set(now && (open || "search"))}
       mode={open === "new" ? "new" : "search"}
-      rows={shown}
       projects={projects ?? []}
-      offline={!daemon}
+      offline={!online}
       search={searchText}
       onOpenSession={(id) => (closeSheets(), openChat(id))}
       onOpenProject={(id) => {

@@ -12,7 +12,7 @@ import { launching, pendingSetup } from "../../../shared/lines";
 import { STARTING_CONVERSATION } from "../../../shared/session/turn";
 import { SetupRow } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
-import { threadSource, useDaemon } from "../daemon";
+import { threadSource, useDaemonProjects, useOnline, useRows } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
 import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
@@ -68,7 +68,9 @@ const pickedOn = new WeakMap<ModelChoice, string | null | undefined>();
  * one on this computer first; only a model the list still has counts [D129].
  */
 export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string; own?: OwnDraft }) {
-  const { daemon, rows, projects: savedProjects } = useDaemon();
+  const daemon = useOnline();
+  const rows = useRows();
+  const savedProjects = useDaemonProjects();
   const projects = useProjects()?.filter((each) => !each.pending);
   const shared = useHomeDraft();
   // The review only from its own prop: Home stays mounted under a PR's sheet and must not take the review's look [D162].
@@ -349,7 +351,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         focus={draft.focus}
         onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
         // Home's own draft as a schedule: it empties as a send does, and nothing starts now.
-        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, when, done) => model && !accountBlocked && scheduleDraft({ name: "", when, start: startArgs(id ?? null, { workIn: "worktree", base: from, worktree: null }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
+        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, { when, limit, decide, scratch }, done) => model && !accountBlocked && scheduleDraft({ name: "", when, limit, decide, start: startArgs(id ?? null, { workIn: "worktree", base: from, worktree: null, scratch }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
           keepDraft(daemonRun, key, EMPTY_DRAFT);
           setHomeDraft({ overnight: undefined });
           done();

@@ -147,14 +147,14 @@ export function fold(box: HTMLElement, open: boolean, rest: string | null, shut:
   grow.onfinish = () => (open ? settle(box) : shut());
 }
 
-/** Each open folder's rows and where they sit in its box, so one that goes fades where it was. */
-const placed = new WeakMap<HTMLElement, [HTMLElement, DOMRect][]>();
+/** Each open folder's rows, by their chat, and where they sit in its box, so one that goes fades where it was. */
+const placed = new WeakMap<HTMLElement, [HTMLElement, string | undefined, DOMRect][]>();
 
 /** Notes where `box`'s rows sit now, for `fit`. */
 export function place(box: HTMLElement) {
   const at = box.getBoundingClientRect();
   const rows = [...box.querySelectorAll<HTMLElement>(":scope > * > ul > li")];
-  placed.set(box, rows.map((row) => [row, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
+  placed.set(box, rows.map((row) => [row, row.querySelector<HTMLElement>("[data-row-id]")?.dataset.rowId, ((r) => new DOMRect(r.x - at.x, r.y - at.y, r.width, r.height))(row.getBoundingClientRect())]));
 }
 
 /** An open folder's rows came or went: `box` eases from `was` tall to its height now, what's below moving with it. */
@@ -164,8 +164,10 @@ export function fit(box: HTMLElement, was: number) {
   const at = box.getBoundingClientRect();
   // Only rows you can see fade: not in another space's slide or a hidden column, nor scrolled out of its list.
   const view = !box.closest("[inert]") && box.closest("[data-space-list]")?.getBoundingClientRect();
-  for (const [row, where] of placed.get(box) ?? [])
-    if (!row.isConnected && view && at.y + where.bottom > view.top && at.y + where.top < view.bottom) float(row, new DOMRect(at.x + where.x, at.y + where.y, where.width, where.height), [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }], spring(SPRINGS.tuck));
+  // Only a chat that left: one drawn again in a new row stays as it is.
+  const left = (row: HTMLElement, id?: string) => !row.isConnected && !(id && box.querySelector(`[data-row-id="${CSS.escape(id)}"]`));
+  for (const [row, id, where] of placed.get(box) ?? [])
+    if (left(row, id) && view && at.y + where.bottom > view.top && at.y + where.top < view.bottom) float(row, new DOMRect(at.x + where.x, at.y + where.y, where.width, where.height), [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }], spring(SPRINGS.tuck));
   if (full === was || !motion.duration) return;
   const from = folding.has(box) ? box.getBoundingClientRect().height : was;
   settle(box);
@@ -228,16 +230,18 @@ export function glide(list: HTMLElement, id: string) {
     if (before !== top) moves.push([row, [{ translate: `0 ${before - top}px` }, { translate: "0" }]]);
   }
   for (const { grow, at } of grows) grow.currentTime = at;
-  // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list.
+  // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list, nor in a list
+  // hidden under Space settings or New space: what fades is drawn over everything.
   const view = list.getBoundingClientRect();
-  const gone = was ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
+  const hidden = list.closest("[inert]") !== null;
+  const gone = was && !hidden ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
   if (made.length || gone.length) motion = gap();
   for (const [, { el, at, scroll }] of gone) {
     const where = new DOMRect(at.x, at.y + scroll - list.scrollTop, at.width, at.height);
     if (where.bottom > view.top && where.top < view.bottom) float(el, where, [{ opacity: 1 }, { opacity: 0 }], motion);
   }
   for (const [row, frames] of moves) row.animate(frames, motion);
-  for (const row of made) sparkle(row);
+  if (!hidden) for (const row of made) sparkle(row);
   shifts.clear();
   seen = { id, list, busy: Boolean(list.querySelector("[aria-busy]")), tops, heads };
 }
@@ -299,7 +303,9 @@ function float(el: HTMLElement, at: DOMRect, frames: Keyframe[], motion: { easin
   if (!over) return;
   over.append(el.cloneNode(true));
   const place = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
-  over.animate(frames.map((each) => ({ ...place, ...each })), motion).onfinish = () => over.remove();
+  const move = over.animate(frames.map((each) => ({ ...place, ...each })), motion);
+  // Cut short too, it goes: none stays over the sidebar.
+  move.onfinish = move.oncancel = () => over.remove();
   return over;
 }
 

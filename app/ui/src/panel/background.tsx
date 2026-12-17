@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
-import { type Row, useDaemon } from "../daemon";
+import { type Row, useRow } from "../daemon";
 import { StopCircle, Terminal, Warning } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Clock } from "../landing/icons";
@@ -14,7 +14,7 @@ import { CardSection } from "./card";
 import { openBackgroundHistory } from "./open";
 import { Line, Rows } from "./source/rows";
 import type { Job } from "./types";
-import { isQuietService, jobName as nameOf, jobPorts as portsOf, startedAt } from "../../../shared/rows";
+import { BACKGROUND_WORDS, isQuietService, jobName as nameOf, jobPorts as portsOf, startedAt } from "../../../shared/rows";
 
 /** A running process or watch: the session it belongs to, and its worker, null for the session itself. */
 export type BackgroundProcess = Job & { session: string; owner: Worker | null };
@@ -77,7 +77,7 @@ export function useBackgroundStop(all: readonly BackgroundProcess[]) {
  * its title keeps the clock that opens their Background history [D200].
  */
 export function BackgroundCard({ owner }: { owner: string }) {
-  const row = useDaemon().rows?.find((each) => each.id === owner);
+  const row = useRow(owner);
   const family = useFamily(owner);
   const all: BackgroundProcess[] = [
     ...(row?.background ?? []).map((job) => ({ ...job, session: owner, owner: null })),
@@ -97,7 +97,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
   );
   return (
     <CardSection
-      title="Servers and apps"
+      title={BACKGROUND_WORDS.services}
       fold="background"
       count={jobs.length}
       end={

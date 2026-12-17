@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import type { Notice } from "../components/composer/rail";
 import { Dialog, DialogContent, DialogTitle } from "../components/dialog";
 import { showToast } from "../components/toast";
-import { useDaemon } from "../daemon";
+import { useRow } from "../daemon";
 import { store } from "../onboarding/api";
 import type { Target } from "./git";
 
@@ -38,7 +38,7 @@ function drop(session: string): void {
 
 /** Archived sessions have no composer, so their git errors use the folder's toast fallback. */
 export function useArchivedGitNotice(session: string): void {
-  const archived = useDaemon().rows?.find((row) => row.id === session)?.archived;
+  const archived = useRow(session)?.archived;
   const now = notices.use().get(session);
   useEffect(() => {
     if (!archived || !now) return;

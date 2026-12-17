@@ -7,7 +7,7 @@ import { NavRow } from "../components/nav";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { useDaemon, view } from "../daemon";
+import { useRow, view } from "../daemon";
 import { newSession } from "../home/start";
 import { ChatCompose, DotsHorizontal, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
@@ -257,16 +257,15 @@ const next = store<{ folder: string; space: string; project: string | null; know
 
 /** Puts the chat "New chat in folder" started in its folder once Rust lists it; opening another chat forgets it. */
 export function useNewChatInFolder(active: string | null, ofRow: Spaces["ofRow"]) {
-  const { rows } = useDaemon();
+  const row = useRow(active ?? undefined);
   useEffect(() => {
     const want = next.get();
     if (!want || !active) return;
     if (want.known.has(active)) return next.set(null);
-    const made = rows?.find((each) => each.id === active && (want.project === null ? ofRow(each) === want.space : each.project === want.project));
-    if (!made) return;
+    if (!row || (want.project === null ? ofRow(row) !== want.space : row.project !== want.project)) return;
     next.set(null);
-    void putInFolder(want.folder, [made.id]);
-  }, [rows, active, ofRow]);
+    void putInFolder(want.folder, [row.id]);
+  }, [row, active, ofRow]);
 }
 
 /** A folder's ⋯ and right-click menu: Rename, New chat in folder, New folder inside, Delete folder (its chats stay). */

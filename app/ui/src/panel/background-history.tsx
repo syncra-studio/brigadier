@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { Timeline } from "../components/timeline";
-import { useDaemon } from "../daemon";
+import { useRow } from "../daemon";
 import { errorText, run } from "../onboarding/api";
 import { useSecond } from "../thread/words";
 import { ranWords, RUN_OUTCOME as OUTCOME } from "../../../shared/words";
@@ -17,7 +17,7 @@ type Run = { owner?: string; label: string; startedAt: number; endedAt: number |
  * their jobs start and end.
  */
 export function BackgroundHistory({ owner }: { owner: string }) {
-  const row = useDaemon().rows?.find((each) => each.id === owner);
+  const row = useRow(owner);
   const rows = [row, ...useFamily(owner).map((each) => each.row)];
   const jobs = rows.flatMap((each) => each?.background ?? []).map((job) => `${job.pid}.${job.start_us}`).join(" ");
   const ran = rows.filter((each) => each?.background_ran).length;

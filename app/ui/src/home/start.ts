@@ -8,7 +8,7 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread, view } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemonProjects, useOnline, useRows, useThread, view } from "../daemon";
 import { ALL, spaceHere } from "../sidebar/here";
 import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
@@ -444,7 +444,7 @@ export function discard(id: string): void {
 const NOOP = () => () => {}, NO_TURN = () => false;
 /** Rust's rows with each start Rust has no row for yet [D30]; reopens the open thread when Rust's row arrives. */
 export function useStartingRows(open: string | null): Row[] | undefined {
-  const { daemon, rows, projects } = useDaemon();
+  const [daemon, rows, projects] = [useOnline(), useRows(), useDaemonProjects()];
   const pending = starting.use();
   const thread = useThread();
   const openPending = open ? pending.get(open) : undefined;
