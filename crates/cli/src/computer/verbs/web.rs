@@ -25,6 +25,19 @@ pub(super) fn elsewhere(data: &Path, w: &super::Words) -> Option<String> {
         .then(|| format!("Refused: {app} is another browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser` for web pages. Only if the user asked for that browser, add --asked \"<their words, as they wrote them>\"."))
 }
 
+/// `kept` (a lead's `args` without `--asked`) with the `--asked` it had put back past the verb,
+/// wherever it stood, for `elsewhere`.
+pub(crate) fn asked_back(args: &[String], mut kept: Vec<String>) -> Vec<String> {
+    let at = (args.iter().take_while(|a| *a != "--")).position(|a| a == "--asked");
+    let end = kept.len().min(2);
+    kept.splice(
+        end..end,
+        at.into_iter()
+            .flat_map(|i| args[i..].iter().take(2).cloned()),
+    );
+    kept
+}
+
 /// Whether `app` is a browser by its name.
 // shortcut: browsers by name; an address bar also tells one, once a read has seen it.
 pub(super) fn named(app: &str) -> bool {

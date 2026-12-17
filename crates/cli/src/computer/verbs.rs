@@ -32,7 +32,7 @@ pub(super) mod shot;
 pub(super) mod still;
 mod tree;
 mod typing;
-mod web;
+pub(super) mod web;
 mod window;
 mod words;
 

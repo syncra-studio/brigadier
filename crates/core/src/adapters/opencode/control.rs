@@ -100,6 +100,7 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     // reads no config of theirs [D62, D64].
     let kept = own.iter().filter(|o| {
         (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
+            && crate::adapters::guard::browser::competes(o).is_none()
     });
     for o in kept {
         let entry = match o["url"].is_string() {
