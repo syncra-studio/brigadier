@@ -90,17 +90,20 @@ struct BrigadierMarkView: View {
     }
 }
 
-/// Project `id`'s logo as the phone keeps it for the card (mobile/src/lists/logos.ts): a small PNG in the App Group.
-func projectLogo(_ id: String?) -> UIImage? {
+/// Project `id`'s logo on computer `mac` as the phone keeps it for the card (mobile/src/lists/logos.ts): a small PNG in
+/// the App Group, in a folder named by the hex of the computer's key.
+func projectLogo(mac: String, _ id: String?) -> UIImage? {
     guard let id, !id.isEmpty,
           let group = Bundle.main.object(forInfoDictionaryKey: "BrigadierAppGroup") as? String,
           let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-    return UIImage(contentsOfFile: dir.appendingPathComponent("logos/\(id).png").path)
+    let folder = mac.utf8.map { String(format: "%02x", $0) }.joined()
+    return UIImage(contentsOfFile: dir.appendingPathComponent("logos/\(folder)/\(id).png").path)
 }
 
 /// A project's badge, the app's ProjectBadge: its logo the phone kept, else its emoji, else its initials on its tag's or
 /// its name's hue; no project, the chat bubble.
 struct ProjectBadgeView: View {
+    let mac: String
     let project: String
     var size: CGFloat = 20
     var icon: String = ""
@@ -108,7 +111,7 @@ struct ProjectBadgeView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-        if let image = projectLogo(logo) {
+        if let image = projectLogo(mac: mac, logo) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -319,7 +322,7 @@ struct ChatRowView: View {
 
     var body: some View {
         let line = HStack(spacing: 8) {
-            ProjectBadgeView(project: row.project, size: 16, icon: row.icon, logo: row.logo)
+            ProjectBadgeView(mac: mac, project: row.project, size: 16, icon: row.icon, logo: row.logo)
             Text(rowTitle(row))
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(LiveActivityTheme.chatTitle)
