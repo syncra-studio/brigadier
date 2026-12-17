@@ -109,7 +109,7 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
                 super::settings::passed(&data, stream, &mut frame, signs);
             } else {
                 no_paths(&data, &mut frame);
-                super::rows::found(&mut frame);
+                super::lookup::found(&mut frame);
             }
         }
         let Ok((out, sealed)) = link::seal_frame(&mut s, id, &frame) else {

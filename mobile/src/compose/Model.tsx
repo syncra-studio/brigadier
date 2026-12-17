@@ -38,7 +38,7 @@ export const askModel = store(0);
 let freshAt = 0;
 
 /** A runner that fails on a refusal, as loadModels wants. */
-const strict = (run: Runner) => (args: string[]) => run(args).then((reply) => (reply.ok ? reply : Promise.reject(failure(reply))));
+const strict = (run: Runner) => (args: string[]) => run(args).then((reply) => (reply.ok ? reply : Promise.reject(refusal(reply))));
 
 /** The cached list is ready before a model picker opens after sign-in. */
 export function warmModels(pk: string) {
@@ -83,7 +83,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     void run(["models", "--session", id]).then((reply) => {
       if (!live) return;
       if (reply.ok) setListed({ scope, groups: asGroups(reply.groups) });
-      else setError(failure(reply));
+      else setError(refusal(reply));
     });
     return () => { live = false; };
   }, [scope, connected]);

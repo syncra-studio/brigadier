@@ -16,9 +16,11 @@ mod direct;
 mod files;
 #[cfg(windows)]
 mod firewall;
+mod flags;
 mod fresh;
 mod gateway;
 mod link;
+mod lookup;
 mod notes;
 mod pair;
 mod panel;
@@ -97,7 +99,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub(super) use bridge::Device;
-pub(super) use rows::lookup as paths;
+pub(super) use lookup::lookup as paths;
 
 type Row = dyn Fn(&str) -> Option<Value> + Send + Sync;
 

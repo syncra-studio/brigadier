@@ -16,7 +16,10 @@ export const refusal = (reply: Record<string, any>) =>
     : // The Mac's wire word for a signature it didn't take (a stale nonce, a session ended).
       reply.error === "Needs Face ID"
       ? `Your computer didn't take this iPhone's signature. Nothing ran; try again.`
-      : failure(reply);
+      : // The phone allowlist's wire word (crates/daemon/src/remote/allow.rs `REFUSED`).
+        reply.error === "Not from the phone"
+        ? "Your computer doesn't allow this from iPhone"
+        : failure(reply);
 
 /** A power's command and what to do with the Mac's reply, signed with no prompt [phone-polish D20]. */
 export type Signing = { args: string[]; then: (reply: Frame) => void };
