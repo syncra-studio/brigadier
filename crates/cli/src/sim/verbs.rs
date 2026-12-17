@@ -246,7 +246,10 @@ fn verb(
             return Err(format!("Not sent: {} is in use by {who}. {free}", d.name));
         }
         // One Brigadier didn't start is the owner's: let go of, never shut down.
-        if w.verb == "shutdown" && !records::all_booted(data).contains(&d.udid) {
+        if w.verb == "shutdown"
+            && (d.booted || d.booting)
+            && !records::all_booted(data).contains(&d.udid)
+        {
             return Ok(place::leave_running(data, &chat, me, &d));
         }
         asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
