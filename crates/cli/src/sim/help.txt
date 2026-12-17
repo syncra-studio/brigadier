@@ -26,6 +26,8 @@ Apps:
   brigadier sim terminate <bundle id|package>
   brigadier sim open <url> [--app <bundle id>]   a deep link or web page (iOS pre-approves declared custom schemes)
 
+Your own build tools land on the device you booted when given its UDID (on Android its `adb devices` serial): xcodebuild -destination 'platform=iOS Simulator,id=<UDID>', flutter run -d <UDID|serial>, npx expo run:android -d <serial>, npx react-native run-android --device <serial>, ANDROID_SERIAL=<serial> ./gradlew installDebug. On iOS, Expo's run:ios and React Native's run-ios also open Apple's Simulator or Device Hub window: build with xcodebuild, then brigadier sim launch the .app.
+
 Reading and driving:
   brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>] [--ids]   the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim tap <ref|x,y|id:<identifier>|"words"> [--expect "<words>"]   always --expect on a tap that should open a screen

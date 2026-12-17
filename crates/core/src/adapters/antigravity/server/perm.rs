@@ -38,7 +38,8 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         .as_str()
         .or_else(|| tc["rawInput"]["command"].as_str())
         .unwrap_or("");
-    // A device's screen driven past `brigadier sim`, while Simulators is on; a kill by name.
+    // A device opened, booted or driven past `brigadier sim`, while Simulators is on and the user
+    // didn't ask for it; a kill by name.
     let sims = || {
         let data = st.session_dir.parent().and_then(|p| p.parent());
         data.is_none_or(|d| {
@@ -49,7 +50,7 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         && (claude::hooks::drives(cmd)
             || guard::starts_agent(cmd).is_some()
             || guard::steer::kills(cmd).is_some()
-            || (guard::device::drives(cmd).is_some() && sims()))
+            || (guard::device::refused(cmd, Some(&st.session_dir)).is_some() && sims()))
     {
         emit("brigadier.denied", json!({}));
         respond_perm(st, rid, deny_id);

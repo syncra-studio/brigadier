@@ -156,8 +156,14 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         (true, Some(p)) if has("--restart") => p.command.clone(),
         _ => command,
     };
+    // A device run past `brigadier sim`, while Simulators is on.
+    let sims = dir
+        .parent()
+        .and_then(Path::parent)
+        .is_none_or(crate::mods::simulators_on);
     if !has("--stop")
-        && let Some(why) = core::adapters::guard::device::drives(&command)
+        && sims
+        && let Some(why) = core::adapters::guard::device::refused(&command, Some(dir))
     {
         return Err(io::Error::other(why));
     }

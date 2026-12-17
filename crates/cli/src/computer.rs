@@ -421,6 +421,26 @@ pub fn agent(
             "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
         );
     }
+    // Apple's Simulator or Device Hub, or the emulator's window, is `brigadier sim`'s, unless the
+    // user asked for it [D21].
+    // shortcut: told by the name typed; a `read <pid>` or a run's step isn't. Upgrade if one slips past.
+    let named = crate::routing::asked::without_asked(args);
+    let app = match named.get(1).map(String::as_str) {
+        Some("open" | "read") => (named.iter().skip(2))
+            .take_while(|a| !a.starts_with("--") && !a.contains("://") && !a.starts_with('/'))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    };
+    if brigadier_core::adapters::guard::device::outside_app(&app)
+        && crate::mods::simulators_on(data)
+        && !crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args)
+    {
+        return crate::agent::refuse(&format!(
+            "Refused: {app} runs a device outside Brigadier, where the user can't follow or take over. Use `brigadier sim show`, `snapshot`, `tap` or `type`; `brigadier help sim` says how. Only if the user asked you in this session to use {app} itself, add --asked \"<their words, as they wrote them>\"."
+        ));
+    }
     let use_ = ("Computer use", &["computer"][..]);
     let args = &match crate::routing::asked::lead(data, me, use_, args, &|v| !help && v != "help") {
         Ok(args) => args,

@@ -94,9 +94,11 @@ fn main() {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
             process::exit(2);
         }
-        // A device's screen, driven or read past `brigadier sim`.
+        // A device opened, booted or driven past `brigadier sim`, unless the user asked.
+        let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
         if let Some(why) =
-            brigadier_core::adapters::guard::device::drives(&command).filter(|_| sims_on())
+            brigadier_core::adapters::guard::device::refused(&command, session.as_deref())
+                .filter(|_| sims_on())
         {
             eprintln!("{why}");
             process::exit(2);
@@ -427,8 +429,9 @@ fn shell(command: &str) -> ! {
         eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
         process::exit(1);
     }
+    let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     if let Some(why) = (!hook)
-        .then(|| brigadier_core::adapters::guard::device::drives(command))
+        .then(|| brigadier_core::adapters::guard::device::refused(command, session.as_deref()))
         .flatten()
         .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
