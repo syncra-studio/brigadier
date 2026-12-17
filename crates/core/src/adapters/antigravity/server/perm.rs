@@ -47,11 +47,12 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         })
     };
     // An MCP tool that runs a device outside Brigadier: by ACP's `name`, else its title's
-    // (`boot_sim(simulatorId: …)`).
+    // (`boot_sim(simulatorId: …)`). Only an MCP server's: a question's or a file's title is prose.
     let title = s(tc, &["title"]).split('(').next().unwrap_or("");
     let tool = tc["name"].as_str().unwrap_or(title);
+    let mcp = tc["_meta"]["mcpServerName"].is_string();
     let device = |cmd: &str| match cmd.is_empty() {
-        true => guard::device::mcp(tool).is_some(),
+        true => mcp && guard::device::mcp(tool, "").is_some(),
         false => guard::device::refused(cmd, Some(&st.session_dir)).is_some(),
     };
     if (device(cmd) && sims())
