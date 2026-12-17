@@ -49,6 +49,7 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         && (claude::hooks::drives(cmd)
             || guard::starts_agent(cmd).is_some()
             || guard::steer::kills(cmd).is_some()
+            || guard::browser::opens(cmd).is_some()
             || (guard::device::drives(cmd).is_some() && sims()))
     {
         emit("brigadier.denied", json!({}));

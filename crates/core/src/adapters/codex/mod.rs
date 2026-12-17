@@ -39,7 +39,8 @@ impl Adapter for Codex {
             ("code", "gptsol", None, 20),
             ("debug", "gptsol", None, 30),
             ("web", "gptterra", None, 20),
-            ("drive", "gptluna", None, 20),
+            ("drive", "gptterra", None, 20),
+            ("quick", "gptluna", None, 20),
             ("review", "gptsol", None, 20),
         ]
     }

@@ -39,7 +39,7 @@ export type Now = Readonly<Record<string, NowJob>>;
 export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; notes: { review: string }; now?: Now };
 
 /** Built-in stable job IDs. */
-export const WORK_JOB_IDS = ["code", "debug", "web", "drive"] as const;
+export const WORK_JOB_IDS = ["code", "debug", "web", "drive", "quick"] as const;
 export const REVIEW_ID = "review";
 export const IMAGES_ID = "images";
 export const REVIEW_JOB = "Review";
@@ -115,6 +115,7 @@ export const FIXED_JOBS: Readonly<Record<string, string>> = {
   debug: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   web: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   drive: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
+  quick: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   [REVIEW_ID]: "Adversarial review runs on this job, so it can't be renamed or deleted.",
   [IMAGES_ID]: "Image work runs on this job, so it can't be renamed or deleted. Only models that make images can be added.",
   "Write code": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
@@ -122,6 +123,7 @@ export const FIXED_JOBS: Readonly<Record<string, string>> = {
   "Look into the codebase": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   "Web research": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   "Research the web": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
+  "Drive apps & devices": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   "Drive apps & quick actions": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   "Quick actions": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
   [REVIEW_JOB]: "Adversarial review runs on this job, so it can't be renamed or deleted.",

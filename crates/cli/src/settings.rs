@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 36] = [
+const KEYS: [(&str, &[&str]); 37] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -75,6 +75,8 @@ const KEYS: [(&str, &[&str]); 36] = [
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),
+    // Where agents browse: Brigadier's browser, its rules held on every path, or the default one.
+    ("agent_browser", &["brigadier", "system"]),
     // Minutes before idle agent-opened browser tabs auto-close ("0" = never); 15 unless set.
     ("agent_tab_cleanup_mins", &["15", "0", "5", "30", "60"]),
     // Agents may use the apps on this Mac; off until the user turns it on [D911, D912].

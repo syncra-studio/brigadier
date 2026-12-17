@@ -89,6 +89,11 @@ fn main() {
             eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
             process::exit(2);
         }
+        // A page opened in another browser while agents browse in Brigadier's (Settings › Browser).
+        if let Some(why) = brigadier_core::adapters::guard::browser::opens(&command) {
+            eprintln!("{why}");
+            process::exit(2);
+        }
         // Another agent's CLI, started by the agent itself [D175].
         if let Some(cli) = brigadier_core::adapters::guard::starts_agent(&command) {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
@@ -437,6 +442,7 @@ fn shell(command: &str) -> ! {
         .flatten()
         .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
+        .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::browser::opens(command))?)
     {
         eprintln!("{why}");
         process::exit(1);

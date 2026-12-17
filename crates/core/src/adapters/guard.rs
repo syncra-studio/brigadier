@@ -3,6 +3,7 @@
 //! account; another agent's skill runs through `brigadier skill run`, other work through a worker.
 //! Brigadier's own launches (hosts, `skill run`, workers) start no shell command, so pass by.
 
+pub mod browser;
 pub mod device;
 pub mod line;
 pub mod steer;
@@ -21,7 +22,7 @@ const BODY: char = '\0';
 const SHELL_VALUES: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"];
 
 /// Shells, whose `-c` script is read too.
-const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
+pub(crate) const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
 /// Words that run the next word as the program, each with its options that take a value.
 // Long options too: GNU's take their value as the next word as well as after `=`.
@@ -148,6 +149,8 @@ fn lone(command: &str, depth: u8) -> Option<String> {
             // Output read by the agent, as `brigadier keep "…" 2>&1 | tail -1` reads Brigadier's
             // answer; their words are still read.
             Some("cd" | "true" | "pwd" | "tail" | "head" | "echo") => kept.push(part.join(" ")),
+            // Read-only filters on that output, as `| cut -c1-240` is.
+            Some("cut" | "tr" | "wc" | "sort" | "uniq") => kept.push(part.join(" ")),
             Some("builtin") if next(&mut words, &|s| OPTIONS.contains(&s)) => {
                 kept.push(part.join(" "))
             }
@@ -166,9 +169,14 @@ fn lone(command: &str, depth: u8) -> Option<String> {
 }
 
 /// What a program `command` starts, with its words, gives `found`, as `starts_agent` reads it.
-type Found<'a> = &'a dyn Fn(&str, std::vec::IntoIter<String>) -> Option<String>;
+pub(crate) type Found<'a> = &'a dyn Fn(&str, std::vec::IntoIter<String>) -> Option<String>;
 
-fn started(command: &str, found: Found, depth: u8, windows_paths: bool) -> Option<String> {
+pub(crate) fn started(
+    command: &str,
+    found: Found,
+    depth: u8,
+    windows_paths: bool,
+) -> Option<String> {
     parts(command, windows_paths).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
@@ -225,7 +233,11 @@ fn started(command: &str, found: Found, depth: u8, windows_paths: bool) -> Optio
                                 break;
                             }
                         }
-                        script?.replacen(BODY, "", 1)
+                        // None: it runs what's piped in, for `found` to judge.
+                        let Some(script) = script else {
+                            return found(&file, vec![].into_iter());
+                        };
+                        script.replacen(BODY, "", 1)
                     }
                 };
                 return (depth < 4)

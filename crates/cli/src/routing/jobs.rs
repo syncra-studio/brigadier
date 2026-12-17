@@ -5,11 +5,15 @@
 use super::*;
 use std::collections::BTreeSet;
 
+mod quick;
+pub(super) use quick::job_of;
+
 /// Stable IDs for built-in jobs so renames, retries, failover, and UI state stay intact.
 pub(crate) const CODE_ID: &str = "code";
 pub(crate) const DEBUG_ID: &str = "debug";
 pub(crate) const WEB_ID: &str = "web";
 pub(crate) const DRIVE_ID: &str = "drive";
+pub(crate) const QUICK_ID: &str = "quick";
 pub(crate) const REVIEW_ID: &str = "review";
 pub(crate) const IMAGES_ID: &str = "images";
 
@@ -21,7 +25,7 @@ pub(crate) const IMAGES: &str = "Images";
 const IMAGES_FOR: &str = "Making or editing images, when your agent has no image tool of its own.";
 
 /// The default jobs `(id, name, for)`; entries come from each adapter's ranked seeds.
-const SEEDED: [(&str, &str, &str); 5] = [
+const SEEDED: [(&str, &str, &str); 6] = [
     (
         CODE_ID,
         "Write code",
@@ -39,8 +43,13 @@ const SEEDED: [(&str, &str, &str); 5] = [
     ),
     (
         DRIVE_ID,
-        "Drive apps & quick actions",
-        "Driving the browser, simulators, and computer use, plus fast lookups and small actions.",
+        "Drive apps & devices",
+        "Driving the browser, simulators, and computer use, plus multi-step UI walkthroughs and QA.",
+    ),
+    (
+        QUICK_ID,
+        "Quick actions",
+        "Fast lookups, small one-line edits, and simple checks.",
     ),
     (
         REVIEW_ID,
@@ -57,7 +66,7 @@ const CARRIED: [(&str, &str, &str, &str); 3] = [
 ];
 
 /// Limits on the list, Images not counted [D388 Q14].
-const MOST: usize = 12;
+pub(super) const MOST: usize = 12;
 const NAME: usize = 40;
 const LINE: usize = 160;
 
@@ -67,7 +76,8 @@ pub(super) fn legacy_id(name: &str) -> String {
         "write code" | "code" => CODE_ID.into(),
         "debug & codebase research" | "look into the codebase" | "debug" => DEBUG_ID.into(),
         "web research" | "research the web" | "web" => WEB_ID.into(),
-        "drive apps & quick actions" | "quick actions" | "drive" => DRIVE_ID.into(),
+        "drive apps & devices" | "drive apps & quick actions" | "drive" => DRIVE_ID.into(),
+        "quick actions" | "quick" => QUICK_ID.into(),
         "review" => REVIEW_ID.into(),
         "images" => IMAGES_ID.into(),
         other => {
@@ -114,14 +124,14 @@ pub(super) fn default_of(groups: &[Value], agent: Option<&str>) -> Option<Value>
 }
 
 /// For enabled adapters that declare no static seeds (e.g. dynamic multi-vendor catalogs), picks
-/// their cheap model for `drive` and their default model for other seeded jobs at Auto effort.
+/// their cheap model for `quick` and their default model for other seeded jobs at Auto effort.
 fn unseeded_entry(groups: &[Value], job_id: &str, a: &dyn adapters::Adapter) -> Option<Value> {
     if !a.seeds().is_empty() {
         return None;
     }
     let g = groups.iter().find(|g| g["provider"] == a.name())?;
     let ms = g["models"].as_array().filter(|m| !m.is_empty())?;
-    if job_id == DRIVE_ID {
+    if job_id == QUICK_ID {
         let infos: Vec<adapters::ModelInfo> = ms
             .iter()
             .map(|m| adapters::ModelInfo {
@@ -143,7 +153,7 @@ fn unseeded_entry(groups: &[Value], job_id: &str, a: &dyn adapters::Adapter) -> 
 }
 
 /// The default jobs: each adapter's ranked seeds its CLI lists, then unseeded adapters, all at Auto.
-fn seeds(groups: &[Value]) -> Vec<Value> {
+pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
     (SEEDED.iter())
         .map(|(job_id, name, line)| {
             let mut ranked: Vec<(u8, usize, Value)> = (adapters::all().into_iter())
@@ -196,9 +206,13 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
                 let entries = saved["rows"][key].as_array()?;
                 Some(json!({"id": id, "name": name, "for": line, "entries": entries}))
             })
-            .chain(seeds(groups))
+            .chain(seeds(groups).into_iter().filter(|j| {
+                // A carried Quick row is the Quick actions job.
+                !(j["id"] == QUICK_ID && saved["rows"]["quick"].is_array())
+            }))
             .collect(),
     };
+    quick::split(&mut jobs, groups);
     if let Some(j) = jobs
         .iter_mut()
         .find(|j| j["id"] == IMAGES_ID || str_of(j, "name").to_lowercase() == IMAGES.to_lowercase())
@@ -303,7 +317,7 @@ pub(super) fn by_id<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
 pub(super) fn is_builtin_id(id: &str) -> bool {
     matches!(
         id,
-        CODE_ID | DEBUG_ID | WEB_ID | DRIVE_ID | REVIEW_ID | IMAGES_ID
+        CODE_ID | DEBUG_ID | WEB_ID | DRIVE_ID | QUICK_ID | REVIEW_ID | IMAGES_ID
     )
 }
 

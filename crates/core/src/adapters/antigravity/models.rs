@@ -26,7 +26,8 @@ pub const SEEDS: &[Seed] = &[
     ("code", "gemini-4-neon", None, 30),
     ("debug", "gemini-4-neon", None, 10),
     ("web", "gemini-4-carbon", None, 10),
-    ("drive", "gemini-4-hydrogen", None, 30),
+    ("drive", "gemini-4-carbon", None, 30),
+    ("quick", "gemini-4-hydrogen", None, 30),
     ("review", "gemini-4-neon", None, 10),
 ];
 

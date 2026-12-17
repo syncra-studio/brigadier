@@ -394,7 +394,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
 
 /// `BROWSER` in an agent's shell, for `vite --open`, `"$BROWSER" <url>` and the like, the same for
 /// every adapter: a local page opens in a tab of Brigadier's browser with the session's grant;
-/// the daemon refuses when the user's local links open elsewhere, and any refusal or failure
+/// the daemon refuses while agents browse in the default browser, and any refusal or failure
 /// goes to the default browser. Ported from the old app's AGENT_BROWSER_SHIM [D507, D516].
 #[cfg(unix)]
 const BROWSER_SHIM: &str = r#"#!/bin/sh
