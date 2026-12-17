@@ -200,6 +200,8 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
         .told
         .retain(|id, device| signed.iter().any(|(i, d)| i == id && d == device));
     if s.activity.watches.is_empty() && signed.is_empty() {
+        // No one to tell: a card kept now would be stale when a phone comes back.
+        (s.activity.card, s.activity.idle_since) = (Value::Null, None);
         return;
     }
 

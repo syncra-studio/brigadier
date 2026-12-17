@@ -67,7 +67,8 @@ pub(crate) fn agents_for(
     })
 }
 
-/// Whether each agent's own check in `cwd`, on its chosen account, was made within `FRESH_FOR`.
+/// Whether each agent's own check in `cwd`, on its chosen account, was made within `FRESH_FOR` and
+/// found it ready: one that didn't (not installed, signed out, failed) is always checked again.
 pub(crate) fn checked_lately(
     data: &Path,
     cwd: &Path,
@@ -77,7 +78,14 @@ pub(crate) fn checked_lately(
     let now = (SystemTime::now().duration_since(UNIX_EPOCH)).unwrap_or_default();
     names.iter().all(|a| {
         let name = core::checked::name(a.name(), chosen.get(a.name()).map(String::as_str));
-        let at = core::checked::saved(data, &name, cwd).and_then(|c| c["at"].as_u64());
+        let ready = |c: &Value| {
+            c["error"].is_null()
+                && c["signed_in"] != false
+                && c["account_usable"] != false
+                && c["models"].as_array().is_some_and(|m| !m.is_empty())
+        };
+        let at =
+            (core::checked::saved(data, &name, cwd).filter(ready)).and_then(|c| c["at"].as_u64());
         at.is_some_and(|at| now.saturating_sub(Duration::from_millis(at)) < FRESH_FOR)
     })
 }

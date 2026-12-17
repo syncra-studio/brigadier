@@ -74,7 +74,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [ready, pc]);
   // Saved lists show at once, never under the cover.
   const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut && !saved.length && !projects.length;
-  const hushed = useSyncExternalStore(quiet.subscribe, () => (pc === "all" ? pcs.some((each) => quietOn(each.pk)) : quietOn(pc)));
+  const hushed = useSyncExternalStore(quiet.subscribe, () => (pc === "all" ? Object.keys(computers.get()).some(quietOn) : quietOn(pc)));
   useEffect(() => {
     if (front && pc !== "all") focus(pc);
   }, [front, pc]);
