@@ -39,7 +39,8 @@ pub(in crate::sim) fn rebooted(udid: &str) {
 /// Asked again till the simulator names its front app. Asked too soon after a boot, its service can
 /// go on naming none while an app shows; restarted inside the device, it names it, and the apps
 /// and live views stay. Still none: a fresh helper, as its own link may be stale after a CoreSimulator
-/// restart, but that drops every live view. At most once a minute; until then it fails at once.
+/// restart, unless that would cut another device's live view. At most once a minute; until then
+/// it fails at once.
 fn woken(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -62,7 +63,7 @@ fn woken(
                 }
             }
             Some(t) if t >= RESTART_WAIT => {
-                if helper::restart_ios() {
+                if helper::restart_ios(udid) {
                     match ax() {
                         Err(e) if e.starts_with(NO_FRONT) => {}
                         got => return got,

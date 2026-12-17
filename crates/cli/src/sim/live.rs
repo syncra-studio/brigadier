@@ -91,6 +91,14 @@ pub(super) fn watched(udid: &str) -> bool {
         .is_some_and(|m| m.values().any(|w| w.udid == udid))
 }
 
+/// The devices any view shows.
+pub(super) fn viewed() -> Vec<String> {
+    (lock(&WATCHES).iter())
+        .flat_map(|all| all.values())
+        .map(|w| w.udid.clone())
+        .collect()
+}
+
 /// Every view of `udid` hears `frame`.
 pub(super) fn tell(udid: &str, frame: Value) {
     let mut all = lock(&WATCHES);
