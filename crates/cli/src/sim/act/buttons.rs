@@ -1,7 +1,7 @@
 //! The device's own buttons through `key`: each platform's, the other's refused by name. Home, back,
-//! the switcher and iOS's shake change the screen and are proven by it (act.rs `after`); on Android
-//! lock, the volume and shake don't, so they answer what the device reads after them, as iOS's lock
-//! and Action do.
+//! the switcher, iOS's shake and a quarter turn (rotate, rotate-left) change the screen and are
+//! proven by it (act.rs `after`); on Android lock, the volume and shake don't, so they answer what
+//! the device reads after them, as iOS's lock and Action do.
 
 use crate::sim::simctl::{self, Device};
 use crate::sim::{android, droid, helper, shape};
@@ -10,7 +10,9 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const ANDROID: [&str; 7] = [
+const ANDROID: [&str; 9] = [
+    "rotate",
+    "rotate-left",
     "home",
     "back",
     "switcher",
@@ -19,7 +21,9 @@ const ANDROID: [&str; 7] = [
     "volume-down",
     "shake",
 ];
-const IOS: [&str; 8] = [
+const IOS: [&str; 10] = [
+    "rotate",
+    "rotate-left",
     "home",
     "switcher",
     "lock",
@@ -82,7 +86,7 @@ pub(in crate::sim) fn read_back(
             })
         })(),
         "shake" => (|| {
-            let mut req = droid::target(d)?;
+            let mut req = droid::target(data, d)?;
             req["op"] = "button".into();
             req["name"] = "shake".into();
             let got = helper::call(data, here, req, Duration::from_secs(10))?;
@@ -118,18 +122,19 @@ fn ios(
     };
     Some(match name {
         "lock" => (|| {
-            // Locked and blank, as "11": locking sets the first at once and blanks a moment later.
+            // Locked and blank, as "11". A press locks and blanks a screen that's on, or lights a
+            // blank one, in two steps a moment apart, in either order: read once both are done.
             let screen = || {
                 let locked = state("com.apple.springboard.lockstate")?;
                 Ok(locked + &state("com.apple.springboard.hasBlankedScreen")?)
             };
             let was = screen()?;
+            let on = was.ends_with('0');
             press()?;
-            let mut now = changed(screen, &was);
-            // Locked from unlocked, it blanks a moment later: waited for, up to 2 s more.
-            if now == "10" && was.starts_with('0') {
-                now = changed(screen, &now);
-            }
+            let now = reads(screen, &was, Duration::from_secs(4), |s| match on {
+                true => s == "11",
+                false => s.ends_with('0'),
+            });
             Ok(match (now == was, &was[..1], now.as_str()) {
                 (true, ..) => format!("Sent: pressed lock, but the screen didn't change ({now})."),
                 (_, _, "11") => "Done: pressed lock; the device is locked and its screen off.".into(),
@@ -139,6 +144,7 @@ fn ios(
                 (_, _, "10") => {
                     "Done: pressed lock; the screen is on, at the lock screen (home unlocks it).".into()
                 }
+                (_, _, "01") => "Done: pressed lock; the screen is off, not yet locked.".into(),
                 _ => "Done: pressed lock; the screen is on, unlocked.".to_string(),
             })
         })(),
@@ -165,11 +171,21 @@ fn ios(
 
 /// The read once it differs from `was`, up to 2 s.
 fn changed(read: impl Fn() -> Result<String, String>, was: &str) -> String {
-    let until = Instant::now() + Duration::from_secs(2);
+    reads(read, was, Duration::from_secs(2), |now| now != was)
+}
+
+/// The read once it's `done`, or the last one after `wait`.
+fn reads(
+    read: impl Fn() -> Result<String, String>,
+    was: &str,
+    wait: Duration,
+    done: impl Fn(&str) -> bool,
+) -> String {
+    let until = Instant::now() + wait;
     loop {
         thread::sleep(Duration::from_millis(150));
         let now = read().unwrap_or_else(|_| was.into());
-        if now != was || Instant::now() > until {
+        if done(&now) || Instant::now() > until {
             return now;
         }
     }
@@ -204,4 +220,78 @@ fn volume(serial: &str) -> Result<String, String> {
         [v, _, top, ..] => Ok(format!("{v} of {top}")),
         _ => Err("The volume didn't read.".into()),
     }
+}
+
+/// Whether verb `w` needs the screen awake and unlocked: input, an open, a launch, a recording.
+pub(in crate::sim) fn wakes(w: &crate::sim::verbs::Words) -> bool {
+    match w.verb {
+        "open" | "launch" | "tap" | "double-tap" | "swipe" | "pinch" | "twist" | "type"
+        | "alert" | "fill" => true,
+        "key" => w.rest.first() != Some(&"lock"),
+        "record" => w.rest.first() == Some(&"start"),
+        _ => false,
+    }
+}
+
+/// The screen woken and unlocked, as a person would: a locked phone refuses to open a page or an
+/// app, and records only its lock screen. iOS: home once lights the lock screen, again unlocks it.
+pub(in crate::sim) fn wake(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Result<(), String> {
+    if d.android() {
+        let Some(s) = d.serial.as_deref() else {
+            return Ok(());
+        };
+        let line = "dumpsys power | grep -q mWakefulness=Awake || { input keyevent KEYCODE_WAKEUP; sleep 0.5; }; wm dismiss-keyguard";
+        android::shell(s, &["sh", "-c", line], 15)?;
+        return match awake(s)? {
+            a if a == "Awake" => Ok(()),
+            a => Err(format!(
+                "Not sent: {}'s screen stays off ({a}) after a wake key. Run this again; if it still fails, ask the owner to unlock it.",
+                d.name
+            )),
+        };
+    }
+    simctl::settle(here, &d.udid)?;
+    let read = |n: &str| {
+        let out = simctl::run(&["spawn", &d.udid, "notifyutil", "-g", n], 10)?;
+        Ok::<_, String>(out.split_whitespace().last().unwrap_or("").to_string())
+    };
+    let screen = || {
+        Ok(read("com.apple.springboard.lockstate")?
+            + &read("com.apple.springboard.hasBlankedScreen")?)
+    };
+    for _ in 0..3 {
+        let was = screen()?;
+        if was.starts_with('0') {
+            return Ok(());
+        }
+        let home = json!({"op": "button", "udid": d.udid, "name": "home"});
+        helper::call(data, here, home, Duration::from_secs(15))?;
+        changed(screen, &was);
+    }
+    match screen()?.starts_with('0') {
+        true => Ok(()),
+        false => Err(format!(
+            "Not sent: {} stays locked after pressing home three times, so it may have a passcode. Ask the owner to unlock it, then run this again.",
+            d.name
+        )),
+    }
+}
+
+/// `url` opened on an iOS simulator. A locked or still-starting one refuses it, so a refusal is
+/// tried once more after waking it.
+pub(in crate::sim) fn open_url(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    url: &str,
+) -> Result<(), String> {
+    if simctl::run(&["openurl", &d.udid, url], 30).is_ok() {
+        return Ok(());
+    }
+    wake(data, here, d)?;
+    thread::sleep(Duration::from_secs(1));
+    simctl::run(&["openurl", &d.udid, url], 30).map(drop).map_err(|_| format!(
+        "Not sent: {} didn't open {url}, twice, the second time awake and unlocked. If it's a custom scheme, its app may not be installed (brigadier sim apps lists them); else take a screenshot to see what's in the way, then run this again.",
+        d.name
+    ))
 }

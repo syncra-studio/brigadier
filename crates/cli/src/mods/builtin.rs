@@ -1,7 +1,7 @@
 //! First-party optional integrations surfaced in Extensions:
 //! Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
 
-use brigadier_core::mods::{self, State};
+use brigadier_core::mods::{self, State, simulators_on};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::{fs, io};
@@ -22,19 +22,6 @@ pub(super) fn catalog(data: &Path) -> Vec<Value> {
     entries.push(simulators_entry(data));
     entries.push(connections_entry(data));
     entries
-}
-
-/// Whether the Simulators integration is enabled (on unless explicitly toggled off).
-pub fn simulators_on(data: &Path) -> bool {
-    mods::load_state(&mods::mod_dir(data, "simulators")).is_none_or(|s| s.on)
-}
-
-/// Whether the Simulators integration is installed and turned on.
-pub fn simulators_ready(data: &Path) -> bool {
-    let dirs = ["simulator", "android", "jdk", "openh264"];
-    let installed =
-        dirs.iter().any(|d| data.join(d).exists()) || mods::mod_dir(data, "simulators").exists();
-    installed && simulators_on(data)
 }
 
 fn voice_entry(data: &Path) -> Value {

@@ -94,9 +94,19 @@ fn main() {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
             process::exit(2);
         }
-        // A device's screen, driven or read past `brigadier sim`.
+        // A device opened, booted or driven past `brigadier sim`, by the shell unless the user
+        // asked, or by an MCP tool.
+        let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+        let tool = input["tool_name"].as_str().unwrap_or_default();
         if let Some(why) =
-            brigadier_core::adapters::guard::device::drives(&command).filter(|_| sims_on())
+            brigadier_core::adapters::guard::device::refused(&command, session.as_deref())
+                .or_else(|| {
+                    brigadier_core::adapters::guard::device::mcp(
+                        tool,
+                        brigadier_core::adapters::guard::device::SHELL,
+                    )
+                })
+                .filter(|_| sims_on())
         {
             eprintln!("{why}");
             process::exit(2);
@@ -427,8 +437,9 @@ fn shell(command: &str) -> ! {
         eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
         process::exit(1);
     }
+    let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     if let Some(why) = (!hook)
-        .then(|| brigadier_core::adapters::guard::device::drives(command))
+        .then(|| brigadier_core::adapters::guard::device::refused(command, session.as_deref()))
         .flatten()
         .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)

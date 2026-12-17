@@ -19,8 +19,7 @@ const APP: &str = if cfg!(target_os = "macos") {
     "Brigadier Simulator"
 };
 const ID: &str = "sh.brigadier.simulator";
-const OFFLINE: &str =
-    "Couldn't download Brigadier Simulator. Check that this computer is online, then try again.";
+const OFFLINE: &str = "Couldn't download Brigadier Simulator. Try again in a minute; if it fails again, check (or ask the owner to check) that this computer is online.";
 const MISMATCH: &str = "The download of Brigadier Simulator didn't match the one this Brigadier expects, so it wasn't used. Try again.";
 /// How long after a failed download an agent's call may start another.
 const AGAIN: Duration = Duration::from_secs(60);
@@ -72,7 +71,9 @@ fn built(name: &str) -> Result<PathBuf, String> {
     });
     match exe {
         Ok(exe) if cfg!(debug_assertions) && exe.is_file() => Ok(exe),
-        _ => Err(format!("This build of Brigadier has no {NAME}.")),
+        _ => Err(format!(
+            "Not sent: this build of Brigadier has no {NAME}, so no device can be driven. Ask the owner for a build that has it."
+        )),
     }
 }
 
@@ -254,12 +255,12 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     })?;
     // A zip on macOS and Windows, a tar.gz on Linux, where stock systems have tar but no unzip.
     fs::create_dir_all(stage).map_err(|e| e.to_string())?;
-    let unpack = match std::env::consts::OS {
-        "macos" => process::Command::new("/usr/bin/ditto")
-            .args(["-x", "-k"])
-            .arg(part)
-            .arg(stage)
-            .output(),
+    let mut unpack = match std::env::consts::OS {
+        "macos" => {
+            let mut c = process::Command::new("/usr/bin/ditto");
+            c.args(["-x", "-k"]).arg(part).arg(stage);
+            c
+        }
         os => {
             let tar = match os {
                 "windows" => {
@@ -268,15 +269,12 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
                 }
                 _ => "tar".into(),
             };
-            brigadier_frames::spawn::windowless(tar)
-                .arg("-xf")
-                .arg(part)
-                .arg("-C")
-                .arg(stage)
-                .output()
+            let mut c = brigadier_frames::spawn::windowless(tar);
+            c.arg("-xf").arg(part).arg("-C").arg(stage);
+            c
         }
     };
-    match unpack {
+    match brigadier_core::adapters::setup::run(&mut unpack, 300) {
         Ok(o) if o.status.success() => {}
         Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
         _ => return Err(format!("Couldn't unpack {NAME}. Try again.")),

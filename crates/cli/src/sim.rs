@@ -33,7 +33,9 @@ mod tail;
 mod tools;
 mod verbs;
 pub mod views;
+mod warm;
 
+pub(crate) use act::{played, shown};
 pub use asks::answered;
 pub use fetch::started;
 pub use setup::run;
@@ -70,7 +72,7 @@ impl BootError {
     fn timeout(limit: Duration, stopped: bool) -> Self {
         let minutes = limit.as_secs() / 60;
         let stopped = if stopped {
-            " The emulator was stopped."
+            " Brigadier shut it down."
         } else {
             ""
         };
@@ -118,15 +120,17 @@ pub fn agent(
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
-            "Simulators is turned off. Turn it on in Extensions. [Turn on]",
+            "Not sent: Simulators is turned off. Ask the owner to turn it on in Extensions › Simulators, then run this again.",
         );
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
-    let job = asked::device_job(data, me, &["simulator", "computer"], args);
+    // Not "computer": a custom computer-use job isn't the user's job for simulators; `drive` is.
+    let job = asked::device_job(data, me, &["simulator", "emulator"], args);
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
+    let lead = asked::is_lead(data, me);
     let args = asked::without_asked(args);
-    verbs::run(data, me, &args[1..], rows, here, line.as_deref())
+    verbs::run(data, me, &args[1..], rows, here, (lead, line.as_deref()))
 }
 
 /// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole
@@ -158,10 +162,8 @@ fn usage(verb: Option<&str>) -> String {
     if out.is_empty() {
         return format!("No verb `{verb}`: `brigadier sim --help` lists them.");
     }
-    let drives = [
-        "tap", "type", "key", "swipe", "pinch", "twist", "wait", "run",
-    ]
-    .contains(&verb);
+    let drives = "tap double-tap type key swipe pinch twist wait run";
+    let drives = drives.split(' ').any(|v| v == verb);
     for note in HELP.lines().filter(|l| !l.starts_with(' ')) {
         let opens = note
             .split_whitespace()
@@ -189,22 +191,31 @@ pub fn artifact_extension(arg: &str) -> Option<&'static str> {
 /// its next turn `running` already: that turn keeps its yes, its card and the device.
 pub fn turn_ended(data: &Path, id: &str, running: bool) {
     if !running {
-        return gone(id);
+        act::turn_ended(data, id, None);
+        return gone(data, id);
     }
     let (data, id) = (data.to_path_buf(), id.to_string());
     // Its log is read, so not on the daemon's own pass.
-    std::thread::spawn(move || asks::ended(&id, asks::turn(&data, &id).as_deref()));
+    std::thread::spawn(move || {
+        let now = asks::turn(&data, &id);
+        asks::ended(&id, now.as_deref());
+        act::turn_ended(&data, &id, now.as_deref());
+    });
 }
 
-fn gone(id: &str) {
+fn gone(data: &Path, id: &str) {
     asks::ended(id, None);
     holder::release(id);
+    holder::idle(data, id);
 }
 
 /// Session `id` was deleted: its hold, sticky leases, views, and asks go, and so do the apps it
 /// installed and the devices the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
-    gone(id);
+    act::turn_ended(data, id, None);
+    gone(data, id);
+    act::secrets::ended(id);
+    control::routes_ended(id);
     holder::unlease_session(id);
     views::remove_session(data, id);
     records::gone(data, id);
@@ -272,6 +283,7 @@ pub fn stopping(data: &Path, sessions: &[String]) -> usize {
     match verbs::devices() {
         Ok(all) => (all.iter())
             .filter(|d| (d.booted || d.booting) && mine.contains(&d.udid))
+            .filter(|d| records::ours(data, d))
             .count(),
         Err(_) => mine.len(),
     }
@@ -293,7 +305,37 @@ pub fn startup_sweep(data: &Path) {
     }
     let_go_stale(data);
     verbs::owed(data);
+    // Before the devices go: a recording is pulled from its emulator.
+    control::finish_left(data);
+    records::unstamped(data);
     stopped(verbs::stop(data, records::all_booted(data), true));
+    let data = data.to_path_buf();
+    std::thread::spawn(move || keep(&data));
+}
+
+/// Each minute while Brigadier has a device it booted or shows, for those it booted or a session
+/// uses: an emulator hears from it, so its idle timeout ends only one left behind, and a
+/// simulator's clipboard syncs with the Mac's; one it booted and left unused shuts down. With
+/// none, no device list is read.
+fn keep(data: &Path) {
+    loop {
+        records::lapsed(data);
+        let mine = records::all_booted(data);
+        let none = mine.is_empty() && live::viewed().is_empty();
+        let all = (!none).then(verbs::devices).and_then(Result::ok);
+        let all = all.unwrap_or_default();
+        for d in &all {
+            if !d.booted || !(mine.contains(&d.udid) || records::in_use(data, &d.udid)) {
+                continue;
+            }
+            match d.android() {
+                true => emulator::keep(data, d),
+                false => simctl::sync_clipboard(data, &d.udid),
+            }
+        }
+        warm::idle(data, &all, &mine);
+        std::thread::sleep(Duration::from_secs(60));
+    }
 }
 
 /// Session `id`'s archive began: its sticky leases release right away, and once the archive
@@ -314,6 +356,7 @@ pub fn archived(data: &Path, id: &str) {
             match brigadier_core::session::lifecycle(&dir) {
                 (Some(_), Value::Null) => {
                     views::clear_windows(&data, &id);
+                    control::routes_ended(&id);
                     holder::unlease_session(&id);
                     if records::uses(&data, &id) {
                         let devices = records::let_go(&data, &id);
@@ -328,9 +371,31 @@ pub fn archived(data: &Path, id: &str) {
     });
 }
 
-/// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
-pub fn quit(data: &Path) {
+/// The app's quit (`{"op": "sim_quit"}`), in the daemon: each recording ends whole, every device
+/// the feature booted shuts down (D88), and the screen readers this copy started on the emulators
+/// left up end. Not on an update's restart.
+pub fn quit(data: &Path) -> Value {
+    for d in verbs::devices().unwrap_or_default() {
+        control::stop_for_shutdown(&d.udid);
+    }
     stopped(verbs::stop(data, records::all_booted(data), false));
+    // The emulators left up are the owner's: the readers this copy started on them end, never
+    // one another copy started. Asked only of an adb server already up, as asking starts one.
+    let mine = records::take_readers(data);
+    if !mine.is_empty() && std::net::TcpStream::connect(("127.0.0.1", 5037)).is_ok() {
+        for (serial, avd) in android::running() {
+            if mine.contains(&format!("{serial}\t{avd}")) {
+                reader::stop(&serial);
+            }
+        }
+    }
+    serde_json::json!({"ok": true})
+}
+
+/// The app's quit, once the daemon has stopped and can't start them again: every clipboard sync
+/// still running ends, the simulators it leaves up too.
+pub fn end_clipboard_syncs(data: &Path) {
+    simctl::end_clipboard_syncs(data);
 }
 
 fn stopped(done: Result<(), String>) {

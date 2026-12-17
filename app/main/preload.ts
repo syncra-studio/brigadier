@@ -17,6 +17,8 @@ ipcRenderer.on("menu", (_event, command) => {
 ipcRenderer.on("full-screen", (_event, on: boolean) => document.documentElement.toggleAttribute("data-fullscreen", on));
 
 // The platform main draws the window for, which a dev flag can stand in for (main.ts).
+/** A device window's own fit (device-windows.ts). */
+type DeviceWindowSet = { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number; zoomed?: boolean }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number };
 const platform = process.argv.find((arg) => arg.startsWith("--brigadier-platform="))?.split("=")[1] ?? process.platform;
 
 contextBridge.exposeInMainWorld("brigadier", {
@@ -52,12 +54,12 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("scroll-wheel", heard);
   },
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
-  ignoreMenuKeys: (on: boolean) => ipcRenderer.send("ignore-menu-keys", on),
+  ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
   // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
-  deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string }[]) => ipcRenderer.send("device-windows", list),
-  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }) => void) => {
-    const heard = (_event: unknown, what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }) => listener(what, device, session, bounds);
+  deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]) => ipcRenderer.send("device-windows", list),
+  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => void) => {
+    const heard = (_event: unknown, what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => listener(what, device, session, bounds, pip);
     ipcRenderer.on("device-window", heard);
     return () => void ipcRenderer.off("device-window", heard);
   },
@@ -66,10 +68,14 @@ contextBridge.exposeInMainWorld("brigadier", {
   // A device's window asks something of the app (main.ts's toMain).
   toMain: (command: string, args?: string[]) => ipcRenderer.send("to-main", command, args),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
+  // A device window's own fit: Stay on top, its phone's shape, a PiP's size, and whether a press there goes through.
+  deviceWindowSet: (set: DeviceWindowSet) => ipcRenderer.send("device-window-set", set),
+  openDeviceHub: (device: string) => ipcRenderer.send("open-device-hub", device),
+  symbol: (name: string): Promise<{ url: string; width: number; height: number } | null> => ipcRenderer.invoke("symbol", name),
   // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
   screens: {
     service: (): Promise<{ service: string; ready: string[] } | { error: string }> => ipcRenderer.invoke("screens-service"),
-    show: (shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number }) => ipcRenderer.send("screen-show", shown),
+    show: (shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number; page: number[] }) => ipcRenderer.send("screen-show", shown),
     hide: (id: string) => ipcRenderer.send("screen-hide", id),
     onReady: (listener: (device: string) => void) => {
       const heard = (_event: unknown, device: string) => listener(device);
@@ -85,8 +91,10 @@ contextBridge.exposeInMainWorld("brigadier", {
   copyFeedback: (item: { text: string } | { png: string }, url?: string): Promise<void> => ipcRenderer.invoke("feedback-copy", item, url),
   feedbackScreenshot: (): Promise<string> => ipcRenderer.invoke("feedback-screenshot"),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
-  /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, opened or trashed. */
-  capture: (what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void> => ipcRenderer.invoke("capture", what, at),
+  /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, its
+   *  right-click menu (`send`: with Send to Chat, picked as the file's path), or why one wasn't saved; "close" when its banner should go. */
+  capture: (what: "drag" | "reveal" | "menu" | "failed", at: string, extra?: boolean | string): Promise<{ send: string } | "close" | undefined> =>
+    ipcRenderer.invoke("capture", what, at, extra),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),
   /** Settings' Sound row: plays one once; picks a file of the user's for notices (notices.ts). */

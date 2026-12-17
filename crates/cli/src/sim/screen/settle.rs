@@ -1,7 +1,8 @@
 //! An action's settle: the device's frames counted by its helper till they stop, then reads.
 
+use super::elements::SILENT;
 use super::{Screen, read, read_if};
-use crate::sim::{droid, helper, live, lock, simctl::Device};
+use crate::sim::{droid, helper, live, lock, shape, simctl::Device};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -16,6 +17,8 @@ use std::time::{Duration, Instant};
 pub(in crate::sim) struct Armed {
     request: Option<Value>,
     early: bool,
+    /// The screen's picture just before the input (`changes`).
+    was: Option<String>,
 }
 
 impl Armed {
@@ -49,7 +52,7 @@ impl Drop for Armed {
 }
 
 pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Armed {
-    let request = droid::target(d).ok().and_then(|mut req| {
+    let request = droid::target(data, d).ok().and_then(|mut req| {
         req["op"] = "quiet".into();
         let got = helper::call(data, here, req.clone(), Duration::from_secs(5)).ok()?;
         let token = got["quiet"].as_str()?;
@@ -57,11 +60,52 @@ pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> A
         req["quiet"] = token.into();
         Some(req)
     });
+    // After the arm: on iOS it's what has the simulator fill the screen's surface.
+    let was = request.as_ref().and_then(|_| picture(data, here, d));
     Armed {
         request,
         early: false,
+        was,
     }
 }
+
+/// The screen's picture, coarsened, as a hash (the helpers' `picture`); a few tries, as the
+/// surface can come a moment after the arm.
+fn picture(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Option<String> {
+    let mut req = droid::target(data, d).ok()?;
+    req["op"] = "picture".into();
+    (0..3).find_map(|i| {
+        thread::sleep(Duration::from_millis(50 * i));
+        let got = helper::call(data, here, req.clone(), Duration::from_secs(5)).ok()?;
+        got["picture"].as_str().map(String::from)
+    })
+}
+
+/// What an action changed: the elements' diff; where no element read changed, whether the picture
+/// did and holds still, for what the reader can't see (a web page, a system sheet).
+pub(in crate::sim) fn changes(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    before: &Screen,
+    now: &Screen,
+) -> String {
+    let diff = super::diff(before, now);
+    let unread = before.unread.is_some() || now.unread.is_some();
+    let Some(was) = (now.was.as_ref()).filter(|_| unread || diff.starts_with("Nothing")) else {
+        return diff;
+    };
+    let after = picture(data, here, d);
+    thread::sleep(Duration::from_millis(250));
+    match after.is_some_and(|a| &a != was && picture(data, here, d) == Some(a)) {
+        true if unread => "The screen's picture changed.".into(),
+        true => PICTURE.into(),
+        false => diff,
+    }
+}
+
+/// `changes` where only the picture changed; a run's step keeps it, as its element diff can't see it.
+pub(in crate::sim) const PICTURE: &str = "No element read changed, but the screen's picture did: what changed may be one the reader can't see (a web page or a system sheet); screenshot to see it.";
 
 /// An action the owner took the device over in the middle of: what's read after is theirs too.
 pub(in crate::sim) const OWNER: &str =
@@ -85,6 +129,7 @@ const FRAMES_MOST: Duration = Duration::from_secs(2);
 /// 250 ms apart are equal. A `want` not read yet is read again at 50, 100, then every 250 ms, to `most`.
 /// An explicit tap expectation can finish on its proving read during the frame wait.
 /// The owner taking the device over ends it, read afresh after their Continue, as `owner`.
+/// The input went, so a screen that can't be read is no error: it comes back `unread`.
 pub(in crate::sim) fn settled(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -93,7 +138,7 @@ pub(in crate::sim) fn settled(
     most: Duration,
     mut armed: Armed,
     want: Option<&dyn Fn(&Screen) -> bool>,
-) -> Result<Screen, String> {
+) -> Screen {
     let until = Instant::now() + most;
     let left = || until.saturating_duration_since(Instant::now());
     let taken = || live::taken(&d.udid);
@@ -143,7 +188,7 @@ pub(in crate::sim) fn settled(
             quiet = true;
             s
         }
-        None => read_by(data, here, me, d, until)?,
+        None => read_by(data, here, me, d, until).unwrap_or_else(|e| Screen::unread((0.0, 0.0), e)),
     };
     while !quiet && !owner && here() && !left().is_zero() {
         thread::sleep(Duration::from_millis(250).min(left()));
@@ -171,10 +216,11 @@ pub(in crate::sim) fn settled(
     }
     last.settled = quiet;
     last.owner = owner;
+    last.was = armed.was.take();
     if owner {
         drop_kept(me, &d.udid);
     }
-    Ok(last)
+    last
 }
 
 /// The first read holding `want`, read again at 50, 100, then every 250 ms; else the last, at
@@ -213,7 +259,12 @@ fn read_by(
 ) -> Result<Screen, String> {
     loop {
         match read(data, here, me, d) {
-            Err(_) if here() && Instant::now() + Duration::from_millis(100) < until => {
+            // Silent: the read itself waited for it.
+            Err(e)
+                if !e.starts_with(SILENT)
+                    && here()
+                    && Instant::now() + Duration::from_millis(100) < until =>
+            {
                 thread::sleep(Duration::from_millis(100))
             }
             r => return r,
@@ -263,16 +314,46 @@ pub(in crate::sim) fn before(
     d: &Device,
     batch: bool,
 ) -> Result<Screen, String> {
-    let kept = (lock(&KEPT).as_mut()).and_then(|k| k.remove(&(me.to_string(), d.udid.clone())));
-    match kept {
+    match kept(me, &d.udid) {
         Some(s) if batch => Ok(s),
         _ => read(data, here, me, d),
     }
 }
 
+/// `before` for an input that needs no element (a swipe, a key, a page opened): 5 s at most and no
+/// wait for a silent accessibility, else an `unread` screen of the device's own size.
+pub(in crate::sim) fn before_any(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    batch: bool,
+) -> Screen {
+    if let Some(s) = kept(me, &d.udid).filter(|_| batch) {
+        return s;
+    }
+    // Android with a deadline reads only through a reader already running.
+    let by = (!d.android()).then(|| Instant::now() + Duration::from_secs(5));
+    let why = match read_if(data, here, me, d, by, &|_| true) {
+        Ok(Some(s)) => return s,
+        Ok(None) => "It took over 5 s to read.".into(),
+        Err(e) => e,
+    };
+    let shape = &shape::shape(data, &d.udid)["shape"];
+    let side = |k: &str| shape[k].as_f64().unwrap_or(0.0);
+    let turned = d.android() && droid::rotation(d).is_some_and(|r| r % 2 == 1);
+    let size = match turned {
+        true => (side("h"), side("w")),
+        false => (side("w"), side("h")),
+    };
+    Screen::unread(size, why)
+}
+
+fn kept(me: &str, udid: &str) -> Option<Screen> {
+    lock(&KEPT).as_mut()?.remove(&(me.into(), udid.into()))
+}
+
 /// The owner had the device: the last read may not be the screen any more.
 pub(in crate::sim) fn drop_kept(me: &str, udid: &str) {
-    if let Some(k) = lock(&KEPT).as_mut() {
-        k.remove(&(me.to_string(), udid.to_string()));
-    }
+    kept(me, udid);
 }

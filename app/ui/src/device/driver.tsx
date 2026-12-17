@@ -1,23 +1,26 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { HandRaised, Play } from "../icons";
-import { Chat, Stop } from "../icons/thread";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { Spinner } from "../icons";
+import { Stop } from "../icons/thread";
 import { useDaemon } from "../daemon";
-import { RowMark, TAGS } from "../sidebar/row";
+import { TAGS } from "../sidebar/row";
+import { Elapsed } from "./capture";
+import { SURFACE } from "./menus";
 import { hueOf } from "../sidebar/words";
 import { DEVICE_WORDS as W } from "../../../shared/device";
 
 /*
  * Who drives a device, on every view of it (panel, PiP, window): the agent's own cursor, named,
- * on the screen where it last pressed, and a tag under the phone naming the chat and its project, with Open chat and
- * Take over (mockup round 1, C). The chat's project hue colours both, as the sidebar's badge does.
+ * on the screen where it last pressed, and the status pill under the phone ("Bare phone, v3"). The chat's project hue
+ * colours both, as the sidebar's badge does.
  */
 
-/** The chat holding a device: its title, project and hue; `working` while its agent works, `waiting` while the owner has the device. */
-export type Driving = { session: string; title: string; project?: string; hue?: number; working: boolean; waiting: boolean; here: boolean };
+/** The chat holding a device: its title and its project's hue; `working` while its agent works, `waiting` while the owner has the device. */
+export type Driving = { session: string; title: string; hue?: number; working: boolean; waiting: boolean; here: boolean; /** Its agent's step under way, from its to-do list. */ doing?: string };
 
 const hearHash = (listener: () => void) => (addEventListener("hashchange", listener), () => removeEventListener("hashchange", listener));
 // A device window shows no chat, whatever route its main window handed it.
@@ -32,7 +35,8 @@ export function useDriving(holder: string | null | undefined, waiting: boolean):
   const project = row?.project ? projects?.find((each) => each.id === row.project) : undefined;
   // The hue its badge shows: one picked in its settings, else its name's.
   const hue = project ? (project.colour ?? hueOf(project.name, TAGS.length)) : undefined;
-  return { session: holder, title: row?.title || W.agent, project: project?.name, hue, working: row?.mark === "working", waiting, here: shown === holder };
+  const doing = row?.plan?.find((step) => step.status === "in_progress")?.text;
+  return { session: holder, title: row?.title || W.agent, hue, working: row?.mark === "working", waiting, here: shown === holder, doing };
 }
 
 /** The chat, in front: the main window's own hash, or from a device window its main window's. */
@@ -55,58 +59,87 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
 }
 
 /**
- * Under the phone, always while a chat holds it: who, its project, and the ways in, Stop while its agent works; `small` in
- * a PiP, who and its icons alone. Narrow, its buttons wrap under who, and a long project name gives way before the chat's.
- * Take over and Continue only where this view watches the device, so a press reaches it.
+ * Under the phone, one line in the bar's glass: who has the device and what it does now, then the hand-over. A chat's
+ * colour dot (its name in the tip), the spinner while its agent works, Stop, Take over; paused, your turn and Resume;
+ * else you. A recording adds its red dot and time to whichever it shows; its Stop is the bar's alone, as Device Hub's.
+ * Take over and Resume only where this view watches the device, so a press reaches it. In a chat that only looks on (`onOpenChat`), the other chat by name, Working while its agent
+ * drives, and Open chat: its Stop and Take over stay in that chat.
  */
-export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { driving?: Driving; small?: boolean; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void }) {
-  if (!driving) return null;
-  const stop = !driving.waiting && driving.working && onStop;
-  const hand = driving.waiting ? onContinue : onTakeOver;
-  if (small)
-    return (
-      <span data-slot="device-driver" className="flex max-w-full shrink-0 items-center gap-1 rounded-capsule border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
-        <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
-        <span className="min-w-0 truncate font-medium">{driving.title}</span>
-        {driving.waiting ? <span className="shrink-0 text-warning">{W.waits}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
-        {stop && (
-          <TooltipIconButton tooltip={W.stop} size="icon-round" onClick={onStop}>
-            <Stop />
-          </TooltipIconButton>
-        )}
-        {hand && (
-          <TooltipIconButton tooltip={driving.waiting ? W.continue : W.takeOver} size="icon-round" variant="default" onClick={hand}>
-            {driving.waiting ? <Play /> : <HandRaised />}
-          </TooltipIconButton>
-        )}
-      </span>
+export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onOpenChat }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onOpenChat?: () => void }) {
+  const shell = (lead: ReactNode, line: ReactNode, end?: ReactNode) => (
+    <div data-slot="device-status" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
+      {lead}
+      {recording ? (
+        <>
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse" />
+          <Elapsed since={recording} className="shrink-0 font-mono tabular-nums text-destructive" />
+        </>
+      ) : null}
+      <span className="min-w-0 truncate">{line}</span>
+      {end ? <span className="flex shrink-0 items-center gap-0.5">{end}</span> : <span className="pe-2.5" />}
+    </div>
+  );
+  const chat = driving && <ChatDot driving={driving} />;
+  const doing = driving && (driving.doing || (driving.working ? W.working : driving.title));
+  const stop = driving && onStop && (
+    <TooltipIconButton tooltip={W.stopAgent} size="icon-round" onClick={onStop}>
+      <Stop />
+    </TooltipIconButton>
+  );
+  if (driving && onOpenChat)
+    return shell(
+      <>
+        {chat}
+        {driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
+      </>,
+      <>
+        {driving.title}
+        <span className="text-muted-foreground"> · {driving.waiting ? W.waits : W.working}</span>
+      </>,
+      <Button size="xs" variant="soft" onClick={onOpenChat}>{W.openChat}</Button>,
     );
+  if (driving?.waiting)
+    return shell(
+      chat,
+      <>
+        <span className="text-warning">{W.yourTurn}</span>
+        <span className="text-muted-foreground">{W.agentPaused}</span>
+      </>,
+      onContinue && <Button size="xs" onClick={onContinue}>{W.resume}</Button>,
+    );
+  if (driving)
+    return shell(
+      <>
+        {chat}
+        {driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
+      </>,
+      doing,
+      (stop || onTakeOver) && (
+        <>
+          {driving.working && stop}
+          {onTakeOver && <Button size="xs" variant="soft" onClick={onTakeOver}>{W.takeOver}</Button>}
+        </>
+      ),
+    );
+  if (recording) return shell(null, <span className="text-muted-foreground">{W.recording}</span>);
+  return shell(
+    <span className="size-2 shrink-0 rounded-full bg-fill-active" />,
+    <>
+      {W.you}
+      <span className="text-muted-foreground">{W.noChat}</span>
+    </>,
+  );
+}
+
+/** The chat's colour, its name in the tip; a click opens it. */
+export function ChatDot({ driving, className = "size-2", tip = driving.title }: { driving: Driving; className?: string; tip?: string }) {
   return (
-    // The pen's agent pill (brigadier.pen Q5726): one glass capsule, the hand back as blue words.
-    <span data-slot="device-driver" className="glass flex max-w-full min-h-control-md shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-capsule py-1 ps-3 pe-1 text-xs">
-      <span className="flex min-w-0 items-center gap-1.5 pe-1">
-        <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
-        <span className="min-w-12 truncate font-medium">{driving.title}</span>
-        {driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
-        {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
-      </span>
-      <span className="flex shrink-0 items-center gap-0.5">
-        {!driving.here && (
-          <TooltipIconButton tooltip={W.openChat} size="icon-round" onClick={() => openChat(driving.session)}>
-            <Chat />
-          </TooltipIconButton>
-        )}
-        {stop && (
-          <TooltipIconButton tooltip={W.stop} size="icon-round" onClick={onStop}>
-            <Stop />
-          </TooltipIconButton>
-        )}
-        {hand && (
-          <Button size="xs" variant="link-blue" className="font-semibold" onClick={hand}>
-            {driving.waiting ? W.continue : W.takeOver}
-          </Button>
-        )}
-      </span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        delay={0}
+        render={<button type="button" aria-label={tip} onClick={() => openChat(driving.session)} className={cx("shrink-0 cursor-pointer rounded-full", className, driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />}
+      />
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
   );
 }

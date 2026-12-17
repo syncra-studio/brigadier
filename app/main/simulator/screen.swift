@@ -17,12 +17,33 @@ import VideoToolbox
 
 final class Frames {
   static var all: [String: Frames] = [:]
-  /// Each device's quarter turns from upright that Rotate made (main.swift).
-  static var turns: [String: Int] = [:]
+  /// Each device's quarter turns left from upright that Rotate asked for (main.swift), till the device has it.
+  static var asked: [String: (turns: Int, until: DispatchTime)] = [:]
   static let lock = NSLock()
+
+  /// The device's quarter turns left from upright, as backboardd holds it: a turn made in Simulator.app, by an agent or
+  /// in an earlier run counts as one made here. Rotate's own counts at once, as the device can take a moment to hear it.
+  static func turns(_ device: NSObject) -> Int {
+    typealias G = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<UInt64>, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+    let get = "darwinNotificationGetState:name:error:"
+    var state: UInt64 = 0
+    var error: NSError?
+    let read = (try? Private.imp(device, get, as: G.self)(device, NSSelectorFromString(get), &state, "com.apple.backboardd.orientation", &error)) == true
+    // UIDeviceOrientation's portrait (or unknown, as a fresh boot has), upside down, landscape left and right; face up or down keeps the last.
+    let seen = read ? [0: 0, 1: 0, 3: 1, 2: 2, 4: 3][Int(state)] : nil
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    lock.lock()
+    defer { lock.unlock() }
+    if let ask = asked[udid], seen != ask.turns, DispatchTime.now() < ask.until { return ask.turns }
+    asked[udid] = nil
+    if let seen { known[udid] = seen }
+    return known[udid] ?? 0
+  }
+  private static var known: [String: Int] = [:]
 
   let id: String
   let udid: String
+  let device: NSObject
   let queue: DispatchQueue
   let descriptors: [NSObject]
   let uuid = UUID()
@@ -49,12 +70,15 @@ final class Frames {
   var handed: [String: IOSurfaceID] = [:]
   /// The size and turn the app's views last heard, so they hear each change once.
   var told: [Int]?
+  /// The turn the last frame carried.
+  private var sent: Int?
   private var lastSurface = DispatchTime.now()
 
   init(id: String, device: NSObject, side: Int, encode: Bool) throws {
     self.id = id
     self.side = side
     self.encode = encode
+    self.device = device
     udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     queue = DispatchQueue(label: "frames.\(id)", qos: .userInteractive)
     idle = DispatchSource.makeTimerSource(queue: queue)
@@ -216,16 +240,16 @@ final class Frames {
     guard let surface = current else { return true }
     let stamp = (IOSurfaceGetID(surface), IOSurfaceGetSeed(surface))
     let fresh = sinks.keys.contains { handed[$0] != stamp.0 } || (!sinks.isEmpty && told == nil)
-    if let seed, seed == stamp, !key, !fresh { return false }
+    // The framebuffer stays in the panel's frame when the device turns: the page turns the picture, as
+    // Simulator.app turns its window. A turn whose screen doesn't redraw (the home screen) is sent too.
+    let turn = Frames.turns(device)
+    let turned = turn != sent
+    sent = turn
+    if let seed, seed == stamp, !key, !fresh, !turned { return false }
     let moved = seed.map { $0 != stamp } ?? true
     seed = stamp
     let w = IOSurfaceGetWidth(surface), h = IOSurfaceGetHeight(surface)
     guard w > 0, h > 0 else { return true }
-    // The framebuffer stays in the panel's frame when the device turns: the page turns the picture, as
-    // Simulator.app turns its window.
-    Frames.lock.lock()
-    let turn = Frames.turns[udid] ?? 0
-    Frames.lock.unlock()
     hand(surface, moved: moved, turn: turn)
     guard encode else {
       key = false

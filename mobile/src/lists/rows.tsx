@@ -21,7 +21,7 @@ import { Tilt, Turn } from "./motion";
 export { FoldCell } from "./motion";
 
 // The tiles' hues in theme.css's order, which is the desktop's TAGS (sidebar/row.tsx) [D283].
-const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
+export const TILES = Object.keys(color).filter((name) => name.startsWith("tile") && name !== "tileInk").map((name) => color[name]!);
 
 /**
  * An SVG logo as the desktop's <img> draws it, which react-native-svg doesn't on its own: a root sized but with no

@@ -5,7 +5,7 @@
 use super::{BootError, lock};
 use brigadier_core::adapters::setup;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
@@ -22,6 +22,8 @@ pub(super) struct Device {
     pub booting: bool,
     /// An Android emulator's adb serial while it runs; iOS has none.
     pub serial: Option<String>,
+    /// When an iOS simulator was last booted (simctl's ISO time), none if it never was.
+    pub used: Option<String>,
 }
 
 impl Device {
@@ -33,6 +35,8 @@ impl Device {
 /// Xcode 27 is Apple Silicon macOS only; Windows, Linux and Intel Macs only run Android emulators.
 pub(super) const NO_IOS: bool = !cfg!(all(target_os = "macos", target_arch = "aarch64"));
 pub(super) const INTEL: &str = "iOS Simulators need an Apple Silicon Mac with Xcode 27.2.";
+/// What simctl can't run without: told with what the agent can do instead.
+const NO_XCODE: &str = "Not sent: iOS Simulators need Xcode, which isn't set up on this Mac. Ask the owner to install it in Extensions › Simulators, then run this again; `brigadier sim boot android` needs no Xcode.";
 
 /// `simctl <args>`'s output, or its words on a failure.
 pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
@@ -43,18 +47,24 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
     c.arg("simctl").args(args);
     let o = setup::run(&mut c, secs).map_err(|e| match e.as_str() {
         e if e.starts_with("timed out") => format!("`simctl {}` {e}.", args[0]),
-        e => format!("Couldn't run simctl ({e}): is Xcode installed and chosen in `xcode-select`?"),
+        _ => NO_XCODE.into(),
     })?;
     match o.status.success() {
         true => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
         false => {
             let err = String::from_utf8_lossy(&o.stderr);
             // CoreSimulator puts its reason ("current state: Shutdown") on the second line.
+            // `simctl io` notes what it detected and chose first; those aren't the reason.
             let lines: Vec<&str> = (err.lines())
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
+                .filter(|l| {
+                    !l.is_empty() && !l.starts_with("Detected file type") && !l.starts_with("Note:")
+                })
                 .take(2)
                 .collect();
+            if lines.first().is_some_and(|l| l.starts_with("xcrun: error")) {
+                return Err(NO_XCODE.into());
+            }
             let line = if lines.is_empty() {
                 "it failed".into()
             } else {
@@ -84,6 +94,8 @@ pub(super) fn devices() -> Result<Vec<Device>, String> {
                 booted: d["state"] == "Booted",
                 booting: d["state"] == "Booting",
                 serial: None,
+                // Xcode 27.2 names it lastUsedAt; older ones lastBootedAt.
+                used: (d["lastUsedAt"].as_str().or(d["lastBootedAt"].as_str())).map(String::from),
             });
         }
     }
@@ -108,15 +120,16 @@ fn os_of(runtime: &str) -> Option<String> {
 /// The devices settled since this daemon started.
 static SETTLED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// Boots `udid` and waits until it has finished booting; then `settle`.
-pub(super) fn boot(udid: &str) -> Result<(), String> {
-    up(udid)?;
-    settle(udid)
-}
-
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
-/// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
-pub(super) fn up(udid: &str) -> Result<(), BootError> {
+/// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once). One that
+/// doesn't finish is shut down if Brigadier started it (`mine`), else left booting.
+/// A stop (`here` false) ends the wait, and the boot too if Brigadier started it.
+pub(super) fn up(
+    data: &std::path::Path,
+    here: &dyn Fn() -> bool,
+    udid: &str,
+    mine: bool,
+) -> Result<(), BootError> {
     lock(&SETTLED).get_or_insert_default().remove(udid);
     if NO_IOS {
         return Err(INTEL.into());
@@ -127,9 +140,7 @@ pub(super) fn up(udid: &str) -> Result<(), BootError> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let mut child = brigadier_frames::spawn::alone(&mut c).map_err(|e| {
-        format!("Couldn't run simctl ({e}): is Xcode installed and chosen in `xcode-select`?")
-    })?;
+    let mut child = brigadier_frames::spawn::alone(&mut c).map_err(|_| NO_XCODE)?;
     if let Some(out) = child.stdout.take() {
         let id = udid.to_string();
         thread::spawn(move || {
@@ -156,7 +167,7 @@ pub(super) fn up(udid: &str) -> Result<(), BootError> {
     }
     let limit = Duration::from_secs(240);
     let until = Instant::now() + limit;
-    loop {
+    let failed: String = loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(_)) => {
@@ -164,27 +175,40 @@ pub(super) fn up(udid: &str) -> Result<(), BootError> {
                     .recv_timeout(Duration::from_millis(250))
                     .ok()
                     .flatten();
-                return Err(reason
-                    .unwrap_or_else(|| "The simulator stopped while booting.".into())
-                    .into());
+                break match reason {
+                    Some(r) if r.starts_with("xcrun: error") => NO_XCODE.into(),
+                    r => r.unwrap_or_else(|| "The simulator stopped while booting.".into()),
+                };
             }
             Err(e) => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
-                return Err(format!("Couldn't check the simulator's boot status: {e}").into());
+                break format!("Couldn't check the simulator's boot status: {e}");
             }
-            Ok(None) if Instant::now() > until => {
+            Ok(None) if Instant::now() > until || !here() => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
-                return Err(BootError::timeout(limit, false));
+                let stopped = mine && shutdown(udid).is_ok();
+                if stopped {
+                    super::records::unbooted(data, udid);
+                }
+                let mut e: BootError = match here() {
+                    true => BootError::timeout(limit, stopped),
+                    false if stopped => super::emulator::STOPPED.into(),
+                    false => "Stopped.".into(),
+                };
+                e.timed_out |= !stopped; // Still coming up: Brigadier's to shut down.
+                return Err(e);
             }
             Ok(None) => thread::sleep(Duration::from_millis(250)),
         }
-    }
+    };
+    let _ = mine.then(|| shutdown(udid)); // One Brigadier started isn't left half up.
+    Err(failed.into())
 }
 
 /// Waits until `udid` answers promptly: right after a boot its calls hang for about a minute.
-pub(super) fn settle(udid: &str) -> Result<(), String> {
+pub(super) fn settle(here: &dyn Fn() -> bool, udid: &str) -> Result<(), String> {
     if lock(&SETTLED).get_or_insert_default().contains(udid) {
         return Ok(());
     }
@@ -196,6 +220,9 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
             lock(&SETTLED).get_or_insert_default().insert(udid.into());
             return Ok(());
         }
+        if !here() {
+            return Err("Stopped.".into());
+        }
         if Instant::now() > until {
             return Err(
                 "The simulator booted but still doesn't answer promptly; try again in a minute."
@@ -206,12 +233,92 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
     }
 }
 
+/// The clipboard syncs running: each device's devicectl pid.
+static SYNCS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// The Mac's clipboard and `udid`'s kept the same both ways, with Xcode's own `devicectl
+/// pasteboard sync-with-host`, as Device Hub does: one per device, started again each time its
+/// session ends till the device is down. A UDID only: an AVD name is no simulator.
+pub(super) fn sync_clipboard(data: &std::path::Path, udid: &str) {
+    let uuid = udid.len() == 36 && udid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+    if NO_IOS || !uuid || lock(&SYNCS).get_or_insert_default().contains_key(udid) {
+        return;
+    }
+    lock(&SYNCS).get_or_insert_default().insert(udid.into(), 0);
+    let (udid, notes) = (udid.to_string(), clipboard_notes(data));
+    thread::spawn(move || {
+        loop {
+            let at = Instant::now();
+            let mut c = Command::new("/usr/bin/xcrun");
+            // Ten minutes a session, so one a crash leaves ends soon; devicectl's own --timeout
+            // must be longer.
+            c.args(["devicectl", "--timeout", "660", "device", "pasteboard"])
+                .args([
+                    "sync-with-host",
+                    "--session-timeout",
+                    "600",
+                    "--device",
+                    &udid,
+                ])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            let Ok(mut child) = brigadier_frames::spawn::grouped(&mut c) else {
+                break;
+            };
+            lock(&SYNCS)
+                .get_or_insert_default()
+                .insert(udid.clone(), child.id());
+            // Its own group outlives the daemon: noted so the app's quit ends it.
+            let start = brigadier_frames::procs::info(child.id() as i32).map_or(0, |p| p.start_us);
+            let _ = std::fs::create_dir_all(&notes);
+            let note = notes.join(&udid);
+            let _ = std::fs::write(&note, format!("{} {start}", child.id()));
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&note);
+            // Over at once: the device is down, or devicectl can't sync it.
+            let stopped = !lock(&SYNCS).get_or_insert_default().contains_key(&udid);
+            if stopped || at.elapsed() < Duration::from_secs(30) {
+                break;
+            }
+        }
+        lock(&SYNCS).get_or_insert_default().remove(&udid);
+    });
+}
+
+fn clipboard_notes(data: &std::path::Path) -> std::path::PathBuf {
+    data.join("sim-records/clipboard")
+}
+
+/// Every clipboard sync still running ends (sim::end_clipboard_syncs).
+pub(super) fn end_clipboard_syncs(data: &std::path::Path) {
+    let Ok(dir) = std::fs::read_dir(clipboard_notes(data)) else {
+        return;
+    };
+    for f in dir.filter_map(Result::ok).map(|e| e.path()) {
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        if let Some((pid, start)) = text.split_once(' ')
+            && let (Ok(pid), Ok(start)) = (pid.parse::<i32>(), start.parse::<u64>())
+            && brigadier_frames::procs::info(pid).is_some_and(|p| p.start_us == start)
+        {
+            brigadier_frames::procs::kill_group(pid, start);
+        }
+        let _ = std::fs::remove_file(f);
+    }
+}
+
 /// Shuts `udid` down; one still booting or shutting down (CoreSimulator's 405) is asked again
 /// for up to 15 s, and one already down or gone is done.
 pub(super) fn shutdown(udid: &str) -> Result<(), String> {
     super::control::stop_for_shutdown(udid);
+    super::control::stop_route(udid);
     super::live::shutting_down(udid);
     lock(&SETTLED).get_or_insert_default().remove(udid);
+    if let Some(pid) = lock(&SYNCS).get_or_insert_default().remove(udid)
+        && pid != 0
+    {
+        brigadier_frames::spawn::kill_tree(pid);
+    }
     let until = Instant::now() + Duration::from_secs(15);
     loop {
         match run(&["shutdown", udid], 60) {
@@ -258,11 +365,10 @@ pub(super) fn install(udid: &str, app: &str) -> Result<Option<(String, bool)>, S
 
 /// The bundle id an installed app's folder names.
 pub(super) fn bundle_of(app: &std::path::Path) -> Option<String> {
-    let o = Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
-        .arg(app.join("Info.plist"))
-        .output()
-        .ok()?;
+    let mut c = Command::new("/usr/bin/plutil");
+    c.args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(app.join("Info.plist"));
+    let o = setup::run(&mut c, 15).ok()?;
     let id = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !id.is_empty()).then_some(id)
 }
@@ -275,11 +381,10 @@ pub(super) fn app_key(udid: &str, bundle: &str, key: &str) -> Option<String> {
 
 fn app_value(udid: &str, bundle: &str, key: &str, format: &str) -> Option<String> {
     let dir = run(&["get_app_container", udid, bundle, "app"], 30).ok()?;
-    let o = Command::new("/usr/bin/plutil")
-        .args(["-extract", key, format, "-o", "-"])
-        .arg(std::path::Path::new(dir.trim()).join("Info.plist"))
-        .output()
-        .ok()?;
+    let mut c = Command::new("/usr/bin/plutil");
+    c.args(["-extract", key, format, "-o", "-"])
+        .arg(std::path::Path::new(dir.trim()).join("Info.plist"));
+    let o = setup::run(&mut c, 15).ok()?;
     let v = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !v.is_empty()).then_some(v)
 }
@@ -387,5 +492,9 @@ pub(super) fn location(udid: &str, at: &str) -> Result<String, String> {
         "clear" => run(&["location", udid, "clear"], 30)?,
         _ => run(&["location", udid, "set", at], 30)?,
     };
-    Ok(format!("Done: the location is {at}."))
+    // The simulator can't be asked where it is, so this isn't read back.
+    Ok(match at {
+        "clear" => "Sent: the location is cleared.".into(),
+        _ => format!("Sent: the location is {at}, for apps that ask for it."),
+    })
 }

@@ -12,13 +12,15 @@ mod route;
 mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
-pub(super) use record::{recording, stop_for_shutdown};
-pub(super) use route::{place, stop as stop_route};
+pub(super) use record::{end_by, finish_left, recording, save, saved, stop_for_shutdown};
+pub(super) use route::{
+    ended as routes_ended, place, running as routing, started_by as route_by, stop as stop_route,
+};
 use serde_json::{Value, json};
 pub(super) use set::set;
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -30,9 +32,20 @@ const SCALE_KEYS: [&str; 3] = [
     "animator_duration_scale",
 ];
 
-/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`; `control: "set"` with
-/// `what` and its `value` words.
+/// `{"op": "sim_control", "device", "session"?, "control", "value"?, "path"?, "text"?}`; `control:
+/// "set"` with `what` and its `value` words. A panel's `session` that only looks (holder::looking)
+/// may read the device, never change or capture it, as its greyed bar says.
 pub fn control(data: &Path, req: &Value) -> Value {
+    let reads = ["conditions", "toggles", "clipboard", "hit", "shot"];
+    if !reads.contains(&req["control"].as_str().unwrap_or(""))
+        && super::holder::looking(
+            req["session"].as_str(),
+            req["device"].as_str().unwrap_or(""),
+        )
+        .is_some()
+    {
+        return json!({"ok": false, "looking": true, "error": super::holder::LOOKING});
+    }
     if let Some(done) = super::tools::quick(data, req) {
         return done;
     }
@@ -48,6 +61,17 @@ pub fn control(data: &Path, req: &Value) -> Value {
     if !d.booted {
         if what == "shutdown" {
             stop_for_shutdown(&d.udid);
+            // One still starting is up enough to stop.
+            let done = match d.booting {
+                true if d.android() => emulator::end_starting(&d.udid),
+                true => simctl::shutdown(&d.udid),
+                false => return json!({"ok": true}),
+            };
+            if let Err(e) = done {
+                return json!({"ok": false, "error": e});
+            }
+            super::records::unbooted(data, &d.udid);
+            super::holder::clear_device(&d.udid);
             return json!({"ok": true});
         }
         // If a device went off while recording, still finalize and clean up its recording slot.
@@ -99,7 +123,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Some(serial) if d.android() && what == "button" => {
             super::live::owner_pressed(&d.udid);
             // An agent's two fingers running in the helper lift at their next step (input.rs).
-            if let Ok(mut take) = droid::target(&d) {
+            if let Ok(mut take) = droid::target(data, &d) {
                 take["op"] = "take".into();
                 let _ = helper::post(take);
             }
@@ -193,25 +217,28 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
         "clipboard" => Ok(json!({"text": simctl::run(&["pbpaste", udid], 30)?})),
         "setClipboard" => {
             let mut c = Command::new("/usr/bin/xcrun");
-            c.args(["simctl", "pbcopy", udid]).stdin(Stdio::piped());
-            let mut child = c.spawn().map_err(|e| format!("Couldn't run simctl: {e}"))?;
-            use std::io::Write;
+            c.args(["simctl", "pbcopy", udid]);
             let text = req["text"].as_str().unwrap_or("");
-            let _ = child.stdin.take().map(|mut s| s.write_all(text.as_bytes()));
-            match child.wait() {
-                Ok(s) if s.success() => Ok(json!({})),
-                _ => Err("simctl pbcopy failed.".into()),
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            match brigadier_core::adapters::setup::run_fed(&mut c, 30, &stop, Some(text)) {
+                Ok(o) if o.status.success() => Ok(json!({})),
+                _ => Err("The clipboard couldn't be set: try again.".into()),
             }
         }
         "screenshot" => {
-            let file = record::desktop("Screenshot", &d.name, "png", true);
-            if let Err(e) = ran(&["io", udid, "screenshot", &file.to_string_lossy()]) {
-                let _ = std::fs::remove_file(&file);
-                return Err(e);
-            }
-            Ok(json!({"path": file}))
+            let part = record::part(data, udid, "png");
+            let made = ran(&[
+                "io",
+                udid,
+                "screenshot",
+                "--mask=black",
+                &part.to_string_lossy(),
+            ])
+            .and_then(|_| record::place(&part, "Screenshot", &d.name));
+            let _ = std::fs::remove_file(&part);
+            Ok(json!({"path": made?}))
         }
-        "record" if req["value"] == true => record::ios(d),
+        "record" if req["value"] == true => record::ios(data, d, req),
         "record" => record::finish(d),
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
@@ -233,7 +260,7 @@ fn droid(
         android::shell(serial, &all, 30).map(drop)
     };
     let grpc = |op: &str| {
-        let mut call = droid::target(d)?;
+        let mut call = droid::target(data, d)?;
         call["op"] = op.into();
         call["text"] = req["text"].clone();
         helper::call(data, &|| true, call, Duration::from_secs(10))
@@ -341,17 +368,26 @@ fn droid(
         "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
         "setClipboard" => grpc("setClipboard").map(|_| json!({})),
         "screenshot" => {
-            let file = record::desktop("Screenshot", &d.name, "png", true);
-            if let Err(e) = android::screenshot(serial, &file.to_string_lossy()) {
-                let _ = std::fs::remove_file(&file);
-                return Err(e);
-            }
-            Ok(json!({"path": file}))
+            let part = record::part(data, &d.udid, "png");
+            let made = android::screenshot(serial, &part.to_string_lossy())
+                .and_then(|_| record::place(&part, "Screenshot", &d.name));
+            let _ = std::fs::remove_file(&part);
+            Ok(json!({"path": made?}))
         }
-        "record" if req["value"] == true => record::droid(serial, d),
+        "record" if req["value"] == true => record::droid(data, serial, d, req),
         "record" => record::finish(d),
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),
+    }
+}
+
+/// A simulator this boot started has Face ID or Touch ID enrolled, so passkeys work: once it has
+/// settled, as BiometricKit clears what's sent while it starts.
+pub(super) fn enroll(data: &Path, d: &simctl::Device) {
+    if !d.booted
+        && let Err(e) = ios::enroll(data, &d.udid)
+    {
+        eprintln!("brigadier: {} has no Face ID enrolled: {e}", d.name);
     }
 }
 
@@ -368,17 +404,39 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     if !session.is_empty() {
         super::holder::try_lease(data, session, device);
     }
-    let _booting = Booting::start(device);
-    // Booted here or adopted already up: tracked till no live session uses it.
-    super::records::adopt(data, session, &d.udid);
+    let _booting = (!d.booted).then(|| Booting::start(device));
+    // Started here: Brigadier's to shut down. One already up is the owner's and stays up.
+    let mine = !d.booted && !d.booting;
+    if mine {
+        super::records::booted(data, &d.udid);
+    }
+    if !session.is_empty() {
+        super::records::used(data, session, &d.udid);
+    }
     // The helper can stream once bootstatus finishes. Agent commands settle before they run.
     let done = match d.android() {
-        true if !d.booted => emulator::boot(data, &d.udid).map(drop),
+        true if !d.booted => emulator::boot(data, &|| true, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(&d.udid),
+        false => simctl::up(data, &|| true, &d.udid, mine).inspect(|_| {
+            simctl::sync_clipboard(data, &d.udid);
+            let (data, d) = (data.to_path_buf(), d.clone());
+            std::thread::spawn(move || {
+                let _ = simctl::settle(&|| true, &d.udid);
+                enroll(&data, &d);
+            });
+        }),
     };
+    if mine {
+        super::records::stamp(data, &d.udid);
+    }
     match done {
         Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e.reason, "timedOut": e.timed_out}),
+        Err(e) => {
+            // One still coming up past the time limit stays Brigadier's to shut down.
+            if mine && !e.timed_out {
+                super::records::unbooted(data, &d.udid);
+            }
+            json!({"ok": false, "error": e.reason, "timedOut": e.timed_out})
+        }
     }
 }

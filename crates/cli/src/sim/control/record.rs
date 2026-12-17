@@ -1,31 +1,128 @@
 //! Device screenshots' Desktop naming and screen recordings (iOS `simctl recordVideo` and Android
-//! `screenrecord`, with `emu screenrecord` fallback for older Android images).
+//! `screenrecord`, with `emu screenrecord` fallback for older Android images). Each is made out of
+//! sight (`part`) and shows in its folder only once, whole (`place`), as Apple's Simulator does.
+
+mod run;
 
 use super::super::{android, lock, simctl};
+use brigadier_frames::procs;
+use run::{pull_android, spawn_ready, wait_child};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, mpsc};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ON_DEVICE: &str = "/sdcard/.brigadier-rec";
 
 struct Active {
     child: Option<Child>,
+    /// Where it's written while it runs (`part`).
     file: PathBuf,
+    /// The device's name, for the Desktop name, or the agent's own file it's moved to.
+    name: String,
+    into: Option<PathBuf>,
     started: SystemTime,
     /// Android adb serial (both on-device and `emu screenrecord` fallback).
     serial: Option<String>,
     /// Android on-device recording path, if using guest `screenrecord`.
     remote: Option<String>,
+    /// Where it's noted while it runs (`note`).
+    note: PathBuf,
+    /// The agent's session that started it, and that session's turn then; None: the owner's own.
+    by: Option<(String, Option<String>)>,
 }
 
+impl Active {
+    /// One starting now, for `req`'s `into` and `by` (and its `turn`).
+    fn of(note: PathBuf, name: &str, req: &Value) -> Active {
+        let by = (req["by"].as_str()).map(|s| (s.into(), req["turn"].as_str().map(String::from)));
+        let (child, file, serial, remote) = (None, PathBuf::new(), None, None);
+        let (name, started) = (name.into(), SystemTime::now());
+        let into = req["into"].as_str().map(PathBuf::from);
+        Active {
+            child,
+            file,
+            name,
+            into,
+            started,
+            serial,
+            remote,
+            note,
+            by,
+        }
+    }
+}
+
+/// Every recording running, by device: the one record of who started each, which every way of
+/// stopping one clears.
 static RECORDING: Mutex<Option<HashMap<String, Active>>> = Mutex::new(None);
-/// Held only while picking and reserving a free Desktop filename.
-static NAMES: Mutex<()> = Mutex::new(());
+/// By session, its recordings taken out of `RECORDING` and not yet saved.
+static SAVING: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+static SAVED: Condvar = Condvar::new();
+
+/// A recording taken out of the record to be finished (`save`); one an agent started counts as
+/// being saved till it's dropped, so `saved` waits for it. Its device's views hear it ended then.
+pub(in crate::sim) struct Taken(Active, String);
+
+/// `udid`'s recording out of `all`, its note gone.
+fn take(all: &mut HashMap<String, Active>, udid: &str) -> Option<Taken> {
+    let a = all.remove(udid)?;
+    let _ = fs::remove_file(&a.note);
+    if let Some((s, _)) = &a.by {
+        *lock(&SAVING)
+            .get_or_insert_default()
+            .entry(s.clone())
+            .or_default() += 1;
+    }
+    Some(Taken(a, udid.into()))
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        super::super::live::tell_state(&self.1);
+        let Some((s, _)) = &self.0.by else { return };
+        let mut all = lock(&SAVING);
+        let all = all.get_or_insert_default();
+        if all.get_mut(s).is_some_and(|n| {
+            *n -= 1;
+            *n == 0
+        }) {
+            all.remove(s);
+        }
+        SAVED.notify_all();
+    }
+}
+
+/// Session `me`'s recordings `which` picks (by device and the turn it started them in), out of the
+/// record at once, each to be finished with `save`.
+pub(in crate::sim) fn end_by(me: &str, which: impl Fn(&str, Option<&str>) -> bool) -> Vec<Taken> {
+    let mut all = lock(&RECORDING);
+    let all = all.get_or_insert_default();
+    let mine: Vec<String> = (all.iter())
+        .filter(|(u, a)| (a.by.as_ref()).is_some_and(|(s, t)| s == me && which(u, t.as_deref())))
+        .map(|(u, _)| u.clone())
+        .collect();
+    mine.iter().filter_map(|u| take(all, u)).collect()
+}
+
+/// Waits, up to 3 minutes, till every recording session `me` started that's being finished is saved.
+pub(in crate::sim) fn saved(me: &str) {
+    let until = Instant::now() + Duration::from_secs(180);
+    let mut all = lock(&SAVING);
+    while all.as_ref().is_some_and(|a| a.contains_key(me)) {
+        let Some(left) = until.checked_duration_since(Instant::now()) else {
+            return;
+        };
+        all = SAVED
+            .wait_timeout(all, left)
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
+    }
+}
 
 /// When the active recording started (ms since epoch), ignoring in-flight startup placeholders.
 pub(in crate::sim) fn recording(udid: &str) -> Option<u64> {
@@ -43,16 +140,7 @@ pub(super) fn start_slot(udid: &str) -> Result<(), String> {
     if all.contains_key(udid) {
         return Err("This device is already recording.".into());
     }
-    all.insert(
-        udid.into(),
-        Active {
-            child: None,
-            file: PathBuf::new(),
-            started: SystemTime::now(),
-            serial: None,
-            remote: None,
-        },
-    );
+    all.insert(udid.into(), Active::of(PathBuf::new(), "", &Value::Null));
     Ok(())
 }
 
@@ -76,133 +164,75 @@ pub(super) fn wait_starting(udid: &str) {
     }
 }
 
-fn desk() -> PathBuf {
-    let dir = std::env::home_dir().unwrap_or_default().join("Desktop");
+/// A new file to write `udid`'s capture in while it's made: in Brigadier's own folder, on the
+/// Desktop's volume, so `place` moves it whole in one step.
+pub(super) fn part(data: &Path, udid: &str, ext: &str) -> PathBuf {
+    let dir = parts(data);
     let _ = fs::create_dir_all(&dir);
-    dir
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    dir.join(format!("{udid}-{at}.{ext}"))
 }
 
-/// Allocates a free Desktop filename: "<kind> <device> <date time>[ <n>].<ext>".
-/// `reserve` atomically creates the file under the names lock so parallel screenshots never collide.
-pub(super) fn desktop(kind: &str, name: &str, ext: &str, reserve: bool) -> PathBuf {
-    let stamp = Command::new("date")
-        .arg("+%Y-%m-%d at %H.%M.%S")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-                .to_string()
-        });
+/// Links finished `part` onto the Desktop whole, at a free name as Device Hub names its captures:
+/// "<kind> <device> <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<ext>".
+pub(super) fn place(part: &Path, kind: &str, name: &str) -> Result<PathBuf, String> {
+    let ext = part.extension().unwrap_or_default().to_string_lossy();
+    let stamp = stamp();
     let clean = name.replace(|c: char| !c.is_alphanumeric() && !" .()".contains(c), "-");
-    let dir = desk();
-    let _one = lock(&NAMES);
+    let dir = std::env::home_dir().unwrap_or_default().join("Desktop");
+    let _ = fs::create_dir_all(&dir);
     for n in 1u32.. {
-        let candidate = match n {
+        let to = match n {
             1 => dir.join(format!("{kind} {clean} {stamp}.{ext}")),
             n => dir.join(format!("{kind} {clean} {stamp} {n}.{ext}")),
         };
-        if reserve {
-            if OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&candidate)
-                .is_ok()
-            {
-                return candidate;
+        match fs::hard_link(part, &to) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Ok(()) => {}
+            // Another volume.
+            Err(_) if !to.exists() => {
+                moved(part, &to).map_err(|e| format!("Couldn't save it to the Desktop: {e}"))?
             }
-        } else if !candidate.exists() {
-            return candidate;
+            Err(_) => continue,
         }
+        let _ = fs::remove_file(part);
+        return Ok(to);
     }
     unreachable!()
 }
 
-fn wait_child(child: &mut Child, limit: Duration) {
-    let until = Instant::now() + limit;
-    while Instant::now() < until {
-        if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
+/// `from` moved to `to` whole: renamed, or from another volume copied in hidden beside it, then
+/// renamed in, so a half copy never shows.
+fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let hidden = to.with_file_name(format!(".{name}.part"));
+    let done = fs::copy(from, &hidden).and_then(|_| fs::rename(&hidden, to));
+    let _ = fs::remove_file(&hidden);
+    done?;
+    let _ = fs::remove_file(from);
+    Ok(())
 }
 
-/// Spawns `cmd`, waits up to `timeout` for a line containing `ready` on its piped stream,
-/// and keeps draining that stream in the background so the child never blocks on a full pipe.
-fn spawn_ready(
-    mut cmd: Command,
-    ready: &str,
-    timeout: Duration,
-    read_stdout: bool,
-) -> Result<Child, String> {
-    if read_stdout {
-        cmd.stdout(Stdio::piped()).stderr(Stdio::null());
-    } else {
-        cmd.stdout(Stdio::null()).stderr(Stdio::piped());
-    }
-    cmd.stdin(Stdio::null());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Couldn't start recording: {e}"))?;
-    let (tx, rx) = mpsc::channel::<String>();
-    if read_stdout {
-        let pipe = child
-            .stdout
-            .take()
-            .ok_or("Couldn't read recorder output.")?;
-        std::thread::spawn(move || {
-            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-                let _ = tx.send(line);
-            }
-        });
-    } else {
-        let pipe = child
-            .stderr
-            .take()
-            .ok_or("Couldn't read recorder output.")?;
-        std::thread::spawn(move || {
-            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-                let _ = tx.send(line);
-            }
-        });
-    }
-    let deadline = Instant::now() + timeout;
-    let mut seen = Vec::new();
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        match rx.recv_timeout(left) {
-            Ok(line) => {
-                if line.contains(ready) {
-                    // Keep draining so the writer never blocks on a full pipe.
-                    std::thread::spawn(move || while rx.recv().is_ok() {});
-                    return Ok(child);
-                }
-                let trimmed = line.trim();
-                if !trimmed.is_empty() && seen.len() < 4 {
-                    seen.push(trimmed.to_string());
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    let detail = if seen.is_empty() {
-        "Recorder didn't start in time.".into()
-    } else {
-        seen.join(" ")
-    };
-    Err(detail)
+/// Now in local time, as "dd-MM-yyyy at HH.mm.ss".
+fn stamp() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let t = brigadier_core::os::local_time(secs as i64);
+    let (y, mo, d) = (t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    let (h, mi, s) = (t.tm_hour, t.tm_min, t.tm_sec);
+    format!("{d:02}-{mo:02}-{y} at {h:02}.{mi:02}.{s:02}")
 }
 
-/// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`.
-pub(super) fn ios(d: &simctl::Device) -> Result<Value, String> {
-    let file = desktop("Screen Recording", &d.name, "mp4", false);
+/// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`, for `into`
+/// (an agent's, in its session) or the Desktop.
+pub(super) fn ios(data: &Path, d: &simctl::Device, req: &Value) -> Result<Value, String> {
+    let file = part(data, &d.udid, "mp4");
     let mut cmd = Command::new("/usr/bin/xcrun");
     cmd.args([
         "simctl",
@@ -214,22 +244,27 @@ pub(super) fn ios(d: &simctl::Device) -> Result<Value, String> {
     ])
     .arg(&file);
     let child = spawn_ready(cmd, "Recording started", Duration::from_secs(20), false)?;
-    lock(&RECORDING).get_or_insert_default().insert(
-        d.udid.clone(),
+    let a = Active::of(note(data, &d.udid), &d.name, req);
+    Ok(begin(
+        &d.udid,
         Active {
             child: Some(child),
             file,
-            started: SystemTime::now(),
-            serial: None,
-            remote: None,
+            ..a
         },
-    );
-    Ok(json!({}))
+    ))
 }
 
 /// Starts a full-resolution `.mp4` via Android `screenrecord`; falls back to `emu screenrecord` `.webm`.
-pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
-    let mut file = desktop("Screen Recording", &d.name, "mp4", false);
+pub(super) fn droid(
+    data: &Path,
+    serial: &str,
+    d: &simctl::Device,
+    req: &Value,
+) -> Result<Value, String> {
+    let mut file = part(data, &d.udid, "mp4");
+    let a = Active::of(note(data, &d.udid), &d.name, req);
+    let serial_of = Some(serial.to_string());
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let remote = format!("{ON_DEVICE}/{name}");
     let quoted = android::quote(&remote);
@@ -239,17 +274,17 @@ pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
     ));
     match spawn_ready(cmd, "Content area", Duration::from_secs(10), true) {
         Ok(child) => {
-            lock(&RECORDING).get_or_insert_default().insert(
-                d.udid.clone(),
+            let (child, remote) = (Some(child), Some(remote));
+            Ok(begin(
+                &d.udid,
                 Active {
-                    child: Some(child),
+                    child,
                     file,
-                    started: SystemTime::now(),
-                    serial: Some(serial.into()),
-                    remote: Some(remote),
+                    serial: serial_of,
+                    remote,
+                    ..a
                 },
-            );
-            Ok(json!({}))
+            ))
         }
         Err(_) => {
             file.set_extension("webm");
@@ -274,68 +309,48 @@ pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
             if let Some(ko) = out.lines().find(|l| l.starts_with("KO")) {
                 return Err(format!("The emulator didn't record: {ko}"));
             }
-            lock(&RECORDING).get_or_insert_default().insert(
-                d.udid.clone(),
+            Ok(begin(
+                &d.udid,
                 Active {
-                    child: None,
                     file,
-                    started: SystemTime::now(),
-                    serial: Some(serial.into()),
-                    remote: None,
+                    serial: serial_of,
+                    ..a
                 },
-            );
-            Ok(json!({}))
+            ))
         }
     }
 }
 
-fn pull_android(serial: &str, remote: &str, dest: &PathBuf) -> Result<(), String> {
-    let q = android::quote(remote);
-    // Interrupt only the running screenrecord cleanly and bound the wait to 10 s.
-    let stop_cmd = format!(
-        "if pgrep -f {q} >/dev/null 2>&1; then \
-           pkill -INT -f {q}; \
-           i=0; while pgrep -f {q} >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; \
-         fi"
-    );
-    let _ = android::shell(serial, &[&stop_cmd], 20);
-    let part = dest.with_extension("mp4.part");
-    let pull = android::adb(
-        &["-s", serial, "pull", remote, &part.to_string_lossy()],
-        120,
-    );
-    let _ = android::shell(serial, &[&format!("rm -f {q}")], 10);
-    if let Err(e) = pull {
-        let _ = fs::remove_file(&part);
-        return Err(e);
-    }
-    if fs::metadata(&part).map_or(0, |m| m.len()) == 0 {
-        let _ = fs::remove_file(&part);
-        return Err("The recording was empty or lost.".into());
-    }
-    fs::rename(&part, dest).map_err(|e| {
-        let _ = fs::remove_file(&part);
-        format!("Couldn't save recording: {e}")
-    })
+/// `a`, recording on `udid` now, in the record and noted.
+fn begin(udid: &str, a: Active) -> Value {
+    lock(&RECORDING)
+        .get_or_insert_default()
+        .insert(udid.into(), a);
+    keep_note(udid);
+    super::super::live::tell_state(udid);
+    json!({})
 }
 
 /// Stops and finalizes `d`'s active recording, returning its saved path and length in seconds.
 pub(super) fn finish(d: &simctl::Device) -> Result<Value, String> {
     wait_starting(&d.udid);
-    let active = lock(&RECORDING)
-        .get_or_insert_default()
-        .remove(&d.udid)
-        .ok_or("Nothing is recording on this device.")?;
+    let t = take(lock(&RECORDING).get_or_insert_default(), &d.udid);
+    save(
+        t.ok_or("Nothing is recording on this device.")?,
+        d.serial.as_deref(),
+    )
+}
+
+/// Stops and saves taken recording `t` (`serial`: its device's, if Android), with its path and
+/// length in seconds.
+pub(in crate::sim) fn save(mut t: Taken, serial: Option<&str>) -> Result<Value, String> {
+    let active = &mut t.0;
     if active.file.as_os_str().is_empty() {
         return Err("Nothing is recording on this device.".into());
     }
     let seconds = active.started.elapsed().map(|s| s.as_secs()).unwrap_or(0);
-    finalize(active, d.serial.as_deref(), seconds)
-}
-
-fn finalize(mut active: Active, serial: Option<&str>, seconds: u64) -> Result<Value, String> {
-    let dev_serial = active.serial.as_deref().or(serial);
-    if let (Some(s), Some(remote)) = (dev_serial, active.remote.as_deref()) {
+    let dev_serial = active.serial.clone().or(serial.map(String::from));
+    if let (Some(s), Some(remote)) = (&dev_serial, active.remote.as_deref()) {
         let pulled = pull_android(s, remote, &active.file);
         if let Some(mut child) = active.child.take() {
             wait_child(&mut child, Duration::from_secs(5));
@@ -347,14 +362,28 @@ fn finalize(mut active: Active, serial: Option<&str>, seconds: u64) -> Result<Va
             .args(["-INT", &child.id().to_string()])
             .status();
         wait_child(&mut child, Duration::from_secs(15));
-    } else if let Some(s) = dev_serial {
+    } else if let Some(s) = &dev_serial {
         let _ = android::adb(&["-s", s, "emu", "screenrecord", "stop"], 60);
     }
-    if fs::metadata(&active.file).map_or(0, |m| m.len()) == 0 {
-        let _ = fs::remove_file(&active.file);
+    let path = keep(&active.file, active.into.as_deref(), &active.name)?;
+    Ok(json!({"path": path, "seconds": seconds}))
+}
+
+/// Moves finished recording `file` to `into`, else the Desktop; an empty one goes.
+fn keep(file: &Path, into: Option<&Path>, name: &str) -> Result<PathBuf, String> {
+    if fs::metadata(file).map_or(0, |m| m.len()) == 0 {
+        let _ = fs::remove_file(file);
         return Err("The recording was empty or lost.".into());
     }
-    Ok(json!({"path": active.file, "seconds": seconds}))
+    match into {
+        // A webm (the emulator's fallback) keeps its kind.
+        Some(to) => {
+            let to = to.with_extension(file.extension().unwrap_or_default());
+            moved(file, &to).map_err(|e| format!("Couldn't save recording: {e}"))?;
+            Ok(to)
+        }
+        None => place(file, "Screen Recording", name),
+    }
 }
 
 /// Finalizes any active recording before a device shuts down (by UDID or Android adb serial).
@@ -373,12 +402,82 @@ pub(crate) fn stop_for_shutdown(udid_or_serial: &str) {
     };
     let Some(udid) = key else { return };
     wait_starting(&udid);
-    let Some(active) = lock(&RECORDING).get_or_insert_default().remove(&udid) else {
+    let t = take(lock(&RECORDING).get_or_insert_default(), &udid);
+    if let Some(t) = t {
+        let _ = save(t, None);
+    }
+}
+
+/// Where `udid`'s recording is noted while it runs, so a daemon after a crash finishes it whole.
+fn note(data: &Path, udid: &str) -> PathBuf {
+    data.join("sim-records/recording").join(udid)
+}
+
+/// Where captures are made (`part`).
+fn parts(data: &Path) -> PathBuf {
+    data.join("sim-records/parts")
+}
+
+fn keep_note(udid: &str) {
+    let all = lock(&RECORDING);
+    let Some(a) = all.as_ref().and_then(|all| all.get(udid)) else {
         return;
     };
-    if active.file.as_os_str().is_empty() {
-        return;
+    let pid = a.child.as_ref().map(|c| c.id() as i32);
+    let start = pid.and_then(procs::info).map(|p| p.start_us);
+    let v = json!({"pid": pid, "start": start, "file": a.file, "name": a.name, "into": a.into,
+        "serial": a.serial, "remote": a.remote});
+    let _ = fs::create_dir_all(a.note.parent().unwrap_or(&a.note));
+    let _ = fs::write(&a.note, v.to_string());
+}
+
+/// At the daemon's start: each recording one before it left running is ended as its stop ends
+/// one, so its file is whole, and an empty one goes; then every capture a crash left half made.
+pub(in crate::sim) fn finish_left(data: &Path) {
+    for e in fs::read_dir(note(data, "")).into_iter().flatten().flatten() {
+        // Read and taken holding the lock: one this daemon started meanwhile is left alone.
+        let all = lock(&RECORDING);
+        if (all.as_ref()).is_some_and(|a| a.contains_key(&*e.file_name().to_string_lossy())) {
+            continue;
+        }
+        let v: Value = (fs::read(e.path()).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let _ = fs::remove_file(e.path());
+        drop(all);
+        let file = PathBuf::from(v["file"].as_str().unwrap_or_default());
+        let (serial, remote) = (v["serial"].as_str(), v["remote"].as_str());
+        let live = (v["pid"].as_i64().zip(v["start"].as_u64()))
+            .and_then(|(pid, start)| procs::same(pid as i32, start));
+        match (serial, remote, live) {
+            (Some(s), Some(r), _) => drop(pull_android(s, r, &file)),
+            (Some(s), None, _) => drop(android::adb(&["-s", s, "emu", "screenrecord", "stop"], 60)),
+            (None, _, Some(p)) => {
+                // SIGINT, as `save`, so simctl writes the mp4's index.
+                let _ = Command::new("/bin/kill")
+                    .args(["-INT", &p.pid.to_string()])
+                    .status();
+                let until = Instant::now() + Duration::from_secs(15);
+                while procs::same(p.pid, p.start_us).is_some() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+            _ => {}
+        }
+        let into = v["into"].as_str().map(Path::new);
+        let _ = keep(&file, into, v["name"].as_str().unwrap_or_default());
     }
-    let seconds = active.started.elapsed().map(|s| s.as_secs()).unwrap_or(0);
-    let _ = finalize(active, None, seconds);
+    // Only parts older than this daemon: it serves captures while this runs, and theirs are newer.
+    let Some(me) = procs::info(std::process::id() as i32) else {
+        return;
+    };
+    let born = UNIX_EPOCH + Duration::from_micros(procs::wall_us(me.start_us));
+    for e in fs::read_dir(parts(data)).into_iter().flatten().flatten() {
+        if e.metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t < born)
+        {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }

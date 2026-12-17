@@ -21,14 +21,15 @@ export type DeviceState =
   | { kind: "downloading"; done: number; size: number }
   | { kind: "downloadFailed"; reason: string }
   | { kind: "missing"; what: Missing; runtime?: string }
-  | { kind: "inUse"; session: string }
-  /** Its window of its own shows it (D57); Show here brings it back. */
-  | { kind: "elsewhere"; name: string };
+  /** Another chat has its live view, `chat` its title (sim/views/one.rs); Bring back brings it here. */
+  | { kind: "elsewhere"; name: string; chat: string };
 export type LogLine = { at: string; error?: boolean; text: string };
 
 /**
- * The live tab's wire (S.4). `{op: "sim_watch", device}` answers `{watch, platform}`, then pushes `SimPush`es until
- * `{op: "sim_watch", watch, stop: true}`; `{op: "sim_input", watch, ...SimInput}` relays the owner's input, in order.
+ * The live tab's wire (S.4). `{op: "sim_watch", device, session}` answers `{watch, platform}`, then pushes `SimPush`es
+ * until `{op: "sim_watch", watch, stop: true}`; `{op: "sim_input", watch, ...SimInput}` relays the owner's input, in
+ * order. `session` is the chat whose view it is: while another chat's agent works on the device, that view only looks,
+ * and its input, launches and changing controls answer `{ok: false, looking: true, error}`.
  * A frame is one H.264 Annex B access unit (SPS and PPS in-band on each key frame), or a whole PNG where the helper
  * has no encoder; `data` is base64. `{op: "sim_launch", watch, app}` is the app picker's launch.
  */
@@ -39,10 +40,12 @@ export type SimPush = { sim: string } & (
   | { ev: "frame"; codec: "native"; w: number; h: number; rot?: number; turn?: number }
   /** The app's screens port couldn't take the screen: this view takes frames now. */
   | { ev: "native"; ok: false; error: string }
-  | { ev: "state"; state: DeviceState; lease?: string | null }
+  /** `looking`: the chat whose agent works on the device while this view only looks (Rust's holder.rs `looking`). */
+  /** `recording`: when the device's recording under way started, in ms since 1970, whoever started it. */
+  | { ev: "state"; state: DeviceState; looking?: string | null; recording?: number | null }
   | { ev: "logs"; lines: LogLine[] }
   | { ev: "input"; ok: true }
-  | { ev: "input"; ok: false; error: string }
+  | { ev: "input"; ok: false; error: string; op?: string }
   /** The app picker: the apps sessions installed on the device, and the one launched last, whose logs follow. */
   | { ev: "apps"; apps: { id: string; name: string }[]; app: string | null }
   /** An agent's tap, 0–1 of the screen. */
@@ -60,6 +63,8 @@ export type Edge = "top" | "left" | "bottom" | "right";
 export type SimInput =
   | { press: { phase: "down" | "move" | "up"; x: number; y: number; edge?: Edge } }
   | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
+  /** Text the Mac's keyboard made: typed letters, dead keys, an input method's or the emoji viewer's. */
+  | { text: string }
   /** A button by name (home, back, rotate); a body's (the device frame) down at the press and up at the lift, by HID usage on iOS. */
   | { button: { name: string; page?: number; usage?: number; phase?: "down" | "up" } }
   /** The owner's two fingers (Option-drag), 0–1 of the screen as `press`; a finger down takes the device over as a touch does. */
@@ -74,7 +79,7 @@ export type SimInput =
   | { side: number };
 
 /**
- * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, ...Control}`; a platform without one
+ * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, session, ...Control}`; a platform without one
  * answers that it hasn't. `clipboard` answers `{text}`; `screenshot` and `record: false` answer the file's `path`, a recording its `seconds` too.
  */
 export type Control =
@@ -101,9 +106,29 @@ export type Conditions = { names: string[]; state: Toggles };
 export type Toggles = { [toggle: string]: boolean | Battery | "light" | "dark" | undefined; battery?: Battery; appearance?: "light" | "dark" };
 type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
-export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
-/** What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`) and the session holding its sticky lease (`lease`). */
-export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
+export type DeviceButton = "home" | "back" | "rotate" | "rotate-left" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
+/**
+ * What `sim_devices` lists: S.4's device, booted or not, the agent driving it (`holder`), the working chat whose lease keeps
+ * others off (`lease`), and, asked with a `session`, the chat that one only looks on while its agent works (`looking`):
+ * its presses and changing controls are refused, and Open chat leads there. Once that chat is idle, the device is this one's.
+ */
+export type Listed = Device & { booted: boolean; holder: string | null; lease?: string | null; looking?: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null; /** When an iOS simulator was last booted (ISO), none if never. */ used?: string | null };
+
+type Pickable = Device & { booted?: boolean; booting?: unknown; used?: string | null };
+const newestFirst = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+
+/**
+ * The device lists' short form, as Xcode's run destinations: running ones, then the 5 iOS ones booted last and every
+ * Android one; the rest, by name, under More devices. All of them when there are 6 or fewer.
+ */
+export function shortList<T extends Pickable>(devices: T[]): { top: T[]; more: T[] } {
+  const running = (each: T) => Boolean(each.booted || each.booting);
+  // Running first, then the rest by name, newest runtime first.
+  const sorted = [...devices].sort((a, b) => Number(running(b)) - Number(running(a)) || newestFirst(a.os, b.os) || a.name.localeCompare(b.name));
+  const recent = sorted.filter((each) => !running(each) && each.platform === "ios" && each.used).sort((a, b) => b.used!.localeCompare(a.used!)).slice(0, 5);
+  const top = devices.length <= 6 ? sorted : [...sorted.filter(running), ...recent, ...sorted.filter((each) => !running(each) && each.platform === "android")];
+  return { top, more: sorted.filter((each) => !top.includes(each)).sort((a, b) => a.name.localeCompare(b.name)) };
+}
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
@@ -162,12 +187,11 @@ export const DEVICE_WORDS = {
     runtime: { title: "No iOS runtime is installed", line: "Xcode downloads it from Apple.", install: "Install" },
     androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
-  inUse: (session: string) => `“${session}” is using this device`,
-  inUseLine: "Each chat keeps its own device lease. Switch it here, pick another device, or open that chat.",
   inUseBy: (session: string) => `In use · ${session}`,
-  useHere: "Use here",
-  openSession: "Open chat",
   manageSimulators: "Manage simulators…",
+  moreDevices: "More devices",
+  iphone: "iPhone",
+  ipad: "iPad",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
   booted: "Booted",
@@ -267,6 +291,7 @@ export const DEVICE_WORDS = {
   mobileData: "Mobile data",
   wifi: "Wi-Fi",
   airplane: "Airplane mode",
+  sound: "Sound",
   incomingCall: "Incoming call",
   caller: "5550100",
   hangUp: "Hang up",
@@ -279,39 +304,62 @@ export const DEVICE_WORDS = {
   zoomFit: "Zoom to fit",
   physical: "Point accurate",
   pixelAccurate: "Pixel accurate",
-  screenshot: "Save screenshot",
-  record: "Record video",
-  stopRecording: "Stop recording",
-  // The capture thumbnail (capture.tsx, D131).
+  screenshot: "Screenshot",
+  record: "Record Screen",
+  stopRecording: "Stop Recording",
+  // The capture banner (capture.tsx).
   open: "Open",
-  saveAs: "Save As…",
-  dismiss: "Dismiss",
-  capture: (name: string) => `${name}: click to open, drag to move it, right-click for more`,
-  fileGone: "That file isn't on the Desktop any more.",
   added: "Added to the device",
   gotClipboard: "Copied the device's clipboard",
   sentClipboard: "Sent your clipboard to the device",
   pip: "Picture in picture",
-  newWindow: "Open in new window",
   backToPanel: "Back to the panel",
+  dragToMove: "Drag to move",
   openIn: "Open in",
-  inPanel: "Devices panel",
-  inWindow: "New window",
-  backToBrigadier: "Back to Brigadier",
+  inPanel: "In the panel",
+  inWindow: "In a window",
+  inPip: "In picture in picture",
   close: "Close",
-  closeAsk: (name: string) => `Close ${name}?`,
-  closeAskLine: "Keep it running for agents and for later, or shut it down.",
-  keepRunning: "Keep running",
-  dontAskAgain: "Don't ask again",
   expand: "Expand",
-  shownElsewhere: "Shown in its own window",
-  shownElsewhereLine: (name: string) => `${name} is open in a window of its own.`,
-  showHere: "Show here",
+  shownElsewhere: "Shown in another chat",
+  shownElsewhereLine: (name: string, chat: string) => `${name} is live in ${chat}. It takes taps in one place at a time.`,
+  anotherChat: "another chat",
   shutDownTitle: "Shut down",
   noDevices: "No devices here yet",
-  noDevicesLine: "Add one with +, or ask an agent to boot one.",
-  stillRunning: "Still running",
-  show: "Show",
+  noDevicesLine: "Add one in Settings, or ask an agent to boot one.",
+  // The one bar, its Controls, the status pill under the phone, and the panel while the device is away ("Bare phone, v3").
+  controls: "Controls",
+  more: "More",
+  pick: "Pick element",
+  stopPicking: "Stop picking",
+  picked: (n: number) => (n === 1 ? "1 picked" : `${n} picked`),
+  pickHint: "Click or drag on the screen",
+  sendToChat: "Send to chat",
+  faceId: "Face ID enrolled",
+  matchFace: "Match face",
+  matchFinger: "Match fingerprint",
+  fail: "Fail",
+  clipboardSync: "Clipboard sync",
+  macKeyboard: "Mac keyboard",
+  noLocation: "None",
+  deviceHub: "Open in Device Hub",
+  stayOnTop: (on: boolean) => (on ? "Stay on top: on" : "Stay on top: off"),
+  stopAgent: "Stop the agent",
+  working: "Working",
+  yourTurn: "Your turn",
+  agentPaused: " · agent paused",
+  resume: "Resume agent",
+  recording: "Recording",
+  you: "You",
+  noChat: " · no agent is driving it",
+  isDriving: (chat: string) => `${chat} is driving`,
+  away: (name: string, where: "window" | "pip") => `${name} · ${where === "window" ? "in a window" : "in picture in picture"}`,
+  bringBack: "Bring back",
+  yourDevices: "Your devices",
+  running: "Running",
+  start: "Start",
+  saved: (video: boolean) => (video ? "Recording Saved" : "Screenshot Saved"),
+  notSaved: (video: boolean) => (video ? "Recording not saved" : "Screenshot not saved"),
 };
 
 export const SIMULATOR_WORDS = {

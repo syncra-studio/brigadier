@@ -61,27 +61,33 @@ declare global {
         listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
       ): () => void;
       closesTab(on: boolean): void;
-      /** Whether the app menu's key shortcuts are off for this page (while a press is recorded). */
-      ignoreMenuKeys(on: boolean): void;
+      /** Whether the app menu's key shortcuts are off for this page (while a press is recorded), or only the device card's ("device"). */
+      ignoreMenuKeys(on: boolean | "device"): void;
       /** A dropped file's or folder's path on disk; "" for one that has none. */
       pathForFile(file: File): string;
       /** Opens a web link (http or https) in the browser, with no click needed. */
       openLink(url: string): void;
       /** Device windows (device/views.ts): keeps these open, the rest closed. */
-      deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; session?: string }[]): void;
+      deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]): void;
       /** A device window closed by its own button, or moved or resized; `session` is the layout it's in. */
-      onDeviceWindow(listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }) => void): () => void;
+      onDeviceWindow(listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => void): () => void;
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
       /** From a device's window: the main window comes forward and gets `command` as a menu's. */
       toMain(command: string, args?: string[]): void;
       deviceWindowLeft(): void;
+      /** A device window's own fit: Stay on top, its phone's shape (the window's less `extra`), a PiP's size, presses going through, its drag. */
+      deviceWindowSet?(set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number; zoomed?: boolean }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number }): void;
+      /** Opens a simulator in Device Hub, behind the app. */
+      openDeviceHub?(device: string): void;
+      /** An SF Symbol, as a PNG at 4 px per point; null off macOS (device/capture-buttons.tsx). */
+      symbol?(name: string): Promise<{ url: string; width: number; height: number } | null>;
       /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
       screens?: {
         /** The port the helpers hand screens to, and the devices whose screen the app already holds; why not, if none. */
         service(): Promise<{ service: string; ready: string[] } | { error: string }>;
-        show(shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number }): void;
+        show(shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number; page: number[] }): void;
         hide(id: string): void;
         /** A device's screen the app now holds. */
         onReady(listener: (device: string) => void): () => void;
@@ -94,7 +100,7 @@ declare global {
       /** A device's screenshot or recording, by `/capture/<name>`: dragged out, shown in the file manager, opened or trashed (D131). */
       copyFeedback(item: { text: string } | { png: string }, url?: string): Promise<void>;
       feedbackScreenshot(): Promise<string>;
-      capture(what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void>;
+      capture(what: "drag" | "reveal" | "menu" | "failed", at: string, extra?: boolean | string): Promise<{ send: string } | "close" | undefined>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
       notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed" | "skipped">;
       /** Plays one of the notice sounds once, macOS only. */

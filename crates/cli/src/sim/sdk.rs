@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use std::{fs, thread};
 
-const IMAGES: &str = "https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-4.xml";
+const PLAY: &str = "google_apis_playstore";
+const IMAGES: &str =
+    "https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-4.xml";
 
 pub(super) fn install(
     data: &Path,
@@ -61,7 +63,7 @@ pub(super) fn install(
         "x86_64"
     };
     let image =
-        newest_image(&list, abi).ok_or("Google lists no Google APIs image for this computer.")?;
+        newest_image(&list, abi).ok_or("Google lists no Google Play image for this computer.")?;
     // What's missing, from Google's lists: each zip's url, size and sha1.
     let text = |url| {
         curl(&[url], 60).map_or_else(
@@ -155,6 +157,10 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
         } else {
             "x86_64"
         };
+        // Google Play's image has the Play services passkeys and Google sign-in need.
+        let tag = image.split('/').nth(2).unwrap_or("google_apis");
+        let play = tag == PLAY;
+        let shown = if play { "Google Play" } else { "Google APIs" };
         // Android Studio's Pixel 10 (D72): by its device name the emulator turns on the Pixel 10's own rounded
         // corners and punch-hole, which the view's frame then reads. Without hw.keyboard key events do nothing;
         // without hw.mainKeys=no SystemUI's edge-back gesture is off, so a side swipe does nothing.
@@ -162,8 +168,8 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
             dir.join("config.ini"),
             format!(
                 "avd.ini.encoding=UTF-8\nAvdId={name}\navd.ini.displayname={display}\n\
-                 abi.type={abi}\nhw.cpu.arch={cpu}\nimage.sysdir.1={image}/\ntag.id=google_apis\n\
-                 tag.display=Google APIs\nPlayStore.enabled=false\nhw.device.name=pixel_10\n\
+                 abi.type={abi}\nhw.cpu.arch={cpu}\nimage.sysdir.1={image}/\ntag.id={tag}\n\
+                 tag.display={shown}\nPlayStore.enabled={play}\nhw.device.name=pixel_10\n\
                  hw.lcd.width=1080\nhw.lcd.height=2424\nhw.lcd.density=420\nhw.ramSize=2048\n\
                  hw.cpu.ncore=4\n\
                  disk.dataPartition.size=6G\nhw.gpu.enabled=yes\nhw.keyboard=yes\nhw.mainKeys=no\n"
@@ -222,7 +228,7 @@ fn usual_image(data: &Path, home: &Path) -> Option<String> {
     )
 }
 
-/// Add emulator…'s choices: each Google APIs phone image installed, newest first, each with the Pixel 10
+/// Add emulator…'s choices: each Google Play phone image installed, newest first, each with the Pixel 10
 /// Install's phone is (D72); picked to start with, Install's image.
 pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
     let sdk = android::sdk().ok_or("Install Android in Extensions › Simulators first.")?;
@@ -249,13 +255,14 @@ pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
         } else {
             "x86_64"
         };
-        let image = format!("system-images/{name}/google_apis/{abi}");
+        let image = format!("system-images/{name}/{PLAY}/{abi}");
         if sdk.join(&image).is_dir() {
             images.push((number, image, format!("Android {version}")));
         }
     }
     let usual = usual_image(data, &home).filter(|id| {
         id.starts_with("system-images/")
+            && id.split('/').nth(2) == Some(PLAY)
             && id.split('/').all(|part| {
                 !part.is_empty()
                     && part
@@ -278,7 +285,7 @@ pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
     images.sort_by(|a, b| b.0.cmp(&a.0));
     let first = images
         .first()
-        .ok_or("Install Android in Extensions › Simulators first.")?
+        .ok_or("No Google Play image for a new phone yet: `brigadier sim install android --accept-licence` fetches it, and the phones there stay as they are.")?
         .1
         .clone();
     let picked = usual
@@ -333,9 +340,9 @@ pub(super) fn add_phone(
     Ok((id, name))
 }
 
-/// The highest `system-images/android-<n>/google_apis/<abi>`, not an extension level's.
+/// The highest `system-images/android-<n>/google_apis_playstore/<abi>`, not an extension level's.
 fn newest_image(list: &str, abi: &str) -> Option<String> {
-    let tail = format!("/google_apis/{abi}");
+    let tail = format!("/{PLAY}/{abi}");
     (list.split_whitespace())
         .filter(|w| w.starts_with("system-images/android-") && w.ends_with(&tail))
         .filter_map(|w| {

@@ -2,7 +2,8 @@
 //! Device tab's frames (S.4).
 
 use super::BootError;
-use super::android::{adb, exe, running, sdk, shell};
+use super::android::{adb, avd_folder, boot_done, exe, lock_pid, running, sdk};
+use brigadier_frames::procs;
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
@@ -21,14 +22,62 @@ fn free(port: u16) -> bool {
 /// usually boots.
 const CRASHED: &str = "The emulator crashed while starting (its virtual machine stopped), not because of this phone. Boot it again: it usually starts the second time.";
 const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
+pub(super) const STOPPED: &str = "Stopped: the boot was cut short, so the device is shut down.";
 
 /// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
 /// software where it has none to give, as in WSL: the software renderer costs cores.
-pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
+/// A stop (`here` false) ends a start this call made, never one already under way.
+pub(super) fn boot(data: &Path, here: &dyn Fn() -> bool, avd: &str) -> Result<String, BootError> {
+    // One already starting it, as Android Studio checks: a second on its folder would fail.
+    if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at)) {
+        return starting(data, here, avd, pid);
+    }
     super::sdk::main_keys(data, avd);
-    match start(data, avd, "host") {
-        Err(e) if e.reason == NO_GPU => start(data, avd, "swiftshader_indirect"),
+    match start(data, here, avd, "host") {
+        Err(e) if e.reason == NO_GPU => start(data, here, avd, "swiftshader_indirect"),
         done => done,
+    }
+}
+
+/// The emulator `pid` already starting `avd`, waited for till Android has booted. One that ends
+/// first, shut down or crashed, isn't started again behind the owner's back.
+fn starting(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    avd: &str,
+    pid: i32,
+) -> Result<String, BootError> {
+    let limit = Duration::from_secs(300);
+    let until = Instant::now() + limit;
+    loop {
+        if let Some((serial, _)) = running().into_iter().find(|(_, n)| n == avd)
+            && boot_done(&serial)
+        {
+            let _ = super::droid::grpc(data, &serial);
+            return Ok(serial);
+        }
+        if !procs::info(pid).is_some_and(|p| !p.zombie) {
+            return Err("The emulator already starting this phone stopped before Android finished starting. Boot it again to start it here.".to_string().into());
+        }
+        if !here() {
+            return Err("Stopped.".into());
+        }
+        if Instant::now() > until {
+            return Err(BootError::timeout(limit, false));
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Seconds of quiet on its gRPC after which an emulator Brigadier started ends itself, so one a
+/// crash left closes; `keep` talks to each while Brigadier runs.
+const IDLE: &str = "300";
+
+/// The daemon's, each minute: running emulator `d`, booted by Brigadier, hears from it.
+pub(super) fn keep(data: &Path, d: &super::simctl::Device) {
+    if let Ok(mut call) = super::droid::target(data, d) {
+        call["op"] = "battery".into();
+        let _ = super::helper::call(data, &|| true, call, Duration::from_secs(10));
     }
 }
 
@@ -51,8 +100,8 @@ fn server(sdk: &Path) {
     let _ = child.wait();
 }
 
-fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
-    let sdk = sdk().ok_or("No Android SDK: install it in Extensions › Simulators.")?;
+fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<String, BootError> {
+    let sdk = sdk().ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Ask the owner to install it in Extensions › Simulators, then run this again.")?;
     server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
     // lets go of each at once, so a second boot meanwhile would pick the same ones.
@@ -79,11 +128,11 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
         "-port",
         &console,
         "-no-window",
-        "-no-audio",
         "-no-boot-anim",
     ])
     // gRPC never runs without its token.
     .args(["-gpu", gpu, "-grpc", &grpc_port, "-grpc-use-token"])
+    .args(["-idle-grpc-timeout", IDLE])
     .stdin(Stdio::null())
     .stdout(log.try_clone().map_err(|e| e.to_string())?)
     .stderr(log);
@@ -108,7 +157,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     drop(ports);
     let serial = format!("emulator-{port}");
     // Save the token once the emulator binds, while its discovery file is still available.
-    let _ = super::droid::grpc(&serial);
+    let _ = super::droid::grpc(data, &serial);
     let limit = Duration::from_secs(300);
     let until = Instant::now() + limit;
     loop {
@@ -146,14 +195,14 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
             };
             return Err(format!("The emulator stopped while starting: {}{fix}", why.trim()).into());
         }
-        let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
-        if booted.is_ok_and(|b| b.trim() == "1") {
+        if boot_done(&serial) {
             break;
         }
         // Without a renderer it runs on and never boots.
         let no_gpu = (fs::read_to_string(&log_path).unwrap_or_default())
             .contains("Could not start renderer");
-        if no_gpu || Instant::now() > until {
+        let stopped = !here();
+        if no_gpu || stopped || Instant::now() > until {
             let _ = adb(&["-s", &serial, "emu", "kill"], 15);
             // On Windows the child is only the launcher: its qemu goes with its tree. Elsewhere
             // the launcher becomes qemu.
@@ -169,6 +218,10 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
             );
             let _ = child.kill();
             let _ = child.wait();
+            if stopped {
+                super::records::unbooted(data, avd);
+                return Err(STOPPED.into());
+            }
             return Err(match no_gpu {
                 true => NO_GPU.into(),
                 false => BootError::timeout(limit, true),
@@ -179,12 +232,32 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     // Reaped when it ends.
     thread::spawn(move || child.wait());
     // Its gRPC token kept now, in case its discovery ini goes while it runs (droid.rs).
-    let _ = super::droid::grpc(&serial);
+    let _ = super::droid::grpc(data, &serial);
     Ok(serial)
+}
+
+/// An emulator still starting `avd`, before adb lists it: its process ends.
+pub(super) fn end_starting(avd: &str) -> Result<(), String> {
+    let pid = avd_folder(avd).and_then(|at| lock_pid(&at));
+    if let Some(p) = pid.and_then(procs::info) {
+        procs::kill_checked(p.pid, p.start_us);
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    while pid.is_some_and(|pid| procs::info(pid).is_some_and(|p| !p.zombie)) {
+        if Instant::now() > until {
+            return Err("Asked the starting emulator to stop, and it's still running.".into());
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
 }
 
 pub(super) fn shutdown(serial: &str) -> Result<(), String> {
     super::control::stop_for_shutdown(serial);
+    // A route replays into the AVD it began on.
+    if let Some(avd) = super::android::avd_name(serial) {
+        super::control::stop_route(&avd);
+    }
     adb(&["-s", serial, "emu", "kill"], 30)?;
     let until = Instant::now() + Duration::from_secs(30);
     while running().iter().any(|(s, _)| s == serial) {

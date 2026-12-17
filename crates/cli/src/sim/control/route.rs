@@ -7,6 +7,7 @@ use crate::sim::{android, droid, lock};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -32,6 +33,39 @@ pub(in crate::sim) fn stop(udid: &str) -> bool {
     std::mem::take(&mut *lock(&slot(udid))) != 0
 }
 
+/// Whether a replay runs on `udid`.
+pub(in crate::sim) fn running(udid: &str) -> bool {
+    *lock(&slot(udid)) != 0
+}
+
+/// By device, the session that started its replay through `sim set route`, and that replay's number.
+static STARTED: Mutex<Option<HashMap<String, (String, u64)>>> = Mutex::new(None);
+
+/// `sim set route <file>` by session `me` went through: the replay running now is `me`'s.
+pub(in crate::sim) fn started_by(me: &str, udid: &str, rest: &[&str]) {
+    let run = *lock(&slot(udid));
+    if rest.first() == Some(&"route") && rest.get(1) != Some(&"stop") && run != 0 {
+        lock(&STARTED)
+            .get_or_insert_default()
+            .insert(udid.into(), (me.into(), run));
+    }
+}
+
+/// Session `me` was archived or deleted: each replay it started that still runs ends; one another
+/// route or place took over from goes on.
+pub(in crate::sim) fn ended(me: &str) {
+    let mut all = lock(&STARTED);
+    let all = all.get_or_insert_default();
+    for (udid, (_, run)) in all.iter().filter(|(_, (s, _))| s == me) {
+        let slot = slot(udid);
+        let mut now = lock(&slot);
+        if *now == *run {
+            *now = 0;
+        }
+    }
+    all.retain(|_, (s, _)| s != me);
+}
+
 /// "lat,lon" as a place on Earth, checked before any replay stops for it.
 pub(in crate::sim) fn place(text: &str) -> Option<(f64, f64)> {
     let (lat, lon) = text.split_once(',')?;
@@ -43,16 +77,21 @@ pub(in crate::sim) fn place(text: &str) -> Option<(f64, f64)> {
 }
 
 /// Starts replaying `points` (lat, lon) into the emulator; the first is sent before it answers.
-pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result<(), String> {
+pub(super) fn start(
+    data: &Path,
+    udid: &str,
+    serial: &str,
+    points: Vec<(f64, f64)>,
+) -> Result<(), String> {
     if points.is_empty() {
         return Err("Not sent: the file has no points.".into());
     }
-    let pid = droid::which(serial)
+    let pid = droid::which(data, serial)
         .ok_or("Not sent: the emulator isn't answering: brigadier sim list.")?;
     let serial = serial.to_string();
     let same = {
-        let serial = serial.clone();
-        move || droid::which(&serial) == Some(pid)
+        let (data, serial) = (data.to_path_buf(), serial.clone());
+        move || droid::which(&data, &serial) == Some(pid)
     };
     replay(udid, points, same, move |lat, lon| {
         android::location(&serial, &lat.to_string(), &lon.to_string())

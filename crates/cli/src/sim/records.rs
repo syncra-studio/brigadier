@@ -83,30 +83,145 @@ fn add(data: &Path, file: &Path, line: &str) {
     });
 }
 
-/// This feature booted or adopted `device` (a UDID or AVD name).
-pub(super) fn booted(data: &Path, device: &str) {
-    add(data, &dir(data).join("booted"), device);
+/// The device a `booted` line names: before its tab, the boot it was recorded for.
+fn device_of(line: &str) -> &str {
+    line.split('\t').next().unwrap_or(line)
 }
 
-/// A device Brigadier boots or a session attaches is tracked, and shut down once no live session
-/// uses it or on quit; an untouched external one is left alone.
-pub(super) fn adopt(data: &Path, session: &str, device: &str) {
-    booted(data, device);
-    if !session.is_empty() {
-        used(data, session, device);
+/// What tells this boot of `device` (a UDID or AVD name) from a later one, read from the running
+/// processes, never a device list: a simulator's launchd_sim, an emulator's process, each with its
+/// start. Found as soon as its boot is under way.
+fn boot_id(device: &str) -> Option<String> {
+    let udid = device.len() == 36 && device.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+    let pid = match udid {
+        true => launchd_sim(device)?,
+        false => android::lock_pid(&android::avd_folder(device)?)?,
+    };
+    let start = brigadier_frames::procs::info(pid)?.start_us;
+    Some(format!("{pid}@{start}"))
+}
+
+/// The launchd_sim running simulator `udid`: its bootstrap is in the device's own folder.
+fn launchd_sim(udid: &str) -> Option<i32> {
+    use brigadier_frames::procs;
+    let folder = format!("/Devices/{udid}/");
+    (procs::all().into_iter()).map(|p| p.pid).find(|&pid| {
+        procs::args(pid).is_some_and(|(args, _)| {
+            args.first().is_some_and(|a| a.ends_with("launchd_sim"))
+                && args.iter().any(|a| a.contains(&folder))
+        })
+    })
+}
+
+/// This feature is booting `device` (a UDID or AVD name): its line, as yet unstamped, is ours till
+/// `stamp` ties it to the boot, looked for each second from now, so a quit early in the boot still
+/// shuts it down. One whose boot never starts goes after 5 minutes.
+pub(super) fn booted(data: &Path, device: &str) {
+    let file = dir(data).join("booted");
+    locked(data, || {
+        let mut had: Vec<String> = (lines(&file).into_iter())
+            .filter(|l| device_of(l) != device)
+            .collect();
+        had.push(device.into());
+        put(&file, &had);
+    });
+    let (data, device) = (data.to_path_buf(), device.to_string());
+    std::thread::spawn(move || {
+        for _ in 0..300 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if tie(&data, &device) {
+                return;
+            }
+        }
+        stamp(&data, &device);
+    });
+}
+
+/// Ties `device`'s unstamped line to the boot running now; whether there's no line left to tie.
+fn tie(data: &Path, device: &str) -> bool {
+    let file = dir(data).join("booted");
+    if !lines(&file).iter().any(|l| l == device) {
+        return true;
+    }
+    let Some(boot) = boot_id(device) else {
+        return false;
+    };
+    locked(data, || {
+        let now: Vec<String> = (lines(&file).into_iter())
+            .map(|l| match l == device {
+                true => format!("{device}\t{boot}"),
+                false => l,
+            })
+            .collect();
+        put(&file, &now);
+    });
+    true
+}
+
+/// The boot `booted` began is done or over: its line names the boot running now, or goes if none
+/// does, so a later one isn't taken for ours.
+pub(super) fn stamp(data: &Path, device: &str) {
+    if !tie(data, device) {
+        locked(data, || strip(&dir(data).join("booted"), &|l| l != device));
+    }
+}
+
+/// Whether `d` runs on the very boot this feature started, or one it's starting and hasn't
+/// stamped yet: one shut down and booted again by someone else isn't.
+pub(super) fn ours(data: &Path, d: &Device) -> bool {
+    let had = lines(&dir(data).join("booted"));
+    if had.contains(&d.udid) {
+        return true;
+    }
+    let Some(boot) = boot_id(&d.udid) else {
+        return false;
+    };
+    had.contains(&format!("{}\t{boot}", d.udid))
+}
+
+/// The devices whose boot this feature started but a daemon gone since never stamped: each
+/// stamped to the boot running now, or let go if none runs.
+pub(super) fn unstamped(data: &Path) {
+    for l in lines(&dir(data).join("booted")) {
+        if !l.contains('\t') {
+            stamp(data, &l);
+        }
+    }
+}
+
+/// Each stamped boot that has ended, by a shutdown outside Brigadier or a crash: its device, booted
+/// again, isn't ours.
+pub(super) fn lapsed(data: &Path) {
+    let file = dir(data).join("booted");
+    for l in lines(&file) {
+        let Some((device, boot)) = l.split_once('\t') else {
+            continue;
+        };
+        if boot_id(device).as_deref() != Some(boot) {
+            locked(data, || strip(&file, &|x| x != l));
+        }
     }
 }
 
 /// Every device this feature booted, which Remove and the app's quit stop.
 pub(super) fn all_booted(data: &Path) -> Vec<String> {
-    lines(&dir(data).join("booted"))
+    (lines(&dir(data).join("booted")).iter())
+        .map(|l| device_of(l).to_string())
+        .collect()
+}
+
+/// `device` runs on a boot this feature didn't start: it's the owner's, never shut down by a cleanup.
+pub(super) fn disown(data: &Path, device: &str) {
+    locked(data, || {
+        strip(&dir(data).join("booted"), &|l| device_of(l) != device)
+    });
 }
 
 /// `device` is shut down: one booted again by someone else isn't ours, and no session's old use of
 /// it keeps a later one up.
 pub(super) fn unbooted(data: &Path, device: &str) {
     locked(data, || {
-        strip(&dir(data).join("booted"), &|l| l != device);
+        strip(&dir(data).join("booted"), &|l| device_of(l) != device);
         for f in files(data, "used") {
             strip(&f, &|l| l != device);
         }
@@ -117,7 +232,7 @@ pub(super) fn unbooted(data: &Path, device: &str) {
 pub(super) fn drop_device(data: &Path, device: &str) {
     let on = format!("{device}\t");
     locked(data, || {
-        strip(&dir(data).join("booted"), &|l| l != device);
+        strip(&dir(data).join("booted"), &|l| device_of(l) != device);
         for f in files(data, "used") {
             strip(&f, &|l| l != device);
         }
@@ -170,7 +285,9 @@ pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
         let mine = lines(&file);
         let _ = fs::remove_file(&file);
         let booted = lines(&dir(data).join("booted"));
-        mine.into_iter().filter(|d| booted.contains(d)).collect()
+        (mine.into_iter())
+            .filter(|d| booted.iter().any(|l| device_of(l) == d))
+            .collect()
     })
 }
 
@@ -349,6 +466,22 @@ pub(super) fn settle_owed(data: &Path, remove: &dyn Fn(&str, &str) -> bool) {
         return;
     }
     locked(data, || strip(&owed, &|l| !done.iter().any(|d| *d == l)));
+}
+
+/// This copy started its screen reader on the emulator `serial` running AVD `avd`.
+pub(super) fn reader_started(data: &Path, serial: &str, avd: &str) {
+    let line = format!("{serial}\t{avd}");
+    add(data, &dir(data).join("readers"), &line);
+}
+
+/// The readers this copy started, each "serial\tavd", forgotten as they're handed over.
+pub(super) fn take_readers(data: &Path) -> Vec<String> {
+    let file = dir(data).join("readers");
+    locked(data, || {
+        let had = lines(&file);
+        let _ = fs::remove_file(&file);
+        had
+    })
 }
 
 /// Add emulator made the AVD `name`: Brigadier's, deleted by Remove (D58).

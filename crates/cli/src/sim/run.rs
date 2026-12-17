@@ -24,8 +24,8 @@ pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
                 return Err(HELP.into());
             }
             for (i, (flag, _)) in w.flag.iter().enumerate() {
-                if !["--expect", "--ms", "--for", "--app"].contains(flag) || w.json {
-                    return Err("Not sent: a step takes --expect or --ms, wait's --for, or open's --app; give --device outside the steps.".into());
+                if !["--expect", "--ms", "--for", "--app", "--edge"].contains(flag) || w.json {
+                    return Err("Not sent: a step takes --expect or --ms, wait's --for, open's --app or swipe's --edge; give --device outside the steps.".into());
                 }
                 if w.flag[..i].iter().any(|(f, _)| f == flag) {
                     return Err(format!("Not sent: a step gives {flag} twice; give it once."));
@@ -36,6 +36,9 @@ pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
             }
             if w.get("--app").is_some() && w.verb != "open" {
                 return Err("Not sent: only an open step takes --app.".into());
+            }
+            if w.get("--edge").is_some() && w.verb != "swipe" {
+                return Err("Not sent: only a swipe step takes --edge.".into());
             }
             if w.verb == "wait" {
                 wait_for(&w)?;
@@ -104,7 +107,8 @@ fn ran(
     d: &Device,
     steps: &[Vec<String>],
 ) -> Result<String, String> {
-    let before = screen::read(data, here, me, d)?;
+    crate::sim::act::wake(data, here, d)?;
+    let before = screen::before_any(data, here, me, d, false);
     // Each step starts from the step before's last read (screen::before), unless the owner had
     // the device since (verbs.rs on_device).
     let lines = results(steps, &mut |step| {
@@ -119,6 +123,11 @@ fn ran(
     });
     // Every step has already settled: its last read is the final screen.
     let diff = match screen::before(data, here, me, d, true) {
+        // A step whose picture alone changed has said so: not "nothing changed" over it.
+        Ok(now) if lines.contains(screen::PICTURE) => match screen::diff(&before, &now) {
+            d if d.starts_with("Nothing") => "No element read changed over the run.".into(),
+            d => d,
+        },
         Ok(now) => screen::diff(&before, &now),
         Err(e) => format!("The final screen couldn't be read: {e}"),
     };
@@ -150,7 +159,7 @@ pub(super) fn wait(
 fn afresh(owner: bool) -> &'static str {
     match owner {
         true => {
-            " (The owner had the device: this step read the screen afresh after their Continue.)"
+            " (The owner had the device: this step read the screen afresh once they pressed Resume agent.)"
         }
         false => "",
     }

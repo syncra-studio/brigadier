@@ -18,13 +18,14 @@ pub fn kills(command: &str) -> Option<String> {
 
 const PREVIEW: &str = "Brigadier: a dev server or test app runs as `brigadier preview <name> -- '<cmd>'`: one per worktree, reused, its URL and log shown, ended with `--stop`.";
 const CHECK: &str = "Brigadier: run final tests and builds as `brigadier check \"<cmd>\"`, so the result is recorded and reused, not run again.";
-const SIM: &str = "Brigadier: prefer `brigadier sim` to boot, install and launch inside Brigadier's Devices panel unless the user asked for an outside simulator or emulator; `brigadier help sim` says how.";
+const SIM: &str = "Brigadier: devices are `brigadier sim`'s, shown in Brigadier's Devices panel: never Apple's Simulator, Device Hub or the emulator's own window unless the user asked for it; `brigadier help sim` says how.";
+const SIM_RUN: &str = "Brigadier: give it the device `brigadier sim boot` gave you (its UDID; on Android its `adb devices` serial), so the app lands there; `brigadier help sim` says how for each tool.";
 const READ: &str = "Brigadier: a session's words, results and state come from `brigadier read <id>` and `brigadier sessions`, not from its files.";
 const WAIT: &str = "Brigadier: `brigadier wait [<id>]` waits until a session or worker stops working, with no sleep loop.";
 
 /// Whether `hint` is the external simulator/emulator steering hint.
 pub fn is_sim(hint: &str) -> bool {
-    hint == SIM
+    hint == SIM || hint == SIM_RUN
 }
 
 /// The hint for a raw command a `brigadier` command covers; the command still runs.
@@ -70,7 +71,8 @@ fn program(file: &str, args: std::vec::IntoIter<String>) -> Option<String> {
         return Some(SIM.into());
     }
     // Simulator.app's or Device Hub.app's own binary, run by its path.
-    if matches!(file, "Simulator" | "Device Hub") || steers_device(file, &raw) {
+    if matches!(file, "Simulator" | "DeviceHub" | "DevicesTrampoline") || steers_device(file, &raw)
+    {
         return Some(SIM.into());
     }
     let info = |flags: &[&str]| raw.iter().any(|a| flags.contains(&a.as_str()));
@@ -120,6 +122,10 @@ fn program(file: &str, args: std::vec::IntoIter<String>) -> Option<String> {
         "next" if w(0) == "dev" => PREVIEW,
         "python" | "python3" if words.iter().any(|x| x == "http.server") => PREVIEW,
         "cargo" if matches!(w(0), "test" | "build" | "check" | "clippy" | "nextest") => CHECK,
+        // A run on a device it picks itself, unless given one.
+        "expo" if w(0).starts_with("run:") => SIM_RUN,
+        "react-native" if matches!(w(0), "run-ios" | "run-android") => SIM_RUN,
+        "flutter" if w(0) == "run" => SIM_RUN,
         "xcodebuild" if info(&["-version", "-showsdks", "-list"]) => return None,
         "gradlew" if info(&["tasks", "--version", "-v"]) => return None,
         "tsc" | "xcodebuild" | "gradlew" => CHECK,
@@ -128,25 +134,26 @@ fn program(file: &str, args: std::vec::IntoIter<String>) -> Option<String> {
     Some(hint.into())
 }
 
-/// `open -a Simulator`, `-a "Device Hub"` (Xcode 27's), `-b com.apple.iphonesimulator`, or the app's path.
-fn opens_simulator(args: &[String]) -> bool {
-    // Its name, `.app` cut when `bare` is false; a bare `open Simulator` opens a file.
+/// `open -a Simulator`, `-a DeviceHub` (Xcode 27's), `-b com.apple.iphonesimulator` or
+/// `com.apple.dt.Devices`, or the app's path.
+pub(super) fn opens_simulator(args: &[String]) -> bool {
+    // A bare `open Simulator` opens a file: only a path ending `.app` is the app.
     let app = |v: &str, bare: bool| {
-        let name = v.trim_end_matches('/').rsplit('/').next().unwrap_or(v);
-        let name = name.to_ascii_lowercase();
-        let name = match name.strip_suffix(".app") {
-            Some(n) => n,
-            None if bare => return false,
-            None => &name,
-        };
-        matches!(name, "simulator" | "device hub")
+        (!bare
+            || v.trim_end_matches('/')
+                .to_ascii_lowercase()
+                .ends_with(".app"))
+            && super::device::outside_app(v)
     };
+    let bundle = ["com.apple.iphonesimulator", "com.apple.dt.devices"];
     args.windows(2).any(|p| {
         (p[0] == "-a" && app(&p[1], false))
-            || (p[0] == "-b" && p[1].eq_ignore_ascii_case("com.apple.iphonesimulator"))
-    }) || args
-        .iter()
-        .any(|a| a.strip_prefix("-a=").is_some_and(|v| app(v, false)) || app(a, true))
+            || (p[0] == "-b" && bundle.contains(&p[1].to_ascii_lowercase().as_str()))
+    }) || args.iter().any(|a| {
+        a.strip_prefix("-a=").is_some_and(|v| app(v, false))
+            || app(a, true)
+            || a.starts_with("devices://")
+    })
 }
 
 /// A raw `simctl` or `adb` step that `brigadier sim` covers: an emulator's or Simulator's, never a
@@ -228,7 +235,7 @@ fn steers_device(file: &str, raw: &[String]) -> bool {
     }
 }
 
-fn boots_emulator(args: &[String]) -> bool {
+pub(super) fn boots_emulator(args: &[String]) -> bool {
     if args
         .iter()
         .any(|a| matches!(a.as_str(), "-list-avds" | "-help" | "-h" | "-version"))

@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type RefObject } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -22,14 +22,15 @@ type Failed = { name: string; error: string };
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const isApp = (name: string) => /\.(app|apk)$/i.test(name);
 
-export function useDeviceDrop(device: { id: string; platform: string }, enabled: boolean) {
-  const zone = useRef<HTMLDivElement>(null);
+/** `zone`: the view's own element, whose ref it shares (tab.tsx sizes a window by it too). */
+export function useDeviceDrop(device: { id: string; platform: string }, chat: string | undefined, enabled: boolean, zone: RefObject<HTMLDivElement | null>) {
   const over = useFilesOver(zone) && enabled;
   const [work, setWork] = useState<Work | null>(null);
   const [failed, setFailed] = useState<Failed[]>([]);
   const queue = useRef<string[]>([]);
   const busy = useRef(false);
-  const files = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  // Files, or a link dragged from a browser or Mail, which opens on the device.
+  const files = (event: DragEvent) => event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes("text/uri-list");
 
   const next = () => {
     const path = queue.current.shift();
@@ -37,7 +38,7 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
     if (!path) return setWork(null);
     const name = nameOf(path);
     setWork({ name, app: isApp(name) });
-    ask({ op: "sim_control", device: device.id, control: "drop", path }, (reply) => {
+    ask({ op: "sim_control", device: device.id, session: chat, control: "drop", path }, (reply) => {
       if (reply.ok) showToast(String(reply.text), { tone: "success" });
       else setFailed((all) => [...all, { name, error: String(reply.error) }]);
       next();
@@ -46,7 +47,6 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
 
   const handlers = enabled
     ? {
-        ref: zone,
         "data-drop": "device",
         onDragOver: (event: DragEvent) => {
           if (!files(event)) return;
@@ -57,6 +57,8 @@ export function useDeviceDrop(device: { id: string; platform: string }, enabled:
           if (!files(event)) return;
           event.preventDefault();
           const paths = [...event.dataTransfer.files].map((file) => window.brigadier?.pathForFile(file) ?? "").filter(Boolean);
+          const link = event.dataTransfer.getData("text/uri-list").split(/\r?\n/).find((line) => line && !line.startsWith("#"));
+          if (!paths.length && link) paths.push(link);
           queue.current.push(...paths);
           if (!busy.current) next();
         },

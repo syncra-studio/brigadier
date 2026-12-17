@@ -56,11 +56,12 @@ pub(super) fn typed(
         })
     };
     let most = Duration::from_secs(3);
-    let now = screen::settled(data, here, me, d, most, armed, Some(&holds))?;
-    let changed = if w.batch {
-        String::new()
+    let now = screen::settled(data, here, me, d, most, armed, Some(&holds));
+    let changed = screen::changes(data, here, d, before, &now);
+    let changed = if w.batch && changed != screen::PICTURE {
+        ""
     } else {
-        screen::diff(before, &now)
+        &changed
     };
     let shown = if now_field(&now).and_then(|n| now.get(n)).is_some_and(secure) {
         "the text".to_string()
@@ -69,6 +70,9 @@ pub(super) fn typed(
     };
     if now.owner {
         return Ok(format!("Sent: typed {shown}, {OWNER}. {changed}"));
+    }
+    if let Some(sent) = now.blind(&format!("typed {shown}")) {
+        return Ok(sent);
     }
     if holds(&now) && !now.settled {
         return Ok(format!(
@@ -79,6 +83,11 @@ pub(super) fn typed(
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"
         )),
+        (true, Some(t)) if from.unread.is_some() && now.items.iter().any(|(_, e)| e.says(t)) => {
+            Ok(format!(
+                "Sent: typed {shown}, and the field holds it; \"{t}\" is on the screen, but may have been there before. {changed}"
+            ))
+        }
         (true, Some(t)) if fresh(Some(from), &now, t) => Ok(format!(
             "Done: typed {shown}; \"{t}\" is on the screen. {changed}"
         )),

@@ -116,7 +116,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     }
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, since: req["since"] as? Int ?? 0, shown: req["screen"] as? [Double], udid: udid,
-      screen: Sim.screen(device))
+      turns: Frames.turns(device), screen: Sim.screen(device))
     return [:]
   case "touches":
     try HID.connection(device).touches(req["points"] as? [[String: Any]] ?? [])
@@ -132,9 +132,10 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
       "ArrowDown": "down", "ArrowLeft": "left", "ArrowRight": "right", " ": "space"]
     let name = names[key] ?? (key.count == 1 ? key : "")
     guard !name.isEmpty else { return [:] }
-    let hid = try HID.connection(device)
-    let strokes = mods.isEmpty && key.count == 1 ? try Keyboard.strokes(key) : [try Keyboard.combo((mods + [name]).joined(separator: "+"))]
-    try hid.keys(strokes, wait: false)
+    // A key the device's keyboard has no place for does nothing, as on a real one; text comes as `keys`.
+    let one = mods.isEmpty && key.count == 1 ? Keyboard.stroke(Character(key)) : nil
+    guard let stroke = one ?? (try? Keyboard.combo((mods + [name]).joined(separator: "+"))) else { return [:] }
+    try HID.connection(device).keys([stroke], wait: false)
     return [:]
   case "elements":
     return try Elements.read(device)
@@ -146,29 +147,29 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
     }
-    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
-    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double], udid: udid,
-      screen: Sim.screen(device))
+    // A double-tap's taps in one request: the second lands as the first's flush ends, ~80 ms on, as a finger's would.
+    for _ in 0..<max(req["taps"] as? Int ?? 1, 1) {
+      try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double],
+        turns: Frames.turns(device), screen: Sim.screen(device))
+    }
     return [:]
   case "keys":
     // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).
     let hid = try HID.connection(device)
     if let text = req["text"] as? String {
-      try hid.keys(try Keyboard.strokes(text), wait: false)
+      try hid.type(text, udid: (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? "")
     } else if let combo = req["combo"] as? String {
       try hid.keys([try Keyboard.combo(combo)], wait: false)
     } else {
       throw Failure(words: "No keys to send.")
     }
     return [:]
-  case "button" where req["name"] as? String == "rotate":
-    // A quarter turn to the left each time, as the emulator's Rotate; counted here, so a helper that starts again
-    // starts from upright.
-    // shortcut: the turn isn't read back from the device, so one made in Simulator.app is missed; read CoreDevice's displayinfo (idb) when that matters.
+  case "button" where ["rotate", "rotate-left"].contains(req["name"] as? String):
+    // A quarter turn right (clockwise, Simulator's ⌘→) or left (⌘←) from where the device is, in quarter turns left.
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    let turns = (Frames.turns(device) + (req["name"] as? String == "rotate-left" ? 1 : 3)) % 4
     Frames.lock.lock()
-    let turns = ((Frames.turns[udid] ?? 0) + 1) % 4
-    Frames.turns[udid] = turns
+    Frames.asked[udid] = (turns, .now() + .seconds(1))
     Frames.lock.unlock()
     try HID.purple(device, [1, 3, 2, 4][turns])
     // The views hear the turn now, whether or not the screen redraws.
@@ -244,6 +245,7 @@ func run(_ req: [String: Any], _ id: Any) {
   if let view = req["view"] as? String, result["ok"] as? Bool == false || req["confirm"] as? Bool == true {
     result["ev"] = "input"
     result["view"] = view
+    result["op"] = req["op"]
     emit(result)
   } else if let error = result["error"] {
     FileHandle.standardError.write(Data("\(req["op"] ?? ""): \(error)\n".utf8))

@@ -9,8 +9,8 @@ const SKILL =
 // any, else its hint naming the `brigadier` command that covers it (archived-bench D39). It alone
 // reads one, so a brief that only names what it refuses passes, as on every agent.
 const BRIGADIER = __BRIGADIER__
-const check = (command) => {
-  const r = spawnSync(BRIGADIER, ["hook", "drive"], { input: JSON.stringify({ tool_input: { command } }) })
+const check = (command, tool = "") => {
+  const r = spawnSync(BRIGADIER, ["hook", "drive"], { input: JSON.stringify({ tool_name: tool, tool_input: { command } }) })
   if (r.status === 0) {
     try { return { hint: JSON.parse(String(r.stdout)).hookSpecificOutput.additionalContext } } catch { return {} }
   }
@@ -28,6 +28,9 @@ export default {
       if (e.tool === "skill" && /computer-use/.test(String(e.input?.id))) throw new Error(SKILL)
       const why = typeof e.input?.command === "string" && check(e.input.command).why
       if (why) throw new Error(why)
+      // An MCP tool (`<server>_<tool>`) that boots, opens or ends a device outside Brigadier.
+      const device = /sim|emulator|avd/i.test(e.tool) && check("", e.tool).why
+      if (device) throw new Error(device)
     })
     await ctx.shell.hook("create.before", (e) => {
       const { why, hint } = check(e.command)

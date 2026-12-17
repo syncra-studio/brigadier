@@ -157,6 +157,58 @@ function pictureOf(key: string, owner: string, src: string, streaming: boolean) 
   return entry;
 }
 
+/** A video a reply names by its path (a device's recording): played from this Mac's own copy (`attach peek`), read once a place. */
+const videos = new Map<string, Promise<{ url: string; at?: string }>>();
+export const VIDEO_FILE = /\.(mp4|mov|webm)$/i;
+
+/**
+ * A thread's video by its path, sized as its image would be, with the platform's own controls. Nothing while it's
+ * read; one that can't be read or played (gone, still written) is its words, read once more when its reply ends.
+ */
+export function ReplyVideo({ src, alt, owner, keep }: { src: string; alt?: string; owner: string; keep: string }) {
+  const key = `${owner}\n${keep}\n${src}`;
+  const streaming = useContext(Streaming);
+  const [video, setVideo] = useState<{ url: string; at?: string } | null>(null);
+  const [size, setSize] = useState<Size | null>(null);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    let read = videos.get(key);
+    if (!read) {
+      read = daemonRun(["attach", owner, "peek", pathOf(src)]).then(
+        (reply) => ({ url: reply.ok ? `${urlOf(owner, reply.id)}?${++reads}` : "", at: reply.at ?? undefined }),
+        () => ({ url: "" }),
+      );
+      videos.set(key, read);
+    }
+    let live = true;
+    void read.then((got) => {
+      if (!got.url) videos.delete(key);
+      if (live) {
+        setVideo(got);
+        setBroken(false);
+      }
+    });
+    return () => void (live = false);
+  }, [key, streaming]);
+  if (!video) return null;
+  const reveal = video.at ? () => revealIn(owner, video.at!) : undefined;
+  if (!video.url || broken) return <ImageWords src={src} alt={alt} onOpen={reveal} />;
+  return (
+    <span data-slot="reply-video" className={cx("my-3 block w-fit overflow-hidden rounded-image", widthOf(size))}>
+      <video
+        src={video.url}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={alt || "Video"}
+        onLoadedMetadata={(event) => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
+        onError={() => setBroken(true)}
+        className="block h-auto max-w-full"
+      />
+    </span>
+  );
+}
+
 /** A thread's image by a path on disk or in its checkout, from the session's own copy, drawn as one the agent makes; nothing until it can be. */
 export function ReplyImage({ src, alt, title, owner, keep }: { src: string; alt?: string; title?: string; owner: string; keep: string }) {
   const inLink = useContext(InLink);

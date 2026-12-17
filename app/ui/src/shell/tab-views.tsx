@@ -17,7 +17,6 @@ import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
 import { Side, useDevicesExpanded } from "./right-panel";
 import { SummarySlot } from "./summary-card";
-import { Pips } from "../device/places";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
@@ -95,7 +94,6 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
       {/* The main card, the terminal panel under it, a gap between as beside the side. */}
       <div className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5", expanded && "hidden")}>
         <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background", expanded && "hidden")}>
-          <Pips owner={owner} active={!expanded} />
           <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
             <SummarySlot owner={owner}>{children}</SummarySlot>
           </div>
