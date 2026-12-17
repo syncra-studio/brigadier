@@ -109,8 +109,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       const { moving } = forMac(pk);
       const gone = goneNow.get();
       for (const row of laid) {
-        // Deleting: gone from the list at once, as Rust's row will be [D35].
-        if (gone.has(`${pk}:${row.id}`)) continue;
+        if (gone.has(`${pk}:${row.id}`)) continue; // Deleting: gone from the list at once, as Rust's row will be [D35].
         // A chat just started works from its first row, before its message is in Rust's log.
         const start = starts.get().get(row.id);
         out.push(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row));
@@ -470,8 +469,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           onConfirm={() => void deleteRows(asked.rows, asked.mac)}
           onDone={(reply) => {
             deleting.set(null);
-            if (reply) deletePicked(deleteNext.current);
-            else deleteNext.current = [];
+            reply ? deletePicked(deleteNext.current) : (deleteNext.current = []);
           }}
         />
       ) : null}

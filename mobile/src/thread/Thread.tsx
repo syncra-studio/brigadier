@@ -474,7 +474,6 @@ export function useLift() {
 
 /** How far from the newest row, in points, the jump back to it shows. */
 const AWAY = 200;
-
 /** The rows the flat list opens with, and adds at a time as the reader scrolls up. */
 const PAGE = 20;
 
@@ -483,9 +482,7 @@ const cellOf = (measured: (id: string, y: number) => void) =>
     return <View onLayout={(e) => (onLayout?.(e), measured(item.id, e.nativeEvent.layout.y))} style={style}>{children}</View>;
   };
 
-function Centered({ children }: { children: React.ReactNode }) {
-  return <View style={[styles.page, { alignItems: "center", justifyContent: "center", gap: space(2), padding: space(6) }]}>{children}</View>;
-}
+const Centered = ({ children }: { children: React.ReactNode }) => <View style={[styles.page, { alignItems: "center", justifyContent: "center", gap: space(2), padding: space(6) }]}>{children}</View>;
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.background },
@@ -494,8 +491,7 @@ const styles = StyleSheet.create({
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
   jump: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  // The desktop's COLUMN, px-4, and the thread's pb-8 under the newest row: the list is inverted, so its top here.
-  // Each row's gap is above it (Row.tsx).
+  // The desktop's COLUMN, px-4, and the thread's pb-8 under the newest row: the list is inverted, so its top here. Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },
   // Not inverted: the pb-8 under the newest row, a short thread at the bottom as the inverted one.
   flat: { paddingTop: 0, paddingBottom: space(8), justifyContent: "flex-end" },
