@@ -58,16 +58,19 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
     },
     [],
   );
+  // iOS calls this once the sheet has fully gone. Still open after the owner's render: it refused to close, so show it again.
+  const [ended, setEnded] = useState(0);
+  useEffect(() => {
+    if (ended && kept.current.open) setShown(true);
+  }, [ended]);
   const dismissed = () => {
     try {
       onClose();
     } finally {
       release();
     }
-    // Still here a moment later: the owner refused to close. A swipe reports the dismiss while the sheet still slides
-    // away; shown again before that ends, iOS drops it, the app thinking it up.
     setShown(false);
-    later(() => kept.current.open && setShown(true), 600);
+    setEnded((n) => n + 1);
   };
   const [bar, setBar] = useState<ReactNode>(null);
   const [wide, setWide] = useState<number | null>(null);
