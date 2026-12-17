@@ -1,3 +1,4 @@
+import { newId } from "../session/store";
 import { openInPlace } from "../sidebar/in-place";
 
 /*
@@ -35,8 +36,8 @@ export function holdLeave(hold: (go: () => void) => void): () => void {
   return () => void (leaving === hold && (leaving = null));
 }
 
-/** The open note's own File actions, which its sidebar row's menu takes: its content as edited, kept or not, and its Delete. */
-type OwnNote = { content: () => { emoji: string | null; title: string; body: string }; remove: () => Promise<string | null> };
+/** The open note's own File actions, which its sidebar row's menu takes: its content as edited, kept or not, its move and its Delete. */
+type OwnNote = { content: () => { emoji: string | null; title: string; body: string }; move: (to: string) => void; remove: () => Promise<string | null> };
 let own: OwnNote | null = null;
 export function ownNote(actions: OwnNote): () => void {
   own = actions;
@@ -54,4 +55,24 @@ export function openNote(open?: OpenNote): void {
   };
   if (leaving) leaving(go);
   else go();
+}
+
+/** The list's kept pick: a project's id, `""` for the notes in none, or every project's. */
+export const PICK = "notes.project";
+export const ALL = "all";
+
+// What each mounted page's list shows: the Library keeps its page mounted, hidden, under another pane.
+const lists = new Set<{ project: string; page: Element }>();
+export function showsNotes(project: string, page: Element): () => void {
+  const list = { project, page };
+  lists.add(list);
+  return () => void lists.delete(list);
+}
+
+/** A new note, its cursor ready: in the project the Notes page shows, else (All projects, or from anywhere else) in none. */
+export function newNote(): void {
+  const list = [...lists].findLast((each) => each.page.checkVisibility());
+  // A project picked the last time would leave the new note out of the list it opens beside.
+  if (!list) localStorage.setItem(PICK, JSON.stringify(ALL));
+  openNote({ project: !list || list.project === ALL ? "" : list.project, note: newId() });
 }

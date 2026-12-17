@@ -3,10 +3,12 @@ import { createContext, useCallback, useContext, useEffect } from "react";
 import { useHomeProject } from "../home/start";
 import { daemonRun } from "../session/composer";
 import { HOME } from "../shell/tab-store";
+import { readPins } from "../sidebar/pin-store";
 import type { ModelChoice } from "../../../shared/session/model";
 
 // What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
-type NoteChange = { note: string; project: string | null; owner: string };
+// `to`: the project it's on its way to ("" for none), told as the move starts; both projects are told again once it lands or not.
+type NoteChange = { note: string; project: string | null; owner: string; to?: string };
 const listeners = new Set<(change: NoteChange, from: unknown) => void>();
 const CHANGES = new Set(["write", "rename", "pin", "delete"]);
 
@@ -50,11 +52,16 @@ export function useNoteRun(owner: string, self?: unknown): typeof daemonRun {
 
 /** `note <owner> … --project <project>`, its change told to the other views but `self`'s. */
 export function runNote(owner: string, project: string | null, args: string[], self?: unknown): ReturnType<typeof daemonRun> {
+  const to = args[0] === "move" ? args[2]! : undefined;
+  const tell = (change: Partial<NoteChange>) => [...listeners].forEach((listener) => listener({ note: args[1]!, project, owner, ...change }, self));
+  if (to !== undefined) tell({ to });
   return daemonRun(["note", owner, ...args, ...(project ? ["--project", project] : [])]).then((reply) => {
-    if (reply.ok && CHANGES.has(args[0]!)) {
-      const change: NoteChange = { note: args[1]!, project, owner };
-      for (const listener of [...listeners]) listener(change, self);
-    }
+    if (to !== undefined) {
+      tell({});
+      tell({ project: to || null });
+      // Rust moved its sidebar pin along.
+      if (reply.ok) readPins();
+    } else if (reply.ok && CHANGES.has(args[0]!)) tell({});
     return reply;
   });
 }

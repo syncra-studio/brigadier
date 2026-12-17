@@ -94,7 +94,7 @@ let lastPress: { from: "mouse" | "app"; side: -1 | 1; at: number } | null = null
 // An empty listbox is no menu: a note's editor keeps one, Lexical's typeahead anchor, while its / menu is shut [D291]. A
 // page's sheet (Pull Requests', Notes') is the page, but over the tabs, so it blocks theirs.
 const MENUS = '[role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';
-export const blocked = () => document.querySelector(`[role="dialog"]:not([data-page]), ${MENUS}`) !== null;
+export const blocked = (but = "[data-page]") => document.querySelector(`[role="dialog"]:not(${but}), ${MENUS}`) !== null;
 export const tabsBlocked = () => document.querySelector(`[role="dialog"], ${MENUS}`) !== null;
 
 // Swiping Back and Forward is Chromium's, as Arc ships it (chrome_render_widget_host_view_mac_history_swiper.mm,

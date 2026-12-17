@@ -73,7 +73,7 @@ pub(super) fn positional_count(verb: &str) -> Option<usize> {
     match verb {
         "list" | "chats" => Some(0),
         "read" | "delete" => Some(1),
-        "pin" | "rename" | "image" | "chat" => Some(2),
+        "pin" | "rename" | "move" | "image" | "chat" => Some(2),
         "write" => Some(3),
         _ => None,
     }

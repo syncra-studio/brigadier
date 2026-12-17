@@ -452,16 +452,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                             *icon = next_icon;
                         }
                     }
-                    (
-                        Pin::Note { label, emoji, .. },
-                        Pin::Note {
-                            label: next_label,
-                            emoji: next_emoji,
-                            ..
-                        },
-                    ) => {
-                        *label = next_label;
-                        *emoji = next_emoji;
+                    // All of it, its project too as a moved note's, but the id it's known by.
+                    (existing @ Pin::Note { .. }, pin @ Pin::Note { .. }) => {
+                        let was = std::mem::replace(existing, pin);
+                        if let (Pin::Note { id, .. }, Pin::Note { id: kept, .. }) = (existing, was)
+                        {
+                            *id = kept;
+                        }
                     }
                     (existing, mut pin) => {
                         if let (Some(label), Some(next)) = (existing.label_mut(), pin.label_mut()) {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
+import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
 import { failure } from "../session/composer";
 import { newId } from "../session/store";
@@ -48,11 +49,11 @@ let listing = true;
 
 /** A note as Rust keeps it: its `# ` line as an emoji and a title, its body, and the revision read. */
 type Content = { emoji: string | null; title: string; body: string };
-type Read = Content & { revision: string; chat: string | null };
-const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null });
+type Read = Content & { revision: string; chat: string | null; project: string };
+const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null, project: reply.project ?? "" });
 
 /** On the Notes page, no tab: what takes a tab's moves, the sidebar its notes column [D913]. */
-type NotePage = { open: (note: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void; own: (actions: { content: () => Content; remove: () => Promise<string | null> }) => () => void };
+type NotePage = { open: (note: string, project?: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void; own: (actions: { content: () => Content; move: (to: string) => void; remove: () => Promise<string | null> }) => () => void };
 
 /**
  * A project's note as the old app's page in a tab: its emoji over its body, named by its first line until renamed
@@ -226,9 +227,22 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
       return null;
     });
   };
-  // The page's sidebar row of this note copies and deletes it as its File menu does, once it's read.
+  // Shown in its new project at once, after its last edit is kept; back in its old one if Rust can't.
+  const move = (to: string) => {
+    const from = read && "revision" in read ? read.project : to;
+    if (to === from) return;
+    const show = (project: string) => setRead((was) => (was && "revision" in was ? { ...was, project } : was));
+    keep();
+    show(to);
+    writes.current = writes.current.then(() => run(["move", note, to])).then((reply) => {
+      show(reply.ok ? to : from);
+      if (!reply.ok) showToast(failure(reply), { tone: "error" });
+      else page?.open(note, to);
+    });
+  };
+  // The page's sidebar row of this note copies, moves and deletes it as its File menu does, once it's read.
   const sidebar = read && "revision" in read ? page?.own : undefined;
-  useEffect(() => sidebar?.({ content: flushBody, remove }));
+  useEffect(() => sidebar?.({ content: flushBody, move, remove }));
 
   if (read === null) return <div aria-busy className="flex-1" />;
   if ("error" in read) {
@@ -328,8 +342,11 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
             name={title}
             listing={list}
             editor={() => editor.current}
-            sidebarPinned={Boolean(findNotePin(pins, noteProject, note))}
-            onSidebarPin={() => toggleNotePin(noteProject, note, title, content.emoji)}
+            sidebarPinned={Boolean(findNotePin(pins, read.project, note))}
+            onSidebarPin={() => toggleNotePin(read.project, note, title, content.emoji)}
+            project={read.project}
+            // In a session's tab, one not written yet is only its project's: no file to move.
+            onMove={page || content.title || content.body ? move : undefined}
             onList={page ? undefined : () => showList(!list)}
             onRename={page ? startInlineRename : () => (showList(true), setRenaming(note))}
             onDelete={remove}
