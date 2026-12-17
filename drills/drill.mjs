@@ -5729,6 +5729,15 @@ async function l2Drill() {
     checks.d18_words_last_as_its_words = at(t1, /^Its words:$/) > at(t1, /^Measured by Brigadier/) && at(t1, /^Done: the steps/) === at(t1, /^Its words:$/) + 1
     checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
     checks.d18_nothing_to_merge = /^Merged into .*: nothing to merge/m.test(t3)
+    // The lead and every session under it stop before its repository goes: one still running there races the drop.
+    const parentOf = (id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).parent } catch { return null } }
+    const tree = new Set(['o5'])
+    for (let more = true; more;) {
+      const before = tree.size
+      for (const id of fs.readdirSync(`${DATA}/sessions`)) if (tree.has(parentOf(id))) tree.add(id)
+      more = tree.size > before
+    }
+    for (const id of tree) await cliAsync(['stop', id])
     drop(orepo)
   })
 

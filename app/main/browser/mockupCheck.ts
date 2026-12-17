@@ -12,7 +12,6 @@ import { handleFromApp } from "./appPage";
  * is a warning, so harmless messages never block showing the preview.
  */
 const PARTITION = "mockup-check";
-const SETTLE_MS = 400;
 const LOAD_MS = 10_000;
 
 type Viewport = "desktop" | "mobile";
@@ -44,7 +43,7 @@ function hear(webContentsId: number | undefined, type: string, url: string, prob
   const page = webContentsId === undefined ? undefined : heard.get(webContentsId);
   const own = loopback(url) || url.startsWith("mockup:");
   if (!page || problem === "net::ERR_ABORTED" || (problem === "net::ERR_BLOCKED_BY_CLIENT" && !own)) return;
-  if (problem === "404" && new URL(url).pathname === "/favicon.ico") return;
+  if (problem === "404" && URL.parse(url)?.pathname === "/favicon.ico") return;
   page[own && ["mainFrame", "script", "stylesheet"].includes(type) ? "fatal" : "errors"].push(`${problem} loading ${url}`);
 }
 
@@ -61,6 +60,21 @@ const OVERLAY = `(() => {
   }
   return document.querySelector("#webpack-dev-server-client-overlay") ? "Webpack error overlay is showing" : null;
 })()`;
+
+// Ready once it drew something, its fonts loaded, its images decoded and two frames painted. Boxes and shadow DOM draw
+// without text or an image, so a page that never says so is taken at the deadline and the picture decides
+// (relay/mockup/gate.rs).
+const READY = `new Promise((ready) => {
+  const drew = () => !!(document.body?.innerText.trim() || document.querySelector("img,svg,canvas,video"));
+  const painted = () => requestAnimationFrame(() => requestAnimationFrame(() => ready(true)));
+  const settle = () => {
+    const images = [...document.images].filter((image) => !image.complete && image.loading !== "lazy");
+    Promise.all([document.fonts.ready, ...images.map((image) => image.decode().catch(() => {}))]).then(painted);
+  };
+  if (drew()) return settle();
+  const watch = new MutationObserver(() => drew() && (watch.disconnect(), settle()));
+  watch.observe(document, { subtree: true, childList: true, characterData: true });
+})`;
 
 function checkSession() {
   const ses = session.fromPartition(PARTITION);
@@ -116,15 +130,9 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
       contents.loadURL(url).catch(() => {});
     });
     if (loaded) return { ok: false, blank: true, fatal: [`The page did not load: ${loaded}`, ...fatal], errors, png: null };
-    const sleep = (ms: number) => new Promise((settled) => setTimeout(settled, ms));
-    // Only what to wait for: boxes and shadow DOM draw without it, so the picture decides (relay/mockup/gate.rs).
-    const drew = () =>
-      contents
-        .executeJavaScript("!!(document.body?.innerText.trim() || document.querySelector('img,svg,canvas,video'))")
-        .then(Boolean, () => false);
-    const until = Date.now() + LOAD_MS;
-    while (!(await drew()) && Date.now() < until) await sleep(200);
-    await sleep(SETTLE_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise((done) => (timer = setTimeout(done, LOAD_MS)));
+    await Promise.race([contents.executeJavaScript(READY).catch(() => {}), deadline]).finally(() => clearTimeout(timer));
     const overlay: string | null = await contents.executeJavaScript(OVERLAY).catch(() => null);
     if (overlay) fatal.push(overlay);
     const picture = await contents.capturePage();
@@ -154,35 +162,47 @@ export function installMockupCheck(): void {
   );
 }
 
+/** The files an HTML option may load from beside it, as `brigadier mockup` copies them into its `assets/` (relay/mockup/mod.rs). */
+const ASSETS: Record<string, string> = {
+  css: "text/css",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  json: "application/json",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
+};
+
 /**
- * Serves a session's HTML mockup at `mockup://<session>/<mid>/<key>` from
- * `sessions/<session>/mockups/<mid>/<key>.html` with a strict sandboxed no-network CSP.
+ * Serves a session's HTML mockup at `mockup://<session>/<mid>/<key>` from `sessions/<session>/mockups/<mid>/<key>.html`,
+ * and the files beside it at `mockup://<session>/<mid>/<name>` from that set's `assets/`, with a strict sandboxed
+ * no-network CSP.
  */
 export function serveMockupPages(dataDir: string): void {
   const handler = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    const parts = url.pathname.split("/");
-    const mid = parts[1] ?? "";
-    const key = parts[2] ?? "";
-    if (
-      parts.length !== 3 ||
-      !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) ||
-      !/^m-\d{1,20}$/.test(mid) ||
-      !/^[A-F]$/.test(key)
-    ) {
+    const [, mid = "", name = "", ...rest] = url.pathname.split("/");
+    const page = /^[A-F]$/.test(name);
+    const type = page ? "text/html; charset=utf-8" : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
+    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !/^m-\d{1,20}$/.test(mid)) {
       return new Response(null, { status: 404 });
     }
-    const file = path.join(dataDir, "sessions", url.host, "mockups", mid, `${key}.html`);
+    const folder = path.join(dataDir, "sessions", url.host, "mockups", mid);
+    const file = page ? path.join(folder, `${name}.html`) : path.join(folder, "assets", name);
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
-    const headers = new Headers({
-      "Content-Type": "text/html; charset=utf-8",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "no-store",
-    });
+    const headers = new Headers({ "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
     headers.set(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
+      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
     );
     return new Response(fetched.body, { status: 200, headers });
   };
@@ -190,14 +210,17 @@ export function serveMockupPages(dataDir: string): void {
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);
 }
 
-/** Guards sandboxed `mockup:` iframes and local preview iframes hosted inside the app page. */
+/** Guards sandboxed `mockup:` iframes and local preview iframes hosted inside the app page: each stays on its own origin. */
 export function guardMockupFrames(contents: Electron.WebContents): void {
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   contents.on("will-frame-navigate", (details) => {
     const own = details.frame?.url ?? "";
     if (details.isMainFrame) return;
     if (loopback(own)) {
-      if (!loopback(details.url)) (console.warn("A local preview frame's navigation refused:", own, "to", details.url), details.preventDefault());
+      if (URL.parse(details.url)?.origin !== URL.parse(own)?.origin) {
+        console.warn("A local preview frame's navigation refused:", own, "to", details.url);
+        details.preventDefault();
+      }
       return;
     }
     if (!(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;

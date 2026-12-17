@@ -115,35 +115,24 @@ fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
     }))
 }
 
-/// Keeps the folder out of git by the repository's own exclude file, which a linked worktree
-/// shares: the file it was listed in, if it had to be, and whether git ignores it now.
+/// Keeps the folder out of git by a `.gitignore` of its own that ignores all in it, itself too, so
+/// nothing outside the folder is written, not the repository's exclude file its worktrees share:
+/// the file, if it had to be written, and whether git ignores the folder's files now.
 fn exclude(fixtures: &Path) -> io::Result<(Option<PathBuf>, bool)> {
     let at = fixtures.to_string_lossy();
-    let ignored = || git(&at, &["check-ignore", "-q", &at]).is_some();
-    if ignored() {
+    let ignored = |p: &Path| git(&at, &["check-ignore", "-q", &p.to_string_lossy()]).is_some();
+    if ignored(fixtures) {
         return Ok((None, true));
     }
-    let (Some(file), Some(prefix)) = (
-        git(&at, &["rev-parse", "--git-path", "info/exclude"]),
-        git(&at, &["rev-parse", "--show-prefix"]),
-    ) else {
-        return Ok((None, false));
-    };
-    let file = fixtures.join(file);
-    let line = format!("/{prefix}");
-    let text = fs::read_to_string(&file).unwrap_or_default();
-    if !text.lines().any(|l| l.trim() == line) {
-        if let Some(dir) = file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let gap = match text.is_empty() || text.ends_with('\n') {
-            true => "",
-            false => "\n",
-        };
-        let mut out = OpenOptions::new().create(true).append(true).open(&file)?;
-        out.write_all(format!("{gap}{line}\n").as_bytes())?;
+    let file = fixtures.join(".gitignore");
+    // One already there is the agent's.
+    match OpenOptions::new().write(true).create_new(true).open(&file) {
+        Ok(mut out) => out.write_all(b"*\n")?,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
     }
-    Ok((Some(file), ignored()))
+    let excluded = ignored(&file);
+    Ok((Some(file), excluded))
 }
 
 /// `mockup.css`: the app's theme, and this folder as a source, since Tailwind 4 skips what git does.

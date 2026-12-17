@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod apart;
+
 /// The commits to review in one worktree: the repository by its name, "" for the worker's own.
 pub(super) struct Span {
     pub repo: String,
@@ -260,7 +262,7 @@ pub(crate) fn plan(
     given: &str,
     flags: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Plan, Value> {
-    let named = ["--job", "--agent", "--model", "--effort", "--retry"];
+    let named = ["--job", "--effort", "--retry"];
     if let Some(f) = named.into_iter().find(|f| flags(f).is_some()) {
         return Err(refuse(&format!(
             "--reviewing takes no {f}: a review runs on your Review job, on another agent and company than the author's."
@@ -328,6 +330,7 @@ pub(crate) fn plan(
             authors,
             mark,
         };
+        apart::apart(data, me, &p.authors, flags)?;
         return job::reserve(data, me, p, key, "agent", vec![], again);
     }
     let Some(l) = link(data, of).filter(|l| l.parent == me && moves(l)) else {
@@ -462,6 +465,7 @@ pub(crate) fn plan(
     };
     let how = if switch { "switch" } else { "agent" };
     let wants = l.review["wants"].as_array().cloned().unwrap_or_default();
+    apart::apart(data, me, &p.authors, flags)?;
     job::reserve(data, me, p, key, how, wants, again)
 }
 

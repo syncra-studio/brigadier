@@ -180,17 +180,19 @@ export const openQuestion = (session: string) => openCards.get(session) ?? null;
 /**
  * A message sent while the open card has answers given on it goes as that card's answer, in its open question, so they
  * aren't lost; a plain send would end the card with the message alone. Whether it went so; refused, `onRefused`.
- * `any`: also a card with no answers given yet. `onStale`: the card closed first, so the message answered nothing.
+ * `request`: only that card, answers given or not, never another open by then. `onStale`: the card closed first, so the
+ * message answered nothing.
  */
 export function answerWith(
   run: Runner,
   session: string,
   message: Draft,
   onRefused?: (error: string) => void,
-  options?: { any?: boolean; onStale?: () => void },
+  options?: { request?: string; onStale?: () => void },
 ): boolean {
   const question = openCards.get(session)?.question;
-  if (!question || (!options?.any && !standing(session, question).some((given) => given !== null))) return false;
+  const takes = options?.request ? question?.id === options.request : question && standing(session, question).some((given) => given !== null);
+  if (!question || !takes) return false;
   void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }, options?.onStale).then(
     () => forgetCard(session, question),
     (cause: Error) => onRefused?.(cause.message),
