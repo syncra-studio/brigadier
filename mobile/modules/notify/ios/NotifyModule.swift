@@ -15,6 +15,12 @@ public class NotifyModule: Module {
             try Sealed.keep(device: device, words: words).publicKey.rawRepresentation.base64EncodedString()
         }
 
+        // The folder the card reads project logos from (src/lists/logos.ts), in the App Group the widget shares.
+        Constant("logoFolder") { () -> String? in
+            guard let group = Bundle.main.object(forInfoDictionaryKey: "BrigadierAppGroup") as? String else { return nil }
+            return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("logos").absoluteString
+        }
+
         Function("liveActivitySupported") { () -> Bool in
             LiveActivityManager.shared.isSupported()
         }

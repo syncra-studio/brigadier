@@ -37,6 +37,8 @@ declare class Notify extends NativeModule<{
    * extension shares, with this phone's device id and the words the extension shows (app/shared/away.ts PUSH_WORDS).
    */
   key(device: string, words: Record<string, string>): Promise<string>;
+  /** The folder, as a `file://` URI, the card reads project logos from (src/lists/logos.ts); null without the App Group. */
+  logoFolder: string | null;
   liveActivitySupported(): boolean;
   liveActivityList(): LiveActivityInfo[];
   /** Shows `state` on the Mac's card, starting it if none is up. */

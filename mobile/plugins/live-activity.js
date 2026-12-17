@@ -96,6 +96,7 @@ module.exports = function withLiveActivity(config) {
   config = withInfoPlist(config, (c) => {
     c.modResults.NSSupportsLiveActivities = true;
     c.modResults.NSSupportsLiveActivitiesFrequentUpdates = true;
+    c.modResults.BrigadierAppGroup = appGroup(c);
     const types = Array.isArray(c.modResults.CFBundleURLTypes) ? c.modResults.CFBundleURLTypes : [];
     const hasScheme = types.some((entry) => Array.isArray(entry.CFBundleURLSchemes) && entry.CFBundleURLSchemes.includes("brigadier"));
     if (!hasScheme) {

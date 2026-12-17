@@ -6,6 +6,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import type { Project } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
+import Notify from "../../modules/notify";
 import { onForget } from "../cache";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
@@ -88,10 +89,7 @@ export function logoSvg(pk: string, logo: Logo) {
 // PNG by project id at its 18 pt badge at 3x, as the card reads nothing else and no SVG. A project new since the app
 // last ran has none: the card draws its emoji or letters.
 export const SHARED_PX = 54;
-const sharedFile = (id: string) => {
-  const root = Object.values(Paths.appleSharedContainers ?? {})[0];
-  return root ? new File(root, "logos", `${id}.png`) : null;
-};
+const sharedFile = (id: string) => (Notify.logoFolder ? new File(Notify.logoFolder, `${id}.png`) : null);
 /** SVG logos waiting to be drawn into their PNG (rows.tsx's LogoShots). */
 export const svgShots = store<{ id: string; xml: string }[]>([]);
 
