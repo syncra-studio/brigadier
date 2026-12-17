@@ -221,6 +221,7 @@ fn verb(
     }
     let busy = holder::one_at_a_time(&d.udid);
     let _one = acts(w.verb).then(|| lock(&busy));
+    super::warm::touch(&d.udid);
     let had = holder::holder(&d.udid).as_deref() == Some(me);
     let leased = holder::chat_lease(data, &d.udid).as_deref() == Some(chat.as_str());
     let was = holder::works(&chat, me);

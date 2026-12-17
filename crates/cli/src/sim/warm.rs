@@ -16,6 +16,17 @@ const IDLE: Duration = Duration::from_secs(25 * 60);
 /// One agent's boot is counted and recorded at a time, so two can't both pass the cap.
 static CLAIM: Mutex<()> = Mutex::new(());
 
+/// When each device Brigadier booted was last seen used.
+static USED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+
+/// `udid` is used now: an agent acts on it or a live view of it opens, which can end between two
+/// of the minute's looks.
+pub(super) fn touch(udid: &str) {
+    lock(&USED)
+        .get_or_insert_default()
+        .insert(udid.to_string(), Instant::now());
+}
+
 /// An agent boots `d`: recorded as Brigadier's, unless Brigadier already runs one of its platform
 /// or two in all. Those the user started in the Devices panel count; one booted outside doesn't.
 pub(super) fn claim(data: &Path, d: &Device) -> Result<(), String> {
@@ -46,20 +57,20 @@ fn used(data: &Path, udid: &str) -> bool {
         || control::routing(udid)
 }
 
-/// Each minute: of `all`, those Brigadier booted (`mine`) that have gone unused for `IDLE` since
-/// `quiet` last saw them used shut down.
-pub(super) fn idle(
-    data: &Path,
-    all: &[Device],
-    mine: &[String],
-    quiet: &mut HashMap<String, Instant>,
-) {
-    quiet.retain(|udid, _| mine.contains(udid));
+/// Each minute: of `all`, those Brigadier booted (`mine`) that have gone unused for `IDLE` shut
+/// down.
+pub(super) fn idle(data: &Path, all: &[Device], mine: &[String]) {
+    lock(&USED)
+        .get_or_insert_default()
+        .retain(|udid, _| mine.contains(udid));
     for d in all.iter().filter(|d| d.booted && mine.contains(&d.udid)) {
-        let since = quiet.entry(d.udid.clone()).or_insert_with(Instant::now);
         if used(data, &d.udid) {
-            *since = Instant::now();
+            touch(&d.udid);
         }
+        let since = *lock(&USED)
+            .get_or_insert_default()
+            .entry(d.udid.clone())
+            .or_insert_with(Instant::now);
         if since.elapsed() < IDLE {
             continue;
         }
@@ -67,10 +78,10 @@ pub(super) fn idle(
         let busy = holder::one_at_a_time(&d.udid);
         let _one = lock(&busy);
         if used(data, &d.udid) {
-            *since = Instant::now();
+            touch(&d.udid);
             continue;
         }
-        quiet.remove(&d.udid);
+        lock(&USED).get_or_insert_default().remove(&d.udid);
         if let Err(e) = verbs::stop(data, vec![d.udid.clone()], false) {
             eprintln!("brigadier: an idle device didn't shut down: {e}");
         }

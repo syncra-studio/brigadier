@@ -195,6 +195,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         again,
         session,
     } = request;
+    super::warm::touch(device);
     let answer = |v: Value| {
         let mut v = v;
         v["re"] = re.clone();

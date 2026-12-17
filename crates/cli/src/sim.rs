@@ -320,7 +320,6 @@ pub fn startup_sweep(data: &Path) {
 /// simulator's clipboard syncs with the Mac's; one it booted and left unused shuts down. With
 /// none, no device list is read.
 fn keep(data: &Path) {
-    let mut quiet = std::collections::HashMap::new();
     loop {
         records::lapsed(data);
         let mine = records::all_booted(data);
@@ -336,7 +335,7 @@ fn keep(data: &Path) {
                 false => simctl::sync_clipboard(data, &d.udid),
             }
         }
-        warm::idle(data, &all, &mine, &mut quiet);
+        warm::idle(data, &all, &mine);
         std::thread::sleep(Duration::from_secs(60));
     }
 }
