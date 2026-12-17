@@ -3,6 +3,7 @@
 //! signature carry `Need`; sub-tables live in `rows`, `terminal`, `settings`, `panel`, `voice`.
 
 use super::Host;
+pub(super) use super::flags::Flags;
 use super::fresh::{self, Need};
 use super::paths::has_files;
 use super::send::{ADOPT, QUEUE_ADD, SEND, send_flags};
@@ -135,7 +136,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             out.insert("phone".into(), true.into());
             &["q", "owner"]
         }
-        "paths" => super::rows::paths(cx, req, &mut out)?,
+        "paths" => super::lookup::paths(cx, req, &mut out)?,
         // The sidebar's search over message text, read only: what its hits name, the phone lists.
         "search" => {
             req["q"].as_str().ok_or(REFUSED)?;
@@ -180,50 +181,6 @@ pub(super) fn stop(term: &str) -> Checked {
         json!({"id": 0, "op": "terminal", "session": term, "stop": true}),
         None,
     )
-}
-
-/// The flags after a command's positional words: each allowed one at most once, its value checked.
-pub(super) struct Flags<'a> {
-    found: Vec<(&'a str, Option<&'a str>)>,
-}
-
-impl<'a> Flags<'a> {
-    /// `spec` is each allowed flag and whether it takes a value.
-    pub(super) fn parse(rest: &'a [String], spec: &[(&str, bool)]) -> Result<Self, Fail> {
-        let mut found = vec![];
-        let mut at = 0;
-        while at < rest.len() {
-            let name = rest[at].as_str();
-            let &(_, takes) = spec.iter().find(|(f, _)| *f == name).ok_or(REFUSED)?;
-            if found.iter().any(|(f, _)| *f == name) {
-                return Err(REFUSED);
-            }
-            let value = if takes {
-                at += 1;
-                Some(rest.get(at).ok_or(REFUSED)?.as_str())
-            } else {
-                None
-            };
-            found.push((name, value));
-            at += 1;
-        }
-        Ok(Self { found })
-    }
-
-    pub(super) fn found_len(&self) -> usize {
-        self.found.len()
-    }
-
-    pub(super) fn has(&self, name: &str) -> bool {
-        self.found.iter().any(|(f, _)| *f == name)
-    }
-
-    pub(super) fn get(&self, name: &str) -> Option<&'a str> {
-        self.found
-            .iter()
-            .find(|(f, _)| *f == name)
-            .and_then(|(_, v)| *v)
-    }
 }
 
 /// The draft a command names: a visible session, `@home`, or `@home:<known project>`.
@@ -443,7 +400,7 @@ fn run(
                     ("--undo", false),
                 ],
             )?;
-            let preview = f.has("--preview") && f.found.len() == 1;
+            let preview = f.has("--preview") && f.found_len() == 1;
             let undo =
                 f.has("--op") && !(f.has("--restore") && f.has("--undo")) && !f.has("--preview");
             if !preview && !undo {

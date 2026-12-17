@@ -1,0 +1,93 @@
+//! The phone's `paths` (D81): which of an answer's words are the session's files and folders, its
+//! row in the allowlist, the lookup on its own thread with each checkout's listing kept a moment,
+//! and the reply with no Mac path in it [D115].
+
+use super::allow::{Ctx, Fail, REFUSED};
+use super::lock;
+use brigadier_core::git::{self, Target, files};
+use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+/// `paths {owner, paths}` (D81): which of an answer's words are the session's files and folders, for
+/// the desktop's chips [D251], a path outside its checkout (whole, `~`, or one leading out of it)
+/// too: power (e), every paired phone's [D55]. Each asked once, no git here: this runs
+/// under the remote's lock.
+pub(super) fn paths(
+    cx: &Ctx,
+    req: &Value,
+    out: &mut Map<String, Value>,
+) -> Result<&'static [&'static str], Fail> {
+    let owner = req["owner"].as_str().ok_or(REFUSED)?;
+    cx.visible(owner)?;
+    let asked = (req["paths"].as_array().filter(|l| l.len() <= 200)).ok_or(REFUSED)?;
+    let mut kept = std::collections::BTreeSet::new();
+    for p in asked {
+        kept.insert(p.as_str().ok_or(REFUSED)?);
+    }
+    out.insert("paths".into(), Value::from_iter(kept));
+    out.insert("phone".into(), true.into());
+    Ok(&["paths", "owner"])
+}
+
+/// Proposed: how long a phone's `paths` reuses its checkout's listing.
+const LISTING: Duration = Duration::from_secs(3);
+
+type Listing = Arc<Vec<(u8, String, bool)>>;
+/// Each checkout's listing for the phones' `paths`, by its root, and when it was listed.
+static LISTED: LazyLock<Mutex<HashMap<PathBuf, (Instant, Listing)>>> =
+    LazyLock::new(Mutex::default);
+/// The devices with a `paths` lookup running, until its thread ends: a closed stream frees nothing.
+static LOOKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+/// A phone's `paths`, on its lookup's thread, one at a time per device [D115].
+pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
+    struct Held(String);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            lock(&LOOKING).remove(&self.0);
+        }
+    }
+    if !lock(&LOOKING).insert(device.into()) {
+        return json!({"ok": false, "error": "busy"});
+    }
+    let _held = Held(device.into());
+    let target = Target::Session(req["owner"].as_str().unwrap_or(""));
+    let checkout = git::files_of(data, &target).ok();
+    let listed = checkout.as_ref().and_then(listing);
+    let listed = listed.as_ref().map(|l| l.as_slice());
+    brigadier::mention::paths_in(data, req, checkout.as_ref(), listed, false)
+}
+
+/// `checkout`'s listing, as the `@` menu's, listed again once `LISTING` old.
+fn listing(checkout: &git::Checkout) -> Option<Listing> {
+    let mut kept = lock(&LISTED);
+    kept.retain(|_, (at, _)| at.elapsed() < LISTING);
+    if let Some((_, listed)) = kept.get(&checkout.root) {
+        return Some(listed.clone());
+    }
+    drop(kept);
+    let listed = Arc::new(files::mention(checkout, "", &AtomicBool::new(false)).ok()?);
+    let fresh = (Instant::now(), listed.clone());
+    lock(&LISTED).insert(checkout.root.clone(), fresh);
+    Some(listed)
+}
+
+/// A `paths` reply as the phone gets it: no hit's Mac path (`at`) [D81, D115].
+pub(super) fn found(frame: &mut Value) {
+    let Some(found) = frame.get_mut("found").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for hit in found.values_mut() {
+        let at = (hit.as_object_mut()).and_then(|h| h.remove("at"));
+        let at = at.as_ref().and_then(Value::as_str).unwrap_or("");
+        let root = at.strip_suffix(hit["path"].as_str().unwrap_or("-"));
+        let real = |p: &str| std::fs::canonicalize(p).ok();
+        if (root.and_then(real).zip(real(at))).is_some_and(|(r, a)| !a.starts_with(r)) {
+            hit["outside"] = true.into();
+        }
+    }
+}
