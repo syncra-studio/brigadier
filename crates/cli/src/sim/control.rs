@@ -40,6 +40,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
             req["session"].as_str(),
             req["device"].as_str().unwrap_or(""),
         )
+        .is_some()
     {
         return json!({"ok": false, "looking": true, "error": super::holder::LOOKING});
     }

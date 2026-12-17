@@ -17,7 +17,6 @@ mod stop;
 use known::known;
 pub(super) use known::{devices, forget};
 use list::list;
-pub(super) use place::who;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -245,11 +244,8 @@ fn verb(
             true => match (w.verb, other()) {
                 (_, Some(other)) => Some(other),
                 ("boot" | "install" | "launch", None) => {
-                    let taken = holder::take_lease(data, &chat, &d.udid);
+                    let taken = holder::take_lease(data, &chat, &d.udid, Some(me));
                     took = taken.is_ok();
-                    if took {
-                        holder::busy(&chat, me);
-                    }
                     taken.err()
                 }
                 _ => None,

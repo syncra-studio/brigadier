@@ -7,7 +7,7 @@ import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
-import { DEVICE_WORDS as W, lookingOn, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
 import { own } from "../shell/tab-store";
 import { edgeOf, h264Frames, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
@@ -22,7 +22,7 @@ import { useBootFrom } from "./add";
 import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, bringBack, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLease, useShownTimes, useViews, type Where } from "./views";
+import { around, bringBack, closeTab, setHolder, setLooking, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooking, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -44,7 +44,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const [took] = useState(() => take(id));
   const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
   const [flags, setFlags] = useState<Flags>(FLAGS);
-  const [devices, list] = useDeviceList();
+  const [devices, list] = useDeviceList(sessionKey);
   const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
   // How far the device is turned, in quarters left: its frames' `rot` (picture.ts), on either platform.
   const [turns, setTurns] = useState(took ? took.rot % 4 : 0);
@@ -72,10 +72,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
 
   const all = Array.isArray(devices) ? devices : [];
   const device = id !== undefined ? all.find((each) => each.id === id) : all[0];
-  const liveLease = useLease(device?.id);
-  const lease = liveLease ?? device?.lease ?? null;
-  // Another chat's agent works on it: this chat looks on, its presses refused by Rust (live/input.rs).
-  const leasedElsewhere = Boolean(lookingOn(lease, sessionKey, null));
+  // Rust's word: another chat's agent works on it, so this chat looks on, its presses refused (live/input.rs).
+  const looking = useLooking(sessionKey, device?.id);
+  const leasedElsewhere = Boolean(looking);
   // Rust's word: another chat has this device's one live view (sim/views/one.rs).
   const away = device ? views.away[device.id] : undefined;
   const elsewhere = Boolean(away);
@@ -109,7 +108,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const point = useDevicePoint(owner, device?.id, watching && Boolean(shown.current.picture) && place === "panel" && (state.kind === "live" || state.kind === "paused"), canvas, shown, native);
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
   const holds = useHolder(device?.id);
-  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds || (leasedElsewhere ? lease : null), state.kind === "paused");
+  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds || (looking ?? null), state.kind === "paused");
   useEffect(() => setTap(undefined), [driving?.session]);
   useEffect(() => {
     if (!device) return;
@@ -118,11 +117,11 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   }, [device?.id, agent]);
   const unwatched = Boolean(device && !watching);
   useEffect(() => {
-    if (!daemon || !active || !(leasedElsewhere || unwatched)) return;
+    if (!daemon || !active || !unwatched) return;
     list();
-    const again = setInterval(list, booting ? 1000 : leasedElsewhere ? 3000 : 5000);
+    const again = setInterval(list, booting ? 1000 : 5000);
     return () => clearInterval(again);
-  }, [leasedElsewhere, active, unwatched, daemon, booting, list]);
+  }, [active, unwatched, daemon, booting, list]);
   // If a device shuts down unexpectedly while recording, finalize once from the active view.
   const cut = Boolean(active && device?.recording && !device.booted && !elsewhere);
   useEffect(() => {
@@ -194,7 +193,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         }
         setTold(true);
         if (push.state.kind === "live" && !push.state.driver) setHolder(device.id, null);
-        if ("lease" in push) setLease(device.id, push.lease ?? null);
+        if ("looking" in push) setLooking(sessionKey, device.id, push.looking);
       } else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
         // Another app's logs start afresh.
@@ -479,8 +478,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         continue: watching && !leasedElsewhere ? () => send({ paused: false }) : undefined, // Only where this view watches the device.
         takeOver: watching && !leasedElsewhere ? () => send({ paused: true }) : undefined,
         stop: () => driving && run(["stop", driving.session]).catch(failed),
-        openChat: leasedElsewhere ? () => openChat(lease!) : undefined,
-        useHere: sessionKey && lookingOn(lease, sessionKey, holds)?.useHere ? () => claimLease(device.id, sessionKey, list) : undefined,
+        openChat: looking ? () => openChat(looking) : undefined,
         action,
       }}
     />
