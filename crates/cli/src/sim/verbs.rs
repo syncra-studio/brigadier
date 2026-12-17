@@ -134,7 +134,7 @@ pub(super) fn run(
     args: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
-    lead: Option<&str>,
+    (lead, line): (bool, Option<&str>),
 ) -> Value {
     let w = match words(args) {
         Ok(w) => w,
@@ -144,14 +144,13 @@ pub(super) fn run(
     if !acts(w.verb) && !SEES.contains(&w.verb) {
         return refuse(&format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
-    if let Some(line) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
+    if let Some(line) = line.filter(|_| !place::LEADS.contains(&w.verb)) {
         return refuse(line);
     }
-    let done =
-        verb(data, me, &w, rows, here, lead.is_some()).map(|text| match helper::unchecked() {
-            Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
-            _ => text,
-        });
+    let done = verb(data, me, &w, rows, here, lead).map(|text| match helper::unchecked() {
+        Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
+        _ => text,
+    });
     match done {
         Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
         Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),

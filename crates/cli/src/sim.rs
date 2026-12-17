@@ -123,10 +123,12 @@ pub fn agent(
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
-    let job = asked::device_job(data, me, &["simulator", "computer"], args);
+    // Not "computer": a custom computer-use job isn't the user's job for simulators; `drive` is.
+    let job = asked::device_job(data, me, &["simulator", "emulator"], args);
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
+    let lead = asked::is_lead(data, me);
     let args = asked::without_asked(args);
-    verbs::run(data, me, &args[1..], rows, here, line.as_deref())
+    verbs::run(data, me, &args[1..], rows, here, (lead, line.as_deref()))
 }
 
 /// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole

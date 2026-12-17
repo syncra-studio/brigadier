@@ -275,8 +275,21 @@ pub fn plain(t: &str) -> String {
 /// agent's `--asked` for what Brigadier keeps for the user to ask [D21]. Brigadier can't judge
 /// intent; the refusal says when to use it.
 pub fn user_asked(dir: &Path, quote: &str) -> bool {
-    let q = plain(quote.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace()));
-    q.split(' ').count() >= 3 && user_said(dir).iter().any(|t| t.contains(&q))
+    quoted(&user_said(dir), quote)
+}
+
+/// Whether `quote` is three or more words in a row of one of `said`, case, punctuation and
+/// apostrophes aside: "drive it yourself" in "Drive it, yourself!".
+pub fn quoted(said: &[String], quote: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        let t = t.to_lowercase().replace(['\'', '\u{2019}', '\u{2018}'], "");
+        (t.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    let q = words(quote);
+    q.len() >= 3 && (said.iter()).any(|t| words(t).windows(q.len()).any(|w| w == q))
 }
 
 /// An answer or an Overnight decision, from the log or a fork's copy, by the reference a hand-off
