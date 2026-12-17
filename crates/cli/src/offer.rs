@@ -46,7 +46,9 @@ pub fn run(
         // Driving a page goes to a worker; a look stays the lead's, no card [D22, archived-bench D95].
         "browser" => {
             let page = ("Driving a page", &["browser", "computer"][..]);
-            match asked::lead(data, me, page, args, &|v| DRIVES.contains(&v)) {
+            // Its own on a tab the user handed back, or one it opened on a local address.
+            let drives = |v: &str| DRIVES.contains(&v) && !crate::browser::drivable(me, args);
+            match asked::lead(data, me, page, args, &drives) {
                 Ok(args) => crate::browser::agent(data, me, &args, here),
                 Err(no) => no,
             }

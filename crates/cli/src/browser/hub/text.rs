@@ -265,7 +265,6 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
         },
         "closed" => {
             forget(&tab);
-            lock(&HUB.tabs).retain(|_, t| *t != tab);
             format!("Closed {tab}.")
         }
         "keptByUser" => {
