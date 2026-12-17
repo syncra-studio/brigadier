@@ -15,7 +15,6 @@ import { type PanelView, panelNow, setPanelDevice, setPanelOpen, setPanelSide, s
 import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
 import { matches } from "../shortcuts";
-import { spring, SPRINGS } from "../sidebar/motion";
 import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
@@ -179,8 +178,6 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   if (over && view && !floated) setFloated(true);
   if (!over && floated) setFloated(false);
   const float = over && floated;
-  // Opened or closed, its width moves on the sidebar's fold spring; still while dragged or floated (sidebar-motion).
-  const fold = spring(SPRINGS.fold);
   // On the space's tint, as the thread beside it.
   const card = float ? "glass" : "space-tint";
   return (
@@ -194,7 +191,6 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
     >
       <div
         inert={!view}
-        style={{ transitionDuration: `${fold.duration}ms`, transitionTimingFunction: fold.easing }}
         data-resizing={resizing || float || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !view && last !== "device" && setLast(null)}
         className={cx("sidebar-motion flex h-full overflow-clip rounded-content-card", !float && !expanded && "side-gap-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
