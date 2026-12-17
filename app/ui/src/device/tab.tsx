@@ -320,7 +320,7 @@ function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>) {
       const text = document.createRange();
       if (name) text.selectNodeContents(name);
       const full = Math.min(name ? text.getBoundingClientRect().width : 0, NAME);
-      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - shown + full + 24) } });
+      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - shown + full + 24), x: stage.left, y: stage.top } });
     };
     const sizes = new ResizeObserver(tell);
     sizes.observe(root);
