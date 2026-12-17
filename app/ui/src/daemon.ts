@@ -245,6 +245,47 @@ function applyThread(frame: Record<string, any>): void {
   setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
 }
 
+// A second thread followed beside the open one (`side`): a note's chat, its replies streaming in while the session's
+// thread stays the open one. The one asked for last is followed; the others show their kept rows.
+const sides = new Map<() => void, string>();
+let side: string | undefined;
+let sideSession: Session | null = null;
+let sideRe = 0;
+let sideN: number | undefined;
+function setSide(next: Session | null): void {
+  sideSession = next;
+  for (const listener of sides.keys()) listener();
+}
+function followSide(): void {
+  sideN = undefined;
+  if (!view.daemon) return;
+  sideRe = side ? send({ op: "thread", session: side, side: true }) : 0;
+  if (!side) send({ op: "thread_unwatch", side: true });
+}
+function pickSide(): void {
+  const want = [...sides.values()].at(-1);
+  if (want === side) return;
+  if (side && sideSession) keep(side, sideSession);
+  side = want;
+  setSide(want ? (left.get(want) ?? null) : null);
+  followSide();
+}
+function applySide(frame: Record<string, any>): void {
+  if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return followSide();
+  if (frame.error || !sideSession || sideN === undefined) return;
+  sideN = frame.n;
+  setSide(applyThreadFrame(sideSession, frame, sideSession.before ?? null, null));
+}
+/** A session's thread followed beside the open one while it's read, as a view's source. */
+export const sideSource = (id: string): Source => ({
+  subscribe(listener) {
+    sides.set(listener, id);
+    pickSide();
+    return () => (sides.delete(listener), pickSide());
+  },
+  get: () => (side === id ? sideSession : (left.get(id) ?? null)),
+});
+
 function subscribe(): void {
   n = undefined;
   listId = send({ op: "subscribe", partial: true });
@@ -270,11 +311,16 @@ function onFrame(frame: Record<string, any>): void {
     if (onBrowser) send({ op: "browser", chat: browserChat });
     // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
     watch(reachOf(session));
+    followSide();
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
     set({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
   } else if (frame.re === listId) {
     n = frame.n;
     listed(frame, true, true);
+  } else if (side && frame.re === sideRe) {
+    if (!frame.ok) return;
+    sideN = frame.n;
+    setSide(frame.session);
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
     const next: Session = frame.session;
@@ -294,7 +340,8 @@ function onFrame(frame: Record<string, any>): void {
     merge(frame);
     paging({ ok: true, before });
   } else if (frame.thread !== undefined) {
-    applyThread(frame);
+    if (side && frame.watch === sideRe) applySide(frame);
+    else applyThread(frame);
   } else if (frame.re === undefined && typeof frame.n === "number" && n !== undefined) {
     if (frame.n !== n + 1) return subscribe();
     n = frame.n;
@@ -336,6 +383,7 @@ window.addEventListener("message", (event) => {
     n = undefined;
     // The open thread keeps its rows while disconnected; reconnecting asks for a fresh snapshot.
     threadN = undefined;
+    sideN = undefined;
     const waiting = wire.drop();
     if (olderRe) paging({ ok: false, error: "disconnected" });
     // Before the first connection a failed try is the daemon main just launched still starting: connecting, not

@@ -13,6 +13,7 @@
 //! `{"id", "op": "thread", "session"}` answers `{"re", "ok", "n", "session"}`, the session's thread
 //! (`item.ts`) at N, and then pushes `{"thread", "n": N+1, "items", "turns", "work"}`, each replacing
 //! what it names by id [D40, D64, D65]. One thread per connection: a new request ends the last.
+//! With `"side": true` it's a second one beside it, a note's chat, ended the same way.
 //! `{"id", "op": "peek", "session"}` answers the same snapshot and follows nothing, so a session the
 //! pointer is on opens at once while the open thread stays followed [D477].
 //! The snapshot holds only the newest whole turns, about 2k rows, and `before`: the `n` of its
