@@ -402,17 +402,23 @@ fn run(
             }
         }
         "models" => {
-            let f = Flags::parse(
-                rest(1),
-                &[
-                    ("--session", true),
-                    ("--project", true),
-                    ("--accounts", true),
-                    ("--fresh", false),
-                    ("--older", false),
-                ],
+            let again = super::start::models(
+                cx,
+                &Flags::parse(
+                    rest(1),
+                    &[
+                        ("--session", true),
+                        ("--project", true),
+                        ("--accounts", true),
+                        ("--fresh", false),
+                        ("--older", false),
+                    ],
+                )?,
             )?;
-            super::start::models(cx, &f)?;
+            // A second look within the minute gets the list as last read, not a refusal.
+            if again {
+                args.retain(|a| a != "--fresh");
+            }
         }
         "commands" => match a(1)? {
             "@home" => {

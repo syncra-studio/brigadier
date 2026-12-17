@@ -67,6 +67,35 @@ pub(super) fn inside(path: &str) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
+/// The folder of `path`'s file where `owner`'s agent or one of its workers, any depth, made it: its
+/// session folder's `tmp` or its checkout. Both are in the data folder, which a phone reads nothing
+/// else of; a worker's screenshot its lead links to is there.
+fn made_here(cx: &Ctx, owner: &str, path: &str) -> Option<PathBuf> {
+    let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
+    let real = canonical(Path::new(path))?;
+    let by = real
+        .strip_prefix(canonical(&cx.data.join("sessions"))?)
+        .ok()?;
+    let by = by.components().next()?.as_os_str().to_str()?;
+    let mut at = by.to_string();
+    for _ in 0..8 {
+        if at == owner {
+            let dir = brigadier_core::session_dir(cx.data, by);
+            let checkout = git::files_of(cx.data, &Target::Session(by)).ok();
+            return [
+                Some(brigadier_core::background::tmp(&dir)),
+                checkout.map(|c| c.root),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|d| canonical(&d))
+            .find(|d| real.starts_with(d));
+        }
+        at = cx.visible(&at).ok()?["worker"]["parent"].as_str()?.into();
+    }
+    None
+}
+
 /// A diff comment as the Review tab makes one (`app/shared/chips.ts` `Chip`), its own fields and
 /// nothing else: the Mac's composer shows and quotes it, so a malformed one is never kept.
 fn comment(raw: &str) -> Result<(), Fail> {
@@ -308,7 +337,8 @@ pub(super) fn row(
                         .and_then(|c| git::inside(c, path.trim_start_matches("./")).ok());
                     // The CLI reads `~/…` as the home folder before the checkout (`attach::named`).
                     if path.starts_with("~/") || !found.is_some_and(|at| at.is_file()) {
-                        outside(cx, path, checkout.map(|c| c.root))?;
+                        let own = made_here(cx, owner, path).or(checkout.map(|c| c.root));
+                        outside(cx, path, own)?;
                         *need = fresh::power("paths", args);
                     }
                 }
