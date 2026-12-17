@@ -215,6 +215,7 @@ pub fn removed(data: &Path, id: &str) {
     act::turn_ended(data, id, None);
     gone(data, id);
     act::secrets::ended(id);
+    control::routes_ended(id);
     holder::unlease_session(id);
     views::remove_session(data, id);
     records::gone(data, id);
@@ -347,6 +348,7 @@ pub fn archived(data: &Path, id: &str) {
             match brigadier_core::session::lifecycle(&dir) {
                 (Some(_), Value::Null) => {
                     views::clear_windows(&data, &id);
+                    control::routes_ended(&id);
                     holder::unlease_session(&id);
                     if records::uses(&data, &id) {
                         let devices = records::let_go(&data, &id);

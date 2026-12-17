@@ -32,6 +32,34 @@ pub(in crate::sim) fn stop(udid: &str) -> bool {
     std::mem::take(&mut *lock(&slot(udid))) != 0
 }
 
+/// By device, the session that started its replay through `sim set route`, and that replay's number.
+static STARTED: Mutex<Option<HashMap<String, (String, u64)>>> = Mutex::new(None);
+
+/// `sim set route <file>` by session `me` went through: the replay running now is `me`'s.
+pub(in crate::sim) fn started_by(me: &str, udid: &str, rest: &[&str]) {
+    let run = *lock(&slot(udid));
+    if rest.first() == Some(&"route") && rest.get(1) != Some(&"stop") && run != 0 {
+        lock(&STARTED)
+            .get_or_insert_default()
+            .insert(udid.into(), (me.into(), run));
+    }
+}
+
+/// Session `me` was archived or deleted: each replay it started that still runs ends; one another
+/// route or place took over from goes on.
+pub(in crate::sim) fn ended(me: &str) {
+    let mut all = lock(&STARTED);
+    let all = all.get_or_insert_default();
+    for (udid, (_, run)) in all.iter().filter(|(_, (s, _))| s == me) {
+        let slot = slot(udid);
+        let mut now = lock(&slot);
+        if *now == *run {
+            *now = 0;
+        }
+    }
+    all.retain(|_, (s, _)| s != me);
+}
+
 /// "lat,lon" as a place on Earth, checked before any replay stops for it.
 pub(in crate::sim) fn place(text: &str) -> Option<(f64, f64)> {
     let (lat, lon) = text.split_once(',')?;

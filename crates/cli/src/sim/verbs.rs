@@ -452,7 +452,8 @@ fn on_device(
         "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => {
             act::act(data, here, me, d, w)
         }
-        "set" => super::control::set(data, here, d, &w.rest),
+        "set" => super::control::set(data, here, d, &w.rest)
+            .inspect(|_| super::control::route_by(me, &d.udid, &w.rest)),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;
