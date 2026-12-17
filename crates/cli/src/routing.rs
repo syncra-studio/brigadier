@@ -234,12 +234,16 @@ pub(crate) fn current(data: &Path) -> Value {
 pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
+    spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
+    (spec.told.computer, spec.told.simulators) =
+        (crate::computer::on(data), crate::mods::simulators_on(data));
     if !spec.naked {
         let t = current(data);
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
         spec.lookups = lookups(data, all);
-        spec.jobs = jobs::pairs(all);
-        spec.rule_lines = rules::lines(data);
+        spec.told.jobs = jobs::pairs(all);
+        spec.told.rule_lines = rules::lines(data);
+        spec.told.drive = job_for(data, &["browser", "simulator", "computer"]);
         sync::seed_told(data, &spec.id, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].

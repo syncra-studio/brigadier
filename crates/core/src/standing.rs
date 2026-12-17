@@ -19,6 +19,22 @@ const A2UI: &str = include_str!("standing/a2ui.txt");
 /// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
 pub const BRIEF: &str = "brief.md";
 
+/// What the user's settings give a launch's standing text, set by the CLI at launch.
+#[derive(Clone, Default)]
+pub struct Told {
+    /// Startable jobs `(name, for)`, for a lead.
+    pub jobs: Vec<(String, String)>,
+    /// Settings › Routing's rules in words, for a lead.
+    pub rule_lines: Vec<String>,
+    /// Agents browse in Brigadier's browser (Settings › Browser).
+    pub browser: bool,
+    /// Computer use and Simulators on.
+    pub computer: bool,
+    pub simulators: bool,
+    /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
+    pub drive: Option<String>,
+}
+
 /// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
 /// line, a folder chat's repos [D494], the command list and the rule files its CLI doesn't load
 /// (`rules`, the adapter's) [D11], then the lead's prompt or a worker's, last. Every launch is
@@ -52,8 +68,8 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         .flatten();
     let offer = offer.unwrap_or_default();
     // Startable routing jobs so leads discover custom and default jobs without running `models`.
-    let jobs = if !spec.naked && !spec.jobs.is_empty() {
-        let lines: Vec<String> = (spec.jobs.iter())
+    let jobs = if !spec.naked && !spec.told.jobs.is_empty() {
+        let lines: Vec<String> = (spec.told.jobs.iter())
             .map(|(name, desc)| match desc.is_empty() {
                 true => format!("  {name}"),
                 false => format!("  {name}: {desc}"),
@@ -67,14 +83,15 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         String::new()
     };
     // The user's rules, the models and efforts among them also held by every launch's check.
-    let ruled = if !spec.naked && !spec.rule_lines.is_empty() {
+    let ruled = if !spec.naked && !spec.told.rule_lines.is_empty() {
         format!(
             "\n\nThe user's rules from Settings › Routing. Follow each one:\n  {}",
-            spec.rule_lines.join("\n  ")
+            spec.told.rule_lines.join("\n  ")
         )
     } else {
         String::new()
     };
+    let caps = capabilities(&spec.told, spec.naked);
     // Existing widgets can still be used when creation is disabled. The command checks the live setting.
     let widgets = if !spec.naked {
         format!("\n\n{}", A2UI.trim_end())
@@ -82,7 +99,30 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         String::new()
     };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{widgets}\n\n{own}"
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{widgets}\n\n{own}"
+    )
+}
+
+/// What this agent may drive, as the user's settings have it now.
+fn capabilities(t: &Told, naked: bool) -> String {
+    let browser = match t.browser {
+        true => {
+            "Brigadier's. Use `brigadier browser` for every web or local page, screenshot and UI check, unless the user asks for another browser"
+        }
+        false => "the user's default one",
+    };
+    let computer = match t.computer {
+        true => "on",
+        false => {
+            "off. Ask the user to turn it on in Settings › Computer use; never osascript or other tools instead"
+        }
+    };
+    let simulators = if t.simulators { "on" } else { "off" };
+    let drive = (t.drive.as_ref().filter(|_| !naked)).map_or(String::new(), |j| {
+        format!("\n  Driving them is a worker's, on the job {j:?}.")
+    });
+    format!(
+        "\n\nCapabilities, as Settings has them now:\n  Browser: {browser}.\n  Computer use: {computer}.\n  Simulators: {simulators}.{drive}"
     )
 }
 

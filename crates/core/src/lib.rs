@@ -152,12 +152,9 @@ pub struct Spec {
     /// Settings › Routing's Adversarial review, as it is when a turn starts. Never kept.
     #[serde(skip)]
     pub review: bool,
-    /// Startable jobs `(name, for)` injected into a lead's standing prompt at launch. Never kept.
+    /// What the user's settings give its standing text, set at launch. Never kept.
     #[serde(skip)]
-    pub jobs: Vec<(String, String)>,
-    /// Settings › Routing's rules in words, for a lead's standing prompt at launch. Never kept.
-    #[serde(skip)]
-    pub rule_lines: Vec<String>,
+    pub told: standing::Told,
 }
 
 /// The check: `agent`'s `model` (None: its default) at `effort` (None: the model's default), run in
