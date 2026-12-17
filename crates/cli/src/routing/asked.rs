@@ -2,10 +2,8 @@
 //! [D50]. A lead's device driving goes to a worker, unless the user asked the lead [D21, D22].
 
 use super::*;
-use brigadier_core::adapters::guard::asked::{
-    self as asked, NOT_QUOTED, QUOTE, confirmed_questions,
-};
-use brigadier_core::archive::{plain, user_said};
+use brigadier_core::adapters::guard::asked::{self as asked, confirmed_questions};
+use brigadier_core::archive::{plain, quoted, user_said};
 
 /// The effective `(agent, model, routed_job, unasked_model)` from `check`.
 pub(super) type Checked = (
@@ -311,12 +309,11 @@ pub(super) fn agent(
 
 /// A lead's computer use, simulator driving or page driving goes to a worker on the job whose line
 /// names the first of `words` that one names [D21, D22]: that job, or None when the lead runs it.
-/// The lead runs it when the user asked it to: `--asked "<their words>"`, three or more of them as
-/// they wrote them in this session (Brigadier can't judge intent; the line says when to use it). The
-/// default jobs can't be removed, so `job_for` always has one.
+/// The lead runs it when the user told it to do it itself: `lead_asked`. The default jobs can't be
+/// removed, so `job_for` always has one.
 pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String]) -> Option<String> {
     let spec = core::load(data, me).ok().filter(|s| !s.naked)?;
-    if user_asked(&spec.dir, args) {
+    if lead_asked(&spec.dir, args) {
         return None;
     }
     super::job_for(data, words)
@@ -334,15 +331,39 @@ pub(crate) fn user_asked(dir: &Path, args: &[String]) -> bool {
     quote.is_some_and(|q| asked::user_asked(dir, q))
 }
 
+/// What, in the user's own words, tells a lead to drive a device itself rather than start a worker.
+const ITSELF: [&str; 6] = [
+    "yourself",
+    "no worker",
+    "no workers",
+    "without a worker",
+    "dont start a worker",
+    "do not start a worker",
+];
+
+/// Whether a lead's `--asked` quotes the user telling it to drive a device itself [D21]: three or
+/// more words in a row they wrote in session `dir` that say so (`ITSELF`), or of a question card
+/// they said yes to. Any three words of the task don't: they say what, not who.
+fn lead_asked(dir: &Path, args: &[String]) -> bool {
+    let Some(q) = asked_at(args).and_then(|i| args.get(i + 1)) else {
+        return false;
+    };
+    let words = q.to_lowercase().replace(['\'', '\u{2019}', '\u{2018}'], "");
+    let words = (words.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty());
+    let says = format!(" {} ", words.collect::<Vec<_>>().join(" "));
+    let itself = ITSELF.iter().any(|p| says.contains(&format!(" {p} ")));
+    (itself && quoted(&user_said(dir), q)) || quoted(&confirmed_questions(dir), q)
+}
+
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the
-/// override for when the user asked the lead itself [D21].
+/// override for when the user told the lead to do it itself [D21].
 pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
     let tried = match asked_at(args).is_some() {
-        true => NOT_QUOTED,
+        true => "Not sent: those aren't the user's words telling you to do it yourself. ",
         false => "",
     };
     format!(
-        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked and, {QUOTE}."
+        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". --asked is only for when the user told you to do it yourself: then add --asked and, in quotes, their words that say so, copied as they wrote them (with \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\"), or the words of a question card they said yes to that asked whether you should do it yourself."
     )
 }
 
