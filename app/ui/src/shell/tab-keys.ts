@@ -27,8 +27,8 @@ export function useTabKeys(owner: string, archived: boolean): void {
           else if (!archived) openTab(owner, "terminal");
         };
       else if (is("new-terminal")) run = () => !archived && openTab(owner, "terminal");
-      else if (is("close") && panelHasKeys()) run = () => closeTerminal(owner, termsOf(owner).front!);
-      else if (is("previous-tab") || is("next-tab")) run = () => (panelHasKeys() ? stepTerminal : stepTab)(owner, is("previous-tab") ? -1 : 1);
+      else if (is("close") && panelHasKeys(owner)) run = () => closeTerminal(owner, termsOf(owner).front!);
+      else if (is("previous-tab") || is("next-tab")) run = () => (panelHasKeys(owner) ? stepTerminal : stepTab)(owner, is("previous-tab") ? -1 : 1);
       else if (is("close-others")) run = () => closeOthers(owner, tabsOf(owner).active);
       else if (is("reopen")) run = () => reopenTab(owner);
       else if (is("new-tab")) run = () => openTab(owner, "new");
