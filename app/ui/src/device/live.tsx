@@ -246,7 +246,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       mine = watch.current = null;
       h264.close();
     };
-  }, [watching, daemon, device?.id, attempt, put, replay, switchToStream]);
+  }, [watching, daemon, device?.id, sessionKey, attempt, put, replay, switchToStream]);
 
   useEffect(() => {
     if (!booting) return;
