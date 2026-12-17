@@ -18,12 +18,17 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 pub use words::HELP;
 
 const KEYS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
 const TITLE_MAX: usize = 60;
+/// What an HTML option may load from beside it: copied into its set's `assets/` and served there
+/// (app/main/browser/mockupCheck.ts).
+const ASSETS: [&str; 15] = [
+    "css", "js", "mjs", "json", "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "woff", "woff2",
+    "ttf", "otf",
+];
 
 /// The session that owns the mockup: for a worker, its lead's session so the card shows in the
 /// user's thread and survives after the worker ends.
@@ -31,19 +36,87 @@ fn owner_session(data: &Path, me: &str) -> String {
     workers::link(data, me).map_or_else(|| me.to_string(), |link| link.parent)
 }
 
-fn new_id(dir: &Path) -> String {
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    let next = |floor: u64| {
-        let was = LAST.try_update(Ordering::SeqCst, Ordering::SeqCst, |l| {
-            Some(l.max(floor) + 1)
-        });
-        was.map_or(floor + 1, |l| l.max(floor) + 1)
-    };
-    let mut at = next(brigadier_frames::log::now_ms().saturating_sub(1));
-    while record::path(dir, &format!("m-{at}")).exists() {
-        at = next(at);
+/// A new mockup id, claimed by making its folder: another process's claim of the same id fails
+/// here, so two workers posting at once never share, or clean up, one folder.
+fn claim(dir: &Path) -> io::Result<String> {
+    fs::create_dir_all(record::dir(dir))?;
+    let mut at = brigadier_frames::log::now_ms();
+    loop {
+        let mid = format!("m-{at}");
+        if !record::path(dir, &mid).exists() {
+            match fs::create_dir(record::files_dir(dir, &mid)) {
+                Ok(()) => return Ok(mid),
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                Err(_) => {}
+            }
+        }
+        at += 1;
     }
-    format!("m-{at}")
+}
+
+/// Whether `mid` is a mockup id: it names files.
+fn valid(mid: &str) -> bool {
+    let digits = mid.strip_prefix("m-").unwrap_or("");
+    (1..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A replaced set's files and pictures, moved aside until its new ones are posted: each
+/// `(where it was, where it is now)`.
+fn set_aside(owner_dir: &Path, mid: &str) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    let pictures = KEYS.map(|k| {
+        owner_dir
+            .join("attachments")
+            .join(format!("mockup-{mid}-{k}"))
+    });
+    let mut moved = Vec::new();
+    for was in [record::files_dir(owner_dir, mid)]
+        .into_iter()
+        .chain(pictures)
+    {
+        if !was.exists() {
+            continue;
+        }
+        let aside = was.with_extension("was");
+        let _ = fs::remove_dir_all(&aside);
+        if let Err(e) = fs::rename(&was, &aside) {
+            put_back(&moved);
+            return Err(e);
+        }
+        moved.push((was, aside));
+    }
+    Ok(moved)
+}
+
+/// A replaced set's files and pictures back where they were: its new set wasn't posted.
+fn put_back(moved: &[(PathBuf, PathBuf)]) {
+    for (was, aside) in moved {
+        let _ = fs::remove_dir_all(was);
+        let _ = fs::rename(aside, was);
+    }
+}
+
+/// Copies the files beside an HTML option that it may load (stylesheets, scripts, images,
+/// fonts) into `to`, under the names its page asks for them by.
+fn copy_assets(page: &Path, to: &Path) -> io::Result<()> {
+    let Some(folder) = page.parent() else {
+        return Ok(());
+    };
+    for entry in fs::read_dir(folder)?.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let served = !name.starts_with('.')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+            && name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ASSETS.contains(&ext));
+        if served && entry.file_type()?.is_file() {
+            fs::create_dir_all(to)?;
+            fs::copy(entry.path(), to.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 /// Detects whether a file is an HTML mockup or a static image still, returning `(Kind, ext)`.
@@ -125,9 +198,13 @@ fn resolve_file(cwd: &Path, raw: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
-fn cleanup(owner_dir: &Path, mid: &str, att_ids: &[String]) {
+fn cleanup(owner_dir: &Path, mid: &str, att_ids: &[String], replaced: Option<&Mockup>) {
     let _ = fs::remove_dir_all(record::files_dir(owner_dir, mid));
-    let _ = fs::remove_file(record::path(owner_dir, mid));
+    // A replaced set keeps its record as it was.
+    let _ = match replaced {
+        Some(was) => record::write(owner_dir, was),
+        None => fs::remove_file(record::path(owner_dir, mid)),
+    };
     for att_id in att_ids {
         let _ = fs::remove_dir_all(owner_dir.join("attachments").join(att_id));
     }
@@ -233,13 +310,28 @@ pub(super) fn run(
         None => setup::existing(&spec.dir, &cwd, app.as_ref()),
     };
 
+    // `--replace <mid>`: the set drawn again in place, under its id, its card's newest row.
+    let replacing = match trimmed("--replace") {
+        Some(mid) => match valid(&mid)
+            .then(|| record::read(&record::path(&owner_dir, &mid)))
+            .flatten()
+        {
+            Some(was) => Some(was),
+            None => {
+                return refuse(&format!(
+                    "No mockup {mid} here: `brigadier mockup list` has them."
+                ));
+            }
+        },
+        None => None,
+    };
+
     let title = match value("--title").map(|t| core::title::clean(&t)) {
         Some(Ok(t)) if t.chars().count() <= TITLE_MAX => t,
         Some(Ok(_)) => return refuse("--title must be 60 characters or fewer."),
         Some(Err(_)) => return refuse("--title cannot be empty."),
-        None => parsed
-            .first()
-            .map(|o| o.name.clone())
+        None => (replacing.as_ref().map(|was| was.title.clone()))
+            .or_else(|| parsed.first().map(|o| o.name.clone()))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Mockup".into()),
     };
@@ -263,10 +355,18 @@ pub(super) fn run(
         .map(|r| r.trim().to_ascii_uppercase())
         .filter(|r| !r.is_empty());
 
-    let mid = new_id(&owner_dir);
+    let claimed = match &replacing {
+        Some(was) => set_aside(&owner_dir, &was.id).map(|aside| (was.id.clone(), aside)),
+        None => claim(&owner_dir).map(|mid| (mid, Vec::new())),
+    };
     let at = brigadier_frames::log::now_ms();
+    let (mid, aside) = match claimed {
+        Ok(claimed) => claimed,
+        Err(e) => return refuse(&format!("Could not create mockup folder: {e}")),
+    };
     let dest_dir = record::files_dir(&owner_dir, &mid);
     if let Err(e) = fs::create_dir_all(&dest_dir) {
+        put_back(&aside);
         return refuse(&format!("Could not create mockup folder: {e}"));
     }
 
@@ -296,6 +396,9 @@ pub(super) fn run(
                     .map_err(|e| format!("Could not save {}: {e}", dest.display()))?;
                 let path = Some(dest.to_string_lossy().to_string());
                 if kind == Kind::Html {
+                    copy_assets(&src, &dest_dir.join("assets")).map_err(|e| {
+                        format!("Could not copy the files beside {}: {e}", src.display())
+                    })?;
                     let url = format!("mockup://{owner}/{mid}/{key}?{at}");
                     (kind, file_name, path, url, None)
                 } else {
@@ -364,13 +467,22 @@ pub(super) fn run(
     let mockup = match built {
         Ok(m) => m,
         Err(e) => {
-            cleanup(&owner_dir, &mid, &created_atts);
+            cleanup(&owner_dir, &mid, &created_atts, replacing.as_ref());
+            put_back(&aside);
             return refuse(&e);
         }
     };
+    for (_, was) in &aside {
+        let _ = fs::remove_dir_all(was);
+    }
 
     let mut lines = vec![format!(
-        "Shown mockup \"{title}\" ({}) inline in the chat ({} {}).",
+        "{} mockup \"{title}\" ({}) inline in the chat ({} {}).",
+        if replacing.is_some() {
+            "Replaced"
+        } else {
+            "Shown"
+        },
         mockup.id,
         mockup.items.len(),
         if mockup.items.len() == 1 {
@@ -397,8 +509,7 @@ pub(super) fn run(
 fn named(args: &[String]) -> io::Result<(&str, &str)> {
     let mid = args.get(3).map(String::as_str).unwrap_or("");
     let key = args.get(4).map(String::as_str).unwrap_or("");
-    let digits = mid.strip_prefix("m-").unwrap_or("");
-    if !(1..=20).contains(&digits.len()) || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if !valid(mid) {
         return Err(io::Error::other("Invalid mockup id."));
     }
     if !KEYS.contains(&key) {
@@ -411,7 +522,7 @@ fn named(args: &[String]) -> io::Result<(&str, &str)> {
 /// - `brigadier mockup <session>` -> list session's mockups
 /// - `brigadier mockup <session> page <mid> <key>` -> return raw HTML of an HTML option (mobile)
 /// - `brigadier mockup <session> alive <mid> <key>` -> whether a live option's server still answers
-/// - `brigadier mockup <session> send <text> --cid <cid>` -> Build's message, as `send`
+/// - `brigadier mockup <session> send <text> --cid <cid> [--no-answer]` -> Build's message, as `send`
 pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let session = args.get(1).map(String::as_str).unwrap_or("");
     core::check_id(session)?;
@@ -431,10 +542,13 @@ pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
                 .is_some_and(|o| o.kind == Kind::Url && gate::alive(&o.url));
             Ok(json!({"ok": true, "alive": alive}))
         }
-        // Build's message from older clients: as any plain message, it answers a question waiting, never queues behind it.
+        // Build's message: from older clients, as any plain message, it answers a question waiting, never queues behind
+        // it. `--no-answer`: the card it was for closed, so it answers nothing else waiting, a question or a plan.
         Some("send") => {
-            let send = [&["send".into(), session.into()], &args[3..]].concat();
-            crate::send::message(data, &send, true)
+            let answer = !args.iter().any(|a| a == "--no-answer");
+            let send: Vec<String> = [&["send".into(), session.into()], &args[3..]].concat();
+            let send: Vec<String> = send.into_iter().filter(|a| a != "--no-answer").collect();
+            crate::send::message(data, &send, answer)
         }
         Some(other) => Err(io::Error::other(format!(
             "Unknown mockup subcommand: {other}"

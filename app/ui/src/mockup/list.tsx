@@ -8,7 +8,7 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { Segmented } from "../components/segmented";
-import { useDaemon, useThread } from "../daemon";
+import { useOnline, useThread } from "../daemon";
 import { ArrowUpRight, Check } from "../icons";
 import { Grid } from "../icons/tab";
 import { ago } from "../panel/words";
@@ -71,7 +71,7 @@ function MockupSet({ owner, mockup }: { owner: string; mockup: Mockup }) {
 
 export function MockupsTab({ owner }: { owner: string }) {
   const list = useSessionMockups(owner);
-  const { daemon } = useDaemon();
+  const online = useOnline();
   const thread = useThread();
   const [filter, setFilter] = useState<Filter>("all");
   const sets = list
@@ -92,7 +92,7 @@ export function MockupsTab({ owner }: { owner: string }) {
         </div>
         {failed !== null ? (
           <ErrorLine error={WORDS.error(failed)} size="sm" />
-        ) : list.length === 0 && daemon === null ? (
+        ) : list.length === 0 && !online ? (
           <p role="status" className="text-sm text-muted-foreground">
             {WORDS.reconnecting}
           </p>
