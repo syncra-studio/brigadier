@@ -5,7 +5,7 @@ import { Skeleton } from "../Loader";
 import { Timeline } from "../kit";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { isActiveBackground, isQuietService, type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
+import { BACKGROUND_WORDS, isActiveBackground, isQuietService, type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { Eye, StopCircle, Terminal } from "../../../app/ui/src/icons";
 import { duration, hhmm, ranWords, RUN_OUTCOME } from "../../../app/shared/words";
@@ -86,7 +86,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
     </Line>
   );
   return (
-    <Sheet title="Background processes" onClose={onClose}>
+    <Sheet title={BACKGROUND_WORDS.title} onClose={onClose}>
       {jobs.length === 0 && watches.length === 0 && shells.length === 0 && <Text style={st.muted}>Nothing runs in the background now.</Text>}
       {activeJobs.length + watches.length + shells.length > 0 && (
         <Card>
@@ -109,12 +109,12 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
       )}
       {quietJobs.length > 0 && (
         <>
-          <Text style={group.heading}>Quiet services</Text>
+          <Text style={group.heading}>{BACKGROUND_WORDS.services}</Text>
           <Card>{quietJobs.map(renderJob)}</Card>
         </>
       )}
       <ErrorLine error={error} />
-      <Text style={group.heading}>Everything that ran in this chat{history ? ` · ${history.length}` : ""}</Text>
+      <Text style={group.heading}>{BACKGROUND_WORDS.history}{history ? ` · ${history.length}` : ""}</Text>
       {!history && !error && <Skeleton words="Loading background history…" />}
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (

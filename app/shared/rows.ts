@@ -157,6 +157,8 @@ const SAID: Record<string, string> = { completed: "Done: ", in_progress: "Under 
 export const planSaid = (status: string) => SAID[status] ?? "To do: ";
 export const PLAN_DONE = "Plan done";
 export const PLAN_TITLE = "Plan";
+/** A chat's background, as both apps name it [D145, D200]: the sheet or tab, what's left running quietly, and what ever ran. */
+export const BACKGROUND_WORDS = { title: "Background", services: "Servers and apps", history: "Background history" } as const;
 /** The plan's count: done of all, or past PLAN_FINISHED how many are left; the ended steps' row, "3 done, 1 cancelled". */
 export const planCount = (done: number, total: number, left: number, over: boolean) => (done > PLAN_FINISHED && !over ? `${left} left` : `${done}/${total}`);
 export const planEnded = (done: number, ended: number) => [done && `${done} done`, ended > done && `${ended - done} cancelled`].filter(Boolean).join(", ");
