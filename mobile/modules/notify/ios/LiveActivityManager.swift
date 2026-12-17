@@ -83,12 +83,8 @@ final class LiveActivityManager {
                 return ["id": existing.id, "token": existing.pushToken.map(hex) ?? ""]
             }
             let attributes = BrigadierSessionAttributes(mac: mac)
-            let activity: Activity<BrigadierSessionAttributes>
-            do {
-                activity = try Activity.request(attributes: attributes, content: content, pushType: .token)
-            } catch {
-                activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
-            }
+            // Only with a push token: a card the Mac can't keep current would go stale on the lock screen.
+            let activity = try Activity.request(attributes: attributes, content: content, pushType: .token)
             observe(activity)
             return ["id": activity.id, "token": activity.pushToken.map(hex) ?? ""]
         }
@@ -183,23 +179,16 @@ final class LiveActivityManager {
             for await tokenData in activity.pushTokenUpdates {
                 guard !Task.isCancelled, let self else { break }
                 // Hold a brief background assertion so immediate swipe-home after Send still finishes token registration.
-                var bgTask: UIBackgroundTaskIdentifier = .invalid
-                await MainActor.run {
-                    bgTask = UIApplication.shared.beginBackgroundTask(withName: "LiveActivityTokenSync") {
-                        if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
-                    }
-                }
+                let hold = BackgroundHold()
+                await hold.begin("LiveActivityTokenSync")
                 self.send("liveActivityToken", [
                     "id": id,
                     "mac": mac,
                     "token": self.hex(tokenData),
                 ])
-                if bgTask != .invalid {
-                    let taskId = bgTask
-                    Task {
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        await MainActor.run { UIApplication.shared.endBackgroundTask(taskId) }
-                    }
+                Task {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    hold.end()
                 }
             }
         }
@@ -229,4 +218,26 @@ final class LiveActivityManager {
         pair?.1.cancel()
     }
     #endif
+}
+
+/// A background assertion ended once, by whichever comes first: its expiry or its own end.
+private final class BackgroundHold: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: UIBackgroundTaskIdentifier = .invalid
+
+    /// On the main thread, where its expiry runs too: that can't come before `task` is set.
+    @MainActor func begin(_ name: String) {
+        let task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+        lock.lock()
+        self.task = task
+        lock.unlock()
+    }
+
+    func end() {
+        lock.lock()
+        let task = self.task
+        self.task = .invalid
+        lock.unlock()
+        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+    }
 }
