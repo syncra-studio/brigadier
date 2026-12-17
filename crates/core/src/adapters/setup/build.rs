@@ -1,4 +1,4 @@
-//! What builds look for: Settings › Simulators' JDK and the standard Android SDK.
+//! What builds look for: the toolchain folders, Settings › Simulators' JDK and the standard Android SDK.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,38 @@ pub fn jdk_home(data: &Path) -> Option<PathBuf> {
     [jdk.join("Contents/Home"), jdk]
         .into_iter()
         .find(|h| h.join("bin").join(java).is_file())
+}
+
+/// Adds the standard toolchain folders that exist and `path` lacks, after the user's own: a login
+/// shell that skips them, or timed out, still finds cargo and Homebrew's tools.
+pub(super) fn append_toolchains(path: &mut String) {
+    let home = std::env::home_dir().unwrap_or_default();
+    #[cfg(unix)]
+    let (sep, dirs) = (
+        ':',
+        [
+            home.join(".cargo/bin"),
+            home.join(".local/bin"),
+            "/opt/homebrew/bin".into(),
+            "/opt/homebrew/sbin".into(),
+            "/usr/local/bin".into(),
+        ],
+    );
+    #[cfg(windows)]
+    let (sep, dirs) = (';', [home.join(r".cargo\bin")]);
+    for dir in dirs {
+        let has = std::env::split_paths(path.as_str()).any(|p| match cfg!(windows) {
+            true => p.as_os_str().eq_ignore_ascii_case(&dir),
+            false => p == dir,
+        });
+        if has || !dir.is_absolute() || !dir.is_dir() {
+            continue;
+        }
+        if !path.is_empty() {
+            path.push(sep);
+        }
+        path.push_str(&dir.to_string_lossy());
+    }
 }
 
 /// What a Gradle build looks for, so builds from agents and terminals find Brigadier's JDK, and the
