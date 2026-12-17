@@ -386,6 +386,21 @@ fn run(
                 args.retain(|a| a != "--fresh");
             }
         }
+        // The model a new chat there starts on: a tap's own, signed by none.
+        "pick" => {
+            let spec = [
+                ("--project", true),
+                ("--agent", true),
+                ("--model", true),
+                ("--effort", true),
+                ("--fast", false),
+            ];
+            let f = Flags::parse(rest(1), &spec)?;
+            f.get("--project").map(|p| cx.project(p)).transpose()?;
+            plain(f.get("--agent").ok_or(REFUSED)?)?;
+            words(f.get("--model").ok_or(REFUSED)?)?;
+            f.get("--effort").map(plain).transpose()?;
+        }
         "commands" => match a(1)? {
             "@home" => {
                 let f = Flags::parse(rest(2), &[("--backend", true), ("--project", true)])?;

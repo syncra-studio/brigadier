@@ -2,6 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
+import type { ModelPick, ModelPicks } from "../../shared/session/model";
 
 /*
  * What the window holds of the daemon's list, and the hooks that read it. Each hook listens only to what it reads: one
@@ -25,6 +26,8 @@ export type View = {
   /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
   usage?: number;
   routing?: number;
+  /** Each new chat's model and effort, the last picked, Rust's: by project id, "" for chats in none. */
+  picks?: ModelPicks;
 } & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
 
 export let view: View = { daemon: undefined };
@@ -103,6 +106,7 @@ export function putList(frame: Record<string, any>, first: boolean): void {
     lid: frame.lid,
     usage: frame.usage,
     routing: frame.routing,
+    ...(frame.picks && { picks: (rustPicks = frame.picks) }),
     ...((frame.spaces || frame.inbox || frame.folders || frame.pull_prefs) && applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [], pullPrefs: view.pullPrefs })),
   });
 }
@@ -122,6 +126,12 @@ export const useDaemonStatus = (): Pick<View, "daemon" | "refused" | "stuck"> =>
 export const useDaemonProjects = (): View["projects"] => useField("projects");
 export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), inbox: useField("inbox"), folders: useField("folders"), pullPrefs: useField("pullPrefs") });
 export const useDaemonUsage = (): View["usage"] => useField("usage");
+/** Each new chat's last model and effort, by project id ("" no project's). */
+export const usePicks = (): View["picks"] => useField("picks");
+// The picks as Rust last sent them, which one it refused goes back to.
+let rustPicks: ModelPicks | undefined;
+/** A pick shown at once, till Rust's list sends its own [D30]; `pick` undefined: back to Rust's. */
+export const showPick = (key: string, pick?: ModelPick) => set({ picks: pick ? { ...view.picks, [key]: pick } : rustPicks });
 /** Every row, for what reads them all; one session's is `useRow`. */
 export const useRows = (): View["rows"] => useField("rows");
 export const useIndexing = (): View["indexing"] => useField("indexing");

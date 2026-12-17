@@ -1,5 +1,4 @@
-//! Projects [D165, D171]: Brigadier's own record of each repository sessions run in, kept in
-//! `projects.json` in the data folder (proposed). Later steps only add fields.
+//! Projects [D165, D171]: Brigadier's own record of each repository sessions run in, `projects.json`.
 
 use crate::adapters::{home_path, setup};
 use crate::{Spec, check_id, ids, load, write_atomic};
@@ -425,7 +424,8 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
         list.retain(|p| p.id != id);
         Ok(())
     })?;
-    // Its folder goes with it: what its tabs read before a session there started [D279].
+    // Its folder goes with it: what its tabs read before a session there started [D279]. Its pick too.
+    let _ = crate::picks::drop_project(data, id);
     match crate::os::remove_tree(&dir(data, id)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

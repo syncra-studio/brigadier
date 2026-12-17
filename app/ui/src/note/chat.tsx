@@ -5,12 +5,12 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { holdRuns, releaseRuns, sideSource, useRow, useRows } from "../daemon";
-import { useHomeDraft } from "../home/start";
 import { History } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
 import { useStored } from "../sidebar/sidebar";
 import { NotesProject, useNoteRun, useNotesProject } from "./run";
+import { useStartModel } from "../notes/page";
 import { NOTE_WORDS } from "../../../shared/notes";
 import { ChatCompose } from "../icons/tab";
 import { ArrivingBubbles, useArriving } from "../peers/live";
@@ -42,12 +42,12 @@ export function NoteWithChat({ owner, note, chat, active, offline, onChat, child
       live.current = false;
     };
   }, []);
-  // Home's chat runs on what the new chat has picked [D287]; on the Notes page, on its project's, Home's draft not drawn.
+  // Home's chat runs on what a new chat there starts on [D287]; on the Notes page, on its project's.
   const page = useContext(NotesProject);
-  const homeModel = useHomeDraft().model;
-  const model = page ? page.model : homeModel;
-  const modelsLoading = Boolean(owner === HOME && page?.modelsLoading);
   const project = useNotesProject(owner);
+  const home = useStartModel(owner === HOME && !page ? (project ?? "") : undefined);
+  const model = page ? page.model : home.model;
+  const modelsLoading = Boolean(owner === HOME && (page ? page.modelsLoading : home.loading));
   const projectArgs = owner === HOME && project ? ["--project", project] : [];
   const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...projectArgs] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.

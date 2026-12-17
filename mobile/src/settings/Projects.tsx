@@ -6,7 +6,8 @@ import { baseName } from "../../../app/shared/files";
 import { AUTOMATIC_AGENT, githubWords, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
 import { INHERIT_ACCOUNT } from "../../../app/shared/accounts";
 import { hueOf } from "../../../app/shared/rows";
-import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
+import { asGroups, fitEffort, type ModelGroup } from "../../../app/shared/session/model";
+import { effortLabel, MODEL_WORDS } from "../../../app/shared/session/composer";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { Input } from "../kit";
@@ -106,7 +107,8 @@ export function Project({ id }: { id: string }) {
           provider: g.provider,
           account: g.account ?? null,
           model: m.id,
-          effort: m.defaultEffort ?? null,
+          // The effort kept for the project, its nearest on the new model.
+          effort: fitEffort(project.default_effort, m),
           label: `${m.name} · ${g.short ?? g.label}`,
         })),
     );
@@ -122,6 +124,13 @@ export function Project({ id }: { id: string }) {
     ...(project.default_agent && !modelOptions.some((o) => o.value === savedModelValue) ? [{ value: savedModelValue, label: savedLabel }] : []),
     ...modelOptions,
   ];
+  const savedModel = groups?.find((g) => g.provider === project.default_agent)?.models.find((m) => m.id === project.default_model);
+  const savedEffort = savedModel ? fitEffort(project.default_effort, savedModel) : null;
+  const saveDefaultEffort = (effort: string) => ask(
+    "default_model",
+    change(`${project.name}: ${MODEL_WORDS.effort}`, effortLabel(effort), ["projects", "set", id, "--default-agent", JSON.stringify([project.default_agent, project.default_account ?? null]), "--default-model", JSON.stringify([project.default_model, effort])]),
+    (reply) => showProject(macNow(), id, { default_effort: reply.project.default_effort }),
+  );
   const saveDefaultModel = (value: string) => {
     const pk = macNow();
     if (value === INHERIT_ACCOUNT) {
@@ -173,6 +182,11 @@ export function Project({ id }: { id: string }) {
         <Row label={W.defaultModel.label} line={W.defaultModel.line} error={failed.default_model}>
           <Choice label={W.defaultModel.label} value={savedModelValue} options={defaultModelChoices} disabled={!ready || !groups} onChange={saveDefaultModel} />
         </Row>
+        {savedModel && savedEffort ? (
+          <Row label={MODEL_WORDS.effort}>
+            <Choice label={MODEL_WORDS.effort} value={savedEffort} options={savedModel.efforts.map((each) => ({ value: each, label: effortLabel(each) }))} disabled={!ready} onChange={saveDefaultEffort} />
+          </Row>
+        ) : null}
         {project.kind !== "folder" ? (
           <Row label={W.workIn.label} line={W.workIn.line} error={failed.work_in}>
             <Choice label={W.workIn.label} value={workIn.workIn} options={workInOptions} onChange={saveWorkIn} />

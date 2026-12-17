@@ -49,12 +49,41 @@ export type ModelGroup = {
 /** What the session runs on; `fast` on its model's fast tier. */
 export type ModelChoice = { provider: string; model: string; effort: string | null; fast?: boolean };
 
+/** The model and effort a new chat starts on, the last picked, as Rust keeps them: by project id, "" for chats in none. */
+export type ModelPick = { provider: string; model: string; effort: string | null; fast?: boolean };
+export type ModelPicks = Record<string, ModelPick>;
+/** The command keeping `pick` as where a new chat in `project` (none: no project) starts. */
+export const pickArgs = (project: string | null | undefined, pick: ModelPick): string[] =>
+  ["pick", ...(project ? ["--project", project] : []), "--agent", pick.provider, "--model", pick.model, ...(pick.effort ? ["--effort", pick.effort] : []), ...(pick.fast ? ["--fast"] : [])];
+
+const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const rank = (effort: string) => EFFORTS.indexOf(effort.toLowerCase());
 /**
- * The effort a picked model of `provider` takes: the one clicked, else the one in use for the model in use; within the
- * agent a new model keeps the effort when it has that level, else takes its own default.
+ * The effort of `model`'s nearest `wanted`, as Rust's `map_effort`: the same level, else the nearest on the scale (`max`
+ * its highest, `low` its lowest but none); its own default where none is wanted or the level is unknown; null where it has none.
  */
-export const effortOf = (model: Model, provider: string, value: ModelChoice, inUse: boolean, clicked?: string): string | null =>
-  clicked ?? (inUse ? value.effort : provider === value.provider && value.effort && model.efforts.includes(value.effort) ? value.effort : (model.defaultEffort ?? null));
+export function fitEffort(wanted: string | null | undefined, model: Pick<Model, "efforts" | "defaultEffort">): string | null {
+  const { efforts } = model;
+  if (!efforts.length) return null;
+  const own = model.defaultEffort && efforts.includes(model.defaultEffort) ? model.defaultEffort : efforts[0]!;
+  const want = wanted?.toLowerCase();
+  if (!want) return own;
+  const exact = efforts.find((each) => each.toLowerCase() === want);
+  if (exact) return exact;
+  if (want === "max") return efforts.at(-1)!;
+  if (want === "none" || want === "minimal") return efforts[0]!;
+  if (want === "low") return efforts.find((each) => each.toLowerCase() !== "none") ?? efforts[0]!;
+  const target = rank(want);
+  if (target < 0) return own;
+  // Nearest, never "none" while another is there, and the higher of two as near.
+  const ranked = efforts.filter((each) => rank(each) >= 0).map((each) => ({ each, by: [Number(rank(each) === 0 && efforts.length > 1), Math.abs(rank(each) - target), Number(rank(each) < target)] }));
+  ranked.sort((a, b) => a.by[0]! - b.by[0]! || a.by[1]! - b.by[1]! || a.by[2]! - b.by[2]!);
+  return ranked[0]?.each ?? (want === "high" || want === "xhigh" ? efforts.at(-1)! : efforts[Math.floor(efforts.length / 2)]!);
+}
+
+/** The effort a picked model takes: the one clicked, else the one in use for the model in use; any other model, of any agent, the nearest it has. */
+export const effortOf = (model: Model, _provider: string, value: ModelChoice, inUse: boolean, clicked?: string): string | null =>
+  clicked ?? (inUse ? value.effort : fitEffort(value.effort, model));
 
 /** An older model, under Older models: unless it's the one in use or starred. */
 export const isOld = (model: Model, inUse: boolean, starred: boolean): boolean => model.legacy === true && !inUse && !starred;
@@ -186,16 +215,13 @@ export function loadModels(run: Runner, id: string, on: { list: (groups: ModelGr
   }, on.failed);
 }
 
-/** A project's newest session (or Chats' when null, any project's when omitted), whose model a new chat starts on [D129]. */
-export const latestOf = <T extends Pick<Row, "project" | "sent">>(rows: readonly T[], project?: string | null): T | undefined => {
-  const match =
-    project === undefined
-      ? rows.filter((row) => row.project)
-      : project === null
-        ? rows.some((row) => row.project === null)
-          ? rows.filter((row) => row.project === null)
-          : rows
-        : rows.filter((row) => row.project === project);
+/**
+ * A project's newest chat of the user's own (or Chats' when null, any project's when omitted): never a worker, a note's
+ * chat, a schedule's run or one archived. What a new chat started on before Rust kept its pick [D129].
+ */
+export const latestOf = <T extends Pick<Row, "project" | "sent"> & Partial<Pick<Row, "worker" | "noteChat" | "schedule" | "archived">>>(rows: readonly T[], project?: string | null): T | undefined => {
+  const own = rows.filter((row) => !row.worker && !row.noteChat && !row.schedule && !row.archived);
+  const match = own.filter((row) => (project === undefined ? row.project : (row.project ?? null) === project));
   return [...match].sort((a, b) => b.sent - a.sent)[0];
 };
 
@@ -212,9 +238,10 @@ export function listedAs<T extends ModelChoice | null | undefined>(choice: T, gr
 }
 
 /**
- * A new chat's model: the one picked, else `last`'s (never its Fast), else the first an agent offers, one on this
- * computer first. Only a fresh list can disprove a pick; cache may offer the first one, never replace it [D129].
- * `names` finds a pick or `last`'s model under the id another login lists it by.
+ * A new chat's model: the one picked (the project's own, else the last picked there, Rust's), else `last`'s (never its
+ * Fast), else the first an agent offers, one on this computer first, at the nearest effort to the one wanted. Only a fresh
+ * list can disprove a pick; cache may offer the first one, never replace it [D129]. `names` finds a pick or `last`'s
+ * model under the id another login lists it by.
  */
 export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>, available?: (provider: string) => boolean): ModelChoice | null {
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
@@ -224,9 +251,10 @@ export function startModel(picked: ModelChoice | null | undefined, last: Pick<Mo
   picked = listedAs(picked, groups, names);
   // Older models last, so none is a new chat's first while a newer one is listed.
   const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each }))).sort((a, b) => Number(a.each.legacy ?? false) - Number(b.each.legacy ?? false));
+  const wanted = picked?.effort ?? lastChoice?.effort;
   const pickFirst = (list: typeof offered) => {
     const first = list?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? list?.[0];
-    return first ? { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null } : null;
+    return first ? { provider: first.group.provider, model: first.each.id, effort: fitEffort(wanted, first.each) } : null;
   };
   const healthy = available ? offered?.filter(({ group }) => available(group.provider)) : offered;
   const firstChoice = pickFirst(healthy?.length ? healthy : offered);
@@ -234,4 +262,15 @@ export function startModel(picked: ModelChoice | null | undefined, last: Pick<Mo
   const keep = (choice: ModelChoice | null | undefined) => (choice && (!available || available(choice.provider) || !healthy?.length) ? choice : null);
   const candidates = [keep(picked), keep(lastChoice), firstChoice, picked, lastChoice];
   return fresh ? (candidates.find(has) ?? null) : (candidates.find(Boolean) ?? null);
+}
+
+/**
+ * `choice` at an effort its model has: none picked, its default; one it lacks, the nearest, once its agent's list is fresh
+ * (`freshOf`), as a cached one may not name the model's efforts yet. The same object where nothing changes.
+ */
+export function reconcileEffort(choice: ModelChoice | null, groups: readonly ModelGroup[] | null | undefined, freshOf: (provider: string) => boolean): ModelChoice | null {
+  const model = choice && groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model);
+  if (!choice || !model || (choice.effort && !freshOf(choice.provider))) return choice;
+  const effort = fitEffort(choice.effort, model);
+  return effort === choice.effort ? choice : { ...choice, effort };
 }

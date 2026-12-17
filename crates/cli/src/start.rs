@@ -258,6 +258,21 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         let spec = core::create(data, &spec).inspect_err(|_| {
             let _ = core::spaces::drop_session(data, id);
         })?;
+        // A chat the user started in an app (`--home`): where their next new chat there starts.
+        if let Some(model) = spec
+            .model
+            .as_deref()
+            .filter(|_| !warm && has(args, "--home"))
+        {
+            models::chose(
+                data,
+                &spec,
+                &spec.backend,
+                model,
+                spec.effort.as_deref(),
+                spec.fast,
+            );
+        }
         if warmed {
             let _ = fs::remove_file(dir.join(core::CLAIMED));
         }

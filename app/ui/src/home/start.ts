@@ -47,9 +47,9 @@ export type HomeDraft = {
   project: string | null;
   /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
   spot?: { project: string; base?: string };
-  /** The resolved model shown here (for Note chat); never read back as an explicit pick. */
+  /** A schedule's own draft's model; Home's is Rust's pick for the project (`usePicks`). */
   model: ModelChoice | null;
-  /** An explicit model pick in this draft, kept until started or changed. */
+  /** A model picked in this draft only, kept until started or changed: where the project has its own (`default_model`), or a schedule's. */
   pickedModel?: ModelChoice;
   /** Account overrides by provider, kept until this draft starts its chat. */
   accounts?: Record<string, string>;
@@ -126,8 +126,8 @@ const anywhere = (tab: Tab, project: string | null) => tab.kind === "new" || tab
 
 /**
  * A draft's own project picker: another project's draft, or Chats'. What's typed here goes along when that one is
- * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left,
- * but for the model picked here, which always goes along.
+ * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left.
+ * The model is each project's own, never carried.
  */
 export async function pickHomeProject(project: string | null): Promise<void> {
   const [from, to] = [draftKey(), keyOf(project)];
@@ -138,13 +138,13 @@ export async function pickHomeProject(project: string | null): Promise<void> {
   if (draftKey() !== from || !theirs) return;
   const now = draft.get();
   if (isEmpty(theirs) && there.tabs.length === 0) {
-    // Its model and the like go along; a chat's worktree is this project's only.
-    kept.set(to, { ...now, once: undefined });
+    // Its level and the like go along; its model and a chat's worktree are this project's only.
+    kept.set(to, { ...now, once: undefined, pickedModel: kept.get(to)?.pickedModel });
     moveWords(from, to);
     takeTabs(from, to, here.tabs.filter((tab) => anywhere(tab, now.project)).map((tab) => tab.id));
-    draft.set({ ...now, pickedModel: undefined, accounts: undefined, once: undefined });
+    draft.set({ ...now, accounts: undefined, once: undefined });
   }
-  setHomeDraft({ project, ...(now.pickedModel && { pickedModel: now.pickedModel, model: now.pickedModel }) });
+  setHomeDraft({ project });
 }
 
 /**
