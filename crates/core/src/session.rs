@@ -13,12 +13,14 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod artifacts;
 mod back;
 mod begun;
 mod branches;
 mod hand;
 mod litter;
 mod sweep;
+pub use artifacts::artifact_root;
 pub use back::restore;
 pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;
@@ -266,6 +268,13 @@ pub fn busy(f: &Fold, live: &Live) -> bool {
 /// start tries again with the same choice; the reply says what stayed.
 pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     let dir = &spec.dir;
+    // An archived session's own branches go with it, unlanded or not: none is kept or brought back.
+    let all = Chosen::All(true);
+    let chosen = if dir.join(ARCHIVED).exists() {
+        &all
+    } else {
+        chosen
+    };
     let fail = |left: Vec<String>, swept: usize| {
         let _ = record(
             dir,
@@ -465,33 +474,4 @@ fn remove(spec: &Spec, one: File) -> io::Result<()> {
         true => clear(dir, INTENT),
         false => crate::os::trash_aside(&data, dir),
     }
-}
-
-/// The folder, canonical, that holds `path` where `owner`'s agent or one of its workers, any
-/// depth, made it: that session's own `tmp`, the browser's, the simulator's or the computer's
-/// shots, or its checkout. None for any other file.
-pub fn artifact_root(data: &Path, owner: &str, path: &Path) -> Option<PathBuf> {
-    let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
-    let real = canonical(path)?;
-    let by = real.strip_prefix(canonical(&data.join("sessions"))?).ok()?;
-    let by = by.components().next()?.as_os_str().to_str()?;
-    let mut at = by.to_string();
-    for _ in 0..8 {
-        if at == owner {
-            let dir = crate::session_dir(data, by);
-            let shots = ["simulator", "browser", "computer"].map(|d| dir.join(d));
-            let checkout = crate::git::files_of(data, &crate::git::Target::Session(by));
-            return (std::iter::once(crate::background::tmp(&dir)).chain(shots))
-                .chain(checkout.map(|c| c.root))
-                .filter_map(|d| canonical(&d))
-                .find(|d| real.starts_with(d));
-        }
-        let link = fs::read(crate::session_dir(data, &at).join("worker.json")).ok()?;
-        let link: Value = serde_json::from_slice(&link).ok()?;
-        at = link["parent"]
-            .as_str()
-            .filter(|p| check_id(p).is_ok())?
-            .into();
-    }
-    None
 }

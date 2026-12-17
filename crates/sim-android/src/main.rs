@@ -32,7 +32,7 @@ mod pb {
 
 use base64::Engine;
 use frames::{capped_side, next_frame, stream, update_view, valid_rgb};
-use input::{combo, key, partly, text, touch};
+use input::{combo, key, text, touch};
 use pb::emulator_controller_client::EmulatorControllerClient;
 use pb::{
     image_format::ImgFormat, keyboard_event::KeyEventType, physical_model_value::PhysicalType,
@@ -362,21 +362,13 @@ async fn handle(req: &Value) -> Result<Value, String> {
         // An agent's tap or swipe, in pixels of the screen as it read (`screen`).
         "touch" => {
             let points = device::pixels(&e, req, &req["points"])?;
-            let (Some(first), Some(last)) = (points.first(), points.last()) else {
-                return Err("No points.".into());
-            };
-            let step = req["ms"].as_f64().unwrap_or(0.0) / (points.len().max(2) - 1) as f64;
-            touch(&e, first.0, first.1, true, false).await?;
-            let rest = async {
-                for p in &points[1..] {
-                    tokio::time::sleep(std::time::Duration::from_millis(step as u64)).await;
-                    touch(&e, p.0, p.1, true, false).await?;
-                }
-                touch(&e, last.0, last.1, false, false).await
-            };
-            rest.await.map_err(partly)?;
+            let taps = req["taps"].as_u64().unwrap_or(1).max(1);
+            input::stroke(&e, &points, req["ms"].as_f64().unwrap_or(0.0), taps).await?;
         }
-        "keys" if req["text"].is_string() => text(&e, req["text"].as_str().unwrap_or("")).await?,
+        // The owner's text goes on their live stream, in order with their keys and touches.
+        "keys" if req["text"].is_string() => {
+            text(&e, req["text"].as_str().unwrap_or(""), req["owner"] == true).await?
+        }
         "keys" => {
             let combo_ = req["combo"].as_str().unwrap_or("");
             let keys: Option<Vec<String>> = combo_.split('+').map(keys::w3c).collect();
@@ -403,13 +395,13 @@ async fn handle(req: &Value) -> Result<Value, String> {
         "button" => match req["name"].as_str().unwrap_or("") {
             "home" => key(&e, "GoHome", KeyEventType::Keypress, false).await?,
             "back" => key(&e, "GoBack", KeyEventType::Keypress, false).await?,
-            "rotate" => {
+            name @ ("rotate" | "rotate-left") => {
                 let turns = {
                     let mut t = lock(&e.turns);
-                    *t = (*t + 1) % 4;
+                    *t = (*t + if name == "rotate" { 3 } else { 1 }) % 4;
                     *t
                 };
-                // The device turned a quarter to the left each time, as the emulator's own Rotate.
+                // Counted in quarter turns left: Rotate is a quarter right, as the emulator's ⌘→; rotate-left its ⌘←.
                 let value = pb::ParameterValue {
                     data: vec![0.0, 0.0, 90.0 * turns as f32],
                 };

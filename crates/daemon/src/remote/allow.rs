@@ -89,10 +89,8 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     if matches!(op, "terminal" | "keys" | "resize" | "term_ack") {
         return super::terminal::check(cx, req).map(|v| Checked(v, None));
     }
-    if matches!(
-        op,
-        "sim_devices" | "sim_boot" | "sim_watch" | "sim_input" | "sim_launch" | "sim_control"
-    ) {
+    // sim.rs checks each sim op it lets through and refuses the rest.
+    if op.starts_with("sim_") {
         return super::sim::check(cx, req).map(|v| Checked(v, None));
     }
     let mut out = Map::new();
@@ -383,6 +381,21 @@ fn run(
                     ],
                 )?,
             )?;
+        }
+        // The model a new chat there starts on: a tap's own, signed by none.
+        "pick" => {
+            let spec = [
+                ("--project", true),
+                ("--agent", true),
+                ("--model", true),
+                ("--effort", true),
+                ("--fast", false),
+            ];
+            let f = Flags::parse(rest(1), &spec)?;
+            f.get("--project").map(|p| cx.project(p)).transpose()?;
+            plain(f.get("--agent").ok_or(REFUSED)?)?;
+            words(f.get("--model").ok_or(REFUSED)?)?;
+            f.get("--effort").map(plain).transpose()?;
         }
         "commands" => match a(1)? {
             "@home" => {

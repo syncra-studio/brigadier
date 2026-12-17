@@ -4,9 +4,9 @@ import { showToast } from "../components/toast";
 import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
 import { run, store } from "../onboarding/api";
 import { nextProjectTint } from "../projects/adding";
-import { ALL, setSpaceHere, spaceHere } from "./here";
+import { setSpaceHere, spaceHere } from "./here";
 import { dismissal, dismissArgs, type LivePull, PULL_PREFS } from "../../../shared/live-folders";
-import { type Folder, type FolderSpot, INBOX, type Live, newFolderId, newSpaceId, type PullFilter, type PullFolderPrefs, type Space } from "../../../shared/spaces";
+import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type PullFilter, type PullFolderPrefs, type Space } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -16,7 +16,6 @@ import { type Folder, type FolderSpot, INBOX, type Live, newFolderId, newSpaceId
 
 type Change = {
   spaces?: (list: Space[]) => Space[];
-  inbox?: Partial<Space>;
   folders?: (list: Folder[]) => Folder[];
   /** A project's or a loose chat's space, by its id. */
   at?: Record<string, string>;
@@ -28,6 +27,10 @@ type Change = {
   pulls?: (all: Record<string, PullFolderPrefs>) => Record<string, PullFolderPrefs>;
 };
 const changes = store<Change[]>([]);
+
+/** The live folders open: a kept one by its id, one that shows by itself by `kind:space`. Each starts folded, every run. */
+export const openLive = store<string[]>([]);
+export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
 
 /** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words. */
 export function change(args: string[], what: Change, failed: string): Promise<boolean> {
@@ -50,8 +53,6 @@ type Placed = Pick<Row, "id" | "project" | "space" | "within">;
 
 export type Spaces = {
   list: Space[];
-  /** The Inbox's look. */
-  inbox: Space;
   folders: Folder[];
   /** The pull requests folders' filters and dismissed ones (shared/spaces.ts). */
   pullPrefs: Record<string, PullFolderPrefs>;
@@ -63,18 +64,17 @@ export type Spaces = {
 };
 
 export function useSpaces(): Spaces {
-  const { spaces, inbox: look = INBOX, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
+  const { spaces, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
   const projects = useDaemonProjects();
   const pending = changes.use();
+  const opened = openLive.use();
   return useMemo(() => {
     let list = spaces?.length ? spaces : ONE;
-    let inbox = look;
     let held = folders ?? NONE;
     let pulls = pullPrefs;
     const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
     for (const each of pending) {
       if (each.spaces) list = each.spaces(list);
-      if (each.inbox) inbox = { ...inbox, ...each.inbox };
       if (each.folders) held = each.folders(held);
       if (each.pulls) pulls = each.pulls(pulls);
       Object.assign(at, each.at);
@@ -91,8 +91,7 @@ export function useSpaces(): Spaces {
     const ofProject = (project: Project) => settle(at[project.id] ?? project.space);
     return {
       list,
-      inbox,
-      folders: held,
+      folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
       pullPrefs: pulls,
       ofProject,
       ofRow: (row) => {
@@ -102,14 +101,14 @@ export function useSpaces(): Spaces {
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
-  }, [spaces, look, folders, pullPrefs, projects, pending]);
+  }, [spaces, folders, pullPrefs, projects, pending, opened]);
 }
 
 /** A new space on the Create page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
 export const draftSpace = store<Space | null>(null);
 /** The projects the Create page has picked to move in. */
 export const draftPicks = store<string[]>([]);
-/** The space, or the Inbox, whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
+/** The space whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
 export const editedSpace = store<Space | null>(null);
 
 /** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
@@ -142,7 +141,13 @@ export function createSpace(): Promise<boolean> {
 }
 
 export const editSpace = (id: string, part: Partial<Space>) =>
-  change(["space", "edit", id, JSON.stringify(part)], id === ALL ? { inbox: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+  change(["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+
+/** Hides a live folder that shows by itself in `space`, or shows it again, open. */
+export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
+  if (!hidden) foldLive(`${kind}:${space.id}`, true);
+  return editSpace(space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
+}
 
 /** Space settings' Save: only what's different from `kept`, the space as it is, is sent. */
 export function saveSpace(kept: Space) {
@@ -199,12 +204,16 @@ const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(
 /** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
 export function newFolder(spot: FolderSpot, chats: string[], made?: { name: string; live: Live }) {
   const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true, ...made };
-  if (!made) namingFolder.set(folder.id);
+  if (made) foldLive(folder.id, true);
+  else namingFolder.set(folder.id);
   const { open: _, ...asked } = folder;
   // On a new space not kept yet, kept first: the folder is its first change.
   const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
   return kept.then((ok) => ok && change(["folder", "add", JSON.stringify(asked), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder"));
 }
+
+/** Opens or folds a folder: a live one in this window only, till the app restarts. */
+export const openFolder = (folder: Folder, open: boolean) => void (folder.live ? foldLive(folder.id, open) : editFolder(folder.id, { open }));
 
 export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) =>
   change(["folder", "edit", id, JSON.stringify(part)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the folder");
@@ -223,7 +232,7 @@ export const deleteFolder = (folder: Folder, chats: string[]) =>
 /** Chats into a folder, or (null) out to their level's list. */
 export const putInFolder = (folder: string | null, chats: string[]) => change(["folder", "put", folder ?? "--out", ...chats], { within: intoFolder(chats, folder) }, "Couldn't move the chat");
 
-/** A pull requests folder's own filter, drafts and dismissed ones: by its id, or its space's (the Inbox's) for the one that shows by itself. */
+/** A pull requests folder's own filter, drafts and dismissed ones: by its id, or its space's for the one that shows by itself. */
 const editPulls = (id: string, args: string[], to: (prefs: PullFolderPrefs) => Partial<PullFolderPrefs>) =>
   change(["folder", "pulls", id, ...args], { pulls: (all) => ({ ...all, [id]: { ...PULL_PREFS, ...all[id], ...to(all[id] ?? PULL_PREFS) } }) }, "Couldn't change the folder");
 

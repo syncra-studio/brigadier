@@ -276,19 +276,32 @@ fn scheme_port(origin: &str) -> Option<(String, u16)> {
     Some((scheme, port))
 }
 
-/// Whether a login saved for `saved` belongs on `page`: the same scheme and port, and the same host
-/// or one under it. Never a parent's, and never under an IP, `localhost` or a public suffix.
-fn same_site(saved: &str, page: &str) -> bool {
-    let (host, want) = (site_of(saved), site_of(page));
-    let at = scheme_port(saved);
-    if host.is_empty() || at.is_none() || at != scheme_port(page) {
-        return false;
+/// What agents may do with the vault, from Settings › Brigadier Vault: `grants`, `always-ask` or `off`.
+pub(crate) fn access(data: &Path) -> &'static str {
+    let settings = crate::settings::read(data);
+    match settings["vault_agent_access"].as_str() {
+        _ if settings["vault_enabled"] == false => "off",
+        Some("off") => "off",
+        Some("always-ask") => "always-ask",
+        _ => "grants",
     }
+}
+
+/// Whether a login saved for `saved` belongs on `page`: the same scheme and port, and `same_host`.
+fn same_site(saved: &str, page: &str) -> bool {
+    let at = scheme_port(saved);
+    at.is_some() && at == scheme_port(page) && same_host(&site_of(saved), &site_of(page))
+}
+
+/// Whether a login saved for host `host` belongs on host `want`: the same host or one under it.
+/// Never a parent's, and never under an IP, `localhost` or a public suffix.
+pub(crate) fn same_host(host: &str, want: &str) -> bool {
     // `psl` finds no registrable domain in a public suffix or a bare name like `localhost`.
-    host == want
-        || want.ends_with(&format!(".{host}"))
-            && host.parse::<IpAddr>().is_err()
-            && psl::domain_str(&host).is_some()
+    !host.is_empty()
+        && (host == want
+            || want.ends_with(&format!(".{host}"))
+                && host.parse::<IpAddr>().is_err()
+                && psl::domain_str(host).is_some())
 }
 
 /// Logins for a tab's page, for the user's own autofill: never one without a site.

@@ -28,10 +28,7 @@ pub(super) fn target(
             )),
         };
     }
-    let point = s
-        .split_once(',')
-        .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)));
-    if let Some(at) = point {
+    if let Some(at) = point(s) {
         return Ok((None, at));
     }
     let id = s.strip_prefix("id:");
@@ -82,6 +79,12 @@ pub(super) fn target(
         found = next;
         thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// `x,y`.
+pub(super) fn point(s: &str) -> Option<(f64, f64)> {
+    let (x, y) = s.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
 fn identified(s: &Screen, id: &str, field: bool) -> Result<u32, Vec<u32>> {

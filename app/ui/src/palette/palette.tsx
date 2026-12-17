@@ -1,6 +1,6 @@
-// ⌘K: search over projects, sessions, commands and every place of the app, the old app's palette with message text from Rust [D196, D197]. ⌘T opens New chat in its place, apart from it.
+// ⌘K: search over projects, sessions, commands and every place of the app, the old app's palette with message text from Rust [D196, D197]; Tab makes it a new session.
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
@@ -10,9 +10,7 @@ import { MenuRow } from "../components/menu";
 import { ask, useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
 import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
-import { newChat, setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
-import { useDevicesExpanded } from "../shell/right-panel";
-import { CHAT, HOME, tabsOf } from "../shell/tab-store";
+import { setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
 import { store, useProfile } from "../onboarding/api";
 import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
@@ -21,6 +19,7 @@ import type { Project } from "../projects/projects";
 import { showProject } from "../projects/store";
 import { matches } from "../shortcuts";
 import { useShown } from "../sidebar/actions";
+import { useStored } from "../sidebar/sidebar";
 import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
 import { ADD_WORDS } from "../../../shared/projects";
@@ -29,12 +28,11 @@ import { type Command, useCommands } from "./commands";
 import { closeSheets, openChat, openHome, usePlaces } from "./places";
 
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
-type TextSearch = (q: string) => Promise<Hit[]>;
+type TextSearch = typeof searchText;
 /** ⌘K lists an archived row last, tagged [D197]. */
 type PaletteRow = SessionRow;
 
-const searchText: TextSearch = (q) =>
-  new Promise((resolve, reject) => ask({ op: "search", q }, (frame) => (frame.ok ? resolve(frame.hits) : reject(frame.error))));
+const searchText = (q: string) => new Promise<Hit[]>((resolve, reject) => ask({ op: "search", q }, (frame) => (frame.ok ? resolve(frame.hits) : reject(frame.error))));
 
 const MAX = 50;
 const SLOW_MS = 200;
@@ -256,10 +254,12 @@ type PaletteProps = {
   only: boolean;
   /** Adds a project not added yet and lands in it; none listed without it. */
   onAdd?: (candidate: Candidate) => void;
+  /** At the field's end, before esc: the switch to the other mode. */
+  hint?: ReactNode;
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd }: PaletteProps) {
+function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
   // Every row only while it's open. An archived worker is its parent's, no chat of its own [D3012].
@@ -295,6 +295,7 @@ function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, 
           placeholder={only ? "Search commands" : "Search chats, pages, settings and commands"}
           className="min-w-0 flex-1 bg-transparent text-lg text-foreground outline-none placeholder:text-muted-foreground"
         />
+        {hint}
         <Kbd>esc</Kbd>
       </div>
       <div className="flex max-h-105 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-2.5">
@@ -335,8 +336,20 @@ function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, 
 const PALETTE_FRAME = "max-w-palette gap-0 p-0";
 const PALETTE_TOP = "top-1/5";
 
+type Mode = "search" | "new";
+
+/** The switch to the other mode, as the owner chose it: a faint Tab key and that mode's name; a click switches too. */
+function ModeHint({ mode, onSwitch }: { mode: Mode; onSwitch: () => void }) {
+  return (
+    <button type="button" tabIndex={-1} onClick={onSwitch} className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-control text-xs text-faint-foreground hover:text-muted-foreground focus-visible:focus-ring">
+      <Kbd>tab</Kbd>
+      {mode === "new" ? "Search" : "New chat"}
+    </button>
+  );
+}
+
 /** New session: Home's composer alone on the space's draft, the one Home shows there; the draft open before comes back as it closes. */
-function NewSession() {
+function NewSession({ hint }: { hint: ReactNode }) {
   const was = useHomeDraft();
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
@@ -344,7 +357,7 @@ function NewSession() {
     setReady(true);
     return () => setHomeDraft({ project: was.project, review: was.review });
   }, []);
-  const ends = { end: <Kbd>esc</Kbd> };
+  const ends = { end: <>{hint}<Kbd>esc</Kbd></> };
   return ready && (
     <InBar.Provider value={ends}>
       <div className="commander-composer">
@@ -359,13 +372,19 @@ const focusField = () => {
   const field = () => document.querySelector<HTMLElement>("[data-slot=dialog-content] :is(input:not([type=file]), [contenteditable=true])")?.focus();
   requestAnimationFrame(() => requestAnimationFrame(field));
 };
+/** Whether Tab is New chat's own: a `/` or `@` menu is open, the caret is in a list, or the keyboard is on a picker, not in the message. */
+const tabIsComposers = (target: EventTarget) => {
+  // In an empty item the caret is on the item itself, not in its text.
+  const caret = getSelection()?.anchorNode;
+  const inList = (caret instanceof Element ? caret : caret?.parentElement)?.closest("[contenteditable] li");
+  return !(target instanceof HTMLElement && target.isContentEditable) || document.querySelector('[role="listbox"]:not(:empty)') !== null || Boolean(inList);
+};
 
 /**
  * The palette as a glass bar a fifth of the way down the window; choosing a result closes it. It is there at once: a
- * glass fading in shows the sharp page through it until the fade ends. `mode` "new" is New chat, ⌘T's, with nothing of
- * search in it.
+ * glass fading in shows the sharp page through it until the fade ends. Tab switches it to a new session and back.
  */
-function SearchPalette({ open, onOpenChange, mode, ...props }: Omit<PaletteProps, "onCommand"> & { open: boolean; onOpenChange: (open: boolean) => void; mode: "search" | "new" }) {
+function SearchPalette({ open, onOpenChange, mode, onMode, ...props }: Omit<PaletteProps, "onCommand" | "hint"> & { open: boolean; onOpenChange: (open: boolean) => void; mode: Mode; onMode: () => void }) {
   const close = <T,>(then: (id: T) => void) => (id: T) => {
     onOpenChange(false);
     then(id);
@@ -373,6 +392,16 @@ function SearchPalette({ open, onOpenChange, mode, ...props }: Omit<PaletteProps
   // A command runs once the palette is gone and the keyboard is back where it was: some put it in a field, and no key
   // works under a dialog.
   const chosen = useRef<Command>(undefined);
+  const swap = () => (onMode(), focusField());
+  const hint = <ModeHint mode={mode} onSwitch={swap} />;
+  // Taken before the field or the dialog's focus trap moves focus with it.
+  const tab = (event: KeyPress) => {
+    if (event.key !== "Tab" || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey || event.nativeEvent.isComposing) return;
+    if (mode === "new" && tabIsComposers(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    swap();
+  };
   return (
     <Dialog
       open={open}
@@ -390,17 +419,17 @@ function SearchPalette({ open, onOpenChange, mode, ...props }: Omit<PaletteProps
       }}
     >
       {/* New session's field first, not the + before it. */}
-      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" initialFocus={() => document.querySelector<HTMLElement>(".commander-composer [contenteditable]") ?? true}>
+      <DialogContent showCloseButton={false} frame={PALETTE_FRAME} top={PALETTE_TOP} className="transition-none!" onKeyDownCapture={tab} initialFocus={() => document.querySelector<HTMLElement>(".commander-composer [contenteditable]") ?? true}>
         <DialogTitle className="sr-only">{mode === "new" ? "New chat" : "Search"}</DialogTitle>
         <DialogDescription className="sr-only">{mode === "new" ? "Say what to build and start a chat in the project." : "Find projects, chats, pages, settings and commands by name, or chats by what was said in them."}</DialogDescription>
-        {open && (mode === "new" ? <NewSession /> : <PaletteBody {...props} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={close((command) => (chosen.current = command))} onAdd={props.onAdd && close(props.onAdd)} />)}
+        {open && (mode === "new" ? <NewSession hint={hint} /> : <PaletteBody {...props} hint={hint} onOpenSession={close(props.onOpenSession)} onOpenProject={close(props.onOpenProject)} onCommand={close((command) => (chosen.current = command))} onAdd={props.onAdd && close(props.onAdd)} />)}
       </DialogContent>
     </Dialog>
   );
 }
 
-// Open on search, on the commands alone, or as New chat.
-const opened = store<false | "search" | "commands" | "new">(false);
+// Open, in the mode Tab last left it, or on the commands alone.
+const opened = store<false | "search" | "commands">(false);
 /** Opens the palette: ⌘K, or the sidebar's Search. */
 export const openSearch = () => opened.set("search");
 /** Closes it: ⌘N on Home, where the hash doesn't change. */
@@ -413,30 +442,28 @@ export const closeSearch = () => opened.set(false);
 export function GlobalSearch() {
   const online = useOnline();
   const projects = useDaemonProjects();
-  const devices = useDevicesExpanded(HOME);
   const open = opened.use();
   const { hash } = window.location;
   const thread = useRow(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : undefined);
   const only = open === "commands";
+  const [kept, keep] = useStored<Mode>("commander.mode", "search");
+  const mode = only ? "search" : kept;
   const home = useHomeDraft().project;
   const onboarded = useProfile().value?.onboarded;
   useEffect(() => {
     if (!onboarded) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      const to = matches(event, "search") ? "search" : matches(event, "command-palette") ? "commands" : matches(event, "compose") ? "new" : null;
+      const to = matches(event, "search") ? "search" : matches(event, "command-palette") ? "commands" : null;
       if (!to) return;
       event.preventDefault();
       const now = opened.get();
-      // On Home, its composer on screen (no tab, sheet, Library or devices over it), ⌘T goes to it as ⌘N does.
-      const covered = (now ? "" : "[data-slot=dialog-content]:not([data-closed]), ") + "[data-library-open][data-state=expanded]";
-      if (to === "new" && window.location.hash === "" && tabsOf(HOME).active === CHAT && !devices && !document.querySelector(covered)) return (opened.set(false), newChat());
-      // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns search to the commands; ⌘K or ⌘T turns the other to its own.
-      opened.set(now === to || (now === "commands" && to === "search") ? false : to);
+      // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns an open one to the commands.
+      opened.set(now === to || (now && to === "search") ? false : to);
       if (now && opened.get()) focusField();
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [onboarded, devices]);
+  }, [onboarded]);
   // A new session started from it, or anything else that leaves the page, closes it.
   useEffect(() => {
     if (!open) return;
@@ -449,8 +476,12 @@ export function GlobalSearch() {
   return (
     <SearchPalette
       open={open !== false}
-      onOpenChange={(now) => opened.set(now && (open || "search"))}
-      mode={open === "new" ? "new" : "search"}
+      onOpenChange={(now) => opened.set(now && "search")}
+      mode={mode}
+      onMode={() => {
+        keep(mode === "new" ? "search" : "new");
+        opened.set("search");
+      }}
       projects={projects ?? []}
       offline={!online}
       search={searchText}

@@ -77,7 +77,10 @@ pub fn outside(data: &Path, me: &str, id: &str) -> Option<Value> {
 /// the plain delete.
 pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
     let record = core::session_dir(data, id).join(CLOSING);
-    let drop = &read_json::<Value>(&record).map_or(drop.clone(), |r| Chosen::of(&r["drop"]));
+    let drop = read_json::<Value>(&record).map_or(drop.clone(), |r| Chosen::of(&r["drop"]));
+    // An archived chat's branches go with it, its workers' too: none is kept [D181].
+    let archived = core::session_dir(data, id).join("archived").exists();
+    let drop = &if archived { Chosen::All(true) } else { drop };
     {
         let (root, _) = place(data, id);
         // A worker whose family's root went first is a family of its own.
@@ -90,7 +93,7 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
         if below(data, id).is_empty() && !record.exists() {
             return sessions::delete(data, id, drop, "delete");
         }
-        if !record.exists() {
+        if !record.exists() || archived {
             write_json(&record, &json!({"drop": drop}))?;
         }
     }
@@ -114,8 +117,23 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
             break;
         }
         family.sort_by_key(|r| std::cmp::Reverse(r.depth));
-        for r in &family {
-            match sessions::delete(data, &r.wid, drop, "delete") {
+        // Deepest first; those at one depth side by side, a few at a time.
+        let mut done = vec![];
+        for level in family.chunk_by(|a, b| a.depth == b.depth) {
+            for batch in level.chunks(8) {
+                done.extend(thread::scope(|t| {
+                    let each: Vec<_> = (batch.iter())
+                        .map(|r| t.spawn(|| sessions::unswept(data, &r.wid, drop, "delete")))
+                        .collect();
+                    let joined = each.into_iter().map(|h| h.join());
+                    joined
+                        .map(|d| d.unwrap_or_else(|_| Err(io::Error::other("delete panicked"))))
+                        .collect::<Vec<_>>()
+                }));
+            }
+        }
+        for (r, done) in family.iter().zip(done) {
+            match done {
                 Ok(reply) => {
                     kept.extend(
                         reply["kept_branches"]
@@ -133,6 +151,7 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
             }
         }
         if !left.is_empty() {
+            sessions::swept(data);
             return Ok(json!({"ok": false, "kept_branches": kept, "left": left}));
         }
     }

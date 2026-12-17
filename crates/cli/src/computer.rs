@@ -10,6 +10,7 @@
 //! (fetch_windows.rs, start_windows.rs), and there are no grants: it's ready once the driver can
 //! reach UI Automation.
 
+mod agent;
 mod cursor;
 mod fetch;
 #[cfg(windows)]
@@ -20,6 +21,7 @@ mod start_windows;
 mod status;
 mod verbs;
 
+pub use agent::agent;
 pub(crate) use cursor::cursor_switched;
 pub use fetch::started;
 pub(crate) use start::start_guard;
@@ -403,27 +405,6 @@ pub(crate) fn on(data: &Path) -> bool {
 /// Session `id` is using the computer now: its call has it [D907].
 pub fn holds(id: &str) -> bool {
     verbs::holder().as_deref() == Some(id)
-}
-
-/// An agent's `brigadier computer …`. A chat's lead hands it to a worker [D931]: refused here,
-/// as the words alone didn't hold [D941]; its help stays open. Linux has no helper: said first.
-pub fn agent(
-    data: &Path,
-    me: &str,
-    args: &[String],
-    rows: &dyn Fn() -> Vec<Value>,
-    here: &dyn Fn() -> bool,
-) -> Value {
-    let help = match verbs::precheck(data, args) {
-        Ok(help) => help,
-        Err(no) => return no,
-    };
-    let use_ = ("Computer use", &["computer"][..]);
-    let args = &match crate::routing::asked::lead(data, me, use_, args, &|v| !help && v != "help") {
-        Ok(kept) => verbs::web::asked_back(args, kept), // the user named another browser
-        Err(no) => return no,
-    };
-    crate::offer::used(data, me, args, verbs::agent(data, me, args, rows, here))
 }
 
 /// Off by any path ends the helper, also one just opened that hasn't connected, the holder and

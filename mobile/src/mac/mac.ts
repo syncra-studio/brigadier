@@ -6,6 +6,7 @@ import type { Frame } from "../../../app/shared/client";
 import { applyListFrame, isHelper, type Project, type Row } from "../../../app/shared/rows";
 import { applySpacesFrame, type Folder, type Space, type SpacesHeld } from "../../../app/shared/spaces";
 import { closed } from "../../../app/shared/session/actions";
+import type { ModelPick, ModelPicks } from "../../../app/shared/session/model";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
 import Link from "../../modules/link";
@@ -16,8 +17,8 @@ import { keepRoute } from "../pair/pair";
 import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
 
-/** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]. */
-type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number };
+/** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]; `picks`: what a new chat starts on, Rust's. */
+type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; picks?: ModelPicks };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
@@ -33,7 +34,7 @@ const put = (pk: string, l: Partial<Lists>, save = true) => {
   const was = computers.get()[pk] ?? { rows: [], projects: [], spaces: [], folders: [], ready: false, name: "" };
   const next = { ...was, ...l };
   computers.set({ ...computers.get(), [pk]: next });
-  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, pullPrefs: next.pullPrefs, name: next.name });
+  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, pullPrefs: next.pullPrefs, name: next.name, picks: next.picks });
   if (pk === macNow()) mirror();
 };
 
@@ -54,6 +55,12 @@ export function showProject(pk: string, id: string, change: Partial<Project>) {
   set(change);
   return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof Project]])));
 }
+
+/** Each computer's picks as its list last sent them. */
+const rustPicks = new Map<string, ModelPicks>();
+/** A pick of computer `pk` (`key`: a project id, "" none) shown at once, till its list sends its own; `pick` undefined: back to the list's. */
+export const showPick = (pk: string, key: string, pick?: ModelPick) =>
+  put(pk, { picks: pick ? { ...computers.get()[pk]?.picks, [key]: pick } : (rustPicks.get(pk) ?? computers.get()[pk]?.picks) });
 
 /** The computer picked, or "all": kept on the device, whose lists the screens show. */
 const SHOWING_KEY = "picked-computer";
@@ -286,7 +293,9 @@ function subscribe(pk: string, partial = true) {
     sub.folders = sf.folders;
     sub.pullPrefs = sf.pullPrefs;
     sub.n = reply.n;
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: reply.usage as number | undefined });
+    // An older daemon sends none: the phone's own kept ones stand.
+    if (reply.picks) rustPicks.set(pk, reply.picks as ModelPicks);
+    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: reply.usage as number | undefined, ...(reply.picks ? { picks: reply.picks as ModelPicks } : {}) });
   });
   sub.re = re;
 }
@@ -380,7 +389,8 @@ function onFrame(pk: string, frame: Frame) {
   sub.folders = sf.folders;
   sub.pullPrefs = sf.pullPrefs;
   sub.n = frame.n;
-  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: frame.usage });
+  if (frame.picks) rustPicks.set(pk, frame.picks as ModelPicks);
+  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: frame.usage, ...(frame.picks ? { picks: frame.picks as ModelPicks } : {}) });
 }
 
 function applyThread(frame: Frame) {

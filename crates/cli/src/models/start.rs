@@ -1,6 +1,6 @@
 //! Account and model checks for preparing a new session.
 
-use super::has_effort;
+use super::{fit, has_effort};
 use crate::attach::book::{has_opt, opt};
 use crate::setup;
 use brigadier_core::adapters;
@@ -162,8 +162,8 @@ pub(crate) fn check_first_login(
 }
 
 /// `--model` and `--effort`, else the project's saved model of its default agent while the agent's
-/// catalog still lists it and no rule bars it, with its saved effort while the model has it. An
-/// explicit `--model` that is the saved one keeps its saved effort; explicit flags win.
+/// catalog still lists it and no rule bars it, with its saved effort (or the nearest the model has).
+/// An explicit `--model` that is the saved one keeps its saved effort; explicit flags win.
 pub(crate) fn saved_model(
     data: &Path,
     args: &[String],
@@ -202,7 +202,7 @@ pub(crate) fn saved_model(
     let Some(listed) = listed.filter(|_| model.is_some() || !barred()) else {
         return given;
     };
-    let effort = given.1.or(saved_effort.filter(|e| has_effort(listed, e)));
+    let effort = given.1.or(saved_effort.and_then(|e| fit(listed, &e)));
     (Some(id), effort)
 }
 

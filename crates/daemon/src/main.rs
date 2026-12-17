@@ -44,20 +44,18 @@
 //! With Allow connections on, it runs the phone gateway (`remote`).
 
 use brigadier::index::Index;
-use brigadier_core::{awake_mode, data_dir};
-use brigadier_core::{host::accounts, projects};
+use brigadier_core::{awake_mode, data_dir, host::accounts, projects};
 use brigadier_frames::{lock_held, take_lock, wire};
 use lists::publish;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 mod awake;
 mod caller;
@@ -109,6 +107,8 @@ struct State {
     usage: u64,
     /// When `routing.json` last changed (`routing::stamp`).
     routing: u64,
+    /// Each new chat's model and effort as last sent, by project id, "" for no project's.
+    picks: brigadier_core::picks::Picks,
     subs: HashMap<u64, Sub>,
 }
 

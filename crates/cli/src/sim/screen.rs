@@ -7,8 +7,11 @@ use super::simctl::Device;
 mod elements;
 mod settle;
 use elements::{Elements, elements};
+pub(super) use elements::{SILENT, rebooted};
 use serde_json::{Value, json};
-pub(super) use settle::{Armed, OWNER, arm, before, drop_kept, in_run, settled, wait_for};
+pub(super) use settle::{
+    Armed, OWNER, PICTURE, arm, before, before_any, changes, drop_kept, in_run, settled, wait_for,
+};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -103,9 +106,37 @@ pub(super) struct Screen {
     pub owner: bool,
     pub offscreen: usize,
     pub scrollable: bool,
+    /// After an action, the screen's picture just before it (settle.rs `changes`).
+    pub was: Option<String>,
+    /// Why it couldn't be read: it has no elements, and before an input only its size.
+    pub unread: Option<String>,
 }
 
 impl Screen {
+    fn unread(size: (f64, f64), why: String) -> Self {
+        Screen {
+            app: String::new(),
+            size,
+            items: vec![],
+            keyboard: false,
+            cut: false,
+            settled: false,
+            owner: false,
+            offscreen: 0,
+            scrollable: false,
+            was: None,
+            unread: Some(why),
+        }
+    }
+
+    /// The answer for an input that went when what it did couldn't be read back.
+    pub fn blind(&self, what: &str) -> Option<String> {
+        let why = self.unread.as_ref().filter(|_| !self.owner)?;
+        Some(format!(
+            "Sent: {what}, but the screen couldn't be read back, so check it with brigadier sim screenshot. {why}"
+        ))
+    }
+
     pub fn get(&self, r: u32) -> Option<&El> {
         self.items.iter().find(|(n, _)| *n == r).map(|(_, e)| e)
     }
@@ -224,6 +255,8 @@ fn read_if(
         owner: false,
         offscreen,
         scrollable,
+        was: None,
+        unread: None,
     };
     if !accept(&s) || by.is_some_and(|by| Instant::now() >= by || !here()) {
         return Ok(None);
@@ -337,6 +370,8 @@ pub(super) fn snapshot(
         owner: s.owner,
         offscreen: s.offscreen,
         scrollable: s.scrollable,
+        was: None,
+        unread: None,
     };
     let mut out = shown_with_ids(device, &filtered, ids);
     if filtered.items.is_empty() && !s.items.is_empty() {
@@ -358,8 +393,14 @@ pub(super) fn snapshot(
     Ok(out)
 }
 
+/// `diff` where one of the two wasn't read.
+const UNREAD: &str = "(the screen before it wasn't read, so what changed isn't known)";
+
 /// What changed from `a` to `b`, a line each, at most 40.
 pub(super) fn diff(a: &Screen, b: &Screen) -> String {
+    if a.unread.is_some() || b.unread.is_some() {
+        return UNREAD.into();
+    }
     let mut lines = vec![];
     if a.app.trim() != b.app.trim() {
         lines.push(format!(

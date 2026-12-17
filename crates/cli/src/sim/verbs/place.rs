@@ -12,7 +12,7 @@ use std::path::Path;
 /// What a lead runs itself: its lifecycle, app and read verbs. It holds no turn drive for them (a
 /// boot, install or launch leaves a chat lease, not a turn lock, so its worker's first tap finds the
 /// device ready); its workers drive the screen.
-pub(in crate::sim) const LEADS: [&str; 16] = [
+pub(in crate::sim) const LEADS: [&str; 17] = [
     "list",
     "boot",
     "shutdown",
@@ -25,11 +25,59 @@ pub(in crate::sim) const LEADS: [&str; 16] = [
     "terminate",
     "show",
     "hide",
+    "release",
     "snapshot",
     "screenshot",
     "logs",
     "apps",
 ];
+
+/// A `shutdown` of a device Brigadier didn't start: it was the owner's, so it stays up and is only
+/// let go of here, as `hide` and putting it down would.
+pub(super) fn leave_running(data: &Path, chat: &str, me: &str, d: &Device) -> String {
+    let saved = kept(data, me, d);
+    let _ = views::place(data, chat, &d.udid, Spot::Hide);
+    crate::sim::holder::put_down(me, &d.udid);
+    crate::sim::screen::forget(me, Some(&d.udid));
+    format!(
+        "Not shut down: {} was running before Brigadier used it, so it's left running and is no longer attached to this chat; the owner can shut it down from the device menu.{saved}",
+        d.name
+    )
+}
+
+/// The line giving `me`'s recording on `d`, stopped as `record stop` would, before it's let go of.
+fn kept(data: &Path, me: &str, d: &Device) -> String {
+    match crate::sim::act::stop(data, me, d) {
+        Ok(Some(l)) => format!("\n{l}"),
+        Ok(None) => String::new(),
+        Err(e) => format!("\n{e}"),
+    }
+}
+
+/// `release`, the panel's close: its view closes and the device keeps running, no longer this
+/// chat's, unless another session drives it now.
+pub(super) fn release(data: &Path, chat: &str, me: &str, d: &Device) -> Result<String, String> {
+    use crate::sim::holder;
+    if holder::holder(&d.udid).is_some_and(|h| h != me) {
+        return Err(format!(
+            "Not sent: another session drives {} now; release it once its turn ends.",
+            d.name
+        ));
+    }
+    if holder::chat_lease(data, &d.udid).as_deref() != Some(chat)
+        && holder::holder(&d.udid).is_none()
+    {
+        return Err(format!("Not sent: {} isn't attached to this chat.", d.name));
+    }
+    let saved = kept(data, me, d);
+    let _ = views::place(data, chat, &d.udid, Spot::Hide);
+    holder::put_down(me, &d.udid);
+    crate::sim::screen::forget(me, Some(&d.udid));
+    Ok(format!(
+        "Done: {} is no longer attached to this chat and keeps running; brigadier sim boot --device \"{}\" takes it back.{saved}",
+        d.name, d.name
+    ))
+}
 
 /// A session's title in the rows, else its own, else its id.
 fn title(data: &Path, rows: &[Value], id: &str) -> String {
@@ -66,7 +114,12 @@ pub(super) fn after_boot(data: &Path, lead: bool, me: &str, udid: &str, rows: &[
             "{} holds it till its turn ends.",
             who(data, rows, me, me, &h)
         ),
-        (true, None) => "It's attached to this session; a worker can drive it now.".into(),
+        (true, None) => {
+            let job = crate::routing::job_for(data, &["simulator", "emulator"]).unwrap_or_default();
+            format!(
+                "It's attached to this session. Driving it is a worker's: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\"."
+            )
+        }
         (false, _) => "It's attached to this session; brigadier sim install <app> next.".into(),
     }
 }
@@ -102,14 +155,23 @@ fn where_words(at: &str) -> &'static str {
     }
 }
 
-/// Adds a newly booted device to this session's Devices panel (or keeps it where it already is).
-pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) {
-    if let Ok(placed) = views::place(data, chat, udid, Spot::Stay)
-        && placed.now == "panel"
-    {
+/// Adds a newly booted device to this session's Devices panel (or keeps it where it already is):
+/// whether it opened a view for it.
+pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) -> bool {
+    crate::sim::holder::followed(chat, udid);
+    let Ok(placed) = views::place(data, chat, udid, Spot::Stay) else {
+        return false;
+    };
+    if placed.now == "panel" {
         let args = ["panel", &placed.chat, "view", "device"].map(String::from);
         let _ = crate::panel::run(data, &args);
     }
+    placed.was.is_none()
+}
+
+/// A boot that failed: the view it opened goes.
+pub(in crate::sim) fn off_boot(data: &Path, chat: &str, udid: &str) {
+    let _ = views::place(data, chat, udid, Spot::Hide);
 }
 
 pub(in crate::sim) fn run(
@@ -163,6 +225,7 @@ pub(in crate::sim) fn run(
             None => format!("Done: {} had no view open; nothing changed.", d.name),
         });
     }
+    crate::sim::holder::followed(chat, &d.udid);
     if into == "panel" {
         let args = ["panel", &placed.chat, "view", "device"].map(String::from);
         crate::panel::run(data, &args).map_err(|e| e.to_string())?;

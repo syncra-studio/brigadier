@@ -6,7 +6,7 @@ use super::cards::{CARDS, Card};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
-use crate::browser::vault;
+use crate::browser::vault::{self, access};
 use crate::owner as host_owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -44,17 +44,6 @@ pub(super) fn subprofile_partition(id: &str) -> Result<String, Value> {
     };
     sp.expires_at = Instant::now() + Duration::from_secs(DEFAULT_TTL_MINS * 60);
     Ok(format!("browser-subprofile-{}", sp.id))
-}
-
-/// What agents may do with the vault, from Settings › Brigadier Vault: `grants`, `always-ask` or `off`.
-fn access(data: &Path) -> &'static str {
-    let settings = crate::settings::read(data);
-    match settings["vault_agent_access"].as_str() {
-        _ if settings["vault_enabled"] == false => "off",
-        Some("off") => "off",
-        Some("always-ask") => "always-ask",
-        _ => "grants",
-    }
 }
 
 const VAULT_OFF: &str = "Brigadier Vault is off for agents in Settings › Brigadier Vault, so no saved credential can be listed or filled. Ask the user to sign in in this tab, and go on when they say so.";

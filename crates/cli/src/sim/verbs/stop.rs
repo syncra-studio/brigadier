@@ -7,8 +7,9 @@ use simctl::Device;
 use std::path::Path;
 
 /// Each of `names` this feature booted shuts down and leaves its record; one that didn't, or whose
-/// platform couldn't be listed, stays in it. `unused`: one a session uses meanwhile stays, checked
-/// under its lock so no action starts between.
+/// platform couldn't be listed, stays in it. One up on a boot it didn't start leaves the record and
+/// stays up. `unused`: one a session uses meanwhile stays, checked under its lock so no action
+/// starts between. The quit takes no lock: one still booting under it is shut down at once.
 pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Result<(), String> {
     if names.is_empty() {
         return Ok(());
@@ -17,14 +18,20 @@ pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Res
     let mut failed = Ok(());
     for name in names {
         let busy = holder::one_at_a_time(&name);
-        let _one = lock(&busy);
+        let _one = unused.then(|| lock(&busy));
         if unused && records::in_use(data, &name) {
             continue;
         }
-        let stopped = match all.iter().find(|d| d.udid == name) {
+        let found = all.iter().find(|d| d.udid == name);
+        if found.is_some_and(|d| (d.booted || d.booting) && !records::ours(data, d)) {
+            records::disown(data, &name);
+            continue;
+        }
+        let stopped = match found {
             Some(d) if d.android() && d.booted => {
                 emulator::shutdown(d.serial.as_deref().unwrap_or(""))
             }
+            Some(d) if d.android() && d.booting => emulator::end_starting(&d.udid),
             Some(d) if !d.android() && (d.booted || d.booting) => simctl::shutdown(&d.udid),
             // Listed and down, or gone from a list that read.
             Some(d) if !d.android() || android_ok => Ok(()),

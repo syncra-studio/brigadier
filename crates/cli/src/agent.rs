@@ -187,12 +187,17 @@ pub fn run(
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
         }
-        Some("mcp")
-            if let Some(reply) = crate::mcp::connectors::run(data, me, args, rows, here) =>
-        {
-            return reply;
+        Some("mcp") => {
+            if let Some(no) = device_tool(data, me, args) {
+                return no;
+            }
+            let args = &crate::routing::asked::without_asked(args);
+            if let Some(reply) = crate::mcp::connectors::run(data, me, args, rows, here) {
+                return reply;
+            }
+            return crate::relay::worded(data, me, args);
         }
-        Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
+        Some("terminal") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
@@ -471,4 +476,19 @@ fn models(data: &Path, me: &str) -> Value {
     let routing = crate::routing::current_now(data);
     text += &crate::routing::said(&routing);
     json!({"ok": true, "agents": agents, "routing": routing, "text": text})
+}
+
+/// `mcp call <server> <tool>` of a tool that boots, opens, shuts down, creates or erases a
+/// device is `brigadier sim`'s, unless the user asked for it [D21].
+fn device_tool(data: &Path, me: &str, args: &[String]) -> Option<Value> {
+    let named = crate::routing::asked::without_asked(args);
+    let words: Vec<&str> = (named.iter().skip(1).map(String::as_str))
+        .filter(|a| *a != "--json")
+        .collect();
+    let ["call", _, tool, ..] = words[..] else {
+        return None;
+    };
+    let why = brigadier_core::adapters::guard::device::mcp(tool, "add --asked")?;
+    let asked = crate::routing::asked::user_asked(&brigadier_core::session_dir(data, me), args);
+    (crate::mods::simulators_on(data) && !asked).then(|| refuse(&why))
 }

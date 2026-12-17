@@ -130,28 +130,33 @@ fn windows(all: Vec<Value>) -> Result<Read, String> {
     .fold([0.0f64; 4], |m, b| {
         [0.0, 0.0, m[2].max(b[2]), m[3].max(b[3])]
     });
+    let nodes = (w["content"].as_array().into_iter().flatten())
+        .map(node)
+        .collect();
+    Ok(([b[2], b[3]], nodes, keyboard))
+}
+
+/// One node of the reader's `windows` list.
+fn node(n: &Value) -> Node {
     let s = |n: &Value, k: &str| n[k].as_str().unwrap_or("").to_string();
     let has =
         |n: &Value, k: &str, v: &str| n[k].as_array().is_some_and(|a| a.iter().any(|x| x == v));
-    let nodes = (w["content"].as_array().into_iter().flatten())
-        .map(|n| Node {
-            class: s(n, "class"),
-            text: s(n, "text"),
-            desc: s(n, "content-desc"),
-            hint: s(n, "hint"),
-            id: s(n, "resource-id"),
-            bounds: bounds(&s(n, "bounds")),
-            clickable: has(n, "interactions", "CLICKABLE"),
-            scrollable: has(n, "interactions", "SCROLLABLE"),
-            checkable: has(n, "interactions", "CHECKABLE") || has(n, "state", "CHECKED"),
-            checked: has(n, "state", "CHECKED"),
-            focused: has(n, "state", "FOCUSED"),
-            selected: has(n, "state", "SELECTED"),
-            enabled: !has(n, "state", "DISABLED"),
-            password: has(n, "interactions", "PASSWORD"),
-        })
-        .collect();
-    Ok(([b[2], b[3]], nodes, keyboard))
+    Node {
+        class: s(n, "class"),
+        text: s(n, "text"),
+        desc: s(n, "content-desc"),
+        hint: s(n, "hint"),
+        id: s(n, "resource-id"),
+        bounds: bounds(&s(n, "bounds")),
+        clickable: has(n, "interactions", "CLICKABLE"),
+        scrollable: has(n, "interactions", "SCROLLABLE"),
+        checkable: has(n, "interactions", "CHECKABLE") || has(n, "state", "CHECKED"),
+        checked: has(n, "state", "CHECKED"),
+        focused: has(n, "state", "FOCUSED"),
+        selected: has(n, "state", "SELECTED"),
+        enabled: !has(n, "state", "DISABLED"),
+        password: has(n, "interactions", "PASSWORD"),
+    }
 }
 
 /// `uiautomator dump`'s front window, its size, and whether the keyboard is up.
@@ -295,9 +300,10 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// The element under a point, 0–1 of the screen as it's turned now, for the view's inspector: the deepest
-/// visible node there in the topmost window that holds it, the keyboard's and the system's too. The agent's
-/// snapshot (`read`) stays one app window's.
+/// The elements under a point, 0–1 of the screen as it's turned now, for the view's inspector: every
+/// visible node there in the topmost window that holds it, the keyboard's and the system's too, smallest
+/// (then deepest) first as `stack`, the first also as `element`. The agent's snapshot (`read`) stays one
+/// app window's.
 pub(super) fn hit(data: &Path, serial: &str, x: f64, y: f64) -> Result<Value, String> {
     let one = reader::one_at_a_time(serial);
     let _one = lock(&one);
@@ -314,29 +320,36 @@ pub(super) fn hit(data: &Path, serial: &str, x: f64, y: f64) -> Result<Value, St
     let mut windows: Vec<&Value> = r["windows"].as_array().into_iter().flatten().collect();
     windows.sort_by_key(|w| std::cmp::Reverse(w["layer"].as_i64().unwrap_or(0)));
     let s = |n: &Value, k: &str| n[k].as_str().unwrap_or("").to_string();
+    let area = |b: &[f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+    let depth = |n: &Value| n["depth"].as_i64().unwrap_or(0);
     for win in windows {
         if !inside(&bounds(win["bounds"].as_str().unwrap_or(""))) {
             continue;
         }
-        let area = |b: &[f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
-        let deepest = (win["content"].as_array().into_iter().flatten())
+        let mut under: Vec<(&Value, [f64; 4])> = (win["content"].as_array().into_iter().flatten())
             .map(|n| (n, bounds(&s(n, "bounds"))))
             .filter(|(_, b)| inside(b) && area(b) > 0.0)
-            .min_by(|(a, ab), (b, bb)| {
-                let depth = |n: &Value| n["depth"].as_i64().unwrap_or(0);
-                (depth(b).cmp(&depth(a))).then(area(ab).total_cmp(&area(bb)))
-            });
-        let Some((n, b)) = deepest else { continue };
-        let class = s(n, "class");
-        let role = class.rsplit('.').next().unwrap_or("").to_string();
-        let label = Some(s(n, "text"))
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| s(n, "content-desc"));
-        return Ok(json!({
-            "hit": true, "size": [w, h], "window": win["type"],
-            "element": {"role": role, "label": label, "id": s(n, "resource-id"),
-                "frame": [b[0], b[1], b[2] - b[0], b[3] - b[1]]},
-        }));
+            .collect();
+        under.sort_by(|(a, ab), (b, bb)| {
+            area(ab).total_cmp(&area(bb)).then(depth(b).cmp(&depth(a)))
+        });
+        // A wrapper of the same bounds as the next one in or out, and no words or id, says nothing they don't.
+        let stack: Vec<Value> = (under.iter().enumerate())
+            .filter(|&(i, (n, b))| {
+                let twin = [i.wrapping_sub(1), i + 1]
+                    .iter()
+                    .any(|&j| under.get(j).is_some_and(|(_, o)| o == b));
+                !twin || !(s(n, "text") + &s(n, "content-desc") + &s(n, "resource-id")).is_empty()
+            })
+            // Named as the snapshot names it, so the overlay sees one element in both.
+            .map(|(_, (n, _))| element(&node(n)))
+            .collect();
+        let Some(first) = stack.first().cloned() else {
+            continue;
+        };
+        return Ok(
+            json!({"hit": true, "size": [w, h], "window": win["type"], "element": first, "stack": stack}),
+        );
     }
     Ok(json!({"hit": false, "size": [w, h]}))
 }

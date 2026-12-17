@@ -250,6 +250,41 @@ pub fn answer(item: &Value) -> Option<String> {
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
+/// What the user still says in session `dir`, as `plain` text: their messages and card answers,
+/// none a rewind dropped.
+pub fn user_said(dir: &Path) -> Vec<String> {
+    let mut all = vec![];
+    let _ = crate::rewind::read_active(dir, |i| {
+        if i["kind"] == "input" && i["origin"] == "user" {
+            let text = answer(i).unwrap_or_else(|| i["text"].as_str().unwrap_or("").into());
+            all.push(plain(&text));
+        }
+    });
+    all
+}
+
+/// Lowercase text with its whitespace collapsed, for matching the user's words.
+pub fn plain(t: &str) -> String {
+    t.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Whether `quote` is three or more words in a row of one of `said`, case, punctuation and
+/// apostrophes aside: "drive it yourself" in "Drive it, yourself!".
+pub fn quoted(said: &[String], quote: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        let t = t.to_lowercase().replace(['\'', '\u{2019}', '\u{2018}'], "");
+        (t.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    let q = words(quote);
+    q.len() >= 3 && (said.iter()).any(|t| words(t).windows(q.len()).any(|w| w == q))
+}
+
 /// An answer or an Overnight decision, from the log or a fork's copy, by the reference a hand-off
 /// gives it, as the user's entry or the one who gave it. Nothing
 /// indexes it; only the log keeps it.

@@ -14,7 +14,7 @@ import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
-import { captureFile, captureResponse, serveCaptures } from "./captures";
+import { captureFile, captureResponse, ranged, serveCaptures } from "./captures";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
@@ -112,6 +112,8 @@ function serveUi(): void {
     if (url.host === APP_ID && url.pathname.startsWith("/attachment/")) {
       const file = await attachmentFile(dataDir, url.pathname);
       if (!file) return new Response(null, { status: 404 });
+      // A recording a reply plays seeks by ranges, as a capture does.
+      if (/\.(mp4|mov|webm)$/i.test(file)) return ranged(file, request);
       const fetched = await net.fetch(pathToFileURL(file).toString());
       return /\.svg$/i.test(file) ? locked(fetched) : fetched;
     }
@@ -287,7 +289,19 @@ ipcMain.handle("verify-identity", async (_event, reason: string) => {
 });
 ipcMain.on("text-undo", (event) => event.sender.undo());
 // While Settings › Keyboard shortcuts records a press, the menu's own keys (⌘N, ⌘W…) don't fire either.
-ipcMain.on("ignore-menu-keys", (event, on: boolean) => event.sender.setIgnoreMenuShortcuts(on));
+// While a device's screen has focus ("device", live.tsx), the menu's keys its card has too (edit, reload, zoom) are
+// the device's; ⌘Q, ⌘W and the rest stay the menu's.
+const CARD_KEYS = /^[zxcvar0=+-]$/i;
+const onDevice = new WeakSet<Electron.WebContents>();
+const heard = new WeakSet<Electron.WebContents>();
+ipcMain.on("ignore-menu-keys", (event, on: boolean | "device") => {
+  const contents = event.sender;
+  if (on !== "device") return (onDevice.delete(contents), contents.setIgnoreMenuShortcuts(on));
+  onDevice.add(contents);
+  if (heard.has(contents)) return;
+  heard.add(contents);
+  contents.on("before-input-event", (_event, input) => onDevice.has(contents) && contents.setIgnoreMenuShortcuts((input.meta || input.control) && CARD_KEYS.test(input.key)));
+});
 // A web link opens in the browser: from window.open, or from the page once a click's wait is over (a push, then its PR page),
 // and a Browser tab's page, which may be a local server's (http:), as the old app's Open in external browser.
 function openLink(url: string): void {

@@ -1,5 +1,8 @@
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
+import { useAccounts, useNow } from "../accounts/api";
+import { tone } from "../accounts/usage";
+import { cx } from "../components/cx";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -10,6 +13,7 @@ import { SquarePlus } from "../icons/note";
 import { Clock } from "../icons/source";
 import { newSchedule } from "../scheduled/route";
 import { useWaitingRuns } from "../scheduled/store";
+import { useAgents } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import { newNote } from "../notes/route";
 import { Stack } from "../icons/tab";
@@ -25,15 +29,33 @@ import { spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMenuItems } from "./space-menu";
 import { newFolder } from "./spaces";
+import { usageEntries } from "../../../shared/accounts";
 import type { Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 
 /*
- * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, the Inbox and every space's icon, and + with what it makes.
+ * The sidebar's foot (oRRjI, erUtr, aE7YA): the Library, every space's icon, and + with what it makes.
  */
 
-/** The Library: it comes in over the sidebar (RH2Xw); ⇧⌘L does the same. */
+const RING = 11;
+
+/** The most used limit of the accounts in use, as a ring round the Library's icon; none till one reports. */
+function UsageRing() {
+  const agents = useAgents().list;
+  const { agents: accounts } = useAccounts();
+  const entries = usageEntries(accounts ?? [], agents ?? [], useNow());
+  const used = Math.max(-1, ...entries.map((each) => (each.status === "limited" ? 100 : (each.limit?.used ?? -1))));
+  if (used < 0) return null;
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className={cx("library-ring", tone(used).text)}>
+      <circle cx="12" cy="12" r={RING} fill="none" strokeWidth="1.5" className="usage-ring-track" />
+      {used > 0 && <circle cx="12" cy="12" r={RING} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" pathLength="100" strokeDasharray={`${Math.min(100, used)} 100`} transform="rotate(-90 12 12)" />}
+    </svg>
+  );
+}
+
+/** The Library, with how much of your usage is gone round it: it comes in over the sidebar (RH2Xw); ⇧⌘L does the same. */
 function LibraryButton() {
   const sidebar = useSidebar();
   const updates = useUpdatesWaiting();
@@ -41,7 +63,8 @@ function LibraryButton() {
   return (
     <FootButton tip={["Library", waiting && SCHEDULE_WORDS.waits, updates && "Updates available"].filter(Boolean).join(" · ")} shortcut={keysOf("library")[0]} className="relative" onClick={() => openLibrary(sidebar)}>
       <Stack />
-      {/* An update waits at the Library's foot, or a schedule's run for you: the spaces' blue dot. */}
+      <UsageRing />
+      {/* An update waits on This Mac, or a schedule's run for you: the spaces' blue dot. */}
       {(updates || waiting) && <span aria-hidden className="sidebar-space-dot" />}
     </FootButton>
   );
@@ -50,7 +73,7 @@ function LibraryButton() {
 type Drop = { id: string; as: "join" | "refused" };
 
 /**
- * The Inbox, its tray or the icon picked counting what waits, then each space's icon, the one showing lit and the rest dimmed; a blue dot
+ * Each space's icon, the one showing lit and the rest dimmed; a blue dot
  * where something waits on you (erUtr). A space drags to its place among them (`drag`); a loose chat or a project let go on one
  * moves there, and a chat in a project is refused with its tip saying why. A new space's icon shows lit at the end.
  */
@@ -98,10 +121,10 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onChat, onProject
       {drag.shown.map((each) => {
         const pressed = each.id === current;
         const lit = drop?.id === each.id && drop.as === "join" ? drop.as : undefined;
-        const waiting = pressed ? 0 : each.rows.filter((row) => attentionOf([row], active)).length;
-        const look = each.space ?? each.inbox;
+        const waiting = !pressed && attentionOf(each.rows, active);
+        const look = each.space;
         return (
-          // A kept space's icon right-clicked: its own menu, as the pill's; the Inbox's too. A new space has none.
+          // A kept space's icon right-clicked: its own menu, as the pill's. A new space has none.
           <ContextMenu key={each.id} disabled={each.id === draft} onOpenChange={(open) => open && setTip(null)}>
             <ContextMenuTrigger render={<div className="w-6.75 shrink-0 data-lifted:*:invisible" onDragStartCapture={() => setTip(null)} {...drag.own(each)} />}>
               {/* The one left closes after the next opens: it clears only its own tip. */}
@@ -116,19 +139,21 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onChat, onProject
                       data-space-icon={each.id}
                       className="sidebar-space-icon"
                       onClick={() => onSpace(each.id)}
-                      {...(each.space && { onDragOver: over(each), onDragLeave: leave, onDrop: dropped(each) })}
+                      onDragOver={over(each)}
+                      onDragLeave={leave}
+                      onDrop={dropped(each)}
                     />
                   }
                 >
-                  <SpaceBadge space={each} size="size-4.25 text-badge" filled={pressed} />
-                  {waiting > 0 && (each.space ? <span aria-hidden className="sidebar-space-dot" /> : <span className="sidebar-space-count">{waiting > 9 ? "9+" : waiting}</span>)}
+                  <SpaceBadge space={each} size="size-4.25 text-badge" />
+                  {waiting && <span aria-hidden className="sidebar-space-dot" />}
                 </TooltipTrigger>
                 <TooltipContent side="top">{nameOf(each)}</TooltipContent>
               </Tooltip>
             </ContextMenuTrigger>
             {look && (
               <ContextMenuContent side="top">
-                <SpaceMenuItems space={look} only={spaces.length === 2} />
+                <SpaceMenuItems space={look} only={spaces.length === 1} />
               </ContextMenuContent>
             )}
           </ContextMenu>
@@ -139,7 +164,7 @@ function SpaceIcons({ spaces, current, draft, active, onSpace, onChat, onProject
 }
 
 type FootProps = {
-  /** The Inbox, the user's spaces, and a new one at the end while it shows. */
+  /** The user's spaces, and a new one at the end while it shows. */
   spaces: Space[];
   current: string;
   /** A new space's id while it shows, not kept yet. */
@@ -153,7 +178,7 @@ type FootProps = {
 
 /**
  * The foot's +: what you write first (a chat, a note, a window), then what makes the sidebar (a space, a project, a
- * folder, a live one). A folder needs a space: not on the Inbox.
+ * folder, a live one).
  */
 function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: boolean; onNewSpace: () => void }) {
   const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;

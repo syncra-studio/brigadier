@@ -54,9 +54,9 @@ impl Pool {
 }
 
 /// What the user waits on in a chat: never behind a search, a git read or a delete.
-const URGENT: [&str; 20] = [
+const URGENT: [&str; 21] = [
     "stop", "answer", "queue", "level", "seen", "draft", "rename", "pin", "snooze", "place",
-    "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips", "note", "remote",
+    "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips", "note", "remote", "pick",
 ];
 
 /// What reaches or starts an agent, which can take seconds: never ahead of a Stop or an answer.
@@ -152,7 +152,7 @@ pub(super) fn execute(
     if ready
         && args
             .first()
-            .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder"))
+            .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder" | "pick"))
     {
         publish(state, data, vec![], vec![], None, None);
     }

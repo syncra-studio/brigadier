@@ -7,12 +7,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { spacingPx } from "../components/tooltip";
 import { Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
-import { store } from "../onboarding/api";
 import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
 import { stepIn } from "./row";
-import { SpaceMark } from "./space-mark";
+import { foldLive, openLive } from "./spaces";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
-import type { Live, Space } from "../../../shared/spaces";
+import type { Live } from "../../../shared/spaces";
 
 /* What every live folder is drawn with: its drawer, count and icon, its quiet lines, and the folder that shows by itself. */
 
@@ -115,27 +114,7 @@ export const WaitsMark = () => (
   </span>
 );
 
-/** In the Inbox, the space something is from. */
-export const FromSpace = ({ space }: { space: Pick<Space, "id" | "name" | "icon" | "colour"> }) => (
-  <span role="img" aria-label={`In ${space.name}`} title={space.name} className="flex shrink-0">
-    <SpaceMark space={space} size="size-3.5 text-badge" />
-  </span>
-);
-
 export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
-
-/** The slides whose folder of one kind is closed, by id, kept in `key`; open till then. An earlier build kept one as JSON. */
-export function closedIn(key: string) {
-  const closed = store<string[]>((localStorage.getItem(key) ?? "").match(/[^\s",[\]]+/g) ?? []);
-  return {
-    use: closed.use,
-    toggle(space: string) {
-      const now = closed.get();
-      closed.set(now.includes(space) ? now.filter((each) => each !== space) : [...now, space]);
-      localStorage.setItem(key, closed.get().join(" "));
-    },
-  };
-}
 
 /** A closed live folder's rows beside it, on resting on it; a click on one closes it. */
 export function LivePeek({ title, anchor, onOpen, children }: { title: string; anchor: RefObject<HTMLDivElement | null>; onOpen: () => void; children: ReactNode }) {
@@ -167,26 +146,36 @@ export function usePeek(open: boolean, onToggle: () => void) {
   };
 }
 
+/** The folders that have shown by themselves before, `kind:space`: only a first time opens one. */
+const SEEN = "sidebar.liveSeen";
+
 /**
- * A folder no one made, there by itself while `shown`: it can't be moved or renamed. Closed, `mark` rolls up what's in it,
- * and resting on it peeks. It comes and goes as a folder made or deleted does, but comes as new only once what fills it
- * (`ready`) had it hidden, not as that loads.
+ * A folder no one made, there by itself in `space` while `shown`: it can't be moved or renamed. Folded unless it just came
+ * for the first time; folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
+ * deleted does, but comes as new only once what fills it (`ready`) had it hidden, not as that loads.
  */
-export function AutoFolder({ kind, title, shown, ready, open, onToggle, count, mark, menu, children }: { kind: Live["kind"]; title: string; shown: boolean; ready: boolean; open: boolean; onToggle: () => void; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
+export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
   const head = useRef<HTMLDivElement>(null);
-  const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(open, onToggle);
+  const key = `${kind}:${space}`;
+  const open = openLive.use().includes(key);
+  const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(open, () => foldLive(key, !open));
   const hid = useRef(false);
   useLayoutEffect(() => {
     if (!shown) hid.current ||= ready;
-    else if (hid.current) {
-      head.current?.setAttribute("data-new", "");
+    else {
+      const seen = (localStorage.getItem(SEEN) ?? "").split(" ");
+      if (!seen.includes(key)) {
+        localStorage.setItem(SEEN, [...seen, key].join(" ").trim());
+        if (hid.current) foldLive(key, true);
+      }
+      if (hid.current) head.current?.setAttribute("data-new", "");
       hid.current = false;
     }
     glideSoon();
-  }, [shown, ready]);
+  }, [shown, ready, key]);
   return (
     shown && (
-      <section aria-label={title} className="flex flex-col pb-2">
+      <section aria-label={title} className="flex flex-col">
         <Popover open={peek} onOpenChange={onOpenChange}>
           <ContextMenu>
             <ContextMenuTrigger render={<PopoverTrigger openOnHover delay={350} nativeButton={false} render={<div ref={head} data-flip={`auto:${kind}`} onPointerLeave={onPointerLeave} className="group/row" />} />}>

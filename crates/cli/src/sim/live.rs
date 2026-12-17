@@ -34,6 +34,8 @@ struct Watch {
     /// What the helper's ops take to reach the device: `udid`, or Android's `grpc` and `token`.
     target: Value,
     out: Sender<String>,
+    /// The chat whose panel shows it: while another chat's agent works on the device, it only looks.
+    session: Option<String>,
     /// The helper's stream for the device, shared by all its views (simulator.md "Load").
     stream: String,
     /// The longest side this view shows, in pixels; None shows the stream whole (D127).
@@ -89,6 +91,21 @@ pub(super) fn watched(udid: &str) -> bool {
         .is_some_and(|m| m.values().any(|w| w.udid == udid))
 }
 
+/// The devices any view shows.
+pub(super) fn viewed() -> Vec<String> {
+    (lock(&WATCHES).iter())
+        .flat_map(|all| all.values())
+        .map(|w| w.udid.clone())
+        .collect()
+}
+
+/// Whether a view shows an iOS simulator other than `udid`: the iOS helper streams it.
+pub(super) fn other_ios_viewed(udid: &str) -> bool {
+    (lock(&WATCHES).iter())
+        .flat_map(|all| all.values())
+        .any(|w| w.udid != udid && !w.target["grpc"].is_string())
+}
+
 /// Every view of `udid` hears `frame`.
 pub(super) fn tell(udid: &str, frame: Value) {
     let mut all = lock(&WATCHES);
@@ -98,7 +115,9 @@ pub(super) fn tell(udid: &str, frame: Value) {
 
 fn state(udid: &str) -> Value {
     match taken(udid) {
-        true => json!({"kind": "paused", "driver": holder::holder(udid).unwrap_or_default()}),
+        true => {
+            json!({"kind": "paused", "driver": holder::holder(udid).or_else(|| holder::lease_of(udid)).unwrap_or_default()})
+        }
         false => match holder::holder(udid) {
             Some(driver) => json!({"kind": "live", "driver": driver}),
             None => json!({"kind": "live"}),
@@ -114,30 +133,26 @@ fn listed() -> Result<Vec<super::simctl::Device>, String> {
     Ok(all)
 }
 
-/// `{"op": "sim_devices"}`: every real simulator and emulator on the machine, with active driver
-/// (`holder`) and sticky session lease (`lease`).
-pub fn devices(data: &Path) -> Value {
-    match listed() {
-        Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
+/// `{"op": "sim_devices", "session"?}`: every real simulator and emulator on the machine, with
+/// active driver (`holder`), the working chat whose lease keeps others off (`lease`), and the one
+/// `session`'s view only looks on while it works (`looking`).
+pub fn devices(data: &Path, session: Option<&str>) -> Value {
+    let row = |d: &super::simctl::Device| {
+        // Read first: a chat whose agents all stopped is idle again before `looking` asks.
+        let lease = holder::active_lease(data, &d.udid);
+        json!({
             "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted, "booting": super::create::booting(&d.udid),
             "platform": if d.android() { "android" } else { "ios" },
             "holder": holder::holder(&d.udid),
-            "lease": holder::active_lease(data, &d.udid),
+            "lease": lease,
+            "looking": holder::looking(session, &d.udid),
             "recording": super::control::recording(&d.udid),
-        })).collect::<Vec<_>>()}),
+            "used": d.used,
+        })
+    };
+    match listed() {
+        Ok(all) => json!({"ok": true, "devices": all.iter().map(row).collect::<Vec<_>>()}),
         Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-/// `{"op": "sim_lease", "session", "device"}`: explicitly switches a device's sticky lease to
-/// `session` (refused only while another session's agent is actively driving it mid-turn).
-pub fn lease(data: &Path, session: &str, device: &str) -> Value {
-    match holder::take_lease(data, session, device) {
-        Ok(()) => json!({"ok": true, "lease": holder::lease_of(device)}),
-        Err(driver) => {
-            let who = super::verbs::who(data, &[], "", session, &driver);
-            json!({"ok": false, "driver": driver, "error": format!("In use right now by {who}.")})
-        }
     }
 }
 
@@ -146,6 +161,28 @@ pub struct WatchRequest<'a> {
     pub side: Option<u32>,
     pub native: Option<String>,
     pub again: bool,
+    pub session: Option<String>,
+}
+
+/// Whether `w`'s chat only looks: another chat's agent is working on its device.
+fn looks(w: &Watch) -> bool {
+    holder::looking(w.session.as_deref(), &w.udid).is_some()
+}
+
+/// Every view of `udid` hears who has it now, the chat it only looks on, and its recording's start.
+pub(super) fn tell_state(udid: &str) {
+    let (state, recording) = (state(udid), super::control::recording(udid));
+    let mut all = lock(&WATCHES);
+    let Some(map) = all.as_mut() else { return };
+    map.retain(|id, w| {
+        let looking = holder::looking(w.session.as_deref(), udid);
+        w.udid != udid
+            || push(
+                w,
+                id,
+                json!({"ev": "state", "state": state, "looking": looking, "recording": recording}),
+            )
+    });
 }
 
 /// `{"op": "sim_watch", "device", "side"?, "again"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
@@ -156,7 +193,9 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         side: shown,
         native,
         again,
+        session,
     } = request;
+    super::warm::touch(device);
     let answer = |v: Value| {
         let mut v = v;
         v["re"] = re.clone();
@@ -185,7 +224,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
     }
-    let mut target = match super::droid::view(&d) {
+    let mut target = match super::droid::view(data, &d) {
         Ok(t) => t,
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
@@ -216,6 +255,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
             udid: d.udid.clone(),
             target: joined.as_ref().map_or(&target, |j| &j.2).clone(),
             out: out.clone(),
+            session,
             stream: stream.clone(),
             side: shown,
             full: joined.as_ref().map_or(Value::Null, |j| j.1.clone()),
@@ -301,13 +341,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         "ok": true, "watch": id, "platform": platform, "full": full,
         "native": native.is_some(), "nativeError": native_error,
     }));
-    if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
-        push(
-            w,
-            &id,
-            json!({"ev": "state", "state": state(&d.udid), "lease": holder::lease_of(&d.udid)}),
-        );
-    }
+    tell_state(&d.udid);
     super::tail::watching(data, &d);
 }
 
@@ -347,13 +381,13 @@ fn stop(stream: &str, mut req: Value) {
 }
 
 /// The connection went: its views stop.
-pub fn leave(conn: u64) {
+pub fn leave(data: &Path, conn: u64) {
     let gone: Vec<String> = (lock(&WATCHES).get_or_insert_default().iter())
         .filter(|(_, w)| w.conn == conn)
         .map(|(id, _)| id.clone())
         .collect();
     gone.iter().for_each(|id| unwatch(conn, id));
-    super::views::leave(conn);
+    super::views::leave(data, conn);
 }
 
 /// An agent's tap at 0–1 `x, y` shows on every view of the device.

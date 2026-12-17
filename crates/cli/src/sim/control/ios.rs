@@ -29,6 +29,14 @@ const SIZES: [(&str, f64); 12] = [
 /// simctl's own location scenarios (`simctl location <udid> list`).
 const SCENARIOS: [&str; 4] = ["City Run", "City Bicycle Ride", "Freeway Drive", "Apple"];
 
+const ENROLLED: &str = "com.apple.BiometricKit.enrollmentChanged";
+
+/// Face ID or Touch ID enrolled, as passkeys need: a simulator boots with neither.
+pub(super) fn enroll(data: &Path, u: &str) -> Result<(), String> {
+    let req = json!({"op": "notify", "udid": u, "name": ENROLLED, "state": 1});
+    helper::call(data, &|| true, req, Duration::from_secs(10)).map(drop)
+}
+
 pub(super) fn set(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -61,7 +69,7 @@ pub(super) fn set(
                     Some("off") => false,
                     _ => return Err(usage("enrolled on|off")),
                 };
-                let name = "com.apple.BiometricKit.enrollmentChanged";
+                let name = ENROLLED;
                 private(json!({"op": "notify", "udid": u, "name": name, "state": on as u8}))?;
                 let now = notified(u, name);
                 return Ok(match now.as_deref() {
@@ -103,14 +111,14 @@ pub(super) fn set(
             route::stop(u);
             sim(&["location", u, "set", &format!("{lat},{lon}")])?;
             Ok(format!(
-                "Sent: the location is {lat},{lon} for apps that ask; simctl doesn't read it back."
+                "Sent: the location is {lat},{lon} for apps that ask; it can't be read back."
             ))
         }
         "route" => {
             if first == "stop" {
                 route::stop(u);
                 sim(&["location", u, "clear"])?;
-                return Ok("Sent: stopped the route and cleared the simulated location; simctl doesn't read it back.".into());
+                return Ok("Sent: stopped the route and cleared the simulated location; it can't be read back.".into());
             }
             // The CLI makes a route's first word a path (main.rs sim_paths): a scenario is its last part.
             let named = Path::new(first).file_name().and_then(|n| n.to_str());
@@ -239,9 +247,9 @@ fn face_id(u: &str) -> bool {
         .and_then(|t| t["bundlePath"].as_str().map(String::from));
     let Some(bundle) = bundle else { return true };
     let caps = Path::new(&bundle).join("Contents/Resources/capabilities.plist");
-    let out = Command::new("/usr/bin/plutil")
-        .args(["-extract", "capabilities.pearl-id", "raw", "-o", "-"])
-        .arg(caps)
-        .output();
+    let mut c = Command::new("/usr/bin/plutil");
+    c.args(["-extract", "capabilities.pearl-id", "raw", "-o", "-"])
+        .arg(caps);
+    let out = brigadier_core::adapters::setup::run(&mut c, 15);
     out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() != "false")
 }

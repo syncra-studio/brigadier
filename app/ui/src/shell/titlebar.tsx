@@ -6,18 +6,15 @@ import { useDaemon } from "../daemon";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
-import { ArrowLeft, ArrowRight, Lightbulb, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
-import { draftKey, setHomeDraft, useHomeDraft } from "../home/start";
+import { ArrowLeft, ArrowRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
+import { draftKey, newChat, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { prPageOf, prTabOf } from "../pull-requests/route";
 import { scheduledPageOf, waitingOf } from "../scheduled/route";
-import { useSettings } from "../settings/api";
-import { openSettings } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { GENERAL_WORDS, keptAwakeTip, sleptLine } from "../../../shared/settings";
 import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-store";
 
 // A browser's history [D170 replaced]: Back and Forward walk every page, chat and tab as they were visited, in order,
@@ -152,12 +149,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   useEffect(() => void (here.review || record(here)), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
-  const { projects, rows: daemonRows, lid } = useDaemon();
-  const awakeMode = useSettings().value?.awake;
-  const working = daemonRows?.filter((row) => row.works).length ?? 0;
-  const night = Boolean(daemonRows?.some((row) => row.overnight?.state === "night"));
-  // An unseen sleep a low battery brought shows too, its line the tip, till Settings › General is seen.
-  const awakeTip = (lid?.slept && sleptLine(lid.slept)) || keptAwakeTip(awakeMode, working, night, window.brigadier?.platform);
+  const { projects } = useDaemon();
   const up = nextOf(-1, here, rows, projects);
   const forward = nextOf(1, here, rows, projects);
   const stepBack = () => {
@@ -169,7 +161,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const step = (delta: -1 | 1) => {
     if (!blocked()) (delta === -1 ? stepBack : stepForward)();
   };
-  // The PR list, a PR, Notes and Scheduled have no session tabs: ⌃Tab and ⌃⇧Tab step through the sessions visited,
+  // The PR list, a PR, Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
   // and ⌘W leaves the list, Notes or Scheduled for the place before it, off this page, or Home; with a PR open it goes back to the list.
   const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
   const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
@@ -231,8 +223,9 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       let run: (() => void) | undefined;
       if (delta !== 0) run = () => step(delta);
       else if (tabless && !blocked()) {
+        if (matches(event, "new-tab")) run = newChat;
         // Ctrl+Tab, as the tab to the right, goes to the session last visited; Ctrl+Shift+Tab forward again.
-        if (matches(event, "next-tab")) run = () => toSession(-1);
+        else if (matches(event, "next-tab")) run = () => toSession(-1);
         else if (matches(event, "previous-tab")) run = () => toSession(1);
       }
       if (!run) return;
@@ -349,17 +342,6 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
               <MagnifyingGlassSearch />
             </TooltipIconButton>
           </span>
-          {awakeTip && (
-            <TooltipIconButton
-              look="strip"
-              data-slot="awake-bulb"
-              tooltip={awakeTip}
-              className="text-group-yellow!"
-              onClick={() => openSettings("general", GENERAL_WORDS.keepAwake.label)}
-            >
-              <Lightbulb />
-            </TooltipIconButton>
-          )}
         </TitlebarTips>
       </div>
     </>

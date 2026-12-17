@@ -110,7 +110,7 @@ pub(super) fn gesture(
             .filter(|ms| (0.0..=10_000.0).contains(ms))
             .ok_or("Not sent: --ms is 0 to 10000 milliseconds.")?,
     };
-    let mut req = droid::target(d)?;
+    let mut req = droid::target(data, d)?;
     let picture = |req: &serde_json::Value| {
         let mut req = req.clone();
         req["op"] = "picture".into();
@@ -133,7 +133,7 @@ pub(super) fn gesture(
     }
     // Checked last, after the picture and the arming: the owner may have pressed meanwhile.
     if crate::sim::live::taken(&d.udid) {
-        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
+        return Err("Stopped: the owner took this device over. Snapshot again once they press Resume agent: it waits for them.".into());
     }
     helper::call(
         data,
@@ -141,7 +141,7 @@ pub(super) fn gesture(
         req.clone(),
         Duration::from_millis(ms as u64 + 10_000),
     )?;
-    let now = screen::settled(data, here, me, d, Duration::from_secs(3), armed, None)?;
+    let now = screen::settled(data, here, me, d, Duration::from_secs(3), armed, None);
     // A changed picture proves the fingers only if it holds still: a video or an animation changes
     // on its own, and a settle that timed out on frames was decided by the elements alone.
     let after = picture(&req);
@@ -149,6 +149,7 @@ pub(super) fn gesture(
     let drawn = after.is_some_and(|a| was.is_some_and(|w| a != w) && picture(&req) == Some(a));
     let changed = match screen::diff(&before, &now) {
         // The elements' diff: none moved says nothing of a picture (a map, a canvas).
+        _ if before.unread.is_some() || now.unread.is_some() => String::new(),
         c if w.batch || c.starts_with("Nothing") => String::new(),
         c => c,
     };
@@ -166,6 +167,9 @@ pub(super) fn gesture(
         _ if moved(&before, &now) => Some("the content moved"),
         _ => None,
     };
+    if let Some(sent) = now.blind(&what).filter(|_| proof.is_none()) {
+        return Ok(sent);
+    }
     Ok(match proof {
         Some(p) => format!("Done: {what}; {p}. {changed}"),
         None => format!(

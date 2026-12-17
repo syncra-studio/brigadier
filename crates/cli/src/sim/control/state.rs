@@ -25,6 +25,7 @@ pub(super) fn state(d: &Device) -> Value {
                     sh(&["cmd", "connectivity", "airplane-mode"]).map(|v| v.trim() == "enabled")
                 });
                 let battery = t.spawn(|| sh(&["dumpsys", "battery"]).and_then(|v| battery(&v)));
+                let sound = t.spawn(|| super::reads::sound(s));
                 let night = t.spawn(|| {
                     let v = sh(&["cmd", "uimode", "night"])?;
                     let m = v.trim().strip_prefix("Night mode: ")?;
@@ -34,7 +35,12 @@ pub(super) fn state(d: &Device) -> Value {
                         _ => return None,
                     })
                 });
-                for (k, h) in [("data", data), ("wifi", wifi), ("airplane", air)] {
+                for (k, h) in [
+                    ("data", data),
+                    ("wifi", wifi),
+                    ("airplane", air),
+                    ("sound", sound),
+                ] {
                     if let Ok(Some(on)) = h.join() {
                         out[k] = on.into();
                     }

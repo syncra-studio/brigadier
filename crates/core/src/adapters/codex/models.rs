@@ -1,13 +1,15 @@
-//! Requests to a short-lived app-server: Codex's own model list [D128, D129], `model/list` being its
+//! Requests to a short-lived app-server, or a pooled one for deletes: Codex's own model list [D128, D129], `model/list` being its
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
 use super::super::{Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
 use crate::Spec;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
-use std::process::Stdio;
-use std::sync::mpsc::channel;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,92 @@ const CLIENT: &str = "brigadier";
 /// One request's result, or the server's error message; the same for no answer in time.
 type Call<'a> = &'a mut dyn FnMut(&str, Value) -> Result<Value, String>;
 
+/// An app-server of its own, ended when dropped.
+struct Server {
+    child: Child,
+    stdin: ChildStdin,
+    rx: Receiver<Value>,
+    id: u64,
+    /// It stopped answering or its pipe broke: it serves no more.
+    broken: bool,
+}
+
+impl Server {
+    /// Started and initialized within `deadline`; None when it wouldn't.
+    fn start(spec: &Spec, exe: &Path, cwd: &Path, deadline: Instant) -> Option<Server> {
+        let mut child = brigadier_frames::spawn::windowless(exe)
+            .args(["app-server"])
+            .env_clear()
+            .envs(base_env(spec, exe, &[]))
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let (stdin, out) = (child.stdin.take(), child.stdout.take());
+        let (tx, rx) = channel::<Value>();
+        let mut server = Server {
+            child,
+            stdin: stdin?,
+            rx,
+            id: 0,
+            broken: false,
+        };
+        let out = BufReader::new(out?);
+        thread::spawn(move || {
+            for v in out
+                .lines()
+                .map_while(Result::ok)
+                .filter_map(|l| serde_json::from_str(&l).ok())
+            {
+                if tx.send(v).is_err() {
+                    break;
+                }
+            }
+        });
+        let client = json!({"clientInfo": {"name": CLIENT, "version": env!("CARGO_PKG_VERSION")}});
+        server.call("initialize", client, deadline).ok()?;
+        Some(server)
+    }
+
+    fn call(&mut self, method: &str, params: Value, deadline: Instant) -> Result<Value, String> {
+        self.id += 1;
+        let id = self.id;
+        let late = |s: &mut Server| {
+            s.broken = true;
+            format!("Codex didn't answer {method}")
+        };
+        let line = json!({"id": id, "method": method, "params": params});
+        if let Err(e) = writeln!(self.stdin, "{line}") {
+            self.broken = true;
+            return Err(e.to_string());
+        }
+        loop {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                return Err(late(self));
+            };
+            let Ok(v) = self.rx.recv_timeout(left) else {
+                return Err(late(self));
+            };
+            if v["id"] != id || v.get("method").is_some() {
+                continue;
+            }
+            return match v["error"]["message"].as_str() {
+                Some(e) => Err(e.to_string()),
+                None => v.get("result").cloned().ok_or_else(|| late(self)),
+            };
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Runs `work` against an app-server of its own; None when it wouldn't start. Bounded to `secs` in all.
 fn short_lived<T>(
     spec: &Spec,
@@ -25,58 +113,70 @@ fn short_lived<T>(
     secs: u64,
     work: impl FnOnce(Call) -> T,
 ) -> Option<T> {
-    let mut child = brigadier_frames::spawn::windowless(exe)
-        .args(["app-server"])
-        .env_clear()
-        .envs(base_env(spec, exe, &[]))
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut server = child.stdin.take()?;
-    let out = BufReader::new(child.stdout.take()?);
-    let (tx, rx) = channel::<Value>();
-    thread::spawn(move || {
-        for v in out
-            .lines()
-            .map_while(Result::ok)
-            .filter_map(|l| serde_json::from_str(&l).ok())
-        {
-            if tx.send(v).is_err() {
-                break;
-            }
-        }
-    });
     let deadline = Instant::now() + Duration::from_secs(secs);
-    let mut id = 0_u64;
-    let mut call = |method: &str, params: Value| -> Result<Value, String> {
-        id += 1;
-        writeln!(
-            server,
-            "{}",
-            json!({"id": id, "method": method, "params": params})
-        )
-        .map_err(|e| e.to_string())?;
-        loop {
-            let late = || format!("Codex didn't answer {method}");
-            let left = (deadline.checked_duration_since(Instant::now())).ok_or_else(late)?;
-            let v = rx.recv_timeout(left).map_err(|_| late())?;
-            if v["id"] != id || v.get("method").is_some() {
-                continue;
+    let mut server = Server::start(spec, exe, cwd, deadline)?;
+    Some(work(&mut |method, params| {
+        server.call(method, params, deadline)
+    }))
+}
+
+/// App-servers kept for a run of thread deletes, one per Codex and home, each with its last use:
+/// a bulk delete starts one, not one per thread.
+type Pool = HashMap<(PathBuf, PathBuf), (Server, Instant)>;
+static POOL: Mutex<Option<Pool>> = Mutex::new(None);
+/// How long one waits unused before it ends.
+const IDLE: Duration = Duration::from_secs(5);
+
+/// One request to the pooled server for `spec`'s Codex and home, started if none is; one that
+/// stops answering is ended and the request tried once more on a fresh one. None when none would start.
+fn pooled(
+    spec: &Spec,
+    exe: &Path,
+    cwd: &Path,
+    method: &str,
+    params: Value,
+) -> Option<Result<Value, String>> {
+    let key = (
+        exe.to_path_buf(),
+        super::super::cli_home(spec, ".codex", ""),
+    );
+    let pool = || POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = pool().get_or_insert_default().remove(&key).map(|s| s.0);
+    let mut done = None;
+    for _ in 0..2 {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let Some(mut server) = kept
+            .take()
+            .or_else(|| Server::start(spec, exe, cwd, deadline))
+        else {
+            break;
+        };
+        done = Some(server.call(method, params.clone(), deadline));
+        if !server.broken {
+            let mut all = pool();
+            let all = all.get_or_insert_default();
+            let reap = all.is_empty();
+            all.insert(key, (server, Instant::now()));
+            if reap {
+                thread::spawn(reaper);
             }
-            return match v["error"]["message"].as_str() {
-                Some(e) => Err(e.to_string()),
-                None => v.get("result").cloned().ok_or_else(late),
-            };
+            break;
         }
-    };
-    let client = json!({"clientInfo": {"name": CLIENT, "version": env!("CARGO_PKG_VERSION")}});
-    let done = call("initialize", client).ok().map(|_| work(&mut call));
-    let _ = child.kill();
-    let _ = child.wait();
+    }
     done
+}
+
+/// Ends each pooled server once idle, and itself once none is left.
+fn reaper() {
+    loop {
+        thread::sleep(Duration::from_secs(1));
+        let mut all = POOL.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(all) = all.as_mut() else { return };
+        all.retain(|_, (_, used)| used.elapsed() < IDLE);
+        if all.is_empty() {
+            return;
+        }
+    }
 }
 
 /// Its models, the default first, who is signed in (`account/read`, which hands out no token) and
@@ -211,10 +311,7 @@ fn keep_tier(models: &[Value]) {
 /// A spawned agent's row goes in the one transaction with its root's [D35, D244]. Anything else
 /// keeps the session, to try again.
 pub fn delete(spec: &Spec, exe: &Path, cwd: &Path, thread: &str) -> Result<(), String> {
-    let done = short_lived(spec, exe, cwd, 30, |call| {
-        call("thread/delete", json!({"threadId": thread}))
-    });
-    match done {
+    match pooled(spec, exe, cwd, "thread/delete", json!({"threadId": thread})) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) if e.starts_with("thread not found") || e.starts_with("no rollout found") => {
             Ok(())

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
@@ -9,19 +10,20 @@ import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type SimInput, type SimPush } from "../../../shared/device";
 import { own } from "../shell/tab-store";
-import { edgeOf, h264Frames, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
+import { edgeOf, h264Frames, placed, sizeOf, take, turnWindow, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
 import type { Shape } from "./frame";
-import { captured } from "./capture";
+import { captured, captureFailed } from "./capture";
 import { useDevicePoint } from "./point";
+import { useScreenInput } from "./input";
 import { useTwoFingers } from "./fingers";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./tab";
 import { useZoom } from "./zoom";
 import { useBootFrom } from "./add";
-import { askClose } from "./close";
+import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, claimLease, closeTab, setHolder, setLease, swap, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useLease, useShownTimes, useViews, type Where } from "./views";
+import { around, bringBack, closeTab, heardPush, setHolder, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooks, useRecording, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -43,7 +45,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const [took] = useState(() => take(id));
   const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
   const [flags, setFlags] = useState<Flags>(FLAGS);
-  const [devices, list] = useDeviceList();
+  const [devices, list] = useDeviceList(sessionKey);
   const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
   // How far the device is turned, in quarters left: its frames' `rot` (picture.ts), on either platform.
   const [turns, setTurns] = useState(took ? took.rot % 4 : 0);
@@ -67,15 +69,22 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
+  const placeNow = useRef(place);
+  placeNow.current = place;
   const wanted = useCallback((yes: boolean) => void (watch.current && ask({ op: "sim_input", watch: watch.current, wanted: yes })), []);
 
   const all = Array.isArray(devices) ? devices : [];
   const device = id !== undefined ? all.find((each) => each.id === id) : all[0];
-  const liveLease = useLease(device?.id);
-  const lease = liveLease ?? device?.lease ?? null;
-  const leasedElsewhere = Boolean(lease && sessionKey && lease !== sessionKey);
-  const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
+  // Rust's word: another chat's agent works on it, so this chat looks on, its presses refused (live/input.rs).
+  const lookingOn = useLooks(sessionKey);
+  const looking = lookingOn(device?.id);
+  const leasedElsewhere = Boolean(looking);
+  // Rust's word: another chat has this device's one live view (sim/views/one.rs).
+  const away = device ? views.away[device.id] : undefined;
+  const elsewhere = Boolean(away);
   const reshown = useShownTimes(device?.id);
+  // A window or PiP of its own is titled with its device's name, as Simulator's are.
+  useEffect(() => void (place !== "panel" && device && (document.title = device.name)), [place, device?.name]);
   useEffect(() => {
     if (daemon && !elsewhere) list();
   }, [daemon, list, elsewhere, reshown]);
@@ -99,12 +108,11 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   }, [device?.id, again]);
   useNativeScreen(native && size ? device?.id : undefined, canvas, shown, wanted, `${size?.w}x${size?.h} ${turns}`, switchToStream);
   const reconnecting = state.kind === "reconnecting";
-  const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !leasedElsewhere && !elsewhere);
+  const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !elsewhere);
   const point = useDevicePoint(owner, device?.id, watching && Boolean(shown.current.picture) && place === "panel" && (state.kind === "live" || state.kind === "paused"), canvas, shown, native);
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
-  const driven = useHeld(device?.id);
   const holds = useHolder(device?.id);
-  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds, state.kind === "paused");
+  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds || (looking ?? null), state.kind === "paused");
   useEffect(() => setTap(undefined), [driving?.session]);
   useEffect(() => {
     if (!device) return;
@@ -113,15 +121,15 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   }, [device?.id, agent]);
   const unwatched = Boolean(device && !watching);
   useEffect(() => {
-    if (!daemon || !active || !(leasedElsewhere || unwatched)) return;
+    if (!daemon || !active || !unwatched) return;
     list();
-    const again = setInterval(list, booting ? 1000 : leasedElsewhere ? 3000 : 5000);
+    const again = setInterval(list, booting ? 1000 : 5000);
     return () => clearInterval(again);
-  }, [leasedElsewhere, active, unwatched, daemon, booting, list]);
+  }, [active, unwatched, daemon, booting, list]);
   // If a device shuts down unexpectedly while recording, finalize once from the active view.
-  const cut = Boolean(active && device?.recording && !device.booted && !elsewhere);
+  const recording = useRecording(device?.id), cut = Boolean(active && recording && device && !device.booted && !elsewhere);
   useEffect(() => {
-    if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : failed(reply.error), list()));
+    if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : captureFailed(device.id, true, reply.error), list()));
   }, [cut, device?.id, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
@@ -149,13 +157,23 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       if (again.current === "video") again.current = null;
       setState((was) => was.kind === "starting" || was.kind === "reconnecting" ? driverState : was);
     };
-    const show = (picture: Picture, [rot, turn]: [number, number], pixels = true) => {
+    // A turn is drawn at once, so the body and the screen under the page (native.ts) turn in one paint; in a window, after it (turnWindow).
+    const turnTo = ([rot, turn]: [number, number]) => {
+      if (rot !== shown.current.rot) flushSync(() => setTurns(rot % 4));
+      [shown.current.rot, shown.current.turn] = [rot, turn];
+    };
+    let turning: [number, number] | undefined;
+    const show = (picture: Picture, at: [number, number], pixels = true) => {
       if (gone) return picture.close();
       if (pixels) painted();
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setTurns(rot % 4);
-      [shown.current.rot, shown.current.turn] = [rot, turn];
+      const stage = canvas.current?.closest("[data-slot=device-stage]")?.getBoundingClientRect();
+      if (turning) turning = at;
+      else if (placeNow.current === "window" && stage?.height && stage.width > stage.height !== (at[0] % 2 === 1)) {
+        turning = at;
+        turnWindow(at[1], () => (turning && !gone && turnTo(turning), (turning = undefined)));
+      } else turnTo(at);
       put(picture);
     };
     const h264 = h264Frames(show, () => Boolean(mine && (ask({ op: "sim_input", watch: mine, keyframe: true }), true)), () => [shown.current.rot, shown.current.turn]);
@@ -189,7 +207,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         }
         setTold(true);
         if (push.state.kind === "live" && !push.state.driver) setHolder(device.id, null);
-        if ("lease" in push) setLease(device.id, push.lease ?? null);
+        heardPush(sessionKey, device.id, push);
       } else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
         // Another app's logs start afresh.
@@ -199,7 +217,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       } else if (push.ev === "tap") (ring(push.x, push.y), setTap({ x: push.x, y: push.y }));
       else if (push.ev === "input" && watch.current === mine) {
         if (push.ok && again.current === "input") again.current = null;
-        if (!push.ok && watch.current) (watch.current = null, lost("input", push.error));
+        // A key or text the device couldn't take is said, not a lost connection.
+        if (!push.ok && (push.op === "key" || push.op === "keys")) failed(push.error);
+        else if (!push.ok && watch.current) (watch.current = null, lost("input", push.error));
       } else if (push.ev === "ended") {
         clearTimeout(firstFrame);
         watch.current = null;
@@ -210,7 +230,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
-    const start = (native?: string) => ask({ op: "sim_watch", device: device.id, side: asked, again: Boolean(again.current), ...(native && { native }) }, (reply) => {
+    const start = (native?: string) => ask({ op: "sim_watch", device: device.id, side: asked, again: Boolean(again.current), session: sessionKey, ...(native && { native }) }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) {
@@ -241,7 +261,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       mine = watch.current = null;
       h264.close();
     };
-  }, [watching, daemon, device?.id, attempt, put, replay, switchToStream]);
+  }, [watching, daemon, device?.id, sessionKey, attempt, put, replay, switchToStream]);
 
   useEffect(() => {
     if (!booting) return;
@@ -252,9 +272,11 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
 
   const send = (input: SimInput) => {
     const id = watch.current;
-    if (!id || (reconnecting && !("side" in input))) return;
+    if (!id || ((reconnecting || leasedElsewhere) && !("side" in input || "keyframe" in input))) return;
     return ask({ op: "sim_input", watch: id, ...input, confirm: again.current === "input" }, (reply) => {
-      if (reply.ok || watch.current !== id || "side" in input || "keyframe" in input || "paused" in input) return;
+      if (reply.ok || reply.looking || watch.current !== id || "side" in input || "keyframe" in input || "paused" in input) return;
+      // A key or text the device couldn't take is said, not a lost connection.
+      if ("key" in input || "text" in input) return failed(reply.error);
       watch.current = null;
       lost("input", String(reply.error));
     });
@@ -279,8 +301,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   // The stroke's edge, picked at its press and kept to its lift; each contact maps through the turn shown then.
   const edge = useRef<ReturnType<typeof edgeOf>>(undefined);
   const two = useTwoFingers(send, () => shown.current.rot);
-  function press(phase: "down" | "move" | "up", event: PointerEvent<HTMLCanvasElement>) {
-    const at = placed(event.currentTarget);
+  function press(phase: "down" | "move" | "up", event: { clientX: number; clientY: number }) {
+    if (!canvas.current) return;
+    const at = placed(canvas.current);
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
     const [u, v] = [clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height)];
     if (phase === "down") edge.current = device?.platform === "ios" ? edgeOf(u, v, shown.current.rot) : undefined;
@@ -289,12 +312,16 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   }
 
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
-    // ⌘ combinations stay the app's (close, switch tabs), the card's own go to it; composing waits for its text.
+    // ⌘ combinations stay the app's (quit, close, switch tabs), the card's own go to it; composing waits for its text.
     if (event.nativeEvent.isComposing || event.metaKey || MODIFIERS.has(event.key) || cardKey(event.nativeEvent)) return;
+    // A character comes as the screen's text (below), as the Mac's keyboard layout makes it; ⌃ with one is a key.
+    if ([...event.key].length === 1 && !event.ctrlKey) return;
     event.preventDefault();
     const mods = (["shift", "ctrl", "alt"] as const).filter((mod) => event[`${mod}Key`]);
     send({ key: { key: event.key, mods } });
   }
+
+  const screenRef = useScreenInput(send, press, point.pointing, shown, watch);
 
   const boot = (which = device?.id) => {
     if (!which) return;
@@ -329,9 +356,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   if (!device) return <EmptyState variant="centered" icon={Phone} title={W.none} detail={W.noneLine} className="m-auto" />;
 
   const shownState: DeviceState = elsewhere
-    ? { kind: "elsewhere", name: device.name }
-    : leasedElsewhere
-    ? { kind: "inUse", session: title(lease!) }
+    ? { kind: "elsewhere", name: device.name, chat: rows?.find((row) => row.id === away?.chat)?.title || W.anotherChat }
     : reconnecting
     ? state
     : booting
@@ -349,15 +374,14 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
               : state;
   const action =
     shownState.kind === "elsewhere"
-      ? () => toPanel(device.id)
+      ? () => bringBack(device.id)
       : shownState.kind === "off" || bootFailed
       ? () => boot()
-      : shownState.kind === "inUse"
-        ? () => lease && openChat(lease)
-        : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
+      : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
   const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
-    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error), after?.()));
+    ask({ op: "sim_control", device: device.id, session: sessionKey, ...each }, (reply) => (reply.ok ? then?.(reply) : each.control === "screenshot" || each.control === "record" ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
+  const capturing = (each: Control) => each.control === "screenshot" || (each.control === "record" && !each.value);
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
   const move = (to: Where) => {
@@ -371,11 +395,12 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
 
   return (
     <DeviceTab
-      devices={all}
+      devices={all.map((each) => ({ ...each, looking: lookingOn(each.id) }))}
       device={device}
       place={place}
       driving={driving}
-      driven={driven}
+      owner={owner}
+      chat={sessionKey}
       apps={apps.list}
       app={apps.app}
       state={shownState}
@@ -385,10 +410,10 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       zoom={zoom}
       physical={physical}
       scale={shape?.scale}
-      flags={{ ...flags, recording: device.recording ?? null }}
+      flags={{ ...flags, recording }}
       point={place === "panel" && point.chat ? point : undefined}
       screen={
-        <div className="device-screen relative h-full w-full" data-native={native || undefined}>
+        <div ref={screenRef} className="device-screen relative h-full w-full" data-native={native || undefined}>
           <video ref={videoRef} muted playsInline disablePictureInPicture aria-hidden className="device-video" />
           <canvas
             ref={canvasRef}
@@ -396,9 +421,6 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
             data-own-keys
             aria-label={device.name}
             className={`relative h-full w-full touch-none object-contain outline-none${point.pointing ? " pointer-events-none" : ""}`}
-            // While the screen has focus the app menu's keys are the device's: ⌘C copies there, ⌘S saves its screenshot.
-            onFocus={() => window.brigadier?.ignoreMenuKeys(true)}
-            onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -410,6 +432,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
             onPointerUp={(event) => two.up(event) || (event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event))}
             onPointerCancel={(event) => two.up(event) || press("up", event)}
             onKeyDown={point.pointing ? undefined : key}
+            // While the screen has focus the menu's keys the card has too (⌘V, ⌘R, ⌘0…) are the device's (main.ts).
+            onFocus={() => window.brigadier?.ignoreMenuKeys("device")}
+            onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
           />
           {point.overlay}
           <Reconnecting shown={state.kind === "reconnecting"} />
@@ -430,13 +455,14 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         paste: () => {
           const chord = () => send({ key: { key: "v", mods: [device.platform === "ios" ? "meta" : "ctrl"] } });
           if (!flags.macClipboard) return chord();
-          void clipboard().then((text) => control({ control: "setClipboard", text }, chord));
+          // Typed as the keyboard's text: iOS refuses a ⌘V of what the Mac put on its pasteboard.
+          void clipboard().then((text) => (text ? send({ text }) : chord()));
         },
         control: (each: Control, then?: () => void) =>
           control(
             each,
             (reply) => {
-              if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
+              if (capturing(each)) saved(reply);
               if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
               // The volume as the device reads it after the press (control.rs).
               if (each.control === "button") showToast(String(reply.text));
@@ -458,15 +484,15 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         fits,
         move,
         expand: onExpand,
-        // The panel's × closes it; anywhere else, home to the panel (D77).
-        close: () => (place === "panel" ? askClose(device.id, device.name) : toPanel(device.id)),
+        // The picker's Close takes it out of the panel, running on, without asking; anywhere else, home to the panel (D77).
+        close: () => (place === "panel" ? closeDevice(device.id, sessionKey) : toPanel(device.id)),
         app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
-        continue: watching ? () => send({ paused: false }) : undefined, // Only where this view watches the device.
-        takeOver: watching ? () => send({ paused: true }) : undefined,
+        continue: watching && !leasedElsewhere ? () => send({ paused: false }) : undefined, // Only where this view watches the device.
+        takeOver: watching && !leasedElsewhere ? () => send({ paused: true }) : undefined,
         stop: () => driving && run(["stop", driving.session]).catch(failed),
-        useHere: leasedElsewhere && sessionKey && !holds ? () => claimLease(device.id, sessionKey, list) : undefined,
+        openChat: looking ? () => openChat(looking) : undefined,
         action,
       }}
     />

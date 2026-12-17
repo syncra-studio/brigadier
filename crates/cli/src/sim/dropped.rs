@@ -1,7 +1,7 @@
 //! A file dropped on a device's view, from Finder, as Xcode's and Android Studio's take one: an app
 //! (an iOS simulator build's .app, an Android .apk) installs and starts; a photo or video goes to the
 //! device's library; any other file to the front app's Documents (iOS) or Download (Android). A name
-//! the device has already gets " 2", never an overwrite.
+//! the device has already gets " 2", never an overwrite. A dropped link opens on the device.
 
 use super::simctl::{self, Device};
 use super::{android, helper, tail};
@@ -19,6 +19,23 @@ const SCENE: &str = " iOS 27.2 stops an app that doesn't adopt the UIScene life 
 
 /// `{text}` once it's done, else the tool's own words.
 pub(super) fn dropped(data: &Path, d: &Device, path: &str) -> Result<Value, String> {
+    // A link dragged from a browser or Mail opens on the device, as on Simulator's window.
+    let scheme = path.split_once(':').map_or("", |(s, _)| s);
+    if scheme.len() > 1
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    {
+        super::live::owner_pressed(&d.udid);
+        let text = match d.serial.as_deref() {
+            Some(s) if d.android() => android::open(s, path).map(|()| format!("Opened {path}.")),
+            _ if d.android() => Err("The emulator isn't running.".into()),
+            _ => simctl::approve_url(&d.udid, path, None)
+                .and_then(|()| simctl::run(&["openurl", &d.udid, path], 30))
+                .map(|_| format!("Opened {path}.")),
+        }?;
+        return Ok(json!({"text": text}));
+    }
     let p = Path::new(path);
     let name = p
         .file_name()
@@ -165,13 +182,18 @@ fn ios_file(data: &Path, d: &Device, p: &Path, name: &str, media: bool) -> Resul
 /// The front app's bundle id: its process, as the accessibility translator names it, and the .app it runs from.
 pub(super) fn front(data: &Path, d: &Device) -> Result<String, String> {
     let none = "No app is in front to take it (the home screen or a system alert is): open the app whose Documents should hold the file, then drop it again.";
-    let r = helper::call(
-        data,
-        &|| true,
-        json!({"op": "front", "udid": d.udid}),
-        Duration::from_secs(10),
-    )?;
-    let pid = r["pid"].as_i64().filter(|p| *p > 0).ok_or(none)?;
+    let pid = || {
+        let front = json!({"op": "front", "udid": d.udid});
+        let r = helper::call(data, &|| true, front, Duration::from_secs(10))?;
+        Ok::<_, String>(r["pid"].as_i64().filter(|p| *p > 0))
+    };
+    // None, not even the home screen's: its accessibility is silent, which a read puts right.
+    let pid = match pid()? {
+        Some(p) => p,
+        None => (super::screen::pointing(data, d, 0).ok())
+            .and_then(|_| pid().ok()?)
+            .ok_or(none)?,
+    };
     let o = Command::new("ps")
         .args(["-o", "comm=", "-p", &pid.to_string()])
         .output();

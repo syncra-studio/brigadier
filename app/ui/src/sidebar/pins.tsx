@@ -19,7 +19,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemonProjects, useDaemonSpaces, useRow, useRows } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
-import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen, Unpin } from "../icons";
+import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen } from "../icons";
+import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
@@ -33,7 +34,7 @@ import { usePinDrag } from "./pin-drag";
 import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
 import { SPRINGS, spring } from "./motion";
 import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
-import { editFolder, useSpaces } from "./spaces";
+import { openFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 export * from "./pin-store";
@@ -171,7 +172,7 @@ function PinTile({
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={() => unpin(pin.id)}>
-          <Unpin />
+          <StarFilled />
           {PIN_WORDS.unpin}
         </ContextMenuItem>
       </ContextMenuContent>
@@ -179,7 +180,10 @@ function PinTile({
   );
 }
 
-/** The sidebar's pinned places: rows of at most 4 that fill the width, ending with a dashed Pin tile. */
+/**
+ * The sidebar's pinned places: rows of at most 4 that fill the width. A dashed add tile ends them while there are fewer
+ * than 4, and else only while the pointer or the keyboard is on them, squeezed in where the last row is full.
+ */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
   const every = { rows: useRows(), projects: useDaemonProjects(), folders: useDaemonSpaces().folders };
@@ -270,11 +274,14 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       const folder = spaces.folders.find((each) => each.id === pin.folder);
       if (!folder) return;
       setSpaceHere(folder.space);
-      for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) void editFolder(at.id, { open: true });
+      for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) openFolder(at, true);
     } else window.location.hash = prPageHash(pin.ref);
   };
 
   const { nav, lift, laid, out, zone, tileDrag } = usePinDrag(pins);
+  const [near, setNear] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const few = laid.length < 4;
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -324,7 +331,12 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     <nav
       ref={nav}
       aria-label={PIN_WORDS.listLabel}
-      data-count={laid.length + 1}
+      data-count={few ? laid.length + 1 : laid.length}
+      data-more={!few || undefined}
+      onPointerEnter={() => setNear(true)}
+      onPointerLeave={() => setNear(false)}
+      onFocus={() => setNear(true)}
+      onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || setNear(false)}
       className="sidebar-tiles shrink-0"
       {...zone}
     >
@@ -341,37 +353,39 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           drag={tileDrag(pin)}
         />
       ))}
-      <div data-tile-slot={ADD_SLOT}>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger render={<AddTileButton />} />
-          <DropdownMenuContent align="start">
-            {openNow.length > 0 && (
-              <>
-                <DropdownMenuLabel>{PIN_WORDS.openNow}</DropdownMenuLabel>
-                {openNow.map((offer) => (
-                  <DropdownMenuItem key={offer.key} onClick={() => pinPlace(offer.place)}>
-                    {offer.icon}
-                    <span className="min-w-0 flex-1 truncate">{offer.label}</span>
-                  </DropdownMenuItem>
-                ))}
-              </>
-            )}
-            {openNow.length > 0 && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
-            {unpinnedPages.length > 0 && (
-              <>
-                <DropdownMenuLabel>{PIN_WORDS.pages}</DropdownMenuLabel>
-                {unpinnedPages.map((each) => (
-                  <DropdownMenuItem key={each.page} onClick={() => pinPage(each.page)}>
-                    {pageIcon(each.page)}
-                    {each.label}
-                  </DropdownMenuItem>
-                ))}
-              </>
-            )}
-            {openNow.length === 0 && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {(few || near || adding) && (
+        <div data-tile-slot={ADD_SLOT}>
+          <DropdownMenu modal={false} open={adding} onOpenChange={setAdding}>
+            <DropdownMenuTrigger render={<AddTileButton />} />
+            <DropdownMenuContent align="start">
+              {openNow.length > 0 && (
+                <>
+                  <DropdownMenuLabel>{PIN_WORDS.openNow}</DropdownMenuLabel>
+                  {openNow.map((offer) => (
+                    <DropdownMenuItem key={offer.key} onClick={() => pinPlace(offer.place)}>
+                      {offer.icon}
+                      <span className="min-w-0 flex-1 truncate">{offer.label}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
+              {openNow.length > 0 && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
+              {unpinnedPages.length > 0 && (
+                <>
+                  <DropdownMenuLabel>{PIN_WORDS.pages}</DropdownMenuLabel>
+                  {unpinnedPages.map((each) => (
+                    <DropdownMenuItem key={each.page} onClick={() => pinPage(each.page)}>
+                      {pageIcon(each.page)}
+                      {each.label}
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
+              {openNow.length === 0 && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
     </nav>
   );
 }

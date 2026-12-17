@@ -11,7 +11,7 @@ import { TooltipProvider } from "./components/tooltip";
 import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThread, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
-import { prInPane, prPageOf, reviewChats } from "./pull-requests/route";
+import { prPageOf, reviewChats } from "./pull-requests/route";
 import { newNote, notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
 import { ScheduleWaiting } from "./scheduled/bar";
@@ -46,18 +46,17 @@ import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { spaceTint } from "./sidebar/space-mark";
-import { ALL, setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
+import { setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { Library, useLibrary } from "./sidebar/library";
-import { type DrawPulls, PrCards } from "./sidebar/library-pages";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
-import { CloseDeviceDialog } from "./device/close";
 import { installLinks } from "./browser/links";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
+const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default: m.PrCards })));
 const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
 const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
@@ -121,24 +120,23 @@ function useReviewChat(pr: string | null): string | undefined {
   return (row ? !row.archived : !read) ? chat : undefined;
 }
 
-// The list [D243], and the PR picked with its review chat floating over it [D237], on the sheet and in the Library.
-function Pulls({ pr, shown }: { pr: string; shown: boolean }) {
+// The list [D243], and the PR picked with its review chat floating over it [D237], on the sheet.
+function Pulls({ pr }: { pr: string }) {
   const chat = useReviewChat(pr);
   return (
     <PrCards current={pr}>
       {pr && (
         <Suspense fallback={<main className="page-card flex-1" />}>
           <PrPage key={pr} target={pr} chat={chat}>
-            {shown && (chat ? <SessionThread id={chat} docked /> : <ReviewDraft review={pr} />)}
+            {chat ? <SessionThread id={chat} docked /> : <ReviewDraft review={pr} />}
           </PrPage>
         </Suspense>
       )}
     </PrCards>
   );
 }
-const pulls: DrawPulls = (pr, shown = true) => <Pulls pr={pr} shown={shown} />;
 
-// One thread is open at a time: a review chat's, on the sheet or in the Library, leaves the chat under it undrawn.
+// One thread is open at a time: a review chat's, on the sheet, leaves the chat under it undrawn.
 const ThreadUnder = ({ id, pr }: { id: string; pr: string | null }) => (useReviewChat(pr) ? null : <SessionThread id={id} />);
 
 function App() {
@@ -150,7 +148,6 @@ function App() {
   // Its last page, held while it fades out.
   const sheetHash = useRef(hash);
   if (onSheet) sheetHash.current = hash;
-  const inPane = prInPane.use();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Over any page or sheet, Settings' too, which closes; not under a dialog or a menu.
@@ -218,9 +215,9 @@ function App() {
       <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
           {prs !== null ? (
-            <Pulls pr={prs} shown />
+            <Pulls pr={prs} />
           ) : notes !== null ? (
-            <NotesPage open={notes || null} />
+            <NotesPage open={notes || null} active={onSheet} />
           ) : (
             scheduled !== null && <ScheduledPage picked={scheduled} />
           )}
@@ -231,7 +228,7 @@ function App() {
   if (open !== null) {
     return (
       <Shell hash={hash} active={open} sheet={sheet}>
-        <ThreadUnder id={open} pr={onSheet ? prs : inPane} />
+        <ThreadUnder id={open} pr={onSheet ? prs : null} />
       </Shell>
     );
   }
@@ -263,15 +260,15 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   const projects = useProjects();
   const [open, setOpen] = useStored("sidebar.open", true);
   const [width, setWidth] = useStored<number | null>("sidebar.width", null);
-  // This window's space (sidebar/here.ts): the Inbox, or one of the user's, whose colour the window takes; a project's
-  // id kept from before spaces is its space, and one gone is the first.
+  // This window's space (sidebar/here.ts), whose colour the window takes; a project's id kept from before spaces is its
+  // space, and one gone, or the old Inbox, is the first.
   const kept = useSpaceHere();
   const { spaces: listed } = useDaemonSpaces();
   const seen = useSpaces();
   const draft = draftSpace.use();
   const old = projects?.find((project) => project.id === kept);
-  const space = kept === ALL ? ALL : draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
-  const here = space === ALL ? seen.inbox : draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  const space = kept !== null && draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
+  const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
@@ -285,15 +282,14 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
         if (project?.out_of_sidebar) void keepInSidebar(project, true);
         if (!project) return;
         const at = spaceHere();
-        if (landing.get()?.id === id && at && at !== ALL) void keepDraft().then((kept) => kept && putProject(project, at));
-        // From the Inbox, it lands in its own space.
-        else if (at !== ALL || landing.get()?.id === id) setSpace(seen.ofProject(project));
+        if (landing.get()?.id === id && at) void keepDraft().then((kept) => kept && putProject(project, at));
+        else setSpace(seen.ofProject(project));
       }),
     [projects, seen],
   );
   const home = active === null;
-  // Home is the space's: switching spaces on Home shows the draft New chat would there; the Inbox keeps the one open.
-  useEffect(() => void (home && space !== ALL && setHomeDraft({ project: spaceProject() })), [space]);
+  // Home is the space's: switching spaces on Home shows the draft New chat would there.
+  useEffect(() => void (home && setHomeDraft({ project: spaceProject() })), [space]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const { pane } = useLibrary();
   return (
@@ -304,7 +300,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
         <Sidebar
           projects={projects ?? []}
           active={active}
@@ -312,7 +308,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
           onSpace={setSpace}
           offline={offline}
           onOpen={openSession}
-          rail={({ spaces, onRename }) => <Library spaces={spaces} space={space} active={active} offline={offline} onOpen={openSession} onRename={onRename} onSpace={setSpace} pulls={pulls} />}
+          rail={({ spaces, walled, onRename }) => <Library spaces={spaces} walled={walled} space={space} active={active} offline={offline} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
@@ -325,7 +321,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       <RemoveProjectHost />
       <FeedbackBar />
       {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
-      <CloseDeviceDialog />
       <FolderDrop />
     </div>
   );
@@ -354,13 +349,13 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const rows = use(RowsHere);
   // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
   useEffect(() => void (settled && space !== kept && setSpaceHere(space)), [settled, space, kept]);
-  // Opening a chat in another space goes to it; the Inbox stays.
+  // Opening a chat in another space goes to it.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);
   useEffect(() => {
     if (!activeRow || followed.current === activeRow.id) return;
     followed.current = activeRow.id;
-    if (space !== ALL && seen.ofRow(activeRow) !== space) setSpaceHere(seen.ofRow(activeRow));
+    if (seen.ofRow(activeRow) !== space) setSpaceHere(seen.ofRow(activeRow));
   }, [activeRow, space, seen]);
   useSeen(activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
@@ -369,10 +364,9 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const wait = waitingOf(hash);
   const waitName = useScheduled().schedules?.find((each) => each.id === wait)?.name;
   useWindowShows(active, name, active === null ? (waitName ?? "New chat") : titled?.title || "Untitled");
-  const inPane = prInPane.use();
   return (
     <>
-      <TabBar owner={active ?? HOME} row={active ? titled : undefined} title={waitName} offline={offline} under={isSheet(hash) || Boolean(inPane)} />
+      <TabBar owner={active ?? HOME} row={active ? titled : undefined} title={waitName} offline={offline} under={isSheet(hash)} />
       <TitlebarNav hash={hash} rows={rows} />
     </>
   );
@@ -433,7 +427,7 @@ createRoot(document.getElementById("root")!).render(
       </Suspense>
     ) : deviceWindow ? (
       <>
-        <DeviceWindowPage device={deviceWindow} />
+        <DeviceWindowPage device={deviceWindow} pip={new URLSearchParams(location.search).has("pip")} />
         <Toaster className="top-2" />
         {/* A capture thumbnail's Open (device/capture.tsx). */}
         <ImageViewerHost />

@@ -38,22 +38,35 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         .as_str()
         .or_else(|| tc["rawInput"]["command"].as_str())
         .unwrap_or("");
-    // A device's screen driven past `brigadier sim`, while Simulators is on; a kill by name.
+    // A device opened, booted or driven past `brigadier sim`, while Simulators is on and the user
+    // didn't ask for it; a kill by name.
     let sims = || {
         let data = st.session_dir.parent().and_then(|p| p.parent());
         data.is_none_or(|d| {
             crate::mods::load_state(&crate::mods::mod_dir(d, "simulators")).is_none_or(|s| s.on)
         })
     };
-    if !cmd.is_empty()
-        && (claude::hooks::drives(cmd)
-            || guard::starts_agent(cmd).is_some()
-            || guard::steer::kills(cmd).is_some()
-            || guard::browser::opens(cmd).is_some()
-            || (guard::device::drives(cmd).is_some() && sims()))
-    {
+    // An MCP tool that runs a device outside Brigadier: by ACP's `name`, else its title's
+    // (`boot_sim(simulatorId: …)`). Only an MCP server's: a question's or a file's title is prose.
+    let title = s(tc, &["title"]).split('(').next().unwrap_or("");
+    let tool = tc["name"].as_str().unwrap_or(title);
+    let mcp = tc["_meta"]["mcpServerName"].is_string();
+    // Its reason, as every other agent hears it, goes as its next prompt, as a user's deny's does.
+    let why = match cmd.is_empty() {
+        true => mcp
+            .then(|| guard::device::mcp(tool, guard::device::SHELL))
+            .flatten(),
+        false => guard::device::refused(cmd, Some(&st.session_dir)),
+    }
+    .filter(|_| sims())
+    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten());
+    if let Some(why) = why {
         emit("brigadier.denied", json!({}));
+        st.held.push(json!({"type": "text", "text": why}));
         respond_perm(st, rid, deny_id);
+        if st.elicit.is_none() && st.awaiting.is_empty() {
+            st.flush_held = true;
+        }
         return;
     }
     // Native questions share session/request_permission with toolCallId starting with `interaction_`.
@@ -96,6 +109,15 @@ pub(super) fn cancel(st: &mut State) {
         );
         emit("brigadier.resolved", json!({"id": id}));
     }
+}
+
+/// A shell command another guard refuses, with its reason: the user's apps driven in front of
+/// them, an agent's CLI started, a kill by name, a page opened in another browser.
+fn guarded(cmd: &str) -> Option<String> {
+    (claude::hooks::drives(cmd).then(|| claude::hooks::DRIVE.to_string()))
+        .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
+        .or_else(|| guard::steer::kills(cmd))
+        .or_else(|| guard::browser::opens(cmd))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {

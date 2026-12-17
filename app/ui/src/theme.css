@@ -72,6 +72,14 @@
   --color-group-yellow: #ffd60a;
   --color-group-teal: #40c8e0;
   --color-group-red: #ff453a;
+  /* A device's Stop recording, as the system's device window draws it (measured): a red square on a faint red circle,
+     both darker held; the square the nearest sRGB to its P3 red. */
+  --color-record-stop: #ff6d71;
+  --color-record-stop-fill: color-mix(in oklab, var(--color-group-red) 14.8%, transparent);
+  --color-record-stop-held: #ff5d61;
+  --color-record-stop-fill-held: color-mix(in oklab, var(--color-group-red) 11.5%, transparent);
+  /* A device's Screenshot and Record held, the system's device window's white wash (measured). */
+  --color-capture-press: rgb(255 255 255 / 13.4%);
   --color-group-indigo: #5e5ce6;
   --color-group-mint: #63e6e2;
   --color-group-cyan: #64d2ff;
@@ -612,6 +620,9 @@
   --default-transition-duration: 150ms;
   /* Menus, popovers and dialogs open and close faster than other motion. */
   --duration-popup-fast: 100ms;
+  /* A device's Record turning into its timer and Stop, and back (measured on the system's device window, ease-in-out). */
+  --duration-capture-in: 400ms;
+  --duration-capture-out: 400ms;
   --duration-session-tab: 200ms;
   --duration-input-focus: 80ms;
   --blur-material: 38px;
@@ -884,6 +895,52 @@
     inset-inline-start: 0;
     top: 50%;
     translate: 0 -50%;
+  }
+}
+
+/* A device bar's Record slot (device/capture-buttons.tsx): one button wide, and while recording as wide as its
+   timer and Stop, the width easing between; the side leaving blurs and fades out where it was as the other comes in. */
+@utility capture-record {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  overflow: clip;
+  overflow-clip-margin: 2px; /* Record's hover pill, 2px past its button */
+  interpolate-size: allow-keywords;
+  width: var(--spacing-control-sm);
+  transition: width var(--duration-capture-out) ease-in-out;
+  &[data-recording] {
+    width: fit-content;
+    transition-duration: var(--duration-capture-in);
+  }
+  & > .capture-swap {
+    transition-property: opacity, filter;
+    transition-duration: inherit;
+    transition-timing-function: inherit;
+  }
+  & > .capture-gone {
+    position: absolute;
+    inset-inline-start: 0;
+    opacity: 0;
+    filter: blur(8px);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & > .capture-swap {
+      transition: none;
+    }
+  }
+}
+
+/* A device bar's Stop (device/capture-buttons.tsx), Device Hub's as measured: no hover; held, its tint and square
+   darken at once. */
+@utility capture-stop {
+  background-color: var(--color-record-stop-fill);
+  color: var(--color-record-stop);
+  &:active {
+    background-color: var(--color-record-stop-fill-held);
+    color: var(--color-record-stop-held);
   }
 }
 
@@ -1171,6 +1228,13 @@
 @utility max-w-available {
   max-width: var(--available-width);
 }
+/* A select's list: its own most, or less where the room left is less. */
+@utility max-h-select-room {
+  max-height: min(var(--spacing-select), var(--available-height));
+}
+@utility max-w-select-room {
+  max-width: min(var(--spacing-select), var(--available-width));
+}
 @utility min-w-anchor {
   min-width: var(--anchor-width);
 }
@@ -1329,11 +1393,6 @@
   left: attr(data-left px, 0px);
   top: attr(data-top px, 0px);
 }
-/* An Android model's device art in its own finish (Pixel 10's is blue), shown graphite like the drawn bodies' rim, so
-   no phone's colour competes with the driving project's (owner, 7 Dec). Its side buttons are still read from the art. */
-@utility device-skin {
-  filter: grayscale(1) brightness(0.7);
-}
 @utility device-size {
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);
@@ -1342,6 +1401,8 @@
    is; a quarter turn swaps its box. */
 .device-screen {
   container-type: size;
+  /* The arrow over a device's screen, as over a real one, never the text cursor. */
+  cursor: default;
 }
 .device-video {
   position: absolute;
@@ -1439,26 +1500,33 @@
 @utility device-home {
   box-shadow: inset 0 0 0 attr(data-ring px, 1px) var(--color-device-home);
 }
-/* Pictures in picture (device/places.tsx): their area a size container, each at its corner, as wide as asked, never
-   taller than the chat less a 12px gap each end and the 36px bar above the phone, by its phone's own height to width
-   (data-ratio), nor wider than the chat less its gaps, so a short or narrow window can't lose an edge (D75). */
+/* A capture's banner (device/capture.tsx), Device Hub's "Screenshot Saved" as measured: 283pt wide; a grey glass that
+   reads as its own over light and dark screens; a white title; in over 190ms from 88% and blurred, out over 150ms the
+   same way, never sliding. */
+@utility capture-banner {
+  --color-material: oklch(0.6 0 0 / 50%);
+  width: 283px;
+  transition-property: opacity, scale, filter;
+  transition-duration: 190ms;
+  transition-timing-function: var(--ease-enter);
+  @starting-style {
+    opacity: 0;
+    scale: 0.88;
+    filter: blur(10px);
+  }
+  &[data-leaving] {
+    opacity: 0;
+    scale: 0.88;
+    filter: blur(10px);
+    transition-duration: 150ms;
+  }
+}
+@utility capture-banner-title {
+  color: white;
+}
+/* A mockup's live phone area (mockup/tab.tsx), a size container its page scales to. */
 @utility device-pips {
   container-type: size;
-}
-@utility device-pip {
-  left: attr(data-left px, auto);
-  right: attr(data-right px, auto);
-  top: attr(data-top px, auto);
-  bottom: attr(data-bottom px, auto);
-  width: attr(data-width px, auto);
-  max-width: min(calc((100cqh - 60px) / attr(data-ratio type(<number>), 2.111)), calc(100cqw - 24px));
-}
-/* Where a moving PiP would snap (places.tsx), in the window's pixels. */
-@utility device-spot {
-  left: attr(data-left px, 0px);
-  top: attr(data-top px, 0px);
-  width: attr(data-width px, 0px);
-  height: attr(data-height px, 0px);
 }
 /* A Browser tab's page laid out as a device, at the size it shows (browser/devtools.tsx); and DevTools' share beside
    or below it, along its frame's direction. */
@@ -1685,22 +1753,15 @@
   }
 }
 
-/* Something on a bar or in a list that is only sometimes there: it grows along data-axis while data-open. */
+/* Something on a bar or in a list that is only sometimes there: it grows in while data-open. */
 @utility bar-item {
   display: grid;
   grid-template-columns: 0fr;
   opacity: 0;
-  transition: grid-template-columns 200ms var(--ease-standard), grid-template-rows 200ms var(--ease-standard), opacity 200ms var(--ease-standard);
-  &[data-axis="y"] {
-    grid-template-columns: 1fr;
-    grid-template-rows: 0fr;
-  }
+  transition: grid-template-columns 200ms var(--ease-standard), opacity 200ms var(--ease-standard);
   &[data-open] {
     grid-template-columns: 1fr;
     opacity: 1;
-  }
-  &[data-axis="y"][data-open] {
-    grid-template-rows: 1fr;
   }
 }
 
@@ -1897,9 +1958,6 @@
   &[data-state="expanded"] {
     --sidebar-fold: 0;
   }
-  &:has([data-slot="awake-bulb"]) {
-    --toggle-room: calc(var(--spacing) * 35.5);
-  }
   /* Where the titlebar row's tabs start (titlebar-clear): the content card's edge, or past the toggle where that's
      further. Shown and hidden are its two ends, and the fold carries it straight between them, so it never doubles back. */
   & > .titlebar-clear {
@@ -2038,8 +2096,9 @@
   font-size: var(--text-xs);
 }
 /* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
-   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
-   tile to its slot. */
+   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. An add tile over the count
+   (data-more) takes the last row's free slot, or with none a narrow one every row makes room for, so nothing under
+   them moves. sidebar/tile-drag.ts moves each tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
@@ -2050,8 +2109,10 @@
     --tiles-most: 4;
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
+    --tiles-free: min(1, var(--tiles-rows) * var(--tiles-across) - var(--tiles));
+    --tiles-slot: calc((100cqw - var(--tiles-room, 0px) - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
     flex: none;
-    width: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
+    width: var(--tiles-slot);
     @container (width < 13.25rem) {
       --tiles-most: 3;
     }
@@ -2061,6 +2122,12 @@
     @container (width < 6.375rem) {
       --tiles-most: 1;
     }
+  }
+  &[data-more]:has(> [data-tile-slot="add"]) > * {
+    --tiles-room: calc((1 - var(--tiles-free)) * var(--spacing) * 7.25);
+  }
+  &[data-more] > [data-tile-slot="add"] {
+    width: calc(var(--tiles-free) * var(--tiles-slot) + (1 - var(--tiles-free)) * var(--spacing) * 5);
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
   & > [data-lifted] > * {
@@ -2075,7 +2142,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(var(--spacing) * 11.75);
+  height: calc(var(--spacing) * 9);
   padding-inline: var(--spacing);
   border-radius: var(--radius-surface);
   background-color: var(--color-fill);
@@ -2140,7 +2207,7 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Clear on the pinned's line (iKtFT): hovered, it says how many it archives. */
+/* Unpin on the pinned's line (iKtFT): hovered, its arrow lifts. */
 @utility sidebar-clear {
   display: flex;
   align-items: center;
@@ -2155,7 +2222,7 @@
   &:hover:not(:disabled) {
     color: var(--color-foreground);
     & > svg {
-      transform: translateY(2px);
+      transform: translateY(-2px);
     }
   }
   &:disabled {
@@ -2165,7 +2232,7 @@
     @apply focus-ring;
   }
 }
-/* Cancel and Clear, once the line asks in its place. */
+/* Cancel and Unpin, once the line asks in its place. */
 @utility sidebar-clear-answer {
   padding-inline: var(--spacing);
   border-radius: var(--radius-sm);
@@ -2175,19 +2242,6 @@
   }
   &:focus-visible {
     @apply focus-ring;
-  }
-}
-@utility sidebar-clear-more {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  transition:
-    max-width var(--duration-sidebar-clear) var(--ease-sidebar-quick),
-    opacity var(--duration-sidebar-clear);
-  :is(:hover, :focus-visible) > & {
-    max-width: calc(var(--spacing) * 20);
-    opacity: 1;
   }
 }
 /* A session row's Pin and Archive spring as they're pressed (sidebar/motion.ts press), in place of the kit's press. */
@@ -2271,6 +2325,16 @@
     @apply focus-ring;
   }
 }
+/* How much usage is gone, round the Library's icon at the foot. */
+@utility library-ring {
+  .sidebar-foot-button > & {
+    position: absolute;
+    inset: 0;
+    width: calc(var(--spacing) * 6.5);
+    height: calc(var(--spacing) * 6.5);
+    margin: auto;
+  }
+}
 /* A space's icon in the foot (erUtr): the one showing lit and a little larger, the others dimmed until pointed at. */
 @utility sidebar-space-icon {
   position: relative;
@@ -2328,23 +2392,6 @@
   height: 7px;
   border-radius: var(--radius-capsule);
   background-color: var(--color-link);
-  outline: 1.5px solid var(--color-ground);
-}
-/* The Inbox's count of sessions waiting on you, where a project shows its dot. */
-@utility sidebar-space-count {
-  position: absolute;
-  top: -1px;
-  inset-inline-start: 15px;
-  min-width: 13px;
-  height: 13px;
-  padding-inline: 3px;
-  border-radius: var(--radius-capsule);
-  background-color: var(--color-link);
-  color: var(--color-ground);
-  font-size: var(--text-badge);
-  font-weight: var(--font-weight-semibold);
-  line-height: 13px;
-  text-align: center;
   outline: 1.5px solid var(--color-ground);
 }
 /* The footer + button: fades and shrinks out while the New project page is open. */
@@ -2419,7 +2466,7 @@
   }
 }
 /* The Library at the window's edge: its 104 rail, a hairline, then its bare pane as wide as what it shows: a list alone
-   (Archive, Projects with none) 336; a list beside its detail, every other page, one width so a tile changes nothing,
+   (This Mac, Archive, Projects with none) 336; every other, one width so a tile changes nothing,
    the list's 296 and a reading width, but never past 90% of the window with the rail. */
 [data-library] {
   --library-pane-width: 21rem;
@@ -2434,6 +2481,11 @@
   padding-top: calc(var(--spacing) * 15.5);
   :root:is([data-fullscreen], [data-platform="win32"], [data-platform="linux"]) & {
     padding-top: calc(var(--spacing) * 3.5);
+  }
+  /* Its arrow back, as big as the parts' icons. */
+  & .sidebar-foot-button svg {
+    width: var(--spacing-icon-mark);
+    height: var(--spacing-icon-mark);
   }
 }
 /* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
@@ -2483,8 +2535,8 @@
     @apply focus-ring;
   }
 }
-/* A page in the Library's pane (library-pages.tsx): its list bare on the window's ground, one width in every page, what
-   it opens a card as the thread's, as Projects' list and the chosen project. */
+/* Settings in the Library's pane (settings/shell.tsx): its nav bare on the window's ground, its page a card as the
+   thread's, as Projects' list and the chosen project. */
 @utility library-sheet {
   & .page-card {
     background-color: transparent;
@@ -2504,6 +2556,15 @@
 @utility library-detail {
   border-radius: var(--radius-content-card);
   @apply space-tint;
+}
+/* A space's card in the Library's Spaces, in its own colour; lit while what's dragged would land on it. */
+@utility library-space {
+  border-radius: var(--radius-panel);
+  background-color: color-mix(in srgb, var(--tint) 45%, var(--color-background));
+  &[data-drop] {
+    outline: var(--focus-ring-width) solid var(--color-ring);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
 }
 /* The composer's usage ring track. */
 @utility usage-ring-track {

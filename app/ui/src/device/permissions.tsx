@@ -6,8 +6,8 @@ import { ask } from "../daemon";
 import { DEVICE_TOOL_WORDS as T, PERMISSIONS } from "../../../shared/device-tools";
 import { SURFACE } from "./menus";
 
-/** The device a card's menus are for, so a row of its own (Permissions) can ask Rust about it. */
-export const MenuDevice = createContext<string | undefined>(undefined);
+/** The device a card's menus are for and the chat they're in, so a row of its own (Permissions) can ask Rust about it. */
+export const MenuDevice = createContext<{ device: string; chat?: string } | undefined>(undefined);
 
 /**
  * The Device menu's Permissions for the app in front, whichever it is: Rust reads it as the action is sent (an empty
@@ -16,10 +16,10 @@ export const MenuDevice = createContext<string | undefined>(undefined);
  * device doesn't read as done, isn't shown as a success.
  */
 export function PermissionsMenu({ ios }: { ios: boolean; app?: string; apps: { id: string; name: string }[] }) {
-  const device = useContext(MenuDevice);
-  if (!device) return null;
+  const menu = useContext(MenuDevice);
+  if (!menu) return null;
   const send = (permission: string, action: string) =>
-    ask({ op: "sim_control", device, control: "permission", value: ["", permission, action] }, (reply) =>
+    ask({ op: "sim_control", device: menu.device, session: menu.chat, control: "permission", value: ["", permission, action] }, (reply) =>
       showToast(String(reply.ok ? reply.text : reply.error), { tone: !reply.ok ? "error" : String(reply.text).startsWith("Done") ? "success" : "neutral" }),
     );
   return (

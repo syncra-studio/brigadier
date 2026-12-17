@@ -71,7 +71,13 @@ pub(super) fn read_as(data: &Path, serial: &str, what: &str) -> Option<Value> {
         }
     });
     match read {
-        Ok(v) => Some(v),
+        Ok(v) => {
+            // This copy's, so its quit ends it and never another copy's.
+            if let Some(avd) = android::avd_name(serial) {
+                super::records::reader_started(data, serial, &avd);
+            }
+            Some(v)
+        }
         Err(why) => {
             eprintln!("brigadierd: Android's screen reader on {serial}: {why}");
             stop(serial);

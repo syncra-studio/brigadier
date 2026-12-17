@@ -9,8 +9,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod apps;
 mod kept;
 pub(super) mod view;
+
+pub(super) use apps::{install, launch, uninstall};
 
 pub(super) fn exe(name: &str) -> String {
     if cfg!(windows) {
@@ -47,7 +50,7 @@ pub(super) fn avd_home() -> Option<PathBuf> {
 pub(super) fn adb_exe() -> Result<PathBuf, String> {
     sdk()
         .map(|s| s.join("platform-tools").join(exe("adb")))
-        .ok_or("No Android SDK: install it in Extensions › Simulators.".into())
+        .ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Ask the owner to install it in Extensions › Simulators, then run this again.".into())
 }
 
 /// `adb <args>`'s output, or its words on a failure.
@@ -103,6 +106,11 @@ fn running_checked() -> Option<Vec<(String, String)>> {
     )
 }
 
+/// Whether Android on `serial` has finished starting: adb lists an emulator long before.
+pub(super) fn boot_done(serial: &str) -> bool {
+    shell(serial, &["getprop", "sys.boot_completed"], 10).is_ok_and(|b| b.trim() == "1")
+}
+
 /// The console requires a credential from the emulator's launch HOME. The guest knows its AVD too.
 pub(super) fn avd_name(serial: &str) -> Option<String> {
     let name = |output: String| {
@@ -130,6 +138,35 @@ pub(super) fn ini(text: &str, key: &str) -> Option<String> {
 /// else `<name>.avd` beside it.
 pub(super) fn avd_dir(home: &Path, name: &str, avd: &str) -> PathBuf {
     ini(avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from)
+}
+
+/// The live emulator holding AVD folder `at`, read as Android Studio does: the lock file it writes
+/// while it runs, a folder holding `pid` on Windows. Seen from its start, before adb lists it.
+pub(super) fn lock_pid(at: &Path) -> Option<i32> {
+    ["hardware-qemu.ini.lock", "userdata-qemu.img.lock"]
+        .iter()
+        .find_map(|f| {
+            let p = at.join(f);
+            let p = if p.is_dir() { p.join("pid") } else { p };
+            let text = fs::read_to_string(&p).ok()?;
+            let pid = (text.split(|c: char| !c.is_ascii_digit())).find(|n| !n.is_empty())?;
+            let pid = pid.parse().ok()?;
+            // Started before it wrote the lock: one a crash left names a pid since reused.
+            let wrote = fs::metadata(&p).ok()?.modified().ok()?;
+            let wrote = wrote
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_micros() as u64;
+            let p = brigadier_frames::procs::info(pid)?;
+            (!p.zombie && brigadier_frames::procs::wall_us(p.start_us) <= wrote).then_some(pid)
+        })
+}
+
+/// AVD `avd`'s own folder.
+pub(super) fn avd_folder(avd: &str) -> Option<PathBuf> {
+    let home = avd_home()?;
+    let text = fs::read_to_string(home.join(format!("{avd}.ini"))).ok()?;
+    Some(avd_dir(&home, avd, &text))
 }
 
 /// The AVDs, each with its serial while it runs.
@@ -167,117 +204,20 @@ pub(super) fn devices_checked() -> (Vec<Device>, bool) {
                         .map(String::from)
                 });
             let serial = up.iter().find(|(_, n)| *n == name).map(|(s, _)| s.clone());
+            let booted = serial.as_deref().is_some_and(boot_done);
             Some(Device {
                 name: ini(&config, "avd.ini.displayname").unwrap_or(name.replace('_', " ")),
                 udid: name,
                 os: format!("Android {}", level.unwrap_or("?".into())),
-                booted: serial.is_some(),
-                booting: false,
+                booted,
+                booting: !booted && (serial.is_some() || lock_pid(&at).is_some()),
                 serial,
+                used: None,
             })
         })
         .collect();
     all.sort_by(|a, b| a.name.cmp(&b.name));
     (all, ok)
-}
-
-/// The SDK's newest build-tools' aapt2, which reads an APK's package without installing it.
-fn aapt2() -> Option<PathBuf> {
-    let tools = sdk()?.join("build-tools");
-    let version = |p: &Path| -> Vec<u32> {
-        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        name.split(['.', '-'])
-            .filter_map(|n| n.parse().ok())
-            .collect()
-    };
-    let mut all: Vec<PathBuf> = (fs::read_dir(tools).ok()?.filter_map(Result::ok))
-        .map(|e| e.path().join(exe("aapt2")))
-        .filter(|p| p.is_file())
-        .collect();
-    all.sort_by_key(|p| p.parent().map(version));
-    all.pop()
-}
-
-/// `apk`'s package, read from the file before anything is installed: from its manifest (apk.rs), else by
-/// build-tools' aapt2 when the SDK has them.
-pub(super) fn apk_package(apk: &str) -> Result<String, String> {
-    if let Some(p) = super::apk::package(apk) {
-        return Ok(p);
-    }
-    let unread = format!(
-        "Not installed: {apk} doesn't read as an APK: its AndroidManifest.xml names no package."
-    );
-    let tool = aapt2().ok_or(unread.clone())?;
-    let o = setup::run(Command::new(tool).args(["dump", "packagename", apk]), 30)?;
-    let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    match o.status.success() && !out.is_empty() && !out.contains(char::is_whitespace) {
-        true => Ok(out),
-        false => {
-            let err = String::from_utf8_lossy(&o.stderr);
-            let line = err.lines().find(|l| !l.trim().is_empty());
-            Err(line.map_or(unread, |l| {
-                format!("Not installed: {apk} doesn't read as an APK: {}", l.trim())
-            }))
-        }
-    }
-}
-
-/// Whether `package` is on the device; an error when the device didn't say, never a guess.
-pub(super) fn has(serial: &str, package: &str) -> Result<bool, String> {
-    let out = shell(serial, &["pm", "list", "packages", package], 30)?;
-    Ok(out
-        .lines()
-        .any(|l| l.trim() == format!("package:{package}")))
-}
-
-/// Installs `apk`; its package, read from the APK before installing and found on the device after,
-/// and whether it wasn't there before.
-pub(super) fn install(serial: &str, apk: &str) -> Result<(String, bool), String> {
-    let package = apk_package(apk)?;
-    // Ours to uninstall later only once the device said it wasn't there.
-    let had = has(serial, &package)?;
-    let out = adb(&["-s", serial, "install", "-r", "-t", apk], 300)?;
-    if !out.contains("Success") {
-        let line = out.lines().rev().find(|l| !l.trim().is_empty());
-        return Err(format!(
-            "adb install: {}",
-            line.unwrap_or("it failed").trim()
-        ));
-    }
-    match has(serial, &package)? {
-        true => Ok((package, !had)),
-        false => Err(format!(
-            "adb install said Success, but {package} isn't on the device."
-        )),
-    }
-}
-
-/// Whether `package` is off the device now, uninstalled here or already gone.
-pub(super) fn uninstall(serial: &str, package: &str) -> bool {
-    adb(&["-s", serial, "uninstall", package], 60).is_ok_and(|o| o.contains("Success"))
-        || has(serial, package) == Ok(false)
-}
-
-/// Starts `package` fresh at its launcher activity; its pid.
-pub(super) fn launch(serial: &str, package: &str) -> Result<String, String> {
-    let found = shell(
-        serial,
-        &["cmd", "package", "resolve-activity", "--brief", package],
-        30,
-    )?;
-    let Some(activity) = found.lines().rev().map(str::trim).find(|l| l.contains('/')) else {
-        return Err(format!(
-            "Not sent: {package} has no launcher activity on this device: is it installed?"
-        ));
-    };
-    let out = shell(serial, &["am", "start", "-W", "-S", "-n", activity], 60)?;
-    if let Some(e) = out.lines().find(|l| l.starts_with("Error")) {
-        return Err(format!("am start: {}", e.trim()));
-    }
-    Ok(shell(serial, &["pidof", package], 10)
-        .unwrap_or_default()
-        .trim()
-        .into())
 }
 
 pub(super) fn open(serial: &str, url: &str) -> Result<(), String> {
@@ -419,10 +359,14 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
             };
             let (x1, y1, x2, y2) = (n(&a[0]), n(&a[1]), n(&b[0]), n(&b[1]));
             match p.len() {
-                1 => kept::run(serial, &["input", "tap", &x1, &y1], 15)?,
+                // A double-tap's taps too, though each `input` is slow enough that Android may
+                // see two taps.
+                1 => (0..req["taps"].as_u64().unwrap_or(1).max(1)).try_for_each(|_| {
+                    kept::run(serial, &["input", "tap", &x1, &y1], 15).map(drop)
+                })?,
                 _ => {
                     let ms = n(&req["ms"]);
-                    kept::run(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
+                    kept::run(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30).map(drop)?
                 }
             };
         }

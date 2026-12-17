@@ -8,7 +8,7 @@ type Press = Pick<Input, "type" | "key" | "code" | "meta" | "control" | "alt" | 
 
 /** ⌘ and the key, as the character it types: a menu accelerator follows the layout, not the physical key. */
 const COMMAND: Record<string, string> = {
-  t: "compose", w: "close", l: "address", f: "find", g: "find-next", r: "reload",
+  t: "new", w: "close", l: "address", f: "find", g: "find-next", r: "reload",
   "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", "0": "zoom-reset",
   "[": "back", "]": "forward",
   k: "search", j: "terminal", d: "pin",
@@ -21,7 +21,7 @@ const COMMAND_SHIFT: Record<string, string> = {
   l: "library", u: "scheduled", m: "new-note", e: "show-files", a: "archive", k: "clear", p: "command-palette", b: "focus-sidebar",
 };
 const COMMAND_ALT: Record<string, string> = {
-  t: "new-tab", w: "close-others",
+  w: "close-others",
   arrowleft: "previous-tab", arrowright: "next-tab",
   arrowup: "previous-session", arrowdown: "next-session",
   a: "next-waiting", b: "right-panel", p: "pin", r: "rename",

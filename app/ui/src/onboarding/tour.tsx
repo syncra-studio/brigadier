@@ -47,7 +47,7 @@ const BEATS: readonly Beat[] = [
   { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's icon below it.", done: (from) => spaceHere() !== from },
   // The whole sidebar lit, so its button takes the click and its list the swipe.
   { stop: 3, target: SIDEBAR, side: "right", title: "Open the Library.", line: `Its button, ${keysOf("library")[0]}, or swipe right past the first space.`, when: () => !libraryOpen(), done: libraryOpen },
-  { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "Projects, pull requests, notes, extensions and Settings." },
+  { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "This Mac, spaces, projects, archived chats and Settings." },
   { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals, web pages and pull requests, as tabs." },
   { stop: 5, target: '[data-slot="composer-status-slot"]', side: "below", title: "Workers take it from there.", line: "Each in its own worktree, side by side. Live work shows what every one is doing." },
   { stop: 6, side: "below", title: "A rival checks the work.", line: "Another company's agent checks risky changes before they reach you." },

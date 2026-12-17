@@ -231,7 +231,10 @@ fn stop(data: &Path, id: &str, by: &str) -> io::Result<()> {
     // `owner.lock` directly without redundant socket connection attempts or release waits.
     let dead = owner::state(data, id) == fold::Owner::Dead;
     if dead && let Ok(Some(unowned)) = brigadier_frames::take_lock(&dir.join("owner.lock")) {
-        core::background::end_left(&dir)?;
+        // A delete's own end runs right after, with no host to start anything between.
+        if by != "delete" {
+            core::background::end_left(&dir)?;
+        }
         drop(unowned);
         crate::tabs::terminal::stop_all(data, id);
         return Ok(());
@@ -252,6 +255,19 @@ fn stop(data: &Path, id: &str, by: &str) -> io::Result<()> {
 /// One session's delete: its host stops, then core deletes it, recording its intent first. One
 /// whose folder went meanwhile, by another delete, is done [D35].
 pub(crate) fn delete(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Value> {
+    let done = unswept(data, id, drop, by);
+    swept(data);
+    done
+}
+
+/// Delete's leftovers elsewhere, Home's files and reviews: once for a whole family's delete.
+pub(crate) fn swept(data: &Path) {
+    crate::attach::sweep_home(data);
+    crate::workers::prune_reviews(data);
+}
+
+/// The same, without `swept`.
+pub(crate) fn unswept(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Value> {
     let dir = core::session_dir(data, id);
     match delete_one(data, id, drop, by) {
         Err(e) if e.kind() == io::ErrorKind::NotFound && !dir.join("session.json").exists() => {
@@ -281,10 +297,8 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
         Ok(f) => f,
         Err(e) => return session::unbegin_delete(&spec.dir).and(Err(e)),
     };
-    crate::attach::sweep_home(data);
     let reply = session::delete(&spec, &f.fold, drop);
     if reply["ok"] == true {
-        crate::workers::prune_reviews(data);
         // Gone already: a pins file that can't be written only leaves a tile the app hides.
         let _ = crate::pins::drop_session(data, id);
         let _ = core::spaces::drop_session(data, id);

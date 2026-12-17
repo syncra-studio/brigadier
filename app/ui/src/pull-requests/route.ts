@@ -1,6 +1,5 @@
 import { view } from "../daemon";
 import { store } from "../onboarding/api";
-import { openInPlace } from "../sidebar/in-place";
 
 /*
  * The Pull Requests page [D159 D194]: `#pull-requests`, and `#pull-requests/<ref>` with a PR open, its
@@ -21,14 +20,11 @@ export const prPageHash = (ref = "") => (ref ? `${PREFIX}/${encodeURIComponent(r
 import type { PrRow } from "../../../shared/pull-requests";
 export type { PrRow } from "../../../shared/pull-requests";
 
-/** The PR open in the Library's pane, "" with none; null while that page isn't showing there. */
-export const prInPane = store<string | null>(null);
-/** The same of the page wherever it's in front: its sheet, else the Library's pane. */
-export const prInFront = (): string | null => prPageOf(window.location.hash) ?? prInPane.get();
+/** The PR open on the page, "" with none; null while the page isn't in front. */
+export const prInFront = (): string | null => prPageOf(window.location.hash);
 
-/** Shows PR `ref`, or the list alone: in the Library's pane where it shows, else on the sheet. */
+/** Shows PR `ref`, or the list alone. */
 export function showPr(ref = ""): void {
-  if (prPageOf(window.location.hash) === null && openInPlace("pulls", ref)) return;
   window.location.hash = prPageHash(ref);
 }
 

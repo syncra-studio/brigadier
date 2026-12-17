@@ -4,7 +4,7 @@
 use crate::sim::android;
 use serde_json::{Value, json};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the emulator's GPS reports after a place was sent to it: apps asking for the location get it.
 pub(super) fn gps(grpc: &dyn Fn(&str, Value) -> Result<Value, String>, what: &str) -> String {
@@ -147,4 +147,37 @@ pub(super) fn trimmed(s: &str, package: &str) -> Option<u32> {
             .parse()
             .ok()
     })
+}
+
+/// Whether the media stream plays aloud: Android's mute, as its volume panel's, is the Sound switch.
+pub(super) fn sound(s: &str) -> Option<bool> {
+    let out = android::shell(s, &["cmd", "audio", "is-stream-mute", "3"], 10).ok()?;
+    Some(out.trim() == "false")
+}
+
+pub(super) fn read(ok: bool, now: &str) -> String {
+    match ok {
+        true => format!("Done: {now}."),
+        false => format!("Sent: asked for it, but {now}."),
+    }
+}
+
+pub(super) fn onoff(v: Option<bool>) -> &'static str {
+    match v {
+        Some(true) => "on",
+        Some(false) => "off",
+        None => "unread",
+    }
+}
+
+/// The first read that's `done`, else the last at `secs`.
+pub(super) fn settle<T>(read: impl Fn() -> T, done: impl Fn(&T) -> bool, secs: u64) -> T {
+    let until = Instant::now() + Duration::from_secs(secs);
+    loop {
+        let now = read();
+        if done(&now) || Instant::now() > until {
+            return now;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
 }

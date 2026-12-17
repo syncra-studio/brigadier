@@ -303,7 +303,7 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
       }
       // Behind its rounded corners, what's under the clipping element: the nearest cut outside it.
       const outside = [...found.keys()].find((element) => round && !round.contains(element) && element !== round && solid(colourOf(element)));
-      const colour = channels(outside ? colourOf(outside) : base);
+      const colour = outside ? [...channels(colourOf(outside)), 255] : [...channels(base), clear(base) ? 0 : 255];
       const key = JSON.stringify([rect, clip, radius, turn.current.turn, devicePixelRatio, order, colour, base]);
       if (key === last && !cutsChanged) return false;
       if (cutsChanged) {
@@ -315,7 +315,7 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
         cut = found;
       }
       if (key !== last) {
-        to.show({ id, device, rect: [rect.x, rect.y, rect.w, rect.h], clip: [clip.x, clip.y, clip.w, clip.h], radius, turn: turn.current.turn, colour, base: channels(base), order });
+        to.show({ id, device, rect: [rect.x, rect.y, rect.w, rect.h], clip: [clip.x, clip.y, clip.w, clip.h], radius, turn: turn.current.turn, colour, base: [...channels(base), clear(base) ? 0 : 255], order, page: [innerWidth, innerHeight] });
         last = key;
       }
       return true;

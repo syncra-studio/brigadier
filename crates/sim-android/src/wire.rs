@@ -21,6 +21,7 @@ pub(super) fn reply(req: &Value, done: Result<Value, String>) {
         if req["view"].is_string() && (body["ok"] == false || req["confirm"] == true) {
             body["ev"] = "input".into();
             body["view"] = req["view"].clone();
+            body["op"] = req["op"].clone();
             line(&body);
         }
     } else {

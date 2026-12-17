@@ -11,7 +11,10 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod pick;
 mod start;
+pub(crate) use pick::{chose, pick};
+use pick::{fit, has_effort};
 pub(crate) use start::{
     check_first_login, check_start, fits, prepare_start, saved_model, start_account, start_backend,
     start_cwd,
@@ -270,14 +273,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     Ok(json!({"ok": true, "groups": groups, "cached": !fresh}))
 }
 
-fn has_effort(model: &Value, effort: &str) -> bool {
-    model["efforts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|e| e == effort)
-}
-
 /// `set <session> --agent B --model M [--effort E] [--fast] --op OP` [D129]: the
 /// conversation's own agent takes M, E and the fast tier (where M has one) live [D17];
 /// another agent is picked, and the next message goes to it in a new conversation with the
@@ -401,14 +396,19 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let (model, effort, same) = match found.cloned() {
         Some(x) => (x, effort, true),
         None => match fallback().filter(|_| asked.is_some()) {
-            Some(x) => (x, None, false),
+            Some(x) => (x, effort, false),
             None => return refuse("no_model", "That model isn't available here."),
         },
     };
     let model = &model;
     let m = model["id"].as_str().unwrap_or(m);
-    // Another login asked for drops an effort or Fast its model lacks there: the CLI's own [D226].
-    let effort = effort.filter(|e| asked.is_none() || has_effort(model, e));
+    // Another login asked for takes the nearest effort its model has there, and drops a Fast it lacks [D226].
+    let fitted = asked.and(effort).and_then(|e| fit(model, e));
+    let effort = if asked.is_some() {
+        fitted.as_deref()
+    } else {
+        effort
+    };
     // No effort: the CLI's own default.
     if effort.is_some_and(|e| !has_effort(model, e)) {
         return refuse("no_effort", "That effort isn't one this model has.");
@@ -489,6 +489,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     owner::ensure(data, &spec)?;
     owner::call(data, id, json!({"op": "note", "data": note}))?;
+    chose(data, &spec, b, m, effort, fast);
     // A running turn takes a new effort now; a new model waits for the next [session-design-research
     // D103]. Saved either way: what its agent didn't take goes with the next message.
     let _ = crate::control::held_level(&spec.dir).and_then(|_one| {

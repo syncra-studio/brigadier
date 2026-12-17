@@ -27,20 +27,36 @@ pub fn show(data: &Path, me: &str, what: &str) -> Value {
             "Only a file of your checkout (path[:line]) or an http(s) address can be shown, not {what:?}. To show an .html file rendered, serve it and show its address."
         ));
     }
+    // A video plays in the reply itself, from anywhere on disk, git or not; a picture outside the
+    // checkout shows there from this session's or its workers' own folders (a screenshot in tmp).
+    let file = Path::new(path);
+    let in_reply = |what: &str, alt: &str, does: &str| {
+        let line = crate::sim::shown(alt, path);
+        json!({"ok": true, "text": format!("{what} isn't shown in a tab: put {line} in your reply and it {does} there.")})
+    };
+    if !web && file.is_absolute() && crate::attach::video(file) {
+        return in_reply("A video", "Video", "plays");
+    }
+    let picture = || {
+        file.is_absolute()
+            && (brigadier_core::message::is_image(file) || crate::attach::svg(file))
+            && brigadier_core::session::artifact_root(data, me, file).is_some()
+    };
     let tab = format!("t-{}", crate::control::new_cid());
     let mut args: Vec<String> = if web {
         ["tabs", me, "open", &tab, "browser", what]
             .map(String::from)
             .into()
     } else {
-        let file = match relative(data, me, path.trim_start_matches("./").into()).and_then(|rel| {
-            let root = git::checkout(data, &git::Target::Session(me))
-                .map_err(|_| {
-                    std::io::Error::other(
-                        "Only a file of a git checkout can be shown, and your folder isn't one.",
-                    )
-                })?
-                .root;
+        let root = git::checkout(data, &git::Target::Session(me))
+            .map(|c| c.root)
+            .map_err(|_| {
+                std::io::Error::other(
+                    "Only a file of a git checkout can be shown, and your folder isn't one.",
+                )
+            });
+        let file = match root.and_then(|root| {
+            let rel = relative(data, me, path.trim_start_matches("./").into())?;
             match root.join(&rel).is_file() {
                 true => Ok(rel),
                 false => Err(std::io::Error::other(format!(
@@ -49,6 +65,9 @@ pub fn show(data: &Path, me: &str, what: &str) -> Value {
             }
         }) {
             Ok(file) => file,
+            Err(_) if picture() => {
+                return in_reply("A picture outside your checkout", "Picture", "shows");
+            }
             Err(e) => return refuse(e.to_string()),
         };
         ["tabs", me, "file", &tab, &file, line, "keep"]

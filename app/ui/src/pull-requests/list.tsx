@@ -16,7 +16,6 @@ import { Avatar } from "../landing/pr-parts";
 import { Login } from "../projects/settings";
 import { SearchField } from "../settings/archived-toolbar";
 import { useStored } from "../sidebar/sidebar";
-import { ALL as INBOX_ID, spaceHere } from "../sidebar/here";
 import { spaceProject } from "../home/start";
 import { ALL, inProject, useScoped, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
@@ -53,9 +52,9 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   const [typed, setTyped] = useState("");
   const words = useSettled(typed.trim());
   const { daemon, projects } = useDaemon();
-  // Opened from a space, the project New chat would take there; from the Inbox, the pick kept. Read once, as New chat reads it.
+  // Opened from a space, the project New chat would take there, else the pick kept. Read once, as New chat reads it.
   useEffect(() => {
-    const project = spaceHere() !== INBOX_ID && spaceProject();
+    const project = spaceProject();
     if (project && project !== pick.project) setPick({ ...pick, project });
   }, []);
   // With no account picked, the project's own, as its Pull requests tab was preset.

@@ -7,7 +7,7 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects, useRows } from "../daemon";
-import { Archive, Chat, ChevronRight, DotsHorizontal, FolderPlus, PauseCircle, Pencil, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
+import { Archive, Chat, ChevronRight, DotsHorizontal, EyeOff, FolderPlus, PauseCircle, Pencil, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
 import { Stop, Trash } from "../icons/thread";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
@@ -24,10 +24,9 @@ import { Clock } from "../icons/source";
 import { editInPage, newSchedule, openScheduled, openWaiting, useWaiting, waitingOf } from "../scheduled/route";
 import { archiveSchedule, deleteSchedule, editSchedule, runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { placeOf } from "./drop";
-import { ALL } from "./here";
-import { AutoFolder, closedIn, Drawer, FromSpace, openChat, QuietLine, WaitsMark } from "./live-parts";
+import { AutoFolder, Drawer, openChat, QuietLine, WaitsMark } from "./live-parts";
 import { HIDE_ON_HOVER, SidebarMark, stepIn } from "./row";
-import { newFolder, useSpaces } from "./spaces";
+import { hideLive, newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { rankSchedules, type ScheduleStand } from "../../../shared/live-folders";
 import { atWords, endWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
@@ -35,8 +34,8 @@ import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
 /*
- * Scheduled, a folder a slide has by itself: a space's are its projects' schedules, the Inbox's every one; none where
- * there are none. And a schedule's runs kept in a folder of their own. Both read off the schedules as Rust keeps them.
+ * Scheduled, a folder a space has by itself: its projects' schedules, and the loose ones whose chats start in it; none
+ * where there are none. And a schedule's runs kept in a folder of their own. Both read off the schedules as Rust keeps them.
  */
 
 /** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
@@ -133,7 +132,7 @@ const goingWords = (since: number, now: number) => tookWords(Math.max(now - sinc
  * first. With more runs than one it is a folder: a click unfolds them all under it, newest first. Its menu is the
  * schedule's own, each run keeping a chat's; Archive and Delete take the schedule with every chat it started.
  */
-function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: boolean; active: string | null; row: RowOf }) {
+function ScheduleRow({ listed, active, row }: { listed: Listed; active: string | null; row: RowOf }) {
   const { schedule, stand, run } = listed;
   const now = useNow();
   const rows = useRows() ?? [];
@@ -228,7 +227,6 @@ function ScheduleRow({ listed, badged, active, row }: { listed: Listed; badged: 
                 <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
               )}
               <span className="min-w-0 flex-1 truncate">{title}</span>
-              {badged && space && <FromSpace space={space} />}
               <span className={cx("me-0.5 flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>{end}</span>
             </NavRow>
           <RowActionsSlot thread>
@@ -318,28 +316,26 @@ function RenameSchedule({ schedule, onClose }: { schedule: Schedule; onClose: ()
 
 type RowOf = (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
 
-const closed = closedIn("scheduled.folded");
-
 export function ScheduledFolder({ space, active, row }: { space: string; active: string | null; row: RowOf }) {
   const projects = useDaemonProjects();
   const rows = useRows();
-  const { ofProject } = useSpaces();
+  const { list, ofProject } = useSpaces();
   const { schedules } = useScheduled();
   const inside = (each: Schedule) => {
     const project = projects?.find((one) => one.id === flagValue(each.start, "--project"));
-    return space === ALL || (project && ofProject(project) === space);
+    const own = flagValue(each.start, "--space");
+    return space === (project ? ofProject(project) : (list.find((one) => one.id === own) ?? list[0]!).id);
   };
   const listed = rankSchedules(projects ? (schedules ?? []).filter((each) => !each.archived && inside(each)) : [], rows ?? []);
-  const open = !closed.use().includes(space);
+  const own = list.find((one) => one.id === space);
   const top = listed[0]?.stand;
   return (
     <AutoFolder
       kind="runs"
+      space={space}
       title={SCHEDULE_WORDS.title}
-      shown={listed.length > 0}
+      shown={listed.length > 0 && !own?.hidden_live?.includes("runs")}
       ready={Boolean(schedules && projects)}
-      open={open}
-      onToggle={() => closed.toggle(space)}
       count={listed.length}
       mark={(top === "needs" || top === "running") && <StandMark stand={top} />}
       menu={
@@ -352,10 +348,15 @@ export function ScheduledFolder({ space, active, row }: { space: string; active:
             <Plus />
             {SCHEDULE_WORDS.new}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void (own && hideLive(own, "runs", true))}>
+            <EyeOff />
+            Hide folder
+          </DropdownMenuItem>
         </>
       }
     >
-      {listed.map((each) => <ScheduleRow key={each.schedule.id} listed={each} badged={space === ALL} active={active} row={row} />)}
+      {listed.map((each) => <ScheduleRow key={each.schedule.id} listed={each} active={active} row={row} />)}
     </AutoFolder>
   );
 }

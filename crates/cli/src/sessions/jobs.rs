@@ -219,8 +219,9 @@ pub(crate) fn quit(data: &Path) -> Value {
         let _ = owner::release(data, id);
     }
     crate::tabs::terminal::stop_every(data);
-    crate::sim::quit(data);
+    devices_quit(data);
     stop_daemon(data);
+    crate::sim::end_clipboard_syncs(data);
     json!({"ok": true})
 }
 
@@ -248,6 +249,21 @@ pub(crate) fn quit_check(data: &Path) -> Value {
         background += live.left.len() + crate::tabs::terminal::shell::running(data, &id).len();
     }
     json!({"chats": chats, "workers": workers, "background": background})
+}
+
+/// The daemon ends its device work, recordings saved whole and the devices it booted shut down,
+/// as only it knows what runs on them; with no daemon to ask, it's done here.
+fn devices_quit(data: &Path) {
+    use brigadier_frames::wire;
+    let sock = data.join("daemon.sock");
+    // Recordings pulled off emulators and devices shut down one by one: minutes at most.
+    let asked = wire::connect_daemon(&sock, Duration::from_secs(5)).and_then(|mut c| {
+        c.set_timeout(Some(Duration::from_secs(300)))?;
+        c.call(&json!({"id": 1, "op": "sim_quit"}))
+    });
+    if !asked.is_ok_and(|r| r["ok"] == true) {
+        crate::sim::quit(data);
+    }
 }
 
 /// The data folder's daemon, as a newer build replaces it: TERM, then KILL once 2s pass with its

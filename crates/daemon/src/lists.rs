@@ -115,6 +115,8 @@ pub(crate) fn publish(
     // them again, from the cache, at once [D213].
     let usage = brigadier::usage::stamp(data);
     let routing = brigadier::routing::stamp(data);
+    let picks = brigadier_core::picks::read(data);
+    let picks_moved = picks != s.picks;
     let flipped = indexing.is_some_and(|i| i != s.indexing);
     s.indexing = indexing.unwrap_or(s.indexing);
     let delta = flipped
@@ -126,6 +128,7 @@ pub(crate) fn publish(
         || inbox_moved
         || folders_moved
         || pulls_moved
+        || picks_moved
         || lid.as_ref().is_some_and(|lid| s.lid != *lid)
         || usage != s.usage
         || routing != s.routing;
@@ -159,6 +162,10 @@ pub(crate) fn publish(
     if pulls_moved {
         update["pull_prefs"] = json!(saved.pull_prefs);
     }
+    if picks_moved {
+        update["picks"] = json!(picks);
+        s.picks = picks;
+    }
     s.spaces = saved;
     let update = update.to_string();
     let mut subs = std::mem::take(&mut s.subs);
@@ -187,7 +194,7 @@ pub(crate) fn snapshot(re: &Value, s: &State) -> String {
     let (rows, projects) = (s.rows.values(), s.projects.values());
     json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
         "spaces": s.spaces.spaces, "inbox": s.spaces.inbox(), "folders": s.spaces.folders,
-        "pull_prefs": s.spaces.pull_prefs, "lid": s.lid,
+        "pull_prefs": s.spaces.pull_prefs, "lid": s.lid, "picks": s.picks,
         "indexing": s.indexing, "usage": s.usage, "routing": s.routing})
     .to_string()
 }

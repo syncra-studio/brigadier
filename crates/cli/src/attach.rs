@@ -135,7 +135,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         // the page to show from there, so it goes with the session [D35, D290]; for `view`, any file a phone opens
         // read only, a PDF in QuickLook [D146]. `at` is its file, or the copy once that's gone.
         // `peek` is the same for a link's click on this Mac, under `peeked/`, which only this Mac's page reads: no
-        // file outside the project is handed to a phone. `hover` is its hover card's: what is there now, kept ten minutes.
+        // file outside the project is handed to a phone; a video too, which its reply plays there. `hover` is its
+        // hover card's: what is there now, kept ten minutes.
         verb @ ("view" | "peek" | "hover") => {
             let asked = arg(args, 3)?;
             if owner == HOME_DRAFT {
@@ -143,10 +144,10 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             }
             let path = named(data, owner, asked);
             let at = path.as_ref().filter(|p| p.is_file());
-            let Some(name) = Path::new(asked)
-                .file_name()
-                .filter(|n| verb == "view" || is_image(n.as_ref()) || svg(n.as_ref()))
-            else {
+            let Some(name) = Path::new(asked).file_name().filter(|n| {
+                let n = Path::new(n);
+                verb == "view" || is_image(n) || svg(n) || (verb == "peek" && video(n))
+            }) else {
                 return Ok(json!({"ok": false, "error": "This isn't an image to show.", "at": at}));
             };
             // By the path as asked, so a copy is found with its checkout gone too.
@@ -195,11 +196,9 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 Some(Ok((meta, _))) if meta.is_file() && meta.len() > most => {
                     let mut reply = too_large();
                     if peek {
-                        reply["error"] = format!(
-                            "This image is too large to show (maximum {} MB)",
-                            most >> 20
-                        )
-                        .into();
+                        reply["error"] =
+                            format!("This file is too large to show (maximum {} MB)", most >> 20)
+                                .into();
                     }
                     reply["at"] = json!(at);
                     return Ok(reply);
@@ -323,6 +322,12 @@ pub(crate) fn svg(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }
 
+/// A video the Mac's page plays where a reply names it (a device's recording): `peek` only.
+pub(crate) fn video(path: &Path) -> bool {
+    (path.extension().and_then(|e| e.to_str()))
+        .is_some_and(|e| ["mp4", "mov", "webm"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// Where an image's path, as a message writes it, is on disk: whole or under `~/`, anywhere; else inside the session's
 /// checkout, never out of it, where a bare name is found as its refs find it [D251].
 fn named(data: &Path, owner: &str, asked: &str) -> Option<PathBuf> {
@@ -382,7 +387,7 @@ pub(crate) fn copy_whole(file: &Path, to: &Path) -> io::Result<()> {
     fs::rename(&part, to)
 }
 
-/// The largest image the Mac's own page shows from a link's path (`peek`).
+/// The largest image or video the Mac's own page shows from a link's path (`peek`).
 const VIEW_MAX: u64 = 64 << 20;
 
 /// The old app's words for a file over the app's ceiling [D2022 #14].

@@ -2,6 +2,8 @@
 //! [D50]. A lead's device driving goes to a worker, unless the user asked the lead [D21, D22].
 
 use super::*;
+use brigadier_core::adapters::guard::asked::{self as asked, confirmed_questions};
+use brigadier_core::archive::{plain, quoted, user_said};
 
 /// The effective `(agent, model, routed_job, unasked_model)` from `check`.
 pub(super) type Checked = (
@@ -244,76 +246,6 @@ fn token_window(haystack: &[String], want: &[String]) -> bool {
     false
 }
 
-/// Whether a user's answer to a question card clearly approves the proposed action.
-fn affirmative(answer: &str) -> bool {
-    let toks = tokens(answer);
-    let first = toks.first().map(String::as_str).unwrap_or("");
-    let second = toks.get(1).map(String::as_str).unwrap_or("");
-    matches!(
-        first,
-        "yes"
-            | "yeah"
-            | "yep"
-            | "yup"
-            | "sure"
-            | "ok"
-            | "okay"
-            | "confirm"
-            | "confirmed"
-            | "approved"
-            | "approve"
-            | "allow"
-            | "proceed"
-            | "agreed"
-            | "agree"
-    ) || matches!(
-        (first, second),
-        ("go", "ahead") | ("do", "it") | ("sounds", "good") | ("please", "do") | ("go", "for")
-    )
-}
-
-/// Question card prompt texts that the human user affirmatively answered in session `dir`
-/// (excluding Overnight, parent, or reviewer auto-answers).
-fn confirmed_questions(dir: &Path) -> Vec<String> {
-    let mut cards = std::collections::HashMap::<String, Vec<String>>::new();
-    let mut confirmed = vec![];
-    let _ = core::rewind::read_active(dir, |i| {
-        if i["kind"] == "question"
-            && let Some(id) = i["id"].as_str()
-        {
-            let mut texts: Vec<String> = (i["request"]["items"].as_array().into_iter().flatten())
-                .filter_map(|q| q["text"].as_str().map(str::to_lowercase))
-                .collect();
-            if texts.is_empty() {
-                let t = str_of(i, "text");
-                if !t.is_empty() {
-                    texts.push(t.to_lowercase());
-                }
-            }
-            cards.insert(id.into(), texts);
-        } else if i["kind"] == "input"
-            && i["origin"] == "user"
-            && i["control"]["kind"] == "answer"
-            && i["control"]["by"].is_null()
-            && let Some(req) = i["control"]["request"].as_str()
-            && let Some(prompts) = cards.get(req)
-        {
-            if let Some(reply) = i["control"]["reply"].as_str() {
-                if affirmative(reply) {
-                    confirmed.extend(prompts.iter().cloned());
-                }
-            } else if let Some(answers) = i["control"]["answers"].as_array() {
-                for (prompt, ans) in prompts.iter().zip(answers.iter()) {
-                    if ans.as_str().is_some_and(affirmative) {
-                        confirmed.push(prompt.clone());
-                    }
-                }
-            }
-        }
-    });
-    confirmed
-}
-
 /// Whether `text` holds `name` as words of its own: "opus" in "use opus.", not in "opuses" or
 /// "opus-mini".
 fn words(text: &str, name: &str) -> bool {
@@ -321,27 +253,6 @@ fn words(text: &str, name: &str) -> bool {
     (text.match_indices(name)).any(|(at, _)| {
         edge(text[..at].chars().next_back()) && edge(text[at + name.len()..].chars().next())
     })
-}
-
-/// What the user still says in session `dir`, lowercased: their messages and card answers, none a
-/// rewind dropped.
-fn user_said(dir: &Path) -> Vec<String> {
-    let mut all = vec![];
-    let _ = core::rewind::read_active(dir, |i| {
-        if i["kind"] == "input" && i["origin"] == "user" {
-            let text = core::archive::answer(i).unwrap_or_else(|| str_of(i, "text").into());
-            all.push(text.to_lowercase());
-        }
-    });
-    all
-}
-
-/// Normalized lowercase text with collapsed whitespace, for matching `--asked` quotes.
-fn plain(t: &str) -> String {
-    t.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
 }
 
 /// Whether `text` names `agent` by its id, short label or full label.
@@ -380,7 +291,7 @@ pub(super) fn agent(
             let n = q.split(' ').filter(|w| !w.is_empty()).count();
             n >= 3 || (n >= 2 && names_agent(q, agent))
         });
-    if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| plain(t).contains(&q))) {
+    if quoted.is_some_and(|q| user_said(&parent.dir).iter().any(|t| t.contains(&q))) {
         return Ok(Some(agent.into()));
     }
     if from_model {
@@ -398,29 +309,62 @@ pub(super) fn agent(
 
 /// A lead's computer use, simulator driving or page driving goes to a worker on the job whose line
 /// names the first of `words` that one names [D21, D22]: that job, or None when the lead runs it.
-/// The lead runs it when the user asked it to: `--asked "<their words>"`, three or more of them as
-/// they wrote them in this session (Brigadier can't judge intent; the line says when to use it). The
-/// default jobs can't be removed, so `job_for` always has one.
+/// The lead runs it when the user told it to do it itself: `lead_asked`. The default jobs can't be
+/// removed, so `job_for` always has one.
 pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String]) -> Option<String> {
     let spec = core::load(data, me).ok().filter(|s| !s.naked)?;
-    let quote = asked_at(args).and_then(|i| args.get(i + 1));
-    let quote = quote.map(|q| plain(q.trim_matches(|c: char| c == '"' || c.is_whitespace())));
-    let ok = quote.filter(|q| q.split(' ').count() >= 3);
-    if ok.is_some_and(|q| user_said(&spec.dir).iter().any(|t| plain(t).contains(&q))) {
+    if lead_asked(&spec.dir, args) {
         return None;
     }
     super::job_for(data, words)
 }
 
+/// Whether `me` is a chat's lead, not a worker: whatever its device call's `--asked` [D21].
+pub(crate) fn is_lead(data: &Path, me: &str) -> bool {
+    core::load(data, me).is_ok_and(|s| !s.naked)
+}
+
+/// Whether `args`' `--asked` quotes three or more words in a row the user wrote in session `dir`,
+/// or of a question card they said yes to [D21].
+pub(crate) fn user_asked(dir: &Path, args: &[String]) -> bool {
+    let quote = asked_at(args).and_then(|i| args.get(i + 1));
+    quote.is_some_and(|q| asked::user_asked(dir, q))
+}
+
+/// What, in the user's own words, tells a lead to drive a device itself rather than start a worker.
+const ITSELF: [&str; 6] = [
+    "yourself",
+    "no worker",
+    "no workers",
+    "without a worker",
+    "dont start a worker",
+    "do not start a worker",
+];
+
+/// Whether a lead's `--asked` quotes the user telling it to drive a device itself [D21]: three or
+/// more words in a row they wrote in session `dir` that say so (`ITSELF`). Any three words of the
+/// task don't: they say what, not who; nor do a question card or an option the user picked on
+/// one, whose words are the agent's.
+fn lead_asked(dir: &Path, args: &[String]) -> bool {
+    let Some(q) = asked_at(args).and_then(|i| args.get(i + 1)) else {
+        return false;
+    };
+    let words = q.to_lowercase().replace(['\'', '\u{2019}', '\u{2018}'], "");
+    let words = (words.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty());
+    let says = format!(" {} ", words.collect::<Vec<_>>().join(" "));
+    let itself = ITSELF.iter().any(|p| says.contains(&format!(" {p} ")));
+    itself && quoted(&asked::user_wrote(dir), q)
+}
+
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the
-/// override for when the user asked the lead itself [D21].
+/// override for when the user told the lead to do it itself [D21].
 pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
     let tried = match asked_at(args).is_some() {
-        true => "Those aren't three or more words the user wrote in this session. ",
+        true => "Not sent: those aren't the user's words telling you to do it yourself. ",
         false => "",
     };
     format!(
-        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked \"<their words, as they wrote them>\"."
+        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". --asked is only for when the user told you to do it yourself: then add --asked and, in quotes, three or more words in a row they wrote that say so, copied as written (with \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\")."
     )
 }
 

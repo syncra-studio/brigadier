@@ -31,11 +31,8 @@ export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: stri
 /** Stable id for an app page's pin. */
 export const pagePinId = (page: AppPagePinId): string => `page:${page}`;
 
-/** Default pins before the user changes them: Pull requests and Scheduled. */
-export const DEFAULT_PINS: readonly Pin[] = [
-  { id: pagePinId("pulls"), kind: "page", page: "pulls" },
-  { id: pagePinId("scheduled"), kind: "page", page: "scheduled" },
-];
+/** Default pins before the user changes them: one row of four. */
+export const DEFAULT_PINS: readonly Pin[] = (["notes", "pulls", "scheduled", "extensions"] as const).map((page) => ({ id: pagePinId(page), kind: "page", page }));
 
 /** An id made here for a web or note pin so the UI shows it at once and reconciles with Rust by id. */
 export const newPinId = (): string => `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
