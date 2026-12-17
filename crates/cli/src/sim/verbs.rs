@@ -7,6 +7,7 @@ use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::{act, asks, droid, emulator, helper, holder, lock, records};
 use crate::agent::refuse;
+mod boot;
 mod known;
 mod list;
 mod manage;
@@ -290,62 +291,7 @@ fn verb(
         holder::read(me, &d.udid);
     }
     if w.verb == "boot" {
-        let at = std::time::Instant::now();
-        // The owner's boot may have finished while this call waited for the device.
-        let d = devices()
-            .and_then(|all| {
-                (all.into_iter().find(|each| each.udid == d.udid))
-                    .ok_or("The device is no longer available.".into())
-            })
-            .inspect_err(|_| undo())?;
-        // Started here: Brigadier's to shut down once no live session uses it. One already up
-        // is the owner's and stays up.
-        let mine = !d.booted && !d.booting;
-        if mine {
-            records::booted(data, &d.udid);
-        }
-        // Only one coming up shows the boot screen, not one already on.
-        let _booting = (!d.booted).then(|| super::create::Booting::start(&d.udid));
-        let shown = place::on_boot(data, &chat, &d.udid);
-        let up = match d.android() {
-            true if !d.booted => emulator::boot(data, &d.udid).map(drop),
-            true => Ok(()),
-            false => simctl::up(data, &d.udid, mine),
-        };
-        if let Err(e) = up {
-            // One still coming up past the time limit stays Brigadier's to shut down.
-            if mine && !e.timed_out {
-                records::unbooted(data, &d.udid);
-            }
-            if shown {
-                place::off_boot(data, &chat, &d.udid);
-            }
-            undo();
-            forget();
-            return Err(e.into());
-        }
-        // The chat's, so its archive or delete stops what its workers used.
-        records::used(data, &chat, &d.udid);
-        if !d.android() {
-            let settled = simctl::settle(&d.udid);
-            super::control::enroll(data, &d);
-            settled?;
-        }
-        owed(data);
-        forget();
-        let next = place::after_boot(data, lead, me, &d.udid, &rows_now);
-        // Picked, not named: the user may have meant another.
-        let picked = match w.get("--device") {
-            None => {
-                " Picked for you: if the user named a device, boot it by --device \"<name>\" (brigadier sim list)."
-            }
-            Some(_) => "",
-        };
-        return Ok(format!(
-            "Done: {} is booted and settled ({} s).{picked} {next}",
-            label(&d),
-            at.elapsed().as_secs()
-        ));
+        return boot::boot(data, me, &chat, lead, w, &d, &rows_now, &undo);
     }
     // One still starting is up enough to stop.
     if w.verb == "shutdown" && d.booting {
