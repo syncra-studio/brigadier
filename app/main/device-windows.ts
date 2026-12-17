@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { reloadAfterCrash } from "./crashes";
-import { oldestMain, onMains, showChat } from "./windows";
+import { mainFor, mainWindows, oldestMain, onMains, showChat } from "./windows";
 
 import { app, BrowserWindow, ipcMain, nativeImage, screen, shell } from "electron";
 
@@ -26,6 +26,17 @@ const deviceWindows = new Map<string, BrowserWindow>();
 const keeper = () => oldestMain()?.webContents ?? null;
 // Each main page's last list, by its page's id: the next keeper's is placed as it takes over.
 const lists = new Map<number, DeviceBounds[]>();
+// The layout: the keeper's windows, and every main page's own chat's PiPs, so a PiP opens from any window; none
+// till the keeper has told its list.
+function layout(): DeviceBounds[] | undefined {
+  const keep = keeper()?.id;
+  if (keep === undefined || !lists.has(keep)) return undefined;
+  const pages = mainWindows().map((each) => each.webContents.id).sort((a, b) => Number(b === keep) - Number(a === keep));
+  const all = pages.flatMap((page) => (lists.get(page) ?? []).filter((each) => each.pip || page === keep));
+  return all.filter((each, at) => all.findIndex((other) => other.device === each.device) === at);
+}
+// Where a device window's moves and close are told: a PiP's to the main page showing its chat, which keeps it.
+const toldOf = (window: BrowserWindow) => (pips.has(window) ? mainFor(sessionOf.get(window) ?? "")?.webContents : keeper());
 // Each one's session: its moves and close go to that session's layout.
 const sessionOf = new WeakMap<BrowserWindow, string>();
 // The pictures in picture among them.
@@ -44,7 +55,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
   const behind = behindNow(kit);
   // A new PiP at its corner of the main window's display; its page sizes it to what it shows.
   if (pip && corner) {
-    const main = oldestMain();
+    const main = mainFor(session ?? "");
     const room = (main ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay()).workArea;
     x = corner[1] === "l" ? room.x + MARGIN : room.x + room.width - MARGIN - w;
     y = corner[0] === "t" ? room.y + MARGIN : room.y + room.height - MARGIN - h;
@@ -105,13 +116,13 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
     const device = own();
     if (device === undefined) return;
     deviceWindows.delete(device);
-    if (!quitting) keeper()?.send("device-window", "closed", device, sessionOf.get(window));
+    if (!quitting) toldOf(window)?.send("device-window", "closed", device, sessionOf.get(window));
   });
   const tell = (): void => {
     if (dragging.has(window)) return;
     const b = window.getBounds();
     const device = own();
-    if (device !== undefined) keeper()?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height }, pips.has(window));
+    if (device !== undefined) toldOf(window)?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height }, pips.has(window));
   };
   window.on("moved", tell);
   window.on("resized", tell);
@@ -185,16 +196,14 @@ export function serveDeviceWindows(kit: Kit): void {
   app.on("before-quit", () => (quitting = true));
   ipcMain.on("device-windows", (event, list: DeviceBounds[]) => {
     lists.set(event.sender.id, list);
-    if (event.sender === keeper()) place(kit, list);
+    const now = layout();
+    if (now) place(kit, now);
   });
-  // The keeper closed: the next one's list is the layout now.
-  let kept: number | undefined;
+  // A main window closed or came: the keeper may be another, and a closed one's PiPs go.
   onMains(() => {
-    const now = keeper()?.id;
-    if (now === kept) return;
-    kept = now;
-    const list = now === undefined ? undefined : lists.get(now);
-    if (list) place(kit, list);
+    for (const page of lists.keys()) if (!mainWindows().some((each) => each.webContents.id === page)) lists.delete(page);
+    const now = layout();
+    if (now) place(kit, now);
   });
   // A device window's page whose device left the layout (`sim hide`, another window's move): with its main page there,
   // that page closes it, or swaps its device, as it keeps the list; with none, it closes now.
