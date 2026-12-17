@@ -359,10 +359,14 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
             };
             let (x1, y1, x2, y2) = (n(&a[0]), n(&a[1]), n(&b[0]), n(&b[1]));
             match p.len() {
-                1 => kept::run(serial, &["input", "tap", &x1, &y1], 15)?,
+                // A double-tap's taps too, though each `input` is slow enough that Android may
+                // see two taps.
+                1 => (0..req["taps"].as_u64().unwrap_or(1).max(1)).try_for_each(|_| {
+                    kept::run(serial, &["input", "tap", &x1, &y1], 15).map(drop)
+                })?,
                 _ => {
                     let ms = n(&req["ms"]);
-                    kept::run(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
+                    kept::run(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30).map(drop)?
                 }
             };
         }

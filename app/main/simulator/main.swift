@@ -147,8 +147,11 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
     }
-    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double],
-      turns: Frames.turns(device), screen: Sim.screen(device))
+    // A double-tap's taps in one request: the second lands as the first's flush ends, ~80 ms on, as a finger's would.
+    for _ in 0..<max(req["taps"] as? Int ?? 1, 1) {
+      try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double],
+        turns: Frames.turns(device), screen: Sim.screen(device))
+    }
     return [:]
   case "keys":
     // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).

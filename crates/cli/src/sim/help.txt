@@ -32,7 +32,7 @@ Your own build tools land on the device you booted when given its UDID (on Andro
 Reading and driving:
   brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>] [--ids]   the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim tap <ref|x,y|id:<identifier>|"words"> [--expect "<words>"]   always --expect on a tap that should open a screen
-  brigadier sim double-tap <ref|x,y|id:<identifier>|"words">   two taps at once there: zooms a page or a photo, selects a word
+  brigadier sim double-tap <ref|x,y|id:<identifier>|"words">   two quick taps there: zooms a map, a photo or a page, selects a word
   brigadier sim type [<ref>|id:<identifier>|"words"] "<text>"   into that field (tapped first), else the focused one
   brigadier sim credentials [<site>]          the Vault's saved logins: ids and labels, never a secret
   brigadier sim fill [<ref>|x,y] --credential <id> [--field password|username|both]   types it into that field (tapped first), else the focused one, privately; you see only a receipt

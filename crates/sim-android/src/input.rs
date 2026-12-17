@@ -158,6 +158,36 @@ pub(super) async fn touch(e: &Emu, x: i32, y: i32, down: bool, live: bool) -> Re
 }
 
 /// A failure after part of the input went: the daemon mustn't send it all again by adb (droid.rs).
+/// One finger along `points` over `ms`, `taps` times, 80 ms apart as a finger's double-tap: one
+/// point is a tap.
+pub(super) async fn stroke(
+    e: &Emu,
+    points: &[(i32, i32)],
+    ms: f64,
+    taps: u64,
+) -> Result<(), String> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return Err("No points.".into());
+    };
+    let step = std::time::Duration::from_millis((ms / (points.len().max(2) - 1) as f64) as u64);
+    touch(e, first.0, first.1, true, false).await?;
+    let rest = async {
+        for n in 0..taps {
+            if n > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                touch(e, first.0, first.1, true, false).await?;
+            }
+            for p in &points[1..] {
+                tokio::time::sleep(step).await;
+                touch(e, p.0, p.1, true, false).await?;
+            }
+            touch(e, last.0, last.1, false, false).await?;
+        }
+        Ok(())
+    };
+    rest.await.map_err(partly)
+}
+
 pub(super) fn partly(e: String) -> String {
     format!("{e}; part of it was sent, so it may or may not have been done: read the screen again.")
 }
