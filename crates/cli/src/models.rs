@@ -184,7 +184,7 @@ fn account_picks(
 /// answer. Each carries its levels and the one a new session there starts on. Agents turned off
 /// and models hidden are left out, and those a rule bars unless `--all`; `--older` keeps the older
 /// ones hidden only for being older (not those the user turned off), for the composer's picker
-/// to fold under Older models.
+/// to fold under Older models. `cached`: no agent checked again (`setup::checked_lately`).
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args[0] == "set" {
         return set(data, args);
@@ -223,7 +223,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     // Agents turned off aren't checked; `--agent` checks one, for a page to show each as it's done [D201].
     let only = flag(args, "--agent");
-    let names = (setup::available().into_iter())
+    let names: Vec<_> = (setup::available().into_iter())
         .filter(|a| only.is_none_or(|o| o == a.name()))
         .filter(|a| crate::settings::enabled(data, a.name()) || own.iter().any(|b| b == a.name()))
         .collect();
@@ -232,7 +232,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         true => adapters::home_path(""),
         false => PathBuf::from(&cwd),
     };
-    let fresh = args.iter().any(|a| a == "--fresh");
+    let fresh = args.iter().any(|a| a == "--fresh")
+        && !setup::checked_lately(data, &folder, &names, &picks);
     let checks = setup::agents_for(data, &folder, names, !fresh, &picks)?;
     let chosen = crate::settings::get(data, "default_level");
     let mut hidden = crate::settings::read(data)["models_off"]
@@ -266,7 +267,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if !args.iter().any(|a| a == "--all") {
         crate::routing::picks(data, &mut groups);
     }
-    Ok(json!({"ok": true, "groups": groups}))
+    Ok(json!({"ok": true, "groups": groups, "cached": !fresh}))
 }
 
 fn has_effort(model: &Value, effort: &str) -> bool {

@@ -7,7 +7,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { CONNECTION_WORDS } from "../app/shared/words";
-import { dropLink, focus, hush, linkOf, onEnded, quiet, QUIET_MS, ways } from "./src/link";
+import { dropLink, focus, hush, linkOf, onEnded, quiet, QUIET_MS, quietOn, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
 import { computers, drop, seed, showing, start, stop, thread } from "./src/mac/mac";
@@ -125,7 +125,7 @@ export default function App() {
     if (r !== "ok" && p.again && now.current.shown) return void reach(mac, how);
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     // Not back yet in the quiet time: still shown live, it tries again soon.
-    if ((r === "lost" || r === "unreachable" || (typeof r === "object" && "seen" in r)) && held(mac.pk) && quiet.get()) return retry(mac.pk, 1000, BETTER_MS);
+    if ((r === "lost" || r === "unreachable" || (typeof r === "object" && "seen" in r)) && held(mac.pk) && quietOn(mac.pk)) return retry(mac.pk, 1000, BETTER_MS);
     if (r !== "ok") reveal(mac.pk);
     const next: Status = r === "ok" ? "connected" : r === "limited" ? "unreachable" : r;
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
@@ -311,7 +311,7 @@ export default function App() {
       }
     };
     // A quiet time over: what didn't come back in it shows now.
-    const hushed = quiet.subscribe(() => !quiet.get() && kept.current.forEach((mac) => reveal(mac.pk)));
+    const hushed = quiet.subscribe(() => kept.current.forEach((mac) => !quietOn(mac.pk) && reveal(mac.pk)));
     const wake = AppState.addEventListener("change", (state) => {
       if (state === "background") {
         now.current.away = true;

@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { COST_STEP, month, nextMonth, prices } from "./budget";
-import { type ActivityPush, apns, apnsActivity, configured } from "./push";
+import { type ActivityPush, apns, apnsActivity, configured, type Pushed } from "./push";
 import {
   CLOSE,
   DATA,
@@ -143,29 +143,29 @@ export class Room extends DurableObject<Env> {
    * One sealed notification or Live Activity update from the computer's push socket (rev 4): 500 a day per computer,
    * by UTC day, each counted in the budget as a request and its fetch to APNs, never in the ceiling.
    */
-  private async sendPush(addr: string, key: string, send: () => Promise<number>): Promise<number> {
-    if (!configured(this.env)) return 0;
-    if (!(await this.claim(addr, key))) return LIMITED;
+  private async sendPush(addr: string, key: string, send: () => Promise<Pushed>): Promise<Pushed> {
+    if (!configured(this.env)) return { status: 0 };
+    if (!(await this.claim(addr, key))) return { status: LIMITED };
     const store = this.ctx.storage;
     const day = Math.floor(Date.now() / DAY);
     const held = await store.get<{ day: number; n: number }>("pushes");
     const n = held?.day === day ? held.n : 0;
-    if (n >= PUSHES_A_DAY) return 429;
+    if (n >= PUSHES_A_DAY) return { status: 429 };
     // Counted before the fetch, so pushes arriving meanwhile can't pass the day's limit.
     await store.put("pushes", { day, n: n + 1 });
-    const status = await send();
+    const pushed = await send();
     const cost = 2 * this.price.request;
     const mac = this.mac();
     if (mac) await this.settle(mac, 0, cost);
     else if (this.env.BUDGET_USD) await this.env.BUDGET.get(this.env.BUDGET.idFromName("all")).add(cost);
-    return status;
+    return pushed;
   }
 
-  async push(addr: string, key: string, device: string, sealed: string, collapse?: string): Promise<number> {
+  async push(addr: string, key: string, device: string, sealed: string, collapse?: string): Promise<Pushed> {
     return this.sendPush(addr, key, () => apns(this.env, device, sealed, collapse));
   }
 
-  async activity(addr: string, key: string, device: string, payload: ActivityPush): Promise<number> {
+  async activity(addr: string, key: string, device: string, payload: ActivityPush): Promise<Pushed> {
     return this.sendPush(addr, key, () => apnsActivity(this.env, device, payload));
   }
 

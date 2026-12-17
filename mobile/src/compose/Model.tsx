@@ -4,7 +4,6 @@
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs } from "../../../app/shared/session/model";
-import { failure } from "../../../app/shared/session/run";
 import { Bolt } from "../../../app/ui/src/icons";
 import { color, text } from "../theme";
 import { cached, keep, readOrder } from "../cache";
@@ -33,9 +32,6 @@ function trackSet(id: string, task: Promise<unknown>) {
 
 /** Opens the open chat's model sheet: its /model, /effort and /fast [D54]. */
 export const askModel = store(0);
-
-// The Mac answers `models --fresh` at most once a minute for each phone.
-let freshAt = 0;
 
 /** A runner that fails on a refusal, as loadModels wants. */
 const strict = (run: Runner) => (args: string[]) => run(args).then((reply) => (reply.ok ? reply : Promise.reject(refusal(reply))));
@@ -104,8 +100,6 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const show = () => {
     setOpen(true);
     void run(["accounts", "--cached"]).then((reply) => (reply.error === "Not from the phone" ? run(["accounts"]) : reply)).then((reply) => reply.ok && setAccounts(reply.agents ?? []));
-    if (Date.now() - freshAt < 60_000) return;
-    freshAt = Date.now();
     loadModels(strict(run), id, {
       list: (list, fresh) => {
         if (fresh) setListed((now) => now?.scope === scope ? { scope, groups: list } : now);
@@ -133,7 +127,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       if (mine !== looked.current) return;
       setChecking(false);
       if (reply.ok) setSwitching({ op, choice: reply.choice ?? targetChoice, account, connections: reply.connections });
-      else setError(failure(reply));
+      else setError(refusal(reply));
     });
   };
   const change = (choice: ModelChoice) => {
@@ -147,7 +141,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       if (reply.ok) return;
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));
-      setError(failure(reply));
+      setError(refusal(reply));
     }));
   };
   if (connected && ownGroups && !row?.worker) opener.current = show;

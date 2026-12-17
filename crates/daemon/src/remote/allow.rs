@@ -370,7 +370,7 @@ fn run(
             }
         }
         "models" => {
-            let again = super::start::models(
+            super::start::models(
                 cx,
                 &Flags::parse(
                     rest(1),
@@ -383,10 +383,6 @@ fn run(
                     ],
                 )?,
             )?;
-            // A second look within the minute gets the list as last read, not a refusal.
-            if again {
-                args.retain(|a| a != "--fresh");
-            }
         }
         "commands" => match a(1)? {
             "@home" => {

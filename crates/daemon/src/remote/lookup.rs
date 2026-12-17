@@ -59,7 +59,29 @@ pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
     let checkout = git::files_of(data, &target).ok();
     let listed = checkout.as_ref().and_then(listing);
     let listed = listed.as_ref().map(|l| l.as_slice());
-    brigadier::mention::paths_in(data, req, checkout.as_ref(), listed, false)
+    let mut reply = brigadier::mention::paths_in(data, req, checkout.as_ref(), listed, false);
+    own_data(data, req["owner"].as_str().unwrap_or(""), &mut reply);
+    reply
+}
+
+/// The data folder is no one's to probe: a hit outside the checkout that is in it (`devices.json`,
+/// another session's files) is left out, unless `owner`'s agent or one of its workers made it there,
+/// as `attach view` opens only those.
+fn own_data(data: &Path, owner: &str, reply: &mut Value) {
+    let Some(found) = reply["found"].as_object_mut() else {
+        return;
+    };
+    let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
+    let Some(ours) = canonical(data) else {
+        found.retain(|_, hit| hit["outside"] != true);
+        return;
+    };
+    found.retain(|_, hit| {
+        let at = Path::new(hit["at"].as_str().unwrap_or(""));
+        hit["outside"] != true
+            || canonical(at).is_some_and(|real| !real.starts_with(&ours))
+            || brigadier_core::session::artifact_root(data, owner, at).is_some()
+    });
 }
 
 /// `checkout`'s listing, as the `@` menu's, listed again once `LISTING` old.

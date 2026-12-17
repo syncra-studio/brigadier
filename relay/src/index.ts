@@ -1,5 +1,5 @@
 import { notified, purchase } from "./apple";
-import { parseActivity } from "./push";
+import { parseActivity, type Pushed } from "./push";
 import { type Env, LIMITED, MALFORMED, NOT_ADMITTED, OPEN_PROOF, PASS, PUSH, REFUSED, doorRoom, listed, now, parse, sha256, source, utf8 } from "./wire";
 
 export { Budget } from "./budget";
@@ -44,7 +44,7 @@ async function body(req: Request, max: number) {
 }
 
 // A push socket's one text (rev 4): `{"t":"push","token","e"}` or `{"t":"activity",...}`, signed with the open by the
-// room's key over its SHA-256, so the room wakes only for its own computer. Answered `{"t":"pushed","status"}`, then closed.
+// room's key over its SHA-256, so the room wakes only for its own computer. Answered `{"t":"pushed","status","reason"?}`, then closed.
 async function pushed(env: Env, q: URLSearchParams, from: string, msg: unknown, ws: WebSocket) {
   const text = typeof msg === "string" && msg.length <= 4096 ? msg : "";
   const at = Number(q.get("at"));
@@ -54,18 +54,18 @@ async function pushed(env: Env, q: URLSearchParams, from: string, msg: unknown, 
   const p = parse(text);
   const stub = env.ROOM.get(env.ROOM.idFromName(room));
   const key = q.get("key") ?? "";
-  let status: number;
+  let pushed: Pushed;
   if (p?.t === "activity") {
     const activity = parseActivity(p);
     if (!activity) return ws.close(MALFORMED, "");
-    status = await stub.activity(from, key, p.token as string, activity).catch(() => 502);
+    pushed = await stub.activity(from, key, p.token as string, activity).catch(() => ({ status: 502 }));
   } else {
     const collapse = typeof p?.c === "string" && /^[0-9a-f]{1,64}$/.test(p.c) ? p.c : undefined;
     const ok = p?.t === "push" && typeof p.token === "string" && /^[0-9a-f]{64,200}$/.test(p.token) && typeof p.e === "string" && /^[A-Za-z0-9+/=]{1,3000}$/.test(p.e) && (p.c === undefined || collapse !== undefined);
     if (!ok) return ws.close(MALFORMED, "");
-    status = await stub.push(from, key, p.token as string, p.e as string, collapse).catch(() => 502);
+    pushed = await stub.push(from, key, p.token as string, p.e as string, collapse).catch(() => ({ status: 502 }));
   }
-  ws.send(JSON.stringify({ t: "pushed", status }));
+  ws.send(JSON.stringify({ t: "pushed", ...pushed }));
   ws.close(1000, "");
 }
 

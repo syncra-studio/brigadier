@@ -172,7 +172,11 @@ pub(super) fn via(s: &State, device: &str) -> Value {
         .max_by_key(|(id, _)| **id & !gateway::TOP);
     match live {
         Some((id, _)) if id & gateway::TOP != 0 => "relay".into(),
-        Some((_, st)) if st.source.starts_with("direct:") => "direct".into(),
+        Some((_, st))
+            if st.source.starts_with("direct:") || super::site::link_local(&st.source) =>
+        {
+            "direct".into()
+        }
         Some((_, st)) if tailnet(&st.source) => "tailscale".into(),
         Some(_) => "wifi".into(),
         None => Value::Null,
