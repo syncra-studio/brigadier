@@ -118,7 +118,7 @@ pub fn agent(
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
-            "Simulators is turned off. Turn it on in Extensions. [Turn on]",
+            "Not sent: Simulators is turned off. Ask the owner to turn it on in Extensions › Simulators, then run this again.",
         );
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
@@ -206,6 +206,7 @@ fn gone(id: &str) {
 /// installed and the devices the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
     gone(id);
+    act::secrets::ended(id);
     holder::unlease_session(id);
     views::remove_session(data, id);
     records::gone(data, id);
@@ -294,6 +295,8 @@ pub fn startup_sweep(data: &Path) {
     }
     let_go_stale(data);
     verbs::owed(data);
+    // Before the devices go: a recording is pulled from its emulator.
+    control::finish_left();
     stopped(verbs::stop(data, records::all_booted(data), true));
     let data = data.to_path_buf();
     std::thread::spawn(move || keep(&data));
@@ -352,7 +355,34 @@ pub fn archived(data: &Path, id: &str) {
 
 /// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
 pub fn quit(data: &Path) {
+    finish_recordings(data);
     stopped(verbs::stop(data, records::all_booted(data), false));
+    // The emulators left up are the owner's: Brigadier's reader on them ends. Asked only of an
+    // adb server already up, as asking starts one.
+    if std::net::TcpStream::connect(("127.0.0.1", 5037)).is_ok() {
+        for (serial, _) in android::running() {
+            reader::stop(&serial);
+        }
+    }
+}
+
+/// The daemon's recordings, ended and saved whole before the quit stops it, which would cut them.
+fn finish_recordings(data: &Path) {
+    use brigadier_frames::wire;
+    let sock = data.join("daemon.sock");
+    let Ok(mut conn) = wire::connect_daemon(&sock, Duration::from_secs(5)) else {
+        return;
+    };
+    // An Android recording is pulled off its device, up to 2 minutes.
+    let _ = conn.set_timeout(Some(Duration::from_secs(150)));
+    let Ok(all) = conn.call(&serde_json::json!({"id": 1, "op": "sim_devices"})) else {
+        return;
+    };
+    let devices = all["devices"].as_array().into_iter().flatten();
+    for d in devices.filter(|d| !d["recording"].is_null()) {
+        let stop = serde_json::json!({"id": 2, "op": "sim_control", "device": d["id"], "control": "record", "value": false});
+        let _ = conn.call(&stop);
+    }
 }
 
 /// The app's quit, once the daemon has stopped and can't start them again: every clipboard sync

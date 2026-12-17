@@ -247,9 +247,9 @@ fn face_id(u: &str) -> bool {
         .and_then(|t| t["bundlePath"].as_str().map(String::from));
     let Some(bundle) = bundle else { return true };
     let caps = Path::new(&bundle).join("Contents/Resources/capabilities.plist");
-    let out = Command::new("/usr/bin/plutil")
-        .args(["-extract", "capabilities.pearl-id", "raw", "-o", "-"])
-        .arg(caps)
-        .output();
+    let mut c = Command::new("/usr/bin/plutil");
+    c.args(["-extract", "capabilities.pearl-id", "raw", "-o", "-"])
+        .arg(caps);
+    let out = brigadier_core::adapters::setup::run(&mut c, 15);
     out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() != "false")
 }

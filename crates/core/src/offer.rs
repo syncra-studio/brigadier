@@ -29,6 +29,8 @@ pub fn line(session: &Path) -> Option<String> {
         .filter(|t| v[*t] != "tried" && v[*t].as_u64().unwrap_or(0) < 2)
         // Linux has no computer use to try.
         .filter(|t| *t != "computer" || !cfg!(target_os = "linux"))
+        // Simulators already set up are there to use, not to try.
+        .filter(|t| *t != "sim" || !crate::mods::simulators_ready(data))
         .collect();
     let mut out = String::new();
     if v["browser"] != "tried" {
@@ -36,7 +38,7 @@ pub fn line(session: &Path) -> Option<String> {
     }
     if !left.is_empty() {
         out += &format!(
-            "\n\nNot yet tried in this project: {}. When a task fits one, offer it once in your reply: one line on what you'd check with it, and a card with Try it / Not now. Brigadier keeps the answer; Try it on computer use opens its Settings switch.",
+            "\n\nNot yet tried in this project: {}. When a task fits one, offer it once in your reply: one line on what you'd check with it, and a card with Try it / Not now. Brigadier keeps the answer; Try it on computer use opens its Settings switch, on sim Extensions › Simulators.",
             left.join(", ")
         );
     }

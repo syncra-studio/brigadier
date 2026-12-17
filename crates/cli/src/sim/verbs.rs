@@ -289,11 +289,11 @@ fn verb(
         let _booting = (!d.booted).then(|| super::create::Booting::start(&d.udid));
         place::on_boot(data, &chat, &d.udid);
         match d.android() {
-            true if !d.booted => drop(emulator::boot(data, &d.udid)?),
+            true if !d.booted => drop(emulator::boot(data, here, &d.udid)?),
             true => {}
             false => {
-                simctl::up(data, &d.udid, mine)?;
-                let settled = simctl::settle(&d.udid);
+                simctl::up(data, here, &d.udid, mine)?;
+                let settled = simctl::settle(here, &d.udid);
                 super::control::enroll(data, &d);
                 settled?;
             }
@@ -301,11 +301,9 @@ fn verb(
         owed(data);
         forget();
         let next = place::after_boot(data, lead, me, &d.udid, &rows_now);
-        return Ok(format!(
-            "Done: {} is booted and settled ({} s). {next}",
-            label(&d),
-            at.elapsed().as_secs()
-        ));
+        let (l, s) = (label(&d), at.elapsed().as_secs());
+        let what = format!("{l} is booted and settled ({s} s)");
+        return Ok(super::helper::booted(data, here, d.android(), &what, &next));
     }
     // One still starting is up enough to stop.
     if w.verb == "shutdown" && d.booting {
@@ -373,7 +371,7 @@ fn on_device(
     if d.android() {
         return droid::verb(data, here, me, d, w);
     }
-    simctl::settle(&d.udid)?;
+    simctl::settle(here, &d.udid)?;
     let u = d.udid.as_str();
     let arg = |i: usize, what: &str| {
         w.rest

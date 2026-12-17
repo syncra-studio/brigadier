@@ -2,6 +2,7 @@
 //! `screenrecord`, with `emu screenrecord` fallback for older Android images).
 
 use super::super::{android, lock, simctl};
+use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -254,6 +255,7 @@ pub(super) fn ios(d: &simctl::Device) -> Result<Value, String> {
             remote: None,
         },
     );
+    keep_note(&d.udid);
     Ok(json!({}))
 }
 
@@ -279,6 +281,7 @@ pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
                     remote: Some(remote),
                 },
             );
+            keep_note(&d.udid);
             Ok(json!({}))
         }
         Err(_) => {
@@ -314,6 +317,7 @@ pub(super) fn droid(serial: &str, d: &simctl::Device) -> Result<Value, String> {
                     remote: None,
                 },
             );
+            keep_note(&d.udid);
             Ok(json!({}))
         }
     }
@@ -367,6 +371,7 @@ pub(super) fn finish(d: &simctl::Device) -> Result<Value, String> {
         .get_or_insert_default()
         .remove(&d.udid)
         .ok_or("Nothing is recording on this device.")?;
+    let _ = fs::remove_file(note(&d.udid));
     if active.file.as_os_str().is_empty() {
         return Err("Nothing is recording on this device.".into());
     }
@@ -417,9 +422,65 @@ pub(crate) fn stop_for_shutdown(udid_or_serial: &str) {
     let Some(active) = lock(&RECORDING).get_or_insert_default().remove(&udid) else {
         return;
     };
+    let _ = fs::remove_file(note(&udid));
     if active.file.as_os_str().is_empty() {
         return;
     }
     let seconds = active.started.elapsed().map(|s| s.as_secs()).unwrap_or(0);
     let _ = finalize(active, None, seconds);
+}
+
+/// Where `udid`'s recording is noted while it runs, so a daemon after a crash finishes it whole.
+fn note(udid: &str) -> PathBuf {
+    brigadier_core::data_dir()
+        .join("sim-records/recording")
+        .join(udid)
+}
+
+fn keep_note(udid: &str) {
+    let all = lock(&RECORDING);
+    let Some(a) = all.as_ref().and_then(|all| all.get(udid)) else {
+        return;
+    };
+    let pid = a.child.as_ref().map(|c| c.id() as i32);
+    let start = pid.and_then(procs::info).map(|p| p.start_us);
+    let v =
+        json!({"pid": pid, "start": start, "file": a.file, "serial": a.serial, "remote": a.remote});
+    let at = note(udid);
+    let _ = fs::create_dir_all(at.parent().unwrap_or(&at));
+    let _ = fs::write(at, v.to_string());
+}
+
+/// At the daemon's start: each recording one before it left running is ended as its stop ends
+/// one, so its file is whole, and an empty one goes.
+pub(in crate::sim) fn finish_left() {
+    let dir = note("");
+    for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let v: Value = (fs::read(e.path()).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let _ = fs::remove_file(e.path());
+        let file = PathBuf::from(v["file"].as_str().unwrap_or_default());
+        let (serial, remote) = (v["serial"].as_str(), v["remote"].as_str());
+        let live = (v["pid"].as_i64().zip(v["start"].as_u64()))
+            .and_then(|(pid, start)| procs::same(pid as i32, start));
+        match (serial, remote, live) {
+            (Some(s), Some(r), _) => drop(pull_android(s, r, &file)),
+            (Some(s), None, _) => drop(android::adb(&["-s", s, "emu", "screenrecord", "stop"], 60)),
+            (None, _, Some(p)) => {
+                // SIGINT, as `finalize`, so simctl writes the mp4's index.
+                let _ = Command::new("/bin/kill")
+                    .args(["-INT", &p.pid.to_string()])
+                    .status();
+                let until = Instant::now() + Duration::from_secs(15);
+                while procs::same(p.pid, p.start_us).is_some() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+            _ => {}
+        }
+        if fs::metadata(&file).is_ok_and(|m| m.len() == 0) {
+            let _ = fs::remove_file(&file);
+        }
+    }
 }

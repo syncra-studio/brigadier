@@ -265,10 +265,8 @@ pub(in crate::sim) fn fill(
             most,
         )
     };
-    if field != "password" {
-        keys(&item.username)?;
-    }
     if field == "both" {
+        keys(&item.username)?;
         // The password field, tapped, takes the focus before its keys go.
         let s = screen::read(data, here, me, d)?;
         let (_, e) = (s.items.iter())
@@ -295,14 +293,41 @@ pub(in crate::sim) fn fill(
             return Err("Sent: filled the username, but the password field didn't take the focus, so the password wasn't typed.".into());
         }
     }
-    if field != "username" {
-        keys(&item.secret)?;
-    }
+    let last = match field {
+        "username" => &item.username,
+        _ => &item.secret,
+    };
+    // The focused field reads the keys back: changed, and at least as long (a password as its dots).
+    let before = screen::read(data, here, me, d)?;
+    let n = focused(&before);
+    let was = n.and_then(|n| before.get(n)).map(|e| e.value.clone());
+    keys(last)?;
+    let holds = |s: &Screen| {
+        let now = n.and_then(|n| s.get(n));
+        now.is_some_and(|e| {
+            Some(&e.value) != was.as_ref() && e.value.chars().count() >= last.chars().count()
+        })
+    };
+    let held = n.is_some()
+        && holds(&screen::wait_for(
+            data,
+            here,
+            me,
+            d,
+            Duration::from_secs(3),
+            &holds,
+        )?);
     vault::record_activity(data, &agent, &item.id, &item.label, &on, "filled");
-    Ok(format!(
-        "Done: filled `{}` ({field}) privately on {on}. Snapshot to see the screen.",
-        item.label
-    ))
+    Ok(match held {
+        true => format!(
+            "Done: filled `{}` ({field}) privately on {on}; the field holds it.",
+            item.label
+        ),
+        false => format!(
+            "Sent: filled `{}` ({field}) privately on {on}, but the field didn't read it back: snapshot to see it.",
+            item.label
+        ),
+    })
 }
 
 /// Whether the focused field is one `field` fills; with the keyboard up and none read, it may be.
@@ -339,6 +364,12 @@ fn text(v: Value) -> String {
 fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
     let data_of = json!({"event": "simulator", "item": item});
     crate::owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
+}
+
+/// Session `session` was deleted: its fill cards, which outlive a turn, and its answers go.
+pub(in crate::sim) fn ended(session: &str) {
+    lock(&CARDS).retain(|_, c| c.session != session);
+    lock(&SAID).retain(|k, _| k.0 != session);
 }
 
 /// Whether card `request` is a fill's.
