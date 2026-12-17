@@ -84,8 +84,22 @@ pub(super) fn run(
         (Some(_), None, false) => call
             .number("--around", 3, LAST_MOST)
             .map(|n| crate::relay::read(data, id, row, at, n, user)),
+        // `--limit`, as `sessions` takes it, reads as `--last`.
+        (None, None, false)
+            if call.value("--last").is_some() && call.value("--limit").is_some() =>
+        {
+            Err(refuse("--limit is --last's other name: pass one of them."))
+        }
         (None, None, false) => call
-            .number("--last", 10, LAST_MOST)
+            .number(
+                if call.value("--limit").is_some() {
+                    "--limit"
+                } else {
+                    "--last"
+                },
+                10,
+                LAST_MOST,
+            )
             .map(|n| crate::relay::read(data, id, row, at, n, user)),
     };
     // Your own worker's session says where it stands: a report in it may not have reached you [D26].

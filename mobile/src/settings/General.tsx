@@ -345,7 +345,7 @@ export function Browser() {
   const { now, retry } = useSettings();
   const { set, failed, sheet } = useSet();
   if (!now) return <Page title="Browser">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
-  const row = (key: "web_links_in" | "local_links_in", words: { label: string; description: string }) => (
+  const row = (key: "web_links_in" | "local_links_in" | "agent_browser", words: { label: string; description: string }) => (
     <Row label={words.label} line={words.description} error={failed[key]}>
       <Choice label={words.label} value={now[key]} options={LINK_TARGETS} onChange={(v) => set(key, words.label, v, labelOf(LINK_TARGETS, v))} />
     </Row>
@@ -356,6 +356,7 @@ export function Browser() {
       <Section title={BROWSER_ROWS.webLinks.section}>
         {row("web_links_in", BROWSER_ROWS.webLinks)}
         {row("local_links_in", BROWSER_ROWS.localLinks)}
+        {row("agent_browser", BROWSER_ROWS.agentBrowser)}
         <Row label={BROWSER_ROWS.agentTabCleanup.label} line={BROWSER_ROWS.agentTabCleanup.description} error={failed.agent_tab_cleanup_mins}>
           <Choice label={BROWSER_ROWS.agentTabCleanup.label} value={now.agent_tab_cleanup_mins ?? "0"} options={AGENT_TAB_CLEANUP} onChange={(v) => set("agent_tab_cleanup_mins", BROWSER_ROWS.agentTabCleanup.label, v, labelOf(AGENT_TAB_CLEANUP, v))} />
         </Row>

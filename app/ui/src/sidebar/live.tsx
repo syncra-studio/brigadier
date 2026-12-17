@@ -37,7 +37,7 @@ export function LiveFolderItems({ space }: { space: string }) {
   const projects = useDaemonProjects();
   const { folders, ofProject } = useSpaces();
   const kept = (live: Live) => folders.some((each) => each.live?.kind === live.kind && (live.kind === "pulls" ? each.space === space : each.live?.kind === "runs" && each.live.schedule === live.schedule));
-  const free = (schedules ?? []).filter((each) => !kept({ kind: "runs", schedule: each.id }));
+  const free = (schedules ?? []).filter((each) => !each.archived && !kept({ kind: "runs", schedule: each.id }));
   const pulls = !kept({ kind: "pulls" });
   if (!pulls && !free.length) return null;
   return (

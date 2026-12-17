@@ -4,7 +4,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
-import { answerWith } from "../../cards/kept";
+import { answerWith, openCards } from "../../cards/kept";
 import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
@@ -13,7 +13,7 @@ import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, ST
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { DialogButton } from "../../Button";
-import { forMac, wordsInto } from "../../compose/state";
+import { forMac, newId, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
@@ -95,12 +95,20 @@ function attachmentId(url: string | null | undefined): string | null {
   return parts[0] === "attachment" && parts[2] ? parts[2] : null;
 }
 
-/** Build's message: the answer to the question card waiting, with what's already picked on it, else sent as any other. */
+/**
+ * Build's message: the answer to the question card open as it's tapped, with what's already picked on it. With none, or
+ * that card closed meanwhile, a message that answers nothing else waiting, a later question or a plan, as the desktop's.
+ */
 export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): void {
   const { run, sends } = forMac();
   const message = buildOptionMessage(mockup, option);
-  const plain = () => void sends.sendMessage(run, owner, message);
-  if (!answerWith(owner, message, plain)) plain();
+  const plain = () => {
+    const cid = newId();
+    const op = ["mockup", owner, "send", message, "--cid", cid, "--no-answer"];
+    void sends.go(run, owner, { cid, kind: "send", op, draft: { parts: [message], attachmentIds: [] }, at: Date.now(), peer: true }, null);
+  };
+  const request = openCards.get(owner)?.question.id;
+  if (!request || !answerWith(owner, message, plain, request)) plain();
 }
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {

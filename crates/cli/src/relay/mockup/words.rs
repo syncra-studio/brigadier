@@ -9,7 +9,7 @@ pub(super) const STEPS: &str = "Next:
 
 /// Agent help text for `brigadier help mockup`.
 pub const HELP: &str = "brigadier mockup setup [--dir <app folder>] [--json]
-brigadier mockup --title \"<short name>\" --option \"<name>|<why>|<localhost URL or file>\"… [--viewport desktop|mobile] [--recommended A] [--fixtures <folder>] [--standalone] [--json]
+brigadier mockup --title \"<short name>\" --option \"<name>|<why>|<localhost URL or file>\"… [--viewport desktop|mobile] [--recommended A] [--fixtures <folder>] [--standalone] [--replace <id>] [--json]
 brigadier mockup --title \"<short name>\" --file <file> [--name \"<name>\"] [--why \"<line>\"] [--viewport desktop|mobile] [--standalone] [--json]
 brigadier mockup list [--json]
 
@@ -27,7 +27,9 @@ What is refused:
 - A page that is blank, fails to load or shows an error overlay, and a PNG that is one color. Fix the page and post again. Other console errors are only warnings.
 - A web address that isn't http(s)://localhost, 127.0.0.1 or [::1].
 
-With no app to draw on, an option may be a self-contained .html file (inline CSS/JS, no network) or an image (.png, .jpg, .webp, .gif, .svg).
+With no app to draw on, an option may be a .html file (no network) or an image (.png, .jpg, .webp, .gif, .svg). The stylesheets, scripts, images and fonts beside an .html option go with it, so it may load them by name.
+
+--replace <id> redraws a set already posted, in place under its id (`brigadier mockup list` has them), instead of posting a new one.
 
 When to use:
 - When the user asks for mockups or options (or uses /mockup): draw 2-3 that truly differ. A lead gives them to one worker.

@@ -5467,7 +5467,7 @@ async function l2Drill() {
     }
     // Each on its job's first entry, as the routing now stands: one set here, one as seeded.
     const now_ = (cli(['routing', '--json']).out.jobs ?? [])
-    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Drive apps & quick actions']]) {
+    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Drive apps & devices']]) {
       const want = now_.find((j) => j.name === job)?.entries?.[0]
       send('t1', `${n} brigadier:start+--job+"${job.replaceAll(' ', '+')}"+--title+${n}+'${n}w+say:1'`)
       await waitFor(() => workerOf(`${n}w`) && l2Of(workerOf(`${n}w`)).setups.length, 60000, 300)

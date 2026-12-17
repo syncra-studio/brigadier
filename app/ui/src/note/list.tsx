@@ -7,7 +7,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
-import { useDaemon } from "../daemon";
+import { useDaemonStatus } from "../daemon";
 import { DotsHorizontal, Plus } from "../icons";
 import { Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
@@ -59,7 +59,7 @@ export function NotesColumn({
   const [at, setAt] = useState(0);
   const [deleting, setDeleting] = useState<Listed | null>(null);
   const [version, setVersion] = useState(0);
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   useNoteChanges(useCallback(() => setVersion((n) => n + 1), []));
   useEffect(() => {
     let live = true;
