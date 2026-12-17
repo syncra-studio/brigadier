@@ -251,7 +251,8 @@ static RECONNECTS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 /// doubles each try (15 s, 30 s, 60 s), then a connect to its API's host (its DNS and a route)
 /// until one goes through, 5 s apart and doubling to a minute; a host that resolves but hasn't
 /// answered in 3 minutes may not be the one its CLI reaches (a proxy, a cloud's own API), so it's
-/// tried anyway, as one that hasn't resolved in 10 is. A wait whose try is no longer due (another
+/// tried anyway. One that doesn't resolve means the Mac is offline or asleep: it keeps waiting, a
+/// try then would only fail again. A wait whose try is no longer due (another
 /// agent, a later try, the session went on) ends, and the row's own starts. Rust sends only the
 /// try still due, under its own command id: a repeat finds it logged, a message sent meanwhile
 /// made it not due.
@@ -268,13 +269,12 @@ pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
             let current = || lock(&RECONNECTS).get(&id) == Some(&due);
             let attempt = due["attempt"].as_u64().unwrap_or(1).clamp(1, 4);
             thread::sleep(Duration::from_secs(15 << (attempt - 1)));
-            let (mut wait, mut named, mut waited) = (5, 0, 0);
+            let (mut wait, mut named) = (5, 0);
             while let Some(h) = due["host"].as_str().filter(|h| current() && !reachable(h)) {
                 if h.to_socket_addrs().is_ok() {
                     named += wait;
                 }
-                waited += wait;
-                if named > 180 || waited > 600 {
+                if named > 180 {
                     break;
                 }
                 thread::sleep(Duration::from_secs(wait));
