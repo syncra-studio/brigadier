@@ -20,6 +20,8 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
   let held = 0;
   // One-off replies by request id, each with its timeout's timer if it has one.
   const replies = new Map<number, { reply: Reply; timer?: ReturnType<typeof setTimeout> }>();
+  // Requests given up on (timed out, cancelled): their late answer is dropped, never taken for a pushed frame.
+  const late = new Set<number>();
 
   /** The reply waiting on `id`, taken out with its timer stopped. */
   function take(id: number): Reply | undefined {
@@ -30,8 +32,15 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
     return waiting.reply;
   }
 
-  function expire(id: number): void {
+  /** Gives up on `id`'s reply, taken out with its timer stopped. */
+  function cancel(id: number): Reply | undefined {
     const reply = take(id);
+    if (reply) late.add(id);
+    return reply;
+  }
+
+  function expire(id: number): void {
+    const reply = cancel(id);
     const frame = { ok: false, error: "timeout" };
     try {
       reply?.(frame);
@@ -92,7 +101,7 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
           frame = JSON.parse(text) as Frame;
           reply = take(frame.re);
           if (reply) reply(frame);
-          else onFrame(frame);
+          else if (!late.delete(frame.re)) onFrame(frame);
         } catch (error) {
           if (!onFault) throw error;
           onFault(frame, error, reply);
@@ -102,9 +111,10 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
     /** A new or lost connection: no half frame is kept. */
     reset(): void {
       [bytes, chunks, held] = [EMPTY, [], 0];
+      late.clear();
     },
     /** Drops one waiting reply by request id (e.g. a per-request timeout that doesn't close the link). */
-    cancel: take,
+    cancel,
     /** The connection is lost: the replies still waiting, taken out for the caller to fail. */
     drop(): Reply[] {
       return [...replies.keys()].map((id) => take(id)!);

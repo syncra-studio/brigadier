@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use std::{io, thread};
 
@@ -232,10 +232,14 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
 /// The daemon's pass: each run still working once it has worked its schedule's limit, its waits
 /// on the user left out as `took` leaves them, stopped as the user's Stop stops one, by "limit".
 pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
-    static STOPPED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    /// The turns being stopped, until their stop fails or they no longer work.
+    static STOPPING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+        m.lock().unwrap_or_else(PoisonError::into_inner)
+    }
     {
-        let mut last = LAST.lock().unwrap();
+        let mut last = lock(&LAST);
         if last.is_some_and(|l| l.elapsed() < super::EVERY) {
             return;
         }
@@ -244,12 +248,14 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
     let working = (rows.iter()).filter(|(_, r)| r["schedule"].is_string() && r["running"] == true);
     let mut working = working.peekable();
     if working.peek().is_none() {
+        lock(&STOPPING).clear();
         return;
     }
     let Ok(saved) = read(data) else {
         return;
     };
     let now = log::now_ms();
+    let mut live = BTreeSet::new();
     for (sid, row) in working {
         let s = saved
             .schedules
@@ -265,7 +271,8 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         let (Some(ran), Some(turn), None) = (run.ran, &run.turn, &run.how) else {
             continue;
         };
-        if now.saturating_sub(ran) < limit || STOPPED.lock().unwrap().contains(turn) {
+        live.insert(turn.clone());
+        if now.saturating_sub(ran) < limit || lock(&STOPPING).contains(turn) {
             continue;
         }
         let Ok(f) = core::fold(&core::session_dir(data, sid), true).map(|f| f.fold) else {
@@ -286,14 +293,17 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         if now.saturating_sub(ran).saturating_sub(t.waited + asking) < limit {
             continue;
         }
-        STOPPED.lock().unwrap().insert(turn.clone());
-        let (data, sid) = (data.to_path_buf(), sid.clone());
+        lock(&STOPPING).insert(turn.clone());
+        let (data, sid, turn) = (data.to_path_buf(), sid.clone(), turn.clone());
         thread::spawn(move || {
             if let Err(e) = crate::queue::stop(&data, &sid, "limit", None) {
                 eprintln!("brigadierd: stopping scheduled run {sid} at its limit: {e}");
+                // Tried again at the next pass.
+                lock(&STOPPING).remove(&turn);
             }
         });
     }
+    lock(&STOPPING).retain(|turn| live.contains(turn));
 }
 
 /// Schedule `id`'s project and its runs' chats, for a folder made to keep them.

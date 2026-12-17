@@ -401,13 +401,16 @@ pub(super) fn seal_frame(s: &mut State, id: u32, frame: &Value) -> Result<Sealed
     Ok((s.out.clone(), sealed))
 }
 
-/// One JSON frame to the phone, split into transport messages.
+/// One JSON frame to the phone, split into transport messages. One not sent ends the rest: a later
+/// one after the gap would fail its nonce.
 pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
     let (out, sealed) = seal_frame(s, id, frame)?;
     if let Some(out) = out {
         let mut out = lock(&out);
         for chunk in sealed {
-            gateway::send_out(&mut out, id, gateway::DATA, &chunk);
+            if !gateway::send_out(&mut out, id, gateway::DATA, &chunk) {
+                return Err("gateway gone".into());
+            }
         }
     }
     Ok(())

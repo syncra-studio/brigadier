@@ -10,8 +10,8 @@ mod engine {
     use base64::Engine;
     use std::io;
     use std::path::{Path, PathBuf};
-    use std::sync::{Arc, Mutex};
-    use std::thread;
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+    use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::formats::probe::Hint;
@@ -27,22 +27,48 @@ mod engine {
     /// How long the model stays loaded after its last clip; it holds about 1 GB.
     const IDLE: Duration = Duration::from_secs(300);
 
-    pub(crate) struct Holder {
-        slot: Arc<Mutex<Option<(PathBuf, Session, Instant)>>>,
+    type Slot = Mutex<Option<(PathBuf, Session, Instant)>>;
+
+    fn lock(slot: &Slot) -> MutexGuard<'_, Option<(PathBuf, Session, Instant)>> {
+        slot.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Lets the model go at the end: the idle thread's share would keep it loaded, and Metal aborts an exit with one.
+    /// The loaded model, and the thread that lets it go after `IDLE`, woken to end with it.
+    pub(crate) struct Holder {
+        slot: Arc<(Slot, Condvar)>,
+        idle: Mutex<Option<JoinHandle<()>>>,
+    }
+
+    /// Lets the model go at the end, and waits for the idle thread to end: Metal aborts an exit
+    /// with a model still loaded.
     impl Drop for Holder {
         fn drop(&mut self) {
-            *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *lock(&self.slot.0) = None;
+            self.slot.1.notify_all();
+            if let Some(idle) = self
+                .idle
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+            {
+                let _ = idle.join();
+            }
         }
     }
 
     impl Holder {
         pub(crate) fn new() -> Self {
             Self {
-                slot: Arc::new(Mutex::new(None)),
+                slot: Arc::new((Mutex::new(None), Condvar::new())),
+                idle: Mutex::new(None),
             }
+        }
+
+        /// Lets the model go and exits, holding it so nothing loads it again meanwhile.
+        pub(crate) fn quit(&self) -> ! {
+            let mut guard = lock(&self.slot.0);
+            *guard = None;
+            std::process::exit(0)
         }
 
         pub(crate) fn transcribe(&self, model: &Path, clip: &str) -> io::Result<String> {
@@ -62,7 +88,7 @@ mod engine {
             let Some(speech) = speech(&pcm) else {
                 return Ok(String::new());
             };
-            let mut guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = lock(&self.slot.0);
             let reload = guard.as_ref().is_none_or(|(p, _, _)| p != model);
             if reload {
                 static QUIET: std::sync::Once = std::sync::Once::new();
@@ -74,19 +100,22 @@ mod engine {
                 *guard = Some((model.to_path_buf(), session, Instant::now()));
                 if first {
                     let slot = self.slot.clone();
-                    thread::spawn(move || {
-                        loop {
-                            thread::sleep(Duration::from_secs(30));
-                            let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
-                            match &*guard {
-                                Some((_, _, used)) if used.elapsed() < IDLE => {}
-                                _ => {
-                                    *guard = None;
-                                    return;
-                                }
-                            }
+                    let idle = thread::spawn(move || {
+                        let (slot, wake) = &*slot;
+                        let mut guard = lock(slot);
+                        while let Some((_, _, used)) = &*guard {
+                            let Some(left) = IDLE.checked_sub(used.elapsed()) else {
+                                *guard = None;
+                                return;
+                            };
+                            guard = wake
+                                .wait_timeout(guard, left)
+                                .unwrap_or_else(|e| e.into_inner())
+                                .0;
                         }
                     });
+                    // The last one ended with its model.
+                    *self.idle.lock().unwrap_or_else(|e| e.into_inner()) = Some(idle);
                 }
             }
             let (_, session, used) = guard.as_mut().expect("loaded above");
@@ -212,6 +241,9 @@ mod engine {
         pub(crate) fn new() -> Self {
             Self
         }
+        pub(crate) fn quit(&self) -> ! {
+            std::process::exit(0)
+        }
         pub(crate) fn transcribe(&self, _model: &Path, _clip: &str) -> io::Result<String> {
             Err(io::Error::other(
                 "This build of brigadier-voice was compiled without the speech engine.",
@@ -220,8 +252,31 @@ mod engine {
     }
 }
 
+/// A stop by signal lets the model go first too. Blocked in every thread, they're taken by one
+/// of their own.
+#[cfg(unix)]
+fn on_stop(holder: std::sync::Weak<engine::Holder>) {
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        std::thread::spawn(move || {
+            let mut sig = 0;
+            libc::sigwait(&set, &mut sig);
+            match holder.upgrade() {
+                Some(holder) => holder.quit(),
+                None => std::process::exit(0),
+            }
+        });
+    }
+}
+
 fn main() {
-    let holder = engine::Holder::new();
+    let holder = std::sync::Arc::new(engine::Holder::new());
+    #[cfg(unix)]
+    on_stop(std::sync::Arc::downgrade(&holder));
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
     for line in stdin.lock().lines() {

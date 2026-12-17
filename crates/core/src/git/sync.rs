@@ -6,8 +6,8 @@ use crate::{ids, projects, session_dir, worktrees};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,11 @@ type FetchFail = (String, u32, Instant, String);
 
 /// Failed remotes backed off per `(common_dir, remote)`: `(remote_url, fails, retry_after, last_err)`.
 static FAILED: Mutex<BTreeMap<FetchKey, FetchFail>> = Mutex::new(BTreeMap::new());
+
+/// One fetch's panic never stops the others'.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn common(checkout: &Checkout) -> Option<PathBuf> {
     let out = read(
@@ -31,11 +36,7 @@ fn common(checkout: &Checkout) -> Option<PathBuf> {
 
 pub fn fetched_at(checkout: &Checkout, remote: &str) -> Option<u64> {
     let common = common(checkout)?;
-    FETCHED
-        .lock()
-        .unwrap()
-        .get(&(common, remote.into()))
-        .copied()
+    lock(&FETCHED).get(&(common, remote.into())).copied()
 }
 
 /// Proposed: a pull, push, or fetch gives up after this.
@@ -95,14 +96,20 @@ fn fetch(
     stop: &AtomicBool,
 ) -> io::Result<()> {
     let mut command = net(checkout, false);
-    command.args(["fetch", "--quiet", "--prune", "--", remote]);
+    // English, so `permanent_fetch_err` reads it, and no password dialog in the background.
+    command.env("LC_ALL", "C").args([
+        "-c",
+        "core.askPass=",
+        "fetch",
+        "--quiet",
+        "--prune",
+        "--",
+        remote,
+    ]);
     run(command, stop)?;
     let key = (common_dir, remote.into());
-    FAILED.lock().unwrap().remove(&key);
-    FETCHED
-        .lock()
-        .unwrap()
-        .insert(key, brigadier_frames::log::now_ms());
+    lock(&FAILED).remove(&key);
+    lock(&FETCHED).insert(key, brigadier_frames::log::now_ms());
     Ok(())
 }
 
@@ -158,6 +165,8 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
                 .push((checkout, remote));
         }
     }
+    // A failure no longer fetched is forgotten: a repository removed, a branch no longer published.
+    lock(&FAILED).retain(|key, _| seen.contains(key));
     if by_repo.is_empty() {
         return;
     }
@@ -168,7 +177,7 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
             let queue = &queue;
             s.spawn(move || {
                 while !stop.load(Ordering::SeqCst) {
-                    let next = queue.lock().unwrap().pop_front();
+                    let next = lock(queue).pop_front();
                     let Some((common_dir, remotes)) = next else {
                         break;
                     };
@@ -179,9 +188,7 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
                         let url =
                             config(&checkout, &format!("remote.{remote}.url")).unwrap_or_default();
                         let key = (common_dir.clone(), remote.clone());
-                        let skip = FAILED
-                            .lock()
-                            .unwrap()
+                        let skip = lock(&FAILED)
                             .get(&key)
                             .is_some_and(|(u, _, until, _)| *u == url && Instant::now() < *until);
                         if skip {
@@ -189,7 +196,7 @@ pub fn fetch_published(data: &Path, stop: &AtomicBool) {
                         }
                         if let Err(e) = fetch(&checkout, common_dir.clone(), &remote, stop) {
                             let msg = e.to_string();
-                            let mut failed = FAILED.lock().unwrap();
+                            let mut failed = lock(&FAILED);
                             let prev = failed.get(&key).filter(|(u, ..)| *u == url);
                             let n = prev.map_or(0, |(_, n, ..)| n.saturating_add(1));
                             let same = prev.is_some_and(|(_, _, _, last)| last == &msg);
