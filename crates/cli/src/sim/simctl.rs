@@ -171,6 +171,10 @@ pub(super) fn up(
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(_)) => {
+                // One Brigadier started is shut down, not left half up.
+                if mine {
+                    let _ = shutdown(udid);
+                }
                 let reason = errors
                     .recv_timeout(Duration::from_millis(250))
                     .ok()
@@ -184,6 +188,9 @@ pub(super) fn up(
             Err(e) => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
+                if mine {
+                    let _ = shutdown(udid);
+                }
                 return Err(format!("Couldn't check the simulator's boot status: {e}").into());
             }
             Ok(None) if Instant::now() > until || !here() => {

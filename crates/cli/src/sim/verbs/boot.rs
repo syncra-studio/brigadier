@@ -31,7 +31,7 @@ pub(super) fn boot(
     // is the owner's and stays up.
     let mine = !d.booted && !d.booting;
     if mine {
-        records::booted(data, &d.udid);
+        crate::sim::warm::claim(data, &d).inspect_err(|_| undo())?;
     }
     // Only one coming up shows the boot screen, not one already on.
     let _booting = (!d.booted).then(|| crate::sim::create::Booting::start(&d.udid));
@@ -79,7 +79,10 @@ pub(super) fn boot(
         Some(_) => "",
     };
     let (l, s) = (label(&d), at.elapsed().as_secs());
-    let what = format!("{l} is booted and settled ({s} s)");
+    let what = match d.booted {
+        true => format!("{l} was already on: this uses it rather than booting another"),
+        false => format!("{l} is booted and settled ({s} s)"),
+    };
     let silent = silent.unwrap_or_default();
     let next = format!("{silent}{picked} {next}");
     Ok(crate::sim::helper::booted(
