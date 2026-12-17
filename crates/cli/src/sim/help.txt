@@ -42,7 +42,7 @@ Reading and driving:
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; one diff at the end
   brigadier sim alert <accept|dismiss>         answer a system popup
   brigadier sim screenshot                    only when you or the user need to see it; its file's path comes back, with the line that shows it to the user in your reply
-  brigadier sim record start|stop             a video of the screen; stop gives its file's path with the line that shows it to the user; your turn's end stops it too
+  brigadier sim record start|stop             a video of the screen; stop only after your actions have returned, never alongside them; it gives its file's path with the line that shows it to the user; your turn's end stops it too
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
 
 Conditions:

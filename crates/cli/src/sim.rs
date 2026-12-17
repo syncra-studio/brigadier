@@ -34,6 +34,7 @@ mod tools;
 mod verbs;
 pub mod views;
 
+pub(crate) use act::{played, shown};
 pub use asks::answered;
 pub use fetch::started;
 pub use setup::run;

@@ -13,6 +13,7 @@ pub(super) mod secrets;
 mod typed;
 use aim::{focused, landed, point, target};
 pub(super) use buttons::read_back;
+pub(crate) use record::{played, shown};
 pub(super) use record::{record, stop, turn_ended};
 use serde_json::{Value, json};
 use std::path::Path;

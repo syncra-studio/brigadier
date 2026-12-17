@@ -27,20 +27,28 @@ pub fn show(data: &Path, me: &str, what: &str) -> Value {
             "Only a file of your checkout (path[:line]) or an http(s) address can be shown, not {what:?}. To show an .html file rendered, serve it and show its address."
         ));
     }
+    // A video plays in the reply itself, from anywhere on disk, git or not.
+    if !web && Path::new(path).is_absolute() && crate::attach::video(Path::new(path)) {
+        return refuse(format!(
+            "A video isn't shown in a tab: put {} in your reply and it plays there.",
+            crate::sim::shown("Video", path)
+        ));
+    }
     let tab = format!("t-{}", crate::control::new_cid());
     let mut args: Vec<String> = if web {
         ["tabs", me, "open", &tab, "browser", what]
             .map(String::from)
             .into()
     } else {
-        let file = match relative(data, me, path.trim_start_matches("./").into()).and_then(|rel| {
-            let root = git::checkout(data, &git::Target::Session(me))
-                .map_err(|_| {
-                    std::io::Error::other(
-                        "Only a file of a git checkout can be shown, and your folder isn't one.",
-                    )
-                })?
-                .root;
+        let root = git::checkout(data, &git::Target::Session(me))
+            .map(|c| c.root)
+            .map_err(|_| {
+                std::io::Error::other(
+                    "Only a file of a git checkout can be shown, and your folder isn't one.",
+                )
+            });
+        let file = match root.and_then(|root| {
+            let rel = relative(data, me, path.trim_start_matches("./").into())?;
             match root.join(&rel).is_file() {
                 true => Ok(rel),
                 false => Err(std::io::Error::other(format!(
