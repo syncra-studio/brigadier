@@ -276,9 +276,10 @@ function applySide(frame: Record<string, any>): void {
   sideN = frame.n;
   setSide(applyThreadFrame(sideSession, frame, sideSession.before ?? null, null));
 }
-/** A session's thread followed beside the open one while it's read, as a view's source. */
-export const sideSource = (id: string): Source => ({
+/** A session's thread followed beside the open one while it's read, as a view's source; with `follow` off, its kept rows. */
+export const sideSource = (id: string, follow = true): Source => ({
   subscribe(listener) {
+    if (!follow) return () => {};
     sides.set(listener, id);
     pickSide();
     return () => (sides.delete(listener), pickSide());

@@ -319,7 +319,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
       () => !bodyDirty.current && pending.current === null && !savingRef.current && (page ? page.open(id) : replaceTab(owner, tabId, "note", id)),
     ));
   return (
-    <NoteWithChat owner={owner} note={note} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
+    <NoteWithChat owner={owner} note={note} active={active} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
       {(ask) => (
       <div className="flex min-h-0 flex-1">
         {list && (
