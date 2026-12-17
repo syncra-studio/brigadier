@@ -465,7 +465,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           destructive
           shown={asked.rows.length === 1 ? undefined : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
           rows={asked.rows.length === 1 ? asked.rows.map((row) => ({ Icon: Chat, title: row.title || SIDEBAR_WORDS.untitled, line: row.project ? projectOf.get(`${asked.mac}:${row.project}`)?.name : undefined })) : undefined}
-          onConfirm={() => void deleteRows(asked.rows, asked.mac)}
+          onConfirm={() => deleteRows(asked.rows, asked.mac)}
           onDone={(reply) => {
             deleting.set(null);
             reply ? deletePicked(deleteNext.current) : (deleteNext.current = []);

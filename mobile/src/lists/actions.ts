@@ -8,7 +8,7 @@ import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Project, Row } from "../../../app/shared/rows";
-import { closed, deleteFailed, sessionActions } from "../../../app/shared/session/actions";
+import { closed, deleteFailed, listed, sessionActions } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
 import { snoozeTimes } from "../../../app/shared/snooze";
 import { store } from "../../../app/shared/store";
@@ -19,7 +19,7 @@ import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { haptic } from "../haptics";
-import { computers, showProject } from "../mac/mac";
+import { closeThread, computers, showProject, thread, threadMacNow } from "../mac/mac";
 
 /** A change the computer refused, put back, with why: a few seconds over the list, as Archive's Undo [D98]. */
 export const noted = store<string | null>(null);
@@ -257,33 +257,42 @@ const hide = (mac: string, rows: readonly Row[], on: boolean) => {
   for (const row of rows) next[on ? "add" : "delete"](`${mac}:${row.id}`);
   goneNow.set(next);
 };
-/** Rust's rows of `mac` came: one no longer there is gone for good. */
+/** Rust's rows of `mac` came: one no longer there is gone for good; one its delete left things of shows again, with why. */
 export function pruneGone(mac: string, rows: readonly Row[] | undefined) {
   const now = goneNow.get();
   if (!rows || !now.size) return;
-  const live = new Set(rows.map((row) => `${mac}:${row.id}`));
+  const live = new Set(rows.filter((row) => !(row.lifecycle?.op === "delete" && row.lifecycle.left)).map((row) => `${mac}:${row.id}`));
   const next = new Set([...now].filter((key) => !key.startsWith(`${mac}:`) || live.has(key)));
   if (next.size !== now.size) goneNow.set(next);
 }
 
 /**
- * Delete, as the desktop's (sessions/archived.tsx) [D35]: the rows leave the list at once and are signed in turn behind
- * it, on the Mac they were confirmed on; the first refused comes back with the rest, under the alert's Retry [D30].
+ * Delete, as the desktop's (sessions/archived.tsx) [D35]: the rows leave the list, and their thread if open, at once and
+ * are signed in turn behind it, on the Mac they were confirmed on; the first refused comes back with the rest, under the
+ * alert's Retry [D30]. Resolves to the last reply, once all have answered.
  */
-export async function deleteRows(rows: readonly Row[], mac: string) {
+export async function deleteRows(rows: readonly Row[], mac: string): Promise<Frame> {
+  const open = thread.get();
+  if (open && threadMacNow() === mac && rows.some((row) => row.id === open.id)) closeThread();
   hide(mac, rows, true);
-  for (const [at, row] of rows.entries()) {
+  const kept = new Set<string>();
+  let reply: Frame = { ok: true };
+  let at = 0;
+  for (; at < rows.length; at++) {
     // On the Mac's own link, whichever computer is in front meanwhile.
-    const reply: Frame = await signed(["delete", row.id, "--branch", "keep"], undefined, mac);
-    if (reply.ok) continue;
-    const left = rows.slice(at);
-    hide(mac, left, false);
-    haptic.error();
-    return Alert.alert(deleteFailed(left[0]!, reply), undefined, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Retry", onPress: () => void deleteRows(left, mac) },
-    ]);
+    reply = await signed(["delete", rows[at]!.id, "--branch", "keep"], undefined, mac);
+    for (const branch of Array.isArray(reply.kept_branches) ? reply.kept_branches : []) kept.add(String(branch));
+    if (!reply.ok) break;
   }
+  if (kept.size) say(`Kept ${kept.size === 1 ? "branch" : `${kept.size} branches`} with unlanded work: ${listed([...kept])}`);
+  if (reply.ok) return reply;
+  const left = rows.slice(at);
+  hide(mac, left, false);
+  Alert.alert(deleteFailed(left[0]!, reply), undefined, [
+    { text: "Cancel", style: "cancel" },
+    { text: "Retry", onPress: () => void deleteRows(left, mac).then((again) => (again.ok ? haptic.success : haptic.error)()) },
+  ]);
+  return reply;
 }
 
 /** Remove keeps unmerged work first; deleting those branches is a second, explicit choice with Undo. */
