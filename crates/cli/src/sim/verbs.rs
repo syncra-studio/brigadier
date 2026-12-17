@@ -214,6 +214,7 @@ fn verb(
     if ["show", "hide"].contains(&w.verb) {
         return place::run(data, &chat, &d, w);
     }
+    let mut took = false;
     if acts(w.verb) {
         // A lead's lifecycle and app verbs hold no turn lock so its worker can drive right away,
         // while respecting other sessions' leases and taking its chat's lease where it starts something.
@@ -231,7 +232,13 @@ fn verb(
                     _ => None,
                 }
             }
-            false => holder::take(data, me, &chat, &d.udid).err(),
+            false => match holder::take(data, me, &chat, &d.udid) {
+                Ok(new) => {
+                    took = new;
+                    None
+                }
+                Err(other) => Some(other),
+            },
         };
         if let Some(other) = held {
             let who = place::who(data, &rows_now, me, &chat, &other);
@@ -318,6 +325,10 @@ fn verb(
     }
     if d.android() {
         droid::verify(&d)?;
+    }
+    // Taking hold of a device to drive it brings it in sight (a boot already did).
+    if took && w.verb != "shutdown" {
+        holder::follow(data, &chat, &d.udid);
     }
     let done = match steps {
         Some(steps) => batch::run(data, here, me, &d, &steps),
@@ -451,7 +462,7 @@ fn on_device(
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;
-            Ok(format!("Saved {file}"))
+            Ok(act::saved(&file))
         }
         "logs" => act::logs(u, w),
         // A bad place is refused before a replaying route stops (simctl::location stops it).

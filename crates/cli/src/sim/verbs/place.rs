@@ -116,6 +116,7 @@ fn where_words(at: &str) -> &'static str {
 
 /// Adds a newly booted device to this session's Devices panel (or keeps it where it already is).
 pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) {
+    crate::sim::holder::followed(chat, udid);
     if let Ok(placed) = views::place(data, chat, udid, Spot::Stay)
         && placed.now == "panel"
     {
@@ -155,6 +156,7 @@ pub(in crate::sim) fn run(
         _ => Spot::Stay,
     };
     let placed = views::place(data, chat, &d.udid, spot)?;
+    crate::sim::holder::followed(chat, &d.udid);
     let into = placed.now;
     let off = match d.booted {
         true => "",

@@ -73,7 +73,7 @@ pub(super) fn verb(
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             android::screenshot(s, &file)?;
-            Ok(format!("Saved {file}"))
+            Ok(act::saved(&file))
         }
         "logs" => {
             let last = w.get("--last").unwrap_or("2m");

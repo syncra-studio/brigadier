@@ -13,6 +13,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
+mod front;
+pub(super) use front::front;
 
 /// Each session's layout; an older project-keyed file reads as empty.
 #[derive(Default, Serialize, Deserialize)]
