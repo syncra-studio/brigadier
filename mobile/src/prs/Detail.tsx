@@ -51,6 +51,8 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   const { run } = forMac();
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A write the computer didn't take, as said: kept apart from reads, which say a host not answering.
+  const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [tab, setTab] = useState<"summary" | "code">("summary");
@@ -80,6 +82,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     let live = true;
     setPr(null);
     setError(null);
+    setRefused(null);
     setFresh(false);
     void run(prArgs(id, "view", target, "kept")).then((r) => live && r.ok && r.pr && setPr((was) => was ?? r.pr));
     void read();
@@ -97,10 +100,10 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   const act = async (verb: string, ...rest: string[]) => {
     if (busy || !fresh) return false;
     setBusy(true);
-    setError(null);
+    setRefused(null);
     const r = await signed(prArgs(id, verb, target, ...rest));
     setBusy(false);
-    if (!r.ok) { haptic.error(); setError(prRefused(r)); return false; }
+    if (!r.ok) { haptic.error(); setRefused(prRefused(r)); return false; }
     haptic.success();
     await read();
     return true;
@@ -199,6 +202,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     </View>
     {pr.state === "open" && blocked ? <Text style={css.note}>{blocked}</Text> : null}
     {error ? <Text style={group.detail}>{calm(error, true)}</Text> : null}
+    {refused ? <Text style={group.detail}>{refused}</Text> : null}
     {reviewing ? <View style={{ gap: 6 }}>
       <Text style={css.note}>{REVIEW_DECISIONS.find((d) => d.value === reviewing)!.label} · review comment {reviewing === "approve" ? "optional" : "required"}</Text>
       <Writer label="Review comment" verb="Submit review" busy={off} optional={reviewing === "approve"} onCancel={() => setReviewing(null)}

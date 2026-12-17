@@ -158,6 +158,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     }
   };
   const deleteNext = useRef<Listed[]>([]);
+  const sent = useRef<Promise<unknown>>(Promise.resolve()); // The delete the next Mac's confirm waits for.
   const bar = useHeaderHeight();
   const deletePicked = (rows = [...(picked?.values() ?? [])]) => {
     setPicked(null);
@@ -465,10 +466,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           destructive
           shown={asked.rows.length === 1 ? undefined : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
           rows={asked.rows.length === 1 ? asked.rows.map((row) => ({ Icon: Chat, title: row.title || SIDEBAR_WORDS.untitled, line: row.project ? projectOf.get(`${asked.mac}:${row.project}`)?.name : undefined })) : undefined}
-          onConfirm={() => deleteRows(asked.rows, asked.mac)}
+          onConfirm={() => (sent.current = deleteRows(asked.rows, asked.mac))}
           onDone={(reply) => {
             deleting.set(null);
-            reply ? deletePicked(deleteNext.current) : (deleteNext.current = []);
+            reply ? void sent.current.then(deletePicked.bind(null, deleteNext.current)) : (deleteNext.current = []);
           }}
         />
       ) : null}

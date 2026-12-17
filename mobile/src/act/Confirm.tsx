@@ -36,14 +36,14 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
   note?: string;
   /** Several commands: signed in turn, stopping at the first that fails; `onDone` gets its reply and its index. */
   args?: string[] | string[][];
-  /** Instead of `args`: the sheet closes at once and this goes on behind it, as the desktop's delete; `onDone` waits for its reply. */
+  /** Instead of `args`: the sheet closes at once and this goes on behind it, as the desktop's delete; buzzes on its reply. */
   onConfirm?: () => Promise<Frame>;
   /** The Mac it was asked on: on any other, nothing is signed or sent. */
   mac?: string;
   onDone: (reply: Frame | null, at?: number) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ reply: Frame | Promise<Frame>; at: number } | null>(null);
+  const [result, setResult] = useState<{ reply: Frame; at: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Taps before the spinner shows don't start a second signature.
   const going = useRef(false);
@@ -55,9 +55,8 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
     setBusy(true);
     setError(null);
     if (onConfirm) {
-      const reply = onConfirm().catch((e): Frame => ({ ok: false, error: String(e) }));
-      void reply.then((r) => (r.ok ? haptic.success : haptic.error)());
-      return setResult({ reply, at: 0 });
+      void onConfirm().then((r) => (r.ok ? haptic.success : haptic.error)(), () => haptic.error());
+      return setResult({ reply: { ok: true }, at: 0 });
     }
     const all = (typeof args[0] === "string" ? [args] : args) as string[][];
     let reply: Frame = { ok: true };
@@ -85,7 +84,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
       description={body}
       hero={destructive ? { Icon: Trash, tone: color.destructive, tint: color.destructiveWashHover } : { Icon: ShieldExclamation, tone: color.warning, tint: color.warningWash }}
       shut={result !== null}
-      onClose={() => result ? void Promise.resolve(result.reply).then((reply) => onDone(reply, result.at)) : !busy && onDone(null)}
+      onClose={() => result ? onDone(result.reply, result.at) : !busy && onDone(null)}
       footer={<DialogButton title={confirm} variant={destructive ? "destructive" : "default"} size="lg" busy={busy} disabled={disabled} onPress={go} />}
     >
       {repeats && rows.length === 0 ? null : (
