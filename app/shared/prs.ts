@@ -1,6 +1,7 @@
 // A session's pull requests, as the desktop's panel and the phone both name them [D143, D160, D168, D202].
 import { macWord } from "./files";
-import type { PrItem, PullRequest } from "./pull-requests";
+import type { PrItem, PrReviewer, PullRequest } from "./pull-requests";
+import { failure } from "./session/run";
 
 /** A PR's state as the host says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
 export const STATE_WORDS: Record<"open" | "draft" | "merged" | "closed", string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
@@ -12,6 +13,12 @@ export function ago(ms: number, now: number): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
+}
+
+/** How long a check ran: "31s", "2m 13s"; rounded to the second first, so 119.5 s is "2m 00s". */
+export function lasted(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
 /** Merge pull request's methods, each its confirm's words [D164]. */
@@ -43,6 +50,26 @@ export const DID: Partial<Record<PrItem["kind"], string>> = {
   merged: "merged this pull request",
 };
 
+/** A timeline entry's words after who did it; a comment's and a review's are their cards, and a commits' its fold. */
+export function itemWords(item: PrItem): string {
+  switch (item.kind) {
+    case "review":
+      return reviewDid(item.state);
+    case "requested":
+      return `requested a review from ${item.who.filter(Boolean).join(", ")}`;
+    case "dismissed":
+      return `dismissed ${item.who ?? "a"} review`;
+    case "deployed":
+      return `deployed to ${item.env ?? "an environment"}`;
+    case "mentioned":
+      return `mentioned this in #${item.number ?? ""}${item.title ? ` ${item.title}` : ""}`;
+    case "deleted":
+      return `deleted the ${item.branch ?? "head"} branch`;
+    default:
+      return DID[item.kind] ?? "";
+  }
+}
+
 /** Why Merge can't be pressed now; null when it can [D164]. */
 export function mergeBlocked(pr: PullRequest): string | null {
   if (pr.state === "closed") return "Reopen this pull request before merging";
@@ -53,6 +80,52 @@ export function mergeBlocked(pr: PullRequest): string | null {
   if (pr.mergeState === "blocked") return "This pull request can’t be merged yet";
   if (!pr.mergeState || pr.mergeState === "unknown") return `${pr.host || "The host"} is still checking whether this can be merged`;
   return null;
+}
+
+/** `host <whose> <verb> <ref> …`, a PR's read or write as Rust takes it [D164–D166]: whose, the chat it is in, or `@`. */
+export const prArgs = (whose: string, verb: string, ref: string, ...rest: string[]) => ["host", whose, verb, ref, ...rest];
+
+/** A PR's page's one main action, as the desktop's toolbar ranks them [D164–D166]. */
+export type PrPrimary = "ready" | "merge" | "approve" | "update" | "merge-blocked" | "reopen" | null;
+
+/**
+ * What a PR's page can do now, from the host's read: the main action, and the facts its other actions turn on. Your
+ * own PR only comments, or discards its pending review; a reviewer's own review shows once given.
+ */
+export function prActions(pr: PullRequest) {
+  const live = pr.state === "open" || pr.state === "draft";
+  const blocked = mergeBlocked(pr);
+  const pending = pr.pending?.count ?? 0;
+  const mine = pr.reviewers.find((r) => r.login === pr.viewer && r.state !== "requested") ?? null;
+  const behind = pr.state === "open" && (pr.mergeState === "behind" || pr.status === "behind");
+  const conflicts = pr.state === "open" && (Boolean(pr.blockers?.conflicts) || pr.mergeState === "dirty");
+  const canReview = live && !(pr.authored && !pending);
+  const primary: PrPrimary =
+    pr.state === "draft" ? "ready"
+    : pr.state === "open" && !blocked ? "merge"
+    : pr.state === "open" && !pr.authored && !mine ? "approve"
+    : behind ? "update"
+    : pr.state === "open" ? "merge-blocked"
+    : pr.state === "closed" && pr.canEdit ? "reopen"
+    : null;
+  return { live, blocked, pending, mine, behind, conflicts, canReview, primary };
+}
+
+/** What a reviewer's row offers: you take yourself off a request; on your own open PR, ask a given review again. */
+export function reviewerActions(pr: PullRequest, reviewer: PrReviewer): { title: string; verb: "remove" | "rerequest" }[] {
+  return [
+    ...(reviewer.login === pr.viewer && reviewer.state === "requested" ? [{ title: "Remove me", verb: "remove" as const }] : []),
+    ...(reviewer.state !== "requested" && pr.state === "open" && pr.authored ? [{ title: "Re-request review", verb: "rerequest" as const }] : []),
+  ];
+}
+
+/** A PR write the computer didn't take, in words: the phone's own refusals said plainly, else the host's words. */
+export function prRefused(reply: Record<string, any>): string {
+  if (reply.error === "Not from the phone") return "This change can't be made from the phone. Make it on your computer.";
+  // Not freshly signed: its signature was refused or ran out.
+  if (reply.error === "Needs Face ID") return "This change wasn't signed in time. Try again.";
+  if (reply.error === "closed") return "The connection to your computer dropped. Check the pull request before trying again.";
+  return failure(reply);
 }
 
 /** A PR or MR named by a pasted link or shorthand (`host/path#n` or `owner/name#n`), as its ref; null for anything else [D160]. */
