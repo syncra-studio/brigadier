@@ -84,7 +84,8 @@ pub(crate) fn played(data: &Path, me: &str, ms: Option<u64>, told: &str) -> Stri
     let mut files: Vec<(u64, String)> = (std::fs::read_dir(dir).into_iter().flatten().flatten())
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let at = name.strip_prefix("recording-")?.strip_suffix(".mp4")?;
+            let at = name.strip_prefix("recording-")?;
+            let at = at.strip_suffix(".mp4").or(at.strip_suffix(".webm"))?;
             let at = at.parse::<u64>().ok().filter(|at| *at >= ms)?;
             Some((at, e.path().to_string_lossy().into_owned()))
         })
