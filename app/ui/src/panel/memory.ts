@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonStatus } from "../daemon";
 import { own } from "../shell/tab-store";
 
 /*
@@ -91,7 +91,7 @@ export const panelNow = (owner: string): Memory => memoryOf(own(owner));
 
 /** Reads every chat's on every connect, and sends again what the link took. */
 export function usePanelFromRust(): void {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   useEffect(() => {
     if (!daemon) return;
     ask({ op: "run", args: ["panel"] }, (reply) => {

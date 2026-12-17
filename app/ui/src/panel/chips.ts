@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonStatus } from "../daemon";
 import type { LineRange } from "../review/diff-view";
 import { onChipsBack } from "../session/draft";
 import { heldChips } from "../session/uncertain";
@@ -74,7 +74,7 @@ const subscribe = (listener: () => void) => {
 };
 
 export function useChips(session: string): readonly Chip[] {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   useEffect(() => {
     // Home's composer starts a session and carries no chips.
     if (!daemon || session === HOME || loaded.get(session) === daemon) return;
