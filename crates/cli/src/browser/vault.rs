@@ -11,7 +11,9 @@ use brigadier_core::{self as core, library::secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -28,7 +30,6 @@ mod totp;
 pub(super) use cli::run;
 pub(crate) use grants::{add_site_grant, has_site_grant, record_activity};
 
-static VAULT_LOCK: Mutex<()> = Mutex::new(());
 /// In-memory cache of the unlocked 32-byte vault key per data directory so page navigations don't
 /// hit macOS Keychain on every origin change.
 static KEY_CACHE: Mutex<Option<(PathBuf, [u8; 32])>> = Mutex::new(None);
@@ -150,14 +151,16 @@ fn vault_key(data: &Path, create: bool) -> io::Result<Option<[u8; 32]>> {
     Ok(Some(key))
 }
 
+/// The vault as it is on disk. Every write replaces `vault.enc` whole, so a read needs no lock.
 fn load_unlocked(data: &Path) -> io::Result<VaultData> {
-    let path = vault_file(data);
-    if !path.is_file() {
-        return Ok(VaultData::default());
-    }
-    let raw = std::fs::read(&path)?;
+    let raw = match fs::read(vault_file(data)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(VaultData::default()),
+        raw => raw?,
+    };
     if raw.len() <= NONCE_LEN {
-        return Ok(VaultData::default());
+        return Err(io::Error::other(
+            "Brigadier's credential store is damaged (too short); refusing to overwrite it",
+        ));
     }
     let Some(key) = vault_key(data, false)? else {
         if secrets::walled() {
@@ -194,21 +197,23 @@ fn save_unlocked(data: &Path, vault: &VaultData) -> io::Result<()> {
     let mut out = Vec::with_capacity(NONCE_LEN + cipher.len());
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&cipher);
+    // Made 0600 before it holds a byte, then renamed over the vault; `mutate`'s lock makes it ours alone.
     let path = vault_file(data);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    let tmp = path.with_extension("enc.tmp");
+    let _ = fs::remove_file(&tmp);
+    let wrote = brigadier_frames::private(OpenOptions::new().write(true).create_new(true))
+        .open(&tmp)
+        .and_then(|mut file| file.write_all(&out))
+        .and_then(|()| fs::rename(&tmp, &path));
+    if wrote.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    core::write_atomic(&path, &out)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
+    wrote
 }
 
+/// Changes the vault under `browser/vault.lock`, an flock every process and thread waits on in turn.
 fn mutate<T>(data: &Path, f: impl FnOnce(&mut VaultData) -> T) -> io::Result<T> {
-    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = core::projects::lock(&data.join("browser"), "vault.lock")?;
     let mut vault = load_unlocked(data)?;
     let now = now_ms();
     vault.grants.retain(|g| now - g.last_used_ms < GRANT_TTL_MS);
@@ -235,40 +240,69 @@ pub(crate) fn summary(item: &CredentialItem) -> Value {
 
 /// Lists credential summaries, optionally filtered to a site/origin. Never includes secrets.
 pub(crate) fn list_summaries(data: &Path, origin_filter: Option<&str>) -> io::Result<Vec<Value>> {
-    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let vault = load_unlocked(data)?;
-    let want = origin_filter.map(site_of).filter(|s| !s.is_empty());
+    let want = origin_filter.filter(|o| !site_of(o).is_empty());
     Ok(vault
         .items
         .iter()
-        .filter(|item| match &want {
+        .filter(|item| match want {
             None => true,
-            Some(site) => item.origin.is_empty() || same_site(&site_of(&item.origin), site),
+            Some(page) => item.origin.is_empty() || same_site(&item.origin, page),
         })
         .map(summary)
         .collect())
 }
 
-/// Whether two hosts are one site: the same, or one under the other.
-fn same_site(a: &str, b: &str) -> bool {
-    !a.is_empty() && (a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}")))
+/// A URL's or host's scheme and port: a bare host is https, a port left out its scheme's default.
+fn scheme_port(origin: &str) -> Option<(String, u16)> {
+    let trimmed = origin.trim();
+    let (scheme, rest) = trimmed
+        .split_once("://")
+        .map_or(("https".to_owned(), trimmed), |(s, r)| {
+            (s.to_ascii_lowercase(), r)
+        });
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let port = match host.strip_prefix('[') {
+        Some(after) => after.split_once("]:").map(|(_, p)| p),
+        None => host.split_once(':').map(|(_, p)| p),
+    };
+    let port = match (port, scheme.as_str()) {
+        (Some(p), _) => p.parse().ok()?,
+        (None, "http") => 80,
+        (None, "https") => 443,
+        (None, _) => return None,
+    };
+    Some((scheme, port))
+}
+
+/// Whether a login saved for `saved` belongs on `page`: the same scheme and port, and the same host
+/// or one under it. Never a parent's, and never under an IP, `localhost` or a public suffix.
+fn same_site(saved: &str, page: &str) -> bool {
+    let (host, want) = (site_of(saved), site_of(page));
+    let at = scheme_port(saved);
+    if host.is_empty() || at.is_none() || at != scheme_port(page) {
+        return false;
+    }
+    // `psl` finds no registrable domain in a public suffix or a bare name like `localhost`.
+    host == want
+        || want.ends_with(&format!(".{host}"))
+            && host.parse::<IpAddr>().is_err()
+            && psl::domain_str(&host).is_some()
 }
 
 /// Logins for a tab's page, for the user's own autofill: never one without a site.
 pub(crate) fn for_origin(data: &Path, origin: &str) -> io::Result<Vec<Value>> {
-    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let want = site_of(origin);
     Ok(load_unlocked(data)?
         .items
         .iter()
-        .filter(|i| i.kind == "login" && same_site(&site_of(&i.origin), &want))
+        .filter(|i| i.kind == "login" && same_site(&i.origin, origin))
         .map(summary)
         .collect())
 }
 
 /// Every item with its secret, for the user's own export.
 fn all_items(data: &Path) -> io::Result<Vec<CredentialItem>> {
-    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     Ok(load_unlocked(data)?.items)
 }
 
@@ -375,18 +409,16 @@ pub(crate) fn save_item(data: &Path, body: &Value) -> io::Result<Value> {
 
 /// What a sign-in that just worked calls for: `ignore`, `save`, or `update` with the login it changes. Never a secret.
 fn offer_check(data: &Path, body: &Value) -> io::Result<Value> {
-    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let vault = load_unlocked(data)?;
-    let site = site_of(str_of(body, "origin").unwrap_or(""));
+    let origin = str_of(body, "origin").unwrap_or("");
+    let site = site_of(origin);
     let username = str_of(body, "username").unwrap_or("").trim();
     let secret = str_of(body, "secret").unwrap_or("");
     let same_user = |i: &CredentialItem| i.username.eq_ignore_ascii_case(username);
     let mut logins = vault.items.iter().filter(|i| i.kind == "login");
     // A page that names no one (a "confirm your password" step) is known by its password alone.
     let known = logins.clone().any(|i| {
-        same_site(&site_of(&i.origin), &site)
-            && i.secret == secret
-            && (username.is_empty() || same_user(i))
+        same_site(&i.origin, origin) && i.secret == secret && (username.is_empty() || same_user(i))
     });
     if site.is_empty() || secret.is_empty() || known || vault.never_save.contains(&site) {
         return Ok(json!({"ok": true, "status": "ignore", "site": site}));
@@ -430,7 +462,6 @@ pub(crate) fn edit_item(data: &Path, id: &str, body: &Value) -> io::Result<Optio
 
 /// Internal lookup returning the item (including secret) ONLY for the trusted fill path in main.
 pub(crate) fn get_item(data: &Path, id: &str) -> io::Result<Option<CredentialItem>> {
-    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let vault = load_unlocked(data)?;
     Ok(vault.items.into_iter().find(|i| i.id == id))
 }
