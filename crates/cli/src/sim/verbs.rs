@@ -141,7 +141,7 @@ pub(super) fn run(
     match done {
         Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
         Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
-        Err(e) => refuse(&e),
+        Err(e) => refuse(&act::plain(e)),
     }
 }
 
@@ -347,6 +347,9 @@ fn on_device(
     if !here() {
         return Err("Not sent: stopped.".into());
     }
+    if !w.batch && act::wakes(w) {
+        act::wake(data, here, d)?;
+    }
     if w.verb == "permission" {
         return super::tools::permission(d, &w.rest);
     }
@@ -427,7 +430,7 @@ fn on_device(
             let before = screen::before_any(data, here, me, d, w.batch);
             simctl::approve_url(u, url, w.get("--app"))?;
             let armed = screen::arm(data, here, d).slow();
-            simctl::run(&["openurl", u, url], 30)?;
+            act::open_url(data, here, d, url)?;
             act::after(
                 data,
                 here,

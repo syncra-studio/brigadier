@@ -209,3 +209,76 @@ fn volume(serial: &str) -> Result<String, String> {
         _ => Err("The volume didn't read.".into()),
     }
 }
+
+/// Whether verb `w` needs the screen awake and unlocked: input, an open, a launch, a recording.
+pub(in crate::sim) fn wakes(w: &crate::sim::verbs::Words) -> bool {
+    match w.verb {
+        "open" | "launch" | "tap" | "swipe" | "pinch" | "twist" | "type" | "alert" | "fill" => true,
+        "key" => w.rest.first() != Some(&"lock"),
+        "record" => w.rest.first() == Some(&"start"),
+        _ => false,
+    }
+}
+
+/// The screen woken and unlocked, as a person would: a locked phone refuses to open a page or an
+/// app, and records only its lock screen. iOS: home once lights the lock screen, again unlocks it.
+pub(in crate::sim) fn wake(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Result<(), String> {
+    if d.android() {
+        let Some(s) = d.serial.as_deref() else {
+            return Ok(());
+        };
+        let line = "dumpsys power | grep -q mWakefulness=Awake || { input keyevent KEYCODE_WAKEUP; sleep 0.5; }; wm dismiss-keyguard";
+        android::shell(s, &["sh", "-c", line], 15)?;
+        return match awake(s)? {
+            a if a == "Awake" => Ok(()),
+            a => Err(format!(
+                "Not sent: {}'s screen stays off ({a}) after a wake key. Run this again; if it still fails, ask the owner to unlock it.",
+                d.name
+            )),
+        };
+    }
+    simctl::settle(here, &d.udid)?;
+    let read = |n: &str| {
+        let out = simctl::run(&["spawn", &d.udid, "notifyutil", "-g", n], 10)?;
+        Ok::<_, String>(out.split_whitespace().last().unwrap_or("").to_string())
+    };
+    let screen = || {
+        Ok(read("com.apple.springboard.lockstate")?
+            + &read("com.apple.springboard.hasBlankedScreen")?)
+    };
+    for _ in 0..3 {
+        let was = screen()?;
+        if was.starts_with('0') {
+            return Ok(());
+        }
+        let home = json!({"op": "button", "udid": d.udid, "name": "home"});
+        helper::call(data, here, home, Duration::from_secs(15))?;
+        changed(screen, &was);
+    }
+    match screen()?.starts_with('0') {
+        true => Ok(()),
+        false => Err(format!(
+            "Not sent: {} stays locked after pressing home three times, so it may have a passcode. Ask the owner to unlock it, then run this again.",
+            d.name
+        )),
+    }
+}
+
+/// `url` opened on an iOS simulator. A locked or still-starting one refuses it, so a refusal is
+/// tried once more after waking it.
+pub(in crate::sim) fn open_url(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    url: &str,
+) -> Result<(), String> {
+    if simctl::run(&["openurl", &d.udid, url], 30).is_ok() {
+        return Ok(());
+    }
+    wake(data, here, d)?;
+    thread::sleep(Duration::from_secs(1));
+    simctl::run(&["openurl", &d.udid, url], 30).map(drop).map_err(|_| format!(
+        "Not sent: {} didn't open {url}, twice, the second time awake and unlocked. If it's a custom scheme, its app may not be installed (brigadier sim apps lists them); else take a screenshot to see what's in the way, then run this again.",
+        d.name
+    ))
+}
