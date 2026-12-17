@@ -65,6 +65,7 @@ mod engine {
         }
 
         /// Lets the model go and exits, holding it so nothing loads it again meanwhile.
+        #[cfg(unix)]
         pub(crate) fn quit(&self) -> ! {
             let mut guard = lock(&self.slot.0);
             *guard = None;
@@ -241,6 +242,7 @@ mod engine {
         pub(crate) fn new() -> Self {
             Self
         }
+        #[cfg(unix)]
         pub(crate) fn quit(&self) -> ! {
             std::process::exit(0)
         }
