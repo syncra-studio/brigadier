@@ -404,7 +404,11 @@ pub(super) fn remove_device(data: &Path, device: &str) {
     }
 }
 
-/// The connection went.
-pub(super) fn leave(conn: u64) {
+/// The connection went: a chat it alone showed is out of sight, so a device's live view may move.
+pub(super) fn leave(data: &Path, conn: u64) {
+    let _one = lock(&FILE);
+    let all = read(data);
+    let before = one::owners(data, &all);
     lock(&PAGES).retain(|p| p.conn != conn);
+    one::seen(data, all, "", &mut Views::default(), &before);
 }

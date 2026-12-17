@@ -360,13 +360,13 @@ fn stop(stream: &str, mut req: Value) {
 }
 
 /// The connection went: its views stop.
-pub fn leave(conn: u64) {
+pub fn leave(data: &Path, conn: u64) {
     let gone: Vec<String> = (lock(&WATCHES).get_or_insert_default().iter())
         .filter(|(_, w)| w.conn == conn)
         .map(|(id, _)| id.clone())
         .collect();
     gone.iter().for_each(|id| unwatch(conn, id));
-    super::views::leave(conn);
+    super::views::leave(data, conn);
 }
 
 /// An agent's tap at 0–1 `x, y` shows on every view of the device.

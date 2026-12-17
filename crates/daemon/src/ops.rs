@@ -467,7 +467,7 @@ pub(super) fn serve(
     git::leave(conn);
     brigadier::browser::leave(conn);
     brigadier::computer::leave(data, conn);
-    brigadier::sim::live::leave(conn);
+    brigadier::sim::live::leave(data, conn);
     lock(state).subs.remove(&conn);
     Ok(())
 }
