@@ -12,13 +12,13 @@ mod route;
 mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
-pub(super) use record::{recording, stop_for_shutdown};
+pub(super) use record::{finish_left, recording, stop_for_shutdown};
 pub(super) use route::{place, stop as stop_route};
 use serde_json::{Value, json};
 pub(super) use set::set;
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -204,14 +204,12 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
         "clipboard" => Ok(json!({"text": simctl::run(&["pbpaste", udid], 30)?})),
         "setClipboard" => {
             let mut c = Command::new("/usr/bin/xcrun");
-            c.args(["simctl", "pbcopy", udid]).stdin(Stdio::piped());
-            let mut child = c.spawn().map_err(|e| format!("Couldn't run simctl: {e}"))?;
-            use std::io::Write;
+            c.args(["simctl", "pbcopy", udid]);
             let text = req["text"].as_str().unwrap_or("");
-            let _ = child.stdin.take().map(|mut s| s.write_all(text.as_bytes()));
-            match child.wait() {
-                Ok(s) if s.success() => Ok(json!({})),
-                _ => Err("simctl pbcopy failed.".into()),
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            match brigadier_core::adapters::setup::run_fed(&mut c, 30, &stop, Some(text)) {
+                Ok(o) if o.status.success() => Ok(json!({})),
+                _ => Err("The clipboard couldn't be set: try again.".into()),
             }
         }
         "screenshot" => {
@@ -415,13 +413,13 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     }
     // The helper can stream once bootstatus finishes. Agent commands settle before they run.
     let done = match d.android() {
-        true if !d.booted => emulator::boot(data, &d.udid).map(drop),
+        true if !d.booted => emulator::boot(data, &|| true, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(data, &d.udid, mine).inspect(|_| {
+        false => simctl::up(data, &|| true, &d.udid, mine).inspect(|_| {
             simctl::sync_clipboard(&d.udid);
             let (data, d) = (data.to_path_buf(), d.clone());
             std::thread::spawn(move || {
-                let _ = simctl::settle(&d.udid);
+                let _ = simctl::settle(&|| true, &d.udid);
                 enroll(&data, &d);
             });
         }),

@@ -6,7 +6,7 @@
 //! A line with an `id` answers a call; one with an `ev` is the helper's own news, a live view's
 //! frame or its end, and goes to live.rs. When the helper dies, live.rs hears it at once.
 //! A helper that died starts again at the next call, after 0.5 s doubling to 8 s; five deaths in a
-//! row leave it off till the owner opens a view. One that hangs (two calls in a row unanswered, none
+//! row leave it off for a minute, or till the owner opens a view, then it gets one more try. One that hangs (two calls in a row unanswered, none
 //! counted while a device boots) gets SIGQUIT, so macOS writes its crash report, then SIGKILL (as
 //! Claude desktop does).
 
@@ -52,7 +52,9 @@ static HEALTH: Mutex<[Health; 2]> = Mutex::new(
     }; 2],
 );
 const PARK: u32 = 5;
-const PARKED: &str = "Brigadier Simulator stopped 5 times in a row, so it's left off: open the device's view again to restart it.";
+/// How long a parked helper rests before a call may start it again.
+const REST: Duration = Duration::from_secs(60);
+const PARKED: &str = "Not sent: Brigadier Simulator stopped 5 times in a row, so it rests for a minute: run this again after that. If it stops again, ask the owner to open this device in Brigadier to restart it.";
 
 /// iOS's, then Android's.
 static LINKS: Mutex<[Option<Link>; 2]> = Mutex::new([None, None]);
@@ -153,6 +155,7 @@ fn running(
     here: &dyn Fn() -> bool,
     k: usize,
 ) -> Result<MutexGuard<'static, [Option<Link>; 2]>, String> {
+    let since = Instant::now();
     loop {
         let mut links = lock(&LINKS);
         let link = &mut links[k];
@@ -161,10 +164,16 @@ fn running(
                 if !l.terminating && l.child.try_wait().is_ok_and(|status| status.is_none()) {
                     return Ok(links);
                 }
-                // Let the reply reader account for the death and end the old views first.
-                drop(links);
-                thread::sleep(Duration::from_millis(20));
-                continue;
+                if !here() {
+                    return Err("Not sent: stopped.".into());
+                }
+                // Let the reply reader account for the death and end the old views first; past
+                // 10 s it's stuck, so the helper is ended here.
+                if since.elapsed() < Duration::from_secs(10) {
+                    drop(links);
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
             }
             if let Some(mut l) = link.take() {
                 let _ = l.child.kill();
@@ -172,7 +181,7 @@ fn running(
             }
         }
         let h = lock(&HEALTH)[k];
-        if h.deaths >= PARK {
+        if h.deaths >= PARK && h.last.is_some_and(|at| at.elapsed() < REST) {
             return Err(PARKED.into());
         }
         let backoff = Duration::from_millis(500 << h.deaths.saturating_sub(1).min(4));
@@ -186,6 +195,24 @@ fn running(
         }
         drop(links);
         thread::sleep(left);
+    }
+}
+
+/// A boot's answer: Done only when iOS's helper, or Android's, runs or can start, since a booted
+/// device it can't reach can't be driven.
+pub(super) fn booted(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    android: bool,
+    what: &str,
+    next: &str,
+) -> String {
+    match running(data, here, usize::from(android)) {
+        Ok(_) => format!("Done: {what}. {next}"),
+        Err(e) => {
+            let e = e.trim_start_matches("Not sent: ");
+            format!("Sent: {what}, but it can't be driven yet: {e} {next}")
+        }
     }
 }
 

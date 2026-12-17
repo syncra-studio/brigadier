@@ -176,7 +176,7 @@ pub(super) fn run(
     w: &Words,
 ) -> Result<String, String> {
     if !d.android() {
-        simctl::settle(&d.udid)?;
+        simctl::settle(here, &d.udid)?;
     }
     let arg = |what: &str| {
         (w.rest.first().copied()).ok_or(format!("Not sent: give {what}: brigadier sim --help."))
@@ -209,11 +209,25 @@ pub(super) fn run(
                 None => simctl::run(&["terminate", u, app], 30).map(drop),
             };
             match done {
-                Err(e) if e.contains("found nothing to terminate") => {
+                // Newer simctl fails with no word for an app that wasn't running: read it.
+                Err(e)
+                    if e.contains("found nothing to terminate")
+                        || running(d, app) == Some(false) =>
+                {
                     Ok(format!("Done: {app} wasn't running."))
                 }
                 Err(e) => Err(e),
-                Ok(()) => Ok(format!("Done: {app} is stopped on {}.", d.name)),
+                Ok(()) => Ok(match running(d, app) {
+                    Some(false) => format!("Done: {app} is stopped on {}.", d.name),
+                    Some(true) => format!(
+                        "Sent: asked {app} to stop, and it still runs on {}: snapshot to see it.",
+                        d.name
+                    ),
+                    None => format!(
+                        "Sent: asked {app} to stop on {}; its processes couldn't be read back.",
+                        d.name
+                    ),
+                }),
             }
         }
         "status-bar" => {
@@ -222,7 +236,9 @@ pub(super) fn run(
                 return Err("Not sent: status-bar is live, 941 or full.".into());
             }
             control(json!({"control": "statusBar", "value": how}))?;
-            Ok(format!("Done: the status bar is {how}."))
+            Ok(format!(
+                "Sent: the status bar is {how}: a screenshot shows it."
+            ))
         }
         "clipboard" => match w.rest.as_slice() {
             [] | ["get"] => {
@@ -234,7 +250,11 @@ pub(super) fn run(
             }
             ["set", text] => {
                 control(json!({"control": "setClipboard", "text": text}))?;
-                Ok("Done: the clipboard is set.".into())
+                let now = control(json!({"control": "clipboard"}));
+                Ok(match now.is_ok_and(|v| v["text"].as_str() == Some(*text)) {
+                    true => "Done: the clipboard is set.".into(),
+                    false => "Sent: the clipboard was set, but it didn't read back the same: clipboard get to see it.".into(),
+                })
             }
             _ => Err("Not sent: clipboard [get] or clipboard set \"<text>\".".into()),
         },
@@ -257,6 +277,26 @@ pub(super) fn run(
             Ok(format!("Done: {}", v["text"].as_str().unwrap_or("")))
         }
         v => Err(format!("No verb `{v}`.")),
+    }
+}
+
+/// Whether `app` has a process on `d` now; None when that couldn't be read.
+fn running(d: &Device, app: &str) -> Option<bool> {
+    match &d.serial {
+        Some(s) => {
+            let line = format!("pidof {} || true", android::quote(app));
+            let pids = android::adb(&["-s", s, "shell", &line], 10).ok()?;
+            Some(!pids.trim().is_empty())
+        }
+        // `PID Status Label`, an app's label `UIKitApplication:<bundle>[…]`; a pid of `-` isn't running.
+        None => {
+            let jobs = simctl::run(&["spawn", &d.udid, "launchctl", "list"], 15).ok()?;
+            let label = format!("UIKitApplication:{app}[");
+            Some(jobs.lines().any(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                f.len() > 2 && f[0] != "-" && f[2].starts_with(&label)
+            }))
+        }
     }
 }
 

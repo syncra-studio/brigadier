@@ -293,7 +293,7 @@ fn verb(
         holder::read(me, &d.udid);
     }
     if w.verb == "boot" {
-        return boot::boot(data, me, &chat, lead, w, &d, &rows_now, &undo);
+        return boot::boot(data, here, me, &chat, lead, w, &d, &rows_now, &undo);
     }
     // One still starting is up enough to stop.
     if w.verb == "shutdown" && d.booting {
@@ -364,7 +364,7 @@ fn on_device(
     if d.android() {
         return droid::verb(data, here, me, d, w);
     }
-    simctl::settle(&d.udid)?;
+    simctl::settle(here, &d.udid)?;
     let u = d.udid.as_str();
     let arg = |i: usize, what: &str| {
         w.rest

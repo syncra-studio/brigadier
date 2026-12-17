@@ -22,24 +22,26 @@ fn free(port: u16) -> bool {
 /// usually boots.
 const CRASHED: &str = "The emulator crashed while starting (its virtual machine stopped), not because of this phone. Boot it again: it usually starts the second time.";
 const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
+pub(super) const STOPPED: &str = "Stopped: the boot was cut short, so the device is shut down.";
 
 /// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
 /// software where it has none to give, as in WSL: the software renderer costs cores.
-pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
+/// A stop (`here` false) ends a start this call made, never one already under way.
+pub(super) fn boot(data: &Path, here: &dyn Fn() -> bool, avd: &str) -> Result<String, BootError> {
     // One already starting it, as Android Studio checks: a second on its folder would fail.
     if let Some(pid) = avd_folder(avd).and_then(|at| lock_pid(&at)) {
-        return starting(avd, pid);
+        return starting(here, avd, pid);
     }
     super::sdk::main_keys(data, avd);
-    match start(data, avd, "host") {
-        Err(e) if e.reason == NO_GPU => start(data, avd, "swiftshader_indirect"),
+    match start(data, here, avd, "host") {
+        Err(e) if e.reason == NO_GPU => start(data, here, avd, "swiftshader_indirect"),
         done => done,
     }
 }
 
 /// The emulator `pid` already starting `avd`, waited for till Android has booted. One that ends
 /// first, shut down or crashed, isn't started again behind the owner's back.
-fn starting(avd: &str, pid: i32) -> Result<String, BootError> {
+fn starting(here: &dyn Fn() -> bool, avd: &str, pid: i32) -> Result<String, BootError> {
     let limit = Duration::from_secs(300);
     let until = Instant::now() + limit;
     loop {
@@ -51,6 +53,9 @@ fn starting(avd: &str, pid: i32) -> Result<String, BootError> {
         }
         if !procs::info(pid).is_some_and(|p| !p.zombie) {
             return Err("The emulator already starting this phone stopped before Android finished starting. Boot it again to start it here.".to_string().into());
+        }
+        if !here() {
+            return Err("Stopped.".into());
         }
         if Instant::now() > until {
             return Err(BootError::timeout(limit, false));
@@ -90,8 +95,8 @@ fn server(sdk: &Path) {
     let _ = child.wait();
 }
 
-fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
-    let sdk = sdk().ok_or("No Android SDK: install it in Extensions › Simulators.")?;
+fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<String, BootError> {
+    let sdk = sdk().ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Ask the owner to install it in Extensions › Simulators, then run this again.")?;
     server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
     // lets go of each at once, so a second boot meanwhile would pick the same ones.
@@ -191,7 +196,8 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
         // Without a renderer it runs on and never boots.
         let no_gpu = (fs::read_to_string(&log_path).unwrap_or_default())
             .contains("Could not start renderer");
-        if no_gpu || Instant::now() > until {
+        let stopped = !here();
+        if no_gpu || stopped || Instant::now() > until {
             let _ = adb(&["-s", &serial, "emu", "kill"], 15);
             // On Windows the child is only the launcher: its qemu goes with its tree. Elsewhere
             // the launcher becomes qemu.
@@ -207,6 +213,10 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
             );
             let _ = child.kill();
             let _ = child.wait();
+            if stopped {
+                super::records::unbooted(data, avd);
+                return Err(STOPPED.into());
+            }
             return Err(match no_gpu {
                 true => NO_GPU.into(),
                 false => BootError::timeout(limit, true),

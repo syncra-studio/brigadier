@@ -10,6 +10,7 @@ use std::path::Path;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn boot(
     data: &Path,
+    here: &dyn Fn() -> bool,
     me: &str,
     chat: &str,
     lead: bool,
@@ -36,9 +37,9 @@ pub(super) fn boot(
     let _booting = (!d.booted).then(|| crate::sim::create::Booting::start(&d.udid));
     let shown = place::on_boot(data, chat, &d.udid);
     let up = match d.android() {
-        true if !d.booted => emulator::boot(data, &d.udid).map(drop),
+        true if !d.booted => emulator::boot(data, here, &d.udid).map(drop),
         true => Ok(()),
-        false => simctl::up(data, &d.udid, mine),
+        false => simctl::up(data, here, &d.udid, mine),
     };
     if let Err(e) = up {
         // One still coming up past the time limit stays Brigadier's to shut down.
@@ -55,7 +56,7 @@ pub(super) fn boot(
     // The chat's, so its archive or delete stops what its workers used.
     records::used(data, chat, &d.udid);
     if !d.android() {
-        let settled = simctl::settle(&d.udid);
+        let settled = simctl::settle(here, &d.udid);
         crate::sim::control::enroll(data, &d);
         settled?;
     }
@@ -69,9 +70,14 @@ pub(super) fn boot(
         }
         Some(_) => "",
     };
-    Ok(format!(
-        "Done: {} is booted and settled ({} s).{picked} {next}",
-        label(&d),
-        at.elapsed().as_secs()
+    let (l, s) = (label(&d), at.elapsed().as_secs());
+    let what = format!("{l} is booted and settled ({s} s)");
+    let next = format!("{picked} {next}");
+    Ok(crate::sim::helper::booted(
+        data,
+        here,
+        d.android(),
+        &what,
+        next.trim_start(),
     ))
 }

@@ -35,6 +35,8 @@ impl Device {
 /// Xcode 27 is Apple Silicon macOS only; Windows, Linux and Intel Macs only run Android emulators.
 pub(super) const NO_IOS: bool = !cfg!(all(target_os = "macos", target_arch = "aarch64"));
 pub(super) const INTEL: &str = "iOS Simulators need an Apple Silicon Mac with Xcode 27.2.";
+/// What simctl can't run without: told with what the agent can do instead.
+const NO_XCODE: &str = "Not sent: iOS Simulators need Xcode, which isn't set up on this Mac. Ask the owner to install it in Extensions › Simulators, then run this again; `brigadier sim boot android` needs no Xcode.";
 
 /// `simctl <args>`'s output, or its words on a failure.
 pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
@@ -45,7 +47,7 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
     c.arg("simctl").args(args);
     let o = setup::run(&mut c, secs).map_err(|e| match e.as_str() {
         e if e.starts_with("timed out") => format!("`simctl {}` {e}.", args[0]),
-        e => format!("Couldn't run simctl ({e}): is Xcode installed and chosen in `xcode-select`?"),
+        _ => NO_XCODE.into(),
     })?;
     match o.status.success() {
         true => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
@@ -60,6 +62,9 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
                 })
                 .take(2)
                 .collect();
+            if lines.first().is_some_and(|l| l.starts_with("xcrun: error")) {
+                return Err(NO_XCODE.into());
+            }
             let line = if lines.is_empty() {
                 "it failed".into()
             } else {
@@ -118,7 +123,13 @@ static SETTLED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
 /// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once). One that
 /// doesn't finish is shut down if Brigadier started it (`mine`), else left booting.
-pub(super) fn up(data: &std::path::Path, udid: &str, mine: bool) -> Result<(), BootError> {
+/// A stop (`here` false) ends the wait, and the boot too if Brigadier started it.
+pub(super) fn up(
+    data: &std::path::Path,
+    here: &dyn Fn() -> bool,
+    udid: &str,
+    mine: bool,
+) -> Result<(), BootError> {
     lock(&SETTLED).get_or_insert_default().remove(udid);
     if NO_IOS {
         return Err(INTEL.into());
@@ -129,9 +140,7 @@ pub(super) fn up(data: &std::path::Path, udid: &str, mine: bool) -> Result<(), B
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let mut child = brigadier_frames::spawn::alone(&mut c).map_err(|e| {
-        format!("Couldn't run simctl ({e}): is Xcode installed and chosen in `xcode-select`?")
-    })?;
+    let mut child = brigadier_frames::spawn::alone(&mut c).map_err(|_| NO_XCODE)?;
     if let Some(out) = child.stdout.take() {
         let id = udid.to_string();
         thread::spawn(move || {
@@ -166,23 +175,29 @@ pub(super) fn up(data: &std::path::Path, udid: &str, mine: bool) -> Result<(), B
                     .recv_timeout(Duration::from_millis(250))
                     .ok()
                     .flatten();
-                return Err(reason
-                    .unwrap_or_else(|| "The simulator stopped while booting.".into())
-                    .into());
+                let reason = match reason {
+                    Some(r) if r.starts_with("xcrun: error") => NO_XCODE.into(),
+                    r => r.unwrap_or_else(|| "The simulator stopped while booting.".into()),
+                };
+                return Err(reason.into());
             }
             Err(e) => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
                 return Err(format!("Couldn't check the simulator's boot status: {e}").into());
             }
-            Ok(None) if Instant::now() > until => {
+            Ok(None) if Instant::now() > until || !here() => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
                 let stopped = mine && shutdown(udid).is_ok();
                 if stopped {
                     super::records::unbooted(data, udid);
                 }
-                return Err(BootError::timeout(limit, stopped));
+                return Err(match here() {
+                    true => BootError::timeout(limit, stopped),
+                    false if stopped => super::emulator::STOPPED.into(),
+                    false => "Stopped.".into(),
+                });
             }
             Ok(None) => thread::sleep(Duration::from_millis(250)),
         }
@@ -190,7 +205,7 @@ pub(super) fn up(data: &std::path::Path, udid: &str, mine: bool) -> Result<(), B
 }
 
 /// Waits until `udid` answers promptly: right after a boot its calls hang for about a minute.
-pub(super) fn settle(udid: &str) -> Result<(), String> {
+pub(super) fn settle(here: &dyn Fn() -> bool, udid: &str) -> Result<(), String> {
     if lock(&SETTLED).get_or_insert_default().contains(udid) {
         return Ok(());
     }
@@ -201,6 +216,9 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
         if answered && at.elapsed() < Duration::from_secs(1) {
             lock(&SETTLED).get_or_insert_default().insert(udid.into());
             return Ok(());
+        }
+        if !here() {
+            return Err("Stopped.".into());
         }
         if Instant::now() > until {
             return Err(
@@ -344,11 +362,10 @@ pub(super) fn install(udid: &str, app: &str) -> Result<Option<(String, bool)>, S
 
 /// The bundle id an installed app's folder names.
 pub(super) fn bundle_of(app: &std::path::Path) -> Option<String> {
-    let o = Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
-        .arg(app.join("Info.plist"))
-        .output()
-        .ok()?;
+    let mut c = Command::new("/usr/bin/plutil");
+    c.args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(app.join("Info.plist"));
+    let o = setup::run(&mut c, 15).ok()?;
     let id = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !id.is_empty()).then_some(id)
 }
@@ -361,11 +378,10 @@ pub(super) fn app_key(udid: &str, bundle: &str, key: &str) -> Option<String> {
 
 fn app_value(udid: &str, bundle: &str, key: &str, format: &str) -> Option<String> {
     let dir = run(&["get_app_container", udid, bundle, "app"], 30).ok()?;
-    let o = Command::new("/usr/bin/plutil")
-        .args(["-extract", key, format, "-o", "-"])
-        .arg(std::path::Path::new(dir.trim()).join("Info.plist"))
-        .output()
-        .ok()?;
+    let mut c = Command::new("/usr/bin/plutil");
+    c.args(["-extract", key, format, "-o", "-"])
+        .arg(std::path::Path::new(dir.trim()).join("Info.plist"));
+    let o = setup::run(&mut c, 15).ok()?;
     let v = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (o.status.success() && !v.is_empty()).then_some(v)
 }
@@ -473,5 +489,9 @@ pub(super) fn location(udid: &str, at: &str) -> Result<String, String> {
         "clear" => run(&["location", udid, "clear"], 30)?,
         _ => run(&["location", udid, "set", at], 30)?,
     };
-    Ok(format!("Done: the location is {at}."))
+    // The simulator can't be asked where it is, so this isn't read back.
+    Ok(match at {
+        "clear" => "Sent: the location is cleared.".into(),
+        _ => format!("Sent: the location is {at}, for apps that ask for it."),
+    })
 }
