@@ -273,15 +273,15 @@ export function pruneGone(mac: string, rows: readonly Row[] | undefined) {
 export async function deleteRows(rows: readonly Row[], mac: string) {
   hide(mac, rows, true);
   for (const [at, row] of rows.entries()) {
-    // One switched to meanwhile gets none.
-    const reply: Frame = onMac(mac) ? await signed(["delete", row.id, "--branch", "keep"]) : { ok: false, error: "closed" };
+    // On the Mac's own link, whichever computer is in front meanwhile.
+    const reply: Frame = await signed(["delete", row.id, "--branch", "keep"], undefined, mac);
     if (reply.ok) continue;
     const left = rows.slice(at);
     hide(mac, left, false);
     haptic.error();
     return Alert.alert(deleteFailed(left[0]!, reply), undefined, [
       { text: "Cancel", style: "cancel" },
-      { text: "Retry", onPress: () => (front(mac), void deleteRows(left, mac)) },
+      { text: "Retry", onPress: () => void deleteRows(left, mac) },
     ]);
   }
 }
