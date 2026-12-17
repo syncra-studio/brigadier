@@ -2,7 +2,7 @@
 
 use super::{Words, devices, forget, label, owed, place};
 use crate::sim::simctl::{self, Device};
-use crate::sim::{emulator, records};
+use crate::sim::{emulator, records, screen};
 use serde_json::Value;
 use std::path::Path;
 
@@ -62,6 +62,9 @@ pub(super) fn boot(
         let settled = simctl::settle(here, &d.udid);
         crate::sim::control::enroll(data, &d);
         settled?;
+        // Its first read: one that finds the accessibility silent puts it right before the agent needs it.
+        screen::rebooted(&d.udid);
+        let _ = screen::read(data, here, me, &d);
     }
     owed(data);
     forget();

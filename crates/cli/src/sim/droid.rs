@@ -50,7 +50,10 @@ pub(super) fn verb(
             // Not running yet the moment `am start` returns, on a slow boot.
             let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
-            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), armed, Some(&front))?;
+            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), armed, Some(&front));
+            if let Some(sent) = sc.blind(&format!("launched {p} (pid {pid})")) {
+                return Ok(sent);
+            }
             let shown = if w.batch { String::new() } else { screen::shown(&d.name, &sc) };
             Ok(match sc.settled && front(&sc) {
                 _ if sc.owner => format!("Sent: launched {p} (pid {pid}), {}.\n{shown}", screen::OWNER),
@@ -62,7 +65,7 @@ pub(super) fn verb(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::before(data, here, me, d, w.batch).ok();
+            let before = screen::before_any(data, here, me, d, w.batch);
             let armed = screen::arm(data, here, d).slow();
             android::open(s, url)?;
             act::after(data, here, me, d, before, w, &format!("opened {url}"), None, armed)

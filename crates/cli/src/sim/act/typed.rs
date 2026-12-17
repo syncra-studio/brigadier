@@ -56,7 +56,7 @@ pub(super) fn typed(
         })
     };
     let most = Duration::from_secs(3);
-    let now = screen::settled(data, here, me, d, most, armed, Some(&holds))?;
+    let now = screen::settled(data, here, me, d, most, armed, Some(&holds));
     let changed = screen::changes(data, here, d, before, &now);
     let changed = if w.batch && changed != screen::PICTURE {
         ""
@@ -70,6 +70,9 @@ pub(super) fn typed(
     };
     if now.owner {
         return Ok(format!("Sent: typed {shown}, {OWNER}. {changed}"));
+    }
+    if let Some(sent) = now.blind(&format!("typed {shown}")) {
+        return Ok(sent);
     }
     if holds(&now) && !now.settled {
         return Ok(format!(

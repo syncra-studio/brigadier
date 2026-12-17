@@ -405,11 +405,13 @@ fn on_device(
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
             let most = Duration::from_secs(10);
-            let s = screen::settled(data, here, me, d, most, armed, Some(&front))?;
-            let shown = if w.batch {
-                String::new()
-            } else {
-                screen::shown(&d.name, &s)
+            let s = screen::settled(data, here, me, d, most, armed, Some(&front));
+            if let Some(sent) = s.blind(&format!("launched {bundle} (pid {pid})")) {
+                return Ok(sent);
+            }
+            let shown = match w.batch {
+                true => String::new(),
+                false => screen::shown(&d.name, &s),
             };
             let owner = screen::OWNER;
             Ok(match s.settled && front(&s) {
@@ -422,7 +424,7 @@ fn on_device(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::before(data, here, me, d, w.batch).ok();
+            let before = screen::before_any(data, here, me, d, w.batch);
             simctl::approve_url(u, url, w.get("--app"))?;
             let armed = screen::arm(data, here, d).slow();
             simctl::run(&["openurl", u, url], 30)?;

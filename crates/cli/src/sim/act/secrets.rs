@@ -309,14 +309,8 @@ pub(in crate::sim) fn fill(
         })
     };
     let held = n.is_some()
-        && holds(&screen::wait_for(
-            data,
-            here,
-            me,
-            d,
-            Duration::from_secs(3),
-            &holds,
-        )?);
+        && screen::wait_for(data, here, me, d, Duration::from_secs(3), &holds)
+            .is_ok_and(|s| holds(&s));
     vault::record_activity(data, &agent, &item.id, &item.label, &on, "filled");
     Ok(match held {
         true => format!(
