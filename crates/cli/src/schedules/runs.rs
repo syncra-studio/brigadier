@@ -12,6 +12,18 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use std::{io, thread};
 
+impl Schedule {
+    /// Out of the sidebar and never run, or back; back on, its time is worked out again, so what
+    /// it missed while archived doesn't run.
+    pub(super) fn archive(&mut self, archived: bool, now: u64) {
+        self.archived = archived;
+        if self.on && !archived {
+            self.next = super::next_after(&self.when, now);
+            self.on = self.next.is_some();
+        }
+    }
+}
+
 /// What's kept of a reply: more than a row's one line shows.
 const SAID: usize = 400;
 

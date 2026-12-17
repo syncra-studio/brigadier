@@ -476,16 +476,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 (s.on, s.archived) = (true, false);
             }
             "off" => find(saved, arg(args, 2)?)?.turn_off(),
-            "archive" => find(saved, arg(args, 2)?)?.archived = true,
-            // Its time is worked out again: what it missed while archived doesn't run.
-            "unarchive" => {
-                let s = find(saved, arg(args, 2)?)?;
-                s.archived = false;
-                if s.on {
-                    s.next = next_after(&s.when, now);
-                    s.on = s.next.is_some();
-                }
-            }
+            "archive" | "unarchive" => find(saved, arg(args, 2)?)?.archive(cmd == "archive", now),
             // Its chats stay.
             "delete" => {
                 let id = arg(args, 2)?;
