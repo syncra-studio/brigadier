@@ -62,9 +62,10 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
  * Under the phone, one line in the bar's glass: who has the device and what it does now, then the hand-over. A chat's
  * colour dot (its name in the tip), the spinner while its agent works, Stop, Take over; paused, your turn and Resume;
  * recording, the red dot, its time and Stop; else you. Take over and Resume only where this view watches the device, so
- * a press reaches it.
+ * a press reaches it. In a chat that only looks on (`onOpenChat`), the other chat by name, Working while its agent
+ * drives, and Open chat; Use here while it doesn't. Its Stop and Take over stay in that chat.
  */
-export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onStopRecording }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onStopRecording?: () => void }) {
+export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onOpenChat, onUseHere, onStopRecording }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onOpenChat?: () => void; onUseHere?: () => void; onStopRecording?: () => void }) {
   const shell = (lead: ReactNode, line: ReactNode, end?: ReactNode) => (
     <div data-slot="device-status" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
       {lead}
@@ -79,6 +80,21 @@ export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop,
       <Stop />
     </TooltipIconButton>
   );
+  if (driving && onOpenChat)
+    return shell(
+      <>
+        {chat}
+        {!onUseHere && driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
+      </>,
+      <>
+        {driving.title}
+        {!onUseHere && <span className="text-muted-foreground"> · {driving.waiting ? W.waits : W.working}</span>}
+      </>,
+      <>
+        {onUseHere && <Button size="xs" onClick={onUseHere}>{W.useHere}</Button>}
+        <Button size="xs" variant="soft" onClick={onOpenChat}>{W.openChat}</Button>
+      </>,
+    );
   if (recording)
     return shell(
       <>

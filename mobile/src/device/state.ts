@@ -31,7 +31,6 @@ export function deviceStateCopy(s: DeviceState): string {
     case "downloading": return `${W.downloading} ${percent(s.done, s.size)}`;
     case "downloadFailed": return `${W.downloadFailed}${s.reason ? ` · ${s.reason}` : ""}`;
     case "missing": return W.missing[s.what].title;
-    case "inUse": return W.inUse(s.session);
     case "elsewhere": return `Shown on ${s.name}`;
     default: return W.starting;
   }

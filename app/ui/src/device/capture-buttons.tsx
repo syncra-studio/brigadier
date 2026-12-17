@@ -63,12 +63,12 @@ export function RecordButton({ recording, onClick }: { recording: number | null;
   const shown = recording ?? since;
   return (
     <span data-recording={on || undefined} className="capture-record">
-      <Button variant={null} size={null} className={cx(BUTTON, "capture-swap", on && "capture-gone")} title={W.record} aria-label={W.record} tabIndex={on ? -1 : undefined} onClick={onClick}>
+      <Button variant={null} size={null} className={cx(BUTTON, "capture-swap", on && "capture-gone")} title={W.record} aria-label={W.record} inert={on} onClick={onClick}>
         <SfSymbol name="record.circle" fallback={<RecordCircle />} />
       </Button>
-      <span className={cx("capture-swap flex items-center gap-3 ps-1.5", !on && "capture-gone")}>
+      <span inert={!on} className={cx("capture-swap flex items-center gap-3 ps-1.5", !on && "capture-gone")}>
         {shown !== null && <Elapsed since={shown} live={on} className="text-label font-medium text-primary tabular-nums" />}
-        <button type="button" className="flex size-control-sm shrink-0 items-center justify-center rounded-capsule capture-stop" title={W.stopRecording} aria-label={W.stopRecording} tabIndex={on ? undefined : -1} onClick={onClick}>
+        <button type="button" className="flex size-control-sm shrink-0 items-center justify-center rounded-capsule capture-stop" title={W.stopRecording} aria-label={W.stopRecording} onClick={onClick}>
           <SfSymbol name="stop.fill" scale={2 / 3} fallback={<Stop className="size-2" />} />
         </button>
       </span>

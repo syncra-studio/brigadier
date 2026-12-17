@@ -74,6 +74,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const device = id !== undefined ? all.find((each) => each.id === id) : all[0];
   const liveLease = useLease(device?.id);
   const lease = liveLease ?? device?.lease ?? null;
+  // Another chat's agent works on it: this chat looks on, its presses refused by Rust (live/input.rs).
   const leasedElsewhere = Boolean(lease && sessionKey && lease !== sessionKey);
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
   const reshown = useShownTimes(device?.id);
@@ -102,11 +103,11 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   }, [device?.id, again]);
   useNativeScreen(native && size ? device?.id : undefined, canvas, shown, wanted, `${size?.w}x${size?.h} ${turns}`, switchToStream);
   const reconnecting = state.kind === "reconnecting";
-  const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !leasedElsewhere && !elsewhere);
+  const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !elsewhere);
   const point = useDevicePoint(owner, device?.id, watching && Boolean(shown.current.picture) && place === "panel" && (state.kind === "live" || state.kind === "paused"), canvas, shown, native);
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
   const holds = useHolder(device?.id);
-  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds, state.kind === "paused");
+  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds || (leasedElsewhere ? lease : null), state.kind === "paused");
   useEffect(() => setTap(undefined), [driving?.session]);
   useEffect(() => {
     if (!device) return;
@@ -214,7 +215,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
-    const start = (native?: string) => ask({ op: "sim_watch", device: device.id, side: asked, again: Boolean(again.current), ...(native && { native }) }, (reply) => {
+    const start = (native?: string) => ask({ op: "sim_watch", device: device.id, side: asked, again: Boolean(again.current), session: sessionKey, ...(native && { native }) }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) {
@@ -256,9 +257,9 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
 
   const send = (input: SimInput) => {
     const id = watch.current;
-    if (!id || (reconnecting && !("side" in input))) return;
+    if (!id || ((reconnecting || leasedElsewhere) && !("side" in input || "keyframe" in input))) return;
     return ask({ op: "sim_input", watch: id, ...input, confirm: again.current === "input" }, (reply) => {
-      if (reply.ok || watch.current !== id || "side" in input || "keyframe" in input || "paused" in input) return;
+      if (reply.ok || reply.looking || watch.current !== id || "side" in input || "keyframe" in input || "paused" in input) return;
       // A key or text the device couldn't take is said, not a lost connection.
       if ("key" in input || "text" in input) return failed(reply.error);
       watch.current = null;
@@ -341,8 +342,6 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
 
   const shownState: DeviceState = elsewhere
     ? { kind: "elsewhere", name: device.name }
-    : leasedElsewhere
-    ? { kind: "inUse", session: title(lease!) }
     : reconnecting
     ? state
     : booting
@@ -363,9 +362,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       ? () => toPanel(device.id)
       : shownState.kind === "off" || bootFailed
       ? () => boot()
-      : shownState.kind === "inUse"
-        ? () => lease && openChat(lease)
-        : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
+      : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
   const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
     ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : each.control === "screenshot" || each.control === "record" ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
@@ -476,9 +473,10 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
         app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
-        continue: watching ? () => send({ paused: false }) : undefined, // Only where this view watches the device.
-        takeOver: watching ? () => send({ paused: true }) : undefined,
+        continue: watching && !leasedElsewhere ? () => send({ paused: false }) : undefined, // Only where this view watches the device.
+        takeOver: watching && !leasedElsewhere ? () => send({ paused: true }) : undefined,
         stop: () => driving && run(["stop", driving.session]).catch(failed),
+        openChat: leasedElsewhere ? () => openChat(lease!) : undefined,
         useHere: leasedElsewhere && sessionKey && !holds ? () => claimLease(device.id, sessionKey, list) : undefined,
         action,
       }}
