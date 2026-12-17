@@ -163,7 +163,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
       <PopoverTrigger render={<TooltipIconButton tooltip={W.controls} side={side} size="icon-md" pressed={open} className={cx("rounded-capsule", open && "bg-fill")} />}>
         <SettingsSlider />
       </PopoverTrigger>
-      <PopoverContent side={side} align="end" padded={false} className={cx("max-h-available w-76 overflow-y-auto", SURFACE)}>
+      <PopoverContent side={side} align="end" padded={false} className={cx("max-h-available w-76 overflow-y-auto rounded-menu!", SURFACE)}>
         <div className="flex flex-col divide-y divide-divider">
           <section className="flex flex-col gap-1.5 p-3">
             <div className={ROW}>
