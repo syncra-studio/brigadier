@@ -305,7 +305,7 @@ pub(super) fn serve(
                 }
             },
             "sim_devices" | "sim_boot" | "sim_launch" | "sim_control" | "sim_create"
-            | "sim_delete" | "sim_shape" | "sim_elements" => {
+            | "sim_delete" | "sim_shape" | "sim_elements" | "sim_quit" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
                     use brigadier::sim::{control, live, pointing, shape};
@@ -319,6 +319,7 @@ pub(super) fn serve(
                         "sim_create" => control::create(&data, &req),
                         "sim_delete" => control::delete(&data, &req),
                         "sim_shape" => shape::shape(&data, device),
+                        "sim_quit" => brigadier::sim::quit(&data),
                         "sim_elements" => {
                             pointing(&data, device, req["turn"].as_u64().unwrap_or(0))
                         }
@@ -466,7 +467,7 @@ pub(super) fn serve(
     git::leave(conn);
     brigadier::browser::leave(conn);
     brigadier::computer::leave(data, conn);
-    brigadier::sim::live::leave(conn);
+    brigadier::sim::live::leave(data, conn);
     lock(state).subs.remove(&conn);
     Ok(())
 }
