@@ -11,12 +11,12 @@ import type { Screens } from "../mac/MacScreens";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeldKeyboard } from "../sheets/Sheet";
 import Reanimated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useLift } from "../thread/Thread";
-import { type Chip, type Draft, EMPTY_DRAFT, plainText } from "../../../app/shared/draft";
+import { type Chip, type Draft, EMPTY_DRAFT, payload, plainText } from "../../../app/shared/draft";
 import { aheadBehind, baseBranches, carries, type RepoInfo } from "../../../app/shared/rows";
 import { latestOf, type ModelRow } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
@@ -37,18 +37,19 @@ import { useImagePaste } from "../compose/image-prep";
 import { useLevel } from "../powers/Level";
 import { NOT_CONNECTED } from "../powers/powers";
 import { NoticeRow, useDown, useNotices } from "../compose/Live";
-import NativeLink, { type Mac } from "../../modules/link";
+import type { Mac } from "../../modules/link";
 import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
-import { Link, st as cs, Tile } from "../compose/parts";
+import { Field, Link, type Named, named, partsOf, st as cs, Tile } from "../compose/parts";
+import { type Command, Commands, Mentions, OVERNIGHT, useCommands, useMenu, usePlaced } from "../compose/Menus";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
 import { computers, lists, showProject } from "../mac/mac";
 import { activeSpace, INBOX_SPACE, pageTint } from "../lists/ground";
 import { findSpaceFor } from "../lists/layout";
-import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
+import { color, fontWeight, opacity, space, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
 import { again, begin, discard, starts, textOf } from "./starting";
 import { ModelSheet } from "../compose/ModelSheet";
@@ -84,7 +85,6 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     const scale = Math.max(0.6, Math.min(1 - 0.2 * progress, fits));
     return { opacity: interpolate(fits, [0.5, 0.75], [0, 1], Extrapolation.CLAMP), transform: [{ translateY: shift / 2 }, { scale }] };
   });
-  const { height } = useWindowDimensions();
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
   const connected = conn >= 0 || !!canned.reply;
@@ -95,11 +95,13 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
   const caret = useRef(words.length);
   // The caret moved to the end of dictated words, held till the field reports it there or 300 ms pass: one already there never reports [D175].
-  const [placed, setPlaced] = useState<number>();
-  useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
+  const [placed, setPlaced] = usePlaced();
   // What the field holds beyond its words, kept through edits and sent with it (`--parts`): a draft's files and its
   // pasted or image chips. A mention reads as its words: the phone's start takes none of a file's.
   const [files, setFiles] = useState(() => filesOf(drafts.draftOf(key)));
+  // Its `/` and `@` picks, each a chip while its label is whole in the words, as the session composer's.
+  const named$ = useRef<Named[]>((drafts.draftOf(key)?.parts ?? []).filter(named));
+  const { menu, setMenu, opened, setOpened, look, splice } = useMenu(words$);
   const files$ = useRef(files);
   const put = (next: string, kept = files$.current) => {
     words$.current = next;
@@ -107,7 +109,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     setWords(next);
     setFiles(kept);
   };
-  const draftNow = (): Draft => ({ parts: [...(words$.current ? [words$.current] : []), ...files$.current.chips], attachmentIds: readyNow() });
+  const draftNow = (): Draft => ({ parts: [...partsOf(words$.current, named$.current), ...files$.current.chips], attachmentIds: readyNow() });
   // A start refused while New chat was closed says why once it opens.
   const [error, setError] = useState<string | null>(() => drafts.givenError(key));
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
@@ -122,7 +124,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   useEffect(() => {
     fileStore.restore(HOME_DRAFT, files$.current.ids);
     fileStore.load(HOME_DRAFT);
-    void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && put(plainText(saved.parts), filesOf(saved)));
+    void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && ((named$.current = saved.parts.filter(named)), put(plainText(saved.parts), filesOf(saved))));
   }, []);
   // A read or save refused while away goes now, as the session composer does.
   useEffect(() => {
@@ -137,6 +139,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       const typed = words$.current;
       const next = typed.trim() ? `${plainText(back.parts)}\n\n${typed}` : plainText(back.parts);
       const theirs = filesOf(back);
+      named$.current = [...back.parts.filter(named), ...named$.current];
       put(next, { chips: [...theirs.chips, ...files$.current.chips], ids: [...new Set([...theirs.ids, ...files$.current.ids])] });
       fileStore.restore(HOME_DRAFT, theirs.ids);
       if (back.error) setError(back.error);
@@ -147,6 +150,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   }, [drafts, key]);
   const typed = (next: string, kept = files$.current) => {
     if (submitted.current) return;
+    named$.current = partsOf(next, named$.current).filter(named);
     put(next, kept);
     drafts.keepDraft(run, key, draftNow());
   };
@@ -251,6 +255,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     const message = words$.current.trim();
     const draft = draftNow();
     const withFiles = draft.attachmentIds.length > 0 || files$.current.chips.length > 0;
+    const parts = payload(draft.parts, draft.attachmentIds);
     const sentFiles = readyNow();
     if (submitted.current || (!message && !withFiles) || !choice || accountBlocked || localHolder) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
@@ -261,10 +266,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
-    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(withFiles ? ["--parts", JSON.stringify(draft)] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project || isFolderProject ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
+    const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(parts ? ["--parts", parts] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project || isFolderProject ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     // With no connection it waits, kept, and goes in turn once the computer is back [D98].
     const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
+    named$.current = [];
+    setMenu(null);
     put("", NO_FILES);
     fileStore.sent(HOME_DRAFT, sentFiles);
     drafts.keepDraft(run, key, EMPTY_DRAFT);
@@ -283,11 +290,44 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const inside = others.find((each) => each.path === worktree);
   const branch = workIn === "local" ? (switching ?? repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   // Dictated words go in at the caret, spaced off what's around them [D163]; ↑ while dictating starts the chat with them.
-  const dictated = (said: string) => {
+  const putAt = (said: string, chip?: Named) => {
     const { next, caret: after } = spliceAt(words$.current, Math.min(caret.current, words$.current.length), said);
+    if (chip) named$.current = [...named$.current, chip];
     caret.current = after;
     setPlaced(after);
     typed(next);
+  };
+  /** A chip from the + sheet where the caret last was, spaced off what's around it. */
+  const insert = (chip: Named) => putAt(`${chip.label} `, chip);
+  // The `/` or `@` the caret is just after, at a word's start, and what's typed after it, as the session composer's.
+  const lookAt = (at: number) => {
+    caret.current = at;
+    if (at === placed) setPlaced(undefined);
+    look(at);
+  };
+  // iOS tells the change before the caret's move: the caret moves with it.
+  const edit = (next: string) => {
+    const at = Math.max(0, Math.min(next.length, caret.current + next.length - words$.current.length));
+    typed(next);
+    lookAt(at);
+  };
+  /** The trigger and what's typed after it give way to `put` (a chip's label, and a space). */
+  const replace = (put: string, chip?: Named) => {
+    const done = splice(put, caret.current);
+    if (!done) return;
+    if (chip) named$.current = [...named$.current, chip];
+    caret.current = done.at;
+    setPlaced(done.at);
+    typed(done.next);
+  };
+  // Home's agent and project, as the desktop's New chat asks them: loading till the models are read, none with no model [D178].
+  const { listed: commands, chats } = useCommands(HOME_DRAFT, project ?? folder, opened, { backend: groups ? (choice?.provider ?? null) : undefined, project });
+  const extra = [OVERNIGHT];
+  /** A `/` or + pick: /overnight turns the page's on or off; an instant one needs a chat, as the desktop's; any other goes in as its chip. */
+  const pickCommand = (command: Command, put: (chip: Named) => void) => {
+    if (command.id === OVERNIGHT.id) return (replace(""), setOvernight(!overnight));
+    if (command.instant) return (replace(""), setError("Send a message before compacting."));
+    put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   const under = useUnderSheet();
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
@@ -303,7 +343,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     }
     return pageTint(findSpaceFor(pk, null, null));
   });
-  const voice = useMic({ run, onText: dictated, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
       <View collapsable={false} style={{ height: 0 }} />
@@ -357,7 +397,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
           </View>
         ) : null}
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
-        {(showProjectPicker || notices.length > 0) && <Glass style={cs.rail}>
+        {/* The `/` and `@` lists in the rail's place, as the session composer's. */}
+        {menu?.kind === "/" ? (
+          <Commands listed={commands} extra={extra} query={menu.query} onPick={(command) => pickCommand(command, (chip) => replace(`${chip.label} `, chip))} />
+        ) : menu?.kind === "@" ? (
+          <Mentions id={HOME_DRAFT} project={project} query={menu.query} onPick={(item) => replace(`${item.label} `, { kind: "mention", id: item.id, type: item.type as Extract<Named, { kind: "mention" }>["type"], label: item.label })} />
+        ) : (showProjectPicker || notices.length > 0) && <Glass style={cs.rail}>
           {notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />)}
           {showProjectPicker && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
             <Pill label={`Project: ${name || "No project"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
@@ -393,11 +438,11 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
               })}
             </View>
           ) : null}
-          <TextInput ref={inputRef} style={[cs.input, { maxHeight: height * 0.25 }, !words && { height: spacing.composer }, voice.up && { opacity: opacity.disabled }]} multiline onFocus={() => (NativeLink.setImagePasteEnabled?.(true), setFocused(true))} onBlur={() => (NativeLink.setImagePasteEnabled?.(false), setFocused(false))} value={words} onChangeText={typed} selection={placed === undefined ? undefined : { start: placed, end: placed }} onSelectionChange={({ nativeEvent: { selection } }) => ((caret.current = selection.end), selection.end === placed && setPlaced(undefined))} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} placeholderTextColor={color.placeholder} accessibilityLabel="Message" />
+          <Field input={inputRef} words={words} chips={named$.current} shell={false} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} dim={voice.up} caret={placed} onChange={edit} onCursor={lookAt} onFocus={setFocused} />
           {/* Why there's no model, over the footer, so the footer stays one row. */}
           {!error && !accountBlocked && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
           <View style={cs.footer}>
-            <PlusButton onPress={() => setPlusOpen(true)} />
+            <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), setPlusOpen(true))} />
             {/* The model alone, as the session's: its login is in the sheet, never on the pill [D127]. */}
             {choice || canPick ? (
               <Pill label={`Model: ${model?.name ?? choice?.model ?? HOME_WORDS.pickModel}${choice?.fast ? ", Fast" : ""}${choice?.effort ? `, ${effortLabel(choice.effort)}` : ""}`} open={modelOpen} disabled={!canPick} onPress={() => setModelOpen(true)} style={filled}>
@@ -426,6 +471,10 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             onPaste={() => void pasteClipboard(HOME_DRAFT, choice?.provider).then((text) => text && put(words$.current + text))}
             level={agent && levels.length > 0 ? levelOf : null}
             night={{ on: overnight, disabled: !connected, toggle: () => setOvernight(!overnight) }}
+            listed={commands}
+            chats={chats}
+            onCommand={(command) => pickCommand(command, insert)}
+            onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}
           />
         ) : null}
         {modelOpen && groups ? <ModelSheet groups={groups} value={choice ?? { provider: agent?.provider ?? "", model: "", effort: null }} accounts={accounts} logins={logins} on={on} onLogin={login} onPick={pickChoice} onClose={() => setModelOpen(false)} /> : null}

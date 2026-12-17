@@ -35,8 +35,8 @@ Notifications.setNotificationHandler({
 
 // Deduplicate token registration per Mac this run so reconnects/upgrades don't spam Keychain + Mac disk writes.
 const sent = new Map<string, string>();
-const sentActivity = new Map<string, { sig: string; push: boolean }>();
-const inFlightActivity = new Set<string>();
+// Each Mac's Live Activity token as it last took it, and whether it can push to it.
+const sentActivity = new Map<string, { token: string; push: boolean }>();
 const handledNotifications = new Set<string>();
 let lastToken: string | null = null;
 let lastKey: { device: string; n: string } | null = null;
@@ -99,56 +99,32 @@ export async function dismissSessionNotifications(session: string) {
   } catch {}
 }
 
-export async function registerActivity(pk: string, session: string, token: string, startedAt?: number, force = false): Promise<boolean> {
-  if (!pk || !session || !token) return false;
-  const key = `${pk}\n${session}`;
-  inFlightActivity.add(key);
+/** Gives Mac `pk` its card's push token, so it keeps the card current while the phone is locked; whether it can push. */
+export async function registerActivity(pk: string, token: string, force = false): Promise<boolean> {
+  if (!pk || !token) return false;
+  const prev = sentActivity.get(pk);
+  if (!force && prev?.token === token) return prev.push;
+  sentActivity.delete(pk);
   try {
-    const started = startedAt !== undefined && Number.isFinite(startedAt) ? Math.floor(startedAt) : undefined;
-    const sig = `${token}|${started ?? ""}`;
-    const prev = sentActivity.get(key);
-    if (!force && prev?.sig === sig) return prev.push;
-    if (prev?.sig !== sig) sentActivity.delete(key);
-    const reply = await linkOf(pk).ask({ op: "activity", session, token, ...(started !== undefined ? { started_at: started } : {}) });
-    if (!reply.ok) {
-      sentActivity.delete(key);
-      return false;
-    }
+    const reply = await linkOf(pk).ask({ op: "activity", token });
+    if (!reply.ok) return false;
     const push = reply.push === true;
-    sentActivity.set(key, { sig, push });
+    sentActivity.set(pk, { token, push });
     return push;
   } catch {
-    sentActivity.delete(key);
     return false;
-  } finally {
-    inFlightActivity.delete(key);
   }
 }
 
-/** Whether the Mac confirmed it can push Live Activity updates for this session right now. */
-export function activityCanPush(pk: string, session: string): boolean {
-  return sentActivity.get(`${pk}\n${session}`)?.push === true;
-}
-
-/** Whether a Live Activity push registration RPC is currently in flight for this session. */
-export function isActivityRegistering(pk: string, session: string): boolean {
-  return inFlightActivity.has(`${pk}\n${session}`);
-}
-
-export async function unregisterActivity(pk: string, session: string) {
-  if (!pk || !session) return;
-  if (session === "*") clearActivitySent(pk);
-  else sentActivity.delete(`${pk}\n${session}`);
+export async function unregisterActivity(pk: string) {
+  if (!pk) return;
+  sentActivity.delete(pk);
   try {
-    await linkOf(pk).ask({ op: "activity", session, token: "" });
+    await linkOf(pk).ask({ op: "activity", token: "" });
   } catch {}
 }
 
-export function clearActivitySent(pk: string) {
-  for (const k of [...sentActivity.keys()]) {
-    if (k.startsWith(`${pk}\n`)) sentActivity.delete(k);
-  }
-}
+export const clearActivitySent = (pk: string) => sentActivity.delete(pk);
 
 export const forgetPush = (pk: string) => {
   sent.delete(pk);

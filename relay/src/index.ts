@@ -1,5 +1,5 @@
 import { notified, purchase } from "./apple";
-import { type ActivityPush } from "./push";
+import { parseActivity } from "./push";
 import { type Env, LIMITED, MALFORMED, NOT_ADMITTED, OPEN_PROOF, PASS, PUSH, REFUSED, doorRoom, listed, now, parse, sha256, source, utf8 } from "./wire";
 
 export { Budget } from "./budget";
@@ -41,34 +41,6 @@ async function body(req: Request, max: number) {
     if (text.length > max) return "";
   }
   return text;
-}
-
-const ACTIVITY_STATES = new Set(["working", "needs", "done", "error"]);
-
-function parseActivity(p: Record<string, unknown>): ActivityPush | null {
-  if (p.t !== "activity" || typeof p.token !== "string" || !/^[0-9a-f]{64,512}$/.test(p.token)) return null;
-  if (p.event !== "update" && p.event !== "end") return null;
-  if (typeof p.ts !== "number" || !Number.isInteger(p.ts) || p.ts <= 0) return null;
-  if (p.dismiss !== undefined && (typeof p.dismiss !== "number" || !Number.isInteger(p.dismiss) || p.dismiss < 0)) return null;
-  const cs = p.cs as Record<string, unknown> | null | undefined;
-  if (!cs || typeof cs !== "object" || Array.isArray(cs)) return null;
-  if (typeof cs.state !== "string" || !ACTIVITY_STATES.has(cs.state)) return null;
-  if (typeof cs.detail !== "string" || cs.detail.length < 1 || cs.detail.length > 64) return null;
-  if (typeof cs.startedAt !== "number" || !Number.isFinite(cs.startedAt) || cs.startedAt < 0) return null;
-  if (typeof cs.pendingCount !== "number" || !Number.isInteger(cs.pendingCount) || cs.pendingCount < 0 || cs.pendingCount > 999) return null;
-  if (cs.title !== undefined && (typeof cs.title !== "string" || cs.title.length > 120)) return null;
-  return {
-    event: p.event,
-    ts: p.ts,
-    ...(p.dismiss !== undefined ? { dismiss: p.dismiss } : {}),
-    cs: {
-      state: cs.state as ActivityPush["cs"]["state"],
-      detail: cs.detail,
-      startedAt: cs.startedAt,
-      pendingCount: cs.pendingCount,
-      ...(typeof cs.title === "string" && cs.title ? { title: cs.title } : {}),
-    },
-  };
 }
 
 // A push socket's one text (rev 4): `{"t":"push","token","e"}` or `{"t":"activity",...}`, signed with the open by the

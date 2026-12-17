@@ -15,7 +15,7 @@ import { Confirm } from "../act/Confirm";
 import { forMac } from "../compose/state";
 import { barIcon } from "../desk";
 import { haptic } from "../haptics";
-import { focus, linkOf, macNow } from "../link";
+import { focus, linkOf, macNow, quiet } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
 import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -32,6 +32,7 @@ import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from
 import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, ListViewMenu, SpaceDock, SpaceMark, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
+import { standingOf } from "./standing";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 import { view } from "./view";
 
@@ -48,20 +49,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const spaceReq = useSyncExternalStore(spaceSheetAsk.subscribe, spaceSheetAsk.get);
-  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs } = useSessions(pc);
+  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc);
   const every = useSessions("all");
   const line = useStanding();
-  const coming = (s: Status | undefined) => s === "connecting" || s === "connected";
-  const connecting = !paired || (pc !== "all" ? coming(paired.status[pc]) : Object.values(paired.status).some(coming));
-  const down = connecting ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
+  const { trying, down } = standingOf(paired, pc);
   const standing = down ? (
     <View style={[st.offline, { gap: space(1) }]}>
       <Text style={st.empty}>{line(paired!.status[down.pk] ?? "cancelled", down)}</Text>
       {onConnect ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null}
     </View>
   ) : null;
-  const up = (s: Status | undefined) => s === undefined || coming(s);
-  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
   const failed = useRef(new Map<string, boolean>());
   if (ready) failed.current.set(pc, false);
   else if (!trying) failed.current.set(pc, true);
@@ -75,7 +72,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     const t = setTimeout(() => setCoverTimedOut(true), 2500);
     return () => clearTimeout(t);
   }, [ready, pc]);
-  const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut;
+  // Saved lists show at once, never under the cover.
+  const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut && !saved.length && !projects.length;
+  const hushed = useSyncExternalStore(quiet.subscribe, quiet.get);
   useEffect(() => {
     if (front && pc !== "all") focus(pc);
   }, [front, pc]);
@@ -326,7 +325,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         renderSectionHeader={({ section: { key, title, open, noFold, showView } }: { section: Section }) =>
           title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={showView ? viewMenu : null} onToggle={() => toggle(key)} /> : null
         }
-        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : undefined}
+        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
           item.kind === "newchat" ? (
             <NewChatLine
@@ -336,14 +335,14 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           ) : item.kind === "divider" ? (
             <SpaceDivider />
           ) : item.kind === "chats-head" ? (
-            <ChatsGroupRow open={item.open} count={item.count} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
+            <ChatsGroupRow open={item.open} count={item.count} rows={item.rows} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
           ) : item.kind === "project" ? (
             <ProjectRow
               project={item.project}
               computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined}
               count={item.count}
               open={item.open}
-              dot={item.dot}
+              rows={item.rows}
               onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)}
               onNew={() => onNew(item.project)}
               menu={connectedSet.has(item.project.mac) ? [
@@ -360,7 +359,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
               pinned={Boolean(item.folder.pinned)}
               onToggle={() => toggle(`folder:${item.folder.mac}:${item.folder.id}`)}
               icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
-              end={item.folder.live ? <LiveEnd from={item.from} mark={item.open ? null : item.mark} /> : undefined}
+              end={<LiveEnd from={item.from} mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
               menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), ...folderChoices(item.folder)] : undefined}
             />
           ) : item.kind === "auto" ? (

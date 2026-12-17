@@ -12,34 +12,30 @@ struct BrigadierLiveActivityBundle: WidgetBundle {
 struct BrigadierLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BrigadierSessionAttributes.self) { context in
-            LockScreenLiveActivityView(context: context)
+            LockScreenLiveActivityView(mac: context.attributes.mac, card: context.state, stale: context.isStale)
                 .environment(\.colorScheme, .dark)
                 .activityBackgroundTint(LiveActivityTheme.ground.opacity(0.88))
                 .activitySystemActionForegroundColor(LiveActivityTheme.foreground)
-                .widgetURL(liveActivityURL(mac: context.attributes.mac, session: context.attributes.session))
+                .widgetURL(topURL(context))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    ExpandedLeadingView(context: context)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    ExpandedCenterView(context: context)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    ExpandedTrailingView(context: context)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ExpandedBottomView(context: context)
+                    ExpandedBottomView(mac: context.attributes.mac, card: context.state, stale: context.isStale)
                 }
             } compactLeading: {
-                CompactLeadingView(context: context)
+                CompactLeadingView(mac: context.attributes.mac, card: context.state, stale: context.isStale)
             } compactTrailing: {
-                CompactTrailingView(context: context)
+                CompactTrailingView(mac: context.attributes.mac, card: context.state, stale: context.isStale)
             } minimal: {
-                MinimalView(context: context)
+                MinimalView(mac: context.attributes.mac, card: context.state, stale: context.isStale)
             }
-            .widgetURL(liveActivityURL(mac: context.attributes.mac, session: context.attributes.session))
-            .keylineTint(context.isStale ? LiveActivityTheme.mutedForeground : statusColor(for: context.state.state))
+            .widgetURL(topURL(context))
+            .keylineTint(context.isStale ? LiveActivityTheme.mutedForeground : markColor(context.state.rows.first?.mark ?? ""))
         }
+    }
+
+    /// A tap outside a row opens the most urgent chat.
+    private func topURL(_ context: ActivityViewContext<BrigadierSessionAttributes>) -> URL? {
+        context.state.rows.first.flatMap { liveActivityURL(mac: context.attributes.mac, session: $0.id) }
     }
 }
