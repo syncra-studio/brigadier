@@ -54,9 +54,31 @@ let downloadToken: CancellationToken | null = null;
 let about: { size?: number; notes: string[] } = { notes: [] };
 let computer = false;
 let restarting = false;
+let beta = false;
 /** Whether this quit is the restart to update, which keeps the sessions' work as the hosts do [D60]. */
 export const updating = (): boolean => restarting;
 let status: UpdateStatus = { state: "off", why: "A dev run doesn't update" };
+
+const isPrerelease = (version: string) => version.split("+")[0].includes("-");
+
+function readBetaSetting(dataDir: string): boolean {
+  try {
+    const saved = JSON.parse(readFileSync(path.join(dataDir, "settings.json"), "utf8")) as Record<string, unknown>;
+    return saved.beta_updates === "true";
+  } catch {
+    return false;
+  }
+}
+
+function applyChannel(on: boolean): void {
+  beta = on;
+  autoUpdater.allowPrerelease = on;
+  // Override any channel baked into app-update.yml by a beta build so turning Beta updates off
+  // reads `latest*.yml` when the next stable lands; setting `channel` turns `allowDowngrade` on
+  // inside electron-updater, so turn it back off right after.
+  autoUpdater.channel = on ? "beta" : "latest";
+  autoUpdater.allowDowngrade = false;
+}
 
 const state = (): AppUpdate =>
   ready
@@ -76,7 +98,7 @@ const state = (): AppUpdate =>
 const tell = () => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send("app-update", state());
 };
-const updateStatus = () => ({ status, channel: autoUpdater.allowPrerelease ? "Pre-release" : "Stable", waiting: computer, appVersion: app.getVersion() });
+const updateStatus = () => ({ status, channel: beta ? "Beta" : "Stable", waiting: computer, appVersion: app.getVersion() });
 const setStatus = (next: UpdateStatus = status) => {
   status = next;
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send("update-status", updateStatus());
@@ -141,14 +163,52 @@ function trimLog(file: string): void {
     writeFileSync(file, cut >= 0 ? tail.subarray(cut + 1) : tail);
   } catch {}
 }
-/** A failed check hides nothing already offered or downloaded; one already running is the same check (electron-updater keeps one). */
-const check = () => void autoUpdater.checkForUpdates().catch((error: Error) => ready || offer || setStatus({ state: "error", message: firstLine(error) }));
+function syncChannel(next: boolean): void {
+  if (next === beta) return;
+  applyChannel(next);
+  if (!next) {
+    // Drop any offered, downloading or staged pre-release once the user opts out of beta.
+    if (offer && isPrerelease(offer.version)) {
+      if (offer.downloading) {
+        downloadToken?.cancel();
+        downloadToken = null;
+      }
+      offer = null;
+      about = { notes: [] };
+      tell();
+      if (status.state !== "off") setStatus({ state: "idle" });
+      return;
+    }
+    if (ready && isPrerelease(ready)) {
+      ready = null;
+      restartError = undefined;
+      about = { notes: [] };
+      tell();
+      if (status.state !== "off") setStatus({ state: "idle" });
+      return;
+    }
+  }
+  setStatus();
+}
 
-export function serveUpdates(): void {
+export function serveUpdates(dataDir: string): void {
+  applyChannel(readBetaSetting(dataDir));
+  /** A failed check hides nothing already offered or downloaded; one already running is the same check (electron-updater keeps one). */
+  const check = () => {
+    syncChannel(readBetaSetting(dataDir));
+    void autoUpdater.checkForUpdates().catch((error: Error) => ready || offer || setStatus({ state: "error", message: firstLine(error) }));
+  };
   ipcMain.handle("app-update", state);
   ipcMain.handle("update-status", updateStatus);
   // Settings' Check now.
   ipcMain.on("check-for-updates", () => {
+    if (status.state !== "off" && status.state !== "downloading") check();
+  });
+  // Settings' Beta updates switch: switch channels immediately and check right away.
+  ipcMain.on("set-beta-updates", (_event, on: unknown) => {
+    const next = Boolean(on);
+    if (next === beta) return;
+    syncChannel(next);
     if (status.state !== "off" && status.state !== "downloading") check();
   });
   // The pill's and Settings' Download: nothing downloads without it [D1].
@@ -214,6 +274,7 @@ export function serveUpdates(): void {
     autoUpdater.on("update-not-available", () => unlessOffered({ state: "latest" }));
     autoUpdater.on("update-available", (info) => {
       const { version } = info;
+      if (!beta && isPrerelease(version)) return unlessOffered({ state: "latest" });
       if (offer?.downloading || ready === version) return;
       // A newer release supersedes an older downloaded one waiting for restart.
       if (ready && ready !== version) {
