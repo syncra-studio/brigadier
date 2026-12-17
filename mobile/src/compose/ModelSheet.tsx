@@ -102,9 +102,8 @@ export function ModelSheet({ groups, value: saved, accounts, logins = () => [], 
       return onLogin?.(login.provider, login.account, draft ?? undefined);
     }
     if (!draft) return;
-    const fallback = used?.model.defaultEffort;
-    const changed = draft.provider !== saved.provider || draft.model !== saved.model ||
-      (draft.effort ?? fallback) !== (saved.effort ?? fallback) || !!draft.fast !== !!saved.fast;
+    // An effort tapped is kept even where the one shown was the model's default, unnamed.
+    const changed = draft.provider !== saved.provider || draft.model !== saved.model || draft.effort !== saved.effort || !!draft.fast !== !!saved.fast;
     if (changed) onPick(draft);
   };
   const browse = (next: string) => (haptic.select(), setTab(next), setQuery(""));

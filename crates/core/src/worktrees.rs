@@ -378,12 +378,11 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     let Some(branch) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
         return Ok(None);
     };
-    let unlanded = unlanded(dir)?.is_some();
     // A PR's or another session's branch stays and isn't this session's to offer deleting [D703].
     if keeps(dir, &owned, &branch).is_some() {
         return Ok(None);
     }
-    if unlanded && !drop {
+    if !drop && unlanded(dir)?.is_some() {
         return Ok(Some(branch));
     }
     // Only the branch this session made or was handed, as its record names it, renamed or not

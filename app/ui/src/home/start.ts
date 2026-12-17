@@ -47,9 +47,7 @@ export type HomeDraft = {
   project: string | null;
   /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
   spot?: { project: string; base?: string };
-  /** The resolved model shown here (for Note chat); never read back as an explicit pick. */
-  model: ModelChoice | null;
-  /** An explicit model pick in this draft, kept until started or changed. */
+  /** A model picked in this draft only, kept until started or changed: where the project has its own (`default_model`), or a schedule's. */
   pickedModel?: ModelChoice;
   /** Account overrides by provider, kept until this draft starts its chat. */
   accounts?: Record<string, string>;
@@ -70,7 +68,7 @@ export type HomeDraft = {
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
-const FRESH: HomeDraft = { project: null, model: null, focus: 0 };
+const FRESH: HomeDraft = { project: null, focus: 0 };
 /** Review chats' draft and tabs, one for every PR not yet asked about; in no project [D162]. */
 const REVIEW_DRAFT = `${HOME_DRAFT}:review`;
 /** Where a draft's words and tabs are kept: each project has one, and Chats one. */
@@ -126,8 +124,8 @@ const anywhere = (tab: Tab, project: string | null) => tab.kind === "new" || tab
 
 /**
  * A draft's own project picker: another project's draft, or Chats'. What's typed here goes along when that one is
- * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left,
- * but for the model picked here, which always goes along.
+ * empty, with the tabs that show the same there; the rest stay. One with words or tabs of its own opens as it was left.
+ * The model is each project's own, never carried.
  */
 export async function pickHomeProject(project: string | null): Promise<void> {
   const [from, to] = [draftKey(), keyOf(project)];
@@ -138,13 +136,13 @@ export async function pickHomeProject(project: string | null): Promise<void> {
   if (draftKey() !== from || !theirs) return;
   const now = draft.get();
   if (isEmpty(theirs) && there.tabs.length === 0) {
-    // Its model and the like go along; a chat's worktree is this project's only.
-    kept.set(to, { ...now, once: undefined });
+    // Its level and the like go along; its model and a chat's worktree are this project's only.
+    kept.set(to, { ...now, once: undefined, pickedModel: kept.get(to)?.pickedModel });
     moveWords(from, to);
     takeTabs(from, to, here.tabs.filter((tab) => anywhere(tab, now.project)).map((tab) => tab.id));
-    draft.set({ ...now, pickedModel: undefined, accounts: undefined, once: undefined });
+    draft.set({ ...now, accounts: undefined, once: undefined });
   }
-  setHomeDraft({ project, ...(now.pickedModel && { pickedModel: now.pickedModel, model: now.pickedModel }) });
+  setHomeDraft({ project });
 }
 
 /**
@@ -254,8 +252,8 @@ function land(id: string, reply: Record<string, any>): void {
       put(id, null);
       rereadTabs(key);
       if (entry.model) {
-        if (draftKey() === key && !draft.get().pickedModel) draft.set({ ...draft.get(), pickedModel: entry.model, model: entry.model });
-        else if (kept.has(key) && !kept.get(key)!.pickedModel) kept.set(key, { ...kept.get(key)!, pickedModel: entry.model, model: entry.model });
+        if (draftKey() === key && !draft.get().pickedModel) draft.set({ ...draft.get(), pickedModel: entry.model });
+        else if (kept.has(key) && !kept.get(key)!.pickedModel) kept.set(key, { ...kept.get(key)!, pickedModel: entry.model });
       }
       if (isOpen(id)) newSession(entry.project);
       return;
@@ -351,7 +349,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keep(key, { cid, kind: "start", op: args, draft: words, rev: revOf(key), at: entry.sent } satisfies Going);
   placeOnOpen(id, cid);
   // The next new session starts on the project's default level again, as the old app's did.
-  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined, model });
+  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined });
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);

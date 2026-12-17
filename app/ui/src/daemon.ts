@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 import { client } from "../../shared/client";
-import { putList, rows, set, view } from "./daemon-hooks";
+import { putList, rows, set, showPick, view } from "./daemon-hooks";
+import { type ModelPick, pickArgs } from "../../shared/session/model";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
@@ -13,7 +14,7 @@ import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
 export type { Project, Row } from "../../shared/rows";
-export { connected, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowState, view } from "./daemon-hooks";
+export { connected, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowState, view } from "./daemon-hooks";
 
 let port: MessagePort | undefined;
 const wire = client((frame) => port?.postMessage(frame), onFrame);
@@ -89,6 +90,12 @@ const UNTIMED = new Set(
   ("accounts agents archive attach awake browser computer delete draft feedback forges fork host mods plugins projects queue rebirth reconnect recover remote " +
     "restore rewind send setup shell side sim source start storage switch voice warm workers sim_boot sim_control sim_create sim_delete sim_launch sim_watch").split(" "),
 );
+
+/** Keeps `pick` as where a new chat in `project` (null: none) starts: shown at once, Rust's own back where it refused [D30]. */
+export function savePick(project: string | null, pick: ModelPick): void {
+  showPick(project ?? "", pick);
+  ask({ op: "run", args: pickArgs(project, pick) }, (reply) => reply.ok || showPick(project ?? ""));
+}
 
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected or timeout error. */
 export function ask(request: object, onReply?: (frame: Record<string, any>) => void): number {

@@ -4,8 +4,9 @@ import { SessionOfThread } from "../accounts/limit";
 import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { holdRuns, releaseRuns, sideSource, useRow, useRows } from "../daemon";
-import { useHomeDraft } from "../home/start";
+import { holdRuns, releaseRuns, type Row, sideSource, useDaemon, usePicks, useRow, useRows } from "../daemon";
+import { asGroups } from "../session/model";
+import { latestOf, type ModelChoice, type ModelGroup, reconcileEffort, startModel } from "../../../shared/session/model";
 import { History } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
@@ -21,6 +22,33 @@ import { newId } from "../session/store";
 import { putBack } from "../session/side";
 import type { Draft } from "../components/composer/draft";
 import { Thread } from "../thread/thread";
+
+/**
+ * What a note's chat in `project` ("" none; undefined: no chat) starts on: the project's own model, else the last picked
+ * there (Rust's), else its last session's, else the first it offers.
+ */
+export function useStartModel(project: string | undefined): { model: ModelChoice | null; loading: boolean } {
+  const { daemon, rows, projects } = useDaemon();
+  const picks = usePicks();
+  const [listed, setListed] = useState<{ project: string; groups: ModelGroup[] } | null>(null);
+  useEffect(() => {
+    if (!daemon || project === undefined) return;
+    let live = true;
+    const args = project ? ["models", "--project", project, "--older"] : ["models", "--older"];
+    void daemonRun(args).then((reply) => {
+      if (!live) return;
+      setListed({ project, groups: reply.ok ? (asGroups(reply.groups) as ModelGroup[]) : [] });
+    });
+    return () => void (live = false);
+  }, [daemon, project]);
+  if (project === undefined) return { model: null, loading: false };
+  const ready = listed?.project === project;
+  const ran = (rows ?? []) as (Row & { backend: string; model?: string | null; effort?: string | null })[];
+  const p = projects?.find((each) => each.id === project);
+  const own = p?.default_agent && p.default_model ? { provider: p.default_agent, model: p.default_model, effort: p.default_effort ?? null } : null;
+  const model = ready ? reconcileEffort(startModel(own ?? picks?.[project], latestOf(ran, project || null), listed.groups, false), listed.groups, () => false) : null;
+  return { model, loading: Boolean(daemon) && !ready };
+}
 
 /**
  * A note with its chat floating over it, as the Pull Requests page's review chat [D237], able to read and write the
@@ -42,12 +70,12 @@ export function NoteWithChat({ owner, note, chat, active, offline, onChat, child
       live.current = false;
     };
   }, []);
-  // Home's chat runs on what the new chat has picked [D287]; on the Notes page, on its project's, Home's draft not drawn.
+  // Home's chat runs on what a new chat there starts on [D287]; on the Notes page, on its project's.
   const page = useContext(NotesProject);
-  const homeModel = useHomeDraft().model;
-  const model = page ? page.model : homeModel;
-  const modelsLoading = Boolean(owner === HOME && page?.modelsLoading);
   const project = useNotesProject(owner);
+  const home = useStartModel(owner === HOME && !page ? (project ?? "") : undefined);
+  const model = page ? page.model : home.model;
+  const modelsLoading = Boolean(owner === HOME && (page ? page.modelsLoading : home.loading));
   const projectArgs = owner === HOME && project ? ["--project", project] : [];
   const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...projectArgs] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.

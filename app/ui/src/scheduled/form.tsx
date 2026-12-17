@@ -32,7 +32,7 @@ const KEY = `${HOME_DRAFT}:schedule`;
 
 /** The draft a schedule's start arguments say: its project, place, model, level and account, as Home would send them. */
 function stateOf(start: string[] | undefined, project: string | null): DraftState {
-  if (!start) return { project, model: null, focus: 0 };
+  if (!start) return { project, focus: 0 };
   const arg = (flag: string) => flagValue(start, flag);
   const has = (flag: string) => start.includes(flag);
   const at = arg("--project") ?? null;
@@ -48,7 +48,6 @@ function stateOf(start: string[] | undefined, project: string | null): DraftStat
       : undefined;
   return {
     project: at,
-    model: picked ?? null,
     pickedModel: picked,
     focus: 0,
     accounts: provider && account !== undefined ? { [provider]: account } : undefined,

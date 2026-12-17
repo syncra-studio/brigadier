@@ -54,10 +54,10 @@ impl Pool {
 }
 
 /// What the user waits on in a chat: never behind a search, a git read or a delete.
-const URGENT: [&str; 23] = [
+const URGENT: [&str; 24] = [
     "stop", "send", "answer", "start", "recover", "queue", "level", "seen", "draft", "rename",
     "pin", "snooze", "place", "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips",
-    "note", "remote",
+    "note", "remote", "pick",
 ];
 
 /// Runs the job of the `"run"` command `cmd`: an urgent one on its own threads.
@@ -145,7 +145,7 @@ pub(super) fn execute(
     if ready
         && args
             .first()
-            .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder"))
+            .is_some_and(|c| matches!(c.as_str(), "projects" | "space" | "folder" | "pick"))
     {
         publish(state, data, vec![], vec![], None, None);
     }

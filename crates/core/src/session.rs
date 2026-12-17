@@ -268,6 +268,13 @@ pub fn busy(f: &Fold, live: &Live) -> bool {
 /// start tries again with the same choice; the reply says what stayed.
 pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     let dir = &spec.dir;
+    // An archived session's own branches go with it, unlanded or not: none is kept or brought back.
+    let all = Chosen::All(true);
+    let chosen = if dir.join(ARCHIVED).exists() {
+        &all
+    } else {
+        chosen
+    };
     let fail = |left: Vec<String>, swept: usize| {
         let _ = record(
             dir,
