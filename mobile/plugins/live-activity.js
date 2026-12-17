@@ -8,7 +8,8 @@ const { withBaseMod, withDangerousMod, withInfoPlist, withXcodeProject } = requi
 const NAME = "BrigadierLiveActivity";
 const SOURCES = ["LiveActivityAttributes.swift", "LiveActivityTheme.swift", "LiveActivityBundle.swift", "LiveActivityViews.swift"];
 const PLIST_NAME = `${NAME}-Info.plist`;
-const FILES = [...SOURCES, PLIST_NAME];
+const ENTITLEMENTS_NAME = `${NAME}.entitlements`;
+const FILES = [...SOURCES, PLIST_NAME, ENTITLEMENTS_NAME];
 const HASH = String.fromCharCode(35);
 
 const THEME_KEYS = [
@@ -22,6 +23,7 @@ const THEME_KEYS = [
   "link",
   "warning",
   "warningWash",
+  "groupYellow",
   "destructive",
   "destructiveWash",
   "success",
@@ -31,7 +33,10 @@ const THEME_KEYS = [
   "tileInk",
 ];
 
-const INFO = `<?xml version="1.0" encoding="UTF-8"?>
+// The App Group the app keeps each project's logo in for the card (src/lists/logos.ts): group.<the app's bundle id>.
+const appGroup = (config) => `group.${config.ios.bundleIdentifier}`;
+
+const INFO = (group) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
@@ -43,6 +48,7 @@ const INFO = `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>BrigadierAppGroup</key><string>${group}</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
   </dict>
@@ -91,6 +97,7 @@ module.exports = function withLiveActivity(config) {
   config = withInfoPlist(config, (c) => {
     c.modResults.NSSupportsLiveActivities = true;
     c.modResults.NSSupportsLiveActivitiesFrequentUpdates = true;
+    c.modResults.BrigadierAppGroup = appGroup(c);
     const types = Array.isArray(c.modResults.CFBundleURLTypes) ? c.modResults.CFBundleURLTypes : [];
     const hasScheme = types.some((entry) => Array.isArray(entry.CFBundleURLSchemes) && entry.CFBundleURLSchemes.includes("brigadier"));
     if (!hasScheme) {
@@ -110,7 +117,16 @@ module.exports = function withLiveActivity(config) {
       fs.copyFileSync(path.join(from, "LiveActivity/LiveActivityBundle.swift"), path.join(to, "LiveActivityBundle.swift"));
       fs.copyFileSync(path.join(from, "LiveActivity/LiveActivityViews.swift"), path.join(to, "LiveActivityViews.swift"));
       fs.writeFileSync(path.join(to, "LiveActivityTheme.swift"), buildThemeSwift(c.modRequest.projectRoot));
-      fs.writeFileSync(path.join(to, PLIST_NAME), INFO);
+      fs.writeFileSync(path.join(to, PLIST_NAME), INFO(appGroup(c)));
+      fs.writeFileSync(
+        path.join(to, ENTITLEMENTS_NAME),
+        `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.application-groups</key><array><string>${appGroup(c)}</string></array>
+</dict></plist>
+`,
+      );
       return c;
     },
   ]);
@@ -138,6 +154,7 @@ module.exports = function withLiveActivity(config) {
       if (!settings || settings.PRODUCT_NAME !== `"${NAME}"`) continue;
       Object.assign(settings, {
         APPLICATION_EXTENSION_API_ONLY: "YES",
+        CODE_SIGN_ENTITLEMENTS: `${NAME}/${ENTITLEMENTS_NAME}`,
         CODE_SIGN_STYLE: "Automatic",
         CURRENT_PROJECT_VERSION: c.ios.buildNumber,
         DEVELOPMENT_TEAM: c.ios.appleTeamId,

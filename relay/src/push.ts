@@ -21,11 +21,15 @@ export type ActivityPush = {
     working: number;
     needs: number;
     more: number;
-    rows: { id: string; project: string; icon: string; title: string; state: Phase; detail: string; at: number; end?: number }[];
+    rows: { id: string; project: string; icon: string; logo?: string; title: string; mark: string }[];
   };
 };
 
+// A logo file's name the card reads (mobile/src/lists/logos.ts): a plain id, no path; any other is left off.
+const LOGO = /^[A-Za-z0-9_-]{1,64}$/;
 const PHASES = new Set(["working", "needs", "done", "error"]);
+// A row's one mark, as the app shows it ("" none).
+const MARKS = new Set(["working", "approval", "question", "failed", "limit", "unread", ""]);
 const count = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 999;
 const time = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0;
 const text = (s: unknown, max: number) => typeof s === "string" && s.length <= max;
@@ -41,9 +45,8 @@ export function parseActivity(p: Record<string, unknown>): ActivityPush | null {
   const rows: ActivityPush["cs"]["rows"] = [];
   for (const r of cs.rows as Record<string, unknown>[]) {
     if (!r || typeof r !== "object" || typeof r.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(r.id)) return null;
-    if (!text(r.project, 64) || !text(r.icon, 64) || !text(r.title, 120) || !text(r.detail, 64) || !PHASES.has(r.state as string)) return null;
-    if (!time(r.at) || (r.end !== undefined && !time(r.end))) return null;
-    rows.push({ id: r.id, project: r.project as string, icon: r.icon as string, title: r.title as string, state: r.state as Phase, detail: r.detail as string, at: r.at as number, ...(r.end !== undefined ? { end: r.end as number } : {}) });
+    if (!text(r.project, 64) || !text(r.icon, 64) || !text(r.title, 120) || !MARKS.has(r.mark as string)) return null;
+    rows.push({ id: r.id, project: r.project as string, icon: r.icon as string, ...(typeof r.logo === "string" && LOGO.test(r.logo) ? { logo: r.logo } : {}), title: r.title as string, mark: r.mark as string });
   }
   return {
     event: p.event,

@@ -3,7 +3,7 @@
 import { AppState, Platform } from "react-native";
 import { isApproval, type Project, type Row } from "../../app/shared/rows";
 import { store } from "../../app/shared/store";
-import Notify, { type LiveActivityPhase, type LiveActivityRow, type LiveActivityState } from "../modules/notify";
+import Notify, { type LiveActivityMark, type LiveActivityPhase, type LiveActivityRow, type LiveActivityState } from "../modules/notify";
 import { computers, shown } from "./mac/mac";
 import { clearActivitySent, forgetPush, registerActivity, unregisterActivity } from "./push";
 
@@ -97,36 +97,13 @@ function clip(raw: string, max: number) {
   return `${cut.trimEnd()}…`;
 }
 
-function needsDetail(row: Row): string {
-  const text = (row as Row & { notice?: { text?: string | null } }).notice?.text?.trim();
-  const [empty, prefix] =
-    row.state === "waiting_answer"
-      ? isApproval(row)
-        ? ["Needs approval", "Approve"]
-        : ["Waiting for answer", "Question"]
-      : row.state === "sign_in"
-        ? ["Needs sign-in", "Sign in"]
-        : ["Needs you", "Needs you"];
-  return text ? clip(`${prefix}: ${text}`, 48) : empty;
-}
-
-function workingDetail(row: Row): string {
-  if ((row as Row & { notice?: { held?: boolean } }).notice?.held) return "Switching account";
-  if (row.switching) return "Switching model";
-  if (row.state === "logged" || row.state === "starting") return "Starting";
-  if (row.state === "retrying" || row.state === "reconnecting") return "Reconnecting";
-  if (row.state === "checking") return "Running checks";
-  if (row.state === "limited") return "Waiting for limit";
-  return "Working";
-}
-
-function errorDetail(row: Row): string {
-  if (row.state === "limited") return "Usage limit";
-  if (row.state === "out_of_credits") return "Out of credits";
-  if (row.state === "interrupted") return "Interrupted";
-  if (row.state === "stalled") return "Stalled";
-  if (row.state === "stopped") return "Stopped";
-  return "Failed";
+/** A row's one mark, as SidebarMark and glyphOf (lists/rows.tsx) pick it; activity.rs's mark_of is the same. */
+function markOf(row: Row): LiveActivityMark {
+  if (row.mark === "working") return "working";
+  if ((row.mark === "needs" || row.mark === "amber") && row.state === "limited") return "limit";
+  if (row.mark === "amber") return "failed";
+  if (row.mark === "needs") return isApproval(row) ? "approval" : "question";
+  return row.mark === "unread" ? "unread" : "";
 }
 
 /** A Mac's card: its chats by urgency (needs you, failed, working, just finished), and the turns running. */
@@ -140,29 +117,28 @@ function cardOf(rows: Row[], projects: Project[], nowMs: number): { card: LiveAc
     // A turn that failed while open has no end of its own: its last word stands in.
     const finished = row.mark === "amber" && row.finished < row.sent ? (row.updated ?? 0) : row.finished;
     const recent = finished > 0 && nowMs - finished < RECENT_MS;
-    let rank: number, state: LiveActivityPhase, detail: string;
-    if (row.mark === "needs") [rank, state, detail] = [0, "needs", needsDetail(row)];
+    let rank: number;
+    if (row.mark === "needs") rank = 0;
     else if (row.mark === "amber") {
       if (!recent) continue;
-      [rank, state, detail] = [1, "error", errorDetail(row)];
-    } else if (row.mark === "working") [rank, state, detail] = [2, "working", workingDetail(row)];
-    else if (recent) [rank, state, detail] = [3, "done", "Done"];
+      rank = 1;
+    } else if (row.mark === "working") rank = 2;
+    else if (recent) rank = 3;
     else continue;
-    if (state === "needs") needs++;
-    if (state === "working") working++;
+    if (rank === 0) needs++;
+    if (rank === 2) working++;
     if (rank === 0 || rank === 2) running.push(`${row.id}:${row.sent}`);
     const of = projects.find((p) => p.id === row.project);
     const icon = of?.icon && !of.icon.startsWith("image:") ? of.icon : of?.colour != null ? `tag:${of.colour}` : "";
-    const begun = row.sent > 0 && row.sent <= nowMs ? row.sent : Math.min(row.updated || nowMs, nowMs);
-    const at = Math.floor(begun / 1000);
-    const item: LiveActivityRow = { id: row.id, project: clip(of?.name ?? "", 32), icon, title: clip(row.title ?? "", 48), state, detail, at };
-    if (rank === 1 || rank === 3) item.end = Math.max(Math.floor(finished / 1000), at);
+    const item: LiveActivityRow = { id: row.id, project: clip(of?.name ?? "", 32), icon, title: clip(row.title ?? "", 48), mark: markOf(row) };
+    // A picked image, or none (its folder's): its logo, if kept, is in the shared folder under its id (lists/logos.ts).
+    if (of && (!of.icon || of.icon.startsWith("image:"))) item.logo = of.id;
     listed.push({ rank, updated: row.updated ?? 0, row: item });
   }
   listed.sort((a, b) => a.rank - b.rank || b.updated - a.updated || (a.row.id < b.row.id ? -1 : 1));
-  const top = listed.slice(0, ROWS).map((l) => l.row);
-  const state: LiveActivityPhase = needs > 0 ? "needs" : working > 0 ? "working" : top.some((r) => r.state === "error") ? "error" : "done";
-  return { card: { state, working, needs, more: Math.max(0, listed.length - ROWS), rows: top }, running };
+  const top = listed.slice(0, ROWS);
+  const state: LiveActivityPhase = needs > 0 ? "needs" : working > 0 ? "working" : top.some((l) => l.rank === 1) ? "error" : "done";
+  return { card: { state, working, needs, more: Math.max(0, listed.length - ROWS), rows: top.map((l) => l.row) }, running };
 }
 
 function runningOn(mac: string): string[] {

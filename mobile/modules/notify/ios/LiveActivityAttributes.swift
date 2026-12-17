@@ -11,13 +11,11 @@ public struct BrigadierSessionAttributes: ActivityAttributes {
         public var project: String
         /// The project's picked emoji or tag ("emoji:…", "tag:…"), else "".
         public var icon: String
+        /// Its project's id when its badge shows a logo: the PNG the phone keeps for it in the App Group.
+        public var logo: String?
         public var title: String
-        /// "needs", "error", "working" or "done".
-        public var state: String
-        public var detail: String
-        /// When its turn began, and for a finished one when it ended (unix seconds).
-        public var at: Double
-        public var end: Double?
+        /// Its one mark, as the app shows it: "working", "approval", "question", "failed", "limit", "unread", or "" for none.
+        public var mark: String
     }
 
     public struct ContentState: Codable, Hashable {

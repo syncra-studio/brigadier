@@ -3,8 +3,10 @@
 // index.json of project → pick, kind, file and hash. Written as each comes, read in memory after the first. A space's
 // picked image is kept beside them, by its own id.
 import { Directory, File, Paths } from "expo-file-system";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import type { Project } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
+import Notify from "../../modules/notify";
 import { onForget } from "../cache";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
@@ -83,6 +85,48 @@ export function logoSvg(pk: string, logo: Logo) {
   return svgs.get(key)!;
 }
 
+// The Live Activity card's copy of each logo, in the App Group the card shares (app.json, plugins/live-activity.js): a
+// PNG by project id at its 18 pt badge at 3x, as the card reads nothing else and no SVG. A project new since the app
+// last ran has none: the card draws its emoji or letters.
+export const SHARED_PX = 54;
+const sharedFile = (id: string) => (Notify.logoFolder ? new File(Notify.logoFolder, `${id}.png`) : null);
+/** SVG logos waiting to be drawn into their PNG (rows.tsx's LogoShots). */
+export const svgShots = store<{ id: string; xml: string }[]>([]);
+
+/** Project `id`'s logo copied for the card, or its copy removed. */
+async function share(pk: string, id: string, logo: Logo | null) {
+  const file = sharedFile(id);
+  if (!file) return;
+  try {
+    if (!logo) return void (file.exists && file.delete());
+    if (logo.kind === "svg") {
+      const xml = logoSvg(pk, logo);
+      if (xml) svgShots.set([...svgShots.get().filter((s) => s.id !== id), { id, xml }]);
+      return;
+    }
+    const image = await ImageManipulator.manipulate(logoUri(pk, logo)).renderAsync();
+    const small = await ImageManipulator.manipulate(image).resize(image.width < image.height ? { width: SHARED_PX } : { height: SHARED_PX }).renderAsync();
+    const png = await small.saveAsync({ format: SaveFormat.PNG });
+    if (!file.parentDirectory.exists) file.parentDirectory.create({ intermediates: true });
+    new File(png.uri).move(file, { overwrite: true });
+  } catch (e) {
+    console.warn("logos share:", e);
+  }
+}
+
+/** An SVG logo drawn (`png`, base64; "" when it failed): kept for the card, and the next one's turn. */
+export function svgShot(shot: { id: string; xml: string }, png: string) {
+  svgShots.set(svgShots.get().filter((s) => s !== shot));
+  const file = sharedFile(shot.id);
+  if (!file || !png) return;
+  try {
+    if (!file.parentDirectory.exists) file.parentDirectory.create({ intermediates: true });
+    file.writeSync(png, { encoding: "base64" });
+  } catch (e) {
+    console.warn("logos share:", e);
+  }
+}
+
 // FNV-1a over the base64 text: names the file, so an image changed is a new URI the image cache hasn't seen.
 const hashOf = (text: string) => {
   let hash = 2166136261;
@@ -100,6 +144,7 @@ function save(pk: string, id: string, logo: Logo | null, data?: string) {
   else delete index[id];
   indexes.set(pk, index);
   indexFile(pk).writeSync(JSON.stringify(index));
+  if (was?.file !== logo?.file) void share(pk, id, logo);
   if (was && was.file !== logo?.file) {
     svgs.delete(`${pk}\n${was.file}`);
     try {
@@ -154,6 +199,8 @@ export const keepLogos = () => computers.subscribe(() => {
       const pick = pickOf(project);
       const changedPick = picks.has(key) && picks.get(key) !== pick;
       if (changedPick || (fresh && !getProjectLogo(pk, project))) void ensureProjectLogo(pk, project, changedPick);
+      // One kept before the card had copies: copied now.
+      else if (fresh && !sharedFile(project.id)?.exists) void share(pk, project.id, getProjectLogo(pk, project));
       picks.set(key, pick);
     }
     // Only an image needs asking for; a new one has a new name, so none is kept under it yet.
@@ -163,6 +210,7 @@ export const keepLogos = () => computers.subscribe(() => {
 
 // Computer `pk` forgotten (cache.ts's forgetCache): none of its logos stay.
 onForget.add((pk) => {
+  for (const id of Object.keys(indexOf(pk))) void share(pk, id, null);
   indexes.delete(pk);
   for (const key of [...svgs.keys()]) if (key.startsWith(`${pk}\n`)) svgs.delete(key);
   for (const key of [...picks.keys(), ...tried]) if (key.startsWith(`${pk}\n`)) (picks.delete(key), tried.delete(key));
