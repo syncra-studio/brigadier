@@ -12,7 +12,7 @@ mod record;
 pub(super) mod secrets;
 mod typed;
 use aim::{focused, landed, point, target};
-pub(super) use buttons::read_back;
+pub(super) use buttons::{open_url, read_back, wake, wakes};
 pub(crate) use record::{played, shown};
 pub(super) use record::{record, stop, turn_ended};
 use serde_json::{Value, json};
@@ -479,4 +479,20 @@ pub(super) fn logs(u: &str, w: &Words) -> Result<String, String> {
         true => format!("No log lines in the last {last} for that."),
         false => tail.join("\n"),
     })
+}
+
+/// A failed verb's words for the agent: a device tool's raw error comes with what it means, and
+/// any failure with what to do next, as a device's errors often pass.
+pub(super) fn plain(e: String) -> String {
+    if e.starts_with("Not sent") || e.starts_with("No verb") || e.starts_with("Stopped") {
+        return e;
+    }
+    let e = match ["simctl ", "adb ", "am start"]
+        .iter()
+        .any(|t| e.starts_with(t))
+    {
+        true => format!("The device refused it ({e})."),
+        false => e,
+    };
+    format!("{e} A device error is often brief: run the command again before you report it.")
 }

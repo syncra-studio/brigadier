@@ -107,6 +107,7 @@ fn ran(
     d: &Device,
     steps: &[Vec<String>],
 ) -> Result<String, String> {
+    crate::sim::act::wake(data, here, d)?;
     let before = screen::before_any(data, here, me, d, false);
     // Each step starts from the step before's last read (screen::before), unless the owner had
     // the device since (verbs.rs on_device).
