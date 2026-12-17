@@ -181,27 +181,40 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
     json!({"id": spec.cid, "turn": t})
 }
 
-/// Builds ACP `ContentBlock[]` from text and attached images; one that can't be read is named to
-/// the agent, which tells the user, rather than dropped unseen.
+/// The most image bytes one message sends inline: well under agy's 24 MB for a whole
+/// conversation's media in one request, which no later turn of it could get past.
+const INLINE_MAX: u64 = 16 << 20;
+
+/// Builds ACP `ContentBlock[]` from text and attached images; one that can't be read, or would
+/// pass `INLINE_MAX`, is named to the agent, which tells the user, rather than dropped unseen.
 pub fn prompt_blocks(spec: &Spec, text: &str) -> Vec<Value> {
     let mut blocks = vec![json!({"type": "text", "text": text})];
+    let mut left = INLINE_MAX;
     for path in &spec.images {
-        let bytes = match std::fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                let name = Path::new(path).display();
-                let note = format!(
-                    "The user attached the image {name}, but Brigadier couldn't read it ({e}). Tell the user it didn't arrive."
-                );
-                blocks.push(json!({"type": "text", "text": note}));
+        let read = std::fs::metadata(path).and_then(|m| match m.len() > left {
+            true => Ok(None),
+            false => std::fs::read(path).map(Some),
+        });
+        let name = Path::new(path).display();
+        let note = match read {
+            Ok(Some(bytes)) => {
+                left = left.saturating_sub(bytes.len() as u64);
+                blocks.push(json!({
+                    "type": "image",
+                    "data": brigadier_frames::base64(&bytes),
+                    "mimeType": crate::message::mime(path),
+                }));
                 continue;
             }
+            Ok(None) => format!(
+                "The user attached the image {name}, but it's too large to send: Antigravity takes up to {} MB of images in one message. Tell the user it didn't arrive.",
+                INLINE_MAX >> 20
+            ),
+            Err(e) => format!(
+                "The user attached the image {name}, but Brigadier couldn't read it ({e}). Tell the user it didn't arrive."
+            ),
         };
-        blocks.push(json!({
-            "type": "image",
-            "data": brigadier_frames::base64(&bytes),
-            "mimeType": crate::message::mime(path),
-        }));
+        blocks.push(json!({"type": "text", "text": note}));
     }
     blocks
 }
