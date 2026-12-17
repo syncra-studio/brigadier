@@ -31,6 +31,18 @@ pub(in crate::sim) const LEADS: [&str; 16] = [
     "apps",
 ];
 
+/// A `shutdown` of a device Brigadier didn't start: it was the owner's, so it stays up and is only
+/// let go of here, as `hide` and putting it down would.
+pub(super) fn leave_running(data: &Path, chat: &str, me: &str, d: &Device) -> String {
+    let _ = views::place(data, chat, &d.udid, Spot::Hide);
+    crate::sim::holder::put_down(me, &d.udid);
+    crate::sim::screen::forget(me, Some(&d.udid));
+    format!(
+        "Not shut down: {} was running before Brigadier used it, so it's left running and is no longer attached to this chat; the owner can shut it down from the device menu.",
+        d.name
+    )
+}
+
 /// A session's title in the rows, else its own, else its id.
 fn title(data: &Path, rows: &[Value], id: &str) -> String {
     (rows.iter().find(|r| r["id"] == id))

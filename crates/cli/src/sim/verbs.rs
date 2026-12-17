@@ -245,6 +245,10 @@ fn verb(
                 .unwrap_or("No other is free: wait for that session, or ask the owner.".into());
             return Err(format!("Not sent: {} is in use by {who}. {free}", d.name));
         }
+        // One Brigadier didn't start is the owner's: let go of, never shut down.
+        if w.verb == "shutdown" && !records::all_booted(data).contains(&d.udid) {
+            return Ok(place::leave_running(data, &chat, me, &d));
+        }
         asks::ask(data, me, &d.udid, &d.name, here).map_err(|v| refused(&v))?;
         super::live::wait_for_owner(&d.udid)?;
     }
@@ -270,7 +274,8 @@ fn verb(
         if mine {
             records::booted(data, &d.udid);
         }
-        let _booting = super::create::Booting::start(&d.udid);
+        // Only one coming up shows the boot screen, not one already on.
+        let _booting = (!d.booted).then(|| super::create::Booting::start(&d.udid));
         place::on_boot(data, &chat, &d.udid);
         match d.android() {
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
