@@ -123,7 +123,7 @@ function ReviewDock({ target, chat, children }: { target: string; chat: string |
     <section data-dock={look} aria-label={title} className="review-dock review-dock-place absolute z-20 flex flex-col rounded-dock glass p-1.5">
       <header
         onClick={() => expandable && setLook(look === "expanded" ? "compact" : "expanded")}
-        className={cx("flex h-tab-bar shrink-0 items-center gap-1.5", look === "expanded" ? "px-3" : "mx-1.5 border-b border-border px-2", fold)}
+        className={cx("flex h-tab-bar shrink-0 items-center gap-1.5", look === "expanded" ? "px-3" : "mx-1.5 px-2", fold)}
       >
         <TooltipIconButton
           tooltip="Minimize chat"
@@ -148,7 +148,7 @@ function ReviewDock({ target, chat, children }: { target: string; chat: string |
         {running ? <Spinner aria-label="Running" className="size-icon-sm text-muted-foreground motion-safe:animate-spin" /> : ready && <span aria-label="Unread response" className="size-2 rounded-capsule bg-link" />}
       </header>
       {look === "compact" && chat && (running || ready) && (
-        <div className="relative mx-1.5 flex min-w-0 items-start gap-2 border-b border-border">
+        <div className="relative mx-1.5 flex min-w-0 items-start gap-2">
           <button type="button" onClick={() => setLook("expanded")} className="min-w-0 flex-1 cursor-pointer px-2.5 py-3 text-start text-sm">
             <span className="block text-muted-foreground">{running ? "Working…" : "Response ready"}</span>
             {!running && answer && <span className="mt-0.5 line-clamp-2 text-foreground">{answer}</span>}
