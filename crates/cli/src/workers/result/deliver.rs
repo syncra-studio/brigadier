@@ -68,6 +68,9 @@ pub fn will_deliver(data: &Path, pid: &str, state: &str, f: &fold::Fold) -> bool
     TAKES.contains(&state)
         && !fold::resumable(f, state)
         && !closing(data, pid)
+        // The user's queued messages go first, as `settle` yields to them.
+        && (!queue::waiting(&core::session_dir(data, pid))
+            || crate::workers::holds(data, pid, f, crate::child(data, pid).is_some()))
         && all(data, pid).iter().any(|(_, r)| due(r))
 }
 
