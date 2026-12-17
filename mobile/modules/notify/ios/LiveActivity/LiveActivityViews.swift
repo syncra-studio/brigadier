@@ -1,6 +1,5 @@
 import ActivityKit
 import SwiftUI
-import UIKit
 import WidgetKit
 
 func liveActivityURL(mac: String, session: String) -> URL? {
@@ -34,19 +33,20 @@ func statusIconName(for state: String) -> String {
     }
 }
 
-func resolvedTitle(for context: ActivityViewContext<BrigadierSessionAttributes>) -> String {
-    if let live = context.state.title, !live.isEmpty { return live }
-    return context.attributes.title.isEmpty ? "New chat" : context.attributes.title
+typealias CardState = BrigadierSessionAttributes.ContentState
+typealias CardRow = BrigadierSessionAttributes.Row
+
+/// The card's one line: "1 needs you · 3 working", or once ended "Done" / "Failed".
+func cardSummary(_ card: CardState) -> String {
+    var parts: [String] = []
+    if card.needs > 0 { parts.append("\(card.needs) \(card.needs == 1 ? "needs" : "need") you") }
+    if card.working > 0 { parts.append("\(card.working) working") }
+    if !parts.isEmpty { return parts.joined(separator: " · ") }
+    return card.state == "error" ? "Failed" : "Done"
 }
 
-func statusDisplayText(for state: BrigadierSessionAttributes.ContentState) -> String {
-    if !state.detail.isEmpty { return state.detail }
-    switch state.state {
-    case "needs": return "Needs approval"
-    case "done": return "Done"
-    case "error": return "Failed"
-    default: return "Working"
-    }
+func rowTitle(_ row: CardRow) -> String {
+    row.title.isEmpty ? "New chat" : row.title
 }
 
 private struct BrigadierMarkShape: Shape {
@@ -108,23 +108,16 @@ struct BrigadierMarkView: View {
     }
 }
 
-/// A project's badge, the app's ProjectBadge: its logo, else its emoji, else its initials on its tag's or its name's hue;
+/// A project's badge, the app's ProjectBadge without its logo: its emoji, else its initials on its tag's or its name's hue;
 /// no project, the chat bubble.
 struct ProjectBadgeView: View {
     let project: String
     var size: CGFloat = 20
     var icon: String = ""
-    var iconData: Data? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-        if let data = iconData, let image = UIImage(data: data) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(shape)
-        } else if icon.hasPrefix("emoji:") {
+        if icon.hasPrefix("emoji:") {
             ZStack {
                 shape.fill(LiveActivityTheme.fill)
                 Text(String(icon.dropFirst(6)))
@@ -184,261 +177,207 @@ struct ProjectBadgeView: View {
     }
 }
 
-struct ElapsedTimerView: View {
-    let startedAt: Double
-    let state: String
-    var stale: Bool = false
-    var font: Font = .caption.weight(.medium)
-    var compact: Bool = false
+/// A row's time: live since its turn began while it runs, else how long its turn took.
+struct RowTimeView: View {
+    let row: CardRow
+    var font: Font = .caption2.weight(.medium)
 
     var body: some View {
-        if stale {
-            Image(systemName: "wifi.slash")
-                .font(font)
-                .foregroundStyle(LiveActivityTheme.mutedForeground)
-        } else if state == "working" || state == "needs" {
-            // `style: .timer` formats as clean M:SS (not 0:00:SS); fixed tight width prevents Dynamic Island pill bloat.
-            let clamped = min(Date(timeIntervalSince1970: max(startedAt, 1)), Date())
-            Text(clamped, style: .timer)
-                .font(font)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .foregroundStyle(state == "needs" ? LiveActivityTheme.warning : (compact ? LiveActivityTheme.foreground : LiveActivityTheme.mutedForeground))
+        Group {
+            if row.state == "working" || row.state == "needs" {
+                let clamped = min(Date(timeIntervalSince1970: max(row.at, 1)), Date())
+                Text(timerInterval: clamped...Date.distantFuture, countsDown: false)
+            } else {
+                Text(Self.duration(max(0, (row.end ?? row.at) - row.at)))
+            }
+        }
+        .font(font)
+        .monospacedDigit()
+        .foregroundStyle(row.state == "needs" ? LiveActivityTheme.warning : LiveActivityTheme.mutedForeground)
+        .lineLimit(1)
+        .multilineTextAlignment(.trailing)
+        .frame(width: 50, alignment: .trailing)
+    }
+
+    static func duration(_ secs: Double) -> String {
+        let s = Int(secs)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// One chat: its project's badge, title, state words and time; tapping it opens that chat.
+struct ChatRowView: View {
+    let mac: String
+    let row: CardRow
+
+    var body: some View {
+        let accent = statusColor(for: row.state)
+        let line = HStack(spacing: 8) {
+            ProjectBadgeView(project: row.project, size: 18, icon: row.icon)
+            Text(rowTitle(row))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LiveActivityTheme.chatTitle)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .multilineTextAlignment(.trailing)
-                .frame(width: compact ? 38 : 54, alignment: .trailing)
+            Spacer(minLength: 4)
+            HStack(spacing: 4) {
+                if row.state == "working" {
+                    Circle().fill(accent).frame(width: 6, height: 6)
+                } else {
+                    Image(systemName: statusIconName(for: row.state)).font(.caption2.weight(.bold))
+                }
+                Text(row.detail)
+                    .font(.caption.weight(row.state == "needs" ? .semibold : .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(row.state == "working" ? LiveActivityTheme.mutedForeground : accent)
+            .frame(maxWidth: 120, alignment: .trailing)
+            RowTimeView(row: row)
+        }
+        .frame(height: 22)
+        if let url = liveActivityURL(mac: mac, session: row.id) {
+            Link(destination: url) { line }
         } else {
-            Image(systemName: statusIconName(for: state))
-                .font(font)
-                .foregroundStyle(statusColor(for: state))
+            line
         }
     }
 }
 
-struct StatusPillView: View {
-    let contentState: BrigadierSessionAttributes.ContentState
-    var stale: Bool = false
+/// The card's head: Brigadier's mark, what runs, and the chats past those shown.
+struct CardHeaderView: View {
+    let card: CardState
+    let stale: Bool
+    let shown: Int
 
     var body: some View {
-        if stale {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(LiveActivityTheme.mutedForeground)
-                    .frame(width: 7, height: 7)
-                Text("Open app to refresh")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(LiveActivityTheme.mutedForeground)
-                    .lineLimit(1)
-            }
-        } else {
-            let accent = statusColor(for: contentState.state)
-            let detail = statusDisplayText(for: contentState)
-            if contentState.state == "needs" {
-                HStack(spacing: 5) {
-                    Image(systemName: statusIconName(for: contentState.state))
-                        .font(.caption2.weight(.bold))
-                    Text(detail)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .foregroundStyle(accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(LiveActivityTheme.warningWash, in: Capsule())
-            } else {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(accent)
-                        .frame(width: 7, height: 7)
-                    Text(detail)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(contentState.state == "error" ? accent : LiveActivityTheme.foreground)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
+        HStack(spacing: 6) {
+            BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
+            Text(stale ? "Open app to refresh" : cardSummary(card))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(stale ? LiveActivityTheme.mutedForeground : statusColor(for: card.state))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            MoreView(count: card.more + card.rows.count - shown)
+        }
+    }
+}
+
+struct MoreView: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Text("\(count) more")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(LiveActivityTheme.foreground)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(LiveActivityTheme.fill, in: Capsule())
         }
     }
 }
 
 struct LockScreenLiveActivityView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
+    let mac: String
+    let card: CardState
+    let stale: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                ProjectBadgeView(project: context.attributes.project, size: 20, icon: context.attributes.projectIcon, iconData: context.attributes.projectIconData)
-                Text(context.attributes.project.isEmpty ? "Brigadier" : context.attributes.project)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(LiveActivityTheme.mutedForeground)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                ElapsedTimerView(startedAt: context.state.startedAt, state: context.state.state, stale: context.isStale)
-            }
-            Text(resolvedTitle(for: context))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(LiveActivityTheme.chatTitle)
-                .lineLimit(1)
-            HStack(spacing: 8) {
-                StatusPillView(contentState: context.state, stale: context.isStale)
-                if !context.isStale && context.state.pendingCount > 0 {
-                    Text("+\(context.state.pendingCount)")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(LiveActivityTheme.foreground)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(LiveActivityTheme.fill, in: Capsule())
-                }
-                Spacer(minLength: 4)
-                BrigadierMarkView(size: 14, color: LiveActivityTheme.faintForeground)
+        let rows = Array(card.rows.prefix(4))
+        VStack(alignment: .leading, spacing: 6) {
+            CardHeaderView(card: card, stale: stale, shown: rows.count)
+            ForEach(rows, id: \.id) { row in
+                ChatRowView(mac: mac, row: row)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
     }
 }
 
-/// The island's small mark: the project's own logo or emoji where it has one, else Brigadier's.
-struct IslandMarkView: View {
-    let attributes: BrigadierSessionAttributes
-    let size: CGFloat
-    let mark: CGFloat
+/// The compact island's counts: chats needing you, then chats working; once ended, Done or Failed.
+struct CompactTrailingView: View {
+    let mac: String
+    let card: CardState
+    let stale: Bool
 
     var body: some View {
-        if attributes.projectIconData != nil || attributes.projectIcon.hasPrefix("emoji:") {
-            ProjectBadgeView(project: attributes.project, size: size, icon: attributes.projectIcon, iconData: attributes.projectIconData)
-        } else {
-            BrigadierMarkView(size: mark, color: LiveActivityTheme.foreground)
+        HStack(spacing: 6) {
+            if stale {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(LiveActivityTheme.mutedForeground)
+            } else if card.needs + card.working == 0 {
+                Image(systemName: statusIconName(for: card.state))
+                    .foregroundStyle(statusColor(for: card.state))
+            } else {
+                if card.needs > 0 {
+                    count(card.needs, icon: statusIconName(for: "needs"), color: LiveActivityTheme.warning)
+                }
+                if card.working > 0 {
+                    count(card.working, icon: statusIconName(for: "working"), color: LiveActivityTheme.link)
+                }
+            }
         }
+        .font(.caption2.weight(.bold))
+        .monospacedDigit()
+        .padding(.trailing, 2)
+    }
+
+    private func count(_ n: Int, icon: String, color: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: icon)
+            Text("\(n)")
+        }
+        .foregroundStyle(color)
     }
 }
 
 struct CompactLeadingView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
+    let mac: String
+    let card: CardState
+    let stale: Bool
 
     var body: some View {
         HStack(spacing: 4) {
-            IslandMarkView(attributes: context.attributes, size: 16, mark: 14)
+            BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
             Circle()
-                .fill(context.isStale ? LiveActivityTheme.mutedForeground : statusColor(for: context.state.state))
+                .fill(stale ? LiveActivityTheme.mutedForeground : statusColor(for: card.state))
                 .frame(width: 5, height: 5)
         }
         .padding(.leading, 2)
     }
 }
 
-struct CompactTrailingView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
-
-    var body: some View {
-        if context.isStale {
-            Image(systemName: "wifi.slash")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(LiveActivityTheme.mutedForeground)
-                .padding(.trailing, 2)
-        } else if context.state.state == "needs" {
-            HStack(spacing: 3) {
-                Image(systemName: "exclamationmark.bubble.fill")
-                    .font(.caption2.weight(.bold))
-                if context.state.pendingCount > 0 {
-                    Text("+\(context.state.pendingCount)")
-                        .font(.caption2.weight(.bold))
-                        .monospacedDigit()
-                }
-            }
-            .foregroundStyle(LiveActivityTheme.warning)
-            .padding(.trailing, 2)
-        } else if context.state.state == "done" || context.state.state == "error" {
-            Image(systemName: statusIconName(for: context.state.state))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(statusColor(for: context.state.state))
-                .padding(.trailing, 2)
-        } else {
-            ElapsedTimerView(
-                startedAt: context.state.startedAt,
-                state: context.state.state,
-                font: .caption2.weight(.semibold),
-                compact: true
-            )
-            .padding(.trailing, 2)
-        }
-    }
-}
-
 struct MinimalView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
+    let mac: String
+    let card: CardState
+    let stale: Bool
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            IslandMarkView(attributes: context.attributes, size: 14, mark: 14)
+            BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
             Circle()
-                .fill(context.isStale ? LiveActivityTheme.mutedForeground : statusColor(for: context.state.state))
+                .fill(stale ? LiveActivityTheme.mutedForeground : statusColor(for: card.state))
                 .overlay(Circle().stroke(Color.black, lineWidth: 1))
                 .frame(width: 6, height: 6)
         }
     }
 }
 
-struct ExpandedLeadingView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
-
-    var body: some View {
-        ProjectBadgeView(project: context.attributes.project, size: 22, icon: context.attributes.projectIcon, iconData: context.attributes.projectIconData)
-            .padding(.leading, 4)
-    }
-}
-
-struct ExpandedCenterView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
-
-    var body: some View {
-        Text(context.attributes.project.isEmpty ? "Brigadier" : context.attributes.project)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(LiveActivityTheme.mutedForeground)
-            .lineLimit(1)
-    }
-}
-
-struct ExpandedTrailingView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
-
-    var body: some View {
-        ElapsedTimerView(
-            startedAt: context.state.startedAt,
-            state: context.state.state,
-            stale: context.isStale,
-            font: .caption.weight(.semibold)
-        )
-        .padding(.trailing, 4)
-    }
-}
-
+/// The expanded island: the head, then the three most urgent chats.
 struct ExpandedBottomView: View {
-    let context: ActivityViewContext<BrigadierSessionAttributes>
+    let mac: String
+    let card: CardState
+    let stale: Bool
 
     var body: some View {
+        let rows = Array(card.rows.prefix(3))
         VStack(alignment: .leading, spacing: 6) {
-            Text(resolvedTitle(for: context))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(LiveActivityTheme.chatTitle)
-                .lineLimit(1)
-            HStack(spacing: 6) {
-                StatusPillView(contentState: context.state, stale: context.isStale)
-                if !context.isStale && context.state.pendingCount > 0 {
-                    Text("+\(context.state.pendingCount)")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(LiveActivityTheme.foreground)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(LiveActivityTheme.fill, in: Capsule())
-                }
-                Spacer(minLength: 4)
-                BrigadierMarkView(size: 13, color: LiveActivityTheme.faintForeground)
+            CardHeaderView(card: card, stale: stale, shown: rows.count)
+            ForEach(rows, id: \.id) { row in
+                ChatRowView(mac: mac, row: row)
             }
         }
         .padding(.horizontal, 4)
-        .padding(.top, 2)
     }
 }

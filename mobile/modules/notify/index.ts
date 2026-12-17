@@ -2,33 +2,24 @@ import { NativeModule, requireNativeModule } from "expo-modules-core";
 
 export type LiveActivityPhase = "working" | "needs" | "done" | "error";
 
-export type LiveActivityAttrs = {
-  mac: string;
-  session: string;
+/** One chat on a Mac's card (crates/daemon/src/remote/activity.rs makes the same while the phone is locked). */
+export type LiveActivityRow = {
+  id: string;
   project: string;
-  title: string;
   /** Its project's picked emoji or tag ("emoji:…", "tag:…"), else "". */
-  projectIcon?: string;
-  /** Its project's logo as kept on the device (a file:// URI), and its kind ("svg", "png"…); the activity carries a small copy. */
-  projectIconUri?: string;
-  projectIconKind?: string;
-};
-
-export type LiveActivityState = {
+  icon: string;
+  title: string;
   state: LiveActivityPhase;
   detail: string;
-  startedAt: number;
-  pendingCount: number;
-  title?: string;
+  /** When its turn began, and for a finished one when it ended (unix seconds). */
+  at: number;
+  end?: number;
 };
 
-export type LiveActivityInfo = Omit<LiveActivityAttrs, "projectIconUri" | "projectIconKind"> &
-  LiveActivityState & {
-    id: string;
-    activityState: string;
-    token: string;
-    hasProjectIcon: boolean;
-  };
+/** A Mac's one card: its most urgent chats, and the counts of all. */
+export type LiveActivityState = { state: LiveActivityPhase; working: number; needs: number; more: number; rows: LiveActivityRow[] };
+
+export type LiveActivityInfo = { id: string; mac: string; state: string; rows: number; activityState: string; token: string };
 
 export type LiveActivityStartResult = {
   id: string;
@@ -36,8 +27,8 @@ export type LiveActivityStartResult = {
 };
 
 declare class Notify extends NativeModule<{
-  liveActivityToken: (e: { id: string; mac: string; session: string; token: string }) => void;
-  liveActivityState: (e: { id: string; mac: string; session: string; state: string }) => void;
+  liveActivityToken: (e: { id: string; mac: string; token: string }) => void;
+  liveActivityState: (e: { id: string; mac: string; state: string }) => void;
 }> {
   /**
    * This phone's notification key N (X25519, base64), made the first time and kept in the Keychain group the
@@ -46,9 +37,11 @@ declare class Notify extends NativeModule<{
   key(device: string, words: Record<string, string>): Promise<string>;
   liveActivitySupported(): boolean;
   liveActivityList(): LiveActivityInfo[];
-  liveActivityStart(attrs: LiveActivityAttrs, state: LiveActivityState): Promise<LiveActivityStartResult>;
-  liveActivityUpdate(session: string, state: LiveActivityState, mac?: string | null): Promise<boolean>;
-  liveActivityEnd(session: string, state?: LiveActivityState | null, dismissalPolicy?: string | null, mac?: string | null): Promise<boolean>;
+  /** Shows `state` on the Mac's card, starting it if none is up. */
+  liveActivityStart(mac: string, state: LiveActivityState): Promise<LiveActivityStartResult>;
+  liveActivityUpdate(mac: string, state: LiveActivityState): Promise<boolean>;
+  /** Ends the Mac's card ("*": every one), showing `state` until `dismissalPolicy` ("immediate", "after:<s>"). */
+  liveActivityEnd(mac: string, state?: LiveActivityState | null, dismissalPolicy?: string | null): Promise<boolean>;
 }
 
 export default requireNativeModule<Notify>("Notify");

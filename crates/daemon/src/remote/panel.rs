@@ -76,7 +76,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         return Ok(None);
     }
     // A session named as a project is read as the project's (`host::pr`, `host::dir`): never here.
-    if (cx.host.project)(a(1)?) {
+    if (cx.host.project)(a(1)?).is_some() {
         return Err(REFUSED);
     }
     match (a(0)?, a(2).unwrap_or(""), n) {

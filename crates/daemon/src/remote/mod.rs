@@ -101,14 +101,15 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(super) use bridge::Device;
 pub(super) use lookup::lookup as paths;
 
-type Row = dyn Fn(&str) -> Option<Value> + Send + Sync;
+type Lookup = dyn Fn(&str) -> Option<Value> + Send + Sync;
 
 /// What the phone side needs of the daemon: its op table, served as a device, and its own rows.
 pub(super) struct Host {
     pub(super) serve: Box<dyn Fn(Stream, u64, Device) + Send + Sync>,
     /// A session's row, if the daemon lists it.
-    pub(super) row: Box<Row>,
-    pub(super) project: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    pub(super) row: Box<Lookup>,
+    /// A project, if the daemon lists it.
+    pub(super) project: Box<Lookup>,
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();

@@ -246,7 +246,7 @@ fn main() -> io::Result<()> {
                 let _ = ops::serve(stream, conn, &state, &data, &store, Some(device));
             }),
             row: Box::new(move |id| crate::lock(&rows).rows.get(id).cloned()),
-            project: Box::new(move |p| crate::lock(&projects).projects.contains_key(p)),
+            project: Box::new(move |p| crate::lock(&projects).projects.get(p).cloned()),
         });
     }
     // Saves each session's thread as its turns end, and at start every one not saved yet, the
