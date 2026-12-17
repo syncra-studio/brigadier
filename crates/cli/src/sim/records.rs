@@ -99,7 +99,8 @@ fn boot_id(d: &Device) -> Option<String> {
     Some(format!("{pid}@{start}"))
 }
 
-/// This feature is booting `device` (a UDID or AVD name): its line waits for `stamp`.
+/// This feature is booting `device` (a UDID or AVD name): its line waits for `stamp`, tried every
+/// 2 s from now, so a quit while it boots still shuts it down.
 pub(super) fn booted(data: &Path, device: &str) {
     let file = dir(data).join("booted");
     locked(data, || {
@@ -109,6 +110,16 @@ pub(super) fn booted(data: &Path, device: &str) {
         had.push(device.into());
         put(&file, &had);
     });
+    let (data, device) = (data.to_path_buf(), device.to_string());
+    std::thread::spawn(move || {
+        for _ in 0..150 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if !lines(&dir(&data).join("booted")).contains(&device) {
+                return;
+            }
+            stamp(&data, &device);
+        }
+    });
 }
 
 /// The boot `booted` began is under way or done: its line names that boot, so one someone else
@@ -116,7 +127,9 @@ pub(super) fn booted(data: &Path, device: &str) {
 pub(super) fn stamp(data: &Path, device: &str) {
     super::verbs::forget();
     let found = super::verbs::devices().unwrap_or_default();
-    let Some(boot) = found.iter().find(|d| d.udid == device).and_then(boot_id) else {
+    // One still down shows its last boot's stamp, not this one's.
+    let up = |d: &&Device| d.udid == device && (d.booted || d.booting);
+    let Some(boot) = found.iter().find(up).and_then(boot_id) else {
         return;
     };
     let file = dir(data).join("booted");
