@@ -900,6 +900,7 @@
   display: flex;
   flex-shrink: 0;
   overflow: clip;
+  overflow-clip-margin: 2px; /* Record's hover pill, 2px past its button */
   interpolate-size: allow-keywords;
   width: var(--spacing-control-sm);
   transition: width var(--duration-capture-out) ease-in-out;
