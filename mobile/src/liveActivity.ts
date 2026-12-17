@@ -137,7 +137,9 @@ function cardOf(rows: Row[], projects: Project[], nowMs: number): { card: LiveAc
   let needs = 0;
   for (const row of rows) {
     if (!shown(row)) continue;
-    const recent = row.finished > 0 && nowMs - row.finished < RECENT_MS;
+    // A turn that failed while open has no end of its own: its last word stands in.
+    const finished = row.mark === "amber" && row.finished < row.sent ? (row.updated ?? 0) : row.finished;
+    const recent = finished > 0 && nowMs - finished < RECENT_MS;
     let rank: number, state: LiveActivityPhase, detail: string;
     if (row.mark === "needs") [rank, state, detail] = [0, "needs", needsDetail(row)];
     else if (row.mark === "amber") {
@@ -154,7 +156,7 @@ function cardOf(rows: Row[], projects: Project[], nowMs: number): { card: LiveAc
     const begun = row.sent > 0 && row.sent <= nowMs ? row.sent : Math.min(row.updated || nowMs, nowMs);
     const at = Math.floor(begun / 1000);
     const item: LiveActivityRow = { id: row.id, project: clip(of?.name ?? "", 32), icon, title: clip(row.title ?? "", 48), state, detail, at };
-    if (rank === 1 || rank === 3) item.end = Math.max(Math.floor(row.finished / 1000), at);
+    if (rank === 1 || rank === 3) item.end = Math.max(Math.floor(finished / 1000), at);
     listed.push({ rank, updated: row.updated ?? 0, row: item });
   }
   listed.sort((a, b) => a.rank - b.rank || b.updated - a.updated || (a.row.id < b.row.id ? -1 : 1));
@@ -165,7 +167,7 @@ function cardOf(rows: Row[], projects: Project[], nowMs: number): { card: LiveAc
 
 function runningOn(mac: string): string[] {
   const comp = computers.get()[mac];
-  return comp?.ready ? cardOf(comp.rows, comp.projects, Date.now()).running : [];
+  return comp ? cardOf(comp.rows, comp.projects, Date.now()).running : [];
 }
 
 /** The user took the Mac's card away: it stays away until another turn starts there. */
@@ -224,8 +226,10 @@ async function sync() {
     setDismissed(mac, null);
     const res = await Notify.liveActivityStart?.(mac, card);
     if (!res) continue;
-    cards.set(mac, { id: res.id, sig, token: res.token });
-    if (res.token) void registerActivity(mac, res.token);
+    // Its token may have come before this answer, while no card was set to take it.
+    const token = res.token || (Notify.liveActivityList?.() ?? []).find((a) => a.id === res.id)?.token || "";
+    cards.set(mac, { id: res.id, sig, token });
+    if (token) void registerActivity(mac, token);
   }
 }
 
@@ -245,7 +249,9 @@ async function adopt() {
     else (cards.delete(mac), void unregisterActivity(mac));
   }
   for (const act of live) {
-    if (!cards.has(act.mac)) cards.set(act.mac, { id: act.id, sig: "", token: act.token });
+    const card = cards.get(act.mac);
+    if (!card) cards.set(act.mac, { id: act.id, sig: "", token: act.token });
+    else if (card.id === act.id && act.token) card.token = act.token;
     if (act.token) void registerActivity(act.mac, act.token, true);
   }
 }
