@@ -23,16 +23,16 @@ public class NotifyModule: Module {
             LiveActivityManager.shared.list()
         }
 
-        AsyncFunction("liveActivityStart") { (attrs: [String: Any], state: [String: Any]) -> [String: Any] in
-            try await LiveActivityManager.shared.start(attrs: attrs, state: state)
+        AsyncFunction("liveActivityStart") { (mac: String, state: [String: Any]) -> [String: Any] in
+            try await LiveActivityManager.shared.start(mac: mac, state: state)
         }
 
-        AsyncFunction("liveActivityUpdate") { (session: String, state: [String: Any], mac: String?) -> Bool in
-            await LiveActivityManager.shared.update(session: session, state: state, mac: mac)
+        AsyncFunction("liveActivityUpdate") { (mac: String, state: [String: Any]) -> Bool in
+            await LiveActivityManager.shared.update(mac: mac, state: state)
         }
 
-        AsyncFunction("liveActivityEnd") { (session: String, state: [String: Any]?, dismissalPolicy: String?, mac: String?) -> Bool in
-            await LiveActivityManager.shared.end(session: session, state: state, dismissalPolicy: dismissalPolicy, mac: mac)
+        AsyncFunction("liveActivityEnd") { (mac: String, state: [String: Any]?, dismissalPolicy: String?) -> Bool in
+            await LiveActivityManager.shared.end(mac: mac, state: state, dismissalPolicy: dismissalPolicy)
         }
     }
 }

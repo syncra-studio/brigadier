@@ -57,7 +57,7 @@ impl Ctx<'_> {
 
     pub(super) fn project(&self, p: &str) -> Result<(), Fail> {
         plain(p)?;
-        (self.host.project)(p).then_some(()).ok_or(REFUSED)
+        (self.host.project)(p).map(|_| ()).ok_or(REFUSED)
     }
 }
 
