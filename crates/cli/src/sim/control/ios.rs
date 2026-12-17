@@ -111,14 +111,14 @@ pub(super) fn set(
             route::stop(u);
             sim(&["location", u, "set", &format!("{lat},{lon}")])?;
             Ok(format!(
-                "Sent: the location is {lat},{lon} for apps that ask; simctl doesn't read it back."
+                "Sent: the location is {lat},{lon} for apps that ask; it can't be read back."
             ))
         }
         "route" => {
             if first == "stop" {
                 route::stop(u);
                 sim(&["location", u, "clear"])?;
-                return Ok("Sent: stopped the route and cleared the simulated location; simctl doesn't read it back.".into());
+                return Ok("Sent: stopped the route and cleared the simulated location; it can't be read back.".into());
             }
             // The CLI makes a route's first word a path (main.rs sim_paths): a scenario is its last part.
             let named = Path::new(first).file_name().and_then(|n| n.to_str());

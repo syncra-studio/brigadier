@@ -492,6 +492,6 @@ pub(super) fn location(udid: &str, at: &str) -> Result<String, String> {
     // The simulator can't be asked where it is, so this isn't read back.
     Ok(match at {
         "clear" => "Sent: the location is cleared.".into(),
-        _ => format!("Sent: the location {at}, for apps that ask for it."),
+        _ => format!("Sent: the location is {at}, for apps that ask for it."),
     })
 }

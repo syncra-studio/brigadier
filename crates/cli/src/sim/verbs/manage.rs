@@ -208,7 +208,11 @@ pub(super) fn run(
                 None => simctl::run(&["terminate", u, app], 30).map(drop),
             };
             match done {
-                Err(e) if e.contains("found nothing to terminate") => {
+                // Newer simctl fails with no word for an app that wasn't running: read it.
+                Err(e)
+                    if e.contains("found nothing to terminate")
+                        || running(d, app) == Some(false) =>
+                {
                     Ok(format!("Done: {app} wasn't running."))
                 }
                 Err(e) => Err(e),
