@@ -47,8 +47,6 @@ export type HomeDraft = {
   project: string | null;
   /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
   spot?: { project: string; base?: string };
-  /** A schedule's own draft's model; Home's is Rust's pick for the project (`usePicks`). */
-  model: ModelChoice | null;
   /** A model picked in this draft only, kept until started or changed: where the project has its own (`default_model`), or a schedule's. */
   pickedModel?: ModelChoice;
   /** Account overrides by provider, kept until this draft starts its chat. */
@@ -70,7 +68,7 @@ export type HomeDraft = {
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
-const FRESH: HomeDraft = { project: null, model: null, focus: 0 };
+const FRESH: HomeDraft = { project: null, focus: 0 };
 /** Review chats' draft and tabs, one for every PR not yet asked about; in no project [D162]. */
 const REVIEW_DRAFT = `${HOME_DRAFT}:review`;
 /** Where a draft's words and tabs are kept: each project has one, and Chats one. */
@@ -254,8 +252,8 @@ function land(id: string, reply: Record<string, any>): void {
       put(id, null);
       rereadTabs(key);
       if (entry.model) {
-        if (draftKey() === key && !draft.get().pickedModel) draft.set({ ...draft.get(), pickedModel: entry.model, model: entry.model });
-        else if (kept.has(key) && !kept.get(key)!.pickedModel) kept.set(key, { ...kept.get(key)!, pickedModel: entry.model, model: entry.model });
+        if (draftKey() === key && !draft.get().pickedModel) draft.set({ ...draft.get(), pickedModel: entry.model });
+        else if (kept.has(key) && !kept.get(key)!.pickedModel) kept.set(key, { ...kept.get(key)!, pickedModel: entry.model });
       }
       if (isOpen(id)) newSession(entry.project);
       return;
@@ -351,7 +349,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keep(key, { cid, kind: "start", op: args, draft: words, rev: revOf(key), at: entry.sent } satisfies Going);
   placeOnOpen(id, cid);
   // The next new session starts on the project's default level again, as the old app's did.
-  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined, model });
+  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined });
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);

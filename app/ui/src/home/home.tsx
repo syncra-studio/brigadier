@@ -268,7 +268,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
           const was = draft.pickedModel ?? hold;
           if (was && !pickedOn.has(was)) pickedOn.set(was, groups?.find((group) => group.provider === was.provider)?.account);
           if (hold && !keepsLocal) savePick(id ?? null, hold);
-          set({ accounts: picks, ...(hold && keepsLocal ? { model, pickedModel: hold } : {}) });
+          set({ accounts: picks, ...(hold && keepsLocal ? { pickedModel: hold } : {}) });
         },
       } : undefined,
     };
@@ -321,7 +321,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
-        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set(keepsLocal ? { pickedModel: choice, model: choice } : { pickedModel: choice }), keepsLocal || savePick(id ?? null, choice))}
+        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set({ pickedModel: choice }), keepsLocal || savePick(id ?? null, choice))}
         usageFor={usageFor}
         pickerProvider={provider}
         accountBlocked={mine?.held ?? accountBlocked}
