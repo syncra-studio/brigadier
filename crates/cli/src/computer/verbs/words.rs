@@ -22,7 +22,7 @@ pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
     let mut it = args.iter().skip(2).map(String::as_str);
     while let Some(a) = it.next() {
         match a {
-            "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" => {
+            "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" | "--asked" => {
                 let v = it
                     .next()
                     .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;

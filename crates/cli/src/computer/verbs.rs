@@ -221,6 +221,7 @@ fn checked(
         };
         return Err(refuse(&format!("{OFF} [{fix}]")));
     }
+    web::elsewhere(data, w).map_or(Ok(()), |no| Err(refuse(&no)))?;
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     let step = format!("{} {}", w.verb, w.rest.join(" "));
