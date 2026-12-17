@@ -471,7 +471,7 @@ export function ViewMenu({ place, onTop, on, run }: Omit<MenuProps, "ios" | "fla
   );
 }
 
-/** The pill's More: Edit, Device and View (Screenshot and Record live on the bottom dock); off its screen, only Open in's places. */
+/** The pill's More: Edit, Device and View (Screenshot and Record live on the bottom dock); off its screen, only Open in's places and Stay on top. */
 export function MoreMenu({ live, ios, action, flags, apps, app, place, onTop, on, run, className }: MenuProps & { live: boolean; action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; onTop?: { on: boolean; set: (on: boolean) => void }; className?: string }) {
   return (
     <DropdownMenu>
@@ -479,7 +479,13 @@ export function MoreMenu({ live, ios, action, flags, apps, app, place, onTop, on
         <DotsHorizontal />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-56", SURFACE)}>
-        {!live ? places(place, on) : (
+        {!live ? (
+          <>
+            {places(place, on)}
+            {onTop && <DropdownMenuSeparator />}
+            {onTop && item(W.stayOnTop(onTop.on), () => onTop.set(!onTop.on))}
+          </>
+        ) : (
           <>
             <EditMenu ios={ios} flags={flags} on={on} run={run} />
             <DeviceMenu ios={ios} action={action} flags={flags} apps={apps} app={app} on={on} run={run} />
