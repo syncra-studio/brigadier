@@ -69,7 +69,7 @@ export function DropdownMenuContent({
       >
         <Menu.Popup
           data-slot="dropdown-menu-content"
-          className={cx(menuSurface, "max-h-available overflow-x-hidden overflow-y-auto", className)}
+          className={cx(menuSurface, "max-h-available max-w-available overflow-x-hidden overflow-y-auto", className)}
           {...props}
         >
           {children}
