@@ -323,7 +323,7 @@ pub(crate) fn svg(path: &Path) -> bool {
 }
 
 /// A video the Mac's page plays where a reply names it (a device's recording): `peek` only.
-fn video(path: &Path) -> bool {
+pub(crate) fn video(path: &Path) -> bool {
     (path.extension().and_then(|e| e.to_str()))
         .is_some_and(|e| ["mp4", "mov", "webm"].contains(&e.to_ascii_lowercase().as_str()))
 }

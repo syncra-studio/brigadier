@@ -35,7 +35,7 @@ pub(in crate::sim) fn record(
                 .get_or_insert_default()
                 .insert(d.udid.clone(), (me.into(), turn));
             Ok(format!(
-                "Done: recording {}'s screen. brigadier sim record stop saves it and gives its path; the end of your turn stops and saves it too.",
+                "Done: recording {}'s screen. Run your actions one after another, then brigadier sim record stop only once the last has returned: a stop sent alongside them ends the video before they show. It saves it and gives its path; the end of your turn stops and saves it too.",
                 d.name
             ))
         }
@@ -59,13 +59,48 @@ pub(in crate::sim) fn stop(data: &Path, me: &str, d: &Device) -> Result<Option<S
     }
     let v = ask(data, &d.udid, json!(false), None)?;
     let file = v["path"].as_str().unwrap_or("");
+    Ok(Some(format!(
+        "Saved {file} ({} s)\nTo show it to the user, put {} in your reply.",
+        v["seconds"],
+        shown("Screen recording", file)
+    )))
+}
+
+/// The markdown a reply plays a video on disk with.
+pub(crate) fn shown(alt: &str, file: &str) -> String {
     let url = (file.replace('%', "%25").replace(' ', "%20"))
         .replace('(', "%28")
         .replace(')', "%29");
-    Ok(Some(format!(
-        "Saved {file} ({} s)\nTo show it to the user, put ![Screen recording](file://{url}) in your reply.",
-        v["seconds"]
-    )))
+    format!("![{alt}](file://{url})")
+}
+
+/// For its lead's result, the lines that play each recording worker `me` started since `ms`, its
+/// turn's start, that `told` (the result so far) doesn't hold: its own words may leave them out.
+pub(crate) fn played(data: &Path, me: &str, ms: Option<u64>, told: &str) -> String {
+    let (dir, ms) = (
+        brigadier_core::session_dir(data, me).join("simulator"),
+        ms.unwrap_or(u64::MAX),
+    );
+    let mut files: Vec<(u64, String)> = (std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let at = name.strip_prefix("recording-")?.strip_suffix(".mp4")?;
+            let at = at.parse::<u64>().ok().filter(|at| *at >= ms)?;
+            Some((at, e.path().to_string_lossy().into_owned()))
+        })
+        .collect();
+    files.sort();
+    let lines: Vec<String> = (files.iter())
+        .map(|(_, f)| shown("Screen recording", f))
+        .filter(|l| !told.contains(l.as_str()))
+        .collect();
+    match lines.is_empty() {
+        true => String::new(),
+        false => format!(
+            "Its screen recordings: put each line in your reply as it is, and it plays there as a video.\n{}\n",
+            lines.join("\n")
+        ),
+    }
 }
 
 /// Starts (into `file`, in the session's folder, as a screenshot is kept) or stops the device's

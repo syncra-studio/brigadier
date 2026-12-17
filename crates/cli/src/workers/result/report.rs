@@ -381,16 +381,14 @@ pub(in crate::workers) fn write_as(
         );
     } else if let Some(mut last) = last {
         if last.len() > super::LAST {
-            let mut at = super::LAST;
-            while !last.is_char_boundary(at) {
-                at -= 1;
-            }
-            last.truncate(at);
+            last.truncate(last.floor_char_boundary(super::LAST));
             last += "\n[cut at 16 KB]";
         }
         text += &format!("Its words:\n{}\n", last.trim_end());
     }
     if !direct && error.is_none() {
+        // Its turn's screen recordings, which play in its lead's reply.
+        text += &crate::sim::played(data, wid, f.end(turn).map(|e| e.began), &text);
         text += &format!("\n`brigadier read {wid}` for more.");
     }
     // A lead that waited on this result often went on without ticking its list [D441].
