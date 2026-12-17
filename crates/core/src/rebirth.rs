@@ -179,8 +179,11 @@ pub fn compacting(f: &Fold) -> bool {
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
-/// at a clean lull past the soft ceiling, or after >= 55 min idle past the 60k floor.
+/// at a lull past the soft ceiling, or idle past the floor; never while `busy` [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
+    if busy(f) {
+        return false;
+    }
     if step(spec, f) == Some("rebirth") || idle_expired(spec, f) {
         return true;
     }
