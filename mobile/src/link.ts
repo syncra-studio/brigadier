@@ -415,6 +415,16 @@ export const streamNow = () => on().streamNow();
 /** The focused computer's stream as its screens show it: a hushed end still counts as live. */
 export const shownStream = () => on().shownNow();
 export const holdStream = () => on().holdStream();
+/**
+ * A send on the focused computer, its screens showing it connected or not (`shown`): with none, or on a hushed cut, its
+ * quiet time ends and it says it is reconnecting. Whether the send goes on the open stream; else it waits as one sent
+ * with no connection, not on the stream that is gone.
+ */
+export function sendOn(shown: boolean) {
+  const cut = on().shownNow() >= 0 && on().shownNow() !== on().streamNow();
+  if (!shown || cut) hush(0, focused);
+  return shown && !cut;
+}
 export const close = (n?: number) => on().close(n);
 export const send = (frame: object) => on().send(frame);
 export const request = (req: object, onReply: (f: Frame) => void, ms?: number) => on().request(req, onReply, ms);

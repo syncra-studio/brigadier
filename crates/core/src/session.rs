@@ -467,18 +467,9 @@ fn remove(spec: &Spec, one: File) -> io::Result<()> {
     }
 }
 
-/// The folders a session's agent leaves what it makes in: its own `tmp`, the browser's, the
-/// simulator's and the computer's shots, and its checkout.
-pub fn artifact_roots(data: &Path, id: &str) -> Vec<PathBuf> {
-    let dir = crate::session_dir(data, id);
-    let mut roots = vec![crate::background::tmp(&dir)];
-    roots.extend(["simulator", "browser", "computer"].map(|d| dir.join(d)));
-    roots.extend(crate::git::files_of(data, &crate::git::Target::Session(id)).map(|c| c.root));
-    roots
-}
-
-/// The folder of `artifact_roots`, canonical, that holds `path` where `owner`'s agent or one of
-/// its workers, any depth, made it; none for any other file.
+/// The folder, canonical, that holds `path` where `owner`'s agent or one of its workers, any
+/// depth, made it: that session's own `tmp`, the browser's, the simulator's or the computer's
+/// shots, or its checkout. None for any other file.
 pub fn artifact_root(data: &Path, owner: &str, path: &Path) -> Option<PathBuf> {
     let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
     let real = canonical(path)?;
@@ -487,8 +478,12 @@ pub fn artifact_root(data: &Path, owner: &str, path: &Path) -> Option<PathBuf> {
     let mut at = by.to_string();
     for _ in 0..8 {
         if at == owner {
-            return (artifact_roots(data, by).iter())
-                .filter_map(|d| canonical(d))
+            let dir = crate::session_dir(data, by);
+            let shots = ["simulator", "browser", "computer"].map(|d| dir.join(d));
+            let checkout = crate::git::files_of(data, &crate::git::Target::Session(by));
+            return (std::iter::once(crate::background::tmp(&dir)).chain(shots))
+                .chain(checkout.map(|c| c.root))
+                .filter_map(|d| canonical(&d))
                 .find(|d| real.starts_with(d));
         }
         let link = fs::read(crate::session_dir(data, &at).join("worker.json")).ok()?;

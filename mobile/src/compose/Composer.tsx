@@ -11,7 +11,7 @@ import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { hush, macNow, shownStream, streamNow } from "../link";
+import { sendOn, shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { loadThreadSettings } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
@@ -229,15 +229,12 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   };
   const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
   const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions(scope);
-  // Sent while not connected, or on a hushed cut: this computer's quiet time ends, it says it is reconnecting, and a
-  // send on a cut goes as one with no connection, not on the stream that is gone.
   const submit = (other: boolean) => {
-    const cut = conn >= 0 && shownStream() !== streamNow();
-    if (!connected || cut) hush(0, macNow());
+    const reached = sendOn(connected);
     // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
     if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
     own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$);
-    (cut ? sendActions({ ...scope, connected: false }).submit : submitAs)(other);
+    (reached === connected ? submitAs : sendActions({ ...scope, connected: false }).submit)(other);
   };
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");

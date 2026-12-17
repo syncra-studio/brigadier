@@ -24,7 +24,7 @@ import { UNCONFIRMED } from "../../../app/shared/session/uncertain";
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
-import { hush, macNow, shownStream, streamNow } from "../link";
+import { macNow, sendOn, shownStream } from "../link";
 import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
 import { ProjectBadge } from "../lists/rows";
 import { Glass, useUnderSheet } from "../Glass";
@@ -261,11 +261,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
     submitted.current = true;
-    // Sent while not connected, or on a hushed cut: this computer's quiet time ends, it says it is reconnecting, and a
-    // start on a cut waits as one with no connection, not sent on the stream that is gone.
-    const cut = conn >= 0 && shownStream() !== streamNow();
-    if (!connected || cut) hush(0, macNow());
-    const reached = connected && !cut;
+    const reached = sendOn(connected);
     releaseDraft.current();
     haptic.light();
     setError(null);
