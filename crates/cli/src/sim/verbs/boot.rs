@@ -58,13 +58,15 @@ pub(super) fn boot(
     }
     // The chat's, so its archive or delete stops what its workers used.
     records::used(data, chat, &d.udid);
+    let mut silent = None;
     if !d.android() {
         let settled = simctl::settle(here, &d.udid);
         crate::sim::control::enroll(data, &d);
         settled?;
-        // Its first read: one that finds the accessibility silent puts it right before the agent needs it.
+        // Its first read: one that finds the accessibility silent puts it right before the agent needs
+        // it, or the answer says what still works, as later reads say it only in short.
         screen::rebooted(&d.udid);
-        let _ = screen::read(data, here, me, &d);
+        silent = (screen::read(data, here, me, &d).err()).filter(|e| e.starts_with(screen::SILENT));
     }
     owed(data);
     forget();
@@ -78,7 +80,8 @@ pub(super) fn boot(
     };
     let (l, s) = (label(&d), at.elapsed().as_secs());
     let what = format!("{l} is booted and settled ({s} s)");
-    let next = format!("{picked} {next}");
+    let silent = silent.unwrap_or_default();
+    let next = format!("{silent}{picked} {next}");
     Ok(crate::sim::helper::booted(
         data,
         here,

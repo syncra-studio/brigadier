@@ -83,6 +83,11 @@ pub(super) fn typed(
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"
         )),
+        (true, Some(t)) if from.unread.is_some() && now.items.iter().any(|(_, e)| e.says(t)) => {
+            Ok(format!(
+                "Sent: typed {shown}, and the field holds it; \"{t}\" is on the screen, but may have been there before. {changed}"
+            ))
+        }
         (true, Some(t)) if fresh(Some(from), &now, t) => Ok(format!(
             "Done: typed {shown}; \"{t}\" is on the screen. {changed}"
         )),

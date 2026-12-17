@@ -22,7 +22,7 @@ const NO_FRONT: &str = "No app is in front";
 /// A front app too busy to answer (Safari loading a page) reads as one element of no size.
 const BUSY: &str = "The app in front is too busy to list its elements yet: try again in a moment, or go by brigadier sim screenshot.";
 /// How a read starts its words when the simulator's accessibility stays silent.
-pub(super) const SILENT: &str = "The simulator's elements";
+pub(in crate::sim) const SILENT: &str = "The simulator's elements";
 /// How long it may name none before its service is restarted, and that may then take: 8 s was seen
 /// on a device still starting.
 const WAIT: Duration = Duration::from_secs(2);

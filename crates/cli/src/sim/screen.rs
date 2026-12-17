@@ -6,8 +6,8 @@ use super::lock;
 use super::simctl::Device;
 mod elements;
 mod settle;
-pub(super) use elements::rebooted;
 use elements::{Elements, elements};
+pub(super) use elements::{SILENT, rebooted};
 use serde_json::{Value, json};
 pub(super) use settle::{
     Armed, OWNER, PICTURE, arm, before, before_any, changes, drop_kept, in_run, settled, wait_for,
