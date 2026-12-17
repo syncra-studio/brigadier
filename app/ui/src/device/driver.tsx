@@ -63,9 +63,9 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
  * colour dot (its name in the tip), the spinner while its agent works, Stop, Take over; paused, your turn and Resume;
  * else you. A recording adds its red dot and time to whichever it shows; its Stop is the bar's alone, as Device Hub's.
  * Take over and Resume only where this view watches the device, so a press reaches it. In a chat that only looks on (`onOpenChat`), the other chat by name, Working while its agent
- * drives, and Open chat; Use here while it doesn't. Its Stop and Take over stay in that chat.
+ * drives, and Open chat: its Stop and Take over stay in that chat.
  */
-export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onOpenChat, onUseHere }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onOpenChat?: () => void; onUseHere?: () => void }) {
+export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onOpenChat }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onOpenChat?: () => void }) {
   const shell = (lead: ReactNode, line: ReactNode, end?: ReactNode) => (
     <div data-slot="device-status" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
       {lead}
@@ -90,16 +90,13 @@ export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop,
     return shell(
       <>
         {chat}
-        {!onUseHere && driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
+        {driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
       </>,
       <>
         {driving.title}
-        {!onUseHere && <span className="text-muted-foreground"> · {driving.waiting ? W.waits : W.working}</span>}
+        <span className="text-muted-foreground"> · {driving.waiting ? W.waits : W.working}</span>
       </>,
-      <>
-        {onUseHere && <Button size="xs" onClick={onUseHere}>{W.useHere}</Button>}
-        <Button size="xs" variant="soft" onClick={onOpenChat}>{W.openChat}</Button>
-      </>,
+      <Button size="xs" variant="soft" onClick={onOpenChat}>{W.openChat}</Button>,
     );
   if (driving?.waiting)
     return shell(

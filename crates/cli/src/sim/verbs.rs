@@ -17,7 +17,6 @@ mod stop;
 use known::known;
 pub(super) use known::{devices, forget};
 use list::list;
-pub(super) use place::who;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -31,14 +30,7 @@ const VALUED: &str = "--device --expect --last --app --grep --ms --for --query -
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
-const LEAD_ACTS: [&str; 6] = [
-    "boot",
-    "shutdown",
-    "install",
-    "uninstall",
-    "launch",
-    "terminate",
-];
+const LEAD_ACTS: &str = "boot shutdown install uninstall launch terminate";
 /// The verbs that send input to the screen the agent last read.
 const INPUTS: [&str; 10] = [
     "tap", "swipe", "pinch", "twist", "type", "key", "button", "alert", "run", "fill",
@@ -241,15 +233,12 @@ fn verb(
     if acts(w.verb) {
         // A lead's lifecycle and app verbs hold no turn lock so its worker can drive right away,
         // while respecting other sessions' leases and taking its chat's lease where it starts something.
-        let held = match lead && LEAD_ACTS.contains(&w.verb) {
+        let held = match lead && LEAD_ACTS.split(' ').any(|a| a == w.verb) {
             true => match (w.verb, other()) {
                 (_, Some(other)) => Some(other),
                 ("boot" | "install" | "launch", None) => {
-                    let taken = holder::take_lease(data, &chat, &d.udid);
+                    let taken = holder::take_lease(data, &chat, &d.udid, Some(me));
                     took = taken.is_ok();
-                    if took {
-                        holder::busy(&chat, me);
-                    }
                     taken.err()
                 }
                 _ => None,
@@ -319,6 +308,9 @@ fn verb(
     // It went down, or was shut down: the next call lists afresh.
     if w.verb == "shutdown" || done.as_ref().is_err_and(|e| e.contains("booted")) {
         forget();
+    }
+    if done.is_ok() && w.verb == "set" {
+        super::control::route_by(&chat, &d.udid, &w.rest);
     }
     match (&done, w.verb) {
         (Err(_), "shutdown") => {}
@@ -453,8 +445,7 @@ fn on_device(
         "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => {
             act::act(data, here, me, d, w)
         }
-        "set" => super::control::set(data, here, d, &w.rest)
-            .inspect(|_| super::control::route_by(me, &d.udid, &w.rest)),
+        "set" => super::control::set(data, here, d, &w.rest),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;

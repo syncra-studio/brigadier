@@ -133,13 +133,13 @@ export function useViews(): { views: Views; loaded: boolean; session: string } {
 /** How many times an agent has shown `device` here: a card's cue to read it again. */
 export const useShownTimes = (device: string | undefined) => useSyncExternalStore(subscribe, () => shownTimes.get(device ?? "") ?? 0);
 
-/** Reads views on connect and listens for Rust layout and lease pushes. */
+/** Reads views on connect and listens for Rust's layout pushes and who works on each device. */
 export function useViewsFromRust(opensPanel = false): void {
   const { daemon } = useDaemon();
   useEffect(() => {
     const heard = (frame: Record<string, any>) => {
       if (frame.sim === "views") land(frame, opensPanel);
-      else if (frame.sim === "lease" && typeof frame.device === "string") setLease(frame.device, frame.lease ?? null);
+      else if (frame.sim === "looking" && typeof frame.device === "string") setLooking(String(frame.session), frame.device, frame.looking);
     };
     simHandlers.add(heard);
     return () => void simHandlers.delete(heard);
@@ -161,20 +161,20 @@ export const viewsSession = () => session;
 type ListedDevices = Listed[] | { error: string };
 let lastList: ListedDevices | undefined;
 
-/** Reads all real simulators and emulators on this machine (shared pool). */
-export function useDeviceList(): [ListedDevices | undefined, () => void] {
+/** Reads all real simulators and emulators on this machine (shared pool); with `session`, Rust's word on what it only looks on. */
+export function useDeviceList(session?: string): [ListedDevices | undefined, () => void] {
   const [listed, setListed] = useState(lastList);
   const list = useCallback(
     () =>
-      ask({ op: "sim_devices" }, (reply) => {
+      ask({ op: "sim_devices", ...(session && { session }) }, (reply) => {
         const current: ListedDevices = reply.ok ? reply.devices : { error: String(reply.error) };
         setListed(current);
         if (reply.ok) {
           lastList = current;
-          heard(reply.devices);
+          heard(reply.devices, session);
         }
       }),
-    [],
+    [session],
   );
   return [listed, list];
 }
@@ -291,9 +291,11 @@ export function toWindow(device: string, bounds: Bounds) {
   change((now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
 }
 
-// Active turn drivers (`holders`), sticky session leases (`leases`), and device names (`names`).
+// Active turn drivers (`holders`), by session and device the chat it only looks on (`looks`), and device names (`names`).
 const holders = new Map<string, string>();
-const leases = new Map<string, string>();
+const looks = new Map<string, string>();
+let looksRev = 0;
+const lookKey = (session: string, device: string) => `${session}\n${device}`;
 const names = new Map<string, string>();
 const heldListeners = new Set<() => void>();
 const notifyHeld = () => {
@@ -307,15 +309,17 @@ export function setHolder(key: string, holder: string | null | undefined) {
   notifyHeld();
 }
 
-export function setLease(device: string, lease: string | null | undefined) {
-  const next = lease || null;
-  if ((leases.get(device) ?? null) === next) return;
-  if (next != null) leases.set(device, next);
-  else leases.delete(device);
+/** Rust's word: `session`'s view of `device` only looks on `chat`, whose agent works on it; none, it's free to use. */
+export function setLooking(session: string, device: string, chat: string | null | undefined) {
+  const key = lookKey(session, device);
+  if ((looks.get(key) ?? null) === (chat || null)) return;
+  if (chat) looks.set(key, chat);
+  else looks.delete(key);
+  looksRev++;
   notifyHeld();
 }
 
-export function heard(devices: { id: string; name: string; holder?: string | null; lease?: string | null }[]) {
+export function heard(devices: { id: string; name: string; holder?: string | null; looking?: string | null }[], session?: string) {
   let changed = false;
   for (const each of devices) {
     if (names.get(each.id) !== each.name) {
@@ -328,16 +332,9 @@ export function heard(devices: { id: string; name: string; holder?: string | nul
       else holders.delete(each.id);
       changed = true;
     }
-    if ("lease" in each) {
-      const l = each.lease || null;
-      if ((leases.get(each.id) ?? null) !== l) {
-        if (l != null) leases.set(each.id, l);
-        else leases.delete(each.id);
-        changed = true;
-      }
-    }
   }
   if (changed) notifyHeld();
+  if (session !== undefined) for (const each of devices) setLooking(session, each.id, each.looking);
 }
 
 export function useDeviceName(id: string | undefined): string | undefined {
@@ -354,20 +351,13 @@ export function useHolder(id: string | undefined): string | undefined {
   );
 }
 
-export function useLease(id: string | undefined): string | undefined {
-  return useSyncExternalStore(
+/** For each device, the chat whose agent works on it while `session`'s view of it only looks on (Rust's holder.rs `looking`). */
+export function useLooks(session: string | undefined): (id: string | undefined) => string | undefined {
+  useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
-    () => (id ? leases.get(id) : undefined),
+    () => looksRev,
   );
-}
-
-/** Explicitly switches a device's sticky lease to `targetSession`. */
-export function claimLease(device: string, targetSession: string, after?: () => void) {
-  ask({ op: "sim_lease", session: targetSession, device }, (reply) => {
-    if (reply.ok) setLease(device, reply.lease ?? targetSession);
-    else if (reply.error) showToast(String(reply.error), { tone: "error" });
-    after?.();
-  });
+  return (id) => (session && id ? looks.get(lookKey(session, id)) : undefined);
 }
 
 export const around = (at: { x: number; y: number }, width = 380, height = 820): Bounds => ({

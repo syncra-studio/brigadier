@@ -133,31 +133,26 @@ fn listed() -> Result<Vec<super::simctl::Device>, String> {
     Ok(all)
 }
 
-/// `{"op": "sim_devices"}`: every real simulator and emulator on the machine, with active driver
-/// (`holder`) and sticky session lease (`lease`).
-pub fn devices(data: &Path) -> Value {
-    match listed() {
-        Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
+/// `{"op": "sim_devices", "session"?}`: every real simulator and emulator on the machine, with
+/// active driver (`holder`), the working chat whose lease keeps others off (`lease`), and the one
+/// `session`'s view only looks on while it works (`looking`).
+pub fn devices(data: &Path, session: Option<&str>) -> Value {
+    let row = |d: &super::simctl::Device| {
+        // Read first: a chat whose agents all stopped is idle again before `looking` asks.
+        let lease = holder::active_lease(data, &d.udid);
+        json!({
             "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted, "booting": super::create::booting(&d.udid),
             "platform": if d.android() { "android" } else { "ios" },
             "holder": holder::holder(&d.udid),
-            "lease": holder::active_lease(data, &d.udid),
+            "lease": lease,
+            "looking": holder::looking(session, &d.udid),
             "recording": super::control::recording(&d.udid),
             "used": d.used,
-        })).collect::<Vec<_>>()}),
+        })
+    };
+    match listed() {
+        Ok(all) => json!({"ok": true, "devices": all.iter().map(row).collect::<Vec<_>>()}),
         Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-/// `{"op": "sim_lease", "session", "device"}`: explicitly switches a device's sticky lease to
-/// `session` (refused only while another session's agent is actively driving it mid-turn).
-pub fn lease(data: &Path, session: &str, device: &str) -> Value {
-    match holder::take_lease(data, session, device) {
-        Ok(()) => json!({"ok": true, "lease": holder::lease_of(device)}),
-        Err(driver) => {
-            let who = super::verbs::who(data, &[], "", session, &driver);
-            json!({"ok": false, "driver": driver, "error": format!("In use right now by {who}.")})
-        }
     }
 }
 
@@ -171,7 +166,23 @@ pub struct WatchRequest<'a> {
 
 /// Whether `w`'s chat only looks: another chat's agent is working on its device.
 fn looks(w: &Watch) -> bool {
-    holder::looking(w.session.as_deref(), &w.udid)
+    holder::looking(w.session.as_deref(), &w.udid).is_some()
+}
+
+/// Every view of `udid` hears who has it now, and the chat it only looks on, if any.
+pub(super) fn tell_state(udid: &str) {
+    let state = state(udid);
+    let mut all = lock(&WATCHES);
+    let Some(map) = all.as_mut() else { return };
+    map.retain(|id, w| {
+        let looking = holder::looking(w.session.as_deref(), udid);
+        w.udid != udid
+            || push(
+                w,
+                id,
+                json!({"ev": "state", "state": state, "looking": looking}),
+            )
+    });
 }
 
 /// `{"op": "sim_watch", "device", "side"?, "again"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
@@ -333,7 +344,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         push(
             w,
             &id,
-            json!({"ev": "state", "state": state(&d.udid), "lease": holder::lease_of(&d.udid)}),
+            json!({"ev": "state", "state": state(&d.udid), "looking": holder::looking(w.session.as_deref(), &d.udid)}),
         );
     }
     super::tail::watching(data, &d);

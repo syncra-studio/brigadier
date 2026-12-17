@@ -307,7 +307,7 @@ pub fn startup_sweep(data: &Path) {
     let_go_stale(data);
     verbs::owed(data);
     // Before the devices go: a recording is pulled from its emulator.
-    control::finish_left();
+    control::finish_left(data);
     records::unstamped(data);
     stopped(verbs::stop(data, records::all_booted(data), true));
     let data = data.to_path_buf();
@@ -332,7 +332,7 @@ fn keep(data: &Path) {
             }
             match d.android() {
                 true => emulator::keep(data, &d),
-                false => simctl::sync_clipboard(&d.udid),
+                false => simctl::sync_clipboard(data, &d.udid),
             }
         }
         std::thread::sleep(Duration::from_secs(60));

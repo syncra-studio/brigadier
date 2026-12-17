@@ -238,13 +238,13 @@ static SYNCS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
 /// The Mac's clipboard and `udid`'s kept the same both ways, with Xcode's own `devicectl
 /// pasteboard sync-with-host`, as Device Hub does: one per device, started again each time its
 /// session ends till the device is down. A UDID only: an AVD name is no simulator.
-pub(super) fn sync_clipboard(udid: &str) {
+pub(super) fn sync_clipboard(data: &std::path::Path, udid: &str) {
     let uuid = udid.len() == 36 && udid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
     if NO_IOS || !uuid || lock(&SYNCS).get_or_insert_default().contains_key(udid) {
         return;
     }
     lock(&SYNCS).get_or_insert_default().insert(udid.into(), 0);
-    let udid = udid.to_string();
+    let (udid, notes) = (udid.to_string(), clipboard_notes(data));
     thread::spawn(move || {
         loop {
             let at = Instant::now();
@@ -270,7 +270,6 @@ pub(super) fn sync_clipboard(udid: &str) {
                 .insert(udid.clone(), child.id());
             // Its own group outlives the daemon: noted so the app's quit ends it.
             let start = brigadier_frames::procs::info(child.id() as i32).map_or(0, |p| p.start_us);
-            let notes = clipboard_notes(&brigadier_core::data_dir());
             let _ = std::fs::create_dir_all(&notes);
             let note = notes.join(&udid);
             let _ = std::fs::write(&note, format!("{} {start}", child.id()));

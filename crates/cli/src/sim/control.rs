@@ -12,7 +12,7 @@ mod route;
 mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
-pub(super) use record::{finish_left, recording, stop_for_shutdown};
+pub(super) use record::{end_by, finish_left, recording, save, saved, stop_for_shutdown};
 pub(super) use route::{ended as routes_ended, place, started_by as route_by, stop as stop_route};
 use serde_json::{Value, json};
 pub(super) use set::set;
@@ -40,6 +40,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
             req["session"].as_str(),
             req["device"].as_str().unwrap_or(""),
         )
+        .is_some()
     {
         return json!({"ok": false, "looking": true, "error": super::holder::LOOKING});
     }
@@ -223,7 +224,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             }
         }
         "screenshot" => {
-            let part = record::part(udid, "png");
+            let part = record::part(data, udid, "png");
             let made = ran(&[
                 "io",
                 udid,
@@ -235,7 +236,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             let _ = std::fs::remove_file(&part);
             Ok(json!({"path": made?}))
         }
-        "record" if req["value"] == true => record::ios(d, req["into"].as_str()),
+        "record" if req["value"] == true => record::ios(data, d, req),
         "record" => record::finish(d),
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
         other => Err(format!("{other} isn't on iOS.")),
@@ -365,13 +366,13 @@ fn droid(
         "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
         "setClipboard" => grpc("setClipboard").map(|_| json!({})),
         "screenshot" => {
-            let part = record::part(&d.udid, "png");
+            let part = record::part(data, &d.udid, "png");
             let made = android::screenshot(serial, &part.to_string_lossy())
                 .and_then(|_| record::place(&part, "Screenshot", &d.name));
             let _ = std::fs::remove_file(&part);
             Ok(json!({"path": made?}))
         }
-        "record" if req["value"] == true => record::droid(serial, d, req["into"].as_str()),
+        "record" if req["value"] == true => record::droid(data, serial, d, req),
         "record" => record::finish(d),
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),
         other => Err(format!("{other} isn't on Android.")),
@@ -415,7 +416,7 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
         true if !d.booted => emulator::boot(data, &|| true, &d.udid).map(drop),
         true => Ok(()),
         false => simctl::up(data, &|| true, &d.udid, mine).inspect(|_| {
-            simctl::sync_clipboard(&d.udid);
+            simctl::sync_clipboard(data, &d.udid);
             let (data, d) = (data.to_path_buf(), d.clone());
             std::thread::spawn(move || {
                 let _ = simctl::settle(&|| true, &d.udid);

@@ -249,6 +249,10 @@ pub(super) fn end_starting(avd: &str) -> Result<(), String> {
 
 pub(super) fn shutdown(serial: &str) -> Result<(), String> {
     super::control::stop_for_shutdown(serial);
+    // A route replays into the AVD it began on.
+    if let Some(avd) = super::android::avd_name(serial) {
+        super::control::stop_route(&avd);
+    }
     adb(&["-s", serial, "emu", "kill"], 30)?;
     let until = Instant::now() + Duration::from_secs(30);
     while running().iter().any(|(s, _)| s == serial) {

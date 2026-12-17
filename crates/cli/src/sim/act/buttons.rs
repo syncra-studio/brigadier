@@ -122,18 +122,19 @@ fn ios(
     };
     Some(match name {
         "lock" => (|| {
-            // Locked and blank, as "11": locking sets the first at once and blanks a moment later.
+            // Locked and blank, as "11". A press locks and blanks a screen that's on, or lights a
+            // blank one, in two steps a moment apart, in either order: read once both are done.
             let screen = || {
                 let locked = state("com.apple.springboard.lockstate")?;
                 Ok(locked + &state("com.apple.springboard.hasBlankedScreen")?)
             };
             let was = screen()?;
+            let on = was.ends_with('0');
             press()?;
-            let mut now = changed(screen, &was);
-            // Locked from unlocked, it blanks a moment later: waited for, up to 2 s more.
-            if now == "10" && was.starts_with('0') {
-                now = changed(screen, &now);
-            }
+            let now = reads(screen, &was, Duration::from_secs(4), |s| match on {
+                true => s == "11",
+                false => s.ends_with('0'),
+            });
             Ok(match (now == was, &was[..1], now.as_str()) {
                 (true, ..) => format!("Sent: pressed lock, but the screen didn't change ({now})."),
                 (_, _, "11") => "Done: pressed lock; the device is locked and its screen off.".into(),
@@ -143,6 +144,7 @@ fn ios(
                 (_, _, "10") => {
                     "Done: pressed lock; the screen is on, at the lock screen (home unlocks it).".into()
                 }
+                (_, _, "01") => "Done: pressed lock; the screen is off, not yet locked.".into(),
                 _ => "Done: pressed lock; the screen is on, unlocked.".to_string(),
             })
         })(),
@@ -169,11 +171,21 @@ fn ios(
 
 /// The read once it differs from `was`, up to 2 s.
 fn changed(read: impl Fn() -> Result<String, String>, was: &str) -> String {
-    let until = Instant::now() + Duration::from_secs(2);
+    reads(read, was, Duration::from_secs(2), |now| now != was)
+}
+
+/// The read once it's `done`, or the last one after `wait`.
+fn reads(
+    read: impl Fn() -> Result<String, String>,
+    was: &str,
+    wait: Duration,
+    done: impl Fn(&str) -> bool,
+) -> String {
+    let until = Instant::now() + wait;
     loop {
         thread::sleep(Duration::from_millis(150));
         let now = read().unwrap_or_else(|_| was.into());
-        if now != was || Instant::now() > until {
+        if done(&now) || Instant::now() > until {
             return now;
         }
     }

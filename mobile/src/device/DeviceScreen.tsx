@@ -72,7 +72,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
 
   const loadDevices = useCallback(async () => {
     try {
-      const reply = await ask({ op: "sim_devices", project });
+      const reply = await ask({ op: "sim_devices", project, session: id });
       if (!mounted.current) return;
       if (!reply.ok) {
         setListError(String(reply.error ?? "Couldn't read devices"));
@@ -94,13 +94,13 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       setListError("Not connected to your computer");
       setDevices([]);
     }
-  }, [project]);
+  }, [project, id]);
 
   useEffect(() => {
     void loadDevices();
   }, [loadDevices]);
   const reload = useCallback(() => void loadDevices(), [loadDevices]);
-  const { looking, lookingRef, refused, onRefused, useHere, onLease } = useLooking(id, devices?.find((d) => d.id === deviceId), devState, reload);
+  const { looking, lookingRef, refused, onRefused, onLooking } = useLooking(devices?.find((d) => d.id === deviceId), reload);
 
   const applyPush = useCallback((push: SimPush) => {
     if (push.ev === "frame" && push.codec !== "native") {
@@ -112,7 +112,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       Link.simFrame?.(push.sim, push.codec, push.data, push.rot ?? 0, push.turn ?? 0);
     } else if (push.ev === "state") {
       setDevState(push.state);
-      if ("lease" in push) onLease(push.lease ?? null);
+      if ("looking" in push) onLooking(push.looking ?? null);
     } else if (push.ev === "tap") {
       const key = Date.now();
       setTapDot({ x: push.x, y: push.y, key });
@@ -121,7 +121,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
     } else if (push.ev === "ended") {
       setError(push.error || "Stream ended");
     }
-  }, [onLease]);
+  }, [onLooking]);
 
   const stopWatch = useCallback(() => {
     watchGen.current++;
@@ -363,7 +363,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
             </View>
           ) : null}
 
-          {!pickerOpen ? <LookingBar looking={looking} paused={devState.kind === "paused"} refused={refused} onUseHere={() => void useHere()} onOpenChat={(chat, name) => (stopWatch(), onOpenChat(chat, name))} /> : null}
+          {!pickerOpen ? <LookingBar looking={looking} paused={devState.kind === "paused"} refused={refused} onOpenChat={(chat, name) => (stopWatch(), onOpenChat(chat, name))} /> : null}
 
           {/* Main body: either Device Picker or Live Hardware-Decoded VideoToolbox Stream */}
           {pickerOpen ? (

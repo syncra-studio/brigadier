@@ -66,7 +66,6 @@ export type DeviceActions = {
   /** Set while this view only looks on: another chat's agent works on the device. Opens that chat. */
   openChat?: () => void;
   /** Takes the device into this chat, offered while the other chat's agent isn't driving it. */
-  useHere?: () => void;
   action?: () => void;
 };
 
@@ -209,7 +208,7 @@ export function DeviceTab({
       </span>
     </>
   ) : (
-    <StatusPill driving={driving} recording={flags.recording} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} onOpenChat={on.openChat} onUseHere={on.useHere} />
+    <StatusPill driving={driving} recording={flags.recording} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} onOpenChat={on.openChat} />
   );
   const bar = (side: "top" | "bottom") => (
     <DeviceBar

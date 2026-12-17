@@ -387,8 +387,9 @@ pub(in crate::workers) fn write_as(
         text += &format!("Its words:\n{}\n", last.trim_end());
     }
     if !direct && error.is_none() {
-        // Its turn's screen recordings, which play in its lead's reply.
-        text += &crate::sim::played(data, wid, f.end(turn).map(|e| e.began), &text);
+        // Its turn's screen recordings, from its own start, not its last wake's.
+        let began = (f.ends.get(turn)).and_then(|e| e.iter().map(|e| e.began).min());
+        text += &crate::sim::played(data, wid, turn, began, &text);
         text += &format!("\n`brigadier read {wid}` for more.");
     }
     // A lead that waited on this result often went on without ticking its list [D441].

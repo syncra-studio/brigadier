@@ -305,7 +305,7 @@ pub(super) fn serve(
                 }
             },
             "sim_devices" | "sim_boot" | "sim_launch" | "sim_control" | "sim_create"
-            | "sim_delete" | "sim_lease" | "sim_shape" | "sim_elements" | "sim_quit" => {
+            | "sim_delete" | "sim_shape" | "sim_elements" | "sim_quit" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
                     use brigadier::sim::{control, live, pointing, shape};
@@ -318,13 +318,12 @@ pub(super) fn serve(
                         "sim_control" => control::control(&data, &req),
                         "sim_create" => control::create(&data, &req),
                         "sim_delete" => control::delete(&data, &req),
-                        "sim_lease" => live::lease(&data, session, device),
                         "sim_shape" => shape::shape(&data, device),
                         "sim_quit" => brigadier::sim::quit(&data),
                         "sim_elements" => {
                             pointing(&data, device, req["turn"].as_u64().unwrap_or(0))
                         }
-                        _ => live::devices(&data),
+                        _ => live::devices(&data, Some(session).filter(|s| !s.is_empty())),
                     };
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());

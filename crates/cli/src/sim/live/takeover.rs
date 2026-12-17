@@ -1,7 +1,7 @@
 //! The owner's take-over (live.rs): their first touch while an agent holds the device pauses that
 //! agent's actions until Resume agent, as the browser's takeover does.
 
-use super::{state, tell};
+use super::{state, tell, tell_state};
 use crate::sim::{holder, lock};
 use serde_json::json;
 use std::collections::HashMap;
@@ -23,10 +23,7 @@ pub(in crate::sim) fn held(udid: &str) {
     if !holder::driven(udid) && lock(&PAUSED).get_or_insert_default().remove(udid).is_some() {
         RESUMED.notify_all();
     }
-    tell(
-        udid,
-        json!({"ev": "state", "state": state(udid), "lease": holder::lease_of(udid)}),
-    );
+    tell_state(udid);
 }
 
 pub(super) fn pause(udid: &str) {
