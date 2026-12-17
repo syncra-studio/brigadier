@@ -1228,6 +1228,13 @@
 @utility max-w-available {
   max-width: var(--available-width);
 }
+/* A select's list: its own most, or less where the room left is less. */
+@utility max-h-select-room {
+  max-height: min(var(--spacing-select), var(--available-height));
+}
+@utility max-w-select-room {
+  max-width: min(var(--spacing-select), var(--available-width));
+}
 @utility min-w-anchor {
   min-width: var(--anchor-width);
 }

@@ -5,12 +5,13 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { useDaemon, useRows } from "../daemon";
+import { own } from "../shell/tab-store";
 import { ChevronDown, Phone, Spinner } from "../icons";
 import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
 import { PipWidth } from "./zoom";
-import { MenusShown } from "./menus";
-import { placePip, setExpanded, toPanel, useDeviceList, useEveryWindow, useViews, useViewsFromRust, windowHeard } from "./views";
+import { MenusShown, useDetail } from "./menus";
+import { placePip, setExpanded, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useViewsFromRust, windowHeard } from "./views";
 
 /*
  * Where device views live besides a main-area tab (simulator.md "Several device views at once"): the Devices panel, one
@@ -38,7 +39,7 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
           ))}
         </div>
       ) : (
-        <Empty active={active} />
+        <Empty active={active} owner={owner} />
       )}
     </div>
   );
@@ -48,16 +49,22 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
  * The panel with no device in it: the ones away in a window or PiP, each with Bring back, then the user's devices short
  * as the picker's (`shortList`), the rest under More devices; one click opens one, starting it if it's off.
  */
-function Empty({ active }: { active: boolean }) {
-  const { views } = useViews();
-  const [listed] = useDevices(active);
+function Empty({ active, owner }: { active: boolean; owner: string }) {
+  const { views, session } = useViews();
+  // Keyed as the panel's live view keys its own (live.tsx).
+  const key = owner ? own(owner) : session;
+  const [listed] = useDevices(active, key);
+  const looking = useLooks(key);
+  const detailOf = useDetail();
   const all = Array.isArray(listed) ? listed : [];
   const running = (each: Listed) => Boolean(each.booted || each.booting);
   const { top, more } = shortList(all);
   const [showMore, setShowMore] = useState(false);
   const away = [...views.windows.map((each) => [each.device, "window"] as const), ...views.pips.map((each) => [each.device, "pip"] as const)];
   const open = (each: Listed) => (running(each) || bootOnShow.add(each.id), toPanel(each.id));
-  const row = (each: Listed) => (
+  const row = (each: Listed) => {
+    const { detail, warn } = detailOf({ ...each, looking: looking(each.id) });
+    return (
     <li key={each.id}>
       <button type="button" onClick={() => open(each)} className="group/row flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2 py-2 text-start hover:bg-fill-subtle">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-muted-foreground">
@@ -66,13 +73,14 @@ function Empty({ active }: { active: boolean }) {
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-label">{each.name}</span>
           <span className="truncate text-xs text-muted-foreground">
-            {each.os}{each.booting ? ` · ${W.bootingNow}` : each.booted && <> · <span className="text-success">{W.running}</span></>}
+            <span className={cx(warn && "text-warning")}>{each.booting ? `${each.os} · ${W.bootingNow}` : detail}</span>
           </span>
         </span>
         <span className="shrink-0 text-xs text-link opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100">{running(each) ? W.open : W.start}</span>
       </button>
     </li>
-  );
+    );
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto py-4">
       <div className="m-auto flex w-full max-w-80 flex-col gap-2 px-4">
@@ -113,9 +121,9 @@ function Empty({ active }: { active: boolean }) {
 }
 
 /** Every device on this machine, listed afresh while the panel shows. */
-function useDevices(active: boolean) {
+function useDevices(active: boolean, session: string) {
   const { daemon } = useDaemon();
-  const [listed, list] = useDeviceList();
+  const [listed, list] = useDeviceList(session);
   useEffect(() => {
     if (daemon) list();
   }, [daemon, list]);

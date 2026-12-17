@@ -207,7 +207,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
           </section>
           <section className="flex flex-col gap-1.5 p-3">
             {ios && tick(W.faceId, "biometric", (on) => ["enrolled", on ? "on" : "off"])}
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <Button size="sm" variant="soft" className="flex-1" disabled={!has("biometric")} onClick={() => set("biometric", "match")}>
                 {ios ? W.matchFace : W.matchFinger}
               </Button>
@@ -215,7 +215,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
                 {W.fail}
               </Button>
             </div>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <Button size="sm" variant="soft" className="flex-1" onClick={() => on.button?.("lock")}>
                 {W.lock}
               </Button>
@@ -237,8 +237,8 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
           </section>
           <section className="flex items-center gap-1 p-2">
             {ios && (
-              <Button size="sm" variant="ghost" onClick={() => (close(), window.brigadier?.openDeviceHub?.(device))}>
-                {W.deviceHub}
+              <Button size="sm" variant="ghost" className="min-w-0 shrink!" onClick={() => (close(), window.brigadier?.openDeviceHub?.(device))}>
+                <span className="truncate">{W.deviceHub}</span>
                 <ArrowUpRight />
               </Button>
             )}
