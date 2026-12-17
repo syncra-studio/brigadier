@@ -44,7 +44,7 @@ export function termsOf(owner: string): { terms: Tab[]; front?: string } {
 }
 
 /** Whether the keyboard is in the open panel: there ⌘W and the tab-stepping keys are its terminals', as VS Code's. */
-export const panelHasKeys = (owner: string): boolean => dockOf(owner).open && Boolean(dockOf(owner).keys);
+export const panelHasKeys = (owner: string): boolean => dockOf(owner).open && Boolean(dockOf(owner).keys) && termsOf(owner).terms.length > 0;
 
 /** Brings a terminal to the front with the keyboard; `step` from the one in front, round. */
 export function showTerminal(owner: string, id: string): void {

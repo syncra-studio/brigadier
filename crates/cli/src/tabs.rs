@@ -176,7 +176,14 @@ fn read(path: &Path) -> Tabs {
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
-    tabs.front_terminal();
+    // A strip saved with a terminal in front; a newer one keeps the terminal a change brought up.
+    if tabs
+        .tabs
+        .iter()
+        .any(|t| t.id == tabs.active && t.kind == TERMINAL)
+    {
+        tabs.front_terminal();
+    }
     // A tab of an old mockup's group is a plain browser tab of the user's. Not written here, off
     // the lock: the next change writes it so, `group` never serialized.
     let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
