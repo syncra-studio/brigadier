@@ -11,7 +11,7 @@ mod fingers;
 mod record;
 pub(super) mod secrets;
 mod typed;
-use aim::{focused, landed, target};
+use aim::{focused, landed, point, target};
 pub(super) use buttons::read_back;
 pub(super) use record::{record, stop, turn_ended};
 use serde_json::{Value, json};
@@ -31,12 +31,28 @@ pub(super) fn act(
         alert::action(&w.rest)?;
     }
     let u = d.udid.as_str();
-    let mut before = screen::before(data, here, me, d, w.batch)?;
     let arg = w
         .rest
         .first()
         .copied()
         .ok_or("Not sent: brigadier sim --help for this verb's words.")?;
+    // Only an element to find needs the screen read: the rest go without it.
+    let finds = match w.verb {
+        "alert" => true,
+        "tap" => point(arg).is_none(),
+        "type" => w.rest.len() > 1 && point(arg).is_none(),
+        _ => false,
+    };
+    let mut before = match finds {
+        true => screen::before(data, here, me, d, w.batch)?,
+        false => screen::before_any(data, here, me, d, w.batch),
+    };
+    if w.verb != "key" && (before.size.0 < 1.0 || before.size.1 < 1.0) {
+        return Err(format!(
+            "Not sent: the screen's size didn't read. {}",
+            before.unread.unwrap_or_default()
+        ));
+    }
     // In a run, the step before's read may be a wait's passing match: a ref is checked on the
     // screen as it is now, and refused if its element went.
     let is_ref = arg
@@ -134,7 +150,7 @@ pub(super) fn act(
                     tap(at)?;
                     let focus = |s: &Screen| s.keyboard || s.items.iter().any(|(_, e)| e.focused());
                     let most = Duration::from_secs(3);
-                    before = screen::settled(data, here, me, d, most, armed, Some(&focus))?;
+                    before = screen::settled(data, here, me, d, most, armed, Some(&focus));
                     // The keyboard can come up a moment before the risen field reads as focused.
                     let field_at = |s: &Screen| {
                         landed(s, n, was.as_ref(), at).filter(|n| {
@@ -142,10 +158,13 @@ pub(super) fn act(
                                 .is_none_or(|id| s.get(*n).is_some_and(|e| e.id == id))
                         })
                     };
-                    if field_at(&before).is_none() && !before.owner {
+                    if field_at(&before).is_none() && !before.owner && before.unread.is_none() {
                         let more = Duration::from_secs(1);
                         before =
                             screen::wait_for(data, here, me, d, more, &|s| field_at(s).is_some())?;
+                    }
+                    if let Some(sent) = before.blind("tapped the field and typed nothing") {
+                        return Ok(sent);
                     }
                     if before.owner {
                         return Ok(format!(
@@ -208,7 +227,7 @@ pub(super) fn act(
             (format!("pressed {arg}"), None, armed)
         }
     };
-    after(data, here, me, d, Some(before), w, &what, aim, armed)
+    after(data, here, me, d, before, w, &what, aim, armed)
 }
 
 /// One input to the device: the helper's on iOS, the emulator's gRPC or adb on Android (droid.rs).
@@ -259,14 +278,15 @@ pub(super) fn after(
     here: &dyn Fn() -> bool,
     me: &str,
     d: &Device,
-    before: Option<Screen>,
+    before: Screen,
     w: &Words,
     what: &str,
     aim: Option<u32>,
     armed: Armed,
 ) -> Result<String, String> {
     let expect = w.get("--expect");
-    let want = |s: &Screen| expect.is_some_and(|t| fresh(before.as_ref(), s, t));
+    let b = Some(&before).filter(|b| b.unread.is_none());
+    let want = |s: &Screen| expect.is_some_and(|t| fresh(b, s, t));
     let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
     let wanted = expect.map(|_| &want as &dyn Fn(&Screen) -> bool);
     // Run's next step can send input immediately while the old screen is still sliding out.
@@ -275,12 +295,8 @@ pub(super) fn after(
     } else {
         armed
     };
-    let now = screen::settled(data, here, me, d, most, armed, wanted)?;
-    let changed = before
-        .as_ref()
-        .map_or("(the screen before it wasn't read)".into(), |b| {
-            screen::changes(data, here, d, b, &now)
-        });
+    let now = screen::settled(data, here, me, d, most, armed, wanted);
+    let changed = screen::changes(data, here, d, &before, &now);
     let unchanged = changed.starts_with("Nothing");
     let changed = if w.batch && changed != screen::PICTURE {
         ""
@@ -290,6 +306,9 @@ pub(super) fn after(
     if now.owner {
         return Ok(format!("Sent: {what}, {OWNER}. {changed}"));
     }
+    if let Some(sent) = now.blind(what) {
+        return Ok(sent);
+    }
     if w.verb == "alert" && aim.is_none_or(|n| now.get(n).is_some()) {
         return Ok(format!(
             "Sent: {what}, but the alert button is still on the screen. {changed}"
@@ -298,6 +317,9 @@ pub(super) fn after(
     if let Some(t) = expect {
         // The proving read can finish a tap during the frame wait.
         return Ok(match want(&now) {
+            true if b.is_none() => format!(
+                "Sent: {what}; \"{t}\" is on the screen, but may have been there before. {changed}"
+            ),
             true if now.settled => format!("Done: {what}; \"{t}\" is on the screen. {changed}"),
             true => format!(
                 "Sent: {what}; \"{t}\" is on the screen, but it didn't settle in {} s, so it may still change. {changed}",
@@ -315,7 +337,6 @@ pub(super) fn after(
             most.as_secs()
         ));
     }
-    let b = before.as_ref();
     // The tapped element itself changed state: a switch, a selection, a focused field.
     let own = aim
         .and_then(|n| Some((b?.get(n)?, now.get(n)?)))
@@ -355,6 +376,9 @@ fn fresh(before: Option<&Screen>, s: &Screen, t: &str) -> bool {
 
 /// A swipe's proof: an element still there moved, or another came into view.
 fn moved(a: &Screen, b: &Screen) -> bool {
+    if a.unread.is_some() || b.unread.is_some() {
+        return false;
+    }
     // An element gone from where a new one now is was relabelled in place (a countdown), not moved.
     let gone: Vec<&El> = (a.items.iter())
         .filter(|(n, _)| b.get(*n).is_none())

@@ -182,13 +182,18 @@ fn ios_file(data: &Path, d: &Device, p: &Path, name: &str, media: bool) -> Resul
 /// The front app's bundle id: its process, as the accessibility translator names it, and the .app it runs from.
 pub(super) fn front(data: &Path, d: &Device) -> Result<String, String> {
     let none = "No app is in front to take it (the home screen or a system alert is): open the app whose Documents should hold the file, then drop it again.";
-    let r = helper::call(
-        data,
-        &|| true,
-        json!({"op": "front", "udid": d.udid}),
-        Duration::from_secs(10),
-    )?;
-    let pid = r["pid"].as_i64().filter(|p| *p > 0).ok_or(none)?;
+    let pid = || {
+        let front = json!({"op": "front", "udid": d.udid});
+        let r = helper::call(data, &|| true, front, Duration::from_secs(10))?;
+        Ok::<_, String>(r["pid"].as_i64().filter(|p| *p > 0))
+    };
+    // None, not even the home screen's: its accessibility is silent, which a read puts right.
+    let pid = match pid()? {
+        Some(p) => p,
+        None => (super::screen::pointing(data, d, 0).ok())
+            .and_then(|_| pid().ok()?)
+            .ok_or(none)?,
+    };
     let o = Command::new("ps")
         .args(["-o", "comm=", "-p", &pid.to_string()])
         .output();

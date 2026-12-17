@@ -1,7 +1,10 @@
 use super::{ACTS, El};
-use crate::sim::{helper, layout, simctl::Device};
+use crate::sim::simctl::{self, Device};
+use crate::sim::{helper, layout, lock, shape};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub(super) struct Elements {
@@ -16,10 +19,86 @@ pub(super) struct Elements {
 
 /// The helper's words when the simulator names no front app (elements.swift).
 const NO_FRONT: &str = "No app is in front";
-const NO_FRONT_HELP: &str = "No app is in front on the simulator, or its accessibility didn't answer. On the Home screen, start one with `brigadier sim launch <bundle id>` or `brigadier sim open <url>`. If an app is open, snapshot again; if this keeps happening, shut the device down and boot it again.";
-/// How long no app may be in front before the helper is taken for stale: a first launch on a busy
-/// Mac took up to 12 s.
-const FRONT_WAIT: Duration = Duration::from_secs(15);
+/// A front app too busy to answer (Safari loading a page) reads as one element of no size.
+const BUSY: &str = "The app in front is too busy to list its elements yet: try again in a moment, or go by brigadier sim screenshot.";
+/// How a read starts its words when the simulator's accessibility stays silent.
+pub(super) const SILENT: &str = "The simulator's elements";
+/// How long it may name none before its service is restarted, and that may then take: 8 s was seen
+/// on a device still starting.
+const WAIT: Duration = Duration::from_secs(2);
+const RESTART_WAIT: Duration = Duration::from_secs(15);
+
+/// By device, when its accessibility service was last restarted.
+static RESTARTED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+
+/// `udid` was booted again: its service may be restarted again.
+pub(in crate::sim) fn rebooted(udid: &str) {
+    lock(&RESTARTED).get_or_insert_default().remove(udid);
+}
+
+/// Asked again till the simulator names its front app. Asked too soon after a boot, its service can
+/// go on naming none while an app shows; restarted inside the device, it names it, and the apps
+/// and live views stay. Still none: a fresh helper, as its own link may be stale after a CoreSimulator
+/// restart, but that drops every live view. At most once a minute; until then it fails at once.
+fn woken(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    udid: &str,
+    ax: &dyn Fn() -> Result<Option<Value>, String>,
+) -> Result<Option<Value>, String> {
+    let at = Instant::now();
+    loop {
+        let last = (lock(&RESTARTED).get_or_insert_default().get(udid))
+            .map(Instant::elapsed)
+            .filter(|t| *t < Duration::from_secs(60));
+        match last {
+            None if at.elapsed() >= WAIT => {
+                (lock(&RESTARTED).get_or_insert_default()).insert(udid.into(), Instant::now());
+                eprintln!("sim: {udid} names no front app; restarting its accessibility");
+                let service = "user/foreground/com.apple.CoreSimulator.bridge";
+                let job = ["spawn", udid, "launchctl", "kickstart", "-k", service];
+                if let Err(e) = simctl::run(&job, 20) {
+                    eprintln!("sim: {udid}'s accessibility didn't restart: {e}");
+                }
+            }
+            Some(t) if t >= RESTART_WAIT => {
+                if helper::restart_ios() {
+                    match ax() {
+                        Err(e) if e.starts_with(NO_FRONT) => {}
+                        got => return got,
+                    }
+                }
+                return Err(silent(data, udid, at.elapsed() >= WAIT));
+            }
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        match ax() {
+            Err(e) if e.starts_with(NO_FRONT) && here() => {}
+            got => return got,
+        }
+    }
+}
+
+/// What an agent is told: all of it by the read that waited, a line by those that fail at once after.
+fn silent(data: &Path, udid: &str, whole: bool) -> String {
+    if !whole {
+        return format!(
+            "{SILENT} still can't be read: go by brigadier sim screenshot and tap x,y."
+        );
+    }
+    let shape = &shape::shape(data, udid)["shape"];
+    let points = match (shape["w"].as_f64(), shape["h"].as_f64()) {
+        (Some(w), Some(h)) => format!(
+            " (this screen is {w} by {h} points, a screenshot has {} pixels to each)",
+            shape["scale"]
+        ),
+        _ => String::new(),
+    };
+    format!(
+        "{SILENT} can't be read: its accessibility doesn't answer, even after Brigadier restarted it. These still work: brigadier sim screenshot, tap x,y{points}, swipe, key, type, open and launch. To read elements again, shut the device down and boot it."
+    )
+}
 
 /// The front app's visible elements, without changing any agent's refs.
 pub(super) fn elements(
@@ -30,42 +109,34 @@ pub(super) fn elements(
     by: Option<Instant>,
 ) -> Result<Elements, String> {
     let udid = d.udid.as_str();
-    let ax = || {
-        helper::call_until(
+    let ask = || -> Result<Option<Value>, String> {
+        let got = helper::call_until(
             data,
             here,
             json!({"op": "elements", "udid": udid}),
             Duration::from_secs(30),
             &|| by.is_some_and(|by| Instant::now() >= by || !here()),
-        )
+        )?;
+        match got {
+            Some(v) if v["screen"][0].as_f64().is_none_or(|w| w < 1.0) => Err(BUSY.into()),
+            got => Ok(got),
+        }
+    };
+    let at = Instant::now();
+    let ax = || loop {
+        match ask() {
+            Err(e) if e == BUSY && by.is_none() && here() && at.elapsed() < WAIT => {
+                std::thread::sleep(Duration::from_millis(250))
+            }
+            got => return got,
+        }
     };
     let r = match &d.serial {
         Some(s) if d.android() => layout::read(data, s, by)?,
         _ => match ax() {
-            // A cold app's slow first launch names no front app for seconds. None for FRONT_WAIT while
-            // one shows: the helper's accessibility link went stale (a CoreSimulator restart, an
-            // earlier daemon's helper); a fresh helper reads it, but drops every live view.
-            Err(e) if e.starts_with(NO_FRONT) && by.is_none() => {
-                let until = Instant::now() + FRONT_WAIT;
-                loop {
-                    std::thread::sleep(Duration::from_millis(250));
-                    match ax() {
-                        Err(e) if e.starts_with(NO_FRONT) => {
-                            if Instant::now() < until {
-                                continue;
-                            }
-                            break if helper::restart_ios() { ax() } else { Err(e) };
-                        }
-                        got => break got,
-                    }
-                }
-            }
+            Err(e) if e.starts_with(NO_FRONT) && by.is_none() => woken(data, here, udid, &ax),
             got => got,
-        }
-        .map_err(|e| match e.starts_with(NO_FRONT) {
-            true => NO_FRONT_HELP.to_string(),
-            false => e,
-        })?
+        }?
         .ok_or("Screen probe expired.")?,
     };
     let size = (
