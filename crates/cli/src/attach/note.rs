@@ -1,4 +1,4 @@
-//! `note <id> read <note> [--first] | write <note> <head> <body> --base <rev> [--from <note>] | image (images.rs) | list | delete <note> |
+//! `note <id> read <note> [--first] | write <note> <head> <body> --base <rev> [--from <note>] | image (images.rs) | list | delete <note> | move <note> <project or ""> |
 //! chat <note> <chat-id> [--new | --open] | chats`, `--project <p>` on Home's: the project's notes,
 //! one Markdown file each in its notes folder, so they outlive its sessions; chats in no project
 //! share one [D244, D913, D921]. As the old app's pages: `# <head>`,
@@ -217,6 +217,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             reply["chat"] = chat_of(&home, note)
                 .filter(|c| bound(data, &home, note, c))
                 .into();
+            // The project it's in, "" for none, for the note's chip.
+            reply["project"] = (home.strip_prefix(data.join("projects")).ok())
+                .and_then(|p| p.iter().next()?.to_str())
+                .unwrap_or_default()
+                .into();
             Ok(reply)
         }
         "write" => {
@@ -367,6 +372,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             let _lock = lock_dir(&home)?;
             list::pin(&home, note, on)
+        }
+        "move" if !here => {
+            let (note, project) = (arg(args, 3)?, arg(args, 4)?);
+            let to = Some(project).filter(|p| !p.is_empty());
+            moved::to_project(data, &at(note)?.1, note, to)
         }
         // A new name in its `# ` line, its emoji kept; an empty one names it by its text again.
         "rename" => {

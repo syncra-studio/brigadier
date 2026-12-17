@@ -43,12 +43,13 @@ export function NotesPage({ open: asked }: { open: OpenNote | null }) {
         {open ? (
           <NotesProject.Provider value={{ project: open.project, model, modelsLoading: loading }}>
             <NoteTab
-              key={`${open.project}/${open.note}`}
+              // Moved to another project, it stays as it is, its cursor and Undo kept.
+              key={open.note}
               owner={HOME}
               note={open.note}
               tabId=""
               active
-              page={{ open: (note) => openNote({ project: open.project, note }), gone: () => openNote(), hold: holdLeave, own: ownNote }}
+              page={{ open: (note, project = open.project) => openNote({ project, note }), gone: () => openNote(), hold: holdLeave, own: ownNote }}
             />
           </NotesProject.Provider>
         ) : (

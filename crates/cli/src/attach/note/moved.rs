@@ -4,12 +4,12 @@
 //! moves, so a move cut short is finished by the next run and nothing is lost. A note whose side
 //! chat is working stays where it is, still read there, and moves once its chat has stopped.
 
-use super::{all_chats, chats_of, folder, images, resave};
+use super::{all_chats, bound, chats_of, folder, images, list, lock_dir, resave};
 use crate::{owner, sessions};
 use brigadier_core::{self as core, check_id, fold::Owner, projects};
 use brigadier_frames::procs;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io;
@@ -88,15 +88,8 @@ pub(crate) fn settle(data: &Path) -> io::Result<()> {
             continue;
         }
         let m = plan.moves[i].clone();
-        let chats = chats_of(&m.from, &m.id);
-        if chats.iter().any(|c| sessions::working(data, c, &all)) {
+        if !still(data, &m, &all)? {
             continue;
-        }
-        // An idle chat's host still holds the old folder: it exits, and its next turn starts here.
-        for chat in &chats {
-            if owner::state(data, chat) != Owner::Dead {
-                owner::release(data, chat)?;
-            }
         }
         carry(data, &m)?;
         plan.moves[i].done = true;
@@ -106,6 +99,82 @@ pub(crate) fn settle(data: &Path) -> io::Result<()> {
         mark_settled(data);
     }
     Ok(())
+}
+
+/// The note's side chats, in either place as a move cut short leaves them; only those whose own
+/// spec says so, as an agent can write the record.
+fn side_chats(data: &Path, m: &Move) -> Vec<String> {
+    (chats_of(&m.from, &m.id).into_iter())
+        .chain(chats_of(&m.to, &m.new))
+        .filter(|c| bound(data, &m.from, &m.id, c) || bound(data, &m.to, &m.new, c))
+        .collect()
+}
+
+/// Whether the note's side chats can move: none is working, and an idle one's host, which still
+/// holds the old folder, exits, so its next turn starts in the new one.
+fn still(data: &Path, m: &Move, all: &[procs::Proc]) -> io::Result<bool> {
+    let chats = side_chats(data, m);
+    if chats.iter().any(|c| sessions::working(data, c, all)) {
+        return Ok(false);
+    }
+    for chat in &chats {
+        if owner::state(data, chat) != Owner::Dead {
+            owner::release(data, chat)?;
+        }
+    }
+    Ok(true)
+}
+
+/// `note <id> move <note> <project>`: the note at `path` to that project's folder, or with none to
+/// the shared one, with its images, its side chats, its pin in the list and the sidebar's.
+pub(super) fn to_project(
+    data: &Path,
+    path: &Path,
+    note: &str,
+    project: Option<&str>,
+) -> io::Result<Value> {
+    if let Some(p) = project {
+        check_id(p)?;
+        projects::get(data, p)?;
+    }
+    let from = path.parent().unwrap_or(data).to_path_buf();
+    let to = folder(data, project);
+    if from != to && (path.exists() || !chats_of(&from, note).is_empty()) {
+        let m = Move {
+            id: note.into(),
+            new: note.into(),
+            from: from.clone(),
+            to: to.clone(),
+            project: project.map(String::from),
+            done: false,
+        };
+        let refused = |error: &str| Ok(json!({"ok": false, "error": error}));
+        if !still(data, &m, &procs::all())? {
+            return refused("Its chat is working. Move the note once it stops.");
+        }
+        // Always in one order, so two moves the opposite ways never wait for each other.
+        let _first = lock_dir((&from).min(&to))?;
+        let _second = lock_dir((&from).max(&to))?;
+        if to.join(format!("{note}.md")).exists() {
+            return refused("That project already has this note.");
+        }
+        carry(data, &m)?;
+        if list::pins(&from).iter().any(|id| id == note) {
+            list::pin(&to, note, true)?;
+            list::pin(&from, note, false)?;
+        }
+        list::invalidate(path);
+    }
+    // The sidebar's pin of it opens it in its new project, "" for none.
+    let pins = crate::pins::run(data, &["pins".into()])?;
+    for pin in pins["pins"].as_array().into_iter().flatten() {
+        if pin["kind"] == "note" && pin["note"] == note {
+            let mut pin = pin.clone();
+            pin["project"] = project.unwrap_or_default().into();
+            crate::pins::run(data, &["pins".into(), "add".into(), pin.to_string()])?;
+        }
+    }
+    Ok(json!({"ok": true}))
 }
 
 /// A note not moved yet, by its id: where it still is.
@@ -220,25 +289,25 @@ fn home_tabs(data: &Path) -> Vec<(Option<String>, BTreeSet<String>)> {
     all
 }
 
-/// One note's move, each part safe to do again: its file, its chats' record, its chats, its tabs.
+/// One note's move, each part safe to do again: its images, its chats' record, its chats, then its
+/// file, so one cut short is still found in its old place to do again, then its tabs.
 fn carry(data: &Path, m: &Move) -> io::Result<()> {
     fs::create_dir_all(&m.to)?;
     let md = m.to.join(format!("{}.md", m.new));
-    let chats = chats_of(&m.from, &m.id);
-    for ext in ["md", "chat", "images"] {
+    let chats = side_chats(data, m);
+    let bring = |ext: &str| {
         let from = m.from.join(format!("{}.{ext}", m.id));
-        if from.exists() {
-            fs::rename(&from, m.to.join(format!("{}.{ext}", m.new)))?;
+        match from.exists() {
+            true => fs::rename(&from, m.to.join(format!("{}.{ext}", m.new))),
+            false => Ok(()),
         }
-    }
-    if m.new != m.id && md.exists() {
-        let text = images::renamed(&fs::read_to_string(&md)?, &m.id, &m.new);
-        core::write_atomic(&md, text.as_bytes())?;
-    }
+    };
+    bring("images")?;
+    bring("chat")?;
     let reads = (m.project.as_deref())
         .and_then(|p| projects::get(data, p).ok())
         .map(|p| p.folder);
-    for chat in chats.iter().chain(&chats_of(&m.to, &m.new)) {
+    for chat in &chats {
         let Ok(mut spec) = core::load(data, chat) else {
             continue;
         };
@@ -249,6 +318,11 @@ fn carry(data: &Path, m: &Move) -> io::Result<()> {
             None => spec.opts.remove("reads"),
         };
         resave(&spec)?;
+    }
+    bring("md")?;
+    if m.new != m.id && md.exists() {
+        let text = images::renamed(&fs::read_to_string(&md)?, &m.id, &m.new);
+        core::write_atomic(&md, text.as_bytes())?;
     }
     if m.new != m.id {
         retarget(data, &m.from, &m.id, &m.new)?;

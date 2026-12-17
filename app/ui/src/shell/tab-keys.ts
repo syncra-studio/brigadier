@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 
 import { allProfiles, switchProfile } from "../browser/profiles";
 import { matches } from "../shortcuts";
-import { newId } from "../session/store";
 import { tabsBlocked } from "./titlebar";
 import { closeTerminal, dockOf, onStrip, panelHasKeys, setDock, stepTerminal, termsOf } from "../terminal/dock";
 import { closeOthers, openTab, reopenTab, stepTab, tabsOf } from "./tab-store";
@@ -33,7 +32,6 @@ export function useTabKeys(owner: string, archived: boolean): void {
       else if (is("close-others")) run = () => closeOthers(owner, tabsOf(owner).active);
       else if (is("reopen")) run = () => reopenTab(owner);
       else if (is("new-tab")) run = () => openTab(owner, "new");
-      else if (is("new-note")) run = () => !archived && openTab(owner, "note", newId());
       else if (is("switch-profile") && window.brigadier) {
         const profile = allProfiles()[Number(event.code.slice(-1)) - 1];
         // One from a page comes as a press made here (browser/keys.ts): the page had the keyboard, and keeps it.
