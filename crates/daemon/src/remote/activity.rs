@@ -268,7 +268,11 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
             .get()
             .and_then(|h| (h.row)(id))
             .unwrap_or_else(|| r.clone());
-        let finished = r["finished"].as_f64().unwrap_or(0.0);
+        let mut finished = r["finished"].as_f64().unwrap_or(0.0);
+        // A turn that failed while open has no end of its own: its last word stands in.
+        if r["mark"] == "amber" && finished < r["sent"].as_f64().unwrap_or(0.0) {
+            finished = r["updated"].as_f64().unwrap_or(0.0);
+        }
         let recent = finished > 0.0 && now_ms - finished < RECENT_MS;
         let (rank, state, detail) = match r["mark"].as_str() {
             Some("needs") => (0, "needs", needs_detail(r)),
