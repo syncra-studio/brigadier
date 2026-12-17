@@ -16,7 +16,8 @@ use crate::{Spec, fold::Fold};
 const RULES: usize = 10_000;
 const FACT_BANK: usize = 54_000;
 const HISTORY: usize = 18_000;
-const RECOVERY_HISTORY: usize = 12_000;
+/// The most a post-compaction recovery block takes, in tokens (about 16 KB).
+const RECOVERY: usize = 5_000;
 const LIVE: usize = 6_000;
 
 /// Skeleton renewal is the default; `BRIGADIER_LEGACY_NOTE=1` opts back into the old summary note.
@@ -329,12 +330,12 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
     (super::estimate::tokens(&out) <= room).then_some(out)
 }
 
-/// Emergency post-compaction recovery block: never reads any CLI's compaction summary text. It
-/// fits in half the room a fresh hand-off has, the other half left to what the compaction kept,
-/// so it never fills the conversation back up to its next compaction.
+/// Emergency post-compaction recovery block: never reads any CLI's compaction summary text. The
+/// summary carries the conversation, so it adds only the rules, the brief and goal pinned, and the
+/// live state, with where the rest is; at most `RECOVERY` tokens and half the room a fresh hand-off
+/// has, so it never fills the conversation back up to its next compaction.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let id = spec.id.as_str();
-    let all = blocks(spec, p);
     let ctx = Context {
         why: "",
         from: "",
@@ -344,17 +345,14 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
         was: None,
     };
     let room = super::room::room(spec, f, crate::rebirth::backend(spec, f), None, "") / 2;
-    let draw = |(rules_cap, bank_cap, hist_cap, live_cap): Caps| {
-        let (spilled, recent) = split_history(&all, hist_cap);
-        let (bank, dropped) = fact_bank(spilled, bank_cap);
+    let draw = |(rules_cap, _, _, live_cap): Caps| {
         format!(
-            "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n{}{bank}\n=== 3. RECENT CONVERSATION SKELETON ===\n{recent}{}",
-            rules(spec, p, dropped, rules_cap),
+            "[Brigadier, after this compaction: session {id}'s rules and live state; `brigadier read {id} --note` shows its fact bank and conversation.]\n{}{}",
+            rules(spec, p, true, rules_cap),
             live(spec, f, p, &ctx, live_cap)
         )
     };
-    let caps = (RULES, FACT_BANK, RECOVERY_HISTORY, LIVE);
-    fit(room, caps, draw).unwrap_or_else(|| {
+    fit(room.min(RECOVERY), (RULES, 0, 0, LIVE), draw).unwrap_or_else(|| {
         format!("[Brigadier, after this compaction: `brigadier read {id} --note` shows session {id}'s rules, conversation and live state.]")
     })
 }
