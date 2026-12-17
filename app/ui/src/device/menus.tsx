@@ -11,7 +11,7 @@ import { openSettings } from "../settings/shell";
 import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton, shortList } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
-import { useViews, type Where } from "./views";
+import { useViews, whereIs, type Where } from "./views";
 import { PermissionsMenu } from "./permissions";
 
 /* A device card's keys and menus (simulator.md "Controls"): Open in, the picker, Edit, Device and View. */
@@ -139,7 +139,7 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
  */
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
   const { rows } = useDaemon();
-  const { session } = useViews();
+  const { views, session } = useViews();
   const { top, more } = shortList(devices);
   const ipads = more.filter((each) => each.name.startsWith("iPad"));
   const iphones = more.filter((each) => !ipads.includes(each));
@@ -147,11 +147,13 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   const row = (each: Shown) => {
     if (each.booting) return <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />;
     const otherLease = each.lease && each.lease !== session ? sessionTitle(each.lease) : undefined;
+    // One away in a window or PiP says so; picked, it comes back here.
+    const away = each.id !== device.id && whereIs(views, each.id);
     return (
       <DeviceRow
         key={each.id}
         name={each.name}
-        detail={otherLease ? W.inUseBy(otherLease) : each.booted ? `${each.os} · ${W.running}` : each.os}
+        detail={otherLease ? W.inUseBy(otherLease) : away === "window" ? `${each.os} · ${W.inWindow}` : away === "pip" ? `${each.os} · ${W.inPip}` : each.booted ? `${each.os} · ${W.running}` : each.os}
         warn={Boolean(otherLease)}
         end={each.id === device.id && <Check className="size-icon-md" />}
         onClick={() => on.device?.(each.id)}

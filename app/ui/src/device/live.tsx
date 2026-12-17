@@ -77,6 +77,8 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   const leasedElsewhere = Boolean(lease && sessionKey && lease !== sessionKey);
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
   const reshown = useShownTimes(device?.id);
+  // A window or PiP of its own is titled with its device's name, as Simulator's are.
+  useEffect(() => void (place !== "panel" && device && (document.title = device.name)), [place, device?.name]);
   useEffect(() => {
     if (daemon && !elsewhere) list();
   }, [daemon, list, elsewhere, reshown]);

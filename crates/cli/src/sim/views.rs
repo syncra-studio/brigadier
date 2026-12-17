@@ -138,7 +138,7 @@ pub(super) fn tell_lease(device: &str, lease: Option<&str>) {
 
 /// `{"op": "sim_views", "session", "main"?, "shows"?}` answers the session's layout and tells this
 /// page every later change; `set` replaces it if `base` matches `rev`; `window` updates bounds or
-/// returns a closed window back to that session's panel.
+/// returns a closed window to that session's panel if it shows none.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
     let _one = lock(&FILE);
     let mut reply = answer(data, conn, req, out);
@@ -160,10 +160,12 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
             let w = &mut views.windows[at];
             (w.x, w.y, w.w, w.h) = (n("x") as i32, n("y") as i32, n("w") as u32, n("h") as u32);
         } else {
+            // Closed, it comes back to an empty panel; else it stays running, in the picker.
             views.windows.remove(at);
-            views.tabs.retain(|t| t != device);
-            views.tabs.push(device.into());
-            views.active = Some(device.into());
+            if views.tabs.is_empty() {
+                views.tabs.push(device.into());
+                views.active = Some(device.into());
+            }
         }
         let rev = views.rev;
         return keep(data, all, session, views, rev, None);

@@ -314,6 +314,7 @@ export const DEVICE_WORDS = {
   openIn: "Open in",
   inPanel: "In the panel",
   inWindow: "In a window",
+  inPip: "In picture in picture",
   close: "Close",
   expand: "Expand",
   shownElsewhere: "Shown in its own window",

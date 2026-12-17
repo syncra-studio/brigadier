@@ -114,10 +114,11 @@ type ControlsProps = { ios: boolean; device: string; flags: Flags; apps: { id: s
 
 /**
  * Controls: one flat popover, every everyday control in sight, no submenus; the rest under More. Its rows are the
- * platform's from the start and wait greyed for the device's answer, so nothing moves as it comes. Anything picked
- * closes it, but the Text size slider.
+ * platform's from the start and wait greyed for the device's answer, so nothing moves as it comes. As macOS Control
+ * Center, it stays open while the user sets things, each showing its new state; only what leaves it closes it: Device
+ * Hub, the logs, and a pick under More.
  */
-function Controls({ ios, device, flags, apps, app, action, place, live, logs, on: given, run: press, side }: ControlsProps) {
+function Controls({ ios, device, flags, apps, app, action, place, live, logs, on, run: press, side }: ControlsProps) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<Toggles | null>(null);
   const [names, setNames] = useState<string[] | null>(null);
@@ -126,7 +127,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
   const asked = useRef(0);
   const read = () => {
     const n = ++asked.current;
-    void given.toggles?.().then((next) => n === asked.current && setState(next));
+    void on.toggles?.().then((next) => n === asked.current && setState(next));
   };
   const opened = (next: boolean) => {
     setOpen(next);
@@ -135,12 +136,12 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
     setNames(null);
     read();
     const n = asked.current;
-    void given.conditions?.().then((next) => n === asked.current && setNames(next));
+    void on.conditions?.().then((next) => n === asked.current && setNames(next));
   };
   const close = () => setOpen(false);
-  // Every action closes it as it's taken; the reads and the slider's sizes don't.
-  const on: DeviceActions = Object.fromEntries(
-    Object.entries(given).map(([name, act]) => [name, typeof act === "function" && !["conditions", "toggles", "fits"].includes(name) ? (...args: unknown[]) => (close(), (act as (...args: unknown[]) => unknown)(...args)) : act]),
+  // More's picks close it as they're taken; its reads don't.
+  const more: DeviceActions = Object.fromEntries(
+    Object.entries(on).map(([name, act]) => [name, typeof act === "function" && !["conditions", "toggles", "fits"].includes(name) ? (...args: unknown[]) => (close(), (act as (...args: unknown[]) => unknown)(...args)) : act]),
   );
   const run = (name: KeyName) => (close(), press(name));
   const has = (name: string) => names?.includes(name) ?? false;
@@ -187,7 +188,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
               disabled={!has("text-size")}
               range={{ min: SIZES[0], max: SIZES.at(-1)!, step: 5, value: size }}
               onChange={(n) => setSize(nearest(n))}
-              onCommit={(n) => given.control?.({ control: "set", what: "text-size", value: [String(nearest(n) / 100)] })}
+              onCommit={(n) => on.control?.({ control: "set", what: "text-size", value: [String(nearest(n) / 100)] })}
             />
             <div className={ROW}>
               <span className="flex items-center gap-1.5">
@@ -245,7 +246,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
             <TooltipIconButton tooltip={logs.shown ? T.hideLogs : T.showLogs} size="icon-md" pressed={logs.shown} className={cx("rounded-capsule", logs.shown && "bg-fill")} onClick={() => (close(), logs.toggle())}>
               <Terminal />
             </TooltipIconButton>
-            <MoreMenu live={live} ios={ios} action={action} flags={flags} apps={apps} app={app} place={place} on={on} run={run} className="rounded-capsule" />
+            <MoreMenu live={live} ios={ios} action={action} flags={flags} apps={apps} app={app} place={place} on={more} run={run} className="rounded-capsule" />
           </section>
         </div>
       </PopoverContent>
