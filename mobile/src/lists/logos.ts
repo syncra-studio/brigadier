@@ -91,7 +91,8 @@ export function logoSvg(pk: string, logo: Logo) {
 export const SHARED_PX = 54;
 const sharedFile = (id: string) => (Notify.logoFolder ? new File(Notify.logoFolder, `${id}.png`) : null);
 /** SVG logos waiting to be drawn into their PNG (rows.tsx's LogoShots). */
-export const svgShots = store<{ id: string; xml: string }[]>([]);
+export const svgShots = store<{ id: string; xml: string; n: number }[]>([]);
+let shotCount = 0;
 
 /** Project `id`'s logo copied for the card, or its copy removed. */
 async function share(pk: string, id: string, logo: Logo | null) {
@@ -101,7 +102,7 @@ async function share(pk: string, id: string, logo: Logo | null) {
     if (!logo) return void (file.exists && file.delete());
     if (logo.kind === "svg") {
       const xml = logoSvg(pk, logo);
-      if (xml) svgShots.set([...svgShots.get().filter((s) => s.id !== id), { id, xml }]);
+      if (xml) svgShots.set([...svgShots.get().filter((s) => s.id !== id), { id, xml, n: ++shotCount }]);
       return;
     }
     const image = await ImageManipulator.manipulate(logoUri(pk, logo)).renderAsync();
