@@ -308,18 +308,25 @@ pub fn startup_sweep(data: &Path) {
     verbs::owed(data);
     // Before the devices go: a recording is pulled from its emulator.
     control::finish_left(data);
+    records::unstamped(data);
     stopped(verbs::stop(data, records::all_booted(data), true));
     let data = data.to_path_buf();
     std::thread::spawn(move || keep(&data));
 }
 
-/// Each minute while the daemon runs, for the devices Brigadier booted or a session uses: an
-/// emulator hears from it, so its idle timeout ends only one left behind, and a simulator's
-/// clipboard syncs with the Mac's.
+/// Each minute while Brigadier has a device it booted or shows, for those it booted or a session
+/// uses: an emulator hears from it, so its idle timeout ends only one left behind, and a
+/// simulator's clipboard syncs with the Mac's. With none, no device list is read.
 fn keep(data: &Path) {
     loop {
+        records::lapsed(data);
         let mine = records::all_booted(data);
-        for d in verbs::devices().unwrap_or_default() {
+        let none = mine.is_empty() && live::viewed().is_empty();
+        for d in (!none)
+            .then(verbs::devices)
+            .and_then(Result::ok)
+            .unwrap_or_default()
+        {
             if !d.booted || !(mine.contains(&d.udid) || records::in_use(data, &d.udid)) {
                 continue;
             }
@@ -365,9 +372,13 @@ pub fn archived(data: &Path, id: &str) {
     });
 }
 
-/// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
-pub fn quit(data: &Path) {
-    finish_recordings(data);
+/// The app's quit (`{"op": "sim_quit"}`), in the daemon: each recording ends whole, every device
+/// the feature booted shuts down (D88), and the screen readers this copy started on the emulators
+/// left up end. Not on an update's restart.
+pub fn quit(data: &Path) -> Value {
+    for d in verbs::devices().unwrap_or_default() {
+        control::stop_for_shutdown(&d.udid);
+    }
     stopped(verbs::stop(data, records::all_booted(data), false));
     // The emulators left up are the owner's: the readers this copy started on them end, never
     // one another copy started. Asked only of an adb server already up, as asking starts one.
@@ -379,25 +390,7 @@ pub fn quit(data: &Path) {
             }
         }
     }
-}
-
-/// The daemon's recordings, ended and saved whole before the quit stops it, which would cut them.
-fn finish_recordings(data: &Path) {
-    use brigadier_frames::wire;
-    let sock = data.join("daemon.sock");
-    let Ok(mut conn) = wire::connect_daemon(&sock, Duration::from_secs(5)) else {
-        return;
-    };
-    // An Android recording is pulled off its device, up to 2 minutes.
-    let _ = conn.set_timeout(Some(Duration::from_secs(150)));
-    let Ok(all) = conn.call(&serde_json::json!({"id": 1, "op": "sim_devices"})) else {
-        return;
-    };
-    let devices = all["devices"].as_array().into_iter().flatten();
-    for d in devices.filter(|d| !d["recording"].is_null()) {
-        let stop = serde_json::json!({"id": 2, "op": "sim_control", "device": d["id"], "control": "record", "value": false});
-        let _ = conn.call(&stop);
-    }
+    serde_json::json!({"ok": true})
 }
 
 /// The app's quit, once the daemon has stopped and can't start them again: every clipboard sync

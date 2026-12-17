@@ -8,8 +8,8 @@ use std::path::Path;
 
 /// Each of `names` this feature booted shuts down and leaves its record; one that didn't, or whose
 /// platform couldn't be listed, stays in it. One up on a boot it didn't start leaves the record and
-/// stays up. `unused`: one a session uses meanwhile stays, checked
-/// under its lock so no action starts between.
+/// stays up. `unused`: one a session uses meanwhile stays, checked under its lock so no action
+/// starts between. The quit takes no lock: one still booting under it is shut down at once.
 pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Result<(), String> {
     if names.is_empty() {
         return Ok(());
@@ -18,7 +18,7 @@ pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Res
     let mut failed = Ok(());
     for name in names {
         let busy = holder::one_at_a_time(&name);
-        let _one = lock(&busy);
+        let _one = unused.then(|| lock(&busy));
         if unused && records::in_use(data, &name) {
             continue;
         }

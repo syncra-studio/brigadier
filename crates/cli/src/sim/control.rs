@@ -40,6 +40,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
             req["session"].as_str(),
             req["device"].as_str().unwrap_or(""),
         )
+        .is_some()
     {
         return json!({"ok": false, "looking": true, "error": super::holder::LOOKING});
     }
@@ -428,6 +429,12 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     }
     match done {
         Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e.reason, "timedOut": e.timed_out}),
+        Err(e) => {
+            // One still coming up past the time limit stays Brigadier's to shut down.
+            if mine && !e.timed_out {
+                super::records::unbooted(data, &d.udid);
+            }
+            json!({"ok": false, "error": e.reason, "timedOut": e.timed_out})
+        }
     }
 }

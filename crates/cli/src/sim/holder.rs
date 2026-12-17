@@ -70,7 +70,7 @@ fn settle(data: &Path, chat: &str) -> bool {
         r.is_empty() && all.remove(chat).is_some()
     };
     if quiet {
-        tell_working(chat, false);
+        tell_working(chat);
     }
     !quiet
 }
@@ -81,28 +81,25 @@ fn leased_to(chat: &str) -> Vec<String> {
         .collect()
 }
 
-fn tell_working(chat: &str, on: bool) {
+/// `chat` started or stopped working: who only looks on its devices changed.
+fn tell_working(chat: &str) {
     for udid in leased_to(chat) {
         super::live::held(&udid);
-        super::views::tell_lease(&udid, on.then_some(chat));
+        super::views::tell_looking(&udid);
     }
 }
 
-/// `me` works on `chat`'s devices: its leases keep other chats off till its turn ends.
-pub(super) fn busy(chat: &str, me: &str) {
+/// `me` works on `chat`'s devices: its leases keep other chats off till its turn ends. Whether
+/// `chat` newly works, for `tell_working` once the taking is done.
+fn work(chat: &str, me: &str) -> bool {
     if !real_session(chat) {
-        return;
+        return false;
     }
-    let new = {
-        let mut all = lock(&WORKING);
-        let all = all.get_or_insert_default();
-        let new = !all.contains_key(chat);
-        all.entry(chat.into()).or_default().insert(me.into());
-        new
-    };
-    if new {
-        tell_working(chat, true);
-    }
+    let mut all = lock(&WORKING);
+    let all = all.get_or_insert_default();
+    let new = !all.contains_key(chat);
+    all.entry(chat.into()).or_default().insert(me.into());
+    new
 }
 
 /// `me`'s turn ended: a chat's devices stay its own, and are free to others once none of its
@@ -138,7 +135,7 @@ pub(super) fn idle(data: &Path, me: &str) {
             }
         };
         if quiet {
-            tell_working(&chat, false);
+            tell_working(&chat);
         }
     }
 }
@@ -179,10 +176,11 @@ pub(super) fn lease_of(udid: &str) -> Option<String> {
 /// What a chat that only looks is told: another chat's agent works on the device.
 pub const LOOKING: &str = "Another chat's agent is using this device.";
 
-/// Whether the panel of `session` (None: not a panel's call) only looks at `udid`: another chat's
-/// agent is working on it. It may watch, never press or change it.
-pub fn looking(session: Option<&str>, udid: &str) -> bool {
-    session.is_some_and(|me| lease_of(udid).is_some_and(|c| c != me))
+/// The chat whose agent works on `udid` while `session`'s view (None: not a panel's call) only
+/// looks: it may watch, never press or change it, and has it once that chat is idle.
+pub fn looking(session: Option<&str>, udid: &str) -> Option<String> {
+    let me = session?;
+    lease_of(udid).filter(|c| c != me)
 }
 
 /// The chat `udid` is leased to, working or not, evicting stale leases whose session was archived
@@ -206,14 +204,37 @@ pub(super) fn other(data: &Path, me: &str, chat: &str, udid: &str) -> Option<Str
     (active_lease(data, udid).filter(|c| c != chat)).or_else(|| holder(udid).filter(|h| h != me))
 }
 
+/// One taker at a time: whether a chat may have a device is decided and written as one step.
+static TAKING: Mutex<()> = Mutex::new(());
+
+/// Who keeps `chat` off `udid`: another chat whose agent works on it, or another chat's agent
+/// driving it now. An idle chat keeps no one off.
+fn blocker(data: &Path, chat: &str, udid: &str) -> Option<String> {
+    (active_lease(data, udid).filter(|c| c != chat)).or_else(|| {
+        let held = lock(&HELD);
+        let h = held.as_ref()?.get(udid)?;
+        (h.chat != chat).then(|| h.runner.clone())
+    })
+}
+
+/// `chat` leases `udid` (from `chat` no other), whether newly.
+fn lease(chat: &str, udid: &str) -> bool {
+    real_session(chat)
+        && lock(&LEASED)
+            .get_or_insert_default()
+            .insert(udid.into(), chat.into())
+            .is_none_or(|was| was != chat)
+}
+
 /// Active turn drive for `me` (in `chat`) on `udid`, unless another agent is driving it or another
-/// live chat holds its lease. Also establishes `chat`'s sticky lease. Whether it newly took hold,
+/// working chat holds its lease. Also establishes `chat`'s sticky lease. Whether it newly took hold,
 /// or `me` turned to it from another device.
 pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool, String> {
-    if let Some(other) = active_lease(data, udid).filter(|c| c != chat) {
-        return Err(other);
-    }
-    let (new_drive, new_lease, turned) = {
+    let (new_drive, new_lease, turned, new_work) = {
+        let _one = lock(&TAKING);
+        if let Some(other) = blocker(data, chat, udid) {
+            return Err(other);
+        }
         let mut held = lock(&HELD);
         let held = held.get_or_insert_default();
         if let Some(other) = held.get(udid)
@@ -225,37 +246,21 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
             .get_or_insert_default()
             .insert(me.into(), udid.into());
         let turned = last.as_deref() != Some(udid);
-        let new_drive = held
-            .insert(
-                udid.into(),
-                Hold {
-                    runner: me.into(),
-                    chat: chat.into(),
-                },
-            )
-            .is_none();
-        let new_lease = if real_session(chat) {
-            let mut leased = lock(&LEASED);
-            let leased = leased.get_or_insert_default();
-            let was = leased.get(udid).cloned();
-            if was.as_deref() != Some(chat) {
-                leased.insert(udid.into(), chat.into());
-                true
-            } else {
-                false
-            }
-        } else {
-            false
+        let hold = Hold {
+            runner: me.into(),
+            chat: chat.into(),
         };
-        (new_drive, new_lease, turned)
+        let new_drive = held.insert(udid.into(), hold).is_none();
+        (new_drive, lease(chat, udid), turned, work(chat, me))
     };
-    if new_drive {
+    if new_drive || new_lease {
         super::live::held(udid);
     }
-    if new_lease && working(chat) {
-        super::views::tell_lease(udid, Some(chat));
+    if new_work {
+        tell_working(chat);
+    } else if new_lease {
+        super::views::tell_looking(udid);
     }
-    busy(chat, me);
     Ok(new_drive || new_lease || turned)
 }
 
@@ -281,40 +286,39 @@ pub(super) fn followed(chat: &str, udid: &str) {
         .insert(chat.into(), udid.into());
 }
 
-/// Explicitly claims or transfers the soft lease on `udid` to `chat` (from the UI or a lead's boot).
-/// Refuses only if another chat's agent is actively driving the device mid-turn right now.
-pub(super) fn take_lease(data: &Path, chat: &str, udid: &str) -> Result<(), String> {
+/// Leases `udid` to `chat` (the owner attached it there, or a lead's boot, install or launch `by`
+/// it), unless another chat's agent works on it or drives it now. `by` works on it from then on.
+pub(super) fn take_lease(
+    data: &Path,
+    chat: &str,
+    udid: &str,
+    by: Option<&str>,
+) -> Result<(), String> {
     if !real_session(chat) {
         return Ok(());
     }
-    // Clear any stale lease first.
-    let _ = active_lease(data, udid);
-    if let Some(h) = lock(&HELD).as_ref().and_then(|m| m.get(udid)).cloned()
-        && h.chat != chat
-    {
-        return Err(h.runner);
-    }
-    let changed = {
-        let mut leased = lock(&LEASED);
-        let leased = leased.get_or_insert_default();
-        if leased.get(udid).map(String::as_str) != Some(chat) {
-            leased.insert(udid.into(), chat.into());
-            true
-        } else {
-            false
+    let (changed, new_work) = {
+        let _one = lock(&TAKING);
+        if let Some(other) = blocker(data, chat, udid) {
+            return Err(other);
         }
+        (lease(chat, udid), by.is_some_and(|me| work(chat, me)))
     };
     if changed {
         super::live::held(udid);
-        super::views::tell_lease(udid, lease_of(udid).as_deref());
+    }
+    if new_work {
+        tell_working(chat);
+    } else if changed {
+        super::views::tell_looking(udid);
     }
     Ok(())
 }
 
 /// Softly leases `udid` to `chat` when the user attaches it in `chat`'s view, if no other chat's
-/// agent is actively driving it right now.
+/// agent works on it right now.
 pub(super) fn try_lease(data: &Path, chat: &str, udid: &str) {
-    let _ = take_lease(data, chat, udid);
+    let _ = take_lease(data, chat, udid, None);
 }
 
 /// `chat` releases its sticky lease on `udid` (tab closed, swapped away, or hidden).
@@ -327,7 +331,7 @@ pub(super) fn unlease(chat: &str, udid: &str) {
         });
     if removed {
         super::live::held(udid);
-        super::views::tell_lease(udid, None);
+        super::views::tell_looking(udid);
     }
 }
 
@@ -337,7 +341,7 @@ pub(super) fn unlease_session(chat: &str) {
         .as_mut()
         .is_some_and(|w| w.remove(chat).is_some())
     {
-        tell_working(chat, false);
+        tell_working(chat);
     }
     let gone: Vec<String> = match lock(&LEASED).as_mut() {
         Some(leased) => {
@@ -353,7 +357,7 @@ pub(super) fn unlease_session(chat: &str) {
     };
     for udid in gone {
         super::live::held(&udid);
-        super::views::tell_lease(&udid, None);
+        super::views::tell_looking(&udid);
     }
 }
 
@@ -369,7 +373,7 @@ pub(super) fn clear_device(udid: &str) {
         super::live::held(udid);
     }
     if had_lease {
-        super::views::tell_lease(udid, None);
+        super::views::tell_looking(udid);
     }
     if had_hold {
         unread(vec![udid.into()]);
@@ -406,7 +410,7 @@ pub(super) fn undo(me: &str, chat: &str, udid: &str, had: bool, leased: bool, wa
                 && all.remove(chat).is_some()
         });
     if quiet {
-        tell_working(chat, false);
+        tell_working(chat);
     }
 }
 

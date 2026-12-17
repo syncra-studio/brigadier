@@ -193,7 +193,7 @@ export function DeviceWindowPage({ device, pip }: { device: string; pip?: boolea
     let dropped = 0;
     const down = (event: PointerEvent) => {
       const at = event.target instanceof Element ? event.target : null;
-      if (event.button !== 0 || !at || at.closest("[data-screen], button, a, input, select, textarea, [role=menuitem], [data-slot=device-logs]")) return;
+      if (event.button !== 0 || !at || at.closest("[data-screen], button, a, input, select, textarea, [role=menuitem], [role=switch], [data-slot=popover-content], [data-slot=dropdown-menu-content], [data-slot=device-logs]")) return;
       drag = { x: event.screenX, y: event.screenY, dx: window.screenX - event.screenX, dy: window.screenY - event.screenY, moved: false };
     };
     const move = (event: PointerEvent, done = false) => {

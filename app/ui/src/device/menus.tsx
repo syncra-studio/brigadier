@@ -117,7 +117,7 @@ const item = (title: string, onClick?: () => void, keys?: string) => (
   </DropdownMenuItem>
 );
 
-type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; lease?: string | null; used?: string | null };
+type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null; looking?: string | null; used?: string | null };
 
 /** A running device's row in the pickers: the phone, its name over its runtime and state, a mark at the end. */
 export function DeviceRow({ name, detail, icon = <Phone />, end, warn, onClick }: { name: string; detail: string; icon?: ReactNode; end?: ReactNode; warn?: boolean; onClick: () => void }) {
@@ -139,14 +139,14 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
  */
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
   const { rows } = useDaemon();
-  const { views, session } = useViews();
+  const { views } = useViews();
   const { top, more } = shortList(devices);
   const ipads = more.filter((each) => each.name.startsWith("iPad"));
   const iphones = more.filter((each) => !ipads.includes(each));
   const sessionTitle = (id: string) => rows?.find((each) => each.id === id)?.title || W.agent;
   const row = (each: Shown) => {
     if (each.booting) return <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />;
-    const otherLease = each.lease && each.lease !== session ? sessionTitle(each.lease) : undefined;
+    const otherLease = each.looking ? sessionTitle(each.looking) : undefined;
     // One away in a window or PiP says so; picked, it comes back here.
     const away = each.id !== device.id && whereIs(views, each.id);
     return (

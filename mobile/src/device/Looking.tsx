@@ -1,42 +1,31 @@
 // While another chat's agent works on a device, this chat's view only looks on (Rust's holder.rs `looking`): the
 // desktop's status pill (app/ui/src/device/driver.tsx StatusPill) as a phone bar, and Rust's refusal when one arrives.
-import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
-import { DEVICE_WORDS as W, lookingOn, type DeviceState, type Listed } from "../../../app/shared/device";
+import { DEVICE_WORDS as W, type Listed } from "../../../app/shared/device";
 import { hueOf } from "../../../app/shared/rows";
-import { ask } from "../link";
 import { TILES } from "../lists/rows";
 import { lists } from "../mac/mac";
 import { color, fontWeight, space } from "../theme";
 
-/** Chat `id`'s view of `device`: whether it only looks, the lease its watch said, and Rust's last refusal. */
-export function useLooking(id: string, device: Listed | undefined, devState: DeviceState, reload: () => void) {
-  // `undefined`: the watch hasn't said since the list last read, so the list's lease stands; the newer one wins.
+/** Chat `id`'s view of `device`: the chat it only looks on (Rust's word, from the list or its watch), and Rust's last refusal. */
+export function useLooking(device: Listed | undefined, reload: () => void) {
+  // `undefined`: the watch hasn't said since the list last read, so the list's word stands; the newer one wins.
   const [pushed, setPushed] = useState<string | null | undefined>(undefined);
   const [refused, setRefused] = useState<string | null>(null);
-  const lease = pushed === undefined ? device?.lease : pushed;
-  const driver = devState.kind === "live" || devState.kind === "paused" ? devState.driver : undefined;
-  const looking = lookingOn(lease, id, driver || device?.holder);
-  const isLooking = Boolean(looking);
+  const looking = (pushed === undefined ? device?.looking : pushed) || undefined;
   const ref = useRef(false);
-  ref.current = isLooking;
+  ref.current = Boolean(looking);
 
-  useEffect(() => setPushed(undefined), [device?.id, device?.lease]);
+  useEffect(() => setPushed(undefined), [device?.id, device?.looking]);
   useEffect(() => {
     if (!refused) return;
     const gone = setTimeout(() => setRefused(null), 4000);
     return () => clearTimeout(gone);
   }, [refused]);
-  // The lease is reread every 3 s while it looks, as the desktop's panel does.
-  useEffect(() => {
-    if (!isLooking) return;
-    const again = setInterval(reload, 3000);
-    return () => clearInterval(again);
-  }, [isLooking, reload]);
 
-  /** A reply Rust refused because this chat only looks: said, and the lease reread. */
+  /** A reply Rust refused because this chat only looks: said, and the list reread. */
   const onRefused = useCallback((reply: Frame) => {
     if (!reply.looking) return false;
     setRefused(String(reply.error ?? ""));
@@ -44,24 +33,12 @@ export function useLooking(id: string, device: Listed | undefined, devState: Dev
     return true;
   }, [reload]);
 
-  const useHere = async () => {
-    void Haptics.selectionAsync();
-    try {
-      const reply = await ask({ op: "sim_lease", device: device?.id, session: id });
-      if (reply.ok) (setPushed(typeof reply.lease === "string" ? reply.lease : id), setRefused(null));
-      else Alert.alert(W.useHere, String(reply.error ?? "Unknown error"));
-    } catch {
-      Alert.alert("Not connected", "Reconnect to your computer to control the simulator.");
-    }
-    reload();
-  };
-
-  return { looking, lookingRef: ref, refused, onRefused, useHere, onLease: setPushed };
+  return { looking, lookingRef: ref, refused, onRefused, onLooking: setPushed };
 }
 
-/** The driving chat's dot, name and what it does, Use here while no agent drives, Open chat; then a refusal. */
-export function LookingBar({ looking, paused, refused, onUseHere, onOpenChat }: { looking?: { chat: string; useHere: boolean }; paused: boolean; refused: string | null; onUseHere: () => void; onOpenChat: (chat: string, title: string) => void }) {
-  const chat = useSyncExternalStore(lists.subscribe, () => (looking ? lists.get().rows.find((r) => r.id === looking.chat) : undefined));
+/** The working chat's dot, name and what it does, and Open chat, where its Stop and Take over are; then a refusal. */
+export function LookingBar({ looking, paused, refused, onOpenChat }: { looking?: string; paused: boolean; refused: string | null; onOpenChat: (chat: string, title: string) => void }) {
+  const chat = useSyncExternalStore(lists.subscribe, () => (looking ? lists.get().rows.find((r) => r.id === looking) : undefined));
   const project = useSyncExternalStore(lists.subscribe, () => lists.get().projects.find((p) => p.id === chat?.project));
   const title = chat?.title || W.agent;
   return (
@@ -69,13 +46,12 @@ export function LookingBar({ looking, paused, refused, onUseHere, onOpenChat }: 
       {looking ? (
         <View style={st.bar}>
           <View style={[st.dot, { backgroundColor: project ? (TILES[project.colour ?? hueOf(project.name, TILES.length)] ?? TILES[0]) : color.mutedForeground }]} />
-          {!looking.useHere && chat?.mark === "working" ? <ActivityIndicator size="small" color={color.mutedForeground} /> : null}
+          {chat?.mark === "working" ? <ActivityIndicator size="small" color={color.mutedForeground} /> : null}
           <Text style={st.line} numberOfLines={1}>
             <Text style={st.title}>{title}</Text>
-            {looking.useHere ? "" : ` · ${paused ? W.waits : W.working}`}
+            {` · ${paused ? W.waits : W.working}`}
           </Text>
-          {looking.useHere ? <Pressable onPress={onUseHere} hitSlop={8}><Text style={st.link}>{W.useHere}</Text></Pressable> : null}
-          <Pressable onPress={() => onOpenChat(looking.chat, title)} hitSlop={8}><Text style={st.link}>{W.openChat}</Text></Pressable>
+          <Pressable onPress={() => onOpenChat(looking, title)} hitSlop={8}><Text style={st.link}>{W.openChat}</Text></Pressable>
         </View>
       ) : null}
       {refused ? (

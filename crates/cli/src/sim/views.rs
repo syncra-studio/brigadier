@@ -143,10 +143,13 @@ fn state(views: &Views, session: &str) -> Value {
     v
 }
 
-/// Broadcasts a sticky lease update to all open pages so pickers and views update at once.
-pub(super) fn tell_lease(device: &str, lease: Option<&str>) {
-    let push = json!({"sim": "lease", "ev": "lease", "device": device, "lease": lease}).to_string();
-    lock(&PAGES).retain(|page| page.out.send(push.clone()).is_ok());
+/// Who works on `device` changed: each page hears the chat its session only looks on, if any.
+pub(super) fn tell_looking(device: &str) {
+    lock(&PAGES).retain(|page| {
+        let looking = super::holder::looking(Some(&page.session), device);
+        let push = json!({"sim": "looking", "device": device, "session": page.session, "looking": looking});
+        page.out.send(push.to_string()).is_ok()
+    });
 }
 
 /// `{"op": "sim_views", "session", "main"?, "shows"?}` answers the session's layout and tells this
@@ -404,7 +407,11 @@ pub(super) fn remove_device(data: &Path, device: &str) {
     }
 }
 
-/// The connection went.
-pub(super) fn leave(conn: u64) {
+/// The connection went: a chat it alone showed is out of sight, so a device's live view may move.
+pub(super) fn leave(data: &Path, conn: u64) {
+    let _one = lock(&FILE);
+    let all = read(data);
+    let before = one::owners(data, &all);
     lock(&PAGES).retain(|p| p.conn != conn);
+    one::seen(data, all, "", &mut Views::default(), &before);
 }
