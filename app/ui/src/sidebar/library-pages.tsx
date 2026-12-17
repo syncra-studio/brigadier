@@ -114,7 +114,7 @@ function Scheduled({ here }: { here: boolean }) {
 }
 
 function Notes({ here }: { here: boolean }) {
-  return <NotesPage open={useTaken<OpenNote | null>("notes", here, null)[0]} />;
+  return <NotesPage open={useTaken<OpenNote | null>("notes", here, null)[0]} active={here} />;
 }
 
 function Extensions({ here }: { here: boolean }) {

@@ -7,6 +7,7 @@ import { spaceProject } from "../home/start";
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
+import { useMoveNote } from "../note/top-bar";
 import { startTour } from "../onboarding/tour";
 import { prCommands, runPrCommand } from "../panel/create-pr";
 import { openReview } from "../panel/open";
@@ -49,10 +50,8 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const left = spaceStep(spaces, here, -1);
   const right = spaceStep(spaces, here, 1);
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
-  const inView = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].findLast((each) => each.checkVisibility() && !each.closest("[inert]"));
-  const composing = inView("[data-slot=composer]") !== undefined;
-  // The open note's project, whose menu moves it.
-  const chip = inView("[data-slot=note-project]:enabled");
+  const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
+  const moveNote = useMoveNote();
   const tab = (kind: "background" | "mockups" | "pr" | "review" | "workers", title: string, also: string, run: () => void): Command => {
     const Icon = TAB_KINDS[kind].icon;
     return { id: `open:${kind}`, title, also, icon: <Icon />, run };
@@ -60,7 +59,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   return [
     { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
     press("new-note", "New note", <TAB_KINDS.note.icon />, "write"),
-    ...(chip ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: () => chip.click() }] : []),
+    ...(moveNote ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: moveNote }] : []),
     ...(chat
       ? [
           press("archive", "Archive chat", <Archive />),

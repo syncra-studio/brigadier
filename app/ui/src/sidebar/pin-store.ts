@@ -4,7 +4,7 @@ import { DEFAULT_PINS, PIN_WORDS, type AppPagePinId, type Pin, type Place, findN
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { shownAddress } from "../browser/address";
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonStatus } from "../daemon";
 
 /*
  * The sidebar's pins as Rust keeps them (crates/cli/src/pins.rs): each add, remove and reorder shows at once and
@@ -63,7 +63,7 @@ export { findNotePin, findPagePin, findWebPin };
 
 /** Reads the pins once Rust is there and again on focus: the sidebar's, and Settings' for its pin entries. */
 export function usePinsFromRust(): void {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   useEffect(() => {
     if (!daemon) return;
     readPins();

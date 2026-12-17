@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -15,7 +15,7 @@ import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { DotsHorizontal, Folder, Plus } from "../icons";
 import { StickyNote } from "../icons/tab";
-import { useDaemon } from "../daemon";
+import { useDaemonStatus } from "../daemon";
 import { onNoteChange, runNote, useNoteChanges } from "../note/run";
 import { copyNote, DeletedLine, downloadNote, NO_PROJECT, NoteFileItems } from "../note/top-bar";
 import { useProjects } from "../projects/projects";
@@ -28,7 +28,7 @@ import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pin
 import { useStored } from "../sidebar/sidebar";
 import { Starters } from "./starters";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
-import { ALL, deletedNotes, newNote, type OpenNote, openNote, openOwn, PICK, showsNotes } from "./route";
+import { ALL, deletedNotes, newNote, type OpenNote, openNote, openOwn, pickOf, setPick, showsNotes, subscribePick } from "./route";
 
 /*
  * The Notes page's list, its own card beside the sidebar (rUiiI): Notes and New note, a project picker over one list
@@ -159,10 +159,6 @@ export function NoNote() {
   return <EmptyState variant="centered" icon={StickyNote} title="No note open" detail="Pick one in the list, or start a new one." className="m-auto" />;
 }
 
-const picked = new Set<() => void>();
-const subscribe = (on: () => void) => (picked.add(on), () => void picked.delete(on));
-const pickOf = () => localStorage.getItem(PICK);
-
 function parseSavedPick(saved: string | null): string {
   if (saved === null) return ALL;
   try {
@@ -176,15 +172,14 @@ function parseSavedPick(saved: string | null): string {
 /** The projects the Notes page shows, the kept pick (all when it's gone, the project removed), and their ids (including projectless `""`). */
 function useNotesProjects() {
   const projects = useProjects()?.filter((each) => !each.pending);
-  const saved = useSyncExternalStore(subscribe, pickOf);
+  const saved = useSyncExternalStore(subscribePick, pickOf);
   const pick = parseSavedPick(saved);
   const project = pick === NONE || projects?.some((each) => each.id === pick) ? pick : ALL;
-  const setPicked = (next: string) => (localStorage.setItem(PICK, JSON.stringify(next)), picked.forEach((on) => on()));
   const ids = useMemo(
     () => (projects ? (project === ALL ? [...projects.map((each) => each.id), NONE] : [project]) : []),
     [projects, project],
   );
-  return { projects, project, setPicked, ids };
+  return { projects, project, setPicked: setPick, ids };
 }
 
 const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned) || b.at - a.at;
@@ -215,7 +210,8 @@ function fetchProject(project: string): void {
   const work = daemonRun(listArgs(project, ""))
     .then((reply) => {
       buckets.set(project, {
-        rows: reply.ok ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : [],
+        // Not read (offline, say): the rows shown stay, with the error.
+        rows: reply.ok ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : (buckets.get(project)?.rows ?? []),
         error: reply.ok ? null : failure(reply),
       });
       notifyBuckets();
@@ -252,7 +248,7 @@ onNoteChange(({ note, project, owner, to }) => {
 export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
   const words = query.trim();
   const key = projects.join("\n");
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const tick = useSyncExternalStore(subscribeBuckets, getStoreTick);
   const [search, setSearch] = useState<{ key: string; rows: NoteRow[] | null; error: string | null }>({ key: "", rows: null, error: null });
   const [searchVersion, setSearchVersion] = useState(0);
@@ -310,7 +306,7 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
 }
 
 /** The list card; it folds away while a note is open and the main area is too narrow for both (main.tsx's page-cards). */
-export function NotesList({ open }: { open: OpenNote | null }) {
+export function NotesList({ open, active }: { open: OpenNote | null; active: boolean }) {
   const { projects, project, setPicked, ids } = useNotesProjects();
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useStored<string[]>("notes.folded", []);
@@ -321,9 +317,8 @@ export function NotesList({ open }: { open: OpenNote | null }) {
     const each = named.get(id);
     return each && <ProjectBadge id={each.id} name={each.name} icon={each.icon} colour={each.colour} />;
   };
-  // The page, not its list, which folds away beside an open note.
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => showsNotes(project, nav.current!.parentElement!), [project]);
+  // While its page is in sight, a new note goes to the project it shows.
+  useEffect(() => (active ? showsNotes(project) : undefined), [project, active]);
   const section = (id: string, title: string, list: NoteRow[]) =>
     list.length > 0 && (
       <NavSection title={title} open={!folded.includes(id)} onOpenChange={(on) => setFolded(on ? folded.filter((each) => each !== id) : [...folded, id])}>
@@ -341,7 +336,7 @@ export function NotesList({ open }: { open: OpenNote | null }) {
       </NavSection>
     );
   return (
-    <nav ref={nav} aria-label="Notes" className={cx("page-card w-68 shrink-0 gap-2.5 px-2 pt-2 pb-3", open ? "@max-card-one-row:hidden" : "@max-card-one-row:flex-1")}>
+    <nav aria-label="Notes" className={cx("page-card w-68 shrink-0 gap-2.5 px-2 pt-2 pb-3", open ? "@max-card-one-row:hidden" : "@max-card-one-row:flex-1")}>
       <div className="flex h-9 shrink-0 items-center ps-2">
         <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">Notes</h1>
         <TooltipIconButton look="bar" className="rounded-capsule" tooltip={NOTE_WORDS.new} onClick={newNote}>
