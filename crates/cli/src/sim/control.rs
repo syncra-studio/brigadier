@@ -223,10 +223,7 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
             }
         }
         "screenshot" => {
-            let file = record::desktop("Screenshot", &d.name, "png", true);
-            // simctl won't write over the file that holds the name, so it writes beside it, then moves in.
-            let name = file.file_name().unwrap_or_default().to_string_lossy();
-            let part = file.with_file_name(format!(".{name}"));
+            let part = record::part(udid, "png");
             let made = ran(&[
                 "io",
                 udid,
@@ -234,16 +231,9 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
                 "--mask=black",
                 &part.to_string_lossy(),
             ])
-            .and_then(|_| {
-                std::fs::rename(&part, &file)
-                    .map_err(|e| format!("The screenshot didn't save: {e}"))
-            });
-            if let Err(e) = made {
-                let _ = std::fs::remove_file(&part);
-                let _ = std::fs::remove_file(&file);
-                return Err(e);
-            }
-            Ok(json!({"path": file}))
+            .and_then(|_| record::place(&part, "Screenshot", &d.name));
+            let _ = std::fs::remove_file(&part);
+            Ok(json!({"path": made?}))
         }
         "record" if req["value"] == true => record::ios(d, req["into"].as_str()),
         "record" => record::finish(d),
@@ -375,12 +365,11 @@ fn droid(
         "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
         "setClipboard" => grpc("setClipboard").map(|_| json!({})),
         "screenshot" => {
-            let file = record::desktop("Screenshot", &d.name, "png", true);
-            if let Err(e) = android::screenshot(serial, &file.to_string_lossy()) {
-                let _ = std::fs::remove_file(&file);
-                return Err(e);
-            }
-            Ok(json!({"path": file}))
+            let part = record::part(&d.udid, "png");
+            let made = android::screenshot(serial, &part.to_string_lossy())
+                .and_then(|_| record::place(&part, "Screenshot", &d.name));
+            let _ = std::fs::remove_file(&part);
+            Ok(json!({"path": made?}))
         }
         "record" if req["value"] == true => record::droid(serial, d, req["into"].as_str()),
         "record" => record::finish(d),
