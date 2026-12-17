@@ -4,15 +4,9 @@
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, number, plain, words};
 use super::fresh::{self, Need};
-use super::lock;
 use super::paths::{outside, parts};
 use super::rows::{branches, reference};
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{LazyLock, Mutex},
-    time::{Duration, Instant},
-};
+use std::path::Path;
 
 /// The phone's draft is its own Home book (`--slot`, lane D), which needs `--draft` and `--cid`.
 pub(super) fn start(
@@ -153,12 +147,9 @@ pub(super) fn retry_names_login(cx: &Ctx, args: &[String]) -> Result<bool, Fail>
     names_login(cx, id, &f)
 }
 
-const MINUTE: Duration = Duration::from_secs(60);
-static FRESH: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
-
-/// A phone may refresh a cached model list for a new chat or its explicit one-chat account.
-/// True when `--fresh` was asked again within the minute: answered from the cached list instead.
-pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<bool, Fail> {
+/// A phone may refresh a cached model list for a new chat or its explicit one-chat account; how
+/// often its agents check again is the CLI's (`models`, `cached`).
+pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<(), Fail> {
     let session = f.get("--session");
     let project = f.get("--project");
     let accounts = f.get("--accounts");
@@ -170,54 +161,33 @@ pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<bool, Fail> {
         (None, None) => {}
         _ => return Err(REFUSED),
     }
-    let account_key = accounts
-        .map(|raw| -> Result<_, Fail> {
-            let picks = json_of(raw)?;
-            let picks = picks.as_object().ok_or(REFUSED)?;
-            let (provider, id) = picks
-                .iter()
-                .next()
-                .filter(|_| picks.len() == 1)
-                .ok_or(REFUSED)?;
-            plain(provider)?;
-            let id = id.as_str().ok_or(REFUSED)?;
-            super::settings::account(id)?;
-            if !brigadier_core::adapters::get(provider).is_some_and(|a| a.accounts().is_some()) {
-                return Err(REFUSED);
-            }
-            if !id.is_empty() {
-                let raw =
-                    std::fs::read_to_string(cx.data.join("accounts.json")).map_err(|_| REFUSED)?;
-                let accounts = json_of(&raw)?;
-                if !accounts["accounts"].as_array().is_some_and(|rows| {
-                    rows.iter()
-                        .any(|row| row["agent"] == *provider && row["id"] == id)
-                }) {
-                    return Err(REFUSED);
-                }
-            }
-            Ok(format!("{provider}:{id}"))
-        })
-        .transpose()?;
-    if f.has("--fresh") {
-        let key = if session.is_some() {
-            cx.device.to_string()
-        } else {
-            format!(
-                "{}:start:{}:{}",
-                cx.device,
-                project.unwrap_or(""),
-                account_key.as_deref().unwrap_or("")
-            )
-        };
-        let mut last = lock(&FRESH);
-        last.retain(|_, at| at.elapsed() < MINUTE);
-        if last.contains_key(&key) {
-            return Ok(true);
-        }
-        last.insert(key, Instant::now());
+    let Some(raw) = accounts else {
+        return Ok(());
+    };
+    let picks = json_of(raw)?;
+    let picks = picks.as_object().ok_or(REFUSED)?;
+    let (provider, id) = picks
+        .iter()
+        .next()
+        .filter(|_| picks.len() == 1)
+        .ok_or(REFUSED)?;
+    plain(provider)?;
+    let id = id.as_str().ok_or(REFUSED)?;
+    super::settings::account(id)?;
+    if !brigadier_core::adapters::get(provider).is_some_and(|a| a.accounts().is_some()) {
+        return Err(REFUSED);
     }
-    Ok(false)
+    if !id.is_empty() {
+        let raw = std::fs::read_to_string(cx.data.join("accounts.json")).map_err(|_| REFUSED)?;
+        let accounts = json_of(&raw)?;
+        if !accounts["accounts"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row["agent"] == *provider && row["id"] == id)
+        }) {
+            return Err(REFUSED);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn valid_default_agent(value: &str) -> bool {

@@ -7,15 +7,22 @@ use brigadier_core::adapters::{self, Adapter, s};
 use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Spec};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 mod start;
 pub(crate) use start::{
     check_first_login, check_start, fits, prepare_start, saved_model, start_account, start_backend,
     start_cwd,
 };
+
+/// How long an agent's check stands for `--fresh`: another within it reads that check instead.
+const FRESH_FOR: Duration = Duration::from_secs(60);
+/// When each agent last checked a folder on a login, by `agent/account@folder`.
+static CHECKED: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
 
 /// The folder a session runs in, a project's folder, or `--cwd`; and whether that project holds
 /// its turns to Ask.
@@ -184,7 +191,8 @@ fn account_picks(
 /// answer. Each carries its levels and the one a new session there starts on. Agents turned off
 /// and models hidden are left out, and those a rule bars unless `--all`; `--older` keeps the older
 /// ones hidden only for being older (not those the user turned off), for the composer's picker
-/// to fold under Older models.
+/// to fold under Older models. `cached`: the list is the last check's, as a `--fresh` within
+/// `FRESH_FOR` of each agent's last check there reads it.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args[0] == "set" {
         return set(data, args);
@@ -223,7 +231,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     // Agents turned off aren't checked; `--agent` checks one, for a page to show each as it's done [D201].
     let only = flag(args, "--agent");
-    let names = (setup::available().into_iter())
+    let names: Vec<_> = (setup::available().into_iter())
         .filter(|a| only.is_none_or(|o| o == a.name()))
         .filter(|a| crate::settings::enabled(data, a.name()) || own.iter().any(|b| b == a.name()))
         .collect();
@@ -232,8 +240,24 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         true => adapters::home_path(""),
         false => PathBuf::from(&cwd),
     };
-    let fresh = args.iter().any(|a| a == "--fresh");
+    let at = core::checked::key(&folder);
+    let keys: Vec<String> = (names.iter())
+        .map(|a| {
+            let account = picks.get(a.name()).map_or("", String::as_str);
+            format!("{}/{account}@{at}", a.name())
+        })
+        .collect();
+    let checked = |keys: &[String]| {
+        let mut last = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+        last.retain(|_, at| at.elapsed() < FRESH_FOR);
+        keys.iter().all(|k| last.contains_key(k))
+    };
+    let fresh = args.iter().any(|a| a == "--fresh") && !checked(&keys);
     let checks = setup::agents_for(data, &folder, names, !fresh, &picks)?;
+    if fresh {
+        let mut last = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+        last.extend(keys.into_iter().map(|k| (k, Instant::now())));
+    }
     let chosen = crate::settings::get(data, "default_level");
     let mut hidden = crate::settings::read(data)["models_off"]
         .as_array()
@@ -266,7 +290,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if !args.iter().any(|a| a == "--all") {
         crate::routing::picks(data, &mut groups);
     }
-    Ok(json!({"ok": true, "groups": groups}))
+    Ok(json!({"ok": true, "groups": groups, "cached": !fresh}))
 }
 
 fn has_effort(model: &Value, effort: &str) -> bool {
