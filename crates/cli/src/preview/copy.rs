@@ -12,17 +12,26 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 pub(super) fn fits(data: &Path, name: &str) -> io::Result<()> {
     let sock = data.join("daemon.sock");
-    if sock.as_os_str().len() > 103 {
-        return Err(io::Error::other(format!(
-            "{name}'s data folder is too long for a socket ({} bytes, over 103): {}. Its short \
-             link in /tmp couldn't be made: make /tmp/brigadier-{} a folder of yours alone \
-             (chmod 700), or remove it, then start {name} again.",
-            sock.as_os_str().len(),
-            sock.display(),
-            unsafe { libc::getuid() }
-        )));
+    let len = sock.as_os_str().len();
+    if len <= 103 {
+        return Ok(());
     }
-    Ok(())
+    let roof = format!("/tmp/brigadier-{}", unsafe { libc::getuid() });
+    let fix = if data.starts_with(&roof) {
+        format!(
+            "give it a name of at most {} characters",
+            (name.len() + 103).saturating_sub(len)
+        )
+    } else {
+        format!(
+            "its short link in /tmp couldn't be made: make {roof} a folder of yours alone \
+             (chmod 700), then start {name} again"
+        )
+    };
+    Err(io::Error::other(format!(
+        "{name}'s data folder is too long for a socket ({len} bytes, over 103): {}. To fix it, {fix}.",
+        sock.display()
+    )))
 }
 
 #[cfg(windows)]
