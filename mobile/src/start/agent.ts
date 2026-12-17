@@ -3,7 +3,7 @@ import { accountId, type Agent, effectiveAccount, hasRoom, providerHasRoom, type
 import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
-import { asGroups, choiceOf, type ModelChoice, type ModelGroup, type ModelRow, pickArgs, reconcileEffort, startModel } from "../../../app/shared/session/model";
+import { asGroups, choiceOf, type ModelChoice, type ModelGroup, type ModelRow, pickArgs, reconcileEffort, samePick, startModel } from "../../../app/shared/session/model";
 import type { Runner } from "../../../app/shared/session/run";
 import { cached } from "../cache";
 import { forMac } from "../compose/state";
@@ -46,10 +46,11 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const keepsLocal = Boolean(project?.default_model);
   const [ownPick, setOwnPick] = useState<{ project: string | undefined; pick: ModelChoice | null }>({ project: id, pick: null });
   const saved = useSyncExternalStore(computers.subscribe, () => computers.get()[macNow()]?.picks?.[id ?? ""]);
-  const picked = keepsLocal && ownPick.project === id ? ownPick.pick : null;
+  // One clicked here stays as clicked while the computer still keeps it, past auto-switching, as a pinned one does.
+  const picked = ownPick.project === id && (keepsLocal || samePick(ownPick.pick, saved)) ? ownPick.pick : null;
   const setPicked = (next: ModelChoice | null) => {
-    if (keepsLocal) return setOwnPick({ project: id, pick: next });
-    if (!next) return;
+    setOwnPick({ project: id, pick: next });
+    if (keepsLocal || !next) return;
     const pk = macNow();
     showPick(pk, id ?? "", next);
     void run(pickArgs(id, next)).then((reply) => reply.ok || showPick(pk, id ?? ""));
@@ -91,11 +92,13 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const groups = listed?.key === key ? listed.groups : (listed?.groups ?? null);
   const fresh = listed?.key === key && listed.fresh;
   const lastChoice = last ? choiceOf(last) : null;
-  const preferred = picked?.provider ?? override?.provider ?? (keepsLocal ? undefined : saved?.provider) ?? defaultAgent;
+  // A saved pick is a wish, not a lock: one gone or out of room falls back to another agent, as on the desktop.
+  const fromSaved = !keepsLocal && saved ? saved : null;
+  const preferred = picked?.provider ?? override?.provider ?? (fromSaved ? undefined : defaultAgent);
   const sameGroups = preferred ? groups?.filter((each) => each.provider === preferred) : groups;
   // The project's own model and effort, till one is picked here; one no longer listed falls back as before.
   const own = !picked && !override && defaultAgent && project?.default_model ? { provider: defaultAgent, model: project.default_model, effort: project.default_effort ?? null } : null;
-  const wish = own ?? (!keepsLocal && saved?.provider === preferred ? saved : null);
+  const wish = own ?? (fromSaved && (!preferred || fromSaved.provider === preferred) ? fromSaved : null);
   const started = picked
     ? picked
     : startModel(wish, preferred && lastChoice?.provider !== preferred ? undefined : last, sameGroups, fresh, undefined, availableProvider);

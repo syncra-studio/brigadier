@@ -52,6 +52,9 @@ export type ModelChoice = { provider: string; model: string; effort: string | nu
 /** The model and effort a new chat starts on, the last picked, as Rust keeps them: by project id, "" for chats in none. */
 export type ModelPick = { provider: string; model: string; effort: string | null; fast?: boolean };
 export type ModelPicks = Record<string, ModelPick>;
+/** `a` is still `b`: the same model, effort and Fast, as a pick clicked here is while Rust keeps it. */
+export const samePick = (a: ModelPick | null | undefined, b: ModelPick | null | undefined): boolean =>
+  Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && Boolean(a.fast) === Boolean(b.fast));
 /** The command keeping `pick` as where a new chat in `project` (none: no project) starts. */
 export const pickArgs = (project: string | null | undefined, pick: ModelPick): string[] =>
   ["pick", ...(project ? ["--project", project] : []), "--agent", pick.provider, "--model", pick.model, ...(pick.effort ? ["--effort", pick.effort] : []), ...(pick.fast ? ["--fast"] : [])];

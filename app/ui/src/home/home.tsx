@@ -24,7 +24,7 @@ import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
-import { choiceOf, latestOf, listedAs, type ModelRow, reconcileEffort, startModel } from "../../../shared/session/model";
+import { choiceOf, latestOf, listedAs, type ModelRow, reconcileEffort, samePick, startModel } from "../../../shared/session/model";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
@@ -199,7 +199,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const keepsLocal = Boolean(mine || project?.default_model);
   const picks = usePicks();
   const savedPick = keepsLocal ? undefined : picks?.[id ?? ""];
-  const pinned = keepsLocal ? draft.pickedModel ?? null : null;
+  // One clicked in this draft stays as clicked while Rust still keeps it, past auto-switching, as a pinned one does.
+  const pinned = keepsLocal || samePick(draft.pickedModel, savedPick) ? draft.pickedModel ?? null : null;
   const pinnedGroup = groups?.find((each) => each.provider === pinned?.provider);
   const asListed = listedAs(pinned, groups, seenNames);
   // A pick made on another login (switched here, or routed) that this one doesn't offer, even by name, gives way to its start model; one picked on this login stays and says so.
@@ -320,7 +321,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
-        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), keepsLocal ? set({ pickedModel: choice, model: choice }) : savePick(id ?? null, choice))}
+        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set(keepsLocal ? { pickedModel: choice, model: choice } : { pickedModel: choice }), keepsLocal || savePick(id ?? null, choice))}
         usageFor={usageFor}
         pickerProvider={provider}
         accountBlocked={mine?.held ?? accountBlocked}
