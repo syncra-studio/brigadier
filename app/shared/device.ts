@@ -347,7 +347,7 @@ export const DEVICE_WORDS = {
   resume: "Resume agent",
   recording: "Recording",
   you: "You",
-  noChat: " · no chat is using it",
+  noChat: " · no agent is driving it",
   isDriving: (chat: string) => `${chat} is driving`,
   away: (name: string, where: "window" | "pip") => `${name} · ${where === "window" ? "in a window" : "in picture in picture"}`,
   bringBack: "Bring back",
