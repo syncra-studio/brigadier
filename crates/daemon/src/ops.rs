@@ -151,8 +151,8 @@ pub(super) fn serve(
         let re = req["id"].clone();
         // A session's proxy asking for a server's token: its host's pid alone is answered.
         if req["op"] == "upstream" && !matches!(caller, caller::Caller::Remote(_)) {
-            let (out, data) = (out.clone(), PathBuf::from(data));
-            thread::spawn(move || {
+            let data = PathBuf::from(data);
+            run_op(re, &out, move |re, out| {
                 let mut reply = brigadier::signin::upstream(&data, peer, &req);
                 reply["re"] = re;
                 let _ = out.send(reply.to_string());
@@ -230,10 +230,14 @@ pub(super) fn serve(
             // client ask for a fresh thread.
             op @ ("thread_older" | "thread_around" | "thread_find") => {
                 let id = req["session"].as_str().unwrap_or("");
-                let thread = lock(&shown)
-                    .as_ref()
-                    .filter(|(s, _)| s == id)
-                    .map(|(_, t)| t.clone());
+                // The open thread's, or the side chat's followed beside it.
+                let held = |shown: &Shown| {
+                    let held = lock(shown);
+                    held.as_ref()
+                        .filter(|(s, _)| s == id)
+                        .map(|(_, t)| t.clone())
+                };
+                let thread = held(&shown).or_else(|| held(&side_shown));
                 // Off the connection's reads: a find reads the whole thread. Answered under the lock.
                 let op = op.to_string();
                 run_op(re, &out, move |re, out| {
@@ -316,6 +320,7 @@ pub(super) fn serve(
             "sim_devices" | "sim_boot" | "sim_launch" | "sim_control" | "sim_create"
             | "sim_delete" | "sim_lease" | "sim_shape" | "sim_elements" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
+                // Own thread, not the pool: a boot can hold one for a minute.
                 thread::spawn(move || {
                     use brigadier::sim::{control, live, pointing, shape};
                     let session = req["session"].as_str().unwrap_or("");
