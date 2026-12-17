@@ -2549,27 +2549,12 @@
     max(var(--spacing-shell-output), 100% - var(--spacing-sidebar-thread-min))
   );
 }
-/* The side making or giving room as the sidebar folds moves on the fold's own spring (components/sidebar.tsx). */
 /* The side beside the main card: cut past its gap, so the gap and the side's round corners are there from the slide's
    first frame, not only once it has opened. */
 @utility side-gap-clip {
   clip-path: inset(0 0 0 calc(var(--spacing) * 2.5) round var(--radius-content-card));
 }
-/* Its cards fade with the slide, so a closing side thins away and never ends as a sliver beside the main card. */
-.right-panel-width-source > .sidebar-motion > * {
-  transition: opacity var(--duration-fold) var(--ease-sidebar);
-}
-.right-panel-width-source > .sidebar-motion[inert] > * {
-  opacity: 0;
-}
-.right-panel-width-source > .sidebar-motion[data-resizing] > * {
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .right-panel-width-source > .sidebar-motion > * {
-    transition: none;
-  }
-}
+/* The side making or giving room as the sidebar folds moves on the fold's own spring (components/sidebar.tsx). */
 [data-paging] .right-panel-width-source > .sidebar-motion:not([data-resizing]) {
   --glide-easing: inherit;
   --glide-duration: inherit;

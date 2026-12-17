@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { cx } from "../components/cx";
@@ -15,6 +15,7 @@ import { type PanelView, panelNow, setPanelDevice, setPanelOpen, setPanelSide, s
 import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
 import { matches } from "../shortcuts";
+import { spring, SPRINGS } from "../sidebar/motion";
 import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
@@ -178,6 +179,12 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
   if (over && view && !floated) setFloated(true);
   if (!over && floated) setFloated(false);
   const float = over && floated;
+  // Opened or closed, its width moves on the sidebar's fold spring, from where it is.
+  const room = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const slide = room.current!.getAnimations().find((each) => each instanceof CSSTransition && each.transitionProperty === "width");
+    slide?.effect?.updateTiming(spring(SPRINGS.fold));
+  }, [view]);
   // On the space's tint, as the thread beside it.
   const card = float ? "glass" : "space-tint";
   return (
@@ -190,11 +197,12 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
       className={cx("right-panel-width-source flex min-h-0", float ? "absolute inset-y-2 end-2 z-30" : "relative", expanded ? "flex-1" : "shrink-0", float && !view && "hidden")}
     >
       <div
+        ref={room}
         inert={!view}
         data-resizing={resizing || float || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !view && last !== "device" && setLast(null)}
-        className={cx("sidebar-motion flex h-full justify-end overflow-clip rounded-content-card", !float && !expanded && "side-gap-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
-        {/* Held at the end, so it slides in from the window's edge and back out, its corners round all the way. */}
+        className={cx("sidebar-motion flex h-full overflow-clip rounded-content-card", !float && !expanded && "side-gap-clip", expanded ? "w-full" : view ? "right-panel-width" : "w-0")}>
+        {/* Held at the start, so it slides in from the window's edge and back out with the main card's edge, as the sidebar does. */}
         <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 shrink-0 flex-col", !float && !expanded && "ps-2.5")}>
           {shown === "device" && (
             <div className={cx("flex min-h-0 flex-1 flex-col overflow-clip rounded-content-card", card)}>
