@@ -167,31 +167,23 @@ pub(super) fn up(
     }
     let limit = Duration::from_secs(240);
     let until = Instant::now() + limit;
-    loop {
+    let failed: String = loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(_)) => {
-                // One Brigadier started is shut down, not left half up.
-                if mine {
-                    let _ = shutdown(udid);
-                }
                 let reason = errors
                     .recv_timeout(Duration::from_millis(250))
                     .ok()
                     .flatten();
-                let reason = match reason {
+                break match reason {
                     Some(r) if r.starts_with("xcrun: error") => NO_XCODE.into(),
                     r => r.unwrap_or_else(|| "The simulator stopped while booting.".into()),
                 };
-                return Err(reason.into());
             }
             Err(e) => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
-                if mine {
-                    let _ = shutdown(udid);
-                }
-                return Err(format!("Couldn't check the simulator's boot status: {e}").into());
+                break format!("Couldn't check the simulator's boot status: {e}");
             }
             Ok(None) if Instant::now() > until || !here() => {
                 brigadier_frames::spawn::kill_tree(child.id());
@@ -210,7 +202,9 @@ pub(super) fn up(
             }
             Ok(None) => thread::sleep(Duration::from_millis(250)),
         }
-    }
+    };
+    let _ = mine.then(|| shutdown(udid)); // One Brigadier started isn't left half up.
+    Err(failed.into())
 }
 
 /// Waits until `udid` answers promptly: right after a boot its calls hang for about a minute.
