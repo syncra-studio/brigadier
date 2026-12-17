@@ -250,25 +250,40 @@ export async function askDelete(rows: Row[], mac: string) {
   deleting.set({ mac, rows, running });
 }
 
+/** Rows being deleted, as `<mac>:<id>`: hidden from the list at once, until Rust's rows drop them or the delete fails. */
+export const goneNow = store<ReadonlySet<string>>(new Set());
+const hide = (mac: string, rows: readonly Row[], on: boolean) => {
+  const next = new Set(goneNow.get());
+  for (const row of rows) next[on ? "add" : "delete"](`${mac}:${row.id}`);
+  goneNow.set(next);
+};
+/** Rust's rows of `mac` came: one no longer there is gone for good. */
+export function pruneGone(mac: string, rows: readonly Row[] | undefined) {
+  const now = goneNow.get();
+  if (!rows || !now.size) return;
+  const live = new Set(rows.map((row) => `${mac}:${row.id}`));
+  const next = new Set([...now].filter((key) => !key.startsWith(`${mac}:`) || live.has(key)));
+  if (next.size !== now.size) goneNow.set(next);
+}
+
 /**
- * A failed delete's alert, with Retry, as the desktop's toast [D30]: `rows`, the failed one first, signed again in turn
- * on their own Mac; `next(true)` once all went, `next(false)` on Cancel.
+ * Delete, as the desktop's (sessions/archived.tsx) [D35]: the rows leave the list at once and are signed in turn behind
+ * it, on the Mac they were confirmed on; the first refused comes back with the rest, under the alert's Retry [D30].
  */
-export function deleteFailedAlert(rows: readonly Row[], reply: Frame, mac: string, next: (went: boolean) => void) {
-  const retry = async () => {
-    front(mac);
-    for (const [at, row] of rows.entries()) {
-      // Each on the Mac it was confirmed on: one switched to meanwhile gets none.
-      if (!onMac(mac)) return next(false);
-      const again = await signed(["delete", row.id, "--branch", "keep"]);
-      if (!again.ok) return deleteFailedAlert(rows.slice(at), again, mac, next);
-    }
-    next(true);
-  };
-  Alert.alert(deleteFailed(rows[0]!, reply), undefined, [
-    { text: "Cancel", style: "cancel", onPress: () => next(false) },
-    { text: "Retry", onPress: () => void retry() },
-  ]);
+export async function deleteRows(rows: readonly Row[], mac: string) {
+  hide(mac, rows, true);
+  for (const [at, row] of rows.entries()) {
+    // One switched to meanwhile gets none.
+    const reply: Frame = onMac(mac) ? await signed(["delete", row.id, "--branch", "keep"]) : { ok: false, error: "closed" };
+    if (reply.ok) continue;
+    const left = rows.slice(at);
+    hide(mac, left, false);
+    haptic.error();
+    return Alert.alert(deleteFailed(left[0]!, reply), undefined, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Retry", onPress: () => (front(mac), void deleteRows(left, mac)) },
+    ]);
+  }
 }
 
 /** Remove keeps unmerged work first; deleting those branches is a second, explicit choice with Undo. */
