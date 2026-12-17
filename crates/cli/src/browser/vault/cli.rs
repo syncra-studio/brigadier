@@ -3,9 +3,9 @@
 //! which never hands them a secret.
 
 use super::{
-    CredentialGrant, CredentialItem, GRANT_TTL_MS, VAULT_LOCK, all_items, edit_item, for_origin,
-    get_item, list_summaries, load_unlocked, mutate, now_ms, offer_check, passkeys, save_item,
-    site_of, summary, totp,
+    CredentialGrant, CredentialItem, GRANT_TTL_MS, all_items, edit_item, for_origin, get_item,
+    list_summaries, load_unlocked, mutate, now_ms, offer_check, passkeys, save_item, site_of,
+    summary, totp,
 };
 use serde_json::{Value, json};
 use std::io::{self, Write};
@@ -94,7 +94,6 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
         }
         "for-origin" => Ok(json!({"ok": true, "items": for_origin(data, crate::arg(args, 1)?)?})),
         "view" => {
-            let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let vault = load_unlocked(data)?;
             let now = now_ms();
             let items: Vec<Value> = vault.items.iter().map(summary).collect();

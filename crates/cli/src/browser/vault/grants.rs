@@ -1,6 +1,6 @@
 //! Agents' 30-day site grants and the log of their fills, kept inside the vault.
 
-use super::{CredentialActivity, CredentialGrant, GRANT_TTL_MS, MAX_ACTIVITY, VAULT_LOCK};
+use super::{CredentialActivity, CredentialGrant, GRANT_TTL_MS, MAX_ACTIVITY};
 use super::{load_unlocked, mutate, now_ms, site_of};
 use brigadier_core as core;
 use std::io;
@@ -12,9 +12,6 @@ pub(crate) fn has_site_grant(data: &Path, item_id: &str, site: &str) -> bool {
     if target.is_empty() {
         return false;
     }
-    let Ok(_guard) = VAULT_LOCK.lock() else {
-        return false;
-    };
     let Ok(vault) = load_unlocked(data) else {
         return false;
     };

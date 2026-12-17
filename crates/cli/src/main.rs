@@ -347,8 +347,11 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
             });
     // And remote access's state: offers, devices and the gateway [beat-competitors D62].
     let remote = args.first().is_some_and(|a| a == "remote");
+    // The vault's key sits in the Keychain item only the daemon may open (secrets/mac.rs).
+    let vault = args.first().is_some_and(|a| a == "browser")
+        && args.get(2).is_some_and(|a| a == "credentials");
     if who["app"] == true
-        && (held || remote || args.first().is_some_and(|a| a == "plugins") && signing)
+        && (held || remote || vault || args.first().is_some_and(|a| a == "plugins") && signing)
     {
         let _ = conn.set_timeout(Some(Duration::from_secs(660)));
         let reply = conn.call(&json!({"id": 2, "op": "run", "args": args}));

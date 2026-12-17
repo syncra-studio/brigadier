@@ -1,7 +1,7 @@
 //! The passkeys Brigadier Vault keeps: each key is made, kept and used here, and never leaves, not in a summary nor
 //! an export. Main asks for Touch ID first and says whether it was given.
 
-use super::{VAULT_LOCK, VaultData, load_unlocked, mutate, now_ms};
+use super::{VaultData, load_unlocked, mutate, now_ms};
 use crate::browser::passkeys::{
     Ask, Created, ES256, Refusal, b64, cose_es256, created, signed, spki, unb64,
 };
@@ -226,7 +226,6 @@ fn answer(result: Result<Value, Refusal>) -> Value {
 /// `passkey-list | passkey-look JSON | passkey-create JSON | passkey-get JSON | passkey-delete ID`
 pub(super) fn run(data: &Path, verb: &str, args: &[String]) -> io::Result<Value> {
     if verb == "passkey-list" {
-        let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let vault = load_unlocked(data)?;
         let passkeys: Vec<Value> = vault.passkeys.iter().map(PasskeyItem::summary).collect();
         return Ok(json!({"ok": true, "passkeys": passkeys}));
@@ -245,10 +244,7 @@ pub(super) fn run(data: &Path, verb: &str, args: &[String]) -> io::Result<Value>
         return Ok(answer(Err(Refusal::new("TypeError", why))));
     };
     match verb {
-        "passkey-look" => {
-            let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            Ok(answer(look(&load_unlocked(data)?, &given)))
-        }
+        "passkey-look" => Ok(answer(look(&load_unlocked(data)?, &given))),
         "passkey-create" => Ok(answer(mutate(data, |vault| create(vault, &given))??)),
         "passkey-get" => Ok(answer(mutate(data, |vault| sign(vault, &given))?)),
         _ => Err(io::Error::other("No such passkey command.")),
