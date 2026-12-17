@@ -78,9 +78,9 @@ export function useScreenInput(send: (input: SimInput) => void, press: Press, po
     // A press just outside the screen starts at its edge, so a swipe in from the bezel is the device's edge swipe.
     const outside = (event: globalThis.PointerEvent) => {
       if (event.button !== 0 || event.target === view || latest.current.pointing || !watch.current) return;
-      // Only the device's own bezel: not the PiP's handles, nor the chat beside it.
+      // Only the device's own bezel: not the PiP's handles, the Saved banner, nor the chat beside it.
       const on = event.target instanceof Element ? event.target : null;
-      if (!on || !view.closest('[data-pane="device"]')?.contains(on) || on.closest("button, a, input, textarea, select, [role], [data-pip-drag]")) return;
+      if (!on || !view.closest('[data-pane="device"]')?.contains(on) || on.closest("button, a, input, textarea, select, [role], [data-pip-drag], .capture-banner")) return;
       const at = placed(view);
       if (!at.width || !at.height) return;
       const near = (n: number, from: number, size: number) => n > from - BEZEL && n < from + size + BEZEL;

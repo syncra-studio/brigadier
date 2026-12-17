@@ -5,7 +5,7 @@ import { fileManager } from "../../../shared/files";
 import { store } from "../../../shared/store";
 import { showToast } from "../components/toast";
 import { ChevronRight } from "../icons";
-import { attachInto } from "../session/files";
+import { attachInto, fileAt } from "../session/files";
 
 /*
  * Device Hub's "Saved" banner: a screenshot or recording just saved to the Desktop shows centred at the foot of the
@@ -69,18 +69,14 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
     window.brigadier
       ?.capture(what, capture.url, what === "menu" && Boolean(owner))
       .then((outcome) => {
-        if (outcome === "send") void toChat();
+        if (typeof outcome === "object") toChat(outcome.send);
         else if (outcome === "close") leave(capture.id);
       })
       .catch(() => undefined);
-  // Into the chat's composer, as a file dropped there would be.
-  const toChat = () =>
-    fetch(capture.url)
-      .then((reply) => reply.blob())
-      .then((blob) => {
-        if (owner && attachInto(owner, [new File([blob], capture.name, { type: blob.type })])) leave(capture.id);
-      })
-      .catch(() => showToast(W.fileGone, { tone: "error" }));
+  // Into the chat's composer by its path, as a file dropped there would be.
+  const toChat = (path: string) => {
+    if (owner && attachInto(owner, [fileAt(path, video ? "" : "image/png")])) leave(capture.id);
+  };
   const thumb = "size-7 shrink-0 rounded-xs object-cover object-top ring-1 ring-border";
 
   return (

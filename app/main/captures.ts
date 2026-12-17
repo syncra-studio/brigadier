@@ -98,8 +98,8 @@ async function alert(window: BrowserWindow | null, title: string, detail: string
   await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
 }
 
-/** What the banner does after its menu: Send to Chat is the page's own, and a revealed or trashed capture's banner goes. */
-type Outcome = "send" | "close" | undefined;
+/** What the banner does after its menu: Send to Chat attaches the file at `send` by its path, and a revealed or trashed capture's banner goes. */
+type Outcome = { send: string } | "close" | undefined;
 
 /**
  * The banner's right-click menu, the OS's own, with Device Hub's items, order and symbols; Send to Chat beside Copy,
@@ -144,7 +144,7 @@ async function captureMenu(window: BrowserWindow, file: string, send: boolean): 
       ...(MAC || file.endsWith(".png")
         ? [{ label: "Copy", icon: symbol("doc.on.doc"), click: pick(failing("Unable to Copy Screen Capture", "The screen capture could not be put on the clipboard.", () => copy(file))) }]
         : []),
-      ...(send ? [{ label: "Send to Chat", icon: symbol("bubble.left"), click: pick(() => "send" as const) }] : []),
+      ...(send ? [{ label: "Send to Chat", icon: symbol("bubble.left"), click: pick(() => ({ send: file })) }] : []),
       { label: "Save As…", icon: symbol("square.and.arrow.down"), click: pick(failing("Unable to Save Screen Capture", SAVE_FAILED, () => saveAs(window, file))) },
       ...(MAC ? [{ label: "Share…", icon: symbol("square.and.arrow.up"), click: pick(() => share(window, file)) }] : []),
       { type: "separator" },
