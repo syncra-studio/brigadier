@@ -23,6 +23,7 @@ const THEME_KEYS = [
   "link",
   "warning",
   "warningWash",
+  "groupYellow",
   "destructive",
   "destructiveWash",
   "success",

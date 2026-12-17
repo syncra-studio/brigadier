@@ -1,6 +1,8 @@
 import { NativeModule, requireNativeModule } from "expo-modules-core";
 
 export type LiveActivityPhase = "working" | "needs" | "done" | "error";
+/** A row's one mark, as the app shows it: "" for none. */
+export type LiveActivityMark = "working" | "approval" | "question" | "failed" | "limit" | "unread" | "";
 
 /** One chat on a Mac's card (crates/daemon/src/remote/activity.rs makes the same while the phone is locked). */
 export type LiveActivityRow = {
@@ -11,11 +13,7 @@ export type LiveActivityRow = {
   /** Its project's id when its badge shows a logo: the file the card reads from the shared folder (src/lists/logos.ts). */
   logo?: string;
   title: string;
-  state: LiveActivityPhase;
-  detail: string;
-  /** When its turn began, and for a finished one when it ended (unix seconds). */
-  at: number;
-  end?: number;
+  mark: LiveActivityMark;
 };
 
 /** A Mac's one card: its most urgent chats, and the counts of all. */

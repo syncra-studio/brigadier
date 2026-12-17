@@ -250,8 +250,8 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-/// The card: its rows by urgency (needs you, failed, working, just finished), at most `ROWS`,
-/// with the counts of all. True while any chat works or needs you.
+/// The card: its rows by urgency (needs you, failed, working, just finished), each with its
+/// mark, at most `ROWS`, with the counts of all. True while any chat works or needs you.
 fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
     let now_ms = now_s as f64 * 1000.0;
     let mut listed: Vec<(u8, f64, Value)> = vec![];
@@ -274,17 +274,17 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
             finished = r["updated"].as_f64().unwrap_or(0.0);
         }
         let recent = finished > 0.0 && now_ms - finished < RECENT_MS;
-        let (rank, state, detail) = match r["mark"].as_str() {
-            Some("needs") => (0, "needs", needs_detail(r)),
-            Some("amber") if recent => (1, "error", error_detail(r).into()),
-            Some("working") => (2, "working", working_detail(r).into()),
+        let rank = match r["mark"].as_str() {
+            Some("needs") => 0,
+            Some("amber") if recent => 1,
+            Some("working") => 2,
             Some("amber") => continue,
-            _ if recent => (3, "done", "Done".into()),
+            _ if recent => 3,
             _ => continue,
         };
-        match state {
-            "needs" => needs += 1,
-            "working" => working += 1,
+        match rank {
+            0 => needs += 1,
+            2 => working += 1,
             _ => {}
         }
         let project = (r["project"].as_str())
@@ -295,22 +295,12 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
             (_, Some(c)) => format!("tag:{c}"),
             _ => String::new(),
         };
-        let sent = r["sent"].as_f64().unwrap_or(0.0);
-        let updated = r["updated"].as_f64().filter(|u| *u > 0.0).unwrap_or(now_ms);
-        let begun = if sent > 0.0 && sent <= now_ms {
-            sent
-        } else {
-            updated.min(now_ms)
-        };
-        let at = (begun / 1000.0) as u64;
         let mut row = json!({
             "id": id,
             "project": clip(project["name"].as_str().unwrap_or(""), 32),
             "icon": icon,
             "title": clip(r["title"].as_str().unwrap_or(""), 48),
-            "state": state,
-            "detail": detail,
-            "at": at,
+            "mark": mark_of(r),
         });
         // A picked image, or none (its folder's): the phone may keep its logo for the card, under its id.
         if !project.is_null()
@@ -320,19 +310,17 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
         {
             row["logo"] = r["project"].clone();
         }
-        if rank != 0 && rank != 2 {
-            row["end"] = ((finished / 1000.0) as u64).max(at).into();
-        }
         listed.push((rank, r["updated"].as_f64().unwrap_or(0.0), row));
     }
     listed.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
     let more = listed.len().saturating_sub(ROWS);
+    let failed = listed.iter().take(ROWS).any(|l| l.0 == 1);
     let rows: Vec<Value> = listed.into_iter().take(ROWS).map(|(_, _, r)| r).collect();
     let state = if needs > 0 {
         "needs"
     } else if working > 0 {
         "working"
-    } else if rows.iter().any(|r| r["state"] == "error") {
+    } else if failed {
         "error"
     } else {
         "done"
@@ -362,46 +350,20 @@ fn clip(raw: &str, max: usize) -> String {
     format!("{}…", out.trim_end())
 }
 
-fn needs_detail(row: &Value) -> String {
-    let text = row["notice"]["text"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let (empty, prefix) = match row["state"].as_str() {
-        Some("waiting_answer") if row["reason"].get("approval").is_some() => {
-            ("Needs approval", "Approve")
+/// The row's one mark, as the app's SidebarMark and glyphOf (mobile/src/lists/rows.tsx) pick it.
+fn mark_of(row: &Value) -> &'static str {
+    match row["mark"].as_str() {
+        Some("working") => "working",
+        Some("needs" | "amber") if row["state"] == "limited" => "limit",
+        Some("amber") => "failed",
+        Some("needs")
+            if row["state"] == "waiting_answer" && row["reason"].get("approval").is_some() =>
+        {
+            "approval"
         }
-        Some("waiting_answer") => ("Waiting for answer", "Question"),
-        Some("sign_in") => ("Needs sign-in", "Sign in"),
-        _ => ("Needs you", "Needs you"),
-    };
-    text.map_or_else(|| empty.into(), |t| clip(&format!("{prefix}: {t}"), 48))
-}
-
-fn working_detail(row: &Value) -> &'static str {
-    if row["notice"]["held"] == true {
-        return "Switching account";
-    }
-    if row["switching"] == true {
-        return "Switching model";
-    }
-    match row["state"].as_str() {
-        Some("logged" | "starting") => "Starting",
-        Some("retrying" | "reconnecting") => "Reconnecting",
-        Some("checking") => "Running checks",
-        Some("limited") => "Waiting for limit",
-        _ => "Working",
-    }
-}
-
-fn error_detail(row: &Value) -> &'static str {
-    match row["state"].as_str() {
-        Some("limited") => "Usage limit",
-        Some("out_of_credits") => "Out of credits",
-        Some("interrupted") => "Interrupted",
-        Some("stalled") => "Stalled",
-        Some("stopped") => "Stopped",
-        _ => "Failed",
+        Some("needs") => "question",
+        Some("unread") => "unread",
+        _ => "",
     }
 }
 
