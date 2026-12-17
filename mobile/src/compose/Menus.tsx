@@ -199,5 +199,6 @@ const st = StyleSheet.create({
   icon: { width: 24, alignItems: "center", justifyContent: "center" },
   title: { fontSize: 17, color: color.foreground },
   detail: { fontSize: 15, color: color.mutedForeground },
-  hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 0, marginStart: "auto" },
+  // A long hint (a usage line) shrinks before the name does.
+  hint: { fontSize: 13, color: color.mutedForeground, flexShrink: 1, maxWidth: "40%", marginStart: "auto" },
 });
