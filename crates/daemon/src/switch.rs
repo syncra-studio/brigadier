@@ -37,7 +37,7 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
         // goes out again with the hold, also when nothing in it changed (a settings change).
         let n = ATTEMPTS.fetch_add(1, Ordering::Relaxed);
         lock(&SETTLED).insert(id.clone(), (n, at.clone(), None));
-        lock(&AGAIN).push(id.clone());
+        redo(id);
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
             let settle = |ok| {
@@ -46,7 +46,7 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
                     return false;
                 };
                 e.2 = ok;
-                lock(&AGAIN).push(id.clone());
+                redo(&id);
                 true
             };
             let (mut tries, mut waits) = (0, 0);
@@ -152,41 +152,63 @@ const WAITS: u32 = 3;
 /// Sessions whose automatic switch started or failed since the loop last asked: their rows go out again.
 static AGAIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The sessions whose automatic switch started or failed since the last call, to publish again:
-/// neither a settings change nor a refusal that writes nothing to the log changes their rows.
+/// The sessions whose automatic switch started or failed, or whose rebirth failed, since the last
+/// call, for the next pass to look at again: neither a settings change nor a refusal that writes
+/// nothing to the log changes their rows.
 pub fn again() -> Vec<String> {
     std::mem::take(&mut *lock(&AGAIN))
+}
+
+/// Marks `id` to look at again, and wakes the loop to.
+fn redo(id: &str) {
+    lock(&AGAIN).push(id.into());
+    brigadier::queue::wake::now();
+}
+
+/// What the daemon's switches and rebirths add to a pass's rows.
+pub struct Hooks<'a> {
+    data: &'a Path,
+    /// The switching settings, read once a pass and only with a session at its limit.
+    settings: Option<Value>,
+}
+
+impl<'a> Hooks<'a> {
+    pub fn new(data: &'a Path) -> Self {
+        Hooks {
+            data,
+            settings: None,
+        }
+    }
+}
+
+impl brigadier::index::Hooks for Hooks<'_> {
+    fn switching(&mut self, row: &Value) -> bool {
+        holds(self.data, row, &mut self.settings)
+    }
+    fn rebirth_failed(&self, id: &str) -> bool {
+        rebirth_failed(id)
+    }
 }
 
 /// While the daemon's own switch of a limit is due or under way, its row says so and stays
 /// working, and its "stopped with an error" notice waits: told once if the switch fails, never if
 /// the work goes on (proposed) [C6, D51]. A question or a sign-in still goes out [D2028].
-pub fn hold(data: &Path, rows: &mut [Value]) {
-    let mut settings = None;
-    for row in rows {
-        let Some(why) = switchable(row).map(String::from) else {
-            continue;
-        };
-        if !moves(data, row, &why) {
-            continue;
-        }
-        let settings = settings.get_or_insert_with(|| brigadier::switch_settings(data));
-        let id = row["id"].as_str().unwrap_or("");
-        let settled = lock(&SETTLED).get(id).cloned();
-        if settled.is_some_and(|(_, at, ok)| ok == Some(false) && at == key(row, settings)) {
-            continue;
-        }
-        // Kept, so an app opening now knows it as told before; it goes out once it isn't held.
-        if row["notice"]["kind"] == "failed" {
-            row["notice"]["held"] = true.into();
-        }
-        if row["mark"] == "amber" {
-            row["mark"] = "working".into();
-        }
-        if row["state"] != "waiting_answer" {
-            row["switching"] = true.into();
-        }
+pub fn holds(data: &Path, row: &Value, settings: &mut Option<Value>) -> bool {
+    let Some(why) = switchable(row) else {
+        return false;
+    };
+    if !moves(data, row, why) {
+        return false;
     }
+    let settings = settings.get_or_insert_with(|| brigadier::switch_settings(data));
+    let id = row["id"].as_str().unwrap_or("");
+    let settled = lock(&SETTLED).get(id).cloned();
+    !settled.is_some_and(|(_, at, ok)| ok == Some(false) && at == key(row, settings))
+}
+
+/// Whether session `id`'s last rebirth failed and waits before its next try.
+pub fn rebirth_failed(id: &str) -> bool {
+    (lock(&FAILS).get(id)).is_some_and(|(_, at)| Instant::now() < *at)
 }
 
 /// Sessions with a rebirth under way in this daemon: one each at a time.
@@ -213,8 +235,7 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
     for (id, row) in rows.iter().filter(|(_, r)| due(r)) {
         // A stricter level stops the running step at once, so it never waits [D17].
         let stricter = row["rebirth"] == "switch";
-        let waiting = (lock(&FAILS).get(id)).is_some_and(|(_, at)| Instant::now() < *at);
-        if waiting && !stricter || !lock(&REBIRTHS).insert(id.clone()) {
+        if rebirth_failed(id) && !stricter || !lock(&REBIRTHS).insert(id.clone()) {
             continue;
         }
         let (data, id) = (data.to_path_buf(), id.clone());
@@ -234,6 +255,7 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
                 let n = fails.get(&id).map_or(0, |(n, _)| n + 1);
                 let wait = Duration::from_secs((15 << n.min(8)).min(3600));
                 fails.insert(id.clone(), (n, Instant::now() + wait));
+                redo(&id); // its row stops holding on it
             } else {
                 fails.remove(&id);
             }

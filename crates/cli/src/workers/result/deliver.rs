@@ -55,6 +55,22 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
+/// Whether the next pass wakes parent `pid`, between turns in `state`, with a result: one written,
+/// or held till a turn of its own ended since. Its row stays working across that hand-off.
+pub fn will_deliver(data: &Path, pid: &str, state: &str, f: &fold::Fold) -> bool {
+    let due = |r: &Res| {
+        r.how != "asks"
+            && r.refused.is_empty()
+            && !f.cids.contains_key(&r.id)
+            && (r.state == "written" || (r.state == "held" && !r.ended && r.at < f.finished))
+            && fresh(data, r)
+    };
+    TAKES.contains(&state)
+        && !fold::resumable(f, state)
+        && !closing(data, pid)
+        && all(data, pid).iter().any(|(_, r)| due(r))
+}
+
 /// Whether a result's carrier reached the parent, as the hand-off reads it too.
 pub(crate) use brigadier_core::handoff::settled;
 

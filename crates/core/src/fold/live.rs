@@ -129,7 +129,12 @@ impl Pending {
 
     /// Whether its agent will be woken by it.
     pub fn wakes(&self) -> bool {
-        !self.ids.is_empty() || (self.due && log::now_ms().saturating_sub(self.due_at) < DUE_MS)
+        !self.ids.is_empty() || self.due_now()
+    }
+
+    /// Whether the wake one of them, or a subagent, started is on its way now.
+    pub fn due_now(&self) -> bool {
+        self.due && log::now_ms().saturating_sub(self.due_at) < DUE_MS
     }
 }
 

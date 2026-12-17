@@ -331,6 +331,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   if (isApproval(row)) return "Needs you · approval";
   // Answered, with subagents, workers, cards or background jobs active.
   if ((row.mark === "working" || row.mark === "needs" || row.mark === "background") && (row.state === "idle" || row.state === "idle_jobs" || row.state === "stopped")) return MARK_WORDS[row.mark];
+  if (row.mark === "working" && (row.state === "failed" || row.state === "undelivered")) return MARK_WORDS.working;
   if (row.state === "retrying") return retryWords(row.reason, true);
   if (Object.hasOwn(STATE_WORDS, row.state)) return STATE_WORDS[row.state];
   return row.mark && MARK_WORDS[row.mark];

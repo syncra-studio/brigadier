@@ -311,8 +311,15 @@ impl Fold {
     /// Whether its answered turn's block is still open on its own live CLI subagents. Independent
     /// background workers live in their own sessions and strip, so they don't hold the lead's
     /// completed turn open or queue new user messages behind them.
+    /// A wake one of them started, on its way, holds it too, unless the user, a Pause or its lead stopped it.
     pub fn holding(&self, child: bool, _over: impl Fn(&str) -> bool) -> bool {
-        self.turn.is_none() && child && !self.agents.is_empty()
+        let halted = self.last.as_ref().is_some_and(|l| {
+            l["outcome"] == "stopped"
+                && matches!(l["reason"].as_str(), Some("user" | "pause" | "lead"))
+        });
+        self.turn.is_none()
+            && child
+            && (!self.agents.is_empty() || (!halted && self.pending.due_now()))
     }
 
     /// One logged item, and the time its turn waits on an answer, which a worker's measured
@@ -415,6 +422,7 @@ impl Fold {
             if outcome == "interrupted" || adapters::get(&turn.backend).is_none_or(|a| a.per_turn())
             {
                 self.agents.clear();
+                (self.pending.due, self.pending.due_at) = (false, 0);
             }
             self.runs.agent.extend(turn.edited.iter().cloned());
             self.bound(&turn);

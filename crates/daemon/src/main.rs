@@ -316,7 +316,7 @@ fn main() -> io::Result<()> {
             break;
         }
         let looked = brigadier_frames::log::now_ms();
-        match index.sync(all) {
+        match index.sync_with(all, &mut switch::Hooks::new(&data)) {
             Ok((rows, gone)) => {
                 // A full pass is done once it looked at every session.
                 if all && !index.behind {
@@ -384,11 +384,10 @@ fn main() -> io::Result<()> {
         }
         switch::auto_switch(&data, &index.rows, &mut seen);
         // A switch begun shows at once, one that failed tells its limit, whatever the log says.
-        let again: Vec<Value> = (switch::again().iter())
-            .filter_map(|id| index.rows.get(id).cloned())
-            .collect();
+        let again = switch::again();
         if !again.is_empty() {
-            publish(&state, &data, again, vec![], None, None);
+            index.touch(&again);
+            brigadier::queue::wake::now();
         }
         switch::rebirth(&data, &index.rows);
         switch::reconnect(&data, &index.rows);

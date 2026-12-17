@@ -279,6 +279,24 @@ pub fn going(data: &Path, wid: &str, l: &Link, f: &Fold, direct: bool) -> bool {
     }) || (direct && super::told::turns(f).iter().any(held))
 }
 
+/// Whether `wid` is between a reported turn's end and its result: being written, or a turn ended
+/// with its result, or a later end's, still unwritten. A routed worker's limit, which moves on in
+/// its row and is never written, isn't one [D2041].
+pub(crate) fn finishing(data: &Path, wid: &str, l: &Link, f: &Fold) -> bool {
+    let cut = crate::workers::rewound::cut_off(data, wid);
+    if l.paused || cut || !core::session_dir(data, &l.parent).exists() {
+        return false;
+    }
+    let moves = !l.ran["label"].is_null() && super::review::moves(l);
+    let limited = |t: &str| moves && f.end(t).is_some_and(|e| e.how == "limited");
+    let unwritten = |t: &String| {
+        !path_of(data, &l.parent, wid, t).exists()
+            || !unsaid(data, l, wid, f, t, false, false).is_empty()
+    };
+    super::writing(wid)
+        || (reported(l, f).iter()).any(|t| f.cids.contains_key(t) && !limited(t) && unwritten(t))
+}
+
 /// Whether each turn it reports has its result written, and each wake that carried one on.
 pub fn told(data: &Path, pid: &str, wid: &str, l: &Link) -> bool {
     let f = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold);

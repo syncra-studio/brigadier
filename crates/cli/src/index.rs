@@ -4,18 +4,20 @@
 
 use crate::owner;
 
+mod bridge;
 mod find;
 mod marks;
 mod rollup;
 mod search;
 mod store;
+pub use bridge::Hooks;
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
 use marks::Marks;
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 pub use search::search;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
-use store::{delete_text, fold_into, load, open_db, reset};
+use store::{fold_into, load, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
 /// whether `index.db` is still ours, or is rebuilt from the logs.
@@ -61,8 +63,8 @@ struct Entry {
     marks: Marks,
     /// Other sessions' messages its agent hasn't got yet, read again only when their folder changes.
     held: (Option<SystemTime>, Vec<Value>),
-    /// At rest, what its row was worked out from: the log's length, its folder's time, its inbox's.
-    rest: Option<(u64, Option<SystemTime>, Option<SystemTime>)>,
+    /// At rest, what its row was worked out from: the log's length, its folder's, inbox's and results' times.
+    rest: Option<Key>,
     /// True once an archived session is settled at rest: skipped on 5s full passes until touched.
     archived_settled: bool,
     /// When `sessions.folded` BLOB was last persisted while streaming mid-turn.
@@ -70,6 +72,12 @@ struct Entry {
 }
 
 type Row = (String, &'static str, u64, String, String);
+type Key = (
+    u64,
+    Option<SystemTime>,
+    Option<SystemTime>,
+    Option<SystemTime>,
+);
 
 /// An archive entry as the index keeps it: reference, sender, time, words, files.
 fn row(e: core::archive::Entry) -> Row {
@@ -132,6 +140,24 @@ impl Index {
     /// folder or inbox changes: nothing runs in it, waits on a clock or on another session. What
     /// shows in none of those (its host's end, a setting) waits for the next full pass.
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
+        self.sync_with(full, &mut ())
+    }
+
+    /// Looks at these sessions in the next pass, at rest or not: what only the daemon knows changed.
+    pub fn touch(&mut self, ids: &[String]) {
+        for id in ids {
+            if let Some(e) = self.entries.get_mut(id) {
+                e.rest = None;
+            }
+        }
+    }
+
+    /// `sync`, with what only the daemon knows of its rows (`Hooks`).
+    pub fn sync_with(
+        &mut self,
+        full: bool,
+        hooks: &mut impl Hooks,
+    ) -> io::Result<(Vec<Value>, Vec<String>)> {
         let mut all = None;
         let mut ids = core::sessions(&self.data);
         let projects_changed = self.projects.refresh(&self.data);
@@ -177,7 +203,8 @@ impl Index {
             }
             let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
             // Read before all else, so a change meanwhile shows in the next pass.
-            let key = (len, time(&dir), time(&dir.join("peers/in")));
+            let at = |p: &str| time(&dir.join(p));
+            let key: Key = (len, time(&dir), at("peers/in"), at("results"));
             if fresh && new {
                 started.get_or_insert_with(Instant::now);
             }
@@ -230,11 +257,13 @@ impl Index {
                 crate::wants(&self.data, &f.fold.backend, why, f.fold.limit_on.as_deref())
             });
             let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
-            let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
-            // A worker's mark says working as its row does, and one between turns whose queue sends
-            // next stays there, never quiet for a moment.
+            let state_str = state.as_str().unwrap_or("");
+            let worker = crate::workers::row(&dir, state_str, &f.fold);
+            // A worker's mark says working as its row does, and one between turns whose queue, a
+            // worker's result or another session's message sends next stays there, never quiet.
             let held = holds
                 || worker["kind"] == "working"
+                || bridge::wakes(&self.data, id, e, &f.fold, state_str, key.3.is_some())
                 || !e.marks.queue.is_null()
                     && crate::queue::will_go(
                         &self.data,
@@ -253,7 +282,6 @@ impl Index {
                 0,
                 !shell_bg.is_empty(),
             );
-            e.own_mark = mark;
             // A dead host's groups the watchdog didn't stop, checked by start time [D60].
             let now = log::now_ms();
             if live.owner == Owner::Dead && live.orphans > 0 {
@@ -269,9 +297,7 @@ impl Index {
                 e.orphaned_since = None;
             }
             let works = e.error.is_none() && fold::works(&f.fold, &live);
-            let rests = at_rest(&f.fold, &live, shell_bg.is_empty(), mark, &worker);
-            e.rest = rests.then_some(key);
-            e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
+            let shell_none = shell_bg.is_empty();
             e.spec = e.spec.take().or_else(|| core::load(&self.data, id).ok());
             let project = (e.spec.as_ref())
                 .and_then(|s| projects::of(s, &self.projects.list, &mut self.roots));
@@ -409,6 +435,11 @@ impl Index {
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
                     || row["compacting"] == true
             );
+            let mark = bridge::mark(&self.data, e, &f.fold, &mut row, hooks, mark);
+            (row["mark"], e.own_mark) = (mark.into(), mark);
+            let rests = at_rest(&f.fold, &live, shell_none, mark, &worker);
+            e.rest = rests.then_some(key);
+            e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
             pending.insert(id.clone(), row);
             // The rest have no entry, so the next pass looks at them, at rest or not.
             if started.is_some_and(|t| t.elapsed() >= BUDGET) {
@@ -434,7 +465,7 @@ impl Index {
         if projects_changed || !gone.is_empty() {
             self.roots = projects::Roots::default();
         }
-        if let Err(e) = self.write(&changed, &gone) {
+        if let Err(e) = store::write(&mut self.db, &changed, &gone) {
             return Err(self.recover(e));
         }
         Ok((changed, gone))
@@ -450,32 +481,6 @@ impl Index {
         self.rows.clear();
         self.rollup.clear();
         db_err(e)
-    }
-
-    fn write(&mut self, changed: &[Value], gone: &[String]) -> rusqlite::Result<()> {
-        if changed.is_empty() && gone.is_empty() {
-            return Ok(());
-        }
-        let tx = self.db.transaction()?;
-        for row in changed {
-            tx.execute(
-                "INSERT INTO sessions(id, title, state, backend, updated, items, archived) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(id) DO UPDATE SET title=?2, state=?3, backend=?4, updated=?5, items=?6, archived=?7",
-                // A row says it's archived once archive exists (1v); until then every row is active.
-                params![row["id"].as_str(), row["title"].as_str(), row["state"].as_str(),
-                        row["backend"].as_str(), row["updated"].as_i64(), row["items"].as_i64(),
-                        !matches!(row["archived"], Value::Null | Value::Bool(false))],
-            )?;
-        }
-        for id in gone {
-            tx.execute("DELETE FROM sessions WHERE id=?1", params![id])?;
-            delete_text(&tx, id)?;
-        }
-        if gone.len() >= 5 {
-            // Incremental FTS5 segment merge after bulk deletes keeps search latency flat.
-            let _ = tx.execute("INSERT INTO text(text, rank) VALUES('merge', 64)", []);
-        }
-        tx.commit()
     }
 }
 

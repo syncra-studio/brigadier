@@ -130,10 +130,25 @@ impl Rollup {
             if archived || w["lifecycle"]["op"] == "delete" {
                 continue;
             }
+            // A night's own ask, or one its schedule denies, is answered by itself: still working.
+            let night = entries
+                .get(root)
+                .is_some_and(|e| e.marks.overnight.night() && e.marks.archived.is_none());
+            let carded = entries
+                .get(wid)
+                .is_none_or(|e| !e.ahead.as_ref().unwrap_or(&e.done).fold.kept.is_empty());
+            let answers = night && w["state"] == "waiting_answer" && !carded;
+            let (kind, mark) = (&w["worker"]["kind"], &w["mark"]);
             let entry = flags.entry(root.as_str()).or_default();
-            entry.0 |= matches!(w["state"].as_str(), Some("waiting_answer" | "sign_in"))
-                || w["worker"]["kind"] == "needsYou";
-            entry.1 |= w["worker"]["kind"] == "working";
+            entry.0 |= (matches!(w["state"].as_str(), Some("waiting_answer" | "sign_in"))
+                || kind == "needsYou")
+                && (mark != "working" || w["state"] == "sign_in")
+                && !answers;
+            // Waking for its own workers' results, switching, or with what's next on its way.
+            entry.1 |= kind == "working"
+                || w["switching"] == true
+                || (mark == "working" && kind != "paused")
+                || answers;
             entry.2 |= w["background"].as_array().is_some_and(|a| !a.is_empty())
                 || w["watches"].as_array().is_some_and(|a| !a.is_empty());
         }
@@ -155,6 +170,15 @@ impl Rollup {
                 });
             }
             let own = entry.and_then(|e| e.own_mark);
+            // A worker's result written as this pass read it: its delivery wakes it next.
+            if let Some(e) = entry.filter(|e| e.marks.archived.is_none())
+                && !busy
+                && !matches!(own, Some("working" | "needs"))
+            {
+                let f = &e.ahead.as_ref().unwrap_or(&e.done).fold;
+                let state = row["state"].as_str().unwrap_or("");
+                busy = crate::workers::will_deliver(data, &root, state, f);
+            }
             let effective = match own {
                 Some("needs") => Some("needs"),
                 _ if needs => Some("needs"),

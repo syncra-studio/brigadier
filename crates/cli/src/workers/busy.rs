@@ -56,6 +56,9 @@ pub(super) fn busy_in<F: Borrow<Fold>>(
     let Ok(f) = f() else {
         return !made;
     };
-    let review = matches!(l.review["state"].as_str(), Some("running" | "glancing"));
+    let review = matches!(
+        l.review["state"].as_str(),
+        Some("running" | "glancing" | "sending")
+    );
     !made || review || super::result::going(data, id, l, f.borrow(), direct)
 }
