@@ -132,7 +132,7 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
     // A summary turn has no net: its CLI compacts only at its own window [D31].
     if !spec.opts.contains_key("summary") {
-        let window = (crate::rebirth::net(spec) + 33_000).max(100_000);
+        let window = (crate::rebirth::net(spec, "claude") + 33_000).max(100_000);
         env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), window.to_string()));
     }
     let memory = if super::super::memory(spec) { "0" } else { "1" };

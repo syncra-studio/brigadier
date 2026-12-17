@@ -41,12 +41,18 @@ pub(super) fn summed_stat(cwd: &str, commits: &[String]) -> (String, String) {
     (num, stat)
 }
 
-/// Its time at work over its whole life (ms): its ended turns, and the one running now.
+/// Its time at work over its whole life (ms): its ended turns, and the one running now less its
+/// waits on answers.
 pub(crate) fn active(f: &core::fold::Fold) -> u64 {
-    let now = f
-        .turn
-        .as_ref()
-        .map_or(0, |t| log::now_ms().saturating_sub(t.ts));
+    let now = f.turn.as_ref().map_or(0, |t| {
+        let now = log::now_ms();
+        let asking = if t.asks.is_empty() {
+            0
+        } else {
+            now.saturating_sub(t.asked_at)
+        };
+        now.saturating_sub(t.ts).saturating_sub(t.waited + asking)
+    });
     f.windows
         .iter()
         .map(|(a, b)| b.saturating_sub(*a))
