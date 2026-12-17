@@ -58,12 +58,12 @@ pub fn ceiling_at(fit: Fit) -> u64 {
     caps.fold(c, u64::min)
 }
 
-/// The ceiling a launch of `spec` gets, by its model's window and price cliff.
-pub fn net(spec: &Spec) -> u64 {
-    let b = &spec.backend;
+/// The ceiling a launch of `spec` on `b` gets, by its model's (or the list's default's) window and cliff.
+pub fn net(spec: &Spec, b: &str) -> u64 {
     let model = adapters::get(b).and_then(|a| a.runs(spec));
-    let m = model.as_deref().unwrap_or_default();
-    ceiling_at((window(spec, b, m), adapters::cliff(b, m)))
+    let row = listed(spec, b, model.as_deref()).unwrap_or_default();
+    let m = model.as_deref().or(row["id"].as_str()).unwrap_or_default();
+    ceiling_at((row["window"].as_u64(), adapters::cliff(b, m)))
 }
 
 /// Idle time before opportunistic cache-expiry renewal: 55 minutes, matching the ~1h cache TTL;
@@ -226,10 +226,13 @@ pub fn unresumed(spec: &Spec, f: &Fold, label: &str, sent: &str) -> (Option<Valu
 
 /// The window `model` has in `b`'s list, as Brigadier last checked this folder's.
 pub fn window(spec: &Spec, b: &str, model: &str) -> Option<u64> {
-    // The check this folder reads, as the pickers do (checked.rs) [C27].
+    listed(spec, b, Some(model))?["window"].as_u64()
+}
+/// `model`'s row (the default's where None) in the check this folder reads, as the pickers do (checked.rs) [C27].
+fn listed(spec: &Spec, b: &str, model: Option<&str>) -> Option<Value> {
     let check = crate::checked::kept(&crate::data_of(spec), b, std::path::Path::new(&spec.cwd))?;
-    let models = check["models"].as_array()?;
-    models.iter().find(|m| m["id"] == model)?["window"].as_u64()
+    let pick = |m: &&Value| model.map_or(m["default"] == true, |x| m["id"] == x);
+    check["models"].as_array()?.iter().find(pick).cloned()
 }
 
 /// The agent its next turn goes to: the one picked, while no turn runs; else the session's [D90].

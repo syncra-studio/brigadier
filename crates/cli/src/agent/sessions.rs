@@ -78,9 +78,8 @@ pub(super) fn sessions(
                 let receipt = w["receipt"].as_str().map(crate::routing::no_email);
                 (s["outcome"], s["receipt"]) = (w["word"].clone(), receipt.into());
                 (s["why"], s["review"]) = (w["why"].clone(), w["review"].clone());
-                // Its time, context, compactions, rebirths and cost, while it's out.
-                let out = (mine.get(str_of(r, "id"))).is_some_and(|w| ["running", "in review"].iter().any(|p| w.starts_with(p)));
-                s["now"] = (out.then(|| crate::workers::now(data, str_of(r, "id")))).flatten().into();
+                // Its time, context, compactions, rebirths and cost: whether to reuse it.
+                s["now"] = crate::workers::now(data, str_of(r, "id")).into();
                 let link = crate::workers::link(data, str_of(r, "id"));
                 // A review you started: its reviewer, hidden above, and where it stands [D48].
                 if let Some(by) = (link.as_ref())
