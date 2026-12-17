@@ -87,3 +87,24 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         _ => None,
     }
 }
+
+/// A library MCP server's refusal while agents browse in Brigadier's and it drives a browser of
+/// its own, by its name, command, arguments or address.
+pub fn competes(server: &serde_json::Value) -> Option<String> {
+    const SERVERS: [&str; 5] = [
+        "playwright",
+        "puppeteer",
+        "chrome-devtools",
+        "browser-use",
+        "browsermcp",
+    ];
+    let said = [
+        &server["name"],
+        &server["command"],
+        &server["args"],
+        &server["url"],
+    ]
+    .map(|v| v.to_string().to_lowercase())
+    .join(" ");
+    (ours() && SERVERS.iter().any(|s| said.contains(s))).then(|| format!("Refused: {} drives its own browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser`. If the user asked for it, ask them to set Agents browse in to their default browser.", server["name"].as_str().unwrap_or("this server")))
+}

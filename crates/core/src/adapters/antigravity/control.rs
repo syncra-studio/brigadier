@@ -383,7 +383,10 @@ fn library_mcp(spec: &Spec) -> Vec<Value> {
     let mut out = vec![];
     for s in &kit.servers {
         let name = crate::library::named(s["name"].as_str().unwrap_or(""));
-        if name.is_empty() || existing.contains(&name) {
+        if name.is_empty()
+            || existing.contains(&name)
+            || super::super::guard::browser::competes(s).is_some()
+        {
             continue;
         }
         if let Some(url) = s["to"].as_str().or_else(|| s["url"].as_str()) {
