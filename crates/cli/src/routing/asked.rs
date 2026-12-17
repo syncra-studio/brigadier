@@ -343,7 +343,8 @@ const ITSELF: [&str; 6] = [
 
 /// Whether a lead's `--asked` quotes the user telling it to drive a device itself [D21]: three or
 /// more words in a row they wrote in session `dir` that say so (`ITSELF`). Any three words of the
-/// task don't: they say what, not who; nor does a question card, whose words are the agent's.
+/// task don't: they say what, not who; nor do a question card or an option the user picked on
+/// one, whose words are the agent's.
 fn lead_asked(dir: &Path, args: &[String]) -> bool {
     let Some(q) = asked_at(args).and_then(|i| args.get(i + 1)) else {
         return false;
@@ -352,7 +353,7 @@ fn lead_asked(dir: &Path, args: &[String]) -> bool {
     let words = (words.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty());
     let says = format!(" {} ", words.collect::<Vec<_>>().join(" "));
     let itself = ITSELF.iter().any(|p| says.contains(&format!(" {p} ")));
-    itself && quoted(&user_said(dir), q)
+    itself && quoted(&asked::user_wrote(dir), q)
 }
 
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the
