@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 const MINUTE: u64 = 60_000;
@@ -54,7 +54,7 @@ fn once(id: &str, row: &Value, f: impl FnOnce() -> io::Result<u64> + Send + 'sta
     ]);
     let now = log::now_ms();
     {
-        let mut next = NEXT.lock().unwrap();
+        let mut next = NEXT.lock().unwrap_or_else(PoisonError::into_inner);
         let next = next.get_or_insert_with(HashMap::new);
         match next.get(id) {
             Some((u64::MAX, _)) => return,
@@ -68,7 +68,7 @@ fn once(id: &str, row: &Value, f: impl FnOnce() -> io::Result<u64> + Send + 'sta
             eprintln!("brigadierd: overnight {id}: {e}");
             MINUTE
         });
-        if let Some(next) = NEXT.lock().unwrap().as_mut() {
+        if let Some(next) = NEXT.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
             next.insert(id, (log::now_ms() + wait, at));
         }
     });
