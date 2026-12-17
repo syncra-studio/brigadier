@@ -172,7 +172,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       if (turning) turning = at;
       else if (placeNow.current === "window" && stage?.height && stage.width > stage.height !== (at[0] % 2 === 1)) {
         turning = at;
-        turnWindow(() => (turning && !gone && turnTo(turning), (turning = undefined)));
+        turnWindow(at[1], () => (turning && !gone && turnTo(turning), (turning = undefined)));
       } else turnTo(at);
       put(picture);
     };
