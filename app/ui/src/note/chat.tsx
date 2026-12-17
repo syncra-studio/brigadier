@@ -4,7 +4,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { sideSource, useRow, useRows } from "../daemon";
+import { holdRuns, releaseRuns, sideSource, useRow, useRows } from "../daemon";
 import { useHomeDraft } from "../home/start";
 import { History } from "../icons/note";
 import { ago } from "../panel/words";
@@ -27,7 +27,7 @@ import { Thread } from "../thread/thread";
  * note [D281]. `chat`: the note's, as Rust read it; until it has one the chat is a round button, and Rust makes it on
  * first use. A note on Home has one too, on the new chat's picked agent, and it comes into the session with it [D287].
  */
-export function NoteWithChat({ owner, note, chat, offline, onChat, children }: { owner: string; note: string; chat: string | null; offline: boolean; onChat: (id: string) => void; children: (ask: (draft: Draft) => void) => ReactNode }) {
+export function NoteWithChat({ owner, note, chat, active, offline, onChat, children }: { owner: string; note: string; chat: string | null; active: boolean; offline: boolean; onChat: (id: string) => void; children: (ask: (draft: Draft) => void) => ReactNode }) {
   const [kept, setLook] = useStored<DockLook>("notes.dock", "compact");
   // A new chat's id while Rust makes it: its composer shows at once, sending once it's in.
   const [starting, setStarting] = useState<string | null>(null);
@@ -53,6 +53,7 @@ export function NoteWithChat({ owner, note, chat, offline, onChat, children }: {
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     setWanted(true);
+    setError(null);
     if (kept === "minimised") setLook("compact");
     if (chat && !how) return then?.(chat);
     if (starting) return;
@@ -68,12 +69,13 @@ export function NoteWithChat({ owner, note, chat, offline, onChat, children }: {
     }
     const callback = then ?? pendingThen.current ?? undefined;
     pendingThen.current = null;
-    setError(null);
     const id = reopen ? how.reopen : newId();
     // A reopened chat replaces the one shown once Rust has it, so it never shows empty.
-    if (!reopen) setStarting(id);
+    // Its composer's own commands wait till Rust has made it.
+    if (!reopen) (holdRuns(id), setStarting(id));
     const args = reopen ? [id, "--open", ...projectArgs] : [id, ...(how ? [how] : []), ...(pick ?? [])];
     void daemonRun(["note", owner, "chat", note, ...args]).then((reply) => {
+      if (!reopen) releaseRuns(id, !reply.ok);
       if (!live.current) return;
       setStarting(null);
       if (!reply.ok) return setError(failure(reply));
@@ -88,7 +90,7 @@ export function NoteWithChat({ owner, note, chat, offline, onChat, children }: {
   }, [modelsLoading]); // eslint-disable-line react-hooks/exhaustive-deps
   const id = starting ?? chat;
   const row = useRow(id ?? undefined);
-  const source = useMemo(() => (chat ? sideSource(chat) : undefined), [chat]);
+  const source = useMemo(() => (chat ? sideSource(chat, active) : undefined), [chat, active]);
   return (
     <div data-slot="note-with-chat" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {children((draft) => open(undefined, (id) => putBack(id, "", true, draft)))}
@@ -107,7 +109,7 @@ export function NoteWithChat({ owner, note, chat, offline, onChat, children }: {
           </>
         }
       >
-        {error ? <ErrorLine size="sm" error={error} className="p-4" /> : id && <ChatThread key={id} id={id} made={id === chat} offline={offline} />}
+        {error ? <ErrorLine size="sm" error={error} className="p-4" /> : id && <ChatThread key={id} id={id} made={id === chat} active={active} offline={offline} />}
       </ChatDock>
     </div>
   );
@@ -146,11 +148,12 @@ function ChatHistory({ owner, id, onOpen }: { owner: string; id: string | null; 
 
 /**
  * The chat's thread over its composer, as the dock lays the review chat's out: followed live beside the session's own
- * thread. `made`: Rust has made it; until then the composer alone, sending once it's in.
+ * thread while its tab is the one shown (`active`). `made`: Rust has made it; until then the composer alone, sending
+ * once it's in.
  */
-function ChatThread({ id, made, offline }: { id: string; made: boolean; offline: boolean }) {
+function ChatThread({ id, made, active, offline }: { id: string; made: boolean; active: boolean; offline: boolean }) {
   const row = useRow(id);
-  const source = useMemo(() => sideSource(id), [id]);
+  const source = useMemo(() => sideSource(id, made && active), [id, made, active]);
   const shown = useSyncExternalStore(source.subscribe, source.get);
   // A message on its way shows under the thread until Rust's has it, as the session's does.
   const sending = useSending(id);
