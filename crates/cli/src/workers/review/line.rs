@@ -1,6 +1,7 @@
 //! A review's words: the counts its messages say, and the line its worker's result carries.
 
 use brigadier_core as core;
+use brigadier_frames::log;
 use serde_json::Value;
 use std::path::Path;
 
@@ -18,21 +19,60 @@ pub(super) fn cut(mut s: String, most: usize) -> String {
     s
 }
 
+/// An active review's phase, and minutes in it since `state_at`; None once it's over.
+fn phase(r: &Value) -> Option<(&'static str, u64)> {
+    let word = match r["state"].as_str()? {
+        "glancing" => "Glancing",
+        "running" | "sending" => "Reviewing",
+        "sent" => "Fixing",
+        _ => return None,
+    };
+    let at = r["state_at"].as_u64().unwrap_or(0);
+    Some((
+        word,
+        log::now_ms().saturating_sub(at) / 60_000 * u64::from(at > 0),
+    ))
+}
+
 /// A worker's review while it runs or its fix pass does, its row's one line in place of its own
-/// [D48, D60, D63]: "Reviewing · Opus 5.5 High", its reviewer and effort. None otherwise: the
-/// result is on its page [D64].
+/// [D48, D60, D63]: "Reviewing · Opus 5.5 High · 4 min", its phase, reviewer, effort and time in
+/// it. None otherwise: the result is on its page [D64].
 pub(crate) fn live(data: &Path, r: &Value) -> Option<String> {
-    if !matches!(r["state"].as_str()?, "running" | "sending" | "sent") {
-        return None;
-    }
+    let (word, mins) = phase(r)?;
     let by = (r["by"].as_str()).and_then(|by| super::link(data, by));
     let effort = (by.as_ref()).and_then(|x| x.ran["effort"].as_str().map(crate::routing::level));
     let by = by.map(|x| super::deliver::name(&x));
-    let who: Vec<String> = [by, effort].into_iter().flatten().collect();
-    Some(match who.is_empty() {
-        true => "Reviewing".into(),
-        false => format!("Reviewing · {}", who.join(" ")),
-    })
+    let who = [by, effort]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let who = (!who.is_empty() && word == "Reviewing").then(|| format!(" · {who}"));
+    let mins = (mins > 0).then(|| format!(" · {mins} min"));
+    Some(format!(
+        "{word}{}{}",
+        who.unwrap_or_default(),
+        mins.unwrap_or_default()
+    ))
+}
+
+/// The same for its lead: "in review by w12, reviewing for 4 min · Opus 5.5 · 0 compactions ·
+/// `brigadier read w12`".
+pub(crate) fn now(data: &Path, r: &Value) -> Option<String> {
+    let (word, mins) = phase(r)?;
+    let at = format!("{} for {mins} min", word.to_lowercase());
+    let Some(by) = r["by"].as_str().filter(|b| !b.is_empty()) else {
+        return Some(format!("in review, {at}"));
+    };
+    let model = super::link(data, by).map(|x| format!(" · {}", super::deliver::name(&x)));
+    let f = core::fold(&core::session_dir(data, by), true).map(|f| f.fold.compactions);
+    let n = f.map_or(String::new(), |n| {
+        format!(" · {n} compaction{}", if n == 1 { "" } else { "s" })
+    });
+    Some(format!(
+        "in review by {by}, {at}{}{n} · `brigadier read {by}`",
+        model.unwrap_or_default()
+    ))
 }
 
 /// How a turn ended, in the reviewer's or fix turn's words.

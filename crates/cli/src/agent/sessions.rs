@@ -54,9 +54,11 @@ pub(super) fn sessions(
             .as_ref()
             .is_none_or(|s| r["space"] == *s || r["id"] == me)
     });
-    // How many it started and how many run now, whatever the limit lists [D18].
-    let running = mine.values().filter(|w| *w == "running").count();
-    let counts = json!({"started": mine.len(), "running": running});
+    // How many it started, run now, are in review or wait, whatever the limit lists [D18].
+    let count = |p: &str| mine.values().filter(|w| w.starts_with(p)).count();
+    let (running, review, waiting) = (count("running"), count("in review"), count("waiting"));
+    let counts =
+        json!({"started": mine.len(), "running": running, "in_review": review, "waiting": waiting});
     let rank = |r: &Value| (r["id"] != me, !mine.contains_key(str_of(r, "id")));
     let newest = |r: &Value| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0));
     rows.sort_by_key(|r| (rank(r), newest(r)));
@@ -76,6 +78,9 @@ pub(super) fn sessions(
                 let receipt = w["receipt"].as_str().map(crate::routing::no_email);
                 (s["outcome"], s["receipt"]) = (w["word"].clone(), receipt.into());
                 (s["why"], s["review"]) = (w["why"].clone(), w["review"].clone());
+                // Its time, context, compactions, rebirths and cost, while it's out.
+                let out = (mine.get(str_of(r, "id"))).is_some_and(|w| ["running", "in review"].iter().any(|p| w.starts_with(p)));
+                s["now"] = (out.then(|| crate::workers::now(data, str_of(r, "id")))).flatten().into();
                 let link = crate::workers::link(data, str_of(r, "id"));
                 // A review you started: its reviewer, hidden above, and where it stands [D48].
                 if let Some(by) = (link.as_ref())
@@ -99,7 +104,13 @@ pub(super) fn sessions(
         .collect();
     let mut head = you["text"].as_str().unwrap_or("").to_string();
     if !mine.is_empty() {
-        head += &format!("Your workers: {} started, {running} running\n", mine.len());
+        let more = [(review, "in review"), (waiting, "waiting")]
+            .map(|(n, w)| (n > 0).then(|| format!(", {n} {w}")));
+        head += &format!(
+            "Your workers: {} started, {running} running{}\n",
+            mine.len(),
+            more.into_iter().flatten().collect::<String>()
+        );
     }
     // A review of your own work or plan, which has no worker row to go under [D48].
     let mut own: Vec<String> = (reviewers.iter())
@@ -187,6 +198,9 @@ fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
     }
     if let Some(r) = s["review"].as_str() {
         line += &format!("    Review: {r}\n");
+    }
+    if let Some(n) = s["now"].as_str() {
+        line += &format!("    Now: {n}\n");
     }
     line
 }

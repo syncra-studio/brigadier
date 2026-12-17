@@ -122,9 +122,21 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
             let by = (records.iter())
                 .filter(|x| switch(x) && x["review"]["of"] == wid)
                 .max_by_key(|x| x["at"].as_u64().unwrap_or(0));
-            let standing = match (r["state"] == "started" && !back, r["review"]["of"].as_str()) {
-                (false, _) => Standing::Back,
-                (true, Some(of)) if switch(r) => Standing::Reviewing(of.into()),
+            // A review that holds its result now, by its own link, whatever its records say.
+            let link = std::fs::read(dir.with_file_name(wid).join("worker.json")).ok();
+            let link: Value = link
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+            let held = matches!(
+                link["review"]["state"].as_str(),
+                Some("glancing" | "running" | "sending" | "sent")
+            );
+            let held = (link["review"]["by"].as_str()).filter(|b| held && !b.is_empty());
+            let started = r["state"] == "started" && !back;
+            let standing = match (started, r["review"]["of"].as_str(), held) {
+                (true, Some(of), _) if switch(r) => Standing::Reviewing(of.into()),
+                (_, _, Some(by)) => Standing::Reviewed(by.into()),
+                (false, _, _) => Standing::Back,
                 _ => match by.and_then(|b| b["wid"].as_str()) {
                     Some(by) => Standing::Reviewed(by.into()),
                     None => Standing::Working,

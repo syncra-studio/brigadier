@@ -99,9 +99,17 @@ fn until(
         // One's own workers' results and asks reach it by themselves, so a wait on them looks
         // once and returns: a wait in the background can't wake it with nothing new [D529, D599].
         if mine {
+            // Each one's review or its time, context, compactions, rebirths and cost so far.
+            let now = |id: &String| {
+                let review =
+                    workers::link(data, id).and_then(|l| workers::review_now(data, &l.review));
+                review
+                    .or_else(|| workers::now(data, id))
+                    .map_or(id.clone(), |n| format!("{id} ({n})"))
+            };
             let text = format!(
                 "Still working: {}. Its result and questions come to you by themselves, so end your turn.",
-                ids.join(", ")
+                ids.iter().map(now).collect::<Vec<_>>().join(", ")
             );
             return json!({"ok": true, "done": false, "state": state, "text": text});
         }

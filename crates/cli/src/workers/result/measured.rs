@@ -2,6 +2,7 @@
 //! build.
 
 use brigadier_core::{self as core};
+use brigadier_frames::log;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::UNIX_EPOCH;
@@ -38,6 +39,81 @@ pub(super) fn summed_stat(cwd: &str, commits: &[String]) -> (String, String) {
         n(1)
     );
     (num, stat)
+}
+
+/// Its time at work over its whole life (ms): its ended turns, and the one running now.
+pub(crate) fn active(f: &core::fold::Fold) -> u64 {
+    let now = f
+        .turn
+        .as_ref()
+        .map_or(0, |t| log::now_ms().saturating_sub(t.ts));
+    f.windows
+        .iter()
+        .map(|(a, b)| b.saturating_sub(*a))
+        .sum::<u64>()
+        + now
+}
+
+/// Where a worker stands now, as Brigadier measures it: "12 min active · context 84k of 1000k ·
+/// 1 compaction · 0 rebirths · $1.23", its cost only where its CLI reports one [D74].
+pub(crate) fn now(data: &Path, id: &str) -> Option<String> {
+    Some(lived(
+        &core::fold(&core::session_dir(data, id), true).ok()?.fold,
+    ))
+}
+
+fn lived(f: &core::fold::Fold) -> String {
+    let k = |key: &str| (f.context.as_ref()).and_then(|c| c[key].as_u64().map(|n| n / 1000));
+    let ctx = match (k("used"), k("window")) {
+        (Some(u), Some(w)) => format!(" · context {u}k of {w}k"),
+        (Some(u), None) => format!(" · context {u}k"),
+        _ => String::new(),
+    };
+    let n = |n: u64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    let cost = f.cost_usd.map_or(String::new(), |c| format!(" · ${c:.2}"));
+    format!(
+        "{} min active{ctx} · {} · {}{cost}",
+        active(f) / 60_000,
+        n(f.compactions, "compaction"),
+        n(f.convs.len().saturating_sub(1) as u64, "rebirth")
+    )
+}
+
+/// One line of coaching where a worker on a job that isn't the one that drives apps drove them
+/// (`calls` computer calls, its browser and simulator ones counted here) and changed nothing: that
+/// job, as its routing names it now.
+fn drove(dir: &Path, spans: &[(u64, u64)], calls: usize) -> String {
+    let link: Option<Value> = crate::workers::read_json(&dir.join("worker.json"));
+    let words = ["computer", "simulator", "browser"];
+    let job = (dir.parent().and_then(Path::parent))
+        .and_then(|d| crate::routing::job_for(d, &words))
+        .filter(|j| !j.starts_with('<') && link.is_some_and(|l| l["ran"]["job"] != *j));
+    let Some(job) = job else {
+        return String::new();
+    };
+    let (mut ran, mut changed) = (HashSet::new(), false);
+    let _ = core::rewind::read_active(dir, |i| {
+        let at = i["ts"].as_u64().unwrap_or(0);
+        if i["kind"] != "tool" || !spans.iter().any(|s| (s.0..=s.1).contains(&at)) {
+            return;
+        }
+        let run = (i["step"] == "run").then(|| i["input"].as_str()).flatten();
+        let run = run.unwrap_or("");
+        if ["brigadier browser ", "brigadier sim "]
+            .iter()
+            .any(|c| run.contains(c))
+        {
+            ran.insert(i["id"].to_string());
+        }
+        changed |= i["step"] == "edit" || run.contains("git commit");
+    });
+    let n = calls + ran.len();
+    match !changed && n >= 3 {
+        true => {
+            format!(" It changed no code yet drove apps {n} times: the {job} job is made for that.")
+        }
+        false => String::new(),
+    }
 }
 
 /// Millisecond mtime of `path`, or `None` if unreadable.
@@ -222,6 +298,11 @@ pub(super) fn measured_in(
             verbs.len() - looks
         );
     }
+    said += &format!(
+        ". Its whole life so far: {}.{}",
+        lived(f),
+        drove(dir, &spans, verbs.len())
+    );
     // Its last test or build, as the fold saw it [B-3], in this turn or one it carried on: none from
     // a later turn, when a `wait` writes this one while the next runs, nor an earlier one's.
     let began = spans.iter().map(|s| s.0).min().unwrap_or(from);
@@ -246,5 +327,5 @@ pub(super) fn measured_in(
         }
         None => "Checks: NONE — no test or build command recorded in this turn.\n".into(),
     };
-    (said + ".\n", checks)
+    (said + "\n", checks)
 }
