@@ -207,7 +207,8 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
     const { ratio, extraW, extraH } = shape;
     const [w, h] = window.getContentSize();
     const area = screen.getDisplayMatching(window.getBounds()).workArea;
-    const k = Math.min(1, (area.width - extraW) / (h - extraH), (area.height - extraH) / (w - extraW));
+    // Its size kept, but no narrower than its bar (the least width) and within the screen.
+    const k = Math.min(Math.max(1, (window.getMinimumSize()[0] - extraW) / (h - extraH)), (area.width - extraW) / (h - extraH), (area.height - extraH) / (w - extraW));
     const [tw, th] = [Math.round(extraW + (h - extraH) * k), Math.round(extraH + (w - extraW) * k)];
     shapes.set(window, { ...shape, ratio: 1 / ratio, turn: set.turned });
     window.setMinimumSize(1, 1);

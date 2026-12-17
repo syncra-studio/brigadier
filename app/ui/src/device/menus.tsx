@@ -152,7 +152,7 @@ export function useDetail(): (each: Shown, here?: string) => { detail: string; w
 /**
  * The device picker, which is also the switcher, one click opens a device (booting it first), short as `shortList`.
  */
-export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
+export function Picker({ devices, device, place, on, short }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions; short?: boolean }) {
   const { top, more } = shortList(devices);
   const ipads = more.filter((each) => each.name.startsWith("iPad"));
   const iphones = more.filter((each) => !ipads.includes(each));
@@ -173,8 +173,9 @@ export function Picker({ devices, device, place, on }: { devices: Shown[]; devic
   };
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule ps-2.5 pe-2 text-label outline-none hover:bg-fill data-popup-open:bg-fill">
-        <span data-slot="device-name" className="truncate font-medium">{device.name}</span>
+      <DropdownMenuTrigger title={`${device.name} · ${device.os}`} className={cx("flex h-control-sm min-w-0 items-center gap-1.5 rounded-capsule text-label outline-none hover:bg-fill data-popup-open:bg-fill", short ? "shrink-0 px-2" : "ps-2.5 pe-2")}>
+        {/* A narrow window's has its name for screen readers alone, still measured (tab.tsx). */}
+        <span data-slot="device-name" className={cx("truncate font-medium", short && "sr-only")}>{device.name}</span>
         <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("max-h-available min-w-64 overflow-y-auto", SURFACE)}>
@@ -448,7 +449,7 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
   );
 }
 
-export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & { place: Place }) {
+export function ViewMenu({ place, onTop, on, run }: Omit<MenuProps, "ios" | "flags"> & { place: Place; onTop?: { on: boolean; set: (on: boolean) => void } }) {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>{W.view}</DropdownMenuSubTrigger>
@@ -460,6 +461,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
         {item(W.pixelAccurate, () => run("pixel"), SHOWN.pixel)}
         <DropdownMenuSeparator />
         {place === "panel" && item(W.expand, on.expand)}
+        {onTop && item(W.stayOnTop(onTop.on), () => onTop.set(!onTop.on))}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.openIn}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className={SURFACE}>{places(place, on)}</DropdownMenuSubContent>
@@ -470,7 +472,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
 }
 
 /** The pill's More: Edit, Device and View (Screenshot and Record live on the bottom dock); off its screen, only Open in's places. */
-export function MoreMenu({ live, ios, action, flags, apps, app, place, on, run, className }: MenuProps & { live: boolean; action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; className?: string }) {
+export function MoreMenu({ live, ios, action, flags, apps, app, place, onTop, on, run, className }: MenuProps & { live: boolean; action: boolean; apps: { id: string; name: string }[]; app?: string; place: Place; onTop?: { on: boolean; set: (on: boolean) => void }; className?: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<TooltipIconButton tooltip="More" size="icon-md" className={className} />}>
@@ -481,7 +483,7 @@ export function MoreMenu({ live, ios, action, flags, apps, app, place, on, run, 
           <>
             <EditMenu ios={ios} flags={flags} on={on} run={run} />
             <DeviceMenu ios={ios} action={action} flags={flags} apps={apps} app={app} on={on} run={run} />
-            <ViewMenu place={place} on={on} run={run} />
+            <ViewMenu place={place} onTop={onTop} on={on} run={run} />
           </>
         )}
       </DropdownMenuContent>

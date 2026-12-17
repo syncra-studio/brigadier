@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type RefObject } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -22,8 +22,8 @@ type Failed = { name: string; error: string };
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const isApp = (name: string) => /\.(app|apk)$/i.test(name);
 
-export function useDeviceDrop(device: { id: string; platform: string }, chat: string | undefined, enabled: boolean) {
-  const zone = useRef<HTMLDivElement>(null);
+/** `zone`: the view's own element, whose ref it shares (tab.tsx sizes a window by it too). */
+export function useDeviceDrop(device: { id: string; platform: string }, chat: string | undefined, enabled: boolean, zone: RefObject<HTMLDivElement | null>) {
   const over = useFilesOver(zone) && enabled;
   const [work, setWork] = useState<Work | null>(null);
   const [failed, setFailed] = useState<Failed[]>([]);
@@ -47,7 +47,6 @@ export function useDeviceDrop(device: { id: string; platform: string }, chat: st
 
   const handlers = enabled
     ? {
-        ref: zone,
         "data-drop": "device",
         onDragOver: (event: DragEvent) => {
           if (!files(event)) return;

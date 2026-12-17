@@ -54,6 +54,8 @@ export type BarProps = {
   logs: { shown: boolean; toggle: () => void };
   /** A window's Stay on top, as it is now. */
   onTop?: { on: boolean; set: (on: boolean) => void };
+  /** A narrow window's bar folds (tab.tsx): 1 drops the device's name, 2 also moves Open in and Stay on top under More. */
+  fold?: number;
   on: DeviceActions;
   run: (name: KeyName) => void;
   side?: Side;
@@ -63,14 +65,14 @@ export type BarProps = {
  * The one bar ("Bare phone, v3"), in every place: the picker (not in a PiP), the device's buttons, Pick element,
  * Controls, Open in, and in a window Stay on top. Its buttons grey while the device has no screen.
  */
-export function DeviceBar({ devices, device, place, live, flags, apps, app, action, point, logs, onTop, on, run, side = "bottom" }: BarProps) {
+export function DeviceBar({ devices, device, place, live, flags, apps, app, action, point, logs, onTop, fold = 0, on, run, side = "bottom" }: BarProps) {
   const ios = device.platform === "ios";
   const grey = !live && "pointer-events-none opacity-disabled";
   return (
     <div data-slot="device-bar" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-0.5 rounded-capsule p-0.5", SURFACE)}>
       {place !== "pip" && (
         <>
-          <Picker devices={devices} device={device} place={place} on={on} />
+          <Picker devices={devices} device={device} place={place} on={on} short={fold > 0} />
           <Line />
         </>
       )}
@@ -97,20 +99,22 @@ export function DeviceBar({ devices, device, place, live, flags, apps, app, acti
           </span>
         )}
         <Line />
-        <Controls ios={ios} device={device.id} flags={flags} apps={apps} app={app} action={action} place={place} live={live} logs={logs} on={on} run={run} side={side} />
+        <Controls ios={ios} device={device.id} flags={flags} apps={apps} app={app} action={action} place={place} live={live} logs={logs} onTop={onTop} on={on} run={run} side={side} />
       </span>
-      <Line />
-      <OpenIn place={place} on={on} className="rounded-capsule" />
-      {onTop && (
-        <Icon side={side} tip={W.stayOnTop(onTop.on)} pressed={onTop.on} onClick={() => onTop.set(!onTop.on)}>
-          <Pin />
-        </Icon>
-      )}
+      <span data-fold className={cx("flex shrink-0 items-center gap-0.5", fold > 1 && "hidden")}>
+        <Line />
+        <OpenIn place={place} on={on} className="rounded-capsule" />
+        {onTop && (
+          <Icon side={side} tip={W.stayOnTop(onTop.on)} pressed={onTop.on} onClick={() => onTop.set(!onTop.on)}>
+            <Pin />
+          </Icon>
+        )}
+      </span>
     </div>
   );
 }
 
-type ControlsProps = { ios: boolean; device: string; flags: Flags; apps: { id: string; name: string }[]; app?: string; action: boolean; place: Place; live: boolean; logs: BarProps["logs"]; on: DeviceActions; run: (name: KeyName) => void; side: Side };
+type ControlsProps = { ios: boolean; device: string; flags: Flags; apps: { id: string; name: string }[]; app?: string; action: boolean; place: Place; live: boolean; logs: BarProps["logs"]; onTop: BarProps["onTop"]; on: DeviceActions; run: (name: KeyName) => void; side: Side };
 
 /**
  * Controls: one flat popover, every everyday control in sight, no submenus; the rest under More. Its rows are the
@@ -118,7 +122,7 @@ type ControlsProps = { ios: boolean; device: string; flags: Flags; apps: { id: s
  * Center, it stays open while the user sets things, each showing its new state; only what leaves it closes it: Device
  * Hub, the logs, and a pick under More.
  */
-function Controls({ ios, device, flags, apps, app, action, place, live, logs, on, run: press, side }: ControlsProps) {
+function Controls({ ios, device, flags, apps, app, action, place, live, logs, onTop, on, run: press, side }: ControlsProps) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<Toggles | null>(null);
   const [names, setNames] = useState<string[] | null>(null);
@@ -246,7 +250,7 @@ function Controls({ ios, device, flags, apps, app, action, place, live, logs, on
             <TooltipIconButton tooltip={logs.shown ? T.hideLogs : T.showLogs} size="icon-md" pressed={logs.shown} className={cx("rounded-capsule", logs.shown && "bg-fill")} onClick={() => (close(), logs.toggle())}>
               <Terminal />
             </TooltipIconButton>
-            <MoreMenu live={live} ios={ios} action={action} flags={flags} apps={apps} app={app} place={place} on={more} run={run} className="rounded-capsule" />
+            <MoreMenu live={live} ios={ios} action={action} flags={flags} apps={apps} app={app} place={place} onTop={onTop} on={more} run={run} className="rounded-capsule" />
           </section>
         </div>
       </PopoverContent>

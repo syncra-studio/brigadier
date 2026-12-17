@@ -148,9 +148,9 @@ export function DeviceTab({
   const onButton = acts ? on.bodyButton : undefined;
   const [showLogs, setShowLogs] = useState(false);
   const own = useRef<HTMLDivElement>(null);
-  const onTop = useWindowFit(place, own, zoom !== "fit");
+  const { onTop, fold } = useWindowFit(place, own, zoom !== "fit");
   // A file from Finder dropped anywhere on the view installs or adds it (drop.tsx); the gallery's views have no device.
-  const drop = useDeviceDrop(device, chat, acts && Boolean(on.control));
+  const drop = useDeviceDrop(device, chat, acts && Boolean(on.control), own);
 
   // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.
   function keys(event: KeyboardEvent<HTMLDivElement>) {
@@ -223,6 +223,7 @@ export function DeviceTab({
       point={point}
       logs={{ shown: showLogs, toggle: () => setShowLogs(!showLogs) }}
       onTop={onTop}
+      fold={fold}
       on={on}
       run={run}
       side={side}
@@ -287,15 +288,20 @@ export function DeviceTab({
   );
 }
 
-/** The most of a device's name a window at its smallest shows, in CSS pixels. */
+/** The most of a device's name a window's bar shows, in CSS pixels. */
 const NAME = 160;
 
 /**
- * Its own window kept to the phone (app/main/device-windows.ts): a window's resize keeps the phone's shape, the bar's
- * width the least it goes to, and Stay on top (on at first); a PiP's window is just the size of what it shows.
+ * Its own window kept to the phone (app/main/device-windows.ts): a window's resize keeps the phone's shape, the folded
+ * bar's width the least it goes to, and Stay on top (on at first); a PiP's window is just the size of what it shows. As
+ * the window narrows, its bar first drops the device's name (the window's title has it), then folds Open in and Stay on
+ * top under More (`fold`), so a phone resizes over the screen's whole range.
  */
 function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>, zoomed: boolean) {
   const [top, setTop] = useState(true);
+  const [fold, setFold] = useState(0);
+  // What folds away, measured while shown: the name's room in the picker, and the end buttons.
+  const folds = useRef({ name: 0, end: 0 });
   useEffect(() => void (place === "window" && window.brigadier?.deviceWindowSet?.({ top })), [place, top]);
   useEffect(() => {
     const root = own.current;
@@ -309,25 +315,31 @@ function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>, zoome
       // The phone's own shape: its box takes the stage's, the drawn phone centred in it.
       const box = root.querySelector<HTMLElement>(".device-box");
       const phone = box?.getBoundingClientRect();
-      const bar = root.querySelector("[data-slot=device-bar]")?.getBoundingClientRect();
+      const bar = root.querySelector("[data-slot=device-bar]");
       if (!stage?.height || !phone?.height || !bar) return;
       const extraH = innerHeight - stage.height;
-      // The least is the bar with its device name shown up to NAME, whatever of it shows now, so it doesn't grow as a
-      // wider window shows more of the name; plus the screen's padding either side.
-      const name = root.querySelector("[data-slot=device-name]");
-      const shown = name?.getBoundingClientRect().width ?? 0;
+      // The bar folded is the least, plus the screen's padding either side; the name shows whole (up to NAME) or not at all.
+      const name = root.querySelector<HTMLElement>("[data-slot=device-name]");
+      const end = root.querySelector("[data-fold]")?.getBoundingClientRect().width;
+      // The name and its gap, and the picker's start padding past a bare chevron's (menus.tsx); the end and its gap.
+      if (fold === 0) folds.current.name = (name?.getBoundingClientRect().width ?? 0) + 8;
+      if (fold < 2 && end) folds.current.end = end + 2;
+      const now = (fold > 0 ? 0 : folds.current.name) + (fold > 1 ? 0 : folds.current.end);
+      // Its content's width, as the window may be narrower now.
+      const least = bar.scrollWidth - now + 24;
       // The text's own width: scrollWidth rounds, cutting a name a fraction too long.
       const text = document.createRange();
       if (name) text.selectNodeContents(name);
       const full = Math.min(name ? text.getBoundingClientRect().width : 0, NAME);
-      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(bar.width - shown + full + 24), x: stage.left, y: stage.top, zoomed } });
+      setFold(innerWidth >= least + folds.current.end + full + 8 ? 0 : innerWidth >= least + folds.current.end ? 1 : 2);
+      window.brigadier?.deviceWindowSet?.({ aspect: { ratio: Number(box?.dataset.ratio) || phone.width / phone.height, extraW: innerWidth - stage.width, extraH, minW: Math.ceil(least), x: stage.left, y: stage.top, zoomed } });
     };
     const sizes = new ResizeObserver(tell);
     sizes.observe(root);
     for (const each of root.querySelectorAll(".device-box, [data-slot=device-bar]")) sizes.observe(each);
     return () => sizes.disconnect();
-  }, [place, own, zoomed]);
-  return place === "window" ? { on: top, set: setTop } : undefined;
+  }, [place, own, zoomed, fold]);
+  return { onTop: place === "window" ? { on: top, set: setTop } : undefined, fold: place === "window" ? fold : 0 };
 }
 
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner className={cx(className, "motion-safe:animate-spin")} />;
