@@ -375,8 +375,8 @@ pub fn load(data: &Path, id: &str) -> io::Result<Spec> {
 /// A checkpoint's version: the normaliser's, and the fold's own shape (1: `limit_on`, [C40]; 2: a
 /// pick card is no turn's, [C78]; 3: the guard's new work, [D144]; 4: a child gone before printing
 /// fails its turn; 5: one open turn, messages waiting [D75]; 7: `heard` [N6]; 8: the first input's retry
-/// lineage; 9: the compaction cycle [D31]; 10: each end's edits, a background exit [#923]; 11: test exits [D17]).
-pub const FOLDED: u32 = norm::VERSION | 11 << 24;
+/// lineage; 9: the compaction cycle [D31]; 10: each end's edits, a background exit [#923]; 11: test exits [D17]; 12: cost [D74]).
+pub const FOLDED: u32 = norm::VERSION | 12 << 24;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Folded {

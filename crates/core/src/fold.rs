@@ -251,6 +251,12 @@ pub struct Fold {
     /// A worker's outcome notes, in order: its start, its reviews and its ends [D2038].
     #[serde(default)]
     pub outcomes: Vec<Value>,
+    /// What its CLIs reported it cost (USD), added up; None where none reported one [D74].
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
+    /// The last running total a CLI reported: a process's cost carries on across its turns.
+    #[serde(default)]
+    pub cost_last: f64,
 }
 
 impl Fold {
@@ -431,6 +437,17 @@ impl Fold {
                 self.resume.insert(backend, id);
             }
             "context" => self.reading(item),
+            // A CLI's cost is its process's running total, which a resumed process may carry on.
+            "usage" => {
+                if let Some(t) = item["usage"]["cost_usd"].as_f64() {
+                    let d = if t >= self.cost_last {
+                        t - self.cost_last
+                    } else {
+                        t
+                    };
+                    (self.cost_usd, self.cost_last) = (Some(self.cost_usd.unwrap_or(0.0) + d), t);
+                }
+            }
             "plan" => self.planned(&item["steps"]),
             "limits" => self.usage(item, ts),
             "limited" | "sign_in" | "unresumable" => self.limited(kind, item, ts),
