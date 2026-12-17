@@ -359,9 +359,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         // Lift with the composer while following, and hold still through a sheet's keyboard handoff.
         renderScrollComponent={renderScroll}
         contentContainerStyle={[styles.rows, { paddingTop: head }]}
-        // Anchored on the first row past the spacer, and only while the rows overflow: in a short chat a growing reply
-        // would push the rows over it down behind the composer.
-        maintainVisibleContentPosition={fills ? { minIndexForVisible: 1 } : undefined}
+        // Anchored on the first row (the list itself skips the spacer header), and only while the rows overflow: in a
+        // short chat a growing reply would push the rows over it down behind the composer.
+        maintainVisibleContentPosition={fills ? { minIndexForVisible: 0 } : undefined}
         alwaysBounceVertical={false}
         onScroll={({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           from.current = e.contentOffset.y;

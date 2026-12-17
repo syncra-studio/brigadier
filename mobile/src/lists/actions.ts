@@ -257,11 +257,11 @@ const hide = (mac: string, rows: readonly Row[], on: boolean) => {
   for (const row of rows) next[on ? "add" : "delete"](`${mac}:${row.id}`);
   goneNow.set(next);
 };
-/** Rust's rows of `mac` came: one no longer there is gone for good; one its delete left things of shows again, with why. */
+/** Rust's rows of `mac` came: one no longer there is gone for good. */
 export function pruneGone(mac: string, rows: readonly Row[] | undefined) {
   const now = goneNow.get();
   if (!rows || !now.size) return;
-  const live = new Set(rows.filter((row) => !(row.lifecycle?.op === "delete" && row.lifecycle.left)).map((row) => `${mac}:${row.id}`));
+  const live = new Set(rows.map((row) => `${mac}:${row.id}`));
   const next = new Set([...now].filter((key) => !key.startsWith(`${mac}:`) || live.has(key)));
   if (next.size !== now.size) goneNow.set(next);
 }
