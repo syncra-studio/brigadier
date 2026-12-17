@@ -1,6 +1,6 @@
 //! The tab's app picker.
 
-use super::{WATCHES, android, lock, pause, verbs};
+use super::{WATCHES, android, lock, looks, pause, verbs};
 use crate::sim::holder;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -12,7 +12,10 @@ pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
         .get_or_insert_default()
         .get(req["watch"].as_str().unwrap_or(""))
     {
-        Some(w) if w.conn == conn => w.udid.clone(),
+        Some(w) if w.conn == conn && !looks(w) => w.udid.clone(),
+        Some(w) if w.conn == conn => {
+            return json!({"ok": false, "error": "Another chat's agent is using this device."});
+        }
         _ => return json!({"ok": false, "error": "not_watching"}),
     };
     let app = req["app"].as_str().unwrap_or("");
@@ -20,7 +23,7 @@ pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
     let Ok(Some(d)) = found else {
         return json!({"ok": false, "error": "The device went."});
     };
-    if holder::holder(&udid).is_some() {
+    if holder::driven(&udid) {
         pause(&udid);
     }
     let done = match &d.serial {

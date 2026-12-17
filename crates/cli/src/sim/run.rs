@@ -24,8 +24,8 @@ pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
                 return Err(HELP.into());
             }
             for (i, (flag, _)) in w.flag.iter().enumerate() {
-                if !["--expect", "--ms", "--for", "--app"].contains(flag) || w.json {
-                    return Err("Not sent: a step takes --expect or --ms, wait's --for, or open's --app; give --device outside the steps.".into());
+                if !["--expect", "--ms", "--for", "--app", "--edge"].contains(flag) || w.json {
+                    return Err("Not sent: a step takes --expect or --ms, wait's --for, open's --app or swipe's --edge; give --device outside the steps.".into());
                 }
                 if w.flag[..i].iter().any(|(f, _)| f == flag) {
                     return Err(format!("Not sent: a step gives {flag} twice; give it once."));
@@ -36,6 +36,9 @@ pub(super) fn parse(rest: &[&str]) -> Result<Vec<Vec<String>>, String> {
             }
             if w.get("--app").is_some() && w.verb != "open" {
                 return Err("Not sent: only an open step takes --app.".into());
+            }
+            if w.get("--edge").is_some() && w.verb != "swipe" {
+                return Err("Not sent: only a swipe step takes --edge.".into());
             }
             if w.verb == "wait" {
                 wait_for(&w)?;
@@ -155,7 +158,7 @@ pub(super) fn wait(
 fn afresh(owner: bool) -> &'static str {
     match owner {
         true => {
-            " (The owner had the device: this step read the screen afresh after their Continue.)"
+            " (The owner had the device: this step read the screen afresh once they pressed Resume agent.)"
         }
         false => "",
     }

@@ -51,20 +51,20 @@ fn read(path: &Path) -> Value {
         .unwrap_or_default()
 }
 
-/// The job whose line names the first of `words` that one names (custom jobs checked before
-/// seeded defaults), falling back to built-in `drive` for browser/simulator/computer driving,
+/// The job whose name or line names the first of `words` that one names (custom jobs checked
+/// before seeded defaults), falling back to built-in `drive` for browser/simulator/computer driving,
 /// else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
     let all = jobs::custom_first(jobs);
-    let line = |j: &Value| str_of(j, "for").to_lowercase();
+    let line = |j: &Value| format!("{} {}", str_of(j, "name"), str_of(j, "for")).to_lowercase();
     let found = (words.iter())
         .find_map(|w| all.iter().find(|j| line(j).contains(w)).copied())
         .or_else(|| {
             let driving = words
                 .iter()
-                .any(|w| matches!(*w, "computer" | "simulator" | "browser"));
+                .any(|w| matches!(*w, "computer" | "simulator" | "emulator" | "browser"));
             driving.then(|| jobs::by_id(jobs, jobs::DRIVE_ID)).flatten()
         });
     match found {

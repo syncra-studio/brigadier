@@ -26,10 +26,10 @@ fn answer(v: Value) -> Result<Value, String> {
     }
 }
 
-/// `create ios|android [--model "<name>"] [--os "<version>"] [--choices]`.
+/// `create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]`.
 pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
     let Some(platform @ ("ios" | "android")) = w.rest.first().copied() else {
-        return Err("Not sent: brigadier sim create ios|android [--model \"<name>\"] [--os \"<version>\"] [--choices].".into());
+        return Err("Not sent: brigadier sim create ios|android [--model \"<name>\"] [--os \"<version>\"] [--name \"<name>\"] [--choices].".into());
     };
     let choices = answer(create::create(
         data,
@@ -87,7 +87,7 @@ pub(super) fn create(data: &Path, w: &Words) -> Result<String, String> {
     ))?;
     let made = answer(create::create(
         data,
-        &json!({"platform": platform, "runtime": runtime["id"], "kind": kind["id"]}),
+        &json!({"platform": platform, "runtime": runtime["id"], "kind": kind["id"], "name": w.get("--name")}),
     ))?;
     let id = made["device"].as_str().unwrap_or("");
     Ok(format!(
@@ -188,6 +188,7 @@ pub(super) fn run(
         answer(crate::sim::control::control(data, &req))
     };
     match w.verb {
+        "set" => conditions(d, &control),
         "wait" => batch::wait(data, here, me, d, w, live::taken(u)),
         "apps" => apps(d),
         "uninstall" => {
@@ -264,11 +265,16 @@ pub(super) fn run(
                     "Not sent: {path} isn't a file at an absolute path."
                 ));
             }
-            control(json!({"control": "addMedia", "path": path}))?;
-            Ok(format!(
-                "Sent: added {path} to {}; open Photos or Files on it to see it.",
-                d.name
-            ))
+            if path.to_lowercase().ends_with(".apk") {
+                return Err(format!(
+                    "Not sent: {path} is an app: brigadier sim launch it."
+                ));
+            }
+            // As the panel's drop: a photo or video to the library, any other file to the front
+            // app's Documents (iOS) or Download (Android), never over one there.
+            let v = crate::sim::dropped::dropped(data, d, path)
+                .map_err(|e| e.replace("drop it again", "brigadier sim add-media it again"))?;
+            Ok(format!("Done: {}", v["text"].as_str().unwrap_or("")))
         }
         v => Err(format!("No verb `{v}`.")),
     }
@@ -292,6 +298,46 @@ fn running(d: &Device, app: &str) -> Option<bool> {
             }))
         }
     }
+}
+
+/// A bare `set`: the conditions this device takes, and what its switches read now, as the panel's menu.
+fn conditions(
+    d: &Device,
+    control: &dyn Fn(Value) -> Result<Value, String>,
+) -> Result<String, String> {
+    let names = control(json!({"control": "conditions"}))?;
+    let names: Vec<&str> = (names["names"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    let state = control(json!({"control": "toggles"}))?;
+    let now: Vec<String> = (state["state"].as_object().into_iter().flatten())
+        .map(|(k, v)| match (k.as_str(), v) {
+            (_, Value::Bool(on)) if k == "biometric" => {
+                format!("biometric enrolled {}", on_off(*on))
+            }
+            (_, Value::Bool(on)) => format!("{k} {}", on_off(*on)),
+            ("battery", b) => format!(
+                "battery {}% {}",
+                b["level"],
+                if b["charging"] == true {
+                    "charging"
+                } else {
+                    "unplugged"
+                }
+            ),
+            (_, v) => format!("{k} {}", v.as_str().unwrap_or("")),
+        })
+        .collect();
+    Ok(format!(
+        "{} takes brigadier sim set {}.\nIt reads now: {}. The others read nothing back here.",
+        d.name,
+        names.join("|"),
+        now.join(" · ")
+    ))
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 /// The apps the user installed: bundle id and name on iOS, package on Android.

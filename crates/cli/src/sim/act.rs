@@ -8,16 +8,18 @@ use super::{alert, helper};
 mod aim;
 mod buttons;
 mod fingers;
+mod record;
 pub(super) mod secrets;
 mod typed;
 use aim::{focused, landed, target};
 pub(super) use buttons::read_back;
+pub(super) use record::{record, turn_ended};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 use typed::typed;
 
-/// tap, swipe, type, key and button: refused on a stale ref, sent, settled, then proven or not.
+/// tap, swipe, type and key: refused on a stale ref, sent, settled, then proven or not.
 pub(super) fn act(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -200,14 +202,9 @@ pub(super) fn act(
             call(json!({"op": "button", "udid": u, "name": arg}))?;
             (format!("pressed {arg}"), None, armed)
         }
-        "key" => {
-            let armed = arm();
-            call(json!({"op": "keys", "udid": u, "combo": arg}))?;
-            (format!("pressed {arg}"), None, armed)
-        }
         _ => {
             let armed = arm();
-            call(json!({"op": "button", "udid": u, "name": arg}))?;
+            call(json!({"op": "keys", "udid": u, "combo": arg}))?;
             (format!("pressed {arg}"), None, armed)
         }
     };
@@ -224,7 +221,7 @@ fn send(
 ) -> Result<(), String> {
     // Taken over since the action began: its screen and refs may be gone.
     if super::live::taken(&d.udid) {
-        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
+        return Err("Stopped: the owner took this device over. Snapshot again once they press Resume agent: it waits for them.".into());
     }
     match &d.serial {
         Some(s) if d.android() => super::droid::input(data, here, d, s, req, wait),
@@ -327,7 +324,7 @@ pub(super) fn after(
         "alert" => Some("the alert button disappeared".to_string()),
         _ if own => Some("it changed state".into()),
         "swipe" if b.is_some_and(|b| moved(b, &now)) => Some("the content moved".into()),
-        "key" | "button" => b.and_then(|b| keyed(b, &now)).or_else(|| {
+        "key" => b.and_then(|b| keyed(b, &now)).or_else(|| {
             // Home, back and the switcher are proven by the screen they bring.
             let button = w.rest.first().is_some_and(|a| buttons::is(a));
             (button && !unchanged).then(|| "the screen changed".into())
