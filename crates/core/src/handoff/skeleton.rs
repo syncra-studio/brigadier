@@ -245,7 +245,7 @@ fn render(
     p: &Past,
     all: &[TurnBlock],
     ctx: &Context<'_>,
-    caps: (usize, usize, usize, usize),
+    caps: Caps,
 ) -> String {
     let id = spec.id.as_str();
     let (rules_cap, bank_cap, hist_cap, live_cap) = caps;
@@ -301,13 +301,20 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
         return minimal();
     }
     let all = blocks(spec, p);
-    let mut caps = (RULES, FACT_BANK, HISTORY, LIVE);
-    let mut out = render(spec, f, p, &all, ctx, caps);
-    // Fit to the destination model's token room: trim history -> fact bank -> rules -> live body.
+    let caps = (RULES, FACT_BANK, HISTORY, LIVE);
+    fit(room, caps, |caps| render(spec, f, p, &all, ctx, caps)).unwrap_or_else(minimal)
+}
+
+type Caps = (usize, usize, usize, usize);
+
+/// What `draw` renders within `room` tokens, its caps trimmed history -> fact bank -> rules ->
+/// live body till it fits; none when even the least doesn't.
+fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
+    let mut out = draw(caps);
     for _ in 0..12 {
         let used = super::estimate::tokens(&out);
         if used <= room {
-            return out;
+            return Some(out);
         }
         let over = (used - room).saturating_mul(3).max(1_024);
         match caps {
@@ -317,20 +324,17 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
             (_, _, _, l) if l > 512 => caps.3 = l.saturating_sub(over).max(512),
             _ => break,
         }
-        out = render(spec, f, p, &all, ctx, caps);
+        out = draw(caps);
     }
-    if super::estimate::tokens(&out) <= room {
-        out
-    } else {
-        minimal()
-    }
+    (super::estimate::tokens(&out) <= room).then_some(out)
 }
 
-/// Emergency post-compaction recovery block: never reads any CLI's compaction summary text.
+/// Emergency post-compaction recovery block: never reads any CLI's compaction summary text. It
+/// fits in half the room a fresh hand-off has, the other half left to what the compaction kept,
+/// so it never fills the conversation back up to its next compaction.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let id = spec.id.as_str();
     let all = blocks(spec, p);
-    let (spilled, recent) = split_history(&all, RECOVERY_HISTORY);
     let ctx = Context {
         why: "",
         from: "",
@@ -339,10 +343,18 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
         ahead: false,
         was: None,
     };
-    let (bank, dropped) = fact_bank(spilled, FACT_BANK);
-    format!(
-        "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n{}{bank}\n=== 3. RECENT CONVERSATION SKELETON ===\n{recent}{}",
-        rules(spec, p, dropped, RULES),
-        live(spec, f, p, &ctx, LIVE)
-    )
+    let room = super::room::room(spec, f, crate::rebirth::backend(spec, f), None, "") / 2;
+    let draw = |(rules_cap, bank_cap, hist_cap, live_cap): Caps| {
+        let (spilled, recent) = split_history(&all, hist_cap);
+        let (bank, dropped) = fact_bank(spilled, bank_cap);
+        format!(
+            "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n{}{bank}\n=== 3. RECENT CONVERSATION SKELETON ===\n{recent}{}",
+            rules(spec, p, dropped, rules_cap),
+            live(spec, f, p, &ctx, live_cap)
+        )
+    };
+    let caps = (RULES, FACT_BANK, RECOVERY_HISTORY, LIVE);
+    fit(room, caps, draw).unwrap_or_else(|| {
+        format!("[Brigadier, after this compaction: `brigadier read {id} --note` shows session {id}'s rules, conversation and live state.]")
+    })
 }
