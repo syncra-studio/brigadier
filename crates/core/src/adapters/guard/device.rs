@@ -8,16 +8,31 @@ use std::path::Path;
 
 /// Its refusal, naming the command and the `brigadier sim` verbs that do it.
 fn refusal(what: &str, verbs: &[&str]) -> String {
-    // `brigadier sim tap`, `type` or `swipe`.
+    shell(&format!("`{what}`"), &sim_verbs(verbs))
+}
+
+/// A shell command's refusal, its `--asked` a comment at its end.
+fn shell(what: &str, way: &str) -> String {
+    outside(what, way, "end the command with `# --asked`")
+}
+
+/// `brigadier sim tap`, `type` or `swipe`.
+pub fn sim_verbs(verbs: &[&str]) -> String {
     let mut named: Vec<String> = verbs.iter().map(|v| format!("`{v}`")).collect();
     named[0] = format!("`brigadier sim {}`", verbs[0]);
     let last = named.pop().unwrap_or_default();
-    let way = match named.is_empty() {
+    match named.is_empty() {
         true => last,
         false => format!("{} or {last}", named.join(", ")),
-    };
+    }
+}
+
+/// The refusal of `what`, a device run outside Brigadier, naming the `way` Brigadier does it;
+/// `add` says how the agent's `--asked` goes in.
+pub fn outside(what: &str, way: &str, add: &str) -> String {
     format!(
-        "Refused: `{what}` runs a device outside Brigadier, where the user can't follow or take over. Use {way}; `brigadier help sim` says how. Only if the user asked you in this session to do it outside Brigadier, end the command with `# --asked \"<their words, as they wrote them>\"`."
+        "Refused: {what} runs a device outside Brigadier, where the user can't follow or take over. Use {way}; `brigadier help sim` says how. Only if the user asked you in this session to do it outside Brigadier, {add} and, {}.",
+        super::asked::QUOTE
     )
 }
 
@@ -26,8 +41,8 @@ pub fn drives(command: &str) -> Option<String> {
     super::started(command, &program, 0, cfg!(windows))
 }
 
-/// `drives`, unless the command quotes after `--asked` three or more words the user wrote in
-/// session `dir` [D21]: `open -a Simulator # --asked "open the real simulator"`.
+/// `drives`, unless the command quotes after `--asked` what `asked::user_asked` takes from session
+/// `dir` [D21]: `open -a Simulator # --asked "open the real simulator"`.
 pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
     let why = drives(command)?;
     // Up to its closing quote, as a wrapper may follow it (Claude's `eval '…' < /dev/null && …`),
@@ -41,12 +56,46 @@ pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
         }
     });
     match quote {
-        Some(q) if dir.is_some_and(|d| crate::archive::user_asked(d, &q)) => None,
-        Some(_) => Some(format!(
-            "Those aren't three or more words the user wrote in this session. {why}"
-        )),
+        Some(q) if dir.is_some_and(|d| super::asked::user_asked(d, &q)) => None,
+        Some(_) => Some(format!("{}{why}", super::asked::NOT_QUOTED)),
         None => Some(why),
     }
+}
+
+/// An MCP tool that boots, opens, runs on, shuts down, creates, deletes or erases a simulator or
+/// emulator, by its name: such a verb, then such a noun. XcodeBuildMCP's `boot_sim`, `open_sim`,
+/// `erase_sims` and `build_run_sim` (which opens Apple's window), ios-simulator-mcp's
+/// `open_simulator`, an Android server's `start_emulator`. Building, installing, launching an app
+/// and logs pass. The way past is the shell, where `--asked` goes.
+/// shortcut: told by the tool's name, `mcp__<server>__` cut; upgrade if one slips past.
+pub fn mcp(tool: &str) -> Option<String> {
+    let name = tool
+        .rsplit("__")
+        .next()
+        .unwrap_or(tool)
+        .to_ascii_lowercase();
+    let words: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    let verb = |w: &str| {
+        let verbs = [
+            "boot", "open", "run", "start", "launch", "shutdown", "stop", "kill",
+        ];
+        verbs.contains(&w) || ["create", "delete", "erase"].contains(&w)
+    };
+    let noun = |w: &str| {
+        let nouns = [
+            "sim",
+            "sims",
+            "simulator",
+            "simulators",
+            "emulator",
+            "emulators",
+        ];
+        nouns.contains(&w) || ["avd", "avds"].contains(&w)
+    };
+    let lifecycle = (words.windows(2)).any(|p| verb(p[0]) && noun(p[1]));
+    let way = sim_verbs(&["boot", "launch", "shutdown", "create", "erase"]);
+    let add = "do it in the shell instead, ending the command with `# --asked`";
+    lifecycle.then(|| outside(&format!("`{tool}`"), &way, add))
 }
 
 /// Apple's Simulator or Device Hub, or the Android emulator's own window, by its app's or
@@ -120,12 +169,57 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
             "delete" => Some(refusal("avdmanager delete", &["delete"])),
             _ => None,
         },
+        // `npx expo run:ios`: the program it runs.
+        "npx" | "bunx" => {
+            let next = verb(&mut words, &["-p", "--package"])?;
+            program(&next, words.collect::<Vec<_>>().into_iter())
+        }
+        "expo" | "react-native" => run_ios(file, words.collect()),
         "simctl" => simctl(&mut words),
         "idb" => idb(&mut words),
         "adb" => adb(&mut words),
         "scrcpy" => scrcpy(&mut words),
         _ => None,
     }
+}
+
+/// Expo's `run:ios` and React Native's `run-ios` open Apple's Simulator window for a simulator,
+/// whatever their flags (@expo/cli ensureSimulatorAppRunning.ts, cli-platform-apple
+/// runOnSimulator.ts); a phone, or Expo's `--device generic`, which only builds, opens none.
+/// shortcut: a device given by name is taken for a phone's; upgrade if a simulator's slips past.
+fn run_ios(file: &str, raw: Vec<String>) -> Option<String> {
+    let run = raw.iter().find(|w| !w.starts_with('-'))?;
+    if !matches!(
+        (file, run.as_str()),
+        ("expo", "run:ios") | ("react-native", "run-ios")
+    ) {
+        return None;
+    }
+    // A simulator's UDID, as `brigadier sim boot` gives: 8-4-4-4-12 hex digits.
+    let udid = |t: &str| {
+        t.len() == 36
+            && (t.char_indices()).all(|(i, c)| match i {
+                8 | 13 | 18 | 23 => c == '-',
+                _ => c.is_ascii_hexdigit(),
+            })
+    };
+    let (mut target, mut words) = (None, raw.iter());
+    while let Some(w) = words.next() {
+        let (flag, value) = w.split_once('=').unwrap_or((w, ""));
+        match flag {
+            "-h" | "--help" | "--list-devices" => return None,
+            "--simulator" => target = Some(String::new()),
+            "-d" | "--device" | "--udid" if !value.is_empty() => target = Some(value.into()),
+            "-d" | "--device" | "--udid" => {
+                let next = words.clone().next().filter(|v| !v.starts_with('-'));
+                target = Some(next.cloned().unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+    let way = "xcodebuild -destination 'platform=iOS Simulator,id=<UDID>' to build, then `brigadier sim launch /abs/path/App.app`";
+    let what = format!("`{file} {run}`, which opens Apple's Simulator window,");
+    (target.is_none_or(|t| t.is_empty() || udid(&t))).then(|| shell(&what, way))
 }
 
 /// A serial that isn't an emulator's (`R5CR12345`, `192.168.1.5:5555`) is a phone, not Brigadier's.
@@ -357,7 +451,7 @@ mod tests {
             "avdmanager list avd",
             "xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=X'",
             "./gradlew installDebug",
-            "npx expo run:ios; npx react-native run-android; flutter run",
+            "npx expo run:ios --device generic; npx react-native run-android; flutter run",
             "grep -rn 'simctl io' src",
             "brigadier sim screenshot",
             "brigadier start --title t \"Refuse xcrun simctl io booted screenshot and adb shell input tap\"",

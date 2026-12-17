@@ -94,10 +94,13 @@ fn main() {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
             process::exit(2);
         }
-        // A device opened, booted or driven past `brigadier sim`, unless the user asked.
+        // A device opened, booted or driven past `brigadier sim`, by the shell unless the user
+        // asked, or by an MCP tool.
         let session = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+        let tool = input["tool_name"].as_str().unwrap_or_default();
         if let Some(why) =
             brigadier_core::adapters::guard::device::refused(&command, session.as_deref())
+                .or_else(|| brigadier_core::adapters::guard::device::mcp(tool))
                 .filter(|_| sims_on())
         {
             eprintln!("{why}");

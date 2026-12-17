@@ -46,11 +46,19 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
             crate::mods::load_state(&crate::mods::mod_dir(d, "simulators")).is_none_or(|s| s.on)
         })
     };
-    if !cmd.is_empty()
-        && (claude::hooks::drives(cmd)
-            || guard::starts_agent(cmd).is_some()
-            || guard::steer::kills(cmd).is_some()
-            || (guard::device::refused(cmd, Some(&st.session_dir)).is_some() && sims()))
+    // An MCP tool that runs a device outside Brigadier: by ACP's `name`, else its title's
+    // (`boot_sim(simulatorId: …)`).
+    let title = s(tc, &["title"]).split('(').next().unwrap_or("");
+    let tool = tc["name"].as_str().unwrap_or(title);
+    let device = |cmd: &str| match cmd.is_empty() {
+        true => guard::device::mcp(tool).is_some(),
+        false => guard::device::refused(cmd, Some(&st.session_dir)).is_some(),
+    };
+    if (device(cmd) && sims())
+        || (!cmd.is_empty()
+            && (claude::hooks::drives(cmd)
+                || guard::starts_agent(cmd).is_some()
+                || guard::steer::kills(cmd).is_some()))
     {
         emit("brigadier.denied", json!({}));
         respond_perm(st, rid, deny_id);

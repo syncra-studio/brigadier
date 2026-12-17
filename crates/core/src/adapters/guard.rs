@@ -3,6 +3,7 @@
 //! account; another agent's skill runs through `brigadier skill run`, other work through a worker.
 //! Brigadier's own launches (hosts, `skill run`, workers) start no shell command, so pass by.
 
+pub mod asked;
 pub mod device;
 pub mod line;
 pub mod steer;
