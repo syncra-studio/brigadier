@@ -289,6 +289,13 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
     // One that doesn't really run is not installed: Install, never Sign in [D32].
     let exe = a.exe().filter(|exe| setup::runs(exe, cwd));
     out["path"] = exe.as_ref().map(|p| p.display().to_string()).into();
+    // A computer's login removed from Brigadier is never checked: with no added account to check,
+    // the agent reads as signed out [#1056].
+    let removed = chosen.is_none() && brigadier_core::account::login_off(data, a.name());
+    let exe = exe.filter(|_| !removed || !accounts::check_as_cached(data, a, cwd).0.is_empty());
+    if removed && exe.is_none() && out["path"].is_string() {
+        (out["signed_in"], out["account"], out["models"]) = (false.into(), "".into(), json!([]));
+    }
     if let Some(exe) = exe {
         // Its updater's newest version, looked up meanwhile: only a newer one offers Update. While a
         // setup run is open, checked every few seconds, the last one found stands.
@@ -313,7 +320,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                     break;
                 }
                 let (alt, alt_spec) = accounts::check_as_cached(data, a, cwd);
-                if tried.contains(&alt) {
+                if tried.contains(&alt) || (removed && alt.is_empty()) {
                     break;
                 }
                 tried.push(alt.clone());

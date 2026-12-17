@@ -71,6 +71,10 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
         &f.backend
     };
     let account = f.limit_on.clone().unwrap_or_default();
+    // A login Remove took is never checked [#1056].
+    if account.is_empty() && core::account::login_off(data, b) {
+        return Ok(());
+    }
     let model = (f.models.get(b).cloned())
         .or(spec.model.clone())
         .unwrap_or_default();

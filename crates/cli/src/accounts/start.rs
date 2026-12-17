@@ -89,7 +89,13 @@ pub(crate) fn writing(data: &Path, spec: Spec) -> Result<Spec, String> {
 /// The same, with what the check of its Use pick said, where one ran.
 pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     let v = load(data);
-    let id = v["use"][&spec.backend].as_str().unwrap_or("");
+    let id = v["use"][&spec.backend].as_str().unwrap_or("").to_string();
+    // A removed login is no fallback: the base placement starts from, as every screen names it [#1056].
+    let id = match v["logins_off"][&spec.backend].is_null() {
+        true => id,
+        false => base(data, &v, &spec.backend),
+    };
+    let id = id.as_str();
     let home = adapters::home_path("").display().to_string();
     let added = !id.is_empty() && accounts_of(&v, &spec.backend).iter().any(|(x, _)| x == id);
     let c = (added.then(|| agent(&spec.backend).ok()).flatten()).map(|a| check(a, data, id, &home));
@@ -98,14 +104,29 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
 }
 
 /// The base placement starts from, by the last word kept: the Use pick while it's added and not
-/// known unusable, else the computer's login, "" [D2082]. As `picked`, no CLI run.
+/// known unusable, else the computer's login, "", or with that removed the first added account
+/// not known unusable [D2082, #1056]. As `picked`, no CLI run.
 pub(crate) fn base_in(v: &Value, u: &Value, agent: &str) -> String {
     let id = v["use"][agent].as_str().unwrap_or("");
+    let ok = |id: &str| usage::usable_in(u, agent, id) != Some(false);
     let added = accounts_of(v, agent).iter().any(|(x, _)| x == id);
-    match added && usage::usable_in(u, agent, id) != Some(false) {
+    match added && ok(id) {
         true => id.into(),
+        false if !v["logins_off"][agent].is_null() => (accounts_of(v, agent).into_iter())
+            .map(|(x, _)| x)
+            .find(|x| ok(x))
+            .unwrap_or_default(),
         false => String::new(),
     }
+}
+
+/// Why a new `what` of `a` can't start when its computer's login was removed and no added account
+/// can take it [#1056].
+pub(crate) fn no_account(a: &dyn Adapter, what: &str) -> String {
+    format!(
+        "{} has no account signed in. Add one in Providers to start this {what}.",
+        a.label()
+    )
 }
 
 pub(crate) fn base(data: &Path, v: &Value, agent: &str) -> String {
@@ -182,9 +203,11 @@ pub(crate) fn fell_back(
         Ok(a) if spec.starts_on.is_none() => a,
         _ => return Ok(None),
     };
+    let removed = !v["logins_off"][a.name()].is_null();
     if id.is_empty() {
         return match login_ok(data, a) || to.is_some() {
             true => Ok(None),
+            false if removed => Err(no_account(a, what)),
             false => Err(format!(
                 "This computer's login ({}) is signed out. Sign in to start this {what}.",
                 a.label()
@@ -210,6 +233,10 @@ pub(crate) fn fell_back(
     }
     let own_ok = login_ok(data, a);
     match (own_ok, to) {
+        (false, None) if removed => Err(format!(
+            "{name} {why}, and {} has no other account. Add one in Providers to start this {what}.",
+            a.label()
+        )),
         (false, None) => Err(format!(
             "{name} {why}, and this computer's login is signed out. Sign in to start this {what}."
         )),
@@ -239,7 +266,14 @@ pub(crate) fn fell_back(
 /// OpenCode's free models run with no sign-in (proposed).
 pub(crate) fn login_ok(data: &Path, a: &dyn Adapter) -> bool {
     let last = usage::usable(data, a.name(), "");
-    if a.accounts().is_none() || last == Some(true) {
+    if a.accounts().is_none() {
+        return true;
+    }
+    // Removed from Brigadier: never checked, never run on [#1056].
+    if brigadier_core::account::login_off(data, a.name()) {
+        return false;
+    }
+    if last == Some(true) {
         return true;
     }
     let home = adapters::home_path("").display().to_string();

@@ -82,7 +82,7 @@ pub(crate) fn prepare_start(data: &Path, args: &[String], warmed: bool) -> io::R
         .transpose()?;
     let backend = start_backend(args, project.as_ref());
     let fixed = project.as_ref().and_then(|p| p.default_agent.as_deref()) == Some(backend);
-    let account = start_account(args, project.as_ref(), backend);
+    let account = start_account(data, args, project.as_ref(), backend);
     if has_opt(args, "--account") && opt(args, "--account").is_none() {
         return Err(io::Error::other("--account needs an account ID."));
     }
@@ -112,11 +112,15 @@ pub(crate) fn start_backend<'a>(
 }
 
 pub(crate) fn start_account<'a>(
+    data: &Path,
     args: &'a [String],
     project: Option<&'a core::projects::Project>,
     provider: &str,
 ) -> Option<&'a str> {
-    opt(args, "--account").or_else(|| project?.account_for(provider))
+    // A project's default on a computer's login since removed goes on as a start with none [#1056].
+    let default = project.and_then(|p| p.account_for(provider));
+    let default = default.filter(|id| !id.is_empty() || !core::account::login_off(data, provider));
+    opt(args, "--account").or(default)
 }
 
 /// Recheck a prepared chat's chosen login under the first-delivery fence, before any fallback.

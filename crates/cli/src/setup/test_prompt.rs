@@ -35,6 +35,10 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         .and_then(|m| m.efforts.first().cloned());
     // On the account new sessions start on, without paying a redundant live CLI check first.
     let (account, on) = crate::accounts::check_as_cached(data, a, &dir);
+    // Never on a computer's login removed from Brigadier [#1056].
+    if account.is_empty() && brigadier_core::account::login_off(data, a.name()) {
+        return Err(io::Error::other(crate::accounts::no_account(a, "test")));
+    }
     let run = Spec {
         account: on.account,
         id: format!("agent-test-{}", a.name()),

@@ -12,13 +12,14 @@ use std::{fs, io, path::Path, sync::Mutex};
 
 mod link;
 mod list;
+mod login;
 pub(crate) mod reset;
 mod settle;
 pub(crate) mod start;
 pub(crate) use settle::{noted, settle};
 pub(crate) use start::{
-    base, check_as_cached, fell_back, for_account, login_ok, named, picked, placed, session_label,
-    starting, tell, told,
+    base, check_as_cached, fell_back, for_account, login_ok, named, no_account, picked, placed,
+    session_label, starting, tell, told,
 };
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
@@ -26,8 +27,8 @@ pub(crate) static STORE: Mutex<()> = Mutex::new(());
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
-/// when each removed account went (`removed`, by id) [C40], and the last settle's note per agent
-/// (`notes`) [D221].
+/// when each removed account went (`removed`, by id) [C40], the last settle's note per agent
+/// (`notes`) [D221], and when each agent's computer login was removed (`logins_off`) [#1056].
 pub(crate) fn load(data: &Path) -> Value {
     let v: Value = fs::read(data.join("accounts.json"))
         .ok()
@@ -38,7 +39,7 @@ pub(crate) fn load(data: &Path) -> Value {
     json!({"accounts": list("accounts"), "agents": v["agents"] == true,
         // Moving on to another agent took the other accounts first, as it still does [session-design-research D100].
         "move_accounts": v["move_accounts"] == true || v["agents"] == true,
-        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes")})
+        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes"), "logins_off": map("logins_off")})
 }
 
 pub(crate) fn save(data: &Path, v: &Value) -> io::Result<()> {
@@ -60,12 +61,15 @@ pub(crate) fn agent(name: &str) -> io::Result<&'static dyn Adapter> {
         .ok_or_else(|| io::Error::other(format!("unknown agent {name}")))
 }
 
-/// An agent's accounts in order: the computer's login ("", named "" until renamed), then the extra
-/// ones as added.
+/// An agent's accounts in order: the computer's login ("", named "" until renamed) unless removed
+/// [#1056], then the extra ones as added.
 pub(crate) fn accounts_of(v: &Value, agent: &str) -> Vec<(String, String)> {
     let extra = v["accounts"].as_array().into_iter().flatten();
     let own = v["names"][agent].as_str().unwrap_or("").to_string();
-    std::iter::once((String::new(), own))
+    let own = v["logins_off"][agent]
+        .is_null()
+        .then_some((String::new(), own));
+    own.into_iter()
         // One Remove is taking away is no longer offered [C40].
         .chain(
             extra
@@ -159,6 +163,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 !cached && flag(args, "--agent").is_none_or(|n| n == a.name())
             }))
         }
+        ("accounts", Some("add")) if args.iter().any(|a| a == "--login") => {
+            login::set(data, agent(args.get(2).map_or("", String::as_str))?, false)
+        }
         ("accounts", Some("add")) => {
             let a = agent(args.get(2).map_or("", String::as_str))?;
             add(
@@ -170,11 +177,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             )
         }
         ("accounts", Some("link")) => link::run(data, args),
-        ("accounts", Some("remove")) => remove(
-            data,
-            args.get(2).map_or("", String::as_str),
-            args.iter().any(|a| a == "--check"),
-        ),
+        ("accounts", Some("remove")) => match args.get(2).map_or("", String::as_str) {
+            "" => login::remove(
+                data,
+                agent(flag(args, "--agent").unwrap_or(""))?,
+                args.iter().any(|a| a == "--check"),
+            ),
+            id if args.iter().any(|a| a == "--login") => {
+                login::with_added(data, id, args.iter().any(|a| a == "--check"))
+            }
+            id => remove(data, id, args.iter().any(|a| a == "--check")),
+        },
         ("accounts", Some(op @ ("use" | "rename"))) => {
             let arg = |i: usize| args.get(i).map_or("", String::as_str);
             name_or_use(data, op, agent(arg(2))?, arg(3), arg(4))
@@ -347,34 +360,9 @@ fn take_away(
     for s in &ids {
         drop(core::worktrees::lock(&core::session_dir(data, s)));
     }
-    let all = crate::procs::all();
     let using: Vec<&String> = ids.iter().filter(|s| on(s)).collect();
-    // A commit message or PR text being written may run on it too, outside a chat's turn and on
-    // an account its chat's fold may not name: any of them waits.
-    let writing = |s: &String| {
-        core::writer::writing(&core::session_dir(data, s)).is_ok_and(|w| w.try_lock().is_err())
-    };
-    let n = (using.iter())
-        .filter(|s| crate::sessions::working(data, s, &all))
-        .count()
-        + ids.iter().filter(|s| writing(s)).count();
-    if n > 0 {
-        let (s, them) = if n == 1 {
-            ("chat is", "it")
-        } else {
-            ("chats are", "them")
-        };
-        return Ok(json!({"ok": false, "error": "in_use",
-            "message": format!("{n} {s} working on this account. Wait for {them} to finish or stop {them} first.")}));
-    }
-    // An idle child kept between turns runs in its home: stopped, its next launch is the login's.
-    // One that won't stop keeps the account.
-    for s in using {
-        if crate::owner::state(data, s) == core::fold::Owner::Alive {
-            crate::owner::call(data, s, json!({"op": "stop", "by": "account"}))?;
-            core::background::end_left(&core::session_dir(data, s))?;
-            crate::owner::release(data, s)?;
-        }
+    if let Some(busy) = free(data, &ids, using)? {
+        return Ok(busy);
     }
     let (mut note, home) = (Value::Null, account_slot(data, id));
     let linked = link::unlinking(data, a, id, &ids)?;
@@ -441,6 +429,39 @@ fn take_away(
     usage::forget(data, a.name(), id)?;
     link::hand_off(data, a, &linked.unwrap_or_default());
     Ok(json!({"ok": true, "note": note}))
+}
+
+/// None once no chat in `using` is working and no writer is: each idle child kept between turns in
+/// them is stopped, so its next launch is on another account; else the refusal to say. One that
+/// won't stop keeps the account.
+pub(super) fn free(data: &Path, ids: &[String], using: Vec<&String>) -> io::Result<Option<Value>> {
+    let all = crate::procs::all();
+    // A commit message or PR text being written may run on it too, outside a chat's turn and on
+    // an account its chat's fold may not name: any of them waits.
+    let writing = |s: &String| {
+        core::writer::writing(&core::session_dir(data, s)).is_ok_and(|w| w.try_lock().is_err())
+    };
+    let n = (using.iter())
+        .filter(|s| crate::sessions::working(data, s, &all))
+        .count()
+        + ids.iter().filter(|s| writing(s)).count();
+    if n > 0 {
+        let (s, them) = if n == 1 {
+            ("chat is", "it")
+        } else {
+            ("chats are", "them")
+        };
+        return Ok(Some(json!({"ok": false, "error": "in_use",
+            "message": format!("{n} {s} working on this account. Wait for {them} to finish or stop {them} first.")})));
+    }
+    for s in using {
+        if crate::owner::state(data, s) == core::fold::Owner::Alive {
+            crate::owner::call(data, s, json!({"op": "stop", "by": "account"}))?;
+            core::background::end_left(&core::session_dir(data, s))?;
+            crate::owner::release(data, s)?;
+        }
+    }
+    Ok(None)
 }
 
 /// Sets or clears Remove's mark on added account `id`: this process's id, so a crash's lapses [C40].

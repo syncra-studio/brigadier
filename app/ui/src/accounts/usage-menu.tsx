@@ -28,7 +28,7 @@ export type RingAccounts = { value?: string; automatic?: string; onPick: (accoun
 export type PickerUsage = { account?: string; accounts?: RingAccounts };
 
 /** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them. */
-export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number, allowSwitch = true) {
+export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number, allowSwitch = false) {
   const agent = agents?.find((each) => each.name === provider);
   const picked = agent?.accounts ? (agent.accounts.list.find((each) => each.id === (account ?? effectiveAccount(agent, model, now, allowSwitch))) ?? inUseOf(agent, model)) : undefined;
   const limits = activeLimits(agent?.accounts ? limitsOf(picked) : agent?.usage, now);

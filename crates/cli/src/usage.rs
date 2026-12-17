@@ -230,10 +230,10 @@ fn record(
     if let Some(limits) = limits {
         let whole = who.is_some();
         merge(entry, limits, &since, at, whole);
-        // One login under two homes reads as one: its twins take the same sample.
+        // One login under two homes reads as one, a linked one too: its twins take the same sample.
         let ids = accounts::accounts_of(&accounts::load(data), agent);
         let twins: Vec<String> = (ids.into_iter().map(|(id, _)| id))
-            .filter(|id| id != account && same_login(data, &v, agent, id, account))
+            .filter(|id| id != account && one_quota(&v, agent, id, account))
             .collect();
         for id in twins {
             // Never emptied by what one home's cache lacks: it only gains windows.
@@ -246,13 +246,14 @@ fn record(
 /// Whether two entries of an agent are one login under two managed/default homes (same email and
 /// organisation, neither a linked external profile whose folder differs).
 pub(crate) fn same_login(data: &Path, v: &Value, agent: &str, x: &str, y: &str) -> bool {
+    let linked = |id: &str| core::account::external_home(data, id).is_some();
+    x == y || (!linked(x) && !linked(y) && one_quota(v, agent, x, y))
+}
+
+/// Whether two entries draw on one quota: same email and organisation, a linked one's too [#1056].
+pub(crate) fn one_quota(v: &Value, agent: &str, x: &str, y: &str) -> bool {
     if x == y {
         return true;
-    }
-    if core::account::external_home(data, x).is_some()
-        || core::account::external_home(data, y).is_some()
-    {
-        return false;
     }
     let who = |id: &str| {
         let e = &v[key(agent, id)];

@@ -159,11 +159,12 @@ pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Resu
         .exe()
         .ok_or_else(|| no(format!("{} isn't installed.", a.label())))?;
     let v = crate::accounts::load(data);
-    let first = crate::accounts::accounts_of(&v, a.name())
+    // None with its login removed and no account added: not on that login [#1056].
+    let (first, _) = (crate::accounts::accounts_of(&v, a.name())
         .into_iter()
-        .next();
-    let spec =
-        crate::accounts::on_account(a, data, &first.map(|(id, _)| id).unwrap_or_default(), "");
+        .next())
+    .ok_or_else(|| no(crate::accounts::no_account(a, "sign-in")))?;
+    let spec = crate::accounts::on_account(a, data, &first, "");
     // Its plugin is named as the catalog names the service, whatever the user called the server.
     let mut server = server.clone();
     if let Some(e) = crate::plugins::catalog::entry(&server) {

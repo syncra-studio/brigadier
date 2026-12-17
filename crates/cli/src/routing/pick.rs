@@ -350,7 +350,7 @@ pub(crate) fn resolve(
 }
 
 /// A worker at its limit moves within its own job [D2037, D2041, D375]: another account on the same
-/// model where automatic switching is on for its agent [D51], else the job's next entry the user
+/// model where the user moves work to other accounts (`spreads`) [D51], else the job's next entry the user
 /// allows with an account that has room; none, and it holds for the user's call [D2028]: the hold
 /// to ask (`Err`), none with no link. Writes nothing, so the caller asks under its fence.
 pub(crate) fn next(
@@ -422,8 +422,8 @@ pub(crate) fn next(
         let Some(adapter) = adapters::get(a).filter(|_| !images || m["draws"] == true) else {
             continue;
         };
-        // The same model only on another account, where its agent keeps several [D51, D182].
-        if same && adapter.accounts().is_none() {
+        // The same model only on another account, where work on its agent spreads [D51, D182].
+        if same && !super::place::spreads(&accounts::load(data), adapter) {
             continue;
         }
         let Ok((runs_at, effort_source, capped)) = resolve_effort(

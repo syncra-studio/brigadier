@@ -3,7 +3,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { type Account, accountName, accountSource, activeLimits, type Agent, byModel, IN_USE, inUseOf, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, byModel, IN_USE, inUseOf, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
@@ -52,10 +52,14 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const signIn = (account: Account) => ask(account.id, { title: `Sign in to ${name} on your computer?`, body: `${name}'s sign-in opens on your computer; where it gives a code, it shows here.`, shown: titleOf(account), args: ["setup", agent.name, "sign-in", "--account", account.id, ...SIZE] }, onChanged);
   const rename = (account: Account) =>
     askText("Name this account", account.name).then((named) => named !== null && ask(account.id, change(`${name} account's name`, named.trim() || "Its own name", ["accounts", "rename", agent.name, account.id, named.trim()]), onChanged));
+  // The computer's login ("") is named by its agent, and only leaves Brigadier; a row it's merged into takes it too.
+  const removing = (account: Account) => ["accounts", "remove", account.id, ...(account.id ? (account.own_login ? ["--login"] : []) : ["--agent", agent.name])];
   const remove = (account: Account) =>
-    void run(["accounts", "remove", account.id, "--check"]).then((reply) =>
-      ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null, account.external), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: account.external ? "Disconnect" : "Remove" }, onChanged),
-    );
+    void run([...removing(account), "--check"]).then((reply) => {
+      const chats = reply.ok ? reply.chats : null;
+      const body = account.id ? SWITCH_ASKS.remove(name, account.check.kept_apart, chats, account.external, kept?.login_removed || account.own_login) : SWITCH_ASKS.removeLogin(name, chats);
+      ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body, shown: titleOf(account), args: removing(account), confirm: account.external ? "Disconnect" : "Remove" }, onChanged);
+    });
   const now = Date.now();
   const nowIn = inUseOf(mine);
   const singleUsage = !kept && mine?.usage ? activeLimits(mine.usage, now) : [];
@@ -82,7 +86,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
                 </>
               }
             >
-              {kept && (account.id || account.id !== kept.use) ? (
+              {kept ? (
                 <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(account)}, actions`} hitSlop={12} onPress={() => setMenu(account)}>
                   <DotsHorizontal width={22} height={22} color={color.link} />
                 </Pressable>
@@ -102,12 +106,22 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your computer?`, body: `${name}'s sign-in for it opens on your computer; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
           />
         </Row>
+        {kept?.login_removed ? (
+          <Row key="login" label={ADD_LOGIN} error={failed.login}>
+            <DialogButton
+              title="Add"
+              variant="soft"
+              size="sm"
+              onPress={() => ask("login", { title: `${ADD_LOGIN}?`, body: `${name}'s own login on your computer goes back on the list, and new work may start on it.`, shown: ADD_LOGIN, args: ["accounts", "add", agent.name, "--login"] }, onChanged)}
+            />
+          </Row>
+        ) : null}
       </Section>
       <MenuSheet visible={menu !== null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setNext(null))}>
         {menu && !(menu.id === (kept?.use ?? "")) && menu.check.signed_in === true && menu.check.kept_apart !== false ? <MenuItem title="Use" onPress={() => pick(() => use(menu))} /> : null}
         {menu?.id && !menu.external ? <MenuItem title={menu.check.signed_in === true ? "Sign in again" : "Sign in"} onPress={() => pick(() => signIn(menu))} /> : null}
         {menu ? <MenuItem title="Rename" onPress={() => pick(() => rename(menu))} /> : null}
-        {menu?.id ? <MenuItem title={menu.external ? "Disconnect" : "Remove"} onPress={() => pick(() => remove(menu))} /> : null}
+        {menu ? <MenuItem title={menu.external ? "Disconnect" : "Remove"} onPress={() => pick(() => remove(menu))} /> : null}
       </MenuSheet>
     </>
   );
