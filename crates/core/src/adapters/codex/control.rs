@@ -153,15 +153,6 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
             }
         }
     }
-    // Its own computer use and browsers off on every turn: Brigadier's drive them [Settings › Browser].
-    for f in [
-        "computer_use",
-        "browser_use",
-        "browser_use_external",
-        "in_app_browser",
-    ] {
-        open["config"][format!("features.{f}")] = false.into();
-    }
     // Sealed: every tool its config can turn off is off; what's left (its patch tool, refused by
     // the read-only sandbox, and image viewing) ends the run at its first use (writer.rs).
     if spec.opts.contains_key("sealed") {

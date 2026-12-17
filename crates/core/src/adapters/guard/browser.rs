@@ -82,7 +82,7 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
                 .contains(&verb.as_str())
                 .then(|| format!("playwright {verb}"))
         }
-        // Arc's, Dia's and Zen's names are other programs' too: their apps go through `open -a`.
+        // These browsers' names are other programs' too: their apps go through `open -a`.
         f if browser(f) && !matches!(f, "arc" | "dia" | "zen") => Some(f.to_string()),
         _ => None,
     }
