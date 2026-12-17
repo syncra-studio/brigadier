@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { threadSource, useDaemon } from "../daemon";
+import { threadSource, useHasRows, useRow } from "../daemon";
 import { Chat, Minus, Spinner, X } from "../icons";
 import { HOME } from "../shell/tab-store";
 import type { Source } from "../thread/thread";
@@ -28,20 +28,23 @@ function useLastAnswer(chat: string | undefined, source: Source): string {
 export function ChatDock({ chat, title, kept: [kept, setLook], source = threadSource, actions, onRestore, children }: { chat: string | undefined; title: string; kept: readonly [DockLook, (look: DockLook) => void]; source?: Source; actions?: ReactNode; onRestore?: () => void; children: ReactNode }) {
   // With no thread yet there's nothing to expand to.
   const look: DockLook = !chat && kept === "expanded" ? "compact" : kept;
-  const rows = useDaemon().rows;
-  const row = rows?.find((each) => each.id === chat);
+  const hasRows = useHasRows();
+  const row = useRow(chat);
   const running = row?.mark === "working";
   const answer = useLastAnswer(chat, source);
   // An answer that lands while the thread is out of sight is Response ready until it's looked at or dismissed.
   const [ready, setReady] = useState(false);
   const finished = row?.finished ?? 0;
-  // Counted from the first read of the rows, so an answer from before this page opened isn't new.
-  const seen = useRef<number | null>(rows ? finished : null);
+  // Counted from the first read of this chat's row, so an answer from before it showed here isn't new.
+  const shown = row?.id;
+  const seen = useRef<{ chat: string | undefined; finished: number } | null>(hasRows ? { chat: shown, finished } : null);
   useEffect(() => {
-    if (!rows) return;
-    if (seen.current !== null && finished > seen.current && look !== "expanded") setReady(true);
-    seen.current = finished;
-  }, [finished, Boolean(rows)]);
+    if (!hasRows) return;
+    const was = seen.current;
+    if (!was || was.chat !== shown) setReady(false);
+    else if (finished > was.finished && look !== "expanded") setReady(true);
+    seen.current = { chat: shown, finished };
+  }, [shown, finished, hasRows]);
   useEffect(() => void (look === "expanded" && setReady(false)), [look]);
   // Fix, Review and Add to chat put words in its composer: it comes forward to show them.
   const asked = usePutBackAsked();

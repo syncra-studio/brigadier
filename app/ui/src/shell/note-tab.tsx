@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { showToast } from "../components/toast";
-import { useDaemon } from "../daemon";
+import { useDaemonStatus, useRow } from "../daemon";
 import { failure } from "../session/composer";
 import { newId } from "../session/store";
 import { NoteWithChat } from "../note/chat";
@@ -62,17 +62,34 @@ type NotePage = { open: (note: string, project?: string) => void; gone: () => vo
  * at once; typing it would overwrite is asked about, as the old app's conflict banner did.
  */
 export function NoteTab({ owner, note, tabId, active, page }: { owner: string; note: string; tabId: string; active: boolean; page?: NotePage }) {
-  const { daemon, rows } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const offline = daemon === null;
   const homeProject = useNotesProject(owner);
-  const noteProject = owner === HOME ? (homeProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
+  const ownerRow = useRow(owner === HOME ? undefined : owner);
+  const ownProject = owner === HOME ? (homeProject ?? "") : (ownerRow?.project ?? "");
+  const ownRef = useRef(ownProject);
+  ownRef.current = ownProject;
   const pins = usePins();
   const [self] = useState(() => ({}));
-  // `aim`: where this note's commands go from now on, for what's typed while it moves.
-  const { run, aim } = useMemo(() => {
-    let project = homeProject;
-    return { run: (args: string[]) => runNote(owner, project, args, self), aim: (to: string) => void (project = to || null) };
-  }, [owner, homeProject, self]);
+  // A tab's note out of its owner's project (moved, or found there): its column, chats and commands go there, so
+  // what's typed after it was emptied is written there, not back in the owner's. null: the owner's own.
+  const [movedTo, setMovedTo] = useState<string | null>(null);
+  // Where this note's commands go from now on, for what's typed while it moves; null: the owner's.
+  const at = useRef<string | null>(null);
+  const run = useCallback(
+    (args: string[]) => (at.current === null ? runNote(owner, homeProject, args, self) : runNote(HOME, at.current || null, args, self)),
+    // `movedTo`: what lists by it (the column, the chats) reads again from where the note is.
+    [owner, homeProject, self, movedTo], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const aim = (project: string, shown = true) => {
+    const away = page || project !== ownRef.current ? project : null;
+    at.current = away;
+    if (shown && !page) setMovedTo(away);
+  };
+  // Moves not answered yet, and the project the note was last known in, to fall back to.
+  const moving = useRef(0);
+  const moves = useRef(0);
+  const known = useRef<string | null>(null);
   // Changed in another view: read again, as when its chat writes it [D922].
   const [changed, setChanged] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -129,8 +146,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     return latest.current;
   }, []);
   // Read as the tab shows, when daemon reconnects after error, and whenever its chat moves.
-  const chat = rows?.find((row) => row.id === (read && "chat" in read ? read.chat : null));
-  const chatMoved = chat?.updated;
+  const chatMoved = useRow((read && "chat" in read ? read.chat : null) ?? undefined)?.updated;
   useEffect(() => {
     if (!active && read !== null && !("error" in read)) return;
     let live = true;
@@ -142,7 +158,11 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
       if (!reply.ok) return setRead((was) => (was && "revision" in was ? was : { error: failure(reply) }));
       setNoteTitle(note, reply.title);
       const next = readOf(reply);
-      setRead(next);
+      if (moving.current === 0) {
+        known.current = next.project;
+        if (!page && (owner === HOME || ownerRow)) aim(next.project);
+      }
+      setRead((was) => (moving.current > 0 && was && "revision" in was ? { ...next, project: was.project } : next));
       if (base.current === null) return take(next);
       if (next.revision === base.current || writtenRevs.current.has(next.revision)) return;
       // Ignore stale reads that overlapped an in-flight or just-completed write.
@@ -232,23 +252,33 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     });
   };
   // Shown in its new project at once, after its last edit is kept; back in its old one if Rust can't.
+  // Moved again before Rust answered, each goes in turn and only the last shows its end.
   const move = (to: string) => {
     const from = read && "revision" in read ? read.project : to;
     if (to === from) return;
     const show = (project: string) => setRead((was) => (was && "revision" in was ? { ...was, project } : was));
+    const mine = ++moves.current;
+    moving.current += 1;
     keep();
     show(to);
-    writes.current = writes.current.then(() => {
-      const moved = run(["move", note, to]);
-      // Only the page goes along: a tab stays in its own project.
-      if (page) aim(to);
-      return moved;
-    }).then((reply) => {
-      show(reply.ok ? to : from);
-      if (reply.ok) return page?.open(note, to);
-      if (page) aim(from);
-      showToast(failure(reply), { tone: "error" });
-    });
+    writes.current = writes.current
+      .then(() => {
+        const moved = run(["move", note, to]);
+        aim(to, false);
+        return moved;
+      })
+      .catch((err: unknown) => ({ ok: false, error: String(err) }))
+      .then((reply) => {
+        moving.current -= 1;
+        if (reply.ok) known.current = to;
+        else showToast(failure(reply), { tone: "error" });
+        const now = known.current ?? from;
+        aim(now, false);
+        if (mine !== moves.current) return;
+        show(now);
+        aim(now);
+        page?.open(note, now);
+      });
   };
   // The page's sidebar row of this note copies, moves and deletes it as its File menu does, once it's read.
   const sidebar = read && "revision" in read ? page?.own : undefined;
@@ -329,13 +359,13 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
       () => !bodyDirty.current && pending.current === null && !savingRef.current && (page ? page.open(id) : replaceTab(owner, tabId, "note", id)),
     ));
   return (
-    <NoteWithChat owner={owner} note={note} active={active} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
+    <NoteWithChat owner={owner} at={movedTo} note={note} active={active} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
       {(ask) => (
       <div className="flex min-h-0 flex-1">
         {list && (
           <NotesColumn
             note={note}
-            project={noteProject}
+            project={movedTo ?? ownProject}
             run={run}
             renaming={renaming}
             onRenaming={setRenaming}
@@ -355,6 +385,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
             sidebarPinned={Boolean(findNotePin(pins, read.project, note))}
             onSidebarPin={() => toggleNotePin(read.project, note, title, content.emoji)}
             project={read.project}
+            active={active}
             // In a session's tab, one not written yet is only its project's: no file to move.
             onMove={page || content.title || content.body ? move : undefined}
             onList={page ? undefined : () => showList(!list)}

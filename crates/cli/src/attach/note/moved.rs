@@ -69,15 +69,7 @@ pub(crate) fn settle(data: &Path) -> io::Result<()> {
     }
     let _lock = projects::lock(data, "notes-moves.lock")?;
     // Re-read under lock to avoid TOCTOU with concurrent startup callers.
-    let mut plan: Plan = match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let created = planned(data)?;
-            core::write_atomic(&path, &serde_json::to_vec_pretty(&created)?)?;
-            created
-        }
-        Err(e) => return Err(e),
-    };
+    let mut plan = read_plan(data)?;
     if plan.moves.iter().all(|m| m.done) {
         mark_settled(data);
         return Ok(());
@@ -99,6 +91,20 @@ pub(crate) fn settle(data: &Path) -> io::Result<()> {
         mark_settled(data);
     }
     Ok(())
+}
+
+/// The plan, planned and written on the first run. Held under `notes-moves.lock`.
+fn read_plan(data: &Path) -> io::Result<Plan> {
+    let path = plan_file(data);
+    match fs::read(&path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let created = planned(data)?;
+            core::write_atomic(&path, &serde_json::to_vec_pretty(&created)?)?;
+            Ok(created)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The note's side chats, in either place as a move cut short leaves them; only those whose own
@@ -152,16 +158,17 @@ pub(super) fn to_project(
             done: false,
         };
         let refused = |error: &str| Ok(json!({"ok": false, "error": error}));
-        if !still(data, &m, &procs::all())? {
-            return refused("Its chat is working. Move the note once it stops.");
-        }
         // Always in one order, so two moves the opposite ways never wait for each other.
         let _first = lock_dir((&from).min(&to))?;
         let _second = lock_dir((&from).max(&to))?;
+        // Before its chats are stopped, so a refused move leaves them running.
         if to.join(format!("{note}.md")).exists() {
             return refused("That project already has this note.");
         }
-        carry(data, &m)?;
+        if !still(data, &m, &procs::all())? {
+            return refused("Its chat is working. Move the note once it stops.");
+        }
+        carry_recorded(data, &m)?;
         if list::pins(&from).iter().any(|id| id == note) {
             list::pin(&to, note, true)?;
             list::pin(&from, note, false)?;
@@ -331,6 +338,46 @@ fn carry(data: &Path, m: &Move) -> io::Result<()> {
         retarget(data, &m.from, &m.id, &m.new)?;
     }
     Ok(())
+}
+
+/// `carry`, written to the plan first: one that fails is put back, and one cut short or that cannot
+/// be put back is finished by the next `settle`.
+fn carry_recorded(data: &Path, m: &Move) -> io::Result<()> {
+    let _lock = projects::lock(data, "notes-moves.lock")?;
+    let path = plan_file(data);
+    let mut plan = read_plan(data)?;
+    plan.moves.push(m.clone());
+    core::write_atomic(&path, &serde_json::to_vec_pretty(&plan)?)?;
+    if let Ok(mut set) = settled_set().lock() {
+        set.remove(data);
+    }
+    let specs: Vec<core::Spec> = (side_chats(data, m).iter())
+        .filter_map(|c| core::load(data, c).ok())
+        .collect();
+    let carried = carry(data, m);
+    if carried.is_err() && put_back(m, &specs).is_err() {
+        return carried;
+    }
+    plan.moves.pop();
+    core::write_atomic(&path, &serde_json::to_vec_pretty(&plan)?)?;
+    if plan.moves.iter().all(|m| m.done) {
+        mark_settled(data);
+    }
+    carried
+}
+
+/// Undoes a `carry` that failed part way: its files back where they were, its chats' specs as before.
+fn put_back(m: &Move, specs: &[core::Spec]) -> io::Result<()> {
+    for ext in ["md", "chat", "images"] {
+        let (from, to) = (
+            m.from.join(format!("{}.{ext}", m.id)),
+            m.to.join(format!("{}.{ext}", m.new)),
+        );
+        if to.exists() && !from.exists() {
+            fs::rename(&to, &from)?;
+        }
+    }
+    specs.iter().try_for_each(resave)
 }
 
 /// Saved note tabs that named `old` name `new`: only those of the owner it came from, its session's

@@ -257,12 +257,17 @@ let side: string | undefined;
 let sideSession: Session | null = null;
 let sideRe = 0;
 let sideN: number | undefined;
-function setSide(next: Session | null): void {
+// Why the followed chat can't be read (`not_found`: it's gone), and whether an older page is on its way.
+let sideError: string | null = null;
+let sideOlder = false;
+function setSide(next: Session | null, error: string | null = null): void {
   sideSession = next;
+  sideError = error;
   for (const listener of sides.keys()) listener();
 }
 function followSide(): void {
   sideN = undefined;
+  if (sideError) setSide(sideSession);
   if (!view.daemon) return;
   sideRe = side ? send({ op: "thread", session: side, side: true }) : 0;
   if (!side) send({ op: "thread_unwatch", side: true });
@@ -277,12 +282,14 @@ function pickSide(): void {
 }
 function applySide(frame: Record<string, any>): void {
   if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return followSide();
-  if (frame.error || !sideSession || sideN === undefined) return;
+  if (frame.error) return setSide(sideSession, frame.error);
+  if (!sideSession || sideN === undefined) return;
   sideN = frame.n;
   setSide(applyThreadFrame(sideSession, frame, sideSession.before ?? null, null));
 }
-/** A session's thread followed beside the open one while it's read, as a view's source; with `follow` off, its kept rows. */
-export const sideSource = (id: string, follow = true): Source => ({
+/** A session's thread followed beside the open one while it's read, as a view's source; with `follow` off, its kept rows.
+ *  `error`: why it can't be read, till `retry` follows it again. */
+export const sideSource = (id: string, follow = true): Source & { error(): string | null; retry(): void } => ({
   subscribe(listener) {
     if (!follow) return () => {};
     sides.set(listener, id);
@@ -290,6 +297,20 @@ export const sideSource = (id: string, follow = true): Source => ({
     return () => (sides.delete(listener), pickSide());
   },
   get: () => (side === id ? sideSession : (left.get(id) ?? null)),
+  error: () => (side === id ? sideError : null),
+  retry: () => void (side === id && followSide()),
+  older() {
+    const before = side === id ? sideSession?.before : null;
+    if (sideOlder || before == null || sideN === undefined) return;
+    sideOlder = true;
+    const re = sideRe;
+    ask({ op: "thread_older", session: id, before }, (frame) => {
+      sideOlder = false;
+      // Not one followed again meanwhile (another chat, a reconnect), whose rows it would no longer reach.
+      if (side !== id || sideRe !== re || !sideSession || !frame.ok) return;
+      setSide(mergePage(sideSession, frame, sideSession.before ?? null, sideSession.after ?? null).session);
+    });
+  },
 });
 
 function subscribe(): void {
@@ -324,7 +345,7 @@ function onFrame(frame: Record<string, any>): void {
     n = frame.n;
     listed(frame, true, true);
   } else if (side && frame.re === sideRe) {
-    if (!frame.ok) return;
+    if (!frame.ok) return setSide(sideSession, frame.error ?? "error");
     sideN = frame.n;
     setSide(frame.session);
   } else if (thread && frame.re === threadRe) {
