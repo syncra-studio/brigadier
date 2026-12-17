@@ -31,9 +31,12 @@ const ownedBy = (slide: Space, folder: Folder) => folder.space === slide.id && (
 /** A slide's sorted parts and its keyboard order, top to bottom as drawn. */
 export function lay(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
   const sorted = each.rows.toSorted(byLastSend);
+  // In the Projects view a waiting run stays in the Scheduled folder, unless that's hidden or it's in a folder of its own.
+  const inScheduled = (row: SessionRow) => each.space?.view === "projects" && row.schedule && !seen.within(row) && !each.space.hidden_live?.includes("runs");
+  const unpinned = sorted.filter((row) => !row.pinned && !inScheduled(row));
   // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
-  const snoozed = sorted.filter((row) => !row.pinned && row.snoozed).toSorted((a, b) => a.snoozed! - b.snoozed!);
-  const rest = sorted.filter((row) => !row.pinned && !row.snoozed);
+  const snoozed = unpinned.filter((row) => row.snoozed).toSorted((a, b) => a.snoozed! - b.snoozed!);
+  const rest = unpinned.filter((row) => !row.snoozed);
   // Every folder stands at the space's top, a pinned one, however deep, among the pinned; what's below has the chats in
   // none.
   const own = seen.folders.filter((folder) => ownedBy(each, folder));
