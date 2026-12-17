@@ -367,13 +367,13 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
 }
 
 /// The iOS helper, stuck on `udid`, ends now, not counted as a crash, so the next call starts a
-/// fresh one: at most once a minute, and never while it shows another device, whose live view it
+/// fresh one: at most once a minute, and never while it shows another simulator, whose live view it
 /// would cut. Whether it was ended.
 pub(super) fn restart_ios(udid: &str) -> bool {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut last = lock(&LAST);
     let soon = last.is_some_and(|at| at.elapsed() < Duration::from_secs(60));
-    if soon || super::live::viewed().iter().any(|v| v != udid) {
+    if soon || super::live::other_ios_viewed(udid) {
         return false;
     }
     *last = Some(Instant::now());

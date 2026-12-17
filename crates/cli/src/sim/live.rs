@@ -99,6 +99,13 @@ pub(super) fn viewed() -> Vec<String> {
         .collect()
 }
 
+/// Whether a view shows an iOS simulator other than `udid`: the iOS helper streams it.
+pub(super) fn other_ios_viewed(udid: &str) -> bool {
+    (lock(&WATCHES).iter())
+        .flat_map(|all| all.values())
+        .any(|w| w.udid != udid && !w.target["grpc"].is_string())
+}
+
 /// Every view of `udid` hears `frame`.
 pub(super) fn tell(udid: &str, frame: Value) {
     let mut all = lock(&WATCHES);
