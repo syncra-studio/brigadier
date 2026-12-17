@@ -98,9 +98,9 @@ export function useCommands(id: string, fresh: unknown, opened: number, home?: {
   // None till the computer answers, so the + sheet waits rather than says there are none.
   const [chats, setChats] = useState<Mention[] | null>(null);
   useEffect(() => {
-    if (home && !home.backend) return;
     let live = true;
-    void run(["commands", id, ...(home ? ["--backend", home.backend!, ...(home.project ? ["--project", home.project] : [])] : [])]).then((reply) => {
+    // Home with no agent asks no commands, but still its chats.
+    if (!home || home.backend) void run(["commands", id, ...(home ? ["--backend", home.backend!, ...(home.project ? ["--project", home.project] : [])] : [])]).then((reply) => {
       if (!live) return;
       const list: (ListedCommand & { icon?: string | null })[] = reply.ok ? (reply.commands ?? []) : [];
       const commands = list.map((each) => ({ ...listedCommand(each), icon: each.icon }));
