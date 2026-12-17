@@ -53,16 +53,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const line = useStanding();
   // A lost stream always tries again: still connecting.
   const coming = (s: Status | undefined) => s === "connecting" || s === "connected" || s === "lost";
-  const connecting = !paired || (pc !== "all" ? coming(paired.status[pc]) : Object.values(paired.status).some(coming));
-  const down = connecting ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
+  // Not yet tried (launch) counts as connecting too.
+  const up = (s: Status | undefined) => s === undefined || coming(s);
+  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
+  const down = !paired || trying ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
   const standing = down ? (
     <View style={[st.offline, { gap: space(1) }]}>
       <Text style={st.empty}>{line(paired!.status[down.pk] ?? "cancelled", down)}</Text>
       {onConnect ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null}
     </View>
   ) : null;
-  const up = (s: Status | undefined) => s === undefined || coming(s);
-  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
   const failed = useRef(new Map<string, boolean>());
   if (ready) failed.current.set(pc, false);
   else if (!trying) failed.current.set(pc, true);
