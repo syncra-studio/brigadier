@@ -119,6 +119,9 @@ fn still(data: &Path, m: &Move, all: &[procs::Proc]) -> io::Result<bool> {
     }
     for chat in &chats {
         if owner::state(data, chat) != Owner::Dead {
+            // Its agent waits between turns, and a host exits only once nothing of its own runs.
+            owner::call(data, chat, json!({"op": "stop", "by": "idle"}))?;
+            core::background::end_left(&core::session_dir(data, chat))?;
             owner::release(data, chat)?;
         }
     }

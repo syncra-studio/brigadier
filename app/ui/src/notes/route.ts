@@ -61,17 +61,17 @@ export function openNote(open?: OpenNote): void {
 export const PICK = "notes.project";
 export const ALL = "all";
 
-// What the lists on screen show; none while the page isn't.
-const lists = new Set<{ project: string }>();
-export function showsNotes(project: string): () => void {
-  const list = { project };
+// What each mounted page's list shows: the Library keeps its page mounted, hidden, under another pane.
+const lists = new Set<{ project: string; page: Element }>();
+export function showsNotes(project: string, page: Element): () => void {
+  const list = { project, page };
   lists.add(list);
   return () => void lists.delete(list);
 }
 
 /** A new note, its cursor ready: in the project the Notes page shows, else (All projects, or from anywhere else) in none. */
 export function newNote(): void {
-  const list = [...lists].at(-1);
+  const list = [...lists].findLast((each) => each.page.checkVisibility());
   // A project picked the last time would leave the new note out of the list it opens beside.
   if (!list) localStorage.setItem(PICK, JSON.stringify(ALL));
   openNote({ project: !list || list.project === ALL ? "" : list.project, note: newId() });

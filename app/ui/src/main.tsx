@@ -22,6 +22,7 @@ import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
+import { closeSheets } from "./palette/places";
 import { ExtensionsSheet } from "./settings/plugins-sheet";
 import { AddProjectSheet } from "./projects/sheet";
 import { landing, listenToMenu } from "./projects/adding";
@@ -152,8 +153,8 @@ function App() {
   const inPane = prInPane.use();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // Over any page, as the sheets have no tabs; not under a dialog or a menu.
-      if (matches(event, "new-note") && !blocked()) return (event.preventDefault(), newNote());
+      // Over any page or sheet, Settings' too, which closes; not under a dialog or a menu.
+      if (matches(event, "new-note") && !blocked("[data-sheet]")) return (event.preventDefault(), closeSheets(), newNote());
       if (!matches(event, "scheduled")) return;
       event.preventDefault();
       if (scheduledPageOf(window.location.hash) === null) openScheduled();
