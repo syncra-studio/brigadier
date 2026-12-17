@@ -46,7 +46,7 @@ const pips = new WeakSet<BrowserWindow>();
 const dragging = new WeakSet<BrowserWindow>();
 // Each window's phone shape, for a turn and macOS's own resize (keep below): its stage's ratio, the window's extras round
 // it and its corner; and the screen's turn once the window has turned. And those the user is resizing now, with the edges they hold.
-type Shape = { ratio: number; extraW: number; extraH: number; x: number; y: number; turn?: number };
+type Shape = { ratio: number; extraW: number; extraH: number; x: number; y: number; zoomed?: boolean; turn?: number };
 const shapes = new WeakMap<BrowserWindow, Shape>();
 const holds = new WeakMap<BrowserWindow, { left: boolean; top: boolean; across: boolean }>();
 // A PiP's margin from its display's edges, placed at a corner.
@@ -174,12 +174,13 @@ function keep(window: BrowserWindow): void {
 
 /**
  * Where a device window's screen is at its size now, `size`, from where its page last put it: the phone scaled from the
- * stage's corner, or, if the window turned since, turned a quarter round the stage's middle, as the page will draw it.
+ * stage's corner, or, if the window turned since, turned a quarter round the stage's middle, as the page will draw it. At
+ * a fixed zoom the phone keeps its size, so the page alone places it.
  */
 function reshaped(window: BrowserWindow, shown: Shown, [w, h]: [number, number]): Shown {
   const shape = shapes.get(window);
   const [pw, ph] = shown.page ?? [w, h];
-  if (!shape || (Math.abs(pw! - w) < 0.5 && Math.abs(ph! - h) < 0.5)) return shown;
+  if (!shape || shape.zoomed || (Math.abs(pw! - w) < 0.5 && Math.abs(ph! - h) < 0.5)) return shown;
   const { extraW, extraH, x, y } = shape;
   const [aw, ah, bw, bh] = [pw! - extraW, ph! - extraH, w - extraW, h - extraH];
   if (aw <= 0 || ah <= 0 || bw <= 0 || bh <= 0) return shown;
@@ -198,7 +199,7 @@ function reshaped(window: BrowserWindow, shown: Shown, [w, h]: [number, number])
 }
 
 /** A device window's page fits its window to what it shows (DeviceWindowSet in preload.ts). */
-function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number }): void {
+function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: number; extraW: number; extraH: number; minW: number; x: number; y: number; zoomed?: boolean }; size?: { w: number; h: number }; through?: boolean; move?: { x: number; y: number; done?: boolean }; turned?: number }): void {
   if (set.top !== undefined && !pips.has(window)) window.setAlwaysOnTop(set.top);
   // The phone turned a quarter (live.tsx): its sides swap round the same bar and margins, before the page turns it.
   const shape = shapes.get(window);
@@ -228,8 +229,8 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
   // A window's resize keeps the phone's shape: the window less its bar and margins (`extra`) is the phone's.
   const aspect = set.aspect;
   if (aspect && !pips.has(window) && aspect.ratio > 0 && Number.isFinite(aspect.ratio)) {
-    const { ratio, extraW, extraH, x, y } = aspect;
-    shapes.set(window, { ratio, extraW, extraH, x, y });
+    const { ratio, extraW, extraH, x, y, zoomed } = aspect;
+    shapes.set(window, { ratio, extraW, extraH, x, y, zoomed });
     if (process.platform !== "darwin") window.setAspectRatio(ratio, { width: Math.round(extraW), height: Math.round(extraH) });
     // No taller than the screen it's on, nor wider.
     const area = screen.getDisplayMatching(window.getBounds()).workArea;
