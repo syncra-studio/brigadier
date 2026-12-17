@@ -72,9 +72,14 @@
   --color-group-yellow: #ffd60a;
   --color-group-teal: #40c8e0;
   --color-group-red: #ff453a;
-  /* A device's Stop recording, as the system's device window draws it (measured): a red square on a faint red circle. */
-  --color-record-stop: #ff7478;
-  --color-record-stop-fill: color-mix(in oklab, var(--color-group-red) 15%, transparent);
+  /* A device's Stop recording, as the system's device window draws it (measured): a red square on a faint red circle,
+     both darker held; the square the nearest sRGB to its P3 red. */
+  --color-record-stop: #ff6d71;
+  --color-record-stop-fill: color-mix(in oklab, var(--color-group-red) 14.8%, transparent);
+  --color-record-stop-held: #ff5d61;
+  --color-record-stop-fill-held: color-mix(in oklab, var(--color-group-red) 11.5%, transparent);
+  /* A device's Screenshot and Record held, the system's device window's white wash (measured). */
+  --color-capture-press: rgb(255 255 255 / 13.4%);
   --color-group-indigo: #5e5ce6;
   --color-group-mint: #63e6e2;
   --color-group-cyan: #64d2ff;
@@ -929,13 +934,13 @@
 }
 
 /* A device bar's Stop (device/capture-buttons.tsx), Device Hub's as measured: no hover; held, its tint and square
-   darken at once (tint 0.148 to 0.115, square ff7b7c to ff6d6c). */
+   darken at once. */
 @utility capture-stop {
   background-color: var(--color-record-stop-fill);
   color: var(--color-record-stop);
   &:active {
-    background-color: color-mix(in oklab, var(--color-record-stop-fill) 78%, transparent);
-    color: color-mix(in srgb, var(--color-record-stop) 75%, var(--color-group-red));
+    background-color: var(--color-record-stop-fill-held);
+    color: var(--color-record-stop-held);
   }
 }
 
