@@ -30,7 +30,7 @@ struct BrigadierLiveActivityWidget: Widget {
                 MinimalView(mac: context.attributes.mac, card: context.state, stale: context.isStale)
             }
             .widgetURL(topURL(context))
-            .keylineTint(context.isStale ? LiveActivityTheme.mutedForeground : statusColor(for: context.state.state))
+            .keylineTint(context.isStale ? LiveActivityTheme.mutedForeground : markColor(context.state.rows.first?.mark ?? ""))
         }
     }
 

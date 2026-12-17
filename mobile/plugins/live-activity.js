@@ -21,8 +21,6 @@ const THEME_KEYS = [
   "mutedForeground",
   "faintForeground",
   "link",
-  "warning",
-  "warningWash",
   "groupYellow",
   "destructive",
   "destructiveWash",

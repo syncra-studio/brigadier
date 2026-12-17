@@ -14,22 +14,13 @@ func liveActivityURL(mac: String, session: String) -> URL? {
     return comps.url
 }
 
-func statusColor(for state: String) -> Color {
-    switch state {
-    case "working": return LiveActivityTheme.link
-    case "needs": return LiveActivityTheme.warning
-    case "done": return LiveActivityTheme.success
-    case "error": return LiveActivityTheme.destructive
+/// A mark's colour, as the rows draw it: yellow for you, red failed, blue a new reply, else grey.
+func markColor(_ mark: String) -> Color {
+    switch mark {
+    case "approval", "question": return LiveActivityTheme.groupYellow
+    case "failed": return LiveActivityTheme.destructive
+    case "unread": return LiveActivityTheme.link
     default: return LiveActivityTheme.mutedForeground
-    }
-}
-
-func statusIconName(for state: String) -> String {
-    switch state {
-    case "needs": return "exclamationmark.bubble.fill"
-    case "done": return "checkmark.circle.fill"
-    case "error": return "exclamationmark.triangle.fill"
-    default: return "sparkle"
     }
 }
 
@@ -402,40 +393,28 @@ struct LockScreenLiveActivityView: View {
     }
 }
 
-/// The compact island's counts: chats needing you, then chats working; once ended, Done or Failed.
+/// The compact island's end: the most urgent chat's mark, as its row shows it, and how many need you.
 struct CompactTrailingView: View {
     let mac: String
     let card: CardState
     let stale: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
+        let mark = card.rows.first?.mark ?? ""
+        HStack(spacing: 3) {
             if stale {
                 Image(systemName: "wifi.slash")
                     .foregroundStyle(LiveActivityTheme.mutedForeground)
-            } else if card.needs + card.working == 0 {
-                Image(systemName: statusIconName(for: card.state))
-                    .foregroundStyle(statusColor(for: card.state))
             } else {
+                SessionMarkView(mark: mark)
                 if card.needs > 0 {
-                    count(card.needs, icon: statusIconName(for: "needs"), color: LiveActivityTheme.warning)
-                }
-                if card.working > 0 {
-                    count(card.working, icon: statusIconName(for: "working"), color: LiveActivityTheme.link)
+                    Text("\(card.needs)").foregroundStyle(markColor(mark))
                 }
             }
         }
         .font(.caption2.weight(.bold))
         .monospacedDigit()
         .padding(.trailing, 2)
-    }
-
-    private func count(_ n: Int, icon: String, color: Color) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: icon)
-            Text("\(n)")
-        }
-        .foregroundStyle(color)
     }
 }
 
@@ -445,28 +424,23 @@ struct CompactLeadingView: View {
     let stale: Bool
 
     var body: some View {
-        HStack(spacing: 4) {
-            BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
-            Circle()
-                .fill(stale ? LiveActivityTheme.mutedForeground : statusColor(for: card.state))
-                .frame(width: 5, height: 5)
-        }
-        .padding(.leading, 2)
+        BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
+            .padding(.leading, 2)
     }
 }
 
+/// The smallest island: the most urgent chat's mark when it waits on you or failed, else Brigadier's.
 struct MinimalView: View {
     let mac: String
     let card: CardState
     let stale: Bool
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        let mark = card.rows.first?.mark ?? ""
+        if !stale && ["approval", "question", "failed", "limit"].contains(mark) {
+            SessionMarkView(mark: mark)
+        } else {
             BrigadierMarkView(size: 14, color: LiveActivityTheme.foreground)
-            Circle()
-                .fill(stale ? LiveActivityTheme.mutedForeground : statusColor(for: card.state))
-                .overlay(Circle().stroke(Color.black, lineWidth: 1))
-                .frame(width: 6, height: 6)
         }
     }
 }
