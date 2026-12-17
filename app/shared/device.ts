@@ -306,7 +306,6 @@ export const DEVICE_WORDS = {
   stopRecording: "Stop Recording",
   // The capture banner (capture.tsx).
   open: "Open",
-  fileGone: "That file isn't on the Desktop any more.",
   added: "Added to the device",
   gotClipboard: "Copied the device's clipboard",
   sentClipboard: "Sent your clipboard to the device",

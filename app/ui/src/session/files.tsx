@@ -93,9 +93,17 @@ export async function flushFiles(owner: string): Promise<boolean> {
   return saved.every((result) => result.status === "fulfilled") && ids.every((id) => filesOf(owner).all.get(id)?.state !== "failed");
 }
 
+const onDisk = new WeakMap<File, string>();
+/** A file on disk the page can't read, to attach by its path: Rust reads it. */
+export function fileAt(path: string, type = ""): File {
+  const file = new File([], path.split(/[/\\]/).pop() ?? path, { type });
+  onDisk.set(file, path);
+  return file;
+}
+
 /** Hands `file` to Rust; a file on disk goes by its path, so a too-large one is never read whole here. */
 async function store(run: Runner, owner: string, id: string, file: File, backend: string | undefined, others: readonly string[]) {
-  const path = window.brigadier?.pathForFile(file) ?? "";
+  const path = window.brigadier?.pathForFile(file) || onDisk.get(file) || "";
   const from = path ? ["--path", path] : ["--data", base64(await file.arrayBuffer())];
   return run(["attach", owner, "add", id, file.name || "Pasted image.png", ...(backend ? ["--backend", backend] : []), "--in", others.join(","), ...from]);
 }
@@ -138,7 +146,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
     const mime = file.type || "application/octet-stream";
     const name = file.name || "Pasted image.png";
     // An image draws from the bytes in hand at once, until its stored copy has loaded to take its place.
-    const preview = mime.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+    const preview = mime.startsWith("image/") && file.size ? URL.createObjectURL(file) : undefined;
     const drop = () => preview && URL.revokeObjectURL(preview);
     set(owner, id, { id, name, mime, state: "uploading", url: preview });
     if (!inText) change(draft, (now) => ({ ...now, tiles: [...now.tiles, id] }));
