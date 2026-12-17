@@ -211,52 +211,56 @@ fn verb(
             d.name, d.name
         ));
     }
+    let refuse = |other: String| {
+        let who = place::who(data, &rows_now, me, &chat, &other);
+        let next = match w.verb {
+            "shutdown" => "; that session can shut it down.".into(),
+            _ => format!(
+                ". {}",
+                pick::other_free(data, me, &chat, &d, &all)
+                    .unwrap_or("No other is free: wait for that session, or ask the owner.".into())
+            ),
+        };
+        Err(format!("Not sent: {} is in use by {who}{next}", d.name))
+    };
+    // Who has it is asked before waiting on the device, so another's call is refused at once.
+    let other = || holder::other(data, me, &chat, &d.udid);
+    if let Some(other) = acts(w.verb).then(other).flatten() {
+        return refuse(other);
+    }
+    let busy = holder::one_at_a_time(&d.udid);
+    let _one = acts(w.verb).then(|| lock(&busy));
     let had = holder::holder(&d.udid).as_deref() == Some(me);
     let leased = holder::chat_lease(data, &d.udid).as_deref() == Some(chat.as_str());
+    let was = holder::works(&chat, me);
     let undo = || {
         if acts(w.verb) {
-            holder::undo(me, &chat, &d.udid, had, leased)
+            holder::undo(me, &chat, &d.udid, had, leased, was)
         }
     };
     let mut took = false;
-    // Who has it is asked before waiting on the device, so another's call is refused at once.
     if acts(w.verb) {
         // A lead's lifecycle and app verbs hold no turn lock so its worker can drive right away,
         // while respecting other sessions' leases and taking its chat's lease where it starts something.
         let held = match lead && LEAD_ACTS.contains(&w.verb) {
-            true => {
-                let other_lease = holder::active_lease(data, &d.udid).filter(|c| c != &chat);
-                let other_drive = holder::holder(&d.udid).filter(|h| h != me);
-                match (w.verb, other_lease.or(other_drive)) {
-                    (_, Some(other)) => Some(other),
-                    ("boot" | "install" | "launch", None) => {
-                        let taken = holder::take_lease(data, &chat, &d.udid);
-                        took = taken.is_ok();
+            true => match (w.verb, other()) {
+                (_, Some(other)) => Some(other),
+                ("boot" | "install" | "launch", None) => {
+                    let taken = holder::take_lease(data, &chat, &d.udid);
+                    took = taken.is_ok();
+                    if took {
                         holder::busy(&chat, me);
-                        taken.err()
                     }
-                    _ => None,
+                    taken.err()
                 }
-            }
-            false => match holder::take(data, me, &chat, &d.udid) {
-                Ok(new) => {
-                    took = new;
-                    None
-                }
-                Err(other) => Some(other),
+                _ => None,
             },
+            false => holder::take(data, me, &chat, &d.udid)
+                .map(|new| took = new)
+                .err(),
         };
         if let Some(other) = held {
-            let who = place::who(data, &rows_now, me, &chat, &other);
-            if w.verb == "shutdown" {
-                return Err(format!(
-                    "Not sent: {} is in use by {who}; that session can shut it down.",
-                    d.name
-                ));
-            }
-            let free = pick::other_free(data, me, &chat, &d, &all)
-                .unwrap_or("No other is free: wait for that session, or ask the owner.".into());
-            return Err(format!("Not sent: {} is in use by {who}. {free}", d.name));
+            return refuse(other);
         }
         // One Brigadier didn't start is the owner's: let go of, never shut down.
         if w.verb == "shutdown"
@@ -266,8 +270,6 @@ fn verb(
             return Ok(place::leave_running(data, &chat, me, &d));
         }
     }
-    let busy = holder::one_at_a_time(&d.udid);
-    let _one = acts(w.verb).then(|| lock(&busy));
     if acts(w.verb) {
         asks::ask(data, me, &d.udid, &d.name, here)
             .map_err(|v| refused(&v))

@@ -44,6 +44,37 @@ fn working(chat: &str) -> bool {
         .is_some_and(|w| w.contains_key(chat))
 }
 
+/// Whether `me` already works on `chat`'s devices this turn.
+pub(super) fn works(chat: &str, me: &str) -> bool {
+    lock(&WORKING)
+        .as_ref()
+        .is_some_and(|w| w.get(chat).is_some_and(|r| r.contains(me)))
+}
+
+/// Whether `chat` still works on its devices: the workers its lead left them to drop out once
+/// they no longer work (a start that failed, or a last turn with nothing after it).
+fn settle(data: &Path, chat: &str) -> bool {
+    let left = lock(&WORKING).as_ref().and_then(|w| w.get(chat).cloned());
+    let Some(left) = left else { return false };
+    if left.iter().all(|id| id == chat) {
+        return true;
+    }
+    let now = crate::workers::working(data, chat);
+    let quiet = {
+        let mut all = lock(&WORKING);
+        let all = all.get_or_insert_default();
+        let Some(r) = all.get_mut(chat) else {
+            return false;
+        };
+        r.retain(|id| id == chat || now.contains(id));
+        r.is_empty() && all.remove(chat).is_some()
+    };
+    if quiet {
+        tell_working(chat, false);
+    }
+    !quiet
+}
+
 fn leased_to(chat: &str) -> Vec<String> {
     (lock(&LEASED).iter())
         .flat_map(|m| m.iter().filter(|(_, c)| *c == chat).map(|(d, _)| d.clone()))
@@ -158,7 +189,12 @@ pub(super) fn chat_lease(data: &Path, udid: &str) -> Option<String> {
 
 /// The working chat whose lease keeps others off `udid`, evicting stale leases.
 pub(super) fn active_lease(data: &Path, udid: &str) -> Option<String> {
-    chat_lease(data, udid).filter(|c| working(c))
+    chat_lease(data, udid).filter(|c| settle(data, c))
+}
+
+/// Who else has `udid` now: another working chat's lease, or another agent's drive.
+pub(super) fn other(data: &Path, me: &str, chat: &str, udid: &str) -> Option<String> {
+    (active_lease(data, udid).filter(|c| c != chat)).or_else(|| holder(udid).filter(|h| h != me))
 }
 
 /// Active turn drive for `me` (in `chat`) on `udid`, unless another agent is driving it or another
@@ -340,8 +376,8 @@ pub(super) fn put_down(me: &str, udid: &str) {
 }
 
 /// A refused or failed call lets go of what it took: `me`'s drive on `udid` unless it `had` it
-/// before, and `chat`'s lease unless it was `leased` before.
-pub(super) fn undo(me: &str, chat: &str, udid: &str, had: bool, leased: bool) {
+/// before, `chat`'s lease unless it was `leased` before, and its work on them unless it `was` at it.
+pub(super) fn undo(me: &str, chat: &str, udid: &str, had: bool, leased: bool, was: bool) {
     let dropped = !had
         && lock(&HELD).as_mut().is_some_and(|m| {
             let mine = m.get(udid).is_some_and(|h| h.runner == me);
@@ -353,6 +389,15 @@ pub(super) fn undo(me: &str, chat: &str, udid: &str, had: bool, leased: bool) {
     if dropped {
         super::live::held(udid);
         unread(vec![udid.into()]);
+    }
+    let quiet = !was
+        && lock(&WORKING).as_mut().is_some_and(|all| {
+            all.get_mut(chat)
+                .is_some_and(|r| r.remove(me) && r.is_empty())
+                && all.remove(chat).is_some()
+        });
+    if quiet {
+        tell_working(chat, false);
     }
 }
 
