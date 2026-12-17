@@ -63,7 +63,7 @@ pub(in crate::sim) fn stop(data: &Path, me: &str, d: &Device) -> Result<Option<S
         .replace('(', "%28")
         .replace(')', "%29");
     Ok(Some(format!(
-        "Saved {file} ({} s)\nTo show it to the user, put [Screen recording](file://{url}) in your reply.",
+        "Saved {file} ({} s)\nTo show it to the user, put ![Screen recording](file://{url}) in your reply.",
         v["seconds"]
     )))
 }

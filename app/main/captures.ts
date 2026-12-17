@@ -21,6 +21,11 @@ const MIME: Record<string, string> = { ".png": "image/png", ".mp4": "video/mp4",
 /** Serves a capture file with byte-range support so `<video src="...#t=0.1">` seeks and decodes its first frame. */
 export function captureResponse(file: string, request: Request): Response {
   void openers(file);
+  return ranged(file, request);
+}
+
+/** A file served in byte ranges, as `<video>` asks for one: a capture, or a recording a reply plays. */
+export function ranged(file: string, request: Request): Response {
   const size = statSync(file).size;
   const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
   const range = request.headers.get("range");
