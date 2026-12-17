@@ -65,7 +65,7 @@ pub(crate) fn recheck(data: &Path, cwd: &str) {
     let stale =
         |a: &dyn adapters::Adapter, id: &str| usage::usable_lately(data, a.name(), id).is_none();
     let agents: Vec<_> = (accounts::agents())
-        .filter(|a| a.accounts().is_some())
+        .filter(|a| spreads(&v, *a))
         .filter(|a| {
             accounts_of(&v, a.name())
                 .iter()
@@ -217,20 +217,16 @@ pub(super) fn place(
     let auto = spreads(&v, a);
     let mut held = read(&data.join(RESERVED));
     prune_in(data, &u, &mut held, now);
-    let ids: Vec<String> = match auto {
-        true => (accounts_of(&v, name).into_iter().map(|(id, _)| id))
-            .filter(|id| !skip.contains(&id.as_str()))
-            // Its last check's word, so a pick makes no sample newer than the reservations.
-            .filter(|id| {
-                usage::usable_in(&u, name, id)
+    // `base` alone unless work spreads, while it's listed: never a removed login [#1056].
+    let ids: Vec<String> = (accounts_of(&v, name).into_iter().map(|(id, _)| id))
+        .filter(|id| (auto || id == base) && !skip.contains(&id.as_str()))
+        // Its last check's word, so a pick makes no sample newer than the reservations.
+        .filter(|id| {
+            !auto
+                || usage::usable_in(&u, name, id)
                     .unwrap_or_else(|| !ask || accounts::usable(&accounts::check(a, data, id, cwd)))
-            })
-            .collect(),
-        false => (!skip.contains(&base))
-            .then(|| base.to_string())
-            .into_iter()
-            .collect(),
-    };
+        })
+        .collect();
     let mut soonest: Option<u64> = None;
     let mut with_room = vec![];
     for id in ids {
@@ -336,9 +332,7 @@ fn room_in(
     // A limit lately keeps it out until its time unless a sample newer than the mark says
     // otherwise: one model's window at its limit leaves another with room on the account. So does
     // one of the same login under another home, a linked one too, while each is still that login.
-    let same = (accounts_of(v, name).into_iter())
-        .filter(|(x, _)| x != id && usage::one_quota(u, name, x, id))
-        .map(|(x, _)| format!("{name}/{x}"));
+    let same = (usage::twins(v, u, name, id).into_iter()).map(|x| format!("{name}/{x}"));
     for key in std::iter::once(key.clone()).chain(same) {
         let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
         let known = ws.iter().any(|w| w.used.is_some() && w.at > marked);

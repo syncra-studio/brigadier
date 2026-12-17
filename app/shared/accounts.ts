@@ -131,21 +131,22 @@ export const shortAgo = (limit: Limit, now: number) => (limit.at !== undefined &
 
 /**
  * An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account picked with Use, the
- * user's own; `now`: the one new work starts on by default, where Rust's routing puts it from the pick (the pick while
- * it has room); `now_for`: each model a limit of its own sends elsewhere, by its id [D182].
+ * user's own, null with the computer's login removed and nothing to go on with; `now`: the one new work starts on by
+ * default, where Rust's routing puts it from the pick (the pick while it has room), null where none can; `now_for`: each model a limit of its own sends elsewhere, by its id [D182].
  */
 export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
   /** `note`: what Rust's last settle of a sign-in said, for 10 min [D221]; `login_removed`: its computer's login taken out of Brigadier. */
-  accounts: { vendor: string; home?: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null; login_removed?: boolean } | null;
+  accounts: { vendor: string; home?: string; use: string | null; now?: string | null; now_for?: Record<string, string>; list: Account[]; note?: string | null; login_removed?: boolean } | null;
   /** Single-login agent usage limits, when its adapter reports them. */
   usage?: Limit[] | null;
 };
 
 /** The account new work starts on, with `model` where it's known, the one every screen names as in use; an older Mac's word, its pick. */
-export const nowOn = (agent: SwitchAgent | undefined, model?: string | null) => (model ? agent?.accounts?.now_for?.[model] : undefined) ?? agent?.accounts?.now ?? agent?.accounts?.use;
+export const nowOn = (agent: SwitchAgent | undefined, model?: string | null) =>
+  ((model ? agent?.accounts?.now_for?.[model] : undefined) ?? (agent?.accounts?.now === undefined ? agent?.accounts?.use : agent.accounts.now)) ?? undefined;
 
 /** The account in use, as `nowOn` names it. */
 export const inUseOf = (agent: SwitchAgent | undefined, model?: string | null) => agent?.accounts?.list.find((each) => each.id === nowOn(agent, model));
@@ -183,21 +184,9 @@ export const hasRoom = (account: Account | undefined, now = Date.now()): boolean
   return general.every((limit) => limit.used < 100);
 };
 
-/**
- * The healthy account to use for `agent` (with `model` where known): starts from `nowOn`, and when `allowSwitch` is on
- * (the user moves work to other accounts) and that account has no room left, picks the signed-in account with the most
- * headroom instead.
- */
-export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, now = Date.now(), allowSwitch = false): string | undefined {
-  const base = nowOn(agent, model);
-  if (!agent?.accounts || !allowSwitch) return base;
-  const list = agent.accounts.list;
-  const picked = list.find((each) => each.id === base);
-  if (picked && hasRoom(picked, now)) return base;
-  const healthy = list
-    .filter((each) => hasRoom(each, now))
-    .sort((a, b) => (tightest(limitsOf(a), now)?.used ?? 0) - (tightest(limitsOf(b), now)?.used ?? 0));
-  return healthy[0]?.id ?? base;
+/** The account new work on `agent` starts on, with `model` where known: Rust's routing's word, `nowOn`, never ranked here. */
+export function effectiveAccount(agent: SwitchAgent | undefined, model?: string | null, _now?: number, _allowSwitch?: boolean): string | undefined {
+  return nowOn(agent, model);
 }
 
 /** Whether a provider has at least one usable account (or single-login quota) with room left. */
@@ -317,10 +306,10 @@ export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly 
   return entries.sort((a, b) => rank(b) - rank(a));
 }
 
-/** The words for a pick new work doesn't start on now: routing puts it on `to`, which has more room, till the pick has again. */
+/** The words for a pick new work doesn't start on now: routing puts it on `to` till the pick can take it again. */
 export const PICK_FULL = {
   badge: "Picked",
-  title: (to: string) => `Your pick. New work starts on ${to} for now, as it has more room.`,
+  title: (to: string) => `Your pick. New work starts on ${to} for now.`,
   line: (to: string) => `Picked · new work starts on ${to} for now`,
 };
 

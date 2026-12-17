@@ -103,21 +103,10 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     (Spec { starts_on, ..spec }, c)
 }
 
-/// The base placement starts from, by the last word kept: the Use pick while it's added and not
-/// known unusable, else the computer's login, "", or with that removed the first added account
-/// not known unusable [D2082, #1056]. As `picked`, no CLI run.
+/// The base placement starts from, by the last word kept: `core::account::base`, with nothing able
+/// to take it "" [D2082, #1056]. As `picked`, no CLI run.
 pub(crate) fn base_in(v: &Value, u: &Value, agent: &str) -> String {
-    let id = v["use"][agent].as_str().unwrap_or("");
-    let ok = |id: &str| usage::usable_in(u, agent, id) != Some(false);
-    let added = accounts_of(v, agent).iter().any(|(x, _)| x == id);
-    match added && ok(id) {
-        true => id.into(),
-        false if !v["logins_off"][agent].is_null() => (accounts_of(v, agent).into_iter())
-            .map(|(x, _)| x)
-            .find(|x| ok(x))
-            .unwrap_or_default(),
-        false => String::new(),
-    }
+    brigadier_core::account::base(v, u, agent, |_| true).unwrap_or_default()
 }
 
 /// Why a new `what` of `a` can't start when its computer's login was removed and no added account
