@@ -225,7 +225,8 @@ fn volume(serial: &str) -> Result<String, String> {
 /// Whether verb `w` needs the screen awake and unlocked: input, an open, a launch, a recording.
 pub(in crate::sim) fn wakes(w: &crate::sim::verbs::Words) -> bool {
     match w.verb {
-        "open" | "launch" | "tap" | "swipe" | "pinch" | "twist" | "type" | "alert" | "fill" => true,
+        "open" | "launch" | "tap" | "double-tap" | "swipe" | "pinch" | "twist" | "type"
+        | "alert" | "fill" => true,
         "key" => w.rest.first() != Some(&"lock"),
         "record" => w.rest.first() == Some(&"start"),
         _ => false,

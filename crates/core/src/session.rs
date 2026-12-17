@@ -13,12 +13,14 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod artifacts;
 mod back;
 mod begun;
 mod branches;
 mod hand;
 mod litter;
 mod sweep;
+pub use artifacts::own_artifact;
 pub use back::restore;
 pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;

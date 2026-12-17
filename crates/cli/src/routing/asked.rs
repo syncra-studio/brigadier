@@ -342,8 +342,8 @@ const ITSELF: [&str; 6] = [
 ];
 
 /// Whether a lead's `--asked` quotes the user telling it to drive a device itself [D21]: three or
-/// more words in a row they wrote in session `dir` that say so (`ITSELF`), or of a question card
-/// they said yes to. Any three words of the task don't: they say what, not who.
+/// more words in a row they wrote in session `dir` that say so (`ITSELF`). Any three words of the
+/// task don't: they say what, not who; nor does a question card, whose words are the agent's.
 fn lead_asked(dir: &Path, args: &[String]) -> bool {
     let Some(q) = asked_at(args).and_then(|i| args.get(i + 1)) else {
         return false;
@@ -352,7 +352,7 @@ fn lead_asked(dir: &Path, args: &[String]) -> bool {
     let words = (words.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty());
     let says = format!(" {} ", words.collect::<Vec<_>>().join(" "));
     let itself = ITSELF.iter().any(|p| says.contains(&format!(" {p} ")));
-    (itself && quoted(&user_said(dir), q)) || quoted(&confirmed_questions(dir), q)
+    itself && quoted(&user_said(dir), q)
 }
 
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the
@@ -363,7 +363,7 @@ pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
         false => "",
     };
     format!(
-        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". --asked is only for when the user told you to do it yourself: then add --asked and, in quotes, three or more words in a row they wrote that say so, copied as written (with \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\"), or three or more words of a question card they said yes to that asked whether you should do it yourself."
+        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". --asked is only for when the user told you to do it yourself: then add --asked and, in quotes, three or more words in a row they wrote that say so, copied as written (with \"yourself\", \"no worker\", \"without a worker\" or \"don't start a worker\")."
     )
 }
 
