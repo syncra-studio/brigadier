@@ -34,6 +34,8 @@ struct Watch {
     /// What the helper's ops take to reach the device: `udid`, or Android's `grpc` and `token`.
     target: Value,
     out: Sender<String>,
+    /// The chat whose panel shows it: while another chat's agent works on the device, it only looks.
+    session: Option<String>,
     /// The helper's stream for the device, shared by all its views (simulator.md "Load").
     stream: String,
     /// The longest side this view shows, in pixels; None shows the stream whole (D127).
@@ -147,6 +149,14 @@ pub struct WatchRequest<'a> {
     pub side: Option<u32>,
     pub native: Option<String>,
     pub again: bool,
+    pub session: Option<String>,
+}
+
+/// Whether `w`'s chat only looks: another chat's agent is working on its device.
+fn looks(w: &Watch) -> bool {
+    w.session
+        .as_ref()
+        .is_some_and(|me| holder::lease_of(&w.udid).is_some_and(|c| &c != me))
 }
 
 /// `{"op": "sim_watch", "device", "side"?, "again"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
@@ -157,6 +167,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         side: shown,
         native,
         again,
+        session,
     } = request;
     let answer = |v: Value| {
         let mut v = v;
@@ -217,6 +228,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
             udid: d.udid.clone(),
             target: joined.as_ref().map_or(&target, |j| &j.2).clone(),
             out: out.clone(),
+            session,
             stream: stream.clone(),
             side: shown,
             full: joined.as_ref().map_or(Value::Null, |j| j.1.clone()),

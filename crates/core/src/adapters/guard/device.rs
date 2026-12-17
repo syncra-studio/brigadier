@@ -30,11 +30,18 @@ pub fn drives(command: &str) -> Option<String> {
 /// session `dir` [D21]: `open -a Simulator # --asked "open the real simulator"`.
 pub fn refused(command: &str, dir: Option<&Path>) -> Option<String> {
     let why = drives(command)?;
-    let quote = command
-        .split_once("--asked")
-        .map(|(_, q)| q.lines().next().unwrap_or(""));
+    // Up to its closing quote, as a wrapper may follow it (Claude's `eval '…' < /dev/null && …`),
+    // its `'` back from a single-quoted wrapper's `'\''`.
+    let quote = command.split_once("--asked").map(|(_, q)| {
+        let q = q.lines().next().unwrap_or("").replace(r"'\''", "'");
+        let q = q.trim_start();
+        match q.strip_prefix('"') {
+            Some(q) => q.split('"').next().unwrap_or("").to_string(),
+            None => q.to_string(),
+        }
+    });
     match quote {
-        Some(q) if dir.is_some_and(|d| crate::archive::user_asked(d, q)) => None,
+        Some(q) if dir.is_some_and(|d| crate::archive::user_asked(d, &q)) => None,
         Some(_) => Some(format!(
             "Those aren't three or more words the user wrote in this session. {why}"
         )),
