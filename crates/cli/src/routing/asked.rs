@@ -410,7 +410,7 @@ pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
         false => "",
     };
     format!(
-        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked and, in quotes, three or more of their own words from this session, copied from their message."
+        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked and, in quotes, three or more words in a row copied from their message, or from a question card they said yes to."
     )
 }
 
