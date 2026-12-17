@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{mem, thread};
 
+/// How long its server's events may take to connect once it answers.
+const CONNECT: Duration = Duration::from_secs(30);
+
 mod catch_up;
 mod inbox;
 mod veto;
@@ -93,12 +96,16 @@ pub(super) fn start(
     let state = Shared::default();
     let child = Arc::new(Mutex::new(child));
     let (ready, connected) = std::sync::mpsc::channel();
-    let (sv, st) = (server.clone(), state.clone());
-    thread::spawn(move || listen(&sv, &st, &child, ready));
-    // However slow its start: `listen` ends the helper if the server ends first.
-    connected
-        .recv()
-        .map_err(|_| "OpenCode's events never connected")?;
+    let (sv, st, ch) = (server.clone(), state.clone(), child.clone());
+    thread::spawn(move || listen(&sv, &st, &ch, ready));
+    // `listen` ends the helper if the server ends first; one that lives but never connects its
+    // events is ended too, never waited on for good.
+    if connected.recv_timeout(CONNECT).is_err() {
+        let mut c = child.lock().unwrap();
+        brigadier_frames::spawn::kill_tree(c.id());
+        let _ = c.kill();
+        return Err("OpenCode's events never connected".into());
+    }
     Ok((server, state, lease))
 }
 
