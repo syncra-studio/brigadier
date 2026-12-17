@@ -12,7 +12,7 @@ import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
 import { GROUPS } from "../projects/settings";
 import type { Project } from "../projects/projects";
-import { closeProject, openProject } from "../projects/store";
+import { addSheet, closeProject, openProject } from "../projects/store";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
 import { SETTINGS_PAGES } from "../settings/pages";
@@ -52,6 +52,7 @@ export function showSidebar(): void {
 export function closeSheets(): void {
   closeSettings();
   closeProject();
+  addSheet.set({ ...addSheet.get(), open: false });
   sheet.set({ open: false, detail: null });
 }
 

@@ -9,7 +9,7 @@ import { failure } from "../session/composer";
 import { newId } from "../session/store";
 import { NoteWithChat } from "../note/chat";
 import { NotesColumn } from "../note/list";
-import { useNoteChanges, useNoteRun, useNotesProject } from "../note/run";
+import { runNote, useNoteChanges, useNotesProject } from "../note/run";
 import { NoteEditor, exportNote, focusNoteStart } from "../note/editor";
 import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
@@ -68,7 +68,11 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
   const noteProject = owner === HOME ? (homeProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
   const pins = usePins();
   const [self] = useState(() => ({}));
-  const run = useNoteRun(owner, self);
+  // `aim`: where this note's commands go from now on, for what's typed while it moves.
+  const { run, aim } = useMemo(() => {
+    let project = homeProject;
+    return { run: (args: string[]) => runNote(owner, project, args, self), aim: (to: string) => void (project = to || null) };
+  }, [owner, homeProject, self]);
   // Changed in another view: read again, as when its chat writes it [D922].
   const [changed, setChanged] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -234,10 +238,16 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     const show = (project: string) => setRead((was) => (was && "revision" in was ? { ...was, project } : was));
     keep();
     show(to);
-    writes.current = writes.current.then(() => run(["move", note, to])).then((reply) => {
+    writes.current = writes.current.then(() => {
+      const moved = run(["move", note, to]);
+      // Only the page goes along: a tab stays in its own project.
+      if (page) aim(to);
+      return moved;
+    }).then((reply) => {
       show(reply.ok ? to : from);
-      if (!reply.ok) showToast(failure(reply), { tone: "error" });
-      else page?.open(note, to);
+      if (reply.ok) return page?.open(note, to);
+      if (page) aim(from);
+      showToast(failure(reply), { tone: "error" });
     });
   };
   // The page's sidebar row of this note copies, moves and deletes it as its File menu does, once it's read.
