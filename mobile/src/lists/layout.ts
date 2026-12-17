@@ -17,9 +17,9 @@ export type Hit = { id: string; snippet: string };
 export type Line =
   | { kind: "newchat"; space: ListedSpace | null; showAddProject?: boolean }
   | { kind: "divider"; key: string }
-  | { kind: "chats-head"; spaceKey: string; open: boolean; count: number }
-  | { kind: "project"; project: ListedProject; open: boolean; count: number; dot: boolean }
-  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number; from?: ListedSpace; mark?: LiveMark; pulls?: PullsAt[] }
+  | { kind: "chats-head"; spaceKey: string; open: boolean; count: number; rows: Listed[] }
+  | { kind: "project"; project: ListedProject; open: boolean; count: number; rows: Listed[] }
+  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number; from?: ListedSpace; mark?: LiveMark; pulls?: PullsAt[]; rows?: Listed[] }
   | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number; mark: LiveMark; pulls?: PullsAt[] }
   | { kind: "pull"; pull: ListedPull; indent: number; from?: ListedSpace }
   | { kind: "quiet"; key: string; words: string; indent: number }
@@ -219,9 +219,10 @@ export function buildSlideSections(
     const open = isOpen(`folder:${folder.mac}:${folder.id}`);
     const pulls = folder.live!.kind === "pulls" ? [keptAt(folder)] : undefined;
     const prs = pulls && live.pulls(pulls).pulls;
-    const mark = prs ? troubled(prs) : its.some((row) => row.mark === "needs") ? "needs" : its.some((row) => row.mark === "working") ? "working" : null;
+    // A schedule's runs roll up as any folder's chats do, as the desktop's.
+    const mark = prs ? troubled(prs) : null;
     return [
-      { kind: "folder", folder, open, count: prs?.length ?? its.length, indent, from, mark, pulls },
+      { kind: "folder", folder, open, count: prs?.length ?? its.length, indent, from, mark, pulls, rows: prs ? undefined : its },
       ...(!open ? [] : pulls ? pullLines(folder.id, pulls, indent + 1, false) : its.map((row): Line => ({ kind: "row", row, indent: indent + 1, badged: folder.project === null }))),
     ];
   };
@@ -276,11 +277,13 @@ export function buildSlideSections(
 
   const foldersIn = (id: string | null) => inSpaceFolders.filter((f) => f.parent === id && !f.pinned);
   const rowsIn = (id: string) => inSpaceRows.filter((r) => r.within === id && !r.pinned).sort(byTime);
-  const countIn = (id: string): number => foldersIn(id).reduce((n, f) => n + countIn(f.id), rowsIn(id).length);
+  // Every chat in a folder and the folders in it.
+  const deepIn = (id: string): Listed[] => [...rowsIn(id), ...foldersIn(id).flatMap((f) => deepIn(f.id))];
   const buildFolderLines = (folder: ListedFolder, indent: number): Line[] => {
     if (folder.live) return liveLines(folder, rowsIn(folder.id), indent);
     const open = isOpen(`folder:${folder.mac}:${folder.id}`);
-    const out: Line[] = [{ kind: "folder", folder, open, count: countIn(folder.id), indent }];
+    const rows = deepIn(folder.id);
+    const out: Line[] = [{ kind: "folder", folder, open, count: rows.length, indent, rows }];
     if (!open) return out;
     for (const inner of foldersIn(folder.id)) out.push(...buildFolderLines(inner, indent + 1));
     for (const row of rowsIn(folder.id)) out.push({ kind: "row", row, indent: indent + 1, badged: folder.project === null });
@@ -291,8 +294,7 @@ export function buildSlideSections(
     const pKey = `project:${project.mac}:${project.id}`;
     const pOpen = isOpen(pKey);
     const pRows = unpinnedRows.filter((r) => r.project === project.id && r.mac === project.mac).sort(byTime);
-    const dot = !pOpen && pRows.some((r) => needsYou(r) || r.mark === "working");
-    const out: Line[] = [{ kind: "project", project, open: pOpen, count: pRows.length, dot }];
+    const out: Line[] = [{ kind: "project", project, open: pOpen, count: pRows.length, rows: pRows }];
     if (!pOpen) return out;
     const shownRows = expandedGroups.includes(pKey) ? pRows : pRows.slice(0, GROUP_CAP);
     shownRows.forEach((row) => out.push({ kind: "row", row, indent: 1, badged: false }));
@@ -324,7 +326,7 @@ export function buildSlideSections(
   if (loose.length) {
     const cKey = `chats:${slideKey}`;
     const cOpen = isOpen(cKey);
-    groupLines.push({ kind: "chats-head", spaceKey: slideKey, open: cOpen, count: loose.length });
+    groupLines.push({ kind: "chats-head", spaceKey: slideKey, open: cOpen, count: loose.length, rows: loose });
     if (cOpen) {
       const shownLoose = expandedGroups.includes(cKey) ? loose : loose.slice(0, GROUP_CAP);
       shownLoose.forEach((row) => groupLines.push({ kind: "row", row, indent: 1, badged: false }));

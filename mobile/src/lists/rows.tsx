@@ -4,10 +4,11 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
-import { hasBackground, hueOf, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
+import { hueOf, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
+import { snoozedWords } from "../../../app/shared/snooze";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
-import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, Pin, Plus, SidebarSpinner } from "../../../app/ui/src/icons";
+import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, HandRaised, Pin, Plus, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
 import { computers, type Listed } from "../mac/mac";
@@ -74,61 +75,49 @@ export const ProjectBadge = memo(function ProjectBadge({ project }: { project: P
 });
 
 /**
- * A row's one trailing mark, matching the redesigned desktop `SidebarMark` 6-state taxonomy:
- * working (spinner), snoozed (clock), unread (blue dot), limited (grey ring), failed (red dot),
- * needs approval (amber ring), needs question/sign-in (amber dot), background/watches (grey dot).
+ * A row's one trailing mark, the desktop's SidebarMark (sidebar/row.tsx): a spinner while it runs, a glyph when it needs
+ * you (`glyphOf`), a small blue dot for a new reply (and with no row), a small grey dot for background work, or nothing.
  */
-export function SidebarMark({ row, mark: explicitMark, label }: { row?: Pick<Row, "mark" | "state" | "reason" | "snoozed" | "background" | "watches">; mark?: Row["mark"]; label: string }) {
-  const mark = explicitMark ?? row?.mark;
-  if (mark === "working") {
+export function SidebarMark({ mark: given, label, row }: { mark?: Row["mark"] | null; label: string; row?: Pick<Row, "mark" | "state"> & { reason?: unknown } }) {
+  // None given, the row's own; null, none.
+  const mark = given === undefined ? row?.mark : given;
+  if (mark === "working")
     return (
       <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={st.slot}>
         <Spin><SidebarSpinner className="size-icon-sm text-foreground" /></Spin>
       </View>
     );
-  }
-  if (row?.snoozed && mark !== "needs" && mark !== "amber") {
+  if (mark === "needs" || mark === "amber" || mark === "unread")
     return (
-      <View accessible accessibilityRole="image" accessibilityLabel={label || "Snoozed"} style={st.slot}>
-        <Clock width={13} height={13} color={color.mutedForeground} />
+      <View accessible accessibilityRole="image" accessibilityLabel={label} style={st.slot}>
+        {!row || mark === "unread" ? <View style={st.dot} /> : glyphOf(mark, row)}
       </View>
     );
-  }
-  if (mark === "needs") {
-    const approval = row ? isApproval(row) : false;
+  if (mark === "background")
     return (
-      <View style={st.slot}>
-        <View accessible accessibilityRole="image" accessibilityLabel={label} style={approval ? [st.ring, { borderColor: color.warning }] : [st.alertDot, { backgroundColor: color.warning }]} />
+      <View accessible accessibilityRole="image" accessibilityLabel={label} style={st.slot}>
+        <View style={[st.dot, { backgroundColor: color.mutedForeground }]} />
       </View>
     );
-  }
-  if (mark === "amber") {
-    const limited = row?.state === "limited";
-    return (
-      <View style={st.slot}>
-        <View accessible accessibilityRole="image" accessibilityLabel={label} style={limited ? [st.ring, { borderColor: color.mutedForeground }] : [st.alertDot, { backgroundColor: color.destructive }]} />
-      </View>
-    );
-  }
-  if (mark === "unread") {
-    return (
-      <View style={st.slot}>
-        <View accessible accessibilityRole="image" accessibilityLabel={label} style={st.dot} />
-      </View>
-    );
-  }
-  if (mark === "background" || (row && hasBackground(row))) {
-    return (
-      <View style={st.slot}>
-        <View accessible accessibilityRole="image" accessibilityLabel={label} style={[st.dot, { backgroundColor: color.mutedForeground }]} />
-      </View>
-    );
-  }
   return null;
 }
 
-/** A project's row, the desktop's ProjectRow: its badge, its name, a dot while folded over a session that needs you, and its New session; held, the desktop's project menu. */
-export const ProjectRow = memo(function ProjectRow({ project, computer, count, open, dot, onToggle, onNew, menu }: { project: Project; computer?: string; count?: number; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
+/** What waits on you, as the desktop's glyphOf: a usage limit a grey clock, a failure a red exclamation, an approval a yellow raised hand, a question a yellow question mark. */
+function glyphOf(mark: Row["mark"], row: Pick<Row, "state"> & { reason?: unknown }) {
+  if (row.state === "limited") return <SidebarClock className="size-icon-md text-muted-foreground" />;
+  // Turned over, its ring's i reads as an exclamation.
+  if (mark === "amber") return <View style={{ transform: [{ rotate: "180deg" }] }}><SidebarError className="size-icon-md text-destructive" /></View>;
+  return isApproval(row) ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
+}
+
+/** A closed folder's or group's one mark, the desktop's Rolled (sidebar/folders.tsx): the first of its chats that needs you, failed, runs or is new. */
+export function Rolled({ rows }: { rows: Row[] }) {
+  const top = (["needs", "amber", "working", "unread"] as const).map((mark) => rows.find((each) => each.mark === mark)).find(Boolean);
+  return top ? <SidebarMark mark={top.mark} label={`${rows.length} hidden`} row={top} /> : null;
+}
+
+/** A project's row, the desktop's ProjectRow: its badge, its name, folded its chats' one mark (`Rolled`), and its New session; held, the desktop's project menu. */
+export const ProjectRow = memo(function ProjectRow({ project, computer, count, open, rows, onToggle, onNew, menu }: { project: Project; computer?: string; count?: number; open: boolean; rows: Row[]; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
   const line = (
     <View>
       <Pressable accessibilityRole="button" accessibilityLabel={computer ? `${project.name}, ${computer}` : project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
@@ -137,7 +126,7 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
         {count ? <Fold open={open} /> : null}
         <View style={{ flex: 1 }} />
         {count ? <Text style={st.count}>{count}</Text> : null}
-        {dot && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
+        {!open && <Rolled rows={rows} />}
       </Pressable>
       {/* Desktop uses Plus (+) on every group header (groups.tsx:115). */}
       <View style={st.projectAction}>
@@ -192,7 +181,14 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
       {/* Pinned shows wherever the row is: Pinned, Needs you, Working, a search. */}
       {row.pinned && !closed(row) ? <Pin width={13} height={13} color={color.faintForeground} /> : null}
       <View style={!closed(row) && { marginRight: space(0.5) }}>
-        <SidebarMark row={row} mark={mark} label={words ?? ""} />
+        {row.snoozed && !mark ? (
+          // Snoozed, it keeps its place in a space, with this; only when nothing else shows, as the desktop's.
+          <View accessible accessibilityRole="image" accessibilityLabel={snoozedWords(row.snoozed)} style={st.slot}>
+            <Clock className="size-icon-sm text-faint-foreground" />
+          </View>
+        ) : (
+          <SidebarMark row={row} mark={mark} label={words ?? ""} />
+        )}
       </View>
     </Pressable>
   );
@@ -273,7 +269,7 @@ export const NewChatLine = memo(function NewChatLine({ onNewChat, onAddProject }
 });
 
 /** Desktop redesign collapsible loose "Chats" group header inside a Space (groups.tsx Group when project is null). */
-export const ChatsGroupRow = memo(function ChatsGroupRow({ open, count, onToggle, onNew }: { open: boolean; count: number; onToggle: () => void; onNew: () => void }) {
+export const ChatsGroupRow = memo(function ChatsGroupRow({ open, count, rows, onToggle, onNew }: { open: boolean; count: number; rows: Row[]; onToggle: () => void; onNew: () => void }) {
   return (
     <View>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, st.projectRow, pressed && st.pressed]}>
@@ -282,6 +278,7 @@ export const ChatsGroupRow = memo(function ChatsGroupRow({ open, count, onToggle
         <Fold open={open} />
         <View style={{ flex: 1 }} />
         {count > 0 ? <Text style={st.count}>{count}</Text> : null}
+        {!open && <Rolled rows={rows} />}
       </Pressable>
       <View style={st.projectAction}>
         <Pressable accessibilityRole="button" accessibilityLabel="New chat" hitSlop={(touch - space(5)) / 2} onPress={() => (haptic.light(), onNew())} style={({ pressed }) => [st.action, pressed && st.pressed]}>
@@ -356,8 +353,6 @@ export const st = StyleSheet.create({
   computer: { fontSize: 13, color: color.mutedForeground },
   slot: { width: space(5.25), height: space(5), alignItems: "center", justifyContent: "center" },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.link },
-  alertDot: { width: space(2), height: space(2), borderRadius: radius.capsule },
-  ring: { width: space(2), height: space(2), borderRadius: radius.capsule, borderWidth: 2 },
   // RowAction: 21×20, its 14 glyph.
   action: { width: space(5.25), height: space(5), borderRadius: radius.xs, alignItems: "center", justifyContent: "center" },
   badge: { width: spacing.iconMd, height: spacing.iconMd, borderRadius: radius.badge, overflow: "hidden", alignItems: "center", justifyContent: "center" },

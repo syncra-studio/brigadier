@@ -336,14 +336,14 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           ) : item.kind === "divider" ? (
             <SpaceDivider />
           ) : item.kind === "chats-head" ? (
-            <ChatsGroupRow open={item.open} count={item.count} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
+            <ChatsGroupRow open={item.open} count={item.count} rows={item.rows} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
           ) : item.kind === "project" ? (
             <ProjectRow
               project={item.project}
               computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined}
               count={item.count}
               open={item.open}
-              dot={item.dot}
+              rows={item.rows}
               onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)}
               onNew={() => onNew(item.project)}
               menu={connectedSet.has(item.project.mac) ? [
@@ -360,7 +360,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
               pinned={Boolean(item.folder.pinned)}
               onToggle={() => toggle(`folder:${item.folder.mac}:${item.folder.id}`)}
               icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
-              end={item.folder.live ? <LiveEnd from={item.from} mark={item.open ? null : item.mark} /> : undefined}
+              end={<LiveEnd from={item.from} mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
               menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), ...folderChoices(item.folder)] : undefined}
             />
           ) : item.kind === "auto" ? (
