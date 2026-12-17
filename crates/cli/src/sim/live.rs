@@ -156,9 +156,7 @@ pub struct WatchRequest<'a> {
 
 /// Whether `w`'s chat only looks: another chat's agent is working on its device.
 fn looks(w: &Watch) -> bool {
-    w.session
-        .as_ref()
-        .is_some_and(|me| holder::lease_of(&w.udid).is_some_and(|c| &c != me))
+    holder::looking(w.session.as_deref(), &w.udid)
 }
 
 /// `{"op": "sim_watch", "device", "side"?, "again"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,

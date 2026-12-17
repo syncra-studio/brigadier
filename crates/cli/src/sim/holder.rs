@@ -176,6 +176,15 @@ pub(super) fn lease_of(udid: &str) -> Option<String> {
         .filter(|c| working(c))
 }
 
+/// What a chat that only looks is told: another chat's agent works on the device.
+pub const LOOKING: &str = "Another chat's agent is using this device.";
+
+/// Whether the panel of `session` (None: not a panel's call) only looks at `udid`: another chat's
+/// agent is working on it. It may watch, never press or change it.
+pub fn looking(session: Option<&str>, udid: &str) -> bool {
+    session.is_some_and(|me| lease_of(udid).is_some_and(|c| c != me))
+}
+
 /// The chat `udid` is leased to, working or not, evicting stale leases whose session was archived
 /// or deleted: which device a chat's verbs mean.
 pub(super) fn chat_lease(data: &Path, udid: &str) -> Option<String> {

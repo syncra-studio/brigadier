@@ -14,7 +14,7 @@ pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
     {
         Some(w) if w.conn == conn && !looks(w) => w.udid.clone(),
         Some(w) if w.conn == conn => {
-            return json!({"ok": false, "error": "Another chat's agent is using this device."});
+            return json!({"ok": false, "looking": true, "error": holder::LOOKING});
         }
         _ => return json!({"ok": false, "error": "not_watching"}),
     };

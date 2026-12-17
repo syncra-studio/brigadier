@@ -92,6 +92,7 @@ export function DeviceTab({
   place = "panel",
   driving,
   owner,
+  chat,
   apps,
   app,
   state,
@@ -113,6 +114,8 @@ export function DeviceTab({
   driving?: Driving;
   /** The chat this view is in: Send to chat on a capture attaches there. */
   owner?: string;
+  /** The chat whose panel this is, sent with its changes: Rust refuses them while another chat's agent works on it. */
+  chat?: string;
   apps: { id: string; name: string }[];
   app?: string;
   state: DeviceState;
@@ -148,7 +151,7 @@ export function DeviceTab({
   const own = useRef<HTMLDivElement>(null);
   const onTop = useWindowFit(place, own);
   // A file from Finder dropped anywhere on the view installs or adds it (drop.tsx); the gallery's views have no device.
-  const drop = useDeviceDrop(device, acts && Boolean(on.control));
+  const drop = useDeviceDrop(device, chat, acts && Boolean(on.control));
 
   // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.
   function keys(event: KeyboardEvent<HTMLDivElement>) {
@@ -237,7 +240,7 @@ export function DeviceTab({
     // under it and × at its corner show on hover; otherwise a dot in the chat's colour says an agent drives.
     const reveal = "transition-opacity duration-200 ease-out opacity-0 pointer-events-none group-hover/pip:pointer-events-auto group-hover/pip:opacity-100 group-focus-within/pip:pointer-events-auto group-focus-within/pip:opacity-100";
     return (
-      <MenuDevice value={device.id}>
+      <MenuDevice value={{ device: device.id, chat }}>
         <div ref={own} data-pane="device" data-ground data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip flex w-max flex-col items-center gap-2 p-2 outline-none">
           <div className={cx("flex justify-center", reveal)}>{bar("top")}</div>
           <div data-width={pipWidth} className="device-wide relative flex justify-center app-drag">
@@ -261,7 +264,7 @@ export function DeviceTab({
   }
 
   return (
-    <MenuDevice value={device.id}>
+    <MenuDevice value={{ device: device.id, chat }}>
       <div ref={own} data-pane="device" data-place={place} onKeyDown={keys} {...drop.handlers} className="@container flex min-h-0 flex-1 flex-col">
         {/* Its title row: the window's own buttons alone, and where it's dragged by (D67); the bar sits under it, as in the panel. */}
         {place === "window" && <div className="app-drag h-control-lg shrink-0" />}

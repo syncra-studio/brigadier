@@ -26,8 +26,10 @@ export type DeviceState =
 export type LogLine = { at: string; error?: boolean; text: string };
 
 /**
- * The live tab's wire (S.4). `{op: "sim_watch", device}` answers `{watch, platform}`, then pushes `SimPush`es until
- * `{op: "sim_watch", watch, stop: true}`; `{op: "sim_input", watch, ...SimInput}` relays the owner's input, in order.
+ * The live tab's wire (S.4). `{op: "sim_watch", device, session}` answers `{watch, platform}`, then pushes `SimPush`es
+ * until `{op: "sim_watch", watch, stop: true}`; `{op: "sim_input", watch, ...SimInput}` relays the owner's input, in
+ * order. `session` is the chat whose view it is: while another chat's agent works on the device, that view only looks,
+ * and its input, launches and changing controls answer `{ok: false, looking: true, error}`.
  * A frame is one H.264 Annex B access unit (SPS and PPS in-band on each key frame), or a whole PNG where the helper
  * has no encoder; `data` is base64. `{op: "sim_launch", watch, app}` is the app picker's launch.
  */
@@ -75,7 +77,7 @@ export type SimInput =
   | { side: number };
 
 /**
- * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, ...Control}`; a platform without one
+ * S.6's controls (simulator.md "Controls", D51, D53): `{op: "sim_control", device, session, ...Control}`; a platform without one
  * answers that it hasn't. `clipboard` answers `{text}`; `screenshot` and `record: false` answer the file's `path`, a recording its `seconds` too.
  */
 export type Control =

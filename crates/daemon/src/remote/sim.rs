@@ -33,6 +33,21 @@ fn check_device(req: &Value, out: &mut Map<String, Value>, required: bool) -> Re
     }
 }
 
+/// The phone's chat: its input and changes are refused while another chat's agent works on the
+/// device (sim/holder.rs `looking`). A phone that names none is a chat of none: it only looks.
+fn check_session(cx: &Ctx, req: &Value, out: &mut Map<String, Value>) -> Result<(), Fail> {
+    let session = match &req["session"] {
+        Value::Null => "",
+        Value::String(s) => {
+            cx.visible(s)?;
+            s
+        }
+        _ => return Err(REFUSED),
+    };
+    out.insert("session".into(), session.into());
+    Ok(())
+}
+
 /// Validates and rebuilds a `sim_*` request from a signed-in phone.
 pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
     let op = req["op"].as_str().ok_or(REFUSED)?;
@@ -64,6 +79,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
             } else {
                 check_project(cx, req, &mut out)?;
                 check_device(req, &mut out, true)?;
+                check_session(cx, req, &mut out)?;
                 if let Some(side) = req["side"].as_u64() {
                     out.insert("side".into(), side.clamp(120, 1600).into());
                 }
@@ -99,6 +115,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
         "sim_control" => {
             check_project(cx, req, &mut out)?;
             check_device(req, &mut out, true)?;
+            check_session(cx, req, &mut out)?;
             let ctrl = req["control"].as_str().ok_or(REFUSED)?;
             if !matches!(
                 ctrl,
