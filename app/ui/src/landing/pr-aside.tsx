@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
+import { CHECK_WORDS, REVIEW_WORDS } from "../../../shared/prs";
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
@@ -69,7 +70,6 @@ const CHECK_ICON: Record<PrCheck["state"], ReactNode> = {
   passed: <CheckCircle className="text-success" />,
   skipped: <Minus className="text-faint-foreground" />,
 };
-const CHECK_WORDS = { failed: "Failed test", running: "Check running", passed: "Passed test", skipped: "Skipped test" };
 
 const REVIEW_ICON = {
   approved: <CheckCircle className="text-success" />,
@@ -77,7 +77,6 @@ const REVIEW_ICON = {
   commented: <Comment className="text-faint-foreground" />,
   requested: <Clock className="text-pr-yellow" />,
 };
-const REVIEW_WORDS = { approved: "Approved", changes: "Changes requested", commented: "Commented", requested: "Waiting for review" };
 
 /** Request reviewers: GitHub's people for the PR as you type, checked ones asked at once [D165]. */
 function RequestReviewers({ pr, open, onOpenChange, onDone }: { pr: PullRequest; open: boolean; onOpenChange: (open: boolean) => void; onDone: () => void }) {

@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 
-import { pastedRef } from "../../../shared/prs";
+import { DID, pastedRef, reviewDid } from "../../../shared/prs";
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { copyWithToast } from "../components/copy-button";
@@ -266,15 +266,6 @@ function EventLine({ icon, children, at, sends }: { icon: ReactNode; children: R
 
 const Actor = ({ who }: { who: string | null }) => <span className="font-medium text-foreground">{who ?? "Someone"}</span>;
 
-const DID: Partial<Record<PrItem["kind"], string>> = {
-  closed: "closed this pull request",
-  reopened: "reopened this pull request",
-  ready: "marked this pull request as ready for review",
-  draft: "converted this pull request to draft",
-  force_pushed: "force-pushed the branch",
-  merged: "merged this pull request",
-};
-
 /** One timeline entry, in words [D165]. */
 function Entry({ item, pr, comments, sends, filter, onAddToChat }: { item: PrItem; pr: PullRequest; comments: Map<string, PrComment>; sends: Sends; filter: Filter; onAddToChat: (c: PrComment) => void }) {
   const talk = filter === "comments" || filter === "human";
@@ -310,7 +301,7 @@ function Entry({ item, pr, comments, sends, filter, onAddToChat }: { item: PrIte
     }
     case "review": {
       const body = item.said ? comments.get(item.id) : undefined;
-      const words = item.state === "approved" ? "approved these changes" : item.state === "changes" ? "requested changes" : "reviewed";
+      const words = reviewDid(item.state);
       return (
         <div className="flex flex-col gap-2">
           {body ? (
