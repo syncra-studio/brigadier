@@ -271,13 +271,6 @@ pub fn plain(t: &str) -> String {
         .to_lowercase()
 }
 
-/// Whether `quote` is three or more words the user wrote in session `dir`, as they wrote them: an
-/// agent's `--asked` for what Brigadier keeps for the user to ask [D21]. Brigadier can't judge
-/// intent; the refusal says when to use it.
-pub fn user_asked(dir: &Path, quote: &str) -> bool {
-    quoted(&user_said(dir), quote)
-}
-
 /// Whether `quote` is three or more words in a row of one of `said`, case, punctuation and
 /// apostrophes aside: "drive it yourself" in "Drive it, yourself!".
 pub fn quoted(said: &[String], quote: &str) -> bool {
