@@ -465,7 +465,7 @@ void app.whenReady().then(() => {
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveCaptures();
-  serveUpdates();
+  serveUpdates(dataDir);
   serveUi();
   serveMockupPages(dataDir);
   installBrowserHost(ORIGIN);
