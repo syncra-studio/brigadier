@@ -99,8 +99,10 @@ export function DeviceBar({ devices, device, place, live, flags, apps, app, acti
           </span>
         )}
         <Line />
-        <Controls ios={ios} device={device.id} flags={flags} apps={apps} app={app} action={action} place={place} live={live} logs={logs} onTop={onTop} on={on} run={run} side={side} />
+        {(live || fold < 2) && <Controls ios={ios} device={device.id} flags={flags} apps={apps} app={app} action={action} place={place} live={live} logs={logs} onTop={onTop} on={on} run={run} side={side} />}
       </span>
+      {/* Folded and off its screen, Controls can't open, so More takes its place with what folded. */}
+      {!live && fold > 1 && <MoreMenu live={false} ios={ios} action={action} flags={flags} apps={apps} app={app} place={place} onTop={onTop} on={on} run={run} className="rounded-capsule" />}
       <span data-fold className={cx("flex shrink-0 items-center gap-0.5", fold > 1 && "hidden")}>
         <Line />
         <OpenIn place={place} on={on} className="rounded-capsule" />
