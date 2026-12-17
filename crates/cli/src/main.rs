@@ -349,7 +349,9 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let remote = args.first().is_some_and(|a| a == "remote");
     // The vault's key sits in the Keychain item only the daemon may open (secrets/mac.rs).
     let vault = args.first().is_some_and(|a| a == "browser")
-        && args.get(2).is_some_and(|a| a == "credentials");
+        && args
+            .get(2)
+            .is_some_and(|a| a == "credentials" || a == "imports");
     if who["app"] == true
         && (held || remote || vault || args.first().is_some_and(|a| a == "plugins") && signing)
     {
