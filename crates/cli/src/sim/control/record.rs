@@ -465,10 +465,15 @@ pub(in crate::sim) fn finish_left(data: &Path) {
         let _ = keep(&file, into, v["name"].as_str().unwrap_or_default());
     }
     // Only parts older than this daemon: it serves captures while this runs, and theirs are newer.
-    let Some(me) = procs::info(std::process::id() as i32) else { return };
+    let Some(me) = procs::info(std::process::id() as i32) else {
+        return;
+    };
     let born = UNIX_EPOCH + Duration::from_micros(procs::wall_us(me.start_us));
     for e in fs::read_dir(parts(data)).into_iter().flatten().flatten() {
-        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < born) {
+        if e.metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t < born)
+        {
             let _ = fs::remove_file(e.path());
         }
     }
