@@ -135,26 +135,37 @@ export function BootingRow({ device, onClick }: { device: Device; onClick: () =>
 }
 
 /**
+ * What a device's row says under its name, in the picker and the empty panel alike: the chat whose agent works on it
+ * (Rust's `looking`), else where it is away (one picked comes back), else that it runs. `here`: the one shown, never away.
+ */
+export function useDetail(): (each: Shown, here?: string) => { detail: string; warn: boolean } {
+  const { rows } = useDaemon();
+  const { views } = useViews();
+  return (each, here) => {
+    const lease = each.looking ? rows?.find((row) => row.id === each.looking)?.title || W.agent : undefined;
+    const away = each.id !== here && whereIs(views, each.id);
+    const detail = lease ? W.inUseBy(lease) : away === "window" ? `${each.os} · ${W.inWindow}` : away === "pip" ? `${each.os} · ${W.inPip}` : each.booted ? `${each.os} · ${W.running}` : each.os;
+    return { detail, warn: Boolean(lease) };
+  };
+}
+
+/**
  * The device picker, which is also the switcher, one click opens a device (booting it first), short as `shortList`.
  */
 export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
-  const { rows } = useDaemon();
-  const { views } = useViews();
   const { top, more } = shortList(devices);
   const ipads = more.filter((each) => each.name.startsWith("iPad"));
   const iphones = more.filter((each) => !ipads.includes(each));
-  const sessionTitle = (id: string) => rows?.find((each) => each.id === id)?.title || W.agent;
+  const detailOf = useDetail();
   const row = (each: Shown) => {
     if (each.booting) return <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />;
-    const otherLease = each.looking ? sessionTitle(each.looking) : undefined;
-    // One away in a window or PiP says so; picked, it comes back here.
-    const away = each.id !== device.id && whereIs(views, each.id);
+    const { detail, warn } = detailOf(each, device.id);
     return (
       <DeviceRow
         key={each.id}
         name={each.name}
-        detail={otherLease ? W.inUseBy(otherLease) : away === "window" ? `${each.os} · ${W.inWindow}` : away === "pip" ? `${each.os} · ${W.inPip}` : each.booted ? `${each.os} · ${W.running}` : each.os}
-        warn={Boolean(otherLease)}
+        detail={detail}
+        warn={warn}
         end={each.id === device.id && <Check className="size-icon-md" />}
         onClick={() => on.device?.(each.id)}
       />
