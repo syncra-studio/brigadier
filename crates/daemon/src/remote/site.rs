@@ -20,7 +20,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
@@ -195,11 +195,29 @@ pub(super) fn shown(s: &State, id: u32) -> Value {
     let source = s.streams.get(&id).map_or("", |st| st.source.as_str());
     let via = match () {
         _ if source.starts_with("relay:") => "relay",
-        _ if source.starts_with("direct:") => "direct",
+        _ if source.starts_with("direct:") || link_local(source) => "direct",
         _ if super::route::tailnet(source) => "tailscale",
         _ => "wifi",
     };
     json!({"via": via, "usage": s.relay.usage})
+}
+
+/// Whether a stream comes from a link-local address (`169.254.0.0/16`, `fe80::/10`): a cable
+/// (USB, Thunderbolt) or a network with no router, so directly, not over Wi-Fi.
+pub(super) fn link_local(source: &str) -> bool {
+    let host = source.rsplit_once('%').map_or(source, |(ip, _)| ip);
+    match host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
+        Ok(IpAddr::V4(v4)) => v4.is_link_local(),
+        Ok(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.is_link_local(),
+            None => v6.is_unicast_link_local(),
+        },
+        Err(_) => false,
+    }
 }
 
 /// `site_stop`, `tcp_open`, `tcp`, `tcp_ack` and `tcp_close`. Returns the reply, if one is owed.
