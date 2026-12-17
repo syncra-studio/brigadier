@@ -1,7 +1,7 @@
 //! The device's own buttons through `key`: each platform's, the other's refused by name. Home, back,
-//! the switcher and iOS's shake change the screen and are proven by it (act.rs `after`); on Android
-//! lock, the volume and shake don't, so they answer what the device reads after them, as iOS's lock
-//! and Action do.
+//! the switcher, iOS's shake and a quarter turn (rotate, rotate-left) change the screen and are
+//! proven by it (act.rs `after`); on Android lock, the volume and shake don't, so they answer what
+//! the device reads after them, as iOS's lock and Action do.
 
 use crate::sim::simctl::{self, Device};
 use crate::sim::{android, droid, helper, shape};
@@ -10,7 +10,9 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const ANDROID: [&str; 7] = [
+const ANDROID: [&str; 9] = [
+    "rotate",
+    "rotate-left",
     "home",
     "back",
     "switcher",
@@ -19,7 +21,9 @@ const ANDROID: [&str; 7] = [
     "volume-down",
     "shake",
 ];
-const IOS: [&str; 8] = [
+const IOS: [&str; 10] = [
+    "rotate",
+    "rotate-left",
     "home",
     "switcher",
     "lock",

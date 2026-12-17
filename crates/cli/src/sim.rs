@@ -191,6 +191,7 @@ pub fn artifact_extension(arg: &str) -> Option<&'static str> {
 /// its next turn `running` already: that turn keeps its yes, its card and the device.
 pub fn turn_ended(data: &Path, id: &str, running: bool) {
     if !running {
+        act::turn_ended(data, id);
         return gone(id);
     }
     let (data, id) = (data.to_path_buf(), id.to_string());
@@ -207,6 +208,7 @@ fn gone(id: &str) {
 /// Session `id` was deleted: its hold, sticky leases, views, and asks go, and so do the apps it
 /// installed and the devices the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
+    act::turn_ended(data, id);
     gone(id);
     holder::unlease_session(id);
     views::remove_session(data, id);
