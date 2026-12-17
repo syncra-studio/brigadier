@@ -21,7 +21,6 @@ export type DeviceState =
   | { kind: "downloading"; done: number; size: number }
   | { kind: "downloadFailed"; reason: string }
   | { kind: "missing"; what: Missing; runtime?: string }
-  | { kind: "inUse"; session: string }
   /** Its window of its own shows it (D57); Show here brings it back. */
   | { kind: "elsewhere"; name: string };
 export type LogLine = { at: string; error?: boolean; text: string };
@@ -180,11 +179,8 @@ export const DEVICE_WORDS = {
     runtime: { title: "No iOS runtime is installed", line: "Xcode downloads it from Apple.", install: "Install" },
     androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
-  inUse: (session: string) => `“${session}” is using this device`,
-  inUseLine: "Each chat keeps its own device lease. Switch it here, pick another device, or open that chat.",
   inUseBy: (session: string) => `In use · ${session}`,
   useHere: "Use here",
-  openSession: "Open chat",
   manageSimulators: "Manage simulators…",
   moreDevices: "More devices",
   iphone: "iPhone",

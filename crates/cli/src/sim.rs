@@ -123,10 +123,12 @@ pub fn agent(
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
-    let job = asked::device_job(data, me, &["simulator", "computer"], args);
+    // Not "computer": a custom computer-use job isn't the user's job for simulators; `drive` is.
+    let job = asked::device_job(data, me, &["simulator", "emulator"], args);
     let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
+    let lead = asked::is_lead(data, me);
     let args = asked::without_asked(args);
-    verbs::run(data, me, &args[1..], rows, here, line.as_deref())
+    verbs::run(data, me, &args[1..], rows, here, (lead, line.as_deref()))
 }
 
 /// `brigadier sim <verb> --help`: the help's lines for that verb and the notes on it; the whole
@@ -189,6 +191,7 @@ pub fn artifact_extension(arg: &str) -> Option<&'static str> {
 /// its next turn `running` already: that turn keeps its yes, its card and the device.
 pub fn turn_ended(data: &Path, id: &str, running: bool) {
     if !running {
+        act::turn_ended(data, id);
         return gone(data, id);
     }
     let (data, id) = (data.to_path_buf(), id.to_string());
@@ -205,6 +208,7 @@ fn gone(data: &Path, id: &str) {
 /// Session `id` was deleted: its hold, sticky leases, views, and asks go, and so do the apps it
 /// installed and the devices the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
+    act::turn_ended(data, id);
     gone(data, id);
     holder::unlease_session(id);
     views::remove_session(data, id);

@@ -26,26 +26,9 @@ pub(super) use stop::{owed, stop};
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 16] = [
-    "--device",
-    "--expect",
-    "--last",
-    "--app",
-    "--grep",
-    "--ms",
-    "--for",
-    "--query",
-    "--edge",
-    "--at",
-    "--in",
-    "--corner",
-    "--model",
-    "--os",
-    "--credential",
-    "--field",
-];
+const VALUED: &str = "--device --expect --last --app --grep --ms --for --query --edge --at --in --corner --model --os --name --credential --field";
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
+const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
 /// What a lead runs on a device without taking a turn's hold: its workers drive right after.
 const LEAD_ACTS: [&str; 6] = [
     "boot",
@@ -59,22 +42,15 @@ const LEAD_ACTS: [&str; 6] = [
 const INPUTS: [&str; 10] = [
     "tap", "swipe", "pinch", "twist", "type", "key", "button", "alert", "run", "fill",
 ];
-/// The verbs that only read, list or create.
-const SEES: [&str; 10] = [
-    "list",
-    "credentials",
-    "create",
-    "snapshot",
-    "screenshot",
-    "logs",
-    "show",
-    "hide",
-    "apps",
-    "wait",
-];
+/// The verbs that only read, list, create or let go.
+const SEES: &str = "list credentials create snapshot screenshot logs show hide release apps wait";
 
 fn acts(verb: &str) -> bool {
     ACTS.split(' ').any(|a| a == verb)
+}
+
+fn sees(verb: &str) -> bool {
+    SEES.split(' ').any(|a| a == verb)
 }
 
 pub(super) struct Words<'a> {
@@ -108,9 +84,13 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
             f @ ("--interactive" | "--ids" | "--choices") => w.flag.push((f, "")),
             // After `--`, all is the app's own arguments.
             "--" => w.rest.extend(&mut it),
-            f if VALUED.contains(&f) => {
+            f if VALUED.split(' ').any(|v| v == f) => {
                 let v = it.next().ok_or(format!("{f} takes a value."))?;
                 w.flag.push((f, v));
+            }
+            // Text to type or put on the clipboard is the text, flag-shaped or not.
+            v if w.verb == "type" || w.verb == "clipboard" && w.rest.first() == Some(&"set") => {
+                w.rest.push(v)
             }
             f if f.starts_with("--") && f != "--errors" => {
                 return Err(format!("No flag {f}: brigadier sim --help."));
@@ -138,24 +118,23 @@ pub(super) fn run(
     args: &[String],
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
-    lead: Option<&str>,
+    (lead, line): (bool, Option<&str>),
 ) -> Value {
     let w = match words(args) {
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
     // An unknown verb is answered as one, before a lead is told to hand driving to a worker.
-    if !acts(w.verb) && !SEES.contains(&w.verb) {
+    if !acts(w.verb) && !sees(w.verb) {
         return refuse(&format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
-    if let Some(line) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
+    if let Some(line) = line.filter(|_| !place::LEADS.contains(&w.verb)) {
         return refuse(line);
     }
-    let done =
-        verb(data, me, &w, rows, here, lead.is_some()).map(|text| match helper::unchecked() {
-            Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
-            _ => text,
-        });
+    let done = verb(data, me, &w, rows, here, lead).map(|text| match helper::unchecked() {
+        Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
+        _ => text,
+    });
     match done {
         Ok(text) if w.json => json!({"ok": true, "result": crate::agent::cap(&text)}),
         Ok(text) => json!({"ok": true, "text": crate::agent::cap(&text)}),
@@ -212,6 +191,9 @@ fn verb(
     let d = pick::device(data, me, &chat, w, &all, &rows_now)?;
     if ["delete", "erase"].contains(&w.verb) {
         return manage::remove(data, me, &chat, &d, w, &rows_now, here);
+    }
+    if w.verb == "release" {
+        return place::release(data, &chat, me, &d);
     }
     if ["show", "hide"].contains(&w.verb) {
         return place::run(data, &chat, &d, w);
@@ -352,8 +334,15 @@ fn verb(
         owed(data);
         forget();
         let next = place::after_boot(data, lead, me, &d.udid, &rows_now);
+        // Picked, not named: the user may have meant another.
+        let picked = match w.get("--device") {
+            None => {
+                " Picked for you: if the user named a device, boot it by --device \"<name>\" (brigadier sim list)."
+            }
+            Some(_) => "",
+        };
         return Ok(format!(
-            "Done: {} is booted and settled ({} s). {next}",
+            "Done: {} is booted and settled ({} s).{picked} {next}",
             label(&d),
             at.elapsed().as_secs()
         ));
@@ -415,7 +404,10 @@ fn on_device(
     if w.verb == "permission" {
         return super::tools::permission(d, &w.rest);
     }
-    if manage::VERBS.contains(&w.verb) {
+    if w.verb == "record" {
+        return act::record(data, me, d, w);
+    }
+    if manage::VERBS.contains(&w.verb) || w.verb == "set" && w.rest.is_empty() {
         return manage::run(data, here, me, d, w);
     }
     if w.verb == "fill" {
@@ -507,7 +499,7 @@ fn on_device(
             w.get("--query"),
             w.get("--ids").is_some(),
         ),
-        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => {
+        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "alert" => {
             act::act(data, here, me, d, w)
         }
         "set" => super::control::set(data, here, d, &w.rest),

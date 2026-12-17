@@ -290,6 +290,7 @@ pub(super) fn serve(
                         _ => None,
                     };
                     let again = req["again"] == true;
+                    let session = req["session"].as_str().map(String::from);
                     let (out, data) = (out.clone(), PathBuf::from(data));
                     thread::spawn(move || {
                         let request = WatchRequest {
@@ -297,6 +298,7 @@ pub(super) fn serve(
                             side,
                             native,
                             again,
+                            session,
                         };
                         live::watch(&data, conn, request, re, out)
                     });

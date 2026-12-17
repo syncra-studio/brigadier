@@ -63,6 +63,9 @@ export type DeviceActions = {
   /** The driver's tag's Take over: the owner has the device, as at a first touch. */
   takeOver?: () => void;
   stop?: () => void;
+  /** Set while this view only looks on: another chat's agent works on the device. Opens that chat. */
+  openChat?: () => void;
+  /** Takes the device into this chat, offered while the other chat's agent isn't driving it. */
   useHere?: () => void;
   action?: () => void;
 };
@@ -133,17 +136,19 @@ export function DeviceTab({
   // A PiP's phone width (places.tsx).
   const pipWidth = useContext(PipWidth)?.width ?? 180;
   // Reconnecting keeps its last frame on the screen (live.tsx).
-  const notice = live || state.kind === "reconnecting" ? null : <Notice name={device.name} state={state} action={on.action} useHere={on.useHere} />;
+  const notice = live || state.kind === "reconnecting" ? null : <Notice name={device.name} state={state} action={on.action} />;
+  // Shown, but the owner's presses and the bar's controls stay in the chat whose agent works on it.
+  const acts = live && !on.openChat;
   const ios = device.platform === "ios";
   // Pixel accurate: a device pixel to each of the display's, whichever display it's on now.
   const density = useDensity();
   const width = zoom !== "fit" && physical ? physical * (zoom === "pixel" ? (scale ?? 1) / density : zoom) : undefined;
-  const onButton = live ? on.bodyButton : undefined;
+  const onButton = acts ? on.bodyButton : undefined;
   const [showLogs, setShowLogs] = useState(false);
   const own = useRef<HTMLDivElement>(null);
   const onTop = useWindowFit(place, own);
   // A file from Finder dropped anywhere on the view installs or adds it (drop.tsx); the gallery's views have no device.
-  const drop = useDeviceDrop(device, live && Boolean(on.control));
+  const drop = useDeviceDrop(device, acts && Boolean(on.control));
 
   // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.
   function keys(event: KeyboardEvent<HTMLDivElement>) {
@@ -158,7 +163,7 @@ export function DeviceTab({
     event.stopPropagation();
   }
   function run(name: KeyName): false | void {
-    const can = live || ["pip", "window", "back"].includes(name);
+    const can = acts || ["pip", "window", "back"].includes(name);
     if (!can) return false;
     if (name === "home") return on.button?.("home");
     if (name === "rotate") return on.button?.("rotate");
@@ -201,14 +206,14 @@ export function DeviceTab({
       </span>
     </>
   ) : (
-    <StatusPill driving={driving} recording={flags.recording} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} onStopRecording={() => run("record")} />
+    <StatusPill driving={driving} recording={flags.recording} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} onOpenChat={on.openChat} onUseHere={on.useHere} onStopRecording={() => run("record")} />
   );
   const bar = (side: "top" | "bottom") => (
     <DeviceBar
       devices={devices}
       device={device}
       place={place}
-      live={live}
+      live={acts}
       flags={flags}
       apps={apps}
       app={app}
@@ -326,7 +331,7 @@ function useWindowFit(place: Place, own: RefObject<HTMLDivElement | null>) {
 const SpinnerIcon = ({ className }: { className?: string }) => <Spinner className={cx(className, "motion-safe:animate-spin")} />;
 
 /** What the screen shows while there's no screen yet: what's happening, or what's wrong and the action to take. */
-function Notice({ name, state, action, useHere }: { name: string; state: DeviceState; action?: () => void; useHere?: () => void }) {
+function Notice({ name, state, action }: { name: string; state: DeviceState; action?: () => void }) {
   if (state.kind === "live" || state.kind === "paused" || state.kind === "reconnecting") return null;
   // Its name, and how far along: a first boot's setup runs longer, so its bar fills slower; it never fills before the screen comes.
   if (state.kind === "booting")
@@ -356,23 +361,14 @@ function Notice({ name, state, action, useHere }: { name: string; state: DeviceS
         ? [ExternalLink, W.shownElsewhere, W.shownElsewhereLine(state.name), W.showHere]
         : state.kind === "notDownloaded"
           ? [Download, W.notDownloaded, W.notDownloadedLine(state.size), <><Download aria-hidden />{W.download}</>]
-          : state.kind === "missing"
-            ? [Phone, W.missing[state.what].title, W.missing[state.what].line, <>{W.missing[state.what].install}{state.what === "xcode" && <ArrowUpRight aria-hidden />}</>]
-            : [Phone, W.inUse(state.session), W.inUseLine, W.openSession];
+          : [Phone, W.missing[state.what].title, W.missing[state.what].line, <>{W.missing[state.what].install}{state.what === "xcode" && <ArrowUpRight aria-hidden />}</>];
   return (
     // EmptyState's own padding spaces the button.
     <div className="flex flex-col items-center">
       <EmptyState variant="centered" icon={icon} title={title} detail={detail} />
-      <div className="flex items-center gap-2">
-        {state.kind === "inUse" && useHere && (
-          <Button size="sm" onClick={useHere}>
-            {W.useHere}
-          </Button>
-        )}
-        <Button size="sm" variant={state.kind === "inUse" ? "soft" : "default"} onClick={action}>
-          {label}
-        </Button>
-      </div>
+      <Button size="sm" onClick={action}>
+        {label}
+      </Button>
     </div>
   );
 }
