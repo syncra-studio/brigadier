@@ -38,7 +38,7 @@ Reading and driving:
   brigadier sim wait "<words>" [--for <secs>]   Done once the words are on screen (8 s by default, at most 100)
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; one diff at the end
   brigadier sim alert <accept|dismiss>         answer a system popup
-  brigadier sim screenshot                    only when you need to see it; its file's path comes back
+  brigadier sim screenshot                    only when you or the user need to see it; its file's path comes back, with the line that shows it to the user in your reply
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
 
 Conditions:

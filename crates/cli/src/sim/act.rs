@@ -243,6 +243,16 @@ pub(super) fn screenshot_file(data: &Path, me: &str) -> Result<String, String> {
         .into_owned())
 }
 
+/// A screenshot's answer: its file, and how the agent shows it to the owner.
+pub(super) fn saved(file: &str) -> String {
+    let url = file
+        .replace('%', "%25")
+        .replace(' ', "%20")
+        .replace('(', "%28")
+        .replace(')', "%29");
+    format!("Saved {file}\nTo show it to the user, put ![Screenshot](file://{url}) in your reply.")
+}
+
 /// Settles, then `Done:` if the asked effect is read back, else `Sent:`, with what changed. The
 /// effect: `--expect`'s words newly on the screen (fresh); else the aimed element's
 /// own state; a swipe's content moved; a key's focused field, keyboard or front app changed.
