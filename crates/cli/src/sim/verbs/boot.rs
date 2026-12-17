@@ -41,6 +41,9 @@ pub(super) fn boot(
         true => Ok(()),
         false => simctl::up(data, here, &d.udid, mine),
     };
+    if mine {
+        records::stamp(data, &d.udid);
+    }
     if let Err(e) = up {
         // One still coming up past the time limit stays Brigadier's to shut down.
         if mine && !e.timed_out {

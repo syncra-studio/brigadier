@@ -7,7 +7,8 @@ use simctl::Device;
 use std::path::Path;
 
 /// Each of `names` this feature booted shuts down and leaves its record; one that didn't, or whose
-/// platform couldn't be listed, stays in it. `unused`: one a session uses meanwhile stays, checked
+/// platform couldn't be listed, stays in it. One up on a boot it didn't start leaves the record and
+/// stays up. `unused`: one a session uses meanwhile stays, checked
 /// under its lock so no action starts between.
 pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Result<(), String> {
     if names.is_empty() {
@@ -21,7 +22,12 @@ pub(in crate::sim) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Res
         if unused && records::in_use(data, &name) {
             continue;
         }
-        let stopped = match all.iter().find(|d| d.udid == name) {
+        let found = all.iter().find(|d| d.udid == name);
+        if found.is_some_and(|d| (d.booted || d.booting) && !records::ours(data, d)) {
+            records::disown(data, &name);
+            continue;
+        }
+        let stopped = match found {
             Some(d) if d.android() && d.booted => {
                 emulator::shutdown(d.serial.as_deref().unwrap_or(""))
             }

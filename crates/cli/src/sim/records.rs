@@ -83,21 +83,84 @@ fn add(data: &Path, file: &Path, line: &str) {
     });
 }
 
-/// This feature booted or adopted `device` (a UDID or AVD name).
+/// The device a `booted` line names: before its tab, the boot it was recorded for.
+fn device_of(line: &str) -> &str {
+    line.split('\t').next().unwrap_or(line)
+}
+
+/// What tells this boot of `d` from a later one: a simulator's boot time (it matches its
+/// launchd_sim's start), an emulator's process and its start.
+fn boot_id(d: &Device) -> Option<String> {
+    if !d.android() {
+        return d.used.clone();
+    }
+    let pid = android::lock_pid(&android::avd_folder(&d.udid)?)?;
+    let start = brigadier_frames::procs::info(pid)?.start_us;
+    Some(format!("{pid}@{start}"))
+}
+
+/// This feature is booting `device` (a UDID or AVD name): its line waits for `stamp`.
 pub(super) fn booted(data: &Path, device: &str) {
-    add(data, &dir(data).join("booted"), device);
+    let file = dir(data).join("booted");
+    locked(data, || {
+        let mut had: Vec<String> = (lines(&file).into_iter())
+            .filter(|l| device_of(l) != device)
+            .collect();
+        had.push(device.into());
+        put(&file, &had);
+    });
+}
+
+/// The boot `booted` began is under way or done: its line names that boot, so one someone else
+/// does later isn't taken for it.
+pub(super) fn stamp(data: &Path, device: &str) {
+    super::verbs::forget();
+    let found = super::verbs::devices().unwrap_or_default();
+    let Some(boot) = found.iter().find(|d| d.udid == device).and_then(boot_id) else {
+        return;
+    };
+    let file = dir(data).join("booted");
+    locked(data, || {
+        let had = lines(&file);
+        if had.iter().any(|l| l == device) {
+            let line = format!("{device}\t{boot}");
+            let now: Vec<String> = (had.into_iter())
+                .map(|l| if l == device { line.clone() } else { l })
+                .collect();
+            put(&file, &now);
+        }
+    });
+}
+
+/// Whether `d` runs on the very boot this feature started: one shut down and booted again by
+/// someone else, a boot never stamped, or a record from before boots were told apart isn't.
+pub(super) fn ours(data: &Path, d: &Device) -> bool {
+    let Some(boot) = boot_id(d) else {
+        return false;
+    };
+    let line = format!("{}\t{boot}", d.udid);
+    lines(&dir(data).join("booted")).contains(&line)
 }
 
 /// Every device this feature booted, which Remove and the app's quit stop.
 pub(super) fn all_booted(data: &Path) -> Vec<String> {
-    lines(&dir(data).join("booted"))
+    (lines(&dir(data).join("booted")).iter())
+        .map(|l| device_of(l).to_string())
+        .collect()
+}
+
+/// `device` runs on a boot this feature didn't start: it's the owner's, never shut down by a cleanup.
+pub(super) fn disown(data: &Path, device: &str) {
+    locked(data, || {
+        strip(&dir(data).join("booted"), &|l| device_of(l) != device)
+    });
 }
 
 /// `device` is shut down: one booted again by someone else isn't ours, and no session's old use of
 /// it keeps a later one up.
 pub(super) fn unbooted(data: &Path, device: &str) {
     locked(data, || {
-        strip(&dir(data).join("booted"), &|l| l != device);
+        strip(&dir(data).join("booted"), &|l| device_of(l) != device);
         for f in files(data, "used") {
             strip(&f, &|l| l != device);
         }
@@ -108,7 +171,7 @@ pub(super) fn unbooted(data: &Path, device: &str) {
 pub(super) fn drop_device(data: &Path, device: &str) {
     let on = format!("{device}\t");
     locked(data, || {
-        strip(&dir(data).join("booted"), &|l| l != device);
+        strip(&dir(data).join("booted"), &|l| device_of(l) != device);
         for f in files(data, "used") {
             strip(&f, &|l| l != device);
         }
@@ -161,7 +224,9 @@ pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
         let mine = lines(&file);
         let _ = fs::remove_file(&file);
         let booted = lines(&dir(data).join("booted"));
-        mine.into_iter().filter(|d| booted.contains(d)).collect()
+        (mine.into_iter())
+            .filter(|d| booted.iter().any(|l| device_of(l) == d))
+            .collect()
     })
 }
 
@@ -340,6 +405,22 @@ pub(super) fn settle_owed(data: &Path, remove: &dyn Fn(&str, &str) -> bool) {
         return;
     }
     locked(data, || strip(&owed, &|l| !done.iter().any(|d| *d == l)));
+}
+
+/// This copy started its screen reader on the emulator `serial` running AVD `avd`.
+pub(super) fn reader_started(data: &Path, serial: &str, avd: &str) {
+    let line = format!("{serial}\t{avd}");
+    add(data, &dir(data).join("readers"), &line);
+}
+
+/// The readers this copy started, each "serial\tavd", forgotten as they're handed over.
+pub(super) fn take_readers(data: &Path) -> Vec<String> {
+    let file = dir(data).join("readers");
+    locked(data, || {
+        let had = lines(&file);
+        let _ = fs::remove_file(&file);
+        had
+    })
 }
 
 /// Add emulator made the AVD `name`: Brigadier's, deleted by Remove (D58).

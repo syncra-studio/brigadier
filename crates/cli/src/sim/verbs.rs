@@ -261,11 +261,8 @@ fn verb(
         if let Some(other) = held {
             return refuse(other);
         }
-        // One Brigadier didn't start is the owner's: let go of, never shut down.
-        if w.verb == "shutdown"
-            && (d.booted || d.booting)
-            && !records::all_booted(data).contains(&d.udid)
-        {
+        // One Brigadier didn't start, on this boot, is the owner's: let go of, never shut down.
+        if w.verb == "shutdown" && (d.booted || d.booting) && !records::ours(data, &d) {
             return Ok(place::leave_running(data, &chat, me, &d));
         }
     }

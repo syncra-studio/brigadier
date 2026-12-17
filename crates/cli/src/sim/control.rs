@@ -434,6 +434,9 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
             });
         }),
     };
+    if mine {
+        super::records::stamp(data, &d.udid);
+    }
     match done {
         Ok(()) => json!({"ok": true}),
         Err(e) => json!({"ok": false, "error": e.reason, "timedOut": e.timed_out}),

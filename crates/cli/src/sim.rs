@@ -283,6 +283,7 @@ pub fn stopping(data: &Path, sessions: &[String]) -> usize {
     match verbs::devices() {
         Ok(all) => (all.iter())
             .filter(|d| (d.booted || d.booting) && mine.contains(&d.udid))
+            .filter(|d| records::ours(data, d))
             .count(),
         Err(_) => mine.len(),
     }
@@ -367,11 +368,14 @@ pub fn archived(data: &Path, id: &str) {
 pub fn quit(data: &Path) {
     finish_recordings(data);
     stopped(verbs::stop(data, records::all_booted(data), false));
-    // The emulators left up are the owner's: Brigadier's reader on them ends. Asked only of an
-    // adb server already up, as asking starts one.
-    if std::net::TcpStream::connect(("127.0.0.1", 5037)).is_ok() {
-        for (serial, _) in android::running() {
-            reader::stop(&serial);
+    // The emulators left up are the owner's: the readers this copy started on them end, never
+    // one another copy started. Asked only of an adb server already up, as asking starts one.
+    let mine = records::take_readers(data);
+    if !mine.is_empty() && std::net::TcpStream::connect(("127.0.0.1", 5037)).is_ok() {
+        for (serial, avd) in android::running() {
+            if mine.contains(&format!("{serial}\t{avd}")) {
+                reader::stop(&serial);
+            }
         }
     }
 }
