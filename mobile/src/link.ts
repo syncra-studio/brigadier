@@ -27,21 +27,34 @@ const closed = new Set<(paused?: number) => void>();
 const moved = new Set<() => void>();
 let focused = "";
 // Until when (ms) a stream's end isn't shown: iOS cuts the app's sockets once it is suspended, a network moves, a
-// computer restarts; the app signs in again quietly before anything says it is reconnecting [w01].
-let hushed = 0;
+// computer restarts; the app signs in again quietly before anything says it is reconnecting [w01]. Every computer's
+// (a launch, a return to the app), unless one has its own since (its stream cut, a send that ends it).
+let hushedAll = 0;
+const hushedOne = new Map<string, number>();
+const hushedUntil = (pk: string) => hushedOne.get(pk) ?? hushedAll;
 let hushTimer: ReturnType<typeof setTimeout> | undefined;
 /** How long a cut stream, a return to the app, or a launch with saved lists signs in quietly. */
 export const QUIET_MS = 5_000;
-/** Whether the app is in such a quiet time: what says "Connecting…" waits till it ends. */
-export const quiet = store(false);
-export function hush(until: number) {
-  hushed = until;
+/** Whether computer `pk` is in such a quiet time: what says "Connecting…" for it waits till it ends. */
+export const quietOn = (pk: string) => Date.now() < hushedUntil(pk);
+/** Changes as any computer's quiet time starts or ends. */
+export const quiet = store(0);
+/** Hushes computer `pk`'s stream ends until `until`; with no `pk`, every computer's. */
+export function hush(until: number, pk?: string) {
+  if (pk !== undefined) hushedOne.set(pk, until);
+  else (hushedAll = until), hushedOne.clear();
+  changed();
+}
+/** Told at each change, and again as the next quiet time ends. */
+function changed() {
   clearTimeout(hushTimer);
-  quiet.set(Date.now() < until);
-  if (until !== Infinity && until > Date.now()) hushTimer = setTimeout(() => quiet.set(false), until - Date.now());
+  const now = Date.now();
+  const next = Math.min(...[hushedAll, ...hushedOne.values()].filter((at) => at > now));
+  if (next !== Infinity) hushTimer = setTimeout(changed, next - now);
+  quiet.set(quiet.get() + 1);
 }
 /** A live stream cut on its own (not a close of ours) comes back quietly for a while, if nothing longer hushes it already. */
-const grace = () => hushed < Date.now() + QUIET_MS && hush(Date.now() + QUIET_MS);
+const grace = (pk: string) => hushedUntil(pk) < Date.now() + QUIET_MS && hush(Date.now() + QUIET_MS, pk);
 
 /** What a request whose reply its page couldn't read is answered with: an error and Try again, not a page waiting on. */
 const BAD_REPLY = { ok: false, error: "bad_reply", message: "Couldn't read your computer's answer" };
@@ -123,7 +136,7 @@ function make(pk: string) {
   function lost() {
     live = false;
     stream = -1;
-    if (Date.now() >= hushed) shown = -1;
+    if (!quietOn(pk)) shown = -1;
     forget();
     endProbe();
     setWay(pk, { via: null });
@@ -144,7 +157,7 @@ function make(pk: string) {
     closes++;
     const was = live;
     Link.close(pk);
-    if (dead && shown === stream) grace();
+    if (dead && shown === stream) grace(pk);
     lost();
     if (!dead) shown = -1;
     // Its native `closed` event is dropped now (the stream's number is gone), so the open stream's end is told here.
@@ -186,7 +199,7 @@ function make(pk: string) {
     ended(n: number, paused?: number) {
       if (n === probe) return endProbe();
       if (n !== stream) return;
-      if (paused === undefined && shown === stream) grace();
+      if (paused === undefined && shown === stream) grace(pk);
       lost();
       tellClosed(paused);
     },
@@ -199,7 +212,7 @@ function make(pk: string) {
       const n = stream, mine = ++heartbeat, before = received;
       try {
         request({ op: "hello", proto: PROTO, build: Link.build }, (r) => {
-          if (mine !== heartbeat || n !== stream || hushed === Infinity) return;
+          if (mine !== heartbeat || n !== stream || hushedUntil(pk) === Infinity) return;
           if (r.ok || (r.error === "timeout" && received !== before)) alive();
           else close(n, true);
         }, ms);
@@ -375,7 +388,7 @@ export function linkOf(pk: string): Linked {
   return links.get(pk)!;
 }
 /** Removes a forgotten computer's link entry. */
-export const dropLink = (pk: string) => void links.delete(pk);
+export const dropLink = (pk: string) => void (links.delete(pk), hushedOne.delete(pk));
 
 Link.addListener("data", ({ b, d, n, mac }) => {
   const payload = d ?? b;

@@ -15,7 +15,7 @@ import { Confirm } from "../act/Confirm";
 import { forMac } from "../compose/state";
 import { barIcon } from "../desk";
 import { haptic } from "../haptics";
-import { focus, linkOf, macNow, quiet } from "../link";
+import { focus, linkOf, macNow, quiet, quietOn } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
 import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -74,7 +74,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [ready, pc]);
   // Saved lists show at once, never under the cover.
   const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut && !saved.length && !projects.length;
-  const hushed = useSyncExternalStore(quiet.subscribe, quiet.get);
+  const hushed = useSyncExternalStore(quiet.subscribe, () => (pc === "all" ? pcs.some((each) => quietOn(each.pk)) : quietOn(pc)));
   useEffect(() => {
     if (front && pc !== "all") focus(pc);
   }, [front, pc]);
