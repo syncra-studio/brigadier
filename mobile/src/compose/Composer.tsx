@@ -24,7 +24,7 @@ import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
 import { Shimmer } from "./motion";
 import { haptic } from "../haptics";
 import { Glass, useUnderSheet } from "../Glass";
-import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands } from "./Menus";
+import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands, useMenu, usePlaced } from "./Menus";
 import { useOwn } from "./own";
 import { PlusButton, PlusSheet } from "./Plus";
 import { useModelPill } from "./Model";
@@ -90,8 +90,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const escaped$ = useRef(isEscaped(initial.parts));
   const words$ = useRef(words);
   const cursor = useRef(words.length);
-  const [menu, setMenu] = useState<{ kind: "/" | "@"; query: string; from: number } | null>(null);
-  const [opened, setOpened] = useState(0);
+  const { menu, setMenu, opened, setOpened, look: menuAt, splice } = useMenu(words$);
   const [to, setTo] = useState<To | null>(null);
   const [toSending, setToSending] = useState(false);
   const toLost = useSyncExternalStore(mac.lostTo.store.subscribe, () => mac.lostTo.of(id));
@@ -259,30 +258,24 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   };
   useEffect(() => () => putBack.current(), []);
   // The caret moved to the end of what putAt put in, held till the field reports it there or 300 ms pass: one already there never reports [D175].
-  const [placed, setPlaced] = useState<number>();
-  useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
+  const [placed, setPlaced] = usePlaced();
   // The `/` or `@` the caret is just after, at a word's start, and what's typed after it.
   const lookAt = (at: number) => {
     // A command's field shows it without its `!`, and has no menus.
     cursor.current = at + (shell ? 1 : 0);
     if (at === placed) setPlaced(undefined);
     if (shell) return setMenu(null);
-    const hit = /(^|\s)([@/])([^\s@/]*)$/.exec(words$.current.slice(0, at));
-    // A `/` menu opening asks for the commands again: Settings › Plugins may have changed since.
-    if (hit?.[2] === "/" && menu?.kind !== "/") setOpened((times) => times + 1);
-    setMenu(hit ? { kind: hit[2] as "/" | "@", query: hit[3], from: at - hit[3].length - 1 } : null);
+    menuAt(at);
   };
   /** The trigger and its query give way to `put` (a chip's label, and a space). */
   const replace = (put: string, chip?: Named) => {
-    if (!menu) return;
-    const now = words$.current;
-    const next = now.slice(0, menu.from) + put + now.slice(cursor.current);
+    const done = splice(put, cursor.current);
+    if (!done) return;
     if (chip) named$.current = [...named$.current, chip];
-    if (!next) escaped$.current = false;
-    words$.current = next;
-    cursor.current = menu.from + put.length;
-    setWords(next);
-    setMenu(null);
+    if (!done.next) escaped$.current = false;
+    words$.current = done.next;
+    cursor.current = done.at;
+    setWords(done.next);
     keep(partsNow());
   };
   const runCommand = (command: Command) => {

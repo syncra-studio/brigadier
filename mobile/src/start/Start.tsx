@@ -42,7 +42,7 @@ import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
 import { Field, Link, type Named, named, partsOf, st as cs, Tile } from "../compose/parts";
-import { type Command, Commands, Mentions, OVERNIGHT, useCommands } from "../compose/Menus";
+import { type Command, Commands, Mentions, OVERNIGHT, useCommands, useMenu, usePlaced } from "../compose/Menus";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
@@ -95,15 +95,13 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
   const caret = useRef(words.length);
   // The caret moved to the end of dictated words, held till the field reports it there or 300 ms pass: one already there never reports [D175].
-  const [placed, setPlaced] = useState<number>();
-  useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
+  const [placed, setPlaced] = usePlaced();
   // What the field holds beyond its words, kept through edits and sent with it (`--parts`): a draft's files and its
   // pasted or image chips. A mention reads as its words: the phone's start takes none of a file's.
   const [files, setFiles] = useState(() => filesOf(drafts.draftOf(key)));
   // Its `/` and `@` picks, each a chip while its label is whole in the words, as the session composer's.
   const named$ = useRef<Named[]>((drafts.draftOf(key)?.parts ?? []).filter(named));
-  const [menu, setMenu] = useState<{ kind: "/" | "@"; query: string; from: number } | null>(null);
-  const [opened, setOpened] = useState(0);
+  const { menu, setMenu, opened, setOpened, look, splice } = useMenu(words$);
   const files$ = useRef(files);
   const put = (next: string, kept = files$.current) => {
     words$.current = next;
@@ -305,10 +303,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const lookAt = (at: number) => {
     caret.current = at;
     if (at === placed) setPlaced(undefined);
-    const hit = /(^|\s)([@/])([^\s@/]*)$/.exec(words$.current.slice(0, at));
-    // A `/` menu opening asks for the commands again: Settings › Plugins may have changed since.
-    if (hit?.[2] === "/" && menu?.kind !== "/") setOpened((times) => times + 1);
-    setMenu(hit ? { kind: hit[2] as "/" | "@", query: hit[3]!, from: at - hit[3]!.length - 1 } : null);
+    look(at);
   };
   // iOS tells the change before the caret's move: the caret moves with it.
   const edit = (next: string) => {
@@ -318,14 +313,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   };
   /** The trigger and what's typed after it give way to `put` (a chip's label, and a space). */
   const replace = (put: string, chip?: Named) => {
-    if (!menu) return;
-    const now = words$.current;
-    const next = now.slice(0, menu.from) + put + now.slice(caret.current);
+    const done = splice(put, caret.current);
+    if (!done) return;
     if (chip) named$.current = [...named$.current, chip];
-    caret.current = menu.from + put.length;
-    setPlaced(caret.current);
-    setMenu(null);
-    typed(next);
+    caret.current = done.at;
+    setPlaced(done.at);
+    typed(done.next);
   };
   // Home's agent and project, as the desktop's New chat asks them: loading till the models are read, none with no model [D178].
   const { listed: commands, chats } = useCommands(HOME_DRAFT, project ?? folder, opened, { backend: groups ? (choice?.provider ?? null) : undefined, project });

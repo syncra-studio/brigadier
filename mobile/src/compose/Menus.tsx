@@ -30,6 +30,35 @@ export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || !isL
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };
 export const OVERNIGHT: Command = { id: "overnight", kind: "command", ...OVERNIGHT_WORDS, instant: true };
 
+/** The `/` or `@` menu a field has open: its trigger, what's typed after it, and where the trigger is. */
+export type Menu = { kind: "/" | "@"; query: string; from: number };
+/** The `/` and `@` menu state the session composer and New chat share; `opened` counts `/` menu openings, for useCommands. */
+export function useMenu(words$: { current: string }) {
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [opened, setOpened] = useState(0);
+  /** The `/` or `@` the caret is just after, at a word's start, and what's typed after it. */
+  const look = (at: number) => {
+    const hit = /(^|\s)([@/])([^\s@/]*)$/.exec(words$.current.slice(0, at));
+    // A `/` menu opening asks for the commands again: Settings › Plugins may have changed since.
+    if (hit?.[2] === "/" && menu?.kind !== "/") setOpened((times) => times + 1);
+    setMenu(hit ? { kind: hit[2] as "/" | "@", query: hit[3]!, from: at - hit[3]!.length - 1 } : null);
+  };
+  /** The words with the trigger and what's typed up to `caret` given way to `put`, and the caret after it; the menu closes. None with no menu open. */
+  const splice = (put: string, caret: number) => {
+    if (!menu) return;
+    setMenu(null);
+    return { next: words$.current.slice(0, menu.from) + put + words$.current.slice(caret), at: menu.from + put.length };
+  };
+  return { menu, setMenu, opened, setOpened, look, splice };
+}
+
+/** Where the caret was moved to, held till the field reports it there or 300 ms pass: one already there never reports [D175]. */
+export function usePlaced() {
+  const [placed, setPlaced] = useState<number>();
+  useEffect(() => { if (placed === undefined) return; const done = setTimeout(() => setPlaced(undefined), 300); return () => clearTimeout(done); }, [placed]);
+  return [placed, setPlaced] as const;
+}
+
 /** A chip's colour in the text: a command's kind's; a note's orange; any other mention blue. */
 export const chipTone = (chip: { kind: string; type: string }) => (chip.kind === "command" ? COMMAND_TONES[chip.type as Command["kind"]] : chip.type === "note" ? color.warning : color.link);
 

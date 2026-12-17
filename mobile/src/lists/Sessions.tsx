@@ -32,6 +32,7 @@ import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from
 import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, ListViewMenu, SpaceDock, SpaceMark, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
+import { standingOf } from "./standing";
 import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 import { view } from "./view";
 
@@ -51,12 +52,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc);
   const every = useSessions("all");
   const line = useStanding();
-  // A lost stream always tries again: still connecting.
-  const coming = (s: Status | undefined) => s === "connecting" || s === "connected" || s === "lost";
-  // Not yet tried (launch) counts as connecting too.
-  const up = (s: Status | undefined) => s === undefined || coming(s);
-  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
-  const down = !paired || trying ? undefined : (paired.macs.find((mac) => mac.pk === (pc !== "all" ? pc : macNow())) ?? paired.macs[0]);
+  const { trying, down } = standingOf(paired, pc);
   const standing = down ? (
     <View style={[st.offline, { gap: space(1) }]}>
       <Text style={st.empty}>{line(paired!.status[down.pk] ?? "cancelled", down)}</Text>
