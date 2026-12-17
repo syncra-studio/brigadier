@@ -118,7 +118,7 @@ export function Select<T extends string>({
       />
       <Menu.Portal container={container}>
         <Menu.Positioner className="z-popup outline-none" align={align} sideOffset={spacingPx} collisionAvoidance={collisionAvoidance}>
-          <Menu.Popup data-slot="select-content" className={cx(menuSurface, "max-h-select max-w-select min-w-anchor overflow-y-auto")}>
+          <Menu.Popup data-slot="select-content" className={cx(menuSurface, "max-h-select-room max-w-select-room min-w-anchor overflow-y-auto")}>
             <Menu.RadioGroup value={value} onValueChange={(next) => (setOpened(false), onChange(next as T))}>
               {options.map((option) => (
                 <DropdownMenuRadioItem
