@@ -6,8 +6,10 @@ use super::Codex;
 use crate::Spec;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
 /// The folder each rollout ran in, from its first line, linked profiles' too.
 pub(super) fn projects(name: &str) -> Vec<PathBuf> {
@@ -97,23 +99,43 @@ pub(super) fn rollouts(home: &Path, names: &[String]) -> Vec<PathBuf> {
 /// here if that ever shows up.
 pub(super) fn helpers(home: &Path, parents: &[String]) -> Vec<String> {
     use std::io::BufRead;
-    let first = |path: &PathBuf| -> Option<Value> {
+    type Seen = HashMap<PathBuf, (Option<SystemTime>, Option<(String, String)>)>;
+    // Each rollout's first line read once while unchanged: a bulk delete asks for every thread.
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+    let first = |path: &PathBuf| -> Option<(String, String)> {
         let mut line = String::new();
         std::io::BufReader::new(std::fs::File::open(path).ok()?)
             .read_line(&mut line)
             .ok()?;
-        serde_json::from_str(&line).ok()
-    };
-    rollouts(home, &[".jsonl".to_string()])
-        .iter()
-        .filter_map(first)
-        .filter(|v| {
-            !s(v, &["payload", "source", "subagent", "other"]).is_empty()
-                && parents
-                    .iter()
-                    .any(|p| p == s(v, &["payload", "parent_thread_id"]))
+        if !line.contains("parent_thread_id") {
+            return None;
+        }
+        let v: Value = serde_json::from_str(&line).ok()?;
+        (!s(&v, &["payload", "source", "subagent", "other"]).is_empty()).then(|| {
+            let id = s(&v, &["payload", "id"]).to_string();
+            (s(&v, &["payload", "parent_thread_id"]).to_string(), id)
         })
-        .map(|v| s(&v, &["payload", "id"]).to_string())
+    };
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = seen.get_or_insert_default();
+    let all = rollouts(home, &[".jsonl".to_string()]);
+    // Those gone since are forgotten, this home's only.
+    let here: std::collections::HashSet<&PathBuf> = all.iter().collect();
+    seen.retain(|p, _| !p.starts_with(home) || here.contains(p));
+    all.into_iter()
+        .filter_map(|path| {
+            let at = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            match seen.get(&path) {
+                Some((was, found)) if *was == at && at.is_some() => found.clone(),
+                _ => {
+                    let found = first(&path);
+                    seen.insert(path, (at, found.clone()));
+                    found
+                }
+            }
+        })
+        .filter(|(parent, _)| parents.iter().any(|p| p == parent))
+        .map(|(_, id)| id)
         .filter(|id| crate::check_id(id).is_ok())
         .collect()
 }

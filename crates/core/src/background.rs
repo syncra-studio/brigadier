@@ -275,6 +275,10 @@ pub fn end(
         tree = mine;
     }
     first();
+    // Nothing of the session's runs: nothing to wait for or look for again.
+    if roots.is_none() && tree.is_empty() {
+        return Some(vec![]);
+    }
     signal(&tree, false);
     // Windows has no TERM: nothing to wait for.
     wait(&tree, if cfg!(windows) { Duration::ZERO } else { GRACE });
