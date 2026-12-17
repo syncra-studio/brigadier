@@ -294,6 +294,7 @@ export function toWindow(device: string, bounds: Bounds) {
 // Active turn drivers (`holders`), by session and device the chat it only looks on (`looks`), and device names (`names`).
 const holders = new Map<string, string>();
 const looks = new Map<string, string>();
+let looksRev = 0;
 const lookKey = (session: string, device: string) => `${session}\n${device}`;
 const names = new Map<string, string>();
 const heldListeners = new Set<() => void>();
@@ -314,6 +315,7 @@ export function setLooking(session: string, device: string, chat: string | null 
   if ((looks.get(key) ?? null) === (chat || null)) return;
   if (chat) looks.set(key, chat);
   else looks.delete(key);
+  looksRev++;
   notifyHeld();
 }
 
@@ -349,12 +351,13 @@ export function useHolder(id: string | undefined): string | undefined {
   );
 }
 
-/** The chat whose agent works on `id` while `session`'s view of it only looks on (Rust's holder.rs `looking`). */
-export function useLooking(session: string | undefined, id: string | undefined): string | undefined {
-  return useSyncExternalStore(
+/** For each device, the chat whose agent works on it while `session`'s view of it only looks on (Rust's holder.rs `looking`). */
+export function useLooks(session: string | undefined): (id: string | undefined) => string | undefined {
+  useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
-    () => (session && id ? looks.get(lookKey(session, id)) : undefined),
+    () => looksRev,
   );
+  return (id) => (session && id ? looks.get(lookKey(session, id)) : undefined);
 }
 
 export const around = (at: { x: number; y: number }, width = 380, height = 820): Bounds => ({
