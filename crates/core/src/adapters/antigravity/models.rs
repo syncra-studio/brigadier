@@ -319,8 +319,16 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
                             .map(String::from)
                     })
             };
+            // Its window where its list says one.
+            let listed = opened["models"]["availableModels"]
+                .as_array()
+                .into_iter()
+                .flatten();
+            let row = listed.into_iter().find(|m| m["modelId"] == id.as_str());
+            let window = row.and_then(|m| m["contextWindow"].as_u64());
             ModelInfo {
                 name: if name.is_empty() { id.clone() } else { name },
+                window,
                 id,
                 efforts,
                 default_effort,
@@ -390,7 +398,7 @@ pub fn parse_usage(v: &Value, models: &[ModelInfo]) -> Option<Vec<Limit>> {
         let group_models: Vec<String> = models
             .iter()
             .filter(|m| {
-                let g = maker(&m.id) == Some("google");
+                let g = maker(&m.id) == Some("Google");
                 if is_gemini { g } else { !g }
             })
             .map(|m| m.id.clone())
