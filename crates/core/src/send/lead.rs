@@ -18,15 +18,24 @@ pub(super) fn led(spec: &Spec, origin: &str, text: &str) -> (Option<String>, Opt
     });
     // A worker's result too: it may be the first thing its lead hears after Start night.
     let night = crate::overnight::line(&spec.dir, origin);
-    match (&night, led.as_deref().unwrap_or(text)) {
-        (Some(line), all) if !all.is_empty() => (Some(join(line, all)), night),
-        _ => (led, night),
+    let led = match (&night, led.as_deref().unwrap_or(text)) {
+        (Some(line), all) if !all.is_empty() => Some(join(line, all)),
+        _ => led,
+    };
+    // What the user sees in the app, at the end only, so all before it stays cached.
+    match crate::message::context::tail(spec, origin) {
+        Some(tail) => (
+            Some(format!("{}\n\n{tail}", led.as_deref().unwrap_or(text))),
+            night,
+        ),
+        None => (led, night),
     }
 }
 
 /// Overnight's line counts as told once a message that carried it went through: a refused or
 /// failed one leaves the reminder and the next message to carry it.
 pub(super) fn told(spec: &Spec, origin: &str, reply: &serde_json::Value) {
+    crate::message::context::told(&spec.dir, reply["ok"] == true);
     if reply["ok"] == true && crate::overnight::line(&spec.dir, origin).is_some() {
         crate::overnight::told(&spec.dir);
     }

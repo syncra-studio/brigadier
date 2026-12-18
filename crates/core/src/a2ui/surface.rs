@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io;
 
 pub(crate) struct Surface<'a> {
-    model: Value,
+    pub(crate) model: Value,
     nodes: HashMap<&'a str, &'a Value>,
 }
 

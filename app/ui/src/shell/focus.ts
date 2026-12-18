@@ -1,0 +1,97 @@
+import { useEffect } from "react";
+import { browserPage, subscribePages } from "../browser/pages";
+import { ask } from "../daemon";
+import { panelNow } from "../panel/memory";
+import { settingsOpen } from "../settings/shell";
+import { activeSpace } from "../sidebar/active";
+import { dockOf } from "../terminal/dock";
+import { CHAT, HOME, subscribe, tabsOf } from "./tab-store";
+
+/**
+ * What the user sees in the session in front, told to Rust (`focus_set`, crates/core/src/message/context.rs) a
+ * moment after it changes; its agent hears it at the end of the user's next message, and only if it changed.
+ */
+const WAIT_MS = 250;
+const told = new Map<string, string>();
+
+/** The line a DOM node is on in the file viewer, if it is. */
+const lineOf = (node: Node | null): number | undefined => {
+  const at = (node instanceof Element ? node : node?.parentElement)?.closest("[data-line]");
+  const line = Number(at?.getAttribute("data-line"));
+  return Number.isFinite(line) && line > 0 ? line : undefined;
+};
+
+/** The first of `selector` in view inside `root`: what the user reads now. */
+function topOf(root: Element | null, selector: string): Element | undefined {
+  const top = root?.getBoundingClientRect().top ?? 0;
+  return [...(root?.querySelectorAll(selector) ?? [])].find((el) => (el as HTMLElement).offsetParent && el.getBoundingClientRect().bottom > top);
+}
+
+const shown = (selector: string) => [...document.querySelectorAll(selector)].find((el) => (el as HTMLElement).offsetParent);
+
+function fileFocus(path: string | undefined) {
+  const root = shown('[data-slot="file-tab"]');
+  if (!path || !root) return path ? { path } : undefined;
+  const sel = document.getSelection();
+  const inside = sel && !sel.isCollapsed && root.contains(sel.anchorNode);
+  const [a, b] = inside ? [lineOf(sel.anchorNode), lineOf(sel.focusNode)] : [];
+  return {
+    path,
+    ...(a && b && { startLine: Math.min(a, b), endLine: Math.max(a, b), selectedText: sel!.toString().slice(0, 500) }),
+    scrollLine: lineOf(topOf(root, "[data-line]") ?? null),
+  };
+}
+
+function snapshot(owner: string): Record<string, unknown> {
+  const { tabs, active } = tabsOf(owner);
+  const tab = tabs.find((t) => t.id === active);
+  const page = tab?.kind === "browser" ? browserPage(tab.id) : undefined;
+  const kinds: Record<string, number> = {};
+  for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
+  const dock = dockOf(owner), panel = panelNow(owner);
+  const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
+  return {
+    screen: settingsOpen() ? "settings" : "session",
+    space: activeSpace(),
+    tab: tab ? { id: tab.id, kind: tab.kind, title: page?.title ?? "", target: tab.target ?? "" } : { id: CHAT, kind: "chat" },
+    tabs: { count: tabs.length, kinds },
+    ...(tab?.kind === "file" && { file: fileFocus(tab.target) }),
+    ...(review && { review: { scope: tab?.scope ?? "last", file: topOf(review, '[data-slot="review-file"]')?.getAttribute("data-path") ?? tab?.target, split: review.hasAttribute("data-split") } }),
+    ...(page && { browser: { tabId: tab!.id, title: page.title, url: page.url, loading: page.loading, failed: !!page.failed, error: page.error ?? undefined, tabs: kinds.browser ?? 0 } }),
+    terminal: { open: dock.open, id: dock.open ? dock.front : undefined },
+    panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
+  };
+}
+
+/** Publishes `owner`'s focus while its tab bar shows: Home and a draft have no agent to tell. */
+export function useFocus(owner: string): void {
+  useEffect(() => {
+    if (!owner || owner === HOME || owner.startsWith("@")) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const publish = () => {
+      if (!document.hasFocus()) return;
+      const focus = JSON.stringify(snapshot(owner));
+      if (told.get(owner) === focus) return;
+      ask({ op: "focus_set", session: owner, focus: JSON.parse(focus) }, (reply) => reply.ok && told.set(owner, focus));
+    };
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(publish, WAIT_MS);
+    };
+    const offTabs = subscribe(soon), offPages = subscribePages(soon);
+    const events = ["scroll", "hashchange", "focus", "click"] as const;
+    for (const e of events) addEventListener(e, soon, true);
+    document.addEventListener("selectionchange", soon);
+    // What has no event of its own here (the panel, Settings) is looked at now and then.
+    const every = setInterval(soon, 3000);
+    soon();
+    return () => {
+      clearTimeout(timer);
+      clearInterval(every);
+      offTabs();
+      offPages();
+      for (const e of events) removeEventListener(e, soon, true);
+      document.removeEventListener("selectionchange", soon);
+    };
+  }, [owner]);
+}
