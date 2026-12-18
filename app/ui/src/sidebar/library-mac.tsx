@@ -5,6 +5,7 @@ import { primaryLimit, resetsWords, tone } from "../accounts/usage";
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
+import { useSidebar } from "../components/sidebar";
 import { Select } from "../components/select";
 import { Switch } from "../components/switch";
 import { SettingsCard } from "../components/settings-card";
@@ -18,6 +19,7 @@ import { GENERAL_ROWS, useSave } from "../settings/general";
 import { SettingsSection } from "../settings/parts";
 import { type Account, accountName, limitsOf, visibleAccounts } from "../../../shared/accounts";
 import { KEEP_AWAKE, sleptLine } from "../../../shared/settings";
+import { useLibrary } from "./library";
 import { UpdatesRow } from "./updates";
 
 /*
@@ -50,16 +52,18 @@ function LidRows({ settings }: { settings: Settings }) {
   const save = useSave();
   const lid = useLid();
   const slept = useDaemon().lid?.slept;
-  // Seen once the pane is left or its window closes, as Settings marks it.
+  // Seen once the pane is left or its window closes, as Settings marks it; never while it's kept hidden.
+  const { library } = useSidebar();
+  const shown = useLibrary().pane === "mac" && library;
   useEffect(() => {
-    if (!slept) return;
+    if (!slept || !shown) return;
     const seen = () => seenSlept(slept.at);
     addEventListener("pagehide", seen);
     return () => {
       removeEventListener("pagehide", seen);
       seen();
     };
-  }, [slept?.at]);
+  }, [slept?.at, shown]);
   return (
     <>
       {lidShown(lid.state) && (
