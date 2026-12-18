@@ -141,7 +141,7 @@ pub fn holding(data: &Path, id: &str) -> bool {
 pub(super) fn merged(data: &Path, wid: &str) {
     static CHECKED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
     {
-        let mut checked = CHECKED.lock().unwrap();
+        let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
         let at = checked.get_or_insert_with(HashMap::new).entry(wid.into());
         let at = at.or_insert_with(|| Instant::now() - Duration::from_secs(10));
         if at.elapsed() < Duration::from_secs(10) {

@@ -255,7 +255,7 @@ pub(crate) fn ours(
 /// Makes a reserved worker off the caller's thread, once at a time in this daemon.
 pub(crate) fn begin(data: &Path, pid: &str, wid: &str) {
     {
-        let mut making = MAKING.lock().unwrap();
+        let mut making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
         if !making
             .get_or_insert_with(HashSet::new)
             .insert(wid.to_string())
@@ -290,7 +290,11 @@ pub(crate) fn begin(data: &Path, pid: &str, wid: &str) {
                 let _ = write_json(&core::session_dir(&data, &wid).join("worker.json"), &l);
             }
         }
-        MAKING.lock().unwrap().as_mut().map(|m| m.remove(&wid));
+        MAKING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+            .map(|m| m.remove(&wid));
     });
 }
 
@@ -488,7 +492,7 @@ pub(super) fn say_result(
 
 /// Whether any of `ids` is being made in this daemon now.
 pub(super) fn making(ids: &[String]) -> bool {
-    let making = MAKING.lock().unwrap();
+    let making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
     making
         .as_ref()
         .is_some_and(|m| ids.iter().any(|id| m.contains(id)))

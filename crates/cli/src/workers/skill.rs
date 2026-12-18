@@ -421,18 +421,24 @@ pub(crate) fn waiting(data: &Path, me: &str, ids: &[String]) -> Waiting {
         .filter(|w| record(data, me, w).is_some_and(|r| r.asked["skill"].is_object()))
         .cloned()
         .collect();
-    WAITING.lock().unwrap().extend(runs.iter().cloned());
+    WAITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(runs.iter().cloned());
     Waiting(runs)
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        let mut waiting = WAITING.lock().unwrap();
+        let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
         self.0.iter().for_each(|w| _ = waiting.remove(w));
     }
 }
 
 /// Whether worker `wid` is a skill run its caller waits on now.
 pub(crate) fn waited(wid: &str) -> bool {
-    WAITING.lock().unwrap().contains(wid)
+    WAITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(wid)
 }

@@ -319,13 +319,22 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
                             .map(String::from)
                     })
             };
-            // Its window where its list says one.
+            // Its window where its list says one: under its own id, else an effort's variant of it
+            // (`<id>-high`), else the base an effort-suffixed id names.
             let listed = opened["models"]["availableModels"]
                 .as_array()
                 .into_iter()
                 .flatten();
-            let row = listed.into_iter().find(|m| m["modelId"] == id.as_str());
-            let window = row.and_then(|m| m["contextWindow"].as_u64());
+            let effort = |m: &str, base: &str| {
+                (m.strip_prefix(base).and_then(|r| r.strip_prefix('-')))
+                    .is_some_and(|e| EFFORT_ORDER.contains(&e))
+            };
+            let window = (listed.into_iter())
+                .filter(|m| m["contextWindow"].is_u64())
+                .filter_map(|m| Some((m["modelId"].as_str()?, m)))
+                .filter(|(m, _)| *m == id || effort(m, &id) || effort(&id, m))
+                .min_by_key(|(m, _)| *m != id)
+                .and_then(|(_, m)| m["contextWindow"].as_u64());
             ModelInfo {
                 name: if name.is_empty() { id.clone() } else { name },
                 window,

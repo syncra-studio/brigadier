@@ -21,7 +21,7 @@ pub(super) fn milestones(data: &Path, wid: &str, row: &Value) {
     };
     let mins = result::active(&f) / 60_000;
     let (key, what) = match [120, 60, 25].into_iter().find(|m| mins >= *m) {
-        Some(m) if !path_of(data, &l.parent, wid, &format!("at{m}m")).exists() => {
+        Some(m) if !said(data, &l.parent, wid, &format!("at{m}m")) => {
             (format!("at{m}m"), format!("has worked {m} min"))
         }
         _ if f.cycle.done >= 2 => (
@@ -30,7 +30,7 @@ pub(super) fn milestones(data: &Path, wid: &str, row: &Value) {
         ),
         _ => return,
     };
-    if !path_of(data, &l.parent, wid, &key).exists() {
+    if !said(data, &l.parent, wid, &key) {
         let now = result::now(data, wid).unwrap_or_default();
         let text = format!("Worker {} ({wid}) {what}: {now}.", l.title);
         let _ = note_only(data, &l, (wid, &key), text);
@@ -50,15 +50,25 @@ pub(crate) fn told_review_long(data: &Path, wid: &str, key: &str, text: &str) ->
     }
 }
 
-/// Posts a one-time UI-only note in the lead's thread and records it as "noted" without waking it.
+/// Whether `key`'s note for `wid` was posted: its marker under `noted/`, or an older "noted"
+/// record in `results/`.
+fn said(data: &Path, pid: &str, wid: &str, key: &str) -> bool {
+    let key = key.replace(['/', '.'], "_");
+    let dir = core::session_dir(data, pid).join("noted");
+    dir.join(format!("{wid}.{key}")).exists() || path_of(data, pid, wid, &key).exists()
+}
+
+/// Posts a one-time UI-only note in the lead's thread and marks it under `noted/`, outside
+/// `results/`, without waking it.
 fn note_only(data: &Path, l: &Link, (wid, key): (&str, &str), text: String) -> io::Result<()> {
-    if path_of(data, &l.parent, wid, &key.replace(['/', '.'], "_")).exists() {
+    if said(data, &l.parent, wid, key) {
         return Ok(());
     }
     let id = format!("worker:{wid}:{key}");
     let note = json!({"op": "note", "data": {"event": "account", "id": id, "text": text}});
     if owner::call(data, &l.parent, note).is_ok() {
-        super::write(data, l, wid, (key, "", "noted"), text, "")?;
+        let mark = format!("{wid}.{}", key.replace(['/', '.'], "_"));
+        std::fs::write(core::mkdir_in(data, &l.parent, "noted")?.join(mark), "")?;
     }
     Ok(())
 }

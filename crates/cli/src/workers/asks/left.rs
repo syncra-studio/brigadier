@@ -77,7 +77,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     if finished && !jobs.all(|j| left.leaves(j)) {
         let recent = END_TRY
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get_or_insert_default()
             .get(wid)
             .is_some_and(|at| at.elapsed() < END_GAP);
@@ -86,7 +86,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         }
         END_TRY
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get_or_insert_default()
             .insert(wid.into(), Instant::now());
         let (data, wid) = (data.to_path_buf(), wid.to_string());
@@ -97,7 +97,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         });
         return;
     }
-    if let Some(m) = END_TRY.lock().unwrap().as_mut() {
+    if let Some(m) = END_TRY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         m.remove(wid);
     }
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
@@ -128,7 +128,7 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
     type Looked = HashMap<String, (Value, Option<Instant>)>;
     static LOOKED: Mutex<Option<Looked>> = Mutex::new(None);
     const AGAIN: Duration = Duration::from_secs(10);
-    let mut looked = LOOKED.lock().unwrap();
+    let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
     let looked = looked.get_or_insert_default();
     let again = match looked.get(wid) {
         Some((i, at)) => i != items || at.is_some_and(|at| at.elapsed() >= AGAIN),
@@ -156,7 +156,7 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
                 if let Err(e) = done {
                     eprintln!("brigadierd: worker {wid}'s build output: {e}");
                 }
-                let mut looked = LOOKED.lock().unwrap();
+                let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
                 looked.get_or_insert_default().insert(wid, (items, None));
             }
         }
@@ -364,7 +364,7 @@ fn unpicked(parent: &Path) -> Option<Vec<String>> {
     type UnpickedCache = HashMap<PathBuf, (u64, Vec<String>)>;
     static READ: Mutex<Option<UnpickedCache>> = Mutex::new(None);
     let len = fs::metadata(parent.join("log")).ok()?.len();
-    let mut read = READ.lock().unwrap();
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
     let read = read.get_or_insert_default();
     if let Some((_, ids)) = read.get(parent).filter(|(at, _)| *at == len) {
         return Some(ids.clone());
@@ -391,7 +391,9 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
     }
     // Written isn't in: a parent at work or waiting on the user takes it after. A held one is.
     let coming = |r: &result::Res| {
-        r.wid == wid && r.how != "asks" && matches!(r.state.as_str(), "written" | "sent")
+        r.wid == wid
+            && r.how != "asks"
+            && matches!(r.state.as_str(), "written" | "sent" | "sending")
     };
     !(result::all(data, &l.parent).iter()).any(|(_, r)| coming(r))
 }

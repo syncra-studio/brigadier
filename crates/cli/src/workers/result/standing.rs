@@ -70,7 +70,9 @@ pub(crate) fn of(
         (Standing::Reviewed(_), _) => going(wid).into(),
         (Standing::Back, _) => {
             // Its newest result, not words to or from it while it ran (as `workers` reads it).
-            let told = |r: &Res| ["told", "notice", "shell"].contains(&r.how.as_str());
+            let told = |r: &Res| {
+                ["told", "notice", "shell", "asks"].contains(&r.how.as_str()) || r.state == "noted"
+            };
             let newest = (results.iter().rev()).find(|(_, r)| r.wid == wid && !told(r));
             match newest {
                 Some((_, r)) if r.state == "review" && plan(wid) => {

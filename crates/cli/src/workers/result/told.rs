@@ -29,7 +29,7 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
     let at = json!([row["updated"], row["items"]]);
     if SEEN
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(HashMap::new)
         .insert(wid.into(), at.clone())
         == Some(at)

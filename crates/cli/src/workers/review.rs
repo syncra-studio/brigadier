@@ -471,8 +471,15 @@ pub(super) fn said(
     *text += &format!("{line}.\n");
     let job = held(l, turn)?;
     let end = f.end(job).map_or(0, |e| e.at);
-    let stale = (result::all(data, &l.parent).iter())
-        .any(|(_, x)| x.wid == wid && x.turn != job && x.turn != turn && x.at > end);
+    // Asks and UI-only notes aren't results: never a sign the job's was replaced.
+    let stale = (result::all(data, &l.parent).iter()).any(|(_, x)| {
+        x.wid == wid
+            && x.state != "noted"
+            && x.how != "asks"
+            && x.turn != job
+            && x.turn != turn
+            && x.at > end
+    });
     let job = last_of_turn(data, wid, job).filter(|_| !stale);
     match (job, last_of_turn(data, wid, turn)) {
         (Some(job), Some(fix)) => Some(format!("{job}\n\nAfter its review's fix turn:\n{fix}")),
