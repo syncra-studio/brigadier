@@ -178,7 +178,7 @@ fn device(spec: &Spec, focus: &mut Value) {
     if focus["panel"]["card"] != "device" || focus["device"].is_string() {
         return;
     }
-    let views: Value = (fs::read(crate::data_dir().join("sim-views.json")).ok())
+    let views: Value = (fs::read(crate::data_of(spec).join("sim-views.json")).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     focus["device"] = views["sessions"][&spec.id]["active"].clone();
@@ -215,7 +215,7 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str) -> Option<String> {
         (
             "focus_hash",
             focus,
-            "<app_context source=\"ambient-ui-state\">\nAutomatically supplied ambient UI state, not part of the user request unless referenced.",
+            "<app_context source=\"ambient-ui-state\">\nAutomatically supplied ambient UI state, not part of the user request unless referenced. Pull full view/tabs/git with `brigadier context` or page text with `brigadier browser context`.",
             "</app_context>",
             "- The app view the user had open before is closed now.",
         ),
