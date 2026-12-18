@@ -45,7 +45,7 @@ import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, Sett
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { spaceTint } from "./sidebar/space-mark";
+import { spaceGround, spaceScheme, systemLight } from "./sidebar/space-mark";
 import { setSpaceHere, spaceHere, useSpaceHere } from "./sidebar/here";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { Library, useLibrary } from "./sidebar/library";
@@ -69,6 +69,12 @@ const onHash = (listener: () => void) => {
   return () => window.removeEventListener("hashchange", listener);
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
+// The system going light or dark, for a space whose mode is auto.
+const onScheme = (listener: () => void) => {
+  const query = matchMedia("(prefers-color-scheme: light)");
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+};
 
 // The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and a night's morning.
 if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
@@ -272,6 +278,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
+  const light = useSyncExternalStore(onScheme, systemLight);
   const setSpace = setSpaceHere;
   // Search, Add project and Open folder show a project: in its space, back in the sidebar if it was out; one just
   // added or moved here from a door lands in the space showing.
@@ -300,7 +307,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? { ...spaceGround(worn), ...spaceScheme(worn, light) } : {})} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
         <Sidebar
           projects={projects ?? []}
           active={active}

@@ -26,7 +26,7 @@ import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
 import { ALL } from "./here";
 import { finished, type Space, TopPill } from "./space";
-import { spaceTint } from "./space-mark";
+import { spaceGround, spaceScheme } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glide, press, SPRINGS } from "./motion";
@@ -178,26 +178,27 @@ export function AppSidebar({
     },
     [slides, onSpace],
   );
-  // As theme.css's [data-tint] works it out, the tile eased into the ground by the space's intensity: read off a probe.
-  const cssTint = useCallback((index: number, intensity?: number | null) => {
+  // As theme.css's [data-tint] works out a space's look (spaceGround): read off a probe.
+  const cssTint = useCallback((look: Parameters<typeof spaceGround>[0] & Parameters<typeof spaceScheme>[0]) => {
     const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
-    probe.dataset.tint = String(index);
-    if (intensity == null) delete probe.dataset.intensity;
-    else probe.dataset.intensity = String(intensity);
+    for (const [name, value] of Object.entries({ ...spaceGround(look), ...spaceScheme(look) })) {
+      if (value === undefined) probe.removeAttribute(name);
+      else probe.setAttribute(name, String(value));
+    }
     return getComputedStyle(probe).getPropertyValue("--tint");
   }, []);
   const tintAt = useCallback(
     (index: number) => {
-      if (index === slides.length) return cssTint(nextProjectTint(seen.list));
+      if (index === slides.length) return cssTint({ name: "", colour: nextProjectTint(seen.list) });
       const own = slides[index]?.space;
-      return own ? cssTint(spaceTint(own), own.intensity) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
+      return own ? cssTint(own) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
     [slides, seen.list, cssTint],
   );
   const makeSpace = useCallback(() => newSpace(seen.list), [seen.list]);
   // Past the last space a swipe makes a new one; while one is new, it's the last slide.
   const newStep = useMemo(
-    () => ({ open: Boolean(draft), tint: () => cssTint(nextProjectTint(seen.list)), onOpen: makeSpace }),
+    () => ({ open: Boolean(draft), tint: () => cssTint({ name: "", colour: nextProjectTint(seen.list) }), onOpen: makeSpace }),
     [draft, cssTint, seen.list, makeSpace],
   );
   const { cancel: cancelSwipe } = useSpaceSwipe(column, viewport, track, band, edge, current.id, spaceAt, spaceIds, goSlide, tintAt, newStep);

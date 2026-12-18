@@ -15,6 +15,15 @@ export type Space = {
   colour?: number | null;
   /** How strongly its colour tints the window, 0 to 100 (theme.css's [data-tint]); null: 100. */
   intensity?: number | null;
+  /** A hue of its own, 0 to 359, picked on the theme's pad: the window takes it in place of `colour`'s, as calm. */
+  hue?: number | null;
+  /** How far its colour is mixed into black, 0 to 100, to a soft near-black; null: 0. */
+  depth?: number | null;
+  /** Its window light, dark, or as the system is; null: dark. */
+  mode?: "auto" | "light" | "dark" | null;
+  /** The GitHub account and browser profile a project takes as it comes in; its loose chats' tabs open in the profile. */
+  github_account?: string | null;
+  browser_profile?: string | null;
   /** Its Chats group closed. */
   folded?: boolean;
   /** What its list shows under its folders: its chats by where they stand, or by project; none: "inbox". */

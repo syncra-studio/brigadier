@@ -1,9 +1,10 @@
 import { Slider as BaseSlider } from "@base-ui/react/slider";
+import { cx } from "./cx";
 import { sliderText, type SliderRange } from "../../../shared/a2ui/slider";
 
-/** `onCommit`: the value where a drag or a key press settles. */
-export function Slider({ label, unit, range, disabled, onChange, onCommit }: {
-  label: string; unit?: string; range: SliderRange; disabled?: boolean; onChange: (value: number) => void; onCommit?: (value: number) => void;
+/** `onCommit`: the value where a drag or a key press settles. `wave`: drawn as a squiggle with a tall thumb, as Arc's. */
+export function Slider({ label, unit, range, disabled, wave, onChange, onCommit }: {
+  label: string; unit?: string; range: SliderRange; disabled?: boolean; wave?: boolean; onChange: (value: number) => void; onCommit?: (value: number) => void;
 }) {
   return (
     <BaseSlider.Root {...range} disabled={disabled} onValueChange={onChange} onValueCommitted={(value) => onCommit?.(value as number)}
@@ -13,9 +14,10 @@ export function Slider({ label, unit, range, disabled, onChange, onCommit }: {
         <span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">{sliderText(range, unit)}</span>
       </div>
       <BaseSlider.Control className="relative flex h-control-md touch-none select-none items-center">
-        <BaseSlider.Track className="h-1.5 w-full rounded-capsule bg-fill-hover">
-          <BaseSlider.Indicator className="rounded-capsule bg-link" />
-          <BaseSlider.Thumb className="size-4 rounded-capsule bg-link focus-within:focus-ring"
+        <BaseSlider.Track className={cx("w-full", wave ? "h-3" : "h-1.5 rounded-capsule bg-fill-hover")}>
+          {wave && <span aria-hidden className="slider-wave absolute inset-0 bg-fill-hover" />}
+          <BaseSlider.Indicator className={wave ? "slider-wave bg-muted-foreground" : "rounded-capsule bg-link"} />
+          <BaseSlider.Thumb className={cx("rounded-capsule focus-within:focus-ring", wave ? "h-5 w-1.5 bg-foreground shadow-overlay" : "size-4 bg-link")}
             getAriaValueText={() => sliderText(range, unit)} />
         </BaseSlider.Track>
       </BaseSlider.Control>
