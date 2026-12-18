@@ -27,7 +27,7 @@ export function MacPane({ onSettings }: { onSettings: (route: string) => void })
   const save = useSave();
   return (
     <div className="app-no-drag scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-2.5">
-      <Block title="Usage" onMore={() => onSettings("usage")}>
+      <Block title="Usage" onMore={() => onSettings("providers")}>
         <UsageRows onAdd={() => onSettings("providers")} />
       </Block>
       <Block title="Keep awake" onMore={() => onSettings("general")}>

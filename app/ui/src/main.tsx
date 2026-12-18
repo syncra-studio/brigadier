@@ -300,7 +300,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : pane === "settings" ? "settings" : "page"}>
         <Sidebar
           projects={projects ?? []}
           active={active}

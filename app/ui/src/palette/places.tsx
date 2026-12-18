@@ -134,8 +134,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         typed: project !== front || id !== "project",
         run: () => openProject(project.id, id),
       }))),
-    // Usage is an app page already, above.
-    ...SETTINGS_PAGES.filter(({ id }) => !APP_PAGES.some((each) => each.page === id)).map(({ id, label, formerly, icon, tone }) => ({
+    ...SETTINGS_PAGES.map(({ id, label, formerly, icon, tone }) => ({
       id: `settings:${id}`,
       title: id === "general" ? "Settings" : label,
       also: ["settings", id === "general" ? label : "", ...(formerly ?? [])].join(" "),

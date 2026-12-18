@@ -60,7 +60,7 @@ const ADD_SLOT = "add";
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-/** Opens an app page, from its tile or ⌘K. Usage is a Settings page, in its sheet, and Extensions has its own (openSettingsRoute). */
+/** Opens an app page, from its tile or ⌘K. Extensions is a Settings page, in its sheet (openSettingsRoute). */
 export function openAppPage(page: AppPagePinId): void {
   const { hash } = appPageInfo(page);
   const settings = settingsPageOf(hash);
