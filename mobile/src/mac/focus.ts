@@ -5,7 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
 import { linkOf } from "../link";
 import { type Open, sheet } from "../sheets/open";
-import { thread } from "./mac";
+import { computers, thread } from "./mac";
 
 const WAIT_MS = 250;
 /** The device the device sheet shows now, by session: it may pick one after it opens. */
@@ -38,9 +38,12 @@ function snapshot(id: string): string {
 
 function tell(id: string, again = false) {
   const want = wanted.get(id);
-  if (!want || (!again && told.get(id) === `${want.pk}\n${want.focus}`)) return;
+  // Only to a computer signed in now: before that a request would go ahead of the handshake, or throw with none.
+  if (!want || !computers.get()[want.pk]?.ready || (!again && told.get(id) === `${want.pk}\n${want.focus}`)) return;
   const sent = `${want.pk}\n${want.focus}`;
-  linkOf(want.pk).request({ op: "focus_set", session: id, focus: JSON.parse(want.focus) }, (reply) => void (reply.ok && told.set(id, sent)));
+  try {
+    linkOf(want.pk).request({ op: "focus_set", session: id, focus: JSON.parse(want.focus) }, (reply) => void (reply.ok && told.set(id, sent)));
+  } catch {} // The stream ended just now: the next change or message tells it again.
 }
 
 /** Tells session `id`'s computer the phone's view again before a message from here: the Mac may have told its own since. */
