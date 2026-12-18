@@ -67,7 +67,10 @@ pub(super) fn held(
     let me = std::process::id();
     // shortcut: a dead daemon's pid reused by another process reads as live until that one ends.
     let live = match pid == me {
-        true => LOOKING.lock().unwrap().contains(wid),
+        true => LOOKING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(wid),
         false => pid > 0 && brigadier_frames::procs::alive(pid as i32),
     };
     if live {
@@ -101,7 +104,11 @@ fn full(data: &Path, l: &mut Link, wid: &str, why: &str) {
 }
 
 fn spawn(data: &Path, wid: &str, turn: &str) {
-    if !LOOKING.lock().unwrap().insert(wid.into()) {
+    if !LOOKING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(wid.into())
+    {
         return;
     }
     let (data, wid, turn) = (data.to_path_buf(), wid.to_string(), turn.to_string());
@@ -112,8 +119,11 @@ fn spawn(data: &Path, wid: &str, turn: &str) {
             Ok((look, at)) => (look, at),
             Err(why) => (Look::Not(why), Value::Null),
         };
-        apply(&data, &wid, &turn, look, &at);
-        LOOKING.lock().unwrap().remove(&wid);
+        let _ = std::panic::catch_unwind(|| apply(&data, &wid, &turn, look, &at));
+        LOOKING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&wid);
         // The pass looks at a held worker again only when its row changes: its result goes now.
         let _ = result::write_ended(&data, &wid, false);
     });

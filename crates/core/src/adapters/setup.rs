@@ -34,7 +34,7 @@ pub use windows::{long_paths, powershell, refresh, shell, system_env};
 
 /// The login shell's environment, read once and kept until `refresh`.
 pub fn login() -> Login {
-    if let Some((l, _)) = LOGIN.lock().unwrap().clone() {
+    if let Some((l, _)) = LOGIN.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return l;
     }
     refresh()
@@ -42,7 +42,7 @@ pub fn login() -> Login {
 
 /// Refreshes the login shell only if older than `max_age`.
 pub fn refresh_recent(max_age: Duration) -> Login {
-    if let Some((l, at)) = LOGIN.lock().unwrap().clone()
+    if let Some((l, at)) = LOGIN.lock().unwrap_or_else(|e| e.into_inner()).clone()
         && at.elapsed() < max_age
     {
         return l;
@@ -122,7 +122,7 @@ pub fn refresh() -> Login {
         }
     }
     build::append_toolchains(&mut login.path);
-    *LOGIN.lock().unwrap() = Some((login.clone(), Instant::now()));
+    *LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = Some((login.clone(), Instant::now()));
     login
 }
 

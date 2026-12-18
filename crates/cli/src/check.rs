@@ -21,8 +21,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod kept;
 mod seen;
-use kept::list;
-pub use kept::{broke, kept_at, kept_for, kept_for_worker};
+pub use kept::{broke, kept_at, kept_for, kept_for_worker, recorded};
+use kept::{list, record};
 use seen::seen;
 
 pub const HELP: &str = include_str!("check.txt");
@@ -115,6 +115,7 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
             reply["said"].as_str().unwrap_or(""),
             reply["output"].as_str().unwrap_or("")
         );
+        record(&cmd, exit, Path::new(&here));
         return json!({"ok": exit == 0, "text": text, "exit": exit});
     }
     // It runs on the worktree's build output: once that's copied in [D56].
@@ -150,6 +151,7 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
             .to_string(),
     };
     let text = format!("{said}\n{output}\nIts whole output: {log}");
+    record(&cmd, exit, Path::new(&here));
     json!({"ok": exit == 0, "text": text, "exit": exit})
 }
 
@@ -321,7 +323,7 @@ fn begin(
         cmd.as_bytes(),
     ]);
     let (lock, ready) = &*CACHE;
-    let mut cache = lock.lock().unwrap();
+    let mut cache = lock.lock().unwrap_or_else(|e| e.into_inner());
     let (started, mut waited) = (Instant::now(), false);
     loop {
         cache.retain(
@@ -387,7 +389,10 @@ fn begin(
         if !here() || started.elapsed() > ROUND {
             return json!({"ok": true, "again": true});
         }
-        cache = ready.wait_timeout(cache, Duration::from_secs(1)).unwrap().0;
+        cache = ready
+            .wait_timeout(cache, Duration::from_secs(1))
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
         waited = true;
     }
 }
@@ -396,7 +401,7 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
     let (lock, ready) = &*CACHE;
     let ours = |s: Option<&Slot>| matches!(s, Some(Slot::Running { pid: p, by, .. }) if *p == pid && by == me);
     // Held as running till its last snapshot is taken, so no identical one starts meanwhile.
-    let found = match lock.lock().unwrap().get(key) {
+    let found = match lock.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
         s @ Some(Slot::Running { top, fp, what, .. }) if ours(s) => {
             Some((top.clone(), fp.clone(), what.clone()))
         }
@@ -407,7 +412,7 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
     };
     let held = lost::fingerprint(&top).ok().flatten() == Some(fp);
     let head = top_and_head(&top).map(|(_, h, _)| h).filter(|_| held);
-    let mut cache = lock.lock().unwrap();
+    let mut cache = lock.lock().unwrap_or_else(|e| e.into_inner());
     let said = match (ours(cache.get(key)), head) {
         // A command not found says nothing of the tree: never kept, so the next run tries again.
         (true, Some(_)) if exit == 127 => {

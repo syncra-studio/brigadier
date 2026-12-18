@@ -79,9 +79,11 @@ impl super::Fold {
 
     /// A context reading: the first after a compaction is what it left.
     pub(super) fn reading(&mut self, item: &Value) {
-        if std::mem::take(&mut self.cycle.unread) {
-            let sent = self.cycle.sent;
-            self.cycle.after = item["used"].as_u64().map(|u| u.saturating_sub(sent));
+        // An empty one says nothing of what it left: the next real one does.
+        let used = item["used"].as_u64().filter(|&u| u > 0);
+        if self.cycle.unread && used.is_some() {
+            self.cycle.unread = false;
+            self.cycle.after = used.map(|u| u.saturating_sub(self.cycle.sent));
         }
         self.context = Some(crate::rebirth::reading(self.context.as_ref(), item));
     }

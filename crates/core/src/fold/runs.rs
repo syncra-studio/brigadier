@@ -60,7 +60,9 @@ impl Run {
         let ran = parts.iter().skip_while(|p| p.starts_with("cd ")).count();
         // Brigadier's own record of its checks: their exit, whatever else the line ran.
         let kept = kept.filter(|_| self.exit.is_none());
-        let longer = kept.is_none() && (commands(whole) > 1 || ran > 1);
+        // A pure `&&` chain of tests and builds that exited 0 passed every one of them.
+        let chained = self.exit == Some(0) && only_tests(whole);
+        let longer = kept.is_none() && !chained && (commands(whole) > 1 || ran > 1);
         // A longer command is shown whole, so whose exit it is shows: `brigadier check t; git status`
         // exits as git status did (O11); one too long to show whole keeps its test in view.
         let what = if longer && whole.chars().count() > 200 {
@@ -121,14 +123,52 @@ fn commands(line: &str) -> usize {
         .count()
 }
 
+/// Whether `line`, a shell's `-c` script and a leading `cd …` opened, joins its commands with `&&`
+/// alone, none of them a script of its own: exit 0 then means every one of them passed.
+fn and_chain(line: &str) -> bool {
+    let inner = crate::adapters::unwrap_shell(line);
+    if inner != line.trim() {
+        return and_chain(&inner);
+    }
+    let (mut quote, mut chars) = (None, line.chars().peekable());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') => quote = None,
+            (Some('"'), '"') => quote = None,
+            (q, '\\') if q != Some('\'') => drop(chars.next()),
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '&') if chars.next_if_eq(&'&').is_some() => {}
+            (None, '&') if chars.peek() == Some(&'>') => {}
+            (None, '>') => drop(chars.next_if_eq(&'&')),
+            (None, ';' | '|' | '&' | '\n') => return false,
+            _ => {}
+        }
+    }
+    split(line)
+        .iter()
+        .all(|p| crate::adapters::programs(p).len() == 1)
+}
+
+/// Whether `line` is a pure `&&` chain of tests and builds, a leading `cd …` left out.
+fn only_tests(line: &str) -> bool {
+    let inner = crate::adapters::unwrap_shell(line);
+    and_chain(line) && split(&inner).iter().all(|p| tests_or_builds(p))
+}
+
 /// The commands `line` joins with `;`, `&&`, `||`, pipes, `&` or new lines outside quotes; `2>&1`
-/// joins none.
+/// joins none, nor an escaped one (`\;`, a line continued).
 fn split(line: &str) -> Vec<String> {
     let (mut parts, mut part, mut quote, mut prev) = (vec![], String::new(), None, ' ');
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
+            (q, '\\') if q != Some('\'') => {
+                part.push(c);
+                part.extend(chars.next().filter(|&n| n != '\n'));
+                continue;
+            }
             (Some(_), _) => {}
             (None, '\'' | '"') => quote = Some(c),
             (None, '&') if matches!(prev, '>' | '<') || chars.peek() == Some(&'>') => {}
@@ -298,10 +338,16 @@ impl Fold {
         }
         if let Some(command) = self.runs.open.remove(id) {
             // Its exit is the test's or build's only when that runs last: a `; echo $?` or a pipe
-            // after it gives 0 for a failure.
+            // after it gives 0 for a failure. A 0 through a pure `&&` chain, or a pipe under
+            // `pipefail`, is every part's.
             let last = crate::adapters::last_part(&command);
+            let tail = command.rsplit([';', '\n']).next().unwrap_or("");
+            let piped =
+                command.contains("pipefail") && !tail.contains("||") && tests_or_builds(tail);
+            let ok = item["exit"] == 0 && (and_chain(&command) || piped);
             self.runs.last = Some(Run {
-                exit: (item["exit"].as_i64()).filter(|_| last.is_some_and(|p| tests_or_builds(&p))),
+                exit: (item["exit"].as_i64())
+                    .filter(|_| ok || last.is_some_and(|p| tests_or_builds(&p))),
                 command,
                 at: item["at"].as_u64().unwrap_or(ts),
                 after: BTreeSet::new(),

@@ -243,7 +243,9 @@ pub(super) fn screenshot(serial: &str, file: &str) -> Result<(), String> {
         30,
     )?;
     match o.status.success() && o.stdout.starts_with(b"\x89PNG") {
-        true => fs::write(file, &o.stdout).map_err(|e| format!("Couldn't save {file}: {e}")),
+        true => fs::write(file, &o.stdout)
+            .map(|()| brigadier_core::images::fit(std::path::Path::new(file)))
+            .map_err(|e| format!("Couldn't save {file}: {e}")),
         false => Err("screencap gave no picture.".into()),
     }
 }

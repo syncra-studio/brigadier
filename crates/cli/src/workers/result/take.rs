@@ -29,7 +29,9 @@ fn take_if(data: &Path, me: &str, wid: &str, pick: impl Fn(&Res) -> bool) -> Opt
     let _ = crate::workers::asks::asked(data, wid);
     let (_lock, _) = queue::hold(&core::session_dir(data, me)).ok()?;
     let results = all(data, &l.parent);
-    let due = |r: &Res| r.wid == wid && r.state == "written";
+    // One its parent's log already took went another way: never twice [D3034].
+    let f = core::fold(&core::session_dir(data, me), true).ok()?.fold;
+    let due = |r: &Res| r.wid == wid && r.state == "written" && !f.cids.contains_key(&r.id);
     let at = (results.iter()).rposition(|(_, r)| due(r) && pick(r) && fresh(data, r))?;
     let (path, mut res) = results[at].clone();
     res.state = "taken".into();
@@ -78,8 +80,12 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
     if let Some(cid) = cid {
         super::told::with(data, pid, cid, agent);
     }
+    // One its parent's log already took is on its way by its own id: never twice.
+    let f = core::fold(&core::session_dir(data, pid), true).map(|f| f.fold);
+    let logged = |r: &Res| f.as_ref().is_ok_and(|f| f.cids.contains_key(&r.id));
     let mut due: Vec<(PathBuf, Res)> = (all(data, pid).into_iter())
         .filter(|(_, r)| matches!(r.state.as_str(), "held" | "written") && r.how != "asks")
+        .filter(|(_, r)| !logged(r))
         .collect();
     due.sort_by_key(|(_, r)| r.ended);
     // One that waited on a refusal: its row says delivered once this message is proven taken.

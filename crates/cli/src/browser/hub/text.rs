@@ -213,6 +213,7 @@ fn saved(data: &Path, me: &str, png_b64: &str) -> Result<String, String> {
     std::fs::create_dir_all(&dir)
         .and_then(|()| std::fs::write(&path, &bytes))
         .map_err(|e| format!("The picture couldn't be saved: {e}."))?;
+    core::images::fit(&path);
     Ok(path.display().to_string())
 }
 

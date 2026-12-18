@@ -66,7 +66,10 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
             .and_then(|_| owner::call(data, &l.parent, json!({"op": "note", "data": note})));
         let kept = shown.and_then(|_| fs::create_dir_all(dir_of(data, &l.parent)));
         if kept.and_then(|()| write_json(&path, &res)).is_err() {
-            SEEN.lock().unwrap().as_mut().map(|s| s.remove(wid));
+            SEEN.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .map(|s| s.remove(wid));
         }
     }
 }

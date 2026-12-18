@@ -17,6 +17,10 @@ pub fn classify(message: &str) -> Option<Event> {
         "context_length_exceeded",
         "maximum context length",
         "context window",
+        // A picture its API refuses stays in the conversation: only a renewal leaves it behind.
+        "image exceeds",
+        "image dimensions exceed",
+        "could not process image",
     ];
     if full.iter().any(|k| m.contains(k)) {
         return Some(Event::Failed("context", message.to_string()));

@@ -23,7 +23,7 @@ impl Thread {
         page["title"] = title.into();
         page["setup"] = self.setup.clone();
         page["rewind"] = self.fold.points().into();
-        for (k, v) in self.requests().as_object().unwrap() {
+        for (k, v) in self.requests().as_object().into_iter().flatten() {
             page[k] = v.clone();
         }
         page

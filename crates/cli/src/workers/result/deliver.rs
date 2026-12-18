@@ -24,7 +24,7 @@ static SENDING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 /// The daemon's pass: each parent with an open result gets it, off the loop and one at a time.
 pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
     let parents: Vec<String> = {
-        let mut open = OPEN.lock().unwrap();
+        let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         let open = open.get_or_insert_with(|| known(data));
         open.retain(|p| rows.contains_key(p));
         open.iter().cloned().collect()
@@ -36,7 +36,7 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
             continue;
         }
         {
-            let mut sending = SENDING.lock().unwrap();
+            let mut sending = SENDING.lock().unwrap_or_else(|e| e.into_inner());
             if !sending
                 .get_or_insert_with(BTreeSet::new)
                 .insert(pid.clone())
@@ -47,10 +47,17 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
         let (data, pid, state) = (data.to_path_buf(), pid.clone(), row["state"].clone());
         let finished = row["finished"].as_u64().unwrap_or(0);
         thread::spawn(move || {
-            if let Err(e) = settle(&data, &pid, state.as_str().unwrap_or(""), finished) {
+            // A bug in it still frees the parent for its next pass.
+            let state = state.as_str().unwrap_or("");
+            let done = std::panic::catch_unwind(|| settle(&data, &pid, state, finished));
+            if let Ok(Err(e)) = done {
                 eprintln!("brigadierd: worker result for {pid}: {e}");
             }
-            SENDING.lock().unwrap().as_mut().map(|s| s.remove(&pid));
+            SENDING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .map(|s| s.remove(&pid));
         });
     }
 }
@@ -104,20 +111,34 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
         return Ok(());
     }
     let f = core::fold(&dir, true)?.fold;
-    for (path, mut r) in results.iter().filter(|(_, r)| r.state == "sent").cloned() {
+    let going = |r: &Res| matches!(r.state.as_str(), "sent" | "sending");
+    for (path, _) in results.iter().filter(|(_, r)| going(r)) {
+        // Read again under the lock: a wait or a message may have taken it since.
+        let _lock = queue::hold(&dir)?;
+        let Some(mut r) = read_json::<Res>(path).filter(going) else {
+            continue;
+        };
         if into::unread(&f, &mut r) {
-            write_json(&path, &r)?;
+            write_json(path, &r)?;
+            continue;
+        }
+        // Never logged (a send cut off on its way): it goes again, its id still unused.
+        if !f.cids.contains_key(&r.id) {
+            r.state = "written".into();
+            write_json(path, &r)?;
             continue;
         }
         // Steered and not yet taken in: its receipt, or a Stop's cancel, settles it [D75 T2].
-        if f.acking.contains_key(&r.id) {
+        if r.state == "sending" || f.acking.contains_key(&r.id) {
+            r.state = "sent".into();
+            write_json(path, &r)?;
             continue;
         }
         let Some(state) = settled(&f, &r.id, state) else {
             continue;
         };
         r.state = state.into();
-        write_json(&path, &r)?;
+        write_json(path, &r)?;
     }
     let proving = unsent::proved(data, pid, &f, state)?;
     // A worker's ask answered or gone before it went isn't sent [D131].
@@ -135,7 +156,10 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
         // Read again: a message may have taken one that waited since (`went_with`).
         let now = all(data, pid);
         if !held && !proving && !now.iter().any(|(_, r)| r.state == "sent") && !to_say(&now) {
-            OPEN.lock().unwrap().as_mut().map(|o| o.remove(pid));
+            OPEN.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .map(|o| o.remove(pid));
         }
         return Ok(());
     };

@@ -321,8 +321,13 @@ pub(super) fn measured_in(
         Some(r) => {
             // A piped or chained `brigadier check`: its own exit, as kept for HEAD [D45].
             let cmds = || core::adapters::checks(&r.command);
-            let kept = (r.exit.is_none() && !cwd.is_empty() && r.only_checks())
-                .then(|| kept_for(Path::new(cwd), &cmds()))
+            // Its own run's exit, as its `brigadier check` recorded it, else as kept for HEAD.
+            let own = || crate::check::recorded(dir, &cmds(), began, r.at.saturating_add(5_000));
+            let kept = (r.exit.is_none() && r.only_checks())
+                .then(|| {
+                    own()
+                        .or_else(|| (!cwd.is_empty()).then(|| kept_for(Path::new(cwd), &cmds()))?)
+                })
                 .flatten();
             let disk = if r.exit.or(kept) == Some(0) && r.after.is_empty() {
                 disk_edits_after(cwd, r.at)

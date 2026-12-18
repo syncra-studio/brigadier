@@ -169,16 +169,24 @@ fn reply(id: &str, error: Option<String>) {
 }
 
 fn write(st: &mut State, v: Value) {
-    if let Err(e) = writeln!(st.server, "{v}").and_then(|_| st.server.flush()) {
-        eprintln!("Codex's server: {e}");
-    }
+    let _ = sent(st, v);
 }
 
+fn sent(st: &mut State, v: Value) -> io::Result<()> {
+    let wrote = writeln!(st.server, "{v}").and_then(|_| st.server.flush());
+    wrote.inspect_err(|e| eprintln!("Codex's server: {e}"))
+}
+
+/// A request its server never took (its pipe broke) fails at once, not after its wait.
 fn ask(st: &mut State, method: &str, params: Value, then: Pending) {
     st.next += 1;
-    st.pending.insert(st.next, then);
     let id = st.next;
-    write(st, json!({"id": id, "method": method, "params": params}));
+    st.pending.insert(id, then);
+    if let Err(e) = sent(st, json!({"id": id, "method": method, "params": params}))
+        && let Some(then) = st.pending.remove(&id)
+    {
+        settle(st, then, Err(e.to_string()));
+    }
 }
 
 fn call(state: &Shared, method: &str, params: Value) -> Result<Value, String> {
@@ -285,6 +293,10 @@ fn from_server(state: &Shared, mut v: Value) {
         None if v.get("error").is_some() => Err(v["error"].to_string()),
         None => Ok(v["result"].take()),
     };
+    settle(st, then, result);
+}
+
+fn settle(st: &mut State, then: Pending, result: Result<Value, String>) {
     match then {
         Pending::Wait(tx) => drop(tx.send(result)),
         Pending::Reply(cid) => reply(&cid, result.err()),
