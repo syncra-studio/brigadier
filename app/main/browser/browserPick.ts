@@ -206,9 +206,10 @@ const DESIGNED = ["font-size", "font-weight", "color", "padding", "margin", "gap
  * "restore" puts it back for good, "keep" leaves the edit on the page, added to the chat.
  */
 export async function design(guest: WebContents, node: number, deviceScale = 1, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") {
+  if (end === "keep") return void designed.get(guest.id)?.delete(node);
+  if (end === "restore" && !picking.has(guest.id)) return;
   const call = own(guest);
   const edits = designed.get(guest.id);
-  if (end === "keep") return void edits?.delete(node);
   const was = edits?.get(node) ?? null;
   const { object } = await call("DOM.resolveNode", { backendNodeId: node });
   const functionDeclaration = `function (styles, text, names, was) { ${ELEMENT}

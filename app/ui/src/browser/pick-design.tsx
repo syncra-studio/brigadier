@@ -1,7 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
-import type { PickedElement } from "./dev";
+import { devOf, type PickedElement } from "./dev";
 import type { BrowserBounds } from "./layer";
 import { type Designed, designOn, failed, keepPick, type Scroll, takePick } from "./pick";
 import type { DesignChange } from "../../../shared/chips";
@@ -59,8 +59,8 @@ export function DesignCard({ id, draft, room, zoom, number, onBox, onClose }: { 
     }, failed);
     return () => {
       gone = true;
-      // Closed without adding: the page goes back to how it was (ending Pick puts it back first, in main).
-      if (!kept.current) void designOn(id, draft.node, {}, undefined, "restore").catch(() => {});
+      // Closed without adding: the page goes back to how it was (ending Pick already puts it back in main).
+      if (!kept.current && devOf(id).picking) void designOn(id, draft.node, {}, undefined, "restore").catch(() => {});
     };
   }, [id, draft.node]);
 
