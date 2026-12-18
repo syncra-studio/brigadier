@@ -138,8 +138,16 @@ fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<S
     .stderr(log);
     // A Mac's host GPU gives Android only GLES 3.0, on which Chrome and every WebView abort seconds
     // after a page opens; ANGLE in Android, over the host's Vulkan, gives 3.1 on the same GPU.
+    // VulkanNativeSwapchain is left off on headless Mac emulators: with it on, emulator 37.3
+    // leaks uncomposited app frames into gRPC streamScreenshot over the notification shade and
+    // corrupts the top ScreenDecorOverlay band into horizontal stripes.
     if cfg!(target_os = "macos") && gpu == "host" {
-        c.args(["-feature", "GuestAngle"]);
+        c.args([
+            "-feature",
+            "GuestAngle",
+            "-feature",
+            "-VulkanNativeSwapchain",
+        ]);
     }
     // Its own group: a daemon restart leaves it running, as simctl's devices.
     #[cfg(unix)]
