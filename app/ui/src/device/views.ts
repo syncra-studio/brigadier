@@ -321,9 +321,23 @@ export function setLooking(session: string, device: string, chat: string | null 
   notifyHeld();
 }
 
+// Devices whose Record or Stop was pressed and Rust hasn't answered yet: shown so at once, Rust's word on them waiting.
+const pressed = new Set<string>();
+
+/** Record or Stop pressed on `device`: it shows recording since `since`, or not, till `settled`. */
+export function expectRecording(device: string, since: number | null) {
+  setRecording(device, since);
+  pressed.add(device);
+}
+
+/** Rust answered `device`'s Record or Stop: its word counts again. */
+export function settled(device: string) {
+  pressed.delete(device);
+}
+
 /** Rust's word: `device`'s recording under way started at `since`; none, it isn't recording. */
 export function setRecording(device: string, since: number | null | undefined) {
-  if ((recordings.get(device) ?? null) === (since || null)) return;
+  if (pressed.has(device) || (recordings.get(device) ?? null) === (since || null)) return;
   if (since) recordings.set(device, since);
   else recordings.delete(device);
   notifyHeld();

@@ -359,6 +359,9 @@ export const DEVICE_WORDS = {
   running: "Running",
   start: "Start",
   saved: (video: boolean) => (video ? "Recording Saved" : "Screenshot Saved"),
+  copied: "Copied",
+  saveToDesktop: "Save to Desktop",
+  savedToDesktop: "Saved to Desktop",
   notSaved: (video: boolean) => (video ? "Recording not saved" : "Screenshot not saved"),
 };
 

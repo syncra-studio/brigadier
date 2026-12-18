@@ -29,6 +29,13 @@ pub(super) fn known() -> Result<Vec<Device>, String> {
     Ok(all)
 }
 
+/// `id`'s device as last listed, at any age, if it was booted then: a capture never waits on the list.
+pub(in crate::sim) fn cached(id: &str) -> Option<Device> {
+    let all = lock(&KNOWN);
+    let all = &all.as_ref()?.1;
+    all.iter().find(|d| d.udid == id && d.booted).cloned()
+}
+
 pub(in crate::sim) fn forget() {
     *lock(&KNOWN) = None;
 }

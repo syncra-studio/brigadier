@@ -15,7 +15,7 @@ mod pick;
 mod place;
 mod stop;
 use known::known;
-pub(super) use known::{devices, forget};
+pub(super) use known::{cached, devices, forget};
 use list::list;
 use serde_json::{Value, json};
 use std::path::Path;

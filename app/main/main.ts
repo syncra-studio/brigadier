@@ -123,7 +123,7 @@ function serveUi(): void {
       return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
     if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
-      // A device's screenshot or recording on the Desktop; serve ranges so <video> thumbnails seek cleanly.
+      // A device's screenshot or recording (captures.ts); serve ranges so <video> thumbnails seek cleanly.
       const file = captureFile(url.pathname);
       return file ? captureResponse(file, request) : new Response(null, { status: 404 });
     }
@@ -478,7 +478,7 @@ void app.whenReady().then(() => {
   serveTray();
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
-  serveCaptures();
+  serveCaptures(dataDir);
   serveUpdates(dataDir);
   serveUi();
   serveMockupPages(dataDir);
