@@ -26,14 +26,25 @@ pub(crate) const DIED: &str = "[Your last turn was cut off: its process ended un
 /// of this conversation, unless its CLI's own hook (Claude's) already put it back
 /// [session-design-research D101]. Never into a running turn, a command, a summary or compaction.
 pub(crate) fn recalled(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> String {
-    let quiet = command || f.turn.is_some() || matches!(origin, "summary" | "compact");
-    if quiet || text.is_empty() || f.cycle.done <= crate::handoff::open::recalled(spec, f) {
+    if !due(spec, f, origin, text, command) {
         return text.into();
     }
-    match crate::handoff::recall(spec, f) {
+    match crate::handoff::recovered(spec, f) {
         Ok(r) if !r.is_empty() => format!("{r}\n\n{text}"),
         _ => text.into(),
     }
+}
+
+/// Notes the recovery `recalled` put in as given, once nothing before the turn's send refuses it.
+pub(crate) fn given(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) {
+    if due(spec, f, origin, text, command) {
+        crate::handoff::open::recall_given(spec, f);
+    }
+}
+
+fn due(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> bool {
+    let quiet = command || f.turn.is_some() || matches!(origin, "summary" | "compact");
+    !quiet && !text.is_empty() && f.cycle.done > crate::handoff::open::recalled(spec, f)
 }
 
 /// Carries on a last turn a passing failure or a death nobody chose ended, in the same

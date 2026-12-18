@@ -95,8 +95,8 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
 }
 
 /// Section 4: authoritative live ground truth & workboard, always placed last for recency. The
-/// state and board give way first; the workers, to-do list, git, commits and delta index are never
-/// cut, nor `## Next`; the snapshot time comes last.
+/// state and board give way first; the workers, to-do list, git, commits and delta index only once
+/// nothing else is left within `cap`, never `## Next`; the snapshot time comes last.
 pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
     let trimmed = state::section(spec, f, p) + &board::section(spec, f, p);
     let mut kept = note::workers(spec, f, p).0;
@@ -138,9 +138,22 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     };
     tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
-    let room = cap.saturating_sub(kept.len() + tail.len()).max(512);
-    format!(
-        "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{}{kept}{tail}",
+    // The state and board give way first; the reserved slots only when the room has no more.
+    let (room, last) = (
+        cap.saturating_sub(kept.len() + tail.len()),
+        cap.saturating_sub(tail.len()),
+    );
+    let trimmed = if room == 0 {
+        String::new()
+    } else {
         head(&trimmed, room)
+    };
+    let kept = if kept.len() > last {
+        head(&kept, last) + "\n"
+    } else {
+        kept
+    };
+    format!(
+        "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{trimmed}{kept}{tail}"
     )
 }
