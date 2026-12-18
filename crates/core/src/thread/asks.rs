@@ -298,6 +298,7 @@ impl Thread {
         if self.items[at]["kind"] == "question" && by_user {
             let answer = self.items[at]["answer"].as_str().unwrap_or("").to_string();
             self.mockup_pick(&answer);
+            self.spoke();
         }
         let row = &mut self.items[at];
         // Who answered, when not the user: a plan the review sent back says so [D394].

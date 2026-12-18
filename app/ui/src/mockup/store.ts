@@ -27,7 +27,8 @@ export function setMockups(session: string, list: Mockup[] | undefined): void {
 /** Keeps an inline mockup record (including inherited mockups from a fork's parent) resolvable by id. */
 export function rememberMockup(mockup: Mockup): void {
   const existing = byId.get(mockup.id);
-  if (existing && existing.at === mockup.at && existing.items.length === mockup.items.length) return;
+  // An older copy (a stale row or a fork's parent) never overwrites a newer draw of the set.
+  if (existing && (existing.at > mockup.at || (existing.at === mockup.at && existing.items.length === mockup.items.length))) return;
   byId.set(mockup.id, mockup);
   notify();
 }

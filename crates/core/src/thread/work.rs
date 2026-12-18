@@ -82,12 +82,16 @@ impl Thread {
         let woke = !t.quiet
             && t.switch.is_null()
             && (t.origin == "agent" || t.origin.starts_with("result:"));
-        let own = t.origin == "agent" || t.origin.starts_with("result:stopped:");
+        // A worker's result never folds a block that replied, asked or showed a mockup.
+        let own = t.origin == "agent" || (t.origin.starts_with("result:stopped:") && !o.spoke);
         let wakes = (self.turns[o.at + 1..].iter()).all(|x| x["summary"] == true);
         match back {
             true => last && done,
             // A stopped worker's result, let go after the turn, follows on in its block [D316].
-            false => last && (carried || free && own) || woke && o.wake && done && free && wakes,
+            false => {
+                last && (carried || free && own)
+                    || woke && o.wake && !o.spoke && done && free && wakes
+            }
         }
     }
 

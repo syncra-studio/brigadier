@@ -71,11 +71,21 @@ impl Thread {
 
     pub(in crate::thread) fn mockup_row(&mut self, item: &Value) {
         if item["mockup"].is_object() {
-            let row = json!({
-                "kind": "mockup",
-                "mockup": item["mockup"],
-            });
-            self.kept_row(row);
+            // A set drawn again (`--replace`) keeps its one card where it was, updated in place.
+            let mid = item["mockup"]["id"].as_str().unwrap_or("");
+            let key = format!("mockup:{mid}");
+            if let Some(at) = self.named.get(&key).copied().filter(|_| !mid.is_empty()) {
+                self.items[at]["mockup"] = item["mockup"].clone();
+                self.changed_items.insert(at);
+                let title = item["mockup"]["title"].as_str().unwrap_or("");
+                if let Some((_, mark)) = self.mockups.iter_mut().find(|(m, _)| m == mid) {
+                    mark.title = title.into();
+                }
+                self.spoke();
+                return;
+            }
+            let row = json!({"kind": "mockup", "mockup": item["mockup"]});
+            self.kept_as(row, (!mid.is_empty()).then_some(key));
             return;
         }
         // Backwards compatibility for pre-rethink session logs.

@@ -12,7 +12,8 @@ import { finished, reviewer } from "../../workers/chip";
 import { useWorkers } from "../../workers/live";
 
 const RULE = "flex w-fit max-w-full items-center";
-const LABEL = "text-sm leading-5.25 text-faint-foreground tabular-nums";
+// One line at any width: a ticking label that wraps would change the row's height every second.
+const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabular-nums";
 
 /**
  * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start, never reset [D128], with what it
@@ -44,7 +45,7 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
       className={cx(RULE, "group cursor-pointer gap-1 rounded-control text-start focus-visible:focus-ring")}
     >
       <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>
-      <span className="flex text-faint-foreground">
+      <span className="flex shrink-0 text-faint-foreground">
         <Chevron always small />
       </span>
     </button>
