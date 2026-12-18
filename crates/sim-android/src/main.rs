@@ -343,6 +343,9 @@ async fn handle(req: &Value) -> Result<Value, String> {
             .await
             .map_err(|_| "The emulator's gRPC didn't open a stream.")?;
     }
+    if op == "record" && req["value"] != true {
+        return capture::stop(req).await;
+    }
     let e = emu(req).await?;
     if device::OPS.contains(&op) || req["name"] == "shake" {
         return device::op(&e, op, req).await;

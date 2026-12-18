@@ -52,23 +52,26 @@ final class Recorder {
   var held: CVPixelBuffer?
 
   /// `{"op": "record", "udid", "path", "value"}`: true starts one at `path`, answered once its first frame is in;
-  /// false stops it, answered once the file is whole.
+  /// false stops it, answered once the file is whole (see stop).
   static func handle(_ device: NSObject, _ req: [String: Any]) throws -> [String: Any] {
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
-    if req["value"] as? Bool == true {
-      guard let path = req["path"] as? String else { throw Failure(words: "No file given.") }
-      Frames.lock.lock()
-      let busy = all[udid] != nil
-      Frames.lock.unlock()
-      if busy { throw Failure(words: "This device is already recording.") }
-      let r = try Recorder(device, path: path)
-      Frames.lock.lock()
-      all[udid] = r
-      Frames.lock.unlock()
-      return [:]
-    }
+    guard req["value"] as? Bool == true else { return try stop(udid) }
+    guard let path = req["path"] as? String else { throw Failure(words: "No file given.") }
     Frames.lock.lock()
-    let r = all.removeValue(forKey: udid)
+    let busy = all[udid] != nil
+    Frames.lock.unlock()
+    if busy { throw Failure(words: "This device is already recording.") }
+    let r = try Recorder(device, path: path)
+    Frames.lock.lock()
+    all[udid] = r
+    Frames.lock.unlock()
+    return [:]
+  }
+
+  /// Stops by udid alone, so a device that shut down still keeps what it showed till then.
+  static func stop(_ udid: String) throws -> [String: Any] {
+    Frames.lock.lock()
+    let r = all.removeValue(forKey: udid.uppercased())
     Frames.lock.unlock()
     guard let r else { throw Failure(words: "Nothing is recording on this device.") }
     try r.finish()

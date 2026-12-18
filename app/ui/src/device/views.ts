@@ -321,23 +321,30 @@ export function setLooking(session: string, device: string, chat: string | null 
   notifyHeld();
 }
 
-// Devices whose Record or Stop was pressed and Rust hasn't answered yet: shown so at once, Rust's word on them waiting.
-const pressed = new Set<string>();
+// Devices with a Record or Stop pressed that Rust hasn't answered yet, by how many: shown so at once, Rust's word on
+// them waiting.
+const pressed = new Map<string, number>();
 
 /** Record or Stop pressed on `device`: it shows recording since `since`, or not, till `settled`. */
 export function expectRecording(device: string, since: number | null) {
-  setRecording(device, since);
-  pressed.add(device);
+  pressed.set(device, (pressed.get(device) ?? 0) + 1);
+  showRecording(device, since);
 }
 
-/** Rust answered `device`'s Record or Stop: its word counts again. */
+/** Rust answered one of `device`'s Record or Stop: once all are, its word counts again. */
 export function settled(device: string) {
-  pressed.delete(device);
+  const left = (pressed.get(device) ?? 0) - 1;
+  if (left > 0) pressed.set(device, left);
+  else pressed.delete(device);
 }
 
 /** Rust's word: `device`'s recording under way started at `since`; none, it isn't recording. */
 export function setRecording(device: string, since: number | null | undefined) {
-  if (pressed.has(device) || (recordings.get(device) ?? null) === (since || null)) return;
+  if (!pressed.has(device)) showRecording(device, since);
+}
+
+function showRecording(device: string, since: number | null | undefined) {
+  if ((recordings.get(device) ?? null) === (since || null)) return;
   if (since) recordings.set(device, since);
   else recordings.delete(device);
   notifyHeld();

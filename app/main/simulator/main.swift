@@ -69,6 +69,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     return [:]
   }
   guard let udid = req["udid"] as? String else { throw Failure(words: "No device given.") }
+  if op == "record", req["value"] as? Bool != true { return try Recorder.stop(udid) }
   let device = try Sim.device(udid)
   switch op {
   case "watch":

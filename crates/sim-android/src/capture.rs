@@ -29,10 +29,15 @@ pub(crate) async fn record(_: &Emu, _: &Value) -> Result<Value, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
+pub(crate) async fn stop(_: &Value) -> Result<Value, String> {
+    Err("No helper op `record`.".into())
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) async fn finish_all() {}
 
 #[cfg(target_os = "macos")]
-pub(crate) use mac::{finish_all, record};
+pub(crate) use mac::{finish_all, record, stop};
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -43,7 +48,7 @@ mod mac {
     use std::collections::HashMap;
     use std::ffi::{CString, c_char, c_void};
     use std::sync::Mutex;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use tokio::sync::oneshot;
     use tokio::task::JoinHandle;
 
@@ -87,27 +92,42 @@ mod mac {
     /// Each emulator's recording, by its gRPC address.
     static RECS: Mutex<Option<HashMap<String, Rec>>> = Mutex::new(None);
 
-    /// `value` true starts writing `path` from the first frame; false stops and waits for the file.
+    /// Stops and waits for the file. Needs no live emulator: one that shut down keeps what it sent.
+    pub(crate) async fn stop(req: &Value) -> Result<Value, String> {
+        let key = req["grpc"].as_str().unwrap_or("");
+        let rec = lock(&RECS).get_or_insert_default().remove(key);
+        let (stop, task) = rec.ok_or("This emulator isn't recording.")?;
+        let _ = stop.send(());
+        let done = task
+            .await
+            .map_err(|_| "The recording failed.".to_string())?;
+        done.map(|()| json!({}))
+    }
+
+    /// Starts writing `path` from the first whole frame.
     pub(crate) async fn record(e: &Emu, req: &Value) -> Result<Value, String> {
         let key = req["grpc"].as_str().unwrap_or("").to_string();
-        if req["value"] != true {
-            let rec = lock(&RECS).get_or_insert_default().remove(&key);
-            let (stop, task) = rec.ok_or("This emulator isn't recording.")?;
-            let _ = stop.send(());
-            let done = task
-                .await
-                .map_err(|_| "The recording failed.".to_string())?;
-            return done.map(|()| json!({}));
-        }
         if lock(&RECS).get_or_insert_default().contains_key(&key) {
             return Err("This emulator is already recording.".into());
         }
         let path = req["path"].as_str().ok_or("No path given.")?;
         let path = CString::new(path).map_err(|_| "Bad path.")?;
         let mut frames = stream(e, ImgFormat::Rgb888, u32::MAX).await?;
-        let first = (frames.message().await)
-            .map_err(words)?
-            .ok_or("The emulator ended the stream.")?;
+        // An emulator still booting can send empty frames: wait a little for a whole one.
+        let whole = async {
+            loop {
+                let img = (frames.message().await)
+                    .map_err(words)?
+                    .ok_or("The emulator ended the stream.")?;
+                let (w, h) = size(&img);
+                if valid_rgb(w, h, &img.image) {
+                    return Ok::<_, String>(img);
+                }
+            }
+        };
+        let first = tokio::time::timeout(Duration::from_secs(3), whole)
+            .await
+            .map_err(|_| "The emulator sent no picture.")??;
         let (w, h) = size(&first);
         let writer = Writer(unsafe { android_rec_open(path.as_ptr(), w, h) });
         if writer.0.is_null() {

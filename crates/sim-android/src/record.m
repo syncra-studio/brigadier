@@ -18,6 +18,7 @@
 @end
 
 void *android_rec_open(const char *path, uint32_t width, uint32_t height) {
+  if (width == 0 || height == 0) return NULL;
   @autoreleasepool {
     NSURL *url = [NSURL fileURLWithPath:@(path)];
     NSError *error = nil;
