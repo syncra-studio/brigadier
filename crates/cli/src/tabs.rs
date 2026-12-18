@@ -108,8 +108,7 @@ struct Tabs {
     /// was opened from stays in front, so the app has nothing to write back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal: Option<String>,
-    /// The file tab the last change asked to show its line, for the app to scroll there again,
-    /// also when it was in front at that line already (`brigadier show path:line`).
+    /// The file tab the last change asked to show its line: the app scrolls there, again too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reveal: Option<String>,
 }

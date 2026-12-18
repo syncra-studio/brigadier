@@ -52,8 +52,7 @@ let newerLater = false;
 // The older page's answer, for whoever asked.
 let olderDone: ((result: Paged) => void)[] = [];
 const threadListeners = new Set<() => void>();
-// The sessions last left, as Rust last sent them: one opened again paints at once, and its snapshot then replaces the
-// rows by id [D30].
+// The sessions last left, as Rust last sent them: one opened again paints at once, its snapshot then replacing rows by id [D30].
 const KEPT_THREADS = 10;
 const left = new Map<string, Session>();
 
