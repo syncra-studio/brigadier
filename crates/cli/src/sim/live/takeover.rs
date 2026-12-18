@@ -1,9 +1,8 @@
 //! The owner's take-over (live.rs): their first touch while an agent holds the device pauses that
 //! agent's actions until Resume agent, as the browser's takeover does.
 
-use super::{state, tell, tell_state};
+use super::tell_state;
 use crate::sim::{holder, lock};
-use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -32,7 +31,7 @@ pub(super) fn pause(udid: &str) {
         .insert(udid.into(), Instant::now()))
     .is_none()
     {
-        tell(udid, json!({"ev": "state", "state": state(udid)}));
+        tell_state(udid);
     }
 }
 
@@ -62,7 +61,7 @@ pub(super) fn set_paused(udid: &str, paused: bool) {
 fn resume(udid: &str) {
     if lock(&PAUSED).get_or_insert_default().remove(udid).is_some() {
         RESUMED.notify_all();
-        tell(udid, json!({"ev": "state", "state": state(udid)}));
+        tell_state(udid);
     }
 }
 

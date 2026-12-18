@@ -29,7 +29,7 @@ mod batch;
 const VALUED: &str = "--device --expect --last --app --grep --ms --for --query --edge --at --in --corner --model --os --name --credential --field";
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: &str = "boot shutdown install launch open tap double-tap swipe pinch twist type key set location push appearance record run alert fill permission uninstall terminate status-bar clipboard add-media delete erase";
-/// What a lead runs on a device without taking a turn's hold: its workers drive right after.
+/// What a lead runs on a device with at most a soft hold: its workers drive right after.
 const LEAD_ACTS: &str = "boot shutdown install uninstall launch terminate";
 /// The verbs that send input to the screen the agent last read.
 const INPUTS: &str = "tap double-tap swipe pinch twist type key button alert run fill";
@@ -230,21 +230,16 @@ fn verb(
     };
     let mut took = false;
     if acts(w.verb) {
-        // A lead's lifecycle and app verbs hold no turn lock so its worker can drive right away,
-        // while respecting other sessions' leases and taking its chat's lease where it starts something.
-        let held = match lead && LEAD_ACTS.split(' ').any(|a| a == w.verb) {
-            true => match (w.verb, other()) {
-                (_, Some(other)) => Some(other),
-                ("boot" | "install" | "launch", None) => {
-                    let taken = holder::take_lease(data, &chat, &d.udid, Some(me));
-                    took = taken.is_ok();
-                    taken.err()
-                }
-                _ => None,
-            },
-            false => holder::take(data, me, &chat, &d.udid)
-                .map(|new| took = new)
-                .err(),
+        // A lead's boot, install or launch holds softly till its turn ends, so its workers can take
+        // the device over at once; its other lifecycle and app verbs hold nothing.
+        let lead_acts = lead && LEAD_ACTS.split(' ').any(|a| a == w.verb);
+        let held = match (lead_acts, w.verb) {
+            (true, "boot" | "install" | "launch") | (false, _) => {
+                holder::take(data, me, &chat, &d.udid, lead_acts)
+                    .map(|new| took = new)
+                    .err()
+            }
+            (true, _) => other(),
         };
         if let Some(other) = held {
             return refuse(other);
