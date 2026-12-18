@@ -100,20 +100,20 @@ export function WherePicker(props: {
         if (next && inRepo) repo.refresh();
       }}
     >
-      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, mode, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" className="max-w-96" />}>
+      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, mode, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" shrinks className="max-w-96" />}>
         {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Folder />}
         <span className="truncate text-foreground">{name}</span>
         {branch && (
           <>
-            <span aria-hidden className="text-faint-foreground">/</span>
+            <span aria-hidden className="shrink-0 text-faint-foreground">/</span>
             {mode && (
               <>
                 <span className="shrink-0">{mode}</span>
-                <span aria-hidden className="text-faint-foreground">/</span>
+                <span aria-hidden className="shrink-0 text-faint-foreground">/</span>
               </>
             )}
-            {/* Never a placeholder for the branch: held unseen, in its place, until the first read. */}
-            <span className={cx("truncate", repo.loading && "invisible")}>{branch}</span>
+            {/* Never a placeholder for the branch: held unseen, in its place, until the first read. Cut before the name is. */}
+            <span className={cx("shrink-8 truncate", repo.loading && "invisible")}>{branch}</span>
           </>
         )}
         {project?.kind === "folder" && project.folder && <RepoCount folder={project.folder} />}

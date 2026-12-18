@@ -78,6 +78,9 @@ function GrowingRow({ field, plus, children }: { field: ReactNode; plus: ReactNo
       at.dataset["height"] = String(grown ? box.offsetHeight + buttons.offsetHeight : Math.max(box.offsetHeight, buttons.offsetHeight));
     };
     fit();
+    // Eased only from here on: mounting, it takes its height at once, not from nothing (the style read first fixes it).
+    void at.offsetHeight;
+    at.toggleAttribute("data-ready", true);
     // As words change, before they're drawn; and as the card's width does.
     const typed = new MutationObserver(fit);
     typed.observe(words, { childList: true, characterData: true, subtree: true });
@@ -106,15 +109,19 @@ export function PlusButton(props: Omit<TooltipIconButtonProps, "tooltip" | "size
   );
 }
 
-/** A picker's trigger or a chip in the footer: muted words and an icon on a capsule that fills on hover or open. */
-export function ComposerPill({ className, ...props }: Omit<BaseButton.Props, "className"> & { className?: string }) {
+/**
+ * A picker's trigger or a chip in the footer: muted words and an icon on a capsule that fills on hover or open. `shrinks`:
+ * one with a long name (where, the model) gives way to its neighbours, its words cut, rather than spilling over them.
+ */
+export function ComposerPill({ className, shrinks, ...props }: Omit<BaseButton.Props, "className"> & { className?: string; shrinks?: boolean }) {
   return (
     <BaseButton
       type="button"
       className={cx(
-        "inline-flex h-control-xs min-w-0 shrink-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground",
+        "inline-flex h-control-xs min-w-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground",
         "transition-all hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
         "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-sm svg:shrink-0",
+        !shrinks && "shrink-0",
         className,
       )}
       {...props}
