@@ -13,6 +13,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub struct Run {
     pub command: String,
     pub exit: Option<i64>,
+    /// When it began (ms): 0 in a fold kept before this was.
+    #[serde(default)]
+    pub began: u64,
     /// When it ended (ms).
     pub at: u64,
     /// Paths edit steps changed that began after it ended, as the steps named them.
@@ -260,6 +263,9 @@ pub fn tests_or_builds(line: &str) -> bool {
 pub struct Runs {
     /// Test and build steps still running, by id: their command.
     open: BTreeMap<String, String>,
+    /// Their start times, by id.
+    #[serde(default)]
+    started: BTreeMap<String, u64>,
     /// Edit steps that began after the last run ended, by id: their paths so far.
     late: BTreeMap<String, Vec<String>>,
     pub last: Option<Run>,
@@ -310,6 +316,7 @@ impl Fold {
         let at = item["at"].as_u64().unwrap_or(ts);
         match item["step"].as_str() {
             Some("run") if tests_or_builds(input) => {
+                self.runs.started.insert(id.clone(), at);
                 self.runs.open.insert(id, input.into());
             }
             Some("edit") if self.runs.last.as_ref().is_some_and(|r| at > r.at) => {
@@ -336,6 +343,7 @@ impl Fold {
         if item["cut"] == true {
             return;
         }
+        let began = self.runs.started.remove(id).unwrap_or(0);
         if let Some(command) = self.runs.open.remove(id) {
             // Its exit is the test's or build's only when that runs last: a `; echo $?` or a pipe
             // after it gives 0 for a failure. A 0 through a pure `&&` chain, or a pipe under
@@ -349,6 +357,7 @@ impl Fold {
                 exit: (item["exit"].as_i64())
                     .filter(|_| ok || last.is_some_and(|p| tests_or_builds(&p))),
                 command,
+                began,
                 at: item["at"].as_u64().unwrap_or(ts),
                 after: BTreeSet::new(),
             });
