@@ -301,7 +301,6 @@ export class Follow {
     if (this.mode === "follow") return;
     const mode = this.mode;
     if (was !== "work" && next === "work" && mode === "still") this.mode = was === "idle" && this.atEnd() && this.space.get() === 0 ? "workFollow" : "watch";
-    if (this.mode === "workFollow") this.stick = true;
     if (was === "work" && next === "answer") {
       this.mode = mode === "workFollow" ? "follow" : "still";
       if (mode === "workFollow") {
@@ -346,7 +345,7 @@ export class Follow {
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
     this.intend(way, (event.key === "PageUp" || event.key === "ArrowUp") && plain);
   };
-  /** A press on the scroller itself is its scrollbar: the next scroll says which way. */
+  /** A press on the scroller itself is its scrollbar: each scroll till it ends says which way (down only within a px of its height: not a follow's). */
   press = (event: PointerEvent) => {
     const el = this.el;
     this.drag = null;
@@ -373,8 +372,6 @@ export class Follow {
     const before = this.last;
     const drag = this.drag;
     if (drag) {
-      // Kept till the press ends: up is always the user's; down only with the rows' height near the same, as streamed
-      // growth (a px or so) still counts as the drag, but a follow's own move to the end doesn't.
       const up = el.scrollTop < drag.top;
       if (up || (el.scrollTop > drag.top && Math.abs(el.scrollHeight - drag.height) <= 1)) this.intent = { way: up ? "away" : "toward", at: performance.now() };
       this.drag = { height: el.scrollHeight, top: el.scrollTop };
@@ -399,13 +396,10 @@ export class Follow {
     this.collapseIfHidden();
     this.hooks.changed();
   }
-  /** The user scrolled from `before` to `now`: the turn's mode, and the space given up as far as they went. */
+  /** The user scrolled from `before` to `now`: the turn's mode (any scroll up leaves following), and the space given up as far as they went. */
   private byUser(now: number, before: number) {
-    // Any scroll up, even within the end's 24px, leaves following; coming back down to the end follows again. Work
-    // outgrowing the view takes it back only while a send's space is left to watch.
-    const watch = this.phase === "work" && this.space.get() > AT_END ? "watch" : "still";
     if (now <= AT_END && now < before && this.space.get() <= AT_END) this.mode = "follow";
-    else if (now > before && this.mode !== "still") this.mode = watch;
+    else if (now > before && this.mode !== "still") this.mode = this.phase === "work" && this.space.get() > AT_END ? "watch" : "still";
     this.stopPlacing();
     if (now === 0) return this.clear();
     if (now <= before) return;
@@ -440,7 +434,6 @@ export class Follow {
       const top = el.getBoundingClientRect().top;
       if (!gliding && end !== undefined && end <= top + was && end + pad > top + el.clientHeight) el.scrollTop += end + pad - top - el.clientHeight;
     }
-    // The view resized (the workers strip or composer above changed height): kept at the end without a slide.
     this.grew(!viewChanged);
     this.bring();
     // Snapped at the end, the browser keeps it there; a snap that missed is put right here.
@@ -463,7 +456,7 @@ export class Follow {
   /** The list drew its rows for a scroll: one being brought back is put right. */
   drawn = () => void (this.restore !== null && this.resized());
 
-  /** The rows grew: followed, or taken from the space; the work that outgrows the view starts being followed. */
+  /** The rows grew: followed (no slide for a view resized), or taken from the space; the work that outgrows the view starts being followed. */
   private grew(slides = true) {
     const el = this.el;
     const spacer = this.spacer();
@@ -482,14 +475,10 @@ export class Follow {
     this.space.set(Math.max(0, Math.min(this.space.get() - grown, this.reserve - content)));
     this.clearIfFits();
     spacer.setAttribute("height", String(this.space.get()));
-    // Only a send's space holds the view against shrinking; otherwise Virtua's own anchor keeps it.
+    // Only a send's space holds the view as rows shrink (else Virtua's anchor does); scrolled up or let go, never followed.
     if (grown < 0 && !this.intent && this.reserve > 0 && el.scrollTop < this.top) el.scrollTop = this.top;
-    // Scrolled up by hand: never pulled back to the end.
-    if (this.intent?.way === "away") return;
     if (this.mode === "follow" || (this.mode === "workFollow" && this.phase === "work")) {
-      // Let go (stick gone by the user's own scroll or a row opened): the view stays.
-      if (!this.stick) return;
-      if (this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(slides);
+      if (this.stick && this.intent?.way !== "away" && this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(slides);
       return;
     }
     if (this.mode !== "watch" || this.phase !== "work") return;
