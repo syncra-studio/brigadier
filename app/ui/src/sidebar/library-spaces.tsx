@@ -88,7 +88,7 @@ export function SpacesPane({ spaces, current, active, offline, onOpen, onRename,
               data-tint={spaceTint(each.space!)}
               data-intensity={each.space!.intensity ?? undefined}
               data-drop={onto === each.id || undefined}
-              className="library-space flex w-full flex-col p-2"
+              className="library-space flex h-full w-full flex-col p-2"
               onDragOver={over(each)}
               onDragLeave={(event) => event.currentTarget.contains(event.relatedTarget as Node | null) || leave()}
               onDrop={dropped(each)}
@@ -122,7 +122,7 @@ export function SpacesPane({ spaces, current, active, offline, onOpen, onRename,
               </div>
               {draggable && (
                 <footer className="flex shrink-0 pt-1">
-                  <CardButton tip="Drag to move" className="cursor-grab active:cursor-grabbing" draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
+                  <CardButton tip="Drag to move" className="cursor-grab! active:cursor-grabbing!" draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
                     <Move />
                   </CardButton>
                 </footer>

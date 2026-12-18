@@ -104,15 +104,13 @@ export function useTileDrag<T extends { id: string }>(
     if (!next || !nav.current) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
-    // Past the list's edges, in a zone larger than it, its nearest.
-    const list = nav.current.getBoundingClientRect();
-    const x = Math.min(Math.max(event.clientX + aim.current.x, list.left), list.right - 1);
-    const y = Math.min(Math.max(event.clientY + aim.current.y, list.top), list.bottom - 1);
+    // Past the tiles' edges, the list's padding or a zone larger than it, its nearest.
+    const boxes = [...nav.current.children].map((slot) => slot.getBoundingClientRect());
+    const shown = boxes.filter((box) => box.height > 0);
+    const x = Math.min(Math.max(event.clientX + aim.current.x, Math.min(...shown.map((box) => box.left))), Math.max(...shown.map((box) => box.right)) - 1);
+    const y = Math.min(Math.max(event.clientY + aim.current.y, Math.min(...shown.map((box) => box.top))), Math.max(...shown.map((box) => box.bottom)) - 1);
     // Each takes the half of the 8px gap beside it; one a filter emptied, none.
-    const over = [...nav.current.children].findIndex((slot) => {
-      const box = slot.getBoundingClientRect();
-      return box.height > 0 && x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4;
-    });
+    const over = boxes.findIndex((box) => box.height > 0 && x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4);
     // The slot under the pointer, one after the tiles being the end; off them all, where it was, or the end once back from off.
     const most = next.item ? items.length : items.length - 1;
     const at = over >= 0 ? Math.min(Math.max(over - lead, 0), most) : next.at >= 0 ? next.at : most;
