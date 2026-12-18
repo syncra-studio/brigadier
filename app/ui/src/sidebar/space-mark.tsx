@@ -20,6 +20,22 @@ export const picked = new Map<string, string>();
 /** A space's colour. */
 export const spaceTint = (space: Pick<Space, "name" | "colour">) => tintOf(space);
 
+/** What an element wearing a space's look takes (theme.css's [data-tint]): its colour or own hue, intensity and depth. */
+export const spaceGround = (space: Pick<Space, "name" | "colour" | "hue" | "intensity" | "depth">) => ({
+  "data-tint": space.hue == null ? String(spaceTint(space)) : "own",
+  "data-own": space.hue ?? undefined,
+  "data-intensity": space.intensity ?? undefined,
+  "data-depth": space.depth || undefined,
+});
+
+/** Whether the system is light now. */
+export const systemLight = () => matchMedia("(prefers-color-scheme: light)").matches;
+
+/** A space's window, light or dark (theme.css's [data-scheme]): its mode, auto as the system is (`light`). */
+export const spaceScheme = (space: Pick<Space, "mode">, light = systemLight()) => ({
+  "data-scheme": space.mode === "light" || (space.mode === "auto" && light) ? "light" : "dark",
+});
+
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
 /**

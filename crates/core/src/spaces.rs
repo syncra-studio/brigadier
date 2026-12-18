@@ -33,6 +33,22 @@ pub struct Space {
     /// How strongly its colour tints the window, 0 to 100; None: 100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intensity: Option<u8>,
+    /// A hue of its own, 0 to 359, picked on the theme's pad: the window takes it, at the presets'
+    /// calm lightness and colourfulness (theme.css), in place of `colour`'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<u16>,
+    /// How far its colour is mixed into black, 0 to 100; None: 0, as bright as the presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<u8>,
+    /// Light or dark, or as the system is; None: dark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// The GitHub account and browser profile a project takes as it comes in (`space put`); its
+    /// loose chats' tabs open in the profile too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_profile: Option<String>,
     /// Its Chats group (the loose chats) closed, as a project's `folded`.
     #[serde(default)]
     pub folded: bool,
@@ -50,6 +66,15 @@ pub struct Space {
 pub enum View {
     Inbox,
     Projects,
+}
+
+/// A space's window: light, dark, or as the system is.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Auto,
+    Light,
+    Dark,
 }
 
 /// A folder of chats, inside `parent` or at the top of its space: of any of the space's chats
@@ -134,6 +159,11 @@ fn main_space() -> Space {
         icon: Some("emoji:🏠".into()),
         colour: None,
         intensity: None,
+        hue: None,
+        depth: None,
+        mode: None,
+        github_account: None,
+        browser_profile: None,
         folded: false,
         view: None,
         hidden_live: Vec::new(),
@@ -202,7 +232,7 @@ pub fn check_id(id: &str) -> io::Result<()> {
 }
 
 /// A space's look: one emoji, one of the app's icons by name, or an image copied in; a colour
-/// among the tiles'; an intensity up to 100.
+/// among the tiles' or a hue; an intensity and a depth up to 100; and its picks' plain names.
 pub fn check_look(space: &Space) -> io::Result<()> {
     let ok = |i: &str| match i.split_once(':') {
         Some(("emoji", e)) => projects::icon::one_emoji(e),
@@ -221,8 +251,20 @@ pub fn check_look(space: &Space) -> io::Result<()> {
     {
         return err("That isn't one of the colours.");
     }
-    if space.intensity.is_some_and(|i| i > 100) {
-        return err("Intensity goes up to 100.");
+    if space.intensity.is_some_and(|i| i > 100) || space.depth.is_some_and(|d| d > 100) {
+        return err("Intensity and depth go up to 100.");
+    }
+    if space.hue.is_some_and(|h| h >= 360) {
+        return err("A hue is 0 to 359.");
+    }
+    let plain = |p: &String| {
+        p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
+    if (space.github_account.iter().chain(&space.browser_profile))
+        .any(|p| p.is_empty() || p.len() > 128 || p.starts_with('-') || !plain(p))
+    {
+        return err("That isn't a GitHub login or a browser profile.");
     }
     Ok(())
 }
@@ -241,6 +283,11 @@ impl Saved {
             icon: None,
             colour: None,
             intensity: None,
+            hue: None,
+            depth: None,
+            mode: None,
+            github_account: None,
+            browser_profile: None,
             folded: false,
             view: None,
             hidden_live: Vec::new(),

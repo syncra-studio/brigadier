@@ -143,7 +143,7 @@ export const Login = ({ login }: { login: string }) => (
   </span>
 );
 
-const Profile = ({ name, hue }: { name: string; hue: number }) => (
+export const Profile = ({ name, hue }: { name: string; hue: number }) => (
   <span className="flex min-w-0 items-center gap-2">
     <ProfileDisc profile={{ name, hue }} size="sm" />
     <span className="truncate">{name}</span>

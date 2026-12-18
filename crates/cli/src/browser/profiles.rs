@@ -96,7 +96,8 @@ impl Places {
         }
         let mut seen = HashSet::new();
         let mut at = Some(session.to_string());
-        // The nearest session's project pick, used when no session on the way picked [D769].
+        // The nearest session's project pick, or its space's for a loose chat, used when no session
+        // on the way picked [D769].
         let mut of_project = None;
         while let Some(id) = at.filter(|id| id != "-") {
             if id != crate::HOME_DRAFT {
@@ -115,11 +116,22 @@ impl Places {
             if id == crate::HOME_DRAFT {
                 break;
             }
+            // A loose chat's is its space's.
             if of_project.is_none() {
                 of_project = core::load(data, &id)
                     .ok()
-                    .and_then(|spec| core::projects::get(data, &spec.project?).ok())
-                    .and_then(|project| project.browser_profile)
+                    .and_then(|spec| match spec.project {
+                        Some(p) => core::projects::get(data, &p).ok()?.browser_profile,
+                        None => {
+                            let s = core::spaces::read(data).ok()?;
+                            let at = s.of_chat(&id, None);
+                            s.spaces
+                                .iter()
+                                .find(|x| x.id == at)?
+                                .browser_profile
+                                .clone()
+                        }
+                    })
                     .filter(|picked| self.known(picked).is_ok());
             }
             at = parent(data, &id)?;
