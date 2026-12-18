@@ -35,7 +35,7 @@ if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
       prf?: { eval?: Salts; evalByCredential?: Record<string, Salts> };
     };
     const salts = ({ first, second }: Salts) => ({ first: text(first), ...(second && { second: text(second) }) });
-    const extensionsJson = ({ credProps, largeBlob, prf }: Extensions = {}) => ({
+    const extensionsJson = ({ credProps, largeBlob, prf }: Extensions) => ({
       ...(credProps && { credProps: true }),
       ...(largeBlob && {
         largeBlob: { support: largeBlob.support, read: largeBlob.read, ...(largeBlob.write && { write: text(largeBlob.write) }) },
@@ -62,14 +62,14 @@ if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
         requireResidentKey: !!authenticatorSelection?.requireResidentKey,
         userVerification: authenticatorSelection?.userVerification,
       },
-      extensions: extensionsJson(extensions as Extensions),
+      extensions: extensionsJson((extensions ?? {}) as Extensions),
     });
     const request = ({ challenge, rpId, allowCredentials, userVerification, extensions }: PublicKeyCredentialRequestOptions) => ({
       challenge: text(challenge),
       rpId,
       allowCredentials: known(allowCredentials),
       userVerification,
-      extensions: extensionsJson(extensions as Extensions),
+      extensions: extensionsJson((extensions ?? {}) as Extensions),
     });
 
     // The browser's own classes can't be made by a script, so an answer is an object of that class with its members on it.

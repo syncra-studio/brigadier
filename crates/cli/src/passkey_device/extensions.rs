@@ -3,7 +3,7 @@
 //! `hmac-secret`, its salts sealed with a key shared by its PIN protocol, and `largeBlobKey` with a store of blobs on
 //! the device (`authenticatorLargeBlobs`). Either way a failed extension leaves the sign-in itself standing.
 
-use super::ctap::{Map, at, bytes, decode, int, map, named, text};
+use super::ctap::{GET, Map, at, bytes, decode, int, map, named, request, text};
 use super::large_blobs::Step;
 use super::pin_protocol::{Shared, authenticate};
 use brigadier::browser::passkeys::{Ask, Refusal, b64, prf_salts, unb64};
@@ -110,6 +110,8 @@ pub struct Extras {
     /// The hashed PRF salts for `hmac-secret`, and the whole PRF input for `prf`.
     pub(super) salts: Option<Vec<Vec<u8>>>,
     pub(super) prf: Option<Cbor>,
+    /// The PRF input, where the key must first say which of the allowed passkeys it holds to pick its salts.
+    pick: Option<Value>,
     pub(super) wants_prf: bool,
     pub(super) shared: Option<Shared>,
     /// The PIN the key took, for a token that may write its blob store.
@@ -152,6 +154,11 @@ impl Extras {
             direct.insert(text("evalByCredential"), Cbor::Map(each));
         }
         let write = blob["write"].as_str().map(unb64).transpose()?;
+        let own = prf["evalByCredential"]
+            .as_object()
+            .is_some_and(|m| !m.is_empty());
+        let pick =
+            (!ask.create && own && ask.options.allow_credentials.len() > 1).then(|| prf.clone());
         Ok(Self {
             info: Info::default(),
             create: ask.create,
@@ -159,8 +166,12 @@ impl Extras {
                 .then(|| blob["support"].as_str().unwrap_or("preferred").to_owned()),
             read: !ask.create && blob["read"] == true,
             write: write.filter(|_| !ask.create && blob["read"] != true),
-            salts: ask.prf_salts(only)?,
+            salts: match pick {
+                Some(_) => None,
+                None => ask.prf_salts(only)?,
+            },
             prf: prf.is_object().then_some(Cbor::Map(direct)),
+            pick,
             wants_prf: prf.is_object(),
             shared: None,
             pin: None,
@@ -180,6 +191,33 @@ impl Extras {
 
     fn by_hmac(&self) -> bool {
         self.wants_prf && !self.info.has("prf") && self.info.has("hmac-secret")
+    }
+
+    /// A silent `getAssertion` for which allowed passkey the key holds, where each has its own PRF salts.
+    pub fn probe(&self, members: &Map) -> Option<Vec<u8>> {
+        if self.pick.is_none() || !self.by_hmac() {
+            return None;
+        }
+        let mut silent: Map = (1..=3)
+            .filter_map(|k| Some((int(k), members.get(&int(k))?.clone())))
+            .collect();
+        silent.insert(int(5), Cbor::Map([(text("up"), Cbor::Bool(false))].into()));
+        request(GET, silent)
+    }
+
+    /// The salts of the passkey the key named, or `eval` for one without its own; none where it named none.
+    pub fn probed(&mut self, reply: &[u8]) {
+        let Some(prf) = self.pick.take() else { return };
+        let Some(id) =
+            decode(reply).and_then(|r| bytes(named(at(&r, 1), "id")).map(<[u8]>::to_vec))
+        else {
+            return;
+        };
+        let own = (prf["evalByCredential"].as_object())
+            .and_then(|m| m.iter().find(|(k, _)| unb64(k).ok().as_ref() == Some(&id)));
+        self.salts = prf_salts(own.map_or(&prf["eval"], |(_, v)| v))
+            .ok()
+            .flatten();
     }
 
     /// The command for the device's half of a shared key, where a PRF needs one before a sign-in.
