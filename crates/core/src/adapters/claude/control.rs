@@ -53,10 +53,11 @@ pub fn redial(spec: &Spec) -> String {
 }
 
 /// A level, model or effort goes to the child as its own confirmed requests, idle or mid-turn [D222,
-/// D17]; its subagents' allowlist, or an effort back to none, can't: it starts again [D376].
+/// D17]; its subagents' allowlist, an effort back to none or a new compaction window can't: it starts again [D376].
 pub fn retune(last: &Spec, next: &Spec) -> Retune {
     let unset = last.effort != next.effort && next.effort.is_none();
-    if unset || last.ruled.models != next.ruled.models {
+    let window = last.model != next.model && compact_window(last) != compact_window(next);
+    if unset || window || last.ruled.models != next.ruled.models {
         return Retune::Restart;
     }
     let mut changes = vec![];
@@ -129,11 +130,13 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 /// model, as TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch
 /// says, `0` even over `autoMemoryEnabled: false` [D2049].
 /// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.
+/// A worker or helper, its turns seconds apart, caches at the 5-minute rate (`FORCE_PROMPT_CACHING_5M`).
 pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
-    // A summary turn has no net: its CLI compacts only at its own window [D31].
-    if !spec.opts.contains_key("summary") {
-        let window = (crate::rebirth::net(spec, "claude") + 33_000).max(100_000);
+    if let Some(window) = compact_window(spec) {
         env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), window.to_string()));
+    }
+    if spec.naked {
+        env.push(("FORCE_PROMPT_CACHING_5M".into(), "1".into()));
     }
     let memory = if super::super::memory(spec) { "0" } else { "1" };
     env.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), memory.into()));
@@ -146,12 +149,17 @@ pub fn own(spec: &Spec, env: &mut Vec<(String, String)>) {
     }
 }
 
+/// `own`'s compaction window; a summary turn has none: its CLI compacts only at its own window [D31].
+fn compact_window(spec: &Spec) -> Option<u64> {
+    let net = || (crate::rebirth::net(spec, "claude") + 33_000).max(100_000);
+    (!spec.opts.contains_key("summary")).then(net)
+}
+
 /// TodoWrite is deferred; `ENABLE_TOOL_SEARCH=false` loads it but costs 16-31k tokens [D250].
-/// The text is rendered fresh, as its record would pin a conversation's first for good, on CLIs
-/// that know the flag; one whose version can't be read doesn't get it [D526].
+/// A resumed conversation keeps the text its record holds (its CLI's system prompt snapshot), so
+/// its cached prefix holds; a fresh one gets it rendered anew.
 pub fn standing(spec: &Spec) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
-    let fresh = crate::adapters::setup::newer(&crate::cli_version(spec, &super::Claude), "2.1.321");
     // Its `PostToolUse` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
     let hook = |what: &str| {
@@ -206,9 +214,6 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "--disallowedTools".into(),
         "ListAgents,SendMessage,Workflow".into(),
     ];
-    if fresh {
-        args.extend(["--system-prompt-snapshot".into(), "off".into()]);
-    }
     let dirs = home.into_iter().chain(crate::background::writable(spec));
     args.extend(dirs.flat_map(|d| ["--add-dir".into(), d]));
     args

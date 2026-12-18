@@ -435,9 +435,12 @@ fn info(
         default_effort: settings_effort(settings, &resolved, &efforts)
             .or(applied.get(id).filter(|e| efforts.contains(e)).cloned()),
         efforts,
-        // A long-context row says so: "Opus 5.5 with 1M context" or its `[1m]` id.
-        window: (id.ends_with("[1m]") || s(m, &["description"]).contains("1M context"))
-            .then_some(1_000_000),
+        // Its window where the row gives one; else a long-context row says so: "Opus 5.5 with 1M
+        // context", or its `[1m]` id or the one it resolves to.
+        window: m["contextWindow"].as_u64().or_else(|| {
+            let long = id.ends_with("[1m]") || resolved.ends_with("[1m]");
+            (long || s(m, &["description"]).contains("1M context")).then_some(1_000_000)
+        }),
         ..ModelInfo::plain(id, false)
     };
     Some((info, resolved))

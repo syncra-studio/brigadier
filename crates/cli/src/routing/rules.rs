@@ -226,7 +226,7 @@ pub(super) fn resolve_effort(
     m: &Value,
     explicit_model: bool,
     is_review: bool,
-    entry_pin: Option<&str>,
+    entry: (Option<&str>, Option<&str>),
     asked_effort: Option<&str>,
     review_size: Option<&str>,
 ) -> Result<(Option<String>, &'static str, Option<String>), Value> {
@@ -234,7 +234,7 @@ pub(super) fn resolve_effort(
         m,
         explicit_model,
         is_review,
-        entry_pin,
+        entry,
         asked_effort,
         review_size,
     )?;
@@ -244,15 +244,18 @@ pub(super) fn resolve_effort(
     })
 }
 
-/// Resolves the effective effort and provenance for a chosen model.
-/// - User pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
+/// Resolves the effective effort and provenance for a chosen model; `entry`: the job entry's pin
+/// and the job's id.
+/// - A review's diff-size effort scales small changes down, never past the entry's pin.
+/// - Otherwise the user pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
 /// - When on Auto (`entry_pin == None`), orchestrator's semantic `--effort` (`low|medium|high|max`)
-///   or Review diff-size effort maps cleanly onto `efforts` (or `None` when the model has no efforts).
+///   maps cleanly onto `efforts` (or `None` when the model has no efforts); with none asked, the
+///   quick and debug jobs run low, others the model's default.
 fn uncapped(
     m: &Value,
     explicit_model: bool,
     is_review: bool,
-    entry_pin: Option<&str>,
+    (entry_pin, job): (Option<&str>, Option<&str>),
     asked_effort: Option<&str>,
     review_size: Option<&str>,
 ) -> Result<(Option<String>, &'static str), Value> {
@@ -286,17 +289,24 @@ fn uncapped(
     if efforts.is_empty() {
         return Ok((None, "none"));
     }
-    if let Some(pin) = entry_pin {
-        return Ok((mapped(pin), "pinned"));
+    let pin = entry_pin.and_then(mapped);
+    if let Some(sized) = review_size.filter(|_| is_review).and_then(mapped) {
+        let rank = |e: &String| efforts.iter().position(|x| x == e);
+        return Ok(match pin {
+            Some(p) if rank(&p) < rank(&sized) => (Some(p), "pinned"),
+            _ => (Some(sized), "review_size"),
+        });
+    }
+    if entry_pin.is_some() {
+        return Ok((pin, "pinned"));
     }
     if is_review {
-        return match review_size {
-            Some(sz) => Ok((mapped(sz), "review_size")),
-            None => Ok((mapped("high"), "review_default")),
-        };
+        return Ok((mapped("high"), "review_default"));
     }
+    let light = job.is_some_and(|j| [super::jobs::QUICK_ID, super::jobs::DEBUG_ID].contains(&j));
     match asked_effort {
         Some(req) => Ok((mapped(req), "orchestrator")),
+        None if light => Ok((mapped("low"), "auto")),
         None => Ok((
             default_effort
                 .map(String::from)

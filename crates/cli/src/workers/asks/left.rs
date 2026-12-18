@@ -40,9 +40,9 @@ impl Left {
     }
 }
 
-/// How long a finished worker's agent stays up with nothing in its log: its parent's next message
-/// is rarely later, and each holds memory, its MCP servers' too.
-pub(super) const IDLE: Duration = Duration::from_secs(30 * 60);
+/// How long a finished worker's agent stays up with nothing in its log: past its prompt cache's
+/// hour, so a follow-up in that hour finds it warm; each holds memory, its MCP servers' too.
+pub(super) const IDLE: Duration = Duration::from_secs(65 * 60);
 /// One closes at a time.
 pub(super) static CLOSING: Mutex<()> = Mutex::new(());
 /// Throttles `end` retries while a worker still has live waking tasks.
