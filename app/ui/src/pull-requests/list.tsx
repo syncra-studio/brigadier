@@ -10,9 +10,9 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Skeleton } from "../components/skeleton";
 import { useDaemon } from "../daemon";
-import { Check, DotsHorizontal, Filter, Spinner, X } from "../icons";
+import { Check, DotsHorizontal, Filter, Reload, SidebarSpinner } from "../icons";
 import { PullRequestOpen } from "../icons/source";
-import { Avatar } from "../landing/pr-parts";
+import { Avatar, StateIcon } from "../landing/pr-parts";
 import { Login } from "../projects/settings";
 import { SearchField } from "../settings/archived-toolbar";
 import { useStored } from "../sidebar/sidebar";
@@ -20,13 +20,15 @@ import { spaceProject } from "../home/start";
 import { ALL, inProject, useScoped, useSettled } from "./inbox";
 import { age, PrRowItems } from "./row-menu";
 import { blocked } from "../shell/titlebar";
-import { openPrPage, pastedRef, pinned, prInFront, type PrRow, showPr } from "./route";
-import { SECTIONS, useSections } from "./sections";
+import { openPrPage, pastedRef, pinned, prInFront, showPr } from "./route";
+import { SECTIONS, useFresh, useSections } from "./sections";
+import { type LivePull, pullBadge, type PullTone, staleWords } from "../../../shared/live-folders";
 
 /*
  * The Pull Requests page (EeR6H, CZ4nX): beside the sidebar its list card, the filter (Open or Closed) and a search that
  * takes GitHub's qualifiers or a pasted link, then Pinned, Needs your review and Yours; each row its author, title,
- * "repo #n · age" and its checks. The filter also picks a Project and an Account, as the inbox's menus did; opened from a
+ * its state, "repo #n · age" and what's most urgent, as the live folders say it, each chat's and the PR page's newer word
+ * on it at once. The filter also picks a Project and an Account, as the inbox's menus did; opened from a
  * project's space it starts on that project. Beside it the PR picked, or with none how many wait on you and Review next.
  * Too narrow for both (the main area under 38rem, card-one-row), only one shows: the PR picked, else the list.
  */
@@ -38,13 +40,7 @@ const SHOWN = [
   { id: "authored", title: "Yours", query: SECTIONS.find((each) => each.id === "authored")!.query },
 ];
 const FOUND = { id: "found", title: "Found", query: "involves:@me" };
-const CHECKS: Record<string, [ReactNode, string]> = {
-  success: [<Check className="text-success" />, "Checks passed"],
-  failure: [<X className="text-destructive" />, "Checks failing"],
-  error: [<X className="text-destructive" />, "Checks failing"],
-  pending: [<Spinner className="text-faint-foreground motion-safe:animate-spin" />, "Checks running"],
-  expected: [<Spinner className="text-faint-foreground motion-safe:animate-spin" />, "Checks running"],
-};
+const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-warning", good: "text-success", quiet: "text-faint-foreground" };
 
 export function PrCards({ current, children }: { current: string; children?: ReactNode }) {
   const [state, setState] = useStored<State>("pullRequests.list", "open");
@@ -57,7 +53,7 @@ export function PrCards({ current, children }: { current: string; children?: Rea
     const project = spaceProject();
     if (project && project !== pick.project) setPick({ ...pick, project });
   }, []);
-  // With no account picked, the project's own, as its Pull requests tab was preset.
+  // With no account picked, the project's own, as its Pull requests tab was preset; read again as projects come.
   const { scopes, project, account, repos, scoped, as } = useScoped(pick, projects?.find((each) => each.id === pick.project)?.github_account ?? ALL);
   const searched = words ? [FOUND] : SHOWN;
   const queries = scoped ? searched.map((each) => [STATES[state], each.query, repos, words].filter(Boolean).join(" ")) : [];
@@ -66,12 +62,13 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   // What the filter narrows to, for the empty lines: "in Brigadier as @someone".
   const where = [project && `in ${project.name}`, account !== ALL && `as @${account}`].filter(Boolean).join(" ");
   const pinnedRows = pinned.use();
+  const fresh = useFresh();
   // A PR in an earlier section isn't listed again; Pinned first, none while words search.
   const seen = new Set<string>();
-  const pins = words ? [] : [{ id: "pinned", title: "Pinned", rows: pinnedRows.filter((row) => (row.state === "open") === (state === "open") && inProject(row, project) && seen.add(row.ref)), error: null }];
+  const pins = words ? [] : [{ id: "pinned", title: "Pinned", rows: fresh(pinnedRows).filter((row) => (row.state === "open") === (state === "open") && inProject(row, project) && seen.add(row.ref)) }];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
-    return { id: each.id, title: each.title, rows: got?.prs.filter((row) => !seen.has(row.ref) && seen.add(row.ref)), error: got?.error ?? null };
+    return { id: each.id, title: each.title, rows: got && fresh(got.prs).filter((row) => !seen.has(row.ref) && seen.add(row.ref)), error: got?.error ?? null, issue: got?.authIssue };
   });
   const sections = [...pins, ...found];
   // A pinned PR read again keeps its row as it is now, as the inbox does.
@@ -86,15 +83,18 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   const loading = scoped && !read?.error && found.some((each) => !each.rows);
   const empty = sections.every((each) => !each.rows?.length);
   const failed = empty ? (read?.error ?? (found.every((each) => each.error) ? found[0]!.error : null)) : null;
+  // Rows still held over a read that failed: one calm line for why, as the live folders say it.
+  const broke = found.find((each) => each.issue || each.error);
+  const stale = !failed && staleWords(broke?.issue, read?.error ?? broke?.error);
   // Signed out only when the search also failed: a token in the environment reads without a listed account.
-  const signedOut = !!failed && scopes?.accounts.length === 0;
+  const signedOut = !!failed && (scopes?.accounts.length === 0 || broke?.issue?.kind === "signed_out");
   const waiting = words || state !== "open" ? undefined : found[0]!.rows;
   const retry = () => reading || again();
   const body = !scoped ? (
     <EmptyState variant="centered" title="No connected git host repository" detail={`${project!.name} isn't on a connected git host`} className="px-4 py-12" />
   ) : failed ? (
     <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
-      <EmptyState variant="centered" title={signedOut ? "Not signed in to a code host" : "Unable to load pull requests"} detail={failed} />
+      <EmptyState variant="centered" title={signedOut ? "Not signed in to a code host" : "Unable to load pull requests"} detail={broke?.issue?.message ?? failed} />
       <Button variant="outline" size="sm" disabled={!daemon} onClick={retry}>
         Try again
       </Button>
@@ -111,23 +111,29 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   ) : empty ? (
     <EmptyState variant="centered" title="No pull requests" detail={words ? "None match this search" : `You have no ${state} pull requests${where && ` ${where}`}`} className="px-4 py-12" />
   ) : (
-    sections.map(
-      (each) =>
-        !!each.rows?.length && (
-          <section key={each.id} className="flex flex-col">
-            <h2 className="flex h-5.5 items-center gap-1.5 px-2 text-xs text-faint-foreground">
-              {each.title}
-              <span>{each.rows.length}</span>
-            </h2>
-            {each.error && <p className="px-2 text-xs text-destructive">{each.error}</p>}
-            <ul className="flex flex-col">
-              {each.rows.map((row) => (
-                <PrListRow key={row.ref} row={row} current={row.ref === current} onChanged={again} />
-              ))}
-            </ul>
-          </section>
-        ),
-    )
+    <>
+      {stale && (
+        <button type="button" title={broke?.issue?.message ?? read?.error ?? broke?.error ?? undefined} disabled={!daemon} onClick={retry} className="shrink-0 cursor-pointer px-2 text-start text-xs text-faint-foreground hover:text-foreground focus-visible:focus-ring">
+          {stale}
+        </button>
+      )}
+      {sections.map(
+        (each) =>
+          !!each.rows?.length && (
+            <section key={each.id} className="flex flex-col">
+              <h2 className="flex h-5.5 items-center gap-1.5 px-2 text-xs text-faint-foreground">
+                {each.title}
+                <span>{each.rows.length}</span>
+              </h2>
+              <ul className="flex flex-col">
+                {each.rows.map((row) => (
+                  <PrListRow key={row.ref} row={row} current={row.ref === current} onChanged={again} />
+                ))}
+              </ul>
+            </section>
+          ),
+      )}
+    </>
   );
   return (
     <>
@@ -166,6 +172,10 @@ export function PrCards({ current, children }: { current: string; children?: Rea
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
+          {/* Spins over every read; a press during one does nothing. */}
+          <TooltipIconButton look="bar" className="rounded-capsule" tooltip={reading ? "Refreshing…" : "Refresh"} disabled={!daemon || !queries.length} aria-busy={reading} onClick={retry}>
+            <Reload className={cx(reading && "animate-spin motion-reduce:animate-none")} />
+          </TooltipIconButton>
         </div>
         <div className="flex shrink-0">
           <SearchField
@@ -205,10 +215,18 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   );
 }
 
-/** A PR in the list: its author, title, "repo #n · age" and its checks; its "…" and a right-click open its menu. */
-function PrListRow({ row, current, onChanged }: { row: PrRow; current: boolean; onChanged: () => void }) {
+/** What a row says at its end: merged or closed, else what's most urgent as the live folders rank it, else passing checks. */
+function cueOf(row: LivePull): { label: ReactNode; tone: PullTone; title?: string } | null {
+  if (row.state !== "open") return { label: row.state === "merged" ? "Merged" : "Closed", tone: "quiet" };
+  const badge = pullBadge(row);
+  if (badge.label !== `#${row.number}`) return badge;
+  return row.checks === "success" ? { label: <Check />, tone: "good", title: "Checks passed" } : null;
+}
+
+/** A PR in the list: its author, title, state, "repo #n · age" and its cue; its "…" and a right-click open its menu. */
+function PrListRow({ row, current, onChanged }: { row: LivePull; current: boolean; onChanged: () => void }) {
   const repo = row.ref.split("#")[0]!.split("/").slice(1).join("/");
-  const checks = row.checks ? CHECKS[row.checks] : undefined;
+  const cue = cueOf(row);
   const open = () => openPrPage(row);
   const items = <PrRowItems row={row} onOpen={open} onChanged={onChanged} />;
   return (
@@ -218,15 +236,18 @@ function PrListRow({ row, current, onChanged }: { row: PrRow; current: boolean; 
           <Avatar login={row.author ?? null} size="size-6" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{row.title}</span>
-            <span className="truncate text-xs text-faint-foreground">
-              {row.draft && "Draft · "}
-              {repo} #{row.number}
-              {row.createdAtMs && ` · ${age(row.createdAtMs)}`}
+            <span className="flex min-w-0 items-center gap-1 text-xs text-faint-foreground">
+              <StateIcon state={row.state === "open" && row.draft ? "draft" : row.state} className="shrink-0" />
+              <span className="truncate">
+                {repo} #{row.number}
+                {row.createdAtMs && ` · ${age(row.createdAtMs)}`}
+              </span>
             </span>
           </span>
-          {checks && (
-            <span role="img" aria-label={checks[1]} title={checks[1]} className="flex shrink-0 group-hover/row:hidden">
-              {checks[0]}
+          {cue && (
+            <span role={cue.title && "img"} title={cue.title} aria-label={cue.title} className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums svg:size-icon-sm group-hover/row:hidden", TONES[cue.tone])}>
+              {row.running && cue.label === "Running" && <SidebarSpinner className="motion-safe:animate-row-spin" />}
+              {cue.label}
             </span>
           )}
         </NavRow>

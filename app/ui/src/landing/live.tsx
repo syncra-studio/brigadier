@@ -5,6 +5,7 @@ import { ask, useOnline, useRow } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { ASK } from "../pull-requests/review";
 import { liveReviewChat } from "../pull-requests/route";
+import { prWritten, sawPr } from "../pull-requests/sections";
 import { HOME, isRef } from "../shell/tab-store";
 import { dropPrPin } from "../sidebar/pin-store";
 import { askInChat } from "./ask-in-chat";
@@ -47,8 +48,8 @@ const LivePrTabInner = memo(function LivePrTabInner({ owner, target, online }: {
   const [checking, setChecking] = useState(false);
   const latest = useRef<PullRequest>(undefined);
   latest.current = pr;
-  // A newer read never gives way to an older one.
-  const land = useCallback((next: PullRequest) => setPr((now) => (now && (now.checkedAtMs ?? 0) > (next.checkedAtMs ?? 0) ? now : { ...next, owner: host })), [host]);
+  // A newer read never gives way to an older one; the Pull Requests lists take it too.
+  const land = useCallback((next: PullRequest) => (sawPr(next), setPr((now) => (now && (now.checkedAtMs ?? 0) > (next.checkedAtMs ?? 0) ? now : { ...next, owner: host }))), [host]);
   // One read at a time: one asked while another is out runs once that answers, so an action's is never lost.
   const reading = useRef(false);
   const again = useRef(false);
@@ -97,6 +98,14 @@ const LivePrTabInner = memo(function LivePrTabInner({ owner, target, online }: {
     addEventListener("focus", focus);
     return () => removeEventListener("focus", focus);
   }, [online, stale, read]);
+  // On the Pull Requests page no watch reads it: it's read here while shown, every 30s while its checks run, else every 2m while open.
+  const open = pr?.state === "open" || pr?.state === "draft";
+  const pace = host === "@" && online && open ? (pr!.checks.some((each) => each.state === "running") ? 30_000 : 120_000) : 0;
+  useEffect(() => {
+    if (!pace) return;
+    const timer = setInterval(() => document.hidden || Date.now() - (latest.current?.checkedAtMs ?? 0) < pace / 2 || read(), pace);
+    return () => clearInterval(timer);
+  }, [pace, read]);
 
   const onReview = useCallback(
     (instructions: string) => void askInChat(owner, null, { text: [ASK, instructions, named && latest.current?.url].filter(Boolean).join("\n\n") }),
@@ -119,6 +128,7 @@ const LivePrTabInner = memo(function LivePrTabInner({ owner, target, online }: {
   );
   const onChanged = useCallback(() => {
     read();
+    prWritten();
     // A named PR's read leaves the chat's card as it was: its watch reads it now.
     if (named) ask({ op: "git_refresh", session: owner });
   }, [read, named, owner]);

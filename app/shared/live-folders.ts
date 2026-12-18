@@ -1,5 +1,5 @@
 import { pastedRef } from "./prs";
-import type { PrRow } from "./pull-requests";
+import type { PrRow, PullRequest } from "./pull-requests";
 import type { Pr, Row } from "./rows";
 import type { Schedule, ScheduleRun } from "./schedules";
 import type { Runner } from "./session/run";
@@ -124,6 +124,54 @@ function merged(a: LivePull, b: LivePull): LivePull {
   const said = Object.fromEntries(Object.entries(now).filter(([, value]) => value != null)) as LivePull;
   // A search only says that checks fail; a chat's read says how many.
   return { ...old, ...said, failed: now.failed && Math.max(now.failed, old.failed) };
+}
+
+const MARKS: Record<string, string> = { pass: "success", fail: "failure", pending: "pending" };
+
+/**
+ * A search's rows, each with the newer word on it a chat's read (`chats`) or its page's last read (`seen`) has, as a
+ * live folder merges them; none added or dropped.
+ */
+export function freshRows(found: PrRow[], chats: Pick<Row, "id" | "prs">[], seen: PrRow[]): LivePull[] {
+  const newer = new Map<string, LivePull>();
+  const add = (pull: LivePull) => {
+    const was = newer.get(pull.ref.toLowerCase());
+    newer.set(pull.ref.toLowerCase(), was ? merged(was, pull) : pull);
+  };
+  for (const row of chats) for (const pr of row.prs?.prs ?? []) ofChat(pr, row.id).forEach((pull) => add({ ...pull, checks: pr.checks && MARKS[pr.checks.mark] }));
+  seen.forEach((pr) => add(ofSearch(pr, false)));
+  // A tie goes to the chat's or page's read, which is never older than the search's.
+  return found.map((pr) => {
+    const now = newer.get(pr.ref.toLowerCase());
+    return now ? merged(now, ofSearch(pr, false)) : ofSearch(pr, false);
+  });
+}
+
+/** A PR's page read as a search row; its read's time is when it changed, so a search wins only once it changes again. */
+export function prRowOf(pr: PullRequest): PrRow | null {
+  if (!pr.ref) return null;
+  const of = (state: PullRequest["checks"][number]["state"]) => pr.checks.some((each) => each.state === state);
+  const changes = Boolean(pr.blockers?.changesBy.length);
+  return {
+    ref: pr.ref,
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    state: pr.state === "draft" ? "open" : pr.state,
+    draft: pr.state === "draft",
+    author: pr.openedBy,
+    createdAtMs: pr.openedAtMs,
+    updatedAtMs: pr.checkedAtMs,
+    head: pr.branch,
+    base: pr.base,
+    additions: pr.additions,
+    deletions: pr.deletions,
+    checks: of("failed") ? "failure" : of("running") ? "pending" : pr.checks.length ? "success" : null,
+    mergeable: pr.mergeState && pr.mergeState !== "unknown" ? pr.mergeState !== "dirty" : null,
+    mergeState: pr.mergeState,
+    review: changes ? "changes_requested" : pr.reviewers.some((each) => each.state === "approved") ? "approved" : null,
+    unresolved: new Set(pr.comments.flatMap((each) => (each.thread && each.resolved === false ? [each.thread] : []))).size,
+  };
 }
 
 /** How urgent each is, worst first, with the word its row shows; one with none shows its number. */
