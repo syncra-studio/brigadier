@@ -20,7 +20,7 @@ import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-s
 import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
-import { spaceHere } from "../sidebar/here";
+import { activeSpace } from "../sidebar/active";
 import { pinCommands, runPinCommand } from "../sidebar/pins";
 import { newSpace, spaceStep, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
@@ -46,7 +46,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const owner = thread ?? (hash === "" ? HOME : null);
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
-  const here = spaceHere();
+  const here = activeSpace();
   const left = spaceStep(spaces, here, -1);
   const right = spaceStep(spaces, here, 1);
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
@@ -106,7 +106,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
     { id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) },
     { id: "new-schedule", title: "New schedule…", also: "scheduled repeat every", icon: <TAB_KINDS.background.icon />, run: newSchedule },
-    ...(here ? [press("clear", "Clear finished chats", <ArrowDown />, "archive space")] : []),
+    press("clear", "Clear finished chats", <ArrowDown />, "archive space"),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
     press("previous-space", "Previous space", <ArrowLeft />, "left"),
     press("next-space", "Next space", <ArrowRight />, "right"),

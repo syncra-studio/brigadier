@@ -12,7 +12,8 @@ import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
-import { keepLeft, setSpaceHere, spaceHere } from "./here";
+import { goSpace, keepLeft, setSpaceHere, spaceHere } from "./here";
+import { activeSpace, spaceProject } from "./active";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
 import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
@@ -100,7 +101,7 @@ export function SpaceContextMenu({ space, only, onNewSpace, render, children }: 
       <ContextMenuContent>
         {space && (
           <>
-            <DropdownMenuItem onClick={() => newSession(null)}>
+            <DropdownMenuItem onClick={() => (activeSpace() !== space.id && goSpace(space.id), newSession(spaceProject(space.id)))}>
               <ChatCompose />
               New chat
             </DropdownMenuItem>

@@ -19,6 +19,7 @@ import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { carries } from "../../../shared/rows";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
+import { activeSpace } from "../sidebar/active";
 import { daemonRun } from "../session/composer";
 import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
@@ -304,7 +305,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         // What's in the other draft is Rust's to say.
         onProject={(id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
         onNoProject={() => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
-        onAddProject={openAddProject}
+        // Added to the space showing, as the picker lists it.
+        onAddProject={(path) => openAddProject(path, activeSpace())}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined}
         onWorkIn={(next) => saveWorkIn(next)}

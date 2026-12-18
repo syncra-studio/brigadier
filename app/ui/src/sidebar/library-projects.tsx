@@ -6,7 +6,7 @@ import { useSidebar } from "../components/sidebar";
 import { newSession } from "../home/start";
 import { ArrowRight, DotsHorizontal, Pencil, Pin, PinFilled, Plus } from "../icons";
 import { keepInSidebar } from "../projects/projects";
-import { openAddProject } from "../projects/store";
+import { openAddProject, showProject } from "../projects/store";
 import { SearchField } from "../settings/archived-toolbar";
 import { CardButton } from "./card-button";
 import { when } from "./library-archive";
@@ -201,7 +201,9 @@ function ProjectDetail({ item, active, offline, onOpen, onRename, onClose, onLan
           type="button"
           className="flex h-nav-row shrink-0 cursor-pointer items-center gap-2 rounded-control px-2.5 text-start text-label text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
           onClick={() => {
+            // In its space, back in the sidebar if it was out.
             newSession(project.id);
+            showProject(project.id, false);
             onClose();
           }}
         >

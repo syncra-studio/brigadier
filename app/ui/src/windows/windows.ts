@@ -14,10 +14,10 @@ const isMain = Boolean(window.brigadier) && !query.has("device");
 /** A window New Window or Open in New Window made: it opens where it was asked, not on the last route. */
 export const newWindow = query.has("space");
 // Its space is the one it came from, till the user picks another in it (sessionStorage outlives a reload).
-if (newWindow && sessionStorage.getItem(SPACE) === null) sessionStorage.setItem(SPACE, JSON.stringify(query.get("space") || "all"));
+if (newWindow && query.get("space") && sessionStorage.getItem(SPACE) === null) sessionStorage.setItem(SPACE, JSON.stringify(query.get("space")));
 
-/** This window's space: its own, else the last picked in any. */
-const spaceHere = (): string => JSON.parse(sessionStorage.getItem(SPACE) ?? localStorage.getItem(SPACE) ?? '"all"') as string;
+/** This window's space as the shell shows it, read when asked: imported here, the space would be read before the seed above. */
+const withSpace = (then: (space: string) => void) => void import("../sidebar/active").then(({ activeSpace }) => then(activeSpace()));
 const chatOf = (hash: string) => (hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null);
 
 let elsewhere = new Set<string>();
@@ -37,7 +37,7 @@ if (isMain) {
     window.brigadier!.focusChat(chat);
   });
   // File › New Window (⇧⌘N): on this window's space, its composer ready.
-  window.brigadier!.onMenu((command) => command === "new-window" && window.brigadier!.openWindow({ space: spaceHere() }));
+  window.brigadier!.onMenu((command) => command === "new-window" && withSpace((space) => window.brigadier!.openWindow({ space })));
 }
 
 /** The chats other windows show, for their rows' mark. */
@@ -57,7 +57,7 @@ export function openInNewWindow(chat: string): void {
     window.brigadier?.windowShows(null);
     location.hash = "";
   }
-  window.brigadier?.openWindow({ space: spaceHere(), chat });
+  withSpace((space) => window.brigadier?.openWindow({ space, chat }));
 }
 
 /**
