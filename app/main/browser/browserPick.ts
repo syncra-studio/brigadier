@@ -22,6 +22,8 @@ type Send = (method: string, params?: object) => Promise<any>;
 const picking = new Map<number, () => void>();
 /** Each picking tab's style sheets as the debugger named them, for where a picked element's rules come from. */
 const sheets = new Map<number, Map<string, { sourceURL: string; startLine: number; startColumn: number }>>();
+/** Each picking tab's elements Design mode changed and hasn't added yet, each as it was: its style attribute and words. */
+const designed = new Map<number, Map<number, { css: string | null; text: string | null }>>();
 
 const send = (guest: WebContents): Send => (method, params) => guest.debugger.sendCommand(method, params);
 
@@ -41,6 +43,7 @@ export async function pickOn(guest: WebContents): Promise<void> {
     if (!picking.has(guest.id)) return;
     picking.delete(guest.id);
     sheets.delete(guest.id);
+    designed.delete(guest.id);
     protocol.removeListener("detach", onDetach);
     protocol.removeListener("message", onMessage);
     if (!guest.isDestroyed() && protocol.isAttached()) protocol.detach();
@@ -48,6 +51,7 @@ export async function pickOn(guest: WebContents): Promise<void> {
   const onDetach = () => finish();
   picking.set(guest.id, finish);
   sheets.set(guest.id, known);
+  designed.set(guest.id, new Map());
   protocol.on("detach", onDetach);
   protocol.on("message", onMessage);
   guest.once("destroyed", finish);
@@ -61,7 +65,12 @@ export async function pickOn(guest: WebContents): Promise<void> {
   await send(guest)("CSS.enable").catch(() => {});
 }
 
-export const pickOff = (guest: WebContents) => picking.get(guest.id)?.();
+/** Ends picking, first putting back what Design mode changed and the user didn't add, while the debugger still can. */
+export async function pickOff(guest: WebContents): Promise<void> {
+  const nodes = [...(designed.get(guest.id)?.keys() ?? [])];
+  await Promise.all(nodes.map((node) => design(guest, node, 1, {}, undefined, "restore").catch(() => {})));
+  picking.get(guest.id)?.();
+}
 
 function own(guest: WebContents): Send {
   if (!picking.has(guest.id) || !guest.debugger.isAttached()) throw new Error("Picking ended on this page.");
@@ -192,27 +201,38 @@ export async function describePicked(guest: WebContents, node: number) {
 const DESIGNED = ["font-size", "font-weight", "color", "padding", "margin", "gap", "border-radius", "background-color", "width", "height"];
 
 /**
- * Design mode's live edit of node `node`: `styles` set inline on it ("" takes one off) and `text` as its words, if
- * given and it holds only words; then what it is now: its inline and computed styles, its words, and its box.
+ * Design mode's live edit of node `node`: back to how it was, then all of the edit so far, `styles` set inline on it and
+ * `text` as its words if it holds only words; then what it is now: its computed styles, its words, and its box. `end`:
+ * "restore" puts it back for good, "keep" leaves the edit on the page, added to the chat.
  */
-export async function design(guest: WebContents, node: number, deviceScale = 1, styles: Record<string, string> = {}, text?: string) {
+export async function design(guest: WebContents, node: number, deviceScale = 1, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") {
   const call = own(guest);
+  const edits = designed.get(guest.id);
+  if (end === "keep") return void edits?.delete(node);
+  const was = edits?.get(node) ?? null;
   const { object } = await call("DOM.resolveNode", { backendNodeId: node });
-  const functionDeclaration = `function (styles, text, names) { ${ELEMENT}
+  const functionDeclaration = `function (styles, text, names, was) { ${ELEMENT}
     const leaf = el.children.length === 0 && !["input", "textarea", "select"].includes(el.localName) && !el.isContentEditable;
+    const before = { css: el.getAttribute("style"), text: leaf ? el.textContent : null };
+    if (was) {
+      was.css === null ? el.removeAttribute("style") : el.setAttribute("style", was.css);
+      if (leaf && was.text !== null) el.textContent = was.text;
+    }
     // The typed object model: a value the page can't take, half typed, leaves the property as it was.
-    const own = el.attributeStyleMap;
-    for (const [name, value] of Object.entries(styles)) { try { value ? own.set(name, value) : own.delete(name); } catch {} }
+    for (const [name, value] of Object.entries(styles)) { try { el.attributeStyleMap.set(name, value); } catch {} }
     if (leaf && typeof text === "string") el.textContent = text;
     const computed = getComputedStyle(el);
-    return { inline: Object.fromEntries(names.map((n) => [n, own.get(n)?.toString() ?? ""])), computed: Object.fromEntries(names.map((n) => [n, computed.getPropertyValue(n)])), text: leaf ? el.textContent : null };
+    return { before, computed: Object.fromEntries(names.map((n) => [n, computed.getPropertyValue(n)])), text: leaf ? el.textContent : null };
   }`;
-  const args = [{ value: styles }, { value: text ?? null }, { value: DESIGNED }];
+  const args = [{ value: styles }, { value: text ?? null }, { value: DESIGNED }, { value: was }];
   const { result, exceptionDetails } = await call("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, arguments: args, returnByValue: true });
   if (exceptionDetails) throw new Error(exceptionDetails.text);
   if (!result.value) throw new Error("Nothing pickable here.");
+  const { before, ...now } = result.value;
+  if (end === "restore") edits?.delete(node);
+  else if (!edits?.has(node) && (Object.keys(styles).length > 0 || typeof text === "string")) edits?.set(node, before);
   const box = await boxOf(call, node, guest.getZoomFactor() * (deviceScale || 1));
-  return sweptAndScrubbed(guest, () => ({ ...(result.value as object), box }));
+  return sweptAndScrubbed(guest, () => ({ ...now, box }));
 }
 
 /** A picture of part `box` of what shows, as PNG, password fields painted out. */

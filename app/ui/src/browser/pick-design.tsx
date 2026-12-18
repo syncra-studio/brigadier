@@ -48,48 +48,53 @@ export function DesignCard({ id, draft, room, zoom, number, onBox, onClose }: { 
   const [text, setText] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const kept = useRef(false);
-  const first = useRef<Designed | null>(null);
 
   useEffect(() => {
     let gone = false;
     void designOn(id, draft.node).then((read) => {
       if (gone) return;
-      first.current = read;
       setOriginal(read);
       setValues(read.computed);
       setText(read.text);
     }, failed);
     return () => {
       gone = true;
-      // Closed without adding: the page goes back to how it was.
-      const was = first.current;
-      if (!kept.current && was) void designOn(id, draft.node, was.inline, was.text ?? undefined).catch(() => {});
+      // Closed without adding: the page goes back to how it was (ending Pick puts it back first, in main).
+      if (!kept.current) void designOn(id, draft.node, {}, undefined, "restore").catch(() => {});
     };
   }, [id, draft.node]);
 
-  const apply = (styles: Record<string, string>, words?: string) => void designOn(id, draft.node, styles, words).then((read) => onBox(read.box), () => {});
-
-  const changes = (): DesignChange[] => {
+  /** What changed from how it was: only the fields the user set to something else. */
+  const changesOf = (all: Record<string, string>, words: string | null): DesignChange[] => {
     if (!original) return [];
     const styled = FIELDS.flatMap(({ property }) => {
-      const to = values[property]?.trim() ?? "";
+      const to = all[property]?.trim() ?? "";
       const from = original.computed[property] ?? "";
       return to && to !== from ? [{ property, from, to }] : [];
     });
-    return original.text !== null && text !== null && text !== original.text ? [{ property: "text", from: original.text, to: text }, ...styled] : styled;
+    return original.text !== null && words !== null && words !== original.text ? [{ property: "text", from: original.text, to: words }, ...styled] : styled;
+  };
+  const changes = () => changesOf(values, text);
+
+  /** The page shows the whole edit: it goes back to how it was, then takes each change. */
+  const show = (all: Record<string, string>, words: string | null) => {
+    const edits = changesOf(all, words);
+    const styles = Object.fromEntries(edits.filter((each) => each.property !== "text").map((each) => [each.property, each.to]));
+    void designOn(id, draft.node, styles, edits.find((each) => each.property === "text")?.to).then((read) => onBox(read.box), () => {});
   };
 
   const reset = () => {
     if (!original) return;
     setValues(original.computed);
     setText(original.text);
-    apply(original.inline, original.text ?? undefined);
+    void designOn(id, draft.node, {}, undefined, "restore").then((read) => onBox(read.box), () => {});
   };
 
   const { box } = draft;
   const add = async () => {
     const edits = changes();
     kept.current = true;
+    void designOn(id, draft.node, {}, undefined, "keep").catch(() => {});
     onClose();
     try {
       const [picked, { crop }] = await Promise.all([draft.picked, takePick(id, null, box, room)]);
@@ -134,7 +139,7 @@ export function DesignCard({ id, draft, room, zoom, number, onBox, onClose }: { 
                 value={text}
                 onChange={(event) => {
                   setText(event.target.value);
-                  apply({}, event.target.value);
+                  show(values, event.target.value);
                 }}
                 className={fieldClass}
               />
@@ -148,11 +153,10 @@ export function DesignCard({ id, draft, room, zoom, number, onBox, onClose }: { 
                   value={values[property] ?? ""}
                   placeholder={original.computed[property]}
                   onChange={(event) => {
-                    const value = event.target.value;
-                    setValues((all) => ({ ...all, [property]: value }));
-                    const to = value.trim();
                     // Empty or as it was: the page's own value back.
-                    apply({ [property]: to && to !== original.computed[property] ? to : (original.inline[property] ?? "") });
+                    const next = { ...values, [property]: event.target.value };
+                    setValues(next);
+                    show(next, text);
                   }}
                   className={fieldClass}
                 />

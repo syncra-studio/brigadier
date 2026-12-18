@@ -140,6 +140,7 @@ type Args = {
   copy?: boolean;
   styles?: Record<string, string>;
   text?: string;
+  end?: "restore" | "keep";
 };
 
 export function installBrowserDevtools(): void {
@@ -164,14 +165,13 @@ export function installBrowserDevtools(): void {
         if (devToolsOpen(guest) || fronts.has(guest.id)) throw new Error("devtools_open");
         return pickOn(guest);
       case "pickOff":
-        pickOff(guest);
-        return null;
+        return pickOff(guest).then(() => null);
       case "spot":
         return spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
       case "describe":
         return describePicked(guest, args.node ?? 0);
       case "design":
-        return design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text);
+        return design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text, args.end);
       case "scroll":
         return scrollOf(guest);
       case "wheel":
