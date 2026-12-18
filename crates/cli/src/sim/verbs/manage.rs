@@ -108,7 +108,7 @@ pub(super) fn remove(
     here: &dyn Fn() -> bool,
 ) -> Result<String, String> {
     let lease = holder::active_lease(data, &d.udid).filter(|c| c != chat);
-    if let Some(other) = lease.or(holder::holder(&d.udid).filter(|h| h != me)) {
+    if let Some(other) = lease.or_else(|| holder::blocking_holder(me, chat, &d.udid)) {
         return Err(format!(
             "Not sent: {} is in use by {}; it can be {}d once that session lets it go.",
             d.name,

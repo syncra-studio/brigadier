@@ -74,7 +74,7 @@ pub(super) fn device(
     let boot = w.verb == "boot";
     let kinds = |x: &&Device| !boot || kind.is_empty() || fits(x);
     // A boot passes over the chat's device another of its agents drives: it boots another.
-    let others = |x: &&Device| boot && holder::holder(&x.udid).is_some_and(|h| h != me);
+    let others = |x: &&Device| boot && holder::blocking_holder(me, chat, &x.udid).is_some();
     let driven: Vec<&Device> = all.iter().filter(|x| held(x) && kinds(x)).collect();
     let mine_all: Vec<&Device> = (all.iter())
         .filter(|x| leased(x) && kinds(x) && !others(x))
@@ -152,13 +152,13 @@ pub(super) fn device(
 
 /// Whether `x` is free to `me` in `chat`: no other agent drives it, no other working chat holds it.
 fn free(data: &Path, me: &str, chat: &str, x: &Device) -> bool {
-    holder::holder(&x.udid).is_none_or(|h| h == me)
+    holder::blocking_holder(me, chat, &x.udid).is_none()
         && holder::active_lease(data, &x.udid).is_none_or(|c| c == chat)
 }
 
 /// Who keeps `x` from `me`, in words, if anyone.
 fn holder_of(data: &Path, rows: &[Value], me: &str, chat: &str, x: &Device) -> Option<String> {
-    let other = (holder::holder(&x.udid).filter(|h| h != me))
+    let other = holder::blocking_holder(me, chat, &x.udid)
         .or_else(|| holder::active_lease(data, &x.udid).filter(|c| c != chat))?;
     Some(super::place::who(data, rows, me, chat, &other))
 }

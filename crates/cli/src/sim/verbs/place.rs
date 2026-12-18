@@ -58,7 +58,7 @@ fn kept(data: &Path, me: &str, d: &Device) -> String {
 /// chat's, unless another session drives it now.
 pub(super) fn release(data: &Path, chat: &str, me: &str, d: &Device) -> Result<String, String> {
     use crate::sim::holder;
-    if holder::holder(&d.udid).is_some_and(|h| h != me) {
+    if holder::blocking_holder(me, chat, &d.udid).is_some() {
         return Err(format!(
             "Not sent: another session drives {} now; release it once its turn ends.",
             d.name

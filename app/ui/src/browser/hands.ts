@@ -1,11 +1,12 @@
 // An agent's hands on a page (agent.ts's calls): the script looks, the cursor glides to what it found, and real input
 // goes in under the focus guard. The main process holds the debugger (main's browser/browserAgent.ts).
 import { unseenBy } from "./agent-load";
+import { devOf } from "./dev";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentPage, focusPage, loadPage, pageBounds, setPageAwake } from "./layer";
 import { dropOverlay, glideTo, pressAt, raiseShield } from "./overlay";
 import { takeBackTab } from "./give";
-import { devToolsOpen, driverOf, isPaused, userUsed } from "./pause";
+import { devToolsOpen, driverOf, isPaused, tellSeen, userUsed } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 type Answer = Record<string, unknown>;
@@ -34,6 +35,9 @@ const isWaiting = (answer: unknown): answer is Waiting => Boolean((answer as { w
 
 /** The wait of an action that starts now. */
 export const waitFrom = (id: string): Wait => ({ until: Date.now() + WAIT_MS, generation: agentPage(id).generation });
+
+/** Page pixels to the guest's input pixels: its zoom, times the scale Device sizes shows a tab's page at. */
+const scaleOf = (id: string) => agentPage(id).zoom * (isWindow(id) ? 1 : devOf(id).deviceScale || 1);
 
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
 
@@ -138,7 +142,7 @@ const pointOf = (answer: unknown) => (answer as { point?: Point } | null)?.point
 
 /** The cursor goes to what a key, a scroll or a script reached, beside the action: nothing waits for it. */
 function show<T>(id: string, op: Answer, answer: T, at = (answer as { seen?: { x: number; y: number } } | null)?.seen): T {
-  const { zoom } = agentPage(id);
+  const zoom = scaleOf(id);
   if (at && !overtaken(id)) void glideTo(id, String(op.label ?? "Brigadier"), { x: at.x * zoom, y: at.y * zoom });
   return answer;
 }
@@ -153,12 +157,13 @@ export async function agentRun(id: string, op: Answer, wait = waitFrom(id)): Pro
 
 async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promise<unknown> {
   const { guest, element, zoom } = agentPage(id);
+  const scale = scaleOf(id);
   if (op.kind === "press") return press(id, op, wait);
   if (op.kind === "hover" || op.kind === "scroll") {
     const answer = op.kind === "hover" ? await ready(id, op, wait) : await script(guest, op);
     const point = pointOf(answer);
     if (!point) return show(id, op, answer);
-    const at = { x: point.x * zoom, y: point.y * zoom };
+    const at = { x: point.x * scale, y: point.y * scale };
     if (op.kind === "hover") await glideTo(id, String(op.label ?? "Brigadier"), at);
     const stop = stopOf(id, wait);
     if (stop) return stop;
@@ -173,7 +178,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   const point = pointOf(answer);
   if (!point) return answer;
 
-  await glideTo(id, String(op.label ?? "Brigadier"), { x: point.x * zoom, y: point.y * zoom });
+  await glideTo(id, String(op.label ?? "Brigadier"), { x: point.x * scale, y: point.y * scale });
   const stop = stopOf(id, wait);
   if (stop) return stop;
 
@@ -202,7 +207,8 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
  * before the last look at where and what the control is, and nothing moves between that look and the press.
  */
 async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise<unknown> {
-  const { guest, element, zoom } = agentPage(id);
+  const { guest, element } = agentPage(id);
+  const zoom = scaleOf(id);
   let at = from;
   for (let follows = 0; ; follows++) {
     await agent({ call: "hover", guest, x: at.x * zoom, y: at.y * zoom });
@@ -253,6 +259,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
 export async function agentDrive(id: string, on: boolean, resumed = false, stale = () => false): Promise<void> {
   if (!on) {
     dropOverlay(id, true);
+    tellSeen(id);
     setPageAwake(id, false);
     const page = maybePage(id);
     if (!page || stale()) return;
@@ -269,6 +276,7 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
   raiseShield(id, element, pageBounds(id), () => {
     // Take over: the tab is the user's until they hand it back, and so is the keyboard.
     dropOverlay(id);
+    tellSeen(id);
     userUsed(id);
     element.focus();
   }, ({ x, y, deltaX, deltaY }) => void agent({ call: "wheel", guest: page.guest, x, y, deltaX, deltaY }), () => {
@@ -276,6 +284,7 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
     const owner = driverOf(id);
     if (owner) takeBackTab(owner.session, id);
   });
+  tellSeen(id);
   if (!resumed) return;
   // Continue: the hold comes back as it was, and refs from before the user's turn mean nothing now.
   await agent({ call: "attach", guest: page.guest });

@@ -2256,21 +2256,22 @@
   font-size: var(--text-xs);
 }
 /* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
-   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. An add tile over the count
-   (data-more) takes the last row's free slot, or with none a narrow one every row makes room for, so nothing under
-   them moves. sidebar/tile-drag.ts moves each tile to its slot. */
+   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
+   tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--spacing) * 2);
   container-type: inline-size;
+  /* The column's gap above it (sidebar.tsx gap-2.5) is its own, so a drop there stays on it as it grows. */
+  margin-top: calc(var(--spacing) * -2.5);
+  padding-top: calc(var(--spacing) * 2.5);
   & > * {
     --tiles-most: 4;
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
-    --tiles-free: min(1, var(--tiles-rows) * var(--tiles-across) - var(--tiles));
-    --tiles-slot: calc((100cqw - var(--tiles-room, 0px) - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
+    --tiles-slot: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
     flex: none;
     width: var(--tiles-slot);
     @container (width < 13.25rem) {
@@ -2283,11 +2284,9 @@
       --tiles-most: 1;
     }
   }
-  &[data-more]:has(> [data-tile-slot="add"]) > * {
-    --tiles-room: calc((1 - var(--tiles-free)) * var(--spacing) * 7.25);
-  }
-  &[data-more] > [data-tile-slot="add"] {
-    width: calc(var(--tiles-free) * var(--tiles-slot) + (1 - var(--tiles-free)) * var(--spacing) * 5);
+  /* With none shown, still a place to drop one: the gap above, and none below. */
+  &:not(:has(> :not([hidden]))) {
+    margin-bottom: calc(var(--spacing) * -2.5);
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
   & > [data-lifted] > * {
@@ -2324,20 +2323,6 @@
   &[aria-current="page"] {
     background-color: var(--color-fill-active);
     color: var(--color-foreground);
-  }
-  &[data-pin-add] {
-    background-color: transparent;
-    border: 1px dashed var(--color-input);
-    color: var(--color-faint-foreground);
-    & > svg {
-      width: var(--spacing-icon-md);
-      height: var(--spacing-icon-md);
-    }
-    &:hover,
-    &[aria-expanded="true"] {
-      background-color: var(--color-fill);
-      color: var(--color-foreground);
-    }
   }
   &:focus-visible {
     @apply focus-ring;

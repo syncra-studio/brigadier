@@ -47,6 +47,11 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
                                fills a saved credential privately by reference; the secret never enters chat
   subprofile create [name] | list | remove ID
                                creates an isolated temporary cookie jar (use with `open --new --subprofile ID`)
+  resize <device | WxH | reset>
+                               lays your tab's page out at a size, as Brigadier's Device sizes: iphone-se, iphone,
+                               iphone-pro-max, pixel, ipad, ipad-pro, laptop, laptop-large, desktop, or WxH (100 to
+                               4000); reset gives it the tab's size again. Use it for responsive layouts, never
+                               window.open or a pop-up window
   show                         brings the tab to the front, when the user asks to see it (not from a worker)
   close                        closes your tab, or your worker's tab waiting for user help.
                                If the user already used a tab waiting for help, it stays open as theirs.
@@ -181,8 +186,13 @@ fn tabs_text(data: &Path, me: &str, r: &Value) -> String {
                 (_, true) => ", with no tab: never shown to the user",
                 _ => "",
             };
+            let d = &t["device"];
+            let size = match d["name"].as_str() {
+                Some(name) => format!(", as {name} {}×{}", d["width"], d["height"]),
+                None => String::new(),
+            };
             format!(
-                "{} · {title} — {} · {whose}{now}{front}{window}",
+                "{} · {title} — {} · {whose}{now}{front}{window}{size}",
                 s("id"),
                 s("url")
             )
@@ -276,6 +286,13 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
                 "Still paused: the user is using {tab}, so nothing was done. The tab goes on when they hand it back; try again then, or do something else meanwhile."
             ));
         }
+        "resized" => match result["device"]["name"].as_str() {
+            Some(name) => format!(
+                "{tab} is laid out as {name}, {}×{} CSS pixels. Snapshot or screenshot it to see.",
+                result["device"]["width"], result["device"]["height"]
+            ),
+            None => format!("{tab} has its tab's own size again."),
+        },
         "evaluated" => format!("{tab} — {}\n\n{}", s("url"), s("text")),
         "events" => events_text(&tab, &result),
         "needsApproval" => return refuse("This needs the user's yes first; nothing was done."),

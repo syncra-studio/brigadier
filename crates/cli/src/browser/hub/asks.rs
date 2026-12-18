@@ -126,6 +126,12 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
             }
         }
         "tabs" => none().map(|()| json!({"op": "tabs"}))?,
+        "resize" => {
+            let mut op = size_of(&w.rest)?;
+            op["op"] = "resize".into();
+            op["tab"] = tab()?.into();
+            op
+        }
         // Hands the agent's tab to the user for what only they do; their Done hands it back [D781].
         "ask" => {
             let what: String = one("what the user should do there, in quotes")?
@@ -184,6 +190,53 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
             )));
         }
     })
+}
+
+/// Brigadier's Device sizes (the app's dev.ts), by the names an agent may give each.
+const DEVICES: [(&str, &[&str]); 9] = [
+    ("iPhone SE", &["iphone-se", "phone-se"]),
+    ("iPhone 16", &["iphone-16", "iphone", "phone"]),
+    (
+        "iPhone 16 Pro Max",
+        &["iphone-16-pro-max", "iphone-pro-max"],
+    ),
+    ("Pixel 9", &["pixel-9", "pixel", "android"]),
+    ("iPad Mini", &["ipad-mini", "ipad", "tablet"]),
+    ("iPad Pro 12.9\"", &["ipad-pro", "ipad-pro-12.9"]),
+    ("Laptop", &["laptop"]),
+    ("Laptop, large", &["laptop-large"]),
+    ("Desktop", &["desktop"]),
+];
+
+/// What `resize` lays the page out as: a device by name, a width and height, or the tab again.
+fn size_of(rest: &[&str]) -> Result<Value, Value> {
+    let px = |s: &str| (s.trim().parse::<u32>().ok()).filter(|n| (100..=4000).contains(n));
+    if let [w, h] = rest
+        && let (Some(w), Some(h)) = (px(w), px(h))
+    {
+        return Ok(json!({"width": w, "height": h}));
+    }
+    let said = rest.join(" ").to_lowercase().replace(['"', '\'', ','], "");
+    let name = (said.split([' ', '-', '_']).filter(|p| !p.is_empty()))
+        .collect::<Vec<_>>()
+        .join("-");
+    if matches!(name.as_str(), "reset" | "off" | "default") {
+        return Ok(json!({"reset": true}));
+    }
+    if let Some((w, h)) = name.split_once(['x', '×'])
+        && let (Some(w), Some(h)) = (px(w), px(h))
+    {
+        return Ok(json!({"width": w, "height": h}));
+    }
+    match DEVICES
+        .iter()
+        .find(|(_, names)| names.contains(&name.as_str()))
+    {
+        Some((device, _)) => Ok(json!({"device": device})),
+        None => Err(refuse(
+            "`brigadier browser resize` takes a device (iphone-se, iphone, iphone-pro-max, pixel, ipad, ipad-pro, laptop, laptop-large, desktop), a width and height from 100 to 4000 as WxH, or reset.",
+        )),
+    }
 }
 
 /// The call an op is, for a yes to hold for it alone: clicks, typing, scripts and leaving a page.

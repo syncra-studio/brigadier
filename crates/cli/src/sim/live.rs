@@ -114,14 +114,10 @@ pub(super) fn tell(udid: &str, frame: Value) {
 }
 
 fn state(udid: &str) -> Value {
-    match taken(udid) {
-        true => {
-            json!({"kind": "paused", "driver": holder::holder(udid).or_else(|| holder::lease_of(udid)).unwrap_or_default()})
-        }
-        false => match holder::holder(udid) {
-            Some(driver) => json!({"kind": "live", "driver": driver}),
-            None => json!({"kind": "live"}),
-        },
+    match (taken(udid), holder::holder(udid)) {
+        (true, driver) => json!({"kind": "paused", "driver": driver.unwrap_or_default()}),
+        (false, Some(driver)) => json!({"kind": "live", "driver": driver}),
+        (false, None) => json!({"kind": "live"}),
     }
 }
 

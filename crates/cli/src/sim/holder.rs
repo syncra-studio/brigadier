@@ -27,6 +27,15 @@ pub(super) fn one_at_a_time(udid: &str) -> Arc<Mutex<()>> {
 struct Hold {
     runner: String,
     chat: String,
+    /// A lead's boot, install or launch: its own chat's workers take the device over from it.
+    soft: bool,
+}
+
+impl Hold {
+    /// Whether this drive keeps `me` (in `chat`) off: another's, but a soft one gives way to its chat.
+    fn keeps_off(&self, me: &str, chat: &str) -> bool {
+        self.runner != me && !(self.soft && self.chat == chat)
+    }
 }
 
 /// Device UDID to the agent session actively driving it this turn.
@@ -140,9 +149,9 @@ pub(super) fn idle(data: &Path, me: &str) {
     }
 }
 
-/// Whether an agent has `udid` now: one drives it this turn, or its working chat leases it.
+/// Whether an agent drives `udid` this turn: an idle chat's lease, its workers busy elsewhere, is the owner's.
 pub(super) fn driven(udid: &str) -> bool {
-    holder(udid).is_some() || lease_of(udid).is_some()
+    holder(udid).is_some()
 }
 
 /// Home drafts (`@home`, `@home:...`) and empty keys never hold blocking leases across sessions.
@@ -162,6 +171,13 @@ fn session_live(data: &Path, id: &str) -> bool {
 /// Active driver (`runner`) for `udid`, if an agent is mid-turn on it.
 pub(super) fn holder(udid: &str) -> Option<String> {
     lock(&HELD).as_ref()?.get(udid).map(|h| h.runner.clone())
+}
+
+/// The agent whose drive keeps `me` (in `chat`) off `udid`, if any.
+pub(super) fn blocking_holder(me: &str, chat: &str, udid: &str) -> Option<String> {
+    let held = lock(&HELD);
+    let h = held.as_ref()?.get(udid)?;
+    h.keeps_off(me, chat).then(|| h.runner.clone())
 }
 
 /// The working chat whose lease keeps others off `udid`, if any (without disk check).
@@ -201,7 +217,7 @@ pub(super) fn active_lease(data: &Path, udid: &str) -> Option<String> {
 
 /// Who else has `udid` now: another working chat's lease, or another agent's drive.
 pub(super) fn other(data: &Path, me: &str, chat: &str, udid: &str) -> Option<String> {
-    (active_lease(data, udid).filter(|c| c != chat)).or_else(|| holder(udid).filter(|h| h != me))
+    (active_lease(data, udid).filter(|c| c != chat)).or_else(|| blocking_holder(me, chat, udid))
 }
 
 /// One taker at a time: whether a chat may have a device is decided and written as one step.
@@ -226,10 +242,16 @@ fn lease(chat: &str, udid: &str) -> bool {
             .is_none_or(|was| was != chat)
 }
 
-/// Active turn drive for `me` (in `chat`) on `udid`, unless another agent is driving it or another
-/// working chat holds its lease. Also establishes `chat`'s sticky lease. Whether it newly took hold,
-/// or `me` turned to it from another device.
-pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool, String> {
+/// Active turn drive for `me` (in `chat`) on `udid`, `soft` for a lead's boot, install or launch,
+/// unless another agent is driving it or another working chat holds its lease. Also establishes
+/// `chat`'s sticky lease. Whether it newly took hold, or `me` turned to it from another device.
+pub(super) fn take(
+    data: &Path,
+    me: &str,
+    chat: &str,
+    udid: &str,
+    soft: bool,
+) -> Result<bool, String> {
     let (new_drive, new_lease, turned, new_work) = {
         let _one = lock(&TAKING);
         if let Some(other) = blocker(data, chat, udid) {
@@ -238,7 +260,7 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
         let mut held = lock(&HELD);
         let held = held.get_or_insert_default();
         if let Some(other) = held.get(udid)
-            && other.runner != me
+            && other.keeps_off(me, chat)
         {
             return Err(other.runner.clone());
         }
@@ -249,8 +271,11 @@ pub(super) fn take(data: &Path, me: &str, chat: &str, udid: &str) -> Result<bool
         let hold = Hold {
             runner: me.into(),
             chat: chat.into(),
+            soft,
         };
-        let new_drive = held.insert(udid.into(), hold).is_none();
+        let new_drive = held
+            .insert(udid.into(), hold)
+            .is_none_or(|h| h.runner != me);
         (new_drive, lease(chat, udid), turned, work(chat, me))
     };
     if new_drive || new_lease {
@@ -286,39 +311,20 @@ pub(super) fn followed(chat: &str, udid: &str) {
         .insert(chat.into(), udid.into());
 }
 
-/// Leases `udid` to `chat` (the owner attached it there, or a lead's boot, install or launch `by`
-/// it), unless another chat's agent works on it or drives it now. `by` works on it from then on.
-pub(super) fn take_lease(
-    data: &Path,
-    chat: &str,
-    udid: &str,
-    by: Option<&str>,
-) -> Result<(), String> {
-    if !real_session(chat) {
-        return Ok(());
-    }
-    let (changed, new_work) = {
-        let _one = lock(&TAKING);
-        if let Some(other) = blocker(data, chat, udid) {
-            return Err(other);
-        }
-        (lease(chat, udid), by.is_some_and(|me| work(chat, me)))
-    };
-    if changed {
-        super::live::held(udid);
-    }
-    if new_work {
-        tell_working(chat);
-    } else if changed {
-        super::views::tell_looking(udid);
-    }
-    Ok(())
-}
-
 /// Softly leases `udid` to `chat` when the user attaches it in `chat`'s view, if no other chat's
 /// agent works on it right now.
 pub(super) fn try_lease(data: &Path, chat: &str, udid: &str) {
-    let _ = take_lease(data, chat, udid, None);
+    if !real_session(chat) {
+        return;
+    }
+    let changed = {
+        let _one = lock(&TAKING);
+        blocker(data, chat, udid).is_none() && lease(chat, udid)
+    };
+    if changed {
+        super::live::held(udid);
+        super::views::tell_looking(udid);
+    }
 }
 
 /// `chat` releases its sticky lease on `udid` (tab closed, swapped away, or hidden).

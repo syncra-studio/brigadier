@@ -1,13 +1,12 @@
-import { type ComponentProps, type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 
-import { APP_PAGES, type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPagePin, findPin, placeOf } from "../../../shared/pins";
+import { type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { shownAddress } from "../browser/address";
 import { originOf, useBrowserPages } from "../browser/pages";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { bootOnShow } from "../device/live";
 import { toPanel, useDeviceName, useViews } from "../device/views";
-import { FileIcon } from "../icons/file-types";
 import { Chat } from "../icons/thread";
 import { Phone } from "../icons/settings";
 import { showProject } from "../projects/store";
@@ -15,16 +14,15 @@ import { prName, prPageHash, prPageOf } from "../pull-requests/route";
 import { settingsPage } from "../settings/pages";
 import { tabName } from "../shell/other-tab";
 import { ProjectBadge } from "./row";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemonProjects, useDaemonSpaces, useRow, useRows } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
-import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen } from "../icons";
+import { Folder as FolderIcon, Globe, PullRequestOpen } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
 import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
-import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, TAB_KINDS, tabsRead, useTabs } from "../shell/tab-store";
+import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, tabsRead, useTabs } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { useWaitingRuns } from "../scheduled/store";
@@ -33,7 +31,7 @@ import { LiveIcon } from "./live";
 import { usePinDrag } from "./pin-drag";
 import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
 import { SPRINGS, spring } from "./motion";
-import { pinPage, pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
+import { pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
 import { openFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
@@ -42,10 +40,10 @@ export { PageChip } from "./pins-look";
 
 // The sidebar's pinned places, the same in every project, as tiles; the list is pin-store.ts's, kept by Rust.
 
-type Offer = { key: string; place: Place; label: string; icon: ReactNode };
-const offerOf = (place: Place, label: string, icon: ReactNode): Offer => ({ key: `${place.kind}:${placeOf(place)}`, place, label, icon });
+type Offer = { key: string; place: Place; label: string };
+const offerOf = (place: Place, label: string): Offer => ({ key: `${place.kind}:${placeOf(place)}`, place, label });
 
-/** The places in front, offered as the + tile's Open now and as ⌘K's pin commands (pinCommands), as frontBranch feeds its PR commands. */
+/** The places in front, offered as ⌘K's pin commands (pinCommands), as frontBranch feeds its PR commands. */
 const offered: { current: Offer[] } = { current: [] };
 export const pinCommands = (): { id: string; title: string }[] => offered.current.map((each) => ({ id: `pin:${each.key}`, title: PIN_WORDS.pinCommand(each.label) }));
 /** Runs one of pinCommands'; false for any other command. */
@@ -56,7 +54,6 @@ export function runPinCommand(id: string): boolean {
   return true;
 }
 
-const ADD_SLOT = "add";
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
@@ -72,17 +69,6 @@ function WebFavicon({ src, className, fallback }: { src: string | null | undefin
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || src === failed) return fallback ?? <Globe className={className} />;
   return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => setFailed(src)} />;
-}
-
-function AddTileButton(props: ComponentProps<"button">) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<button type="button" data-pin-add aria-label={PIN_WORDS.addTooltip} className="sidebar-tile w-full" {...props} />}>
-        <Plus />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{PIN_WORDS.addTooltip}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 /** A count springs in as it comes. */
@@ -181,8 +167,8 @@ function PinTile({
 }
 
 /**
- * The sidebar's pinned places: rows of at most 4 that fill the width. A dashed add tile ends them while there are fewer
- * than 4, and else only while the pointer or the keyboard is on them, squeezed in where the last row is full.
+ * The sidebar's pinned places: rows of at most 4 that fill the width. Places come in by drag (pin-drag.ts), ⌘K or a
+ * context menu.
  */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
@@ -279,9 +265,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   };
 
   const { nav, lift, laid, out, zone, tileDrag } = usePinDrag(pins);
-  const [near, setNear] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const few = laid.length < 4;
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -300,43 +283,33 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   if (frontWebUrl && /^https?:\/\//i.test(frontWebUrl)) {
     const label = frontBrowser?.title?.trim() || shownAddress(frontWebUrl, false);
     const favicon = frontBrowser?.favicon ?? liveIconOf(frontWebUrl);
-    offers.push(offerOf({ kind: "web", url: frontWebUrl, label, ...(favicon ? { icon: favicon } : {}) }, label, <WebFavicon src={favicon} className="size-icon-md shrink-0 rounded-xs object-contain" />));
+    offers.push(offerOf({ kind: "web", url: frontWebUrl, label, ...(favicon ? { icon: favicon } : {}) }, label));
   } else if (activeNote) {
     const label = activeNoteTitle || UNTITLED_NOTE;
-    const icon = activeNoteEmoji ? <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">{activeNoteEmoji}</span> : <StickyNote />;
-    offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label, icon));
+    offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label));
   } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note") {
     const label = tabName(frontTab);
-    const Icon = TAB_KINDS[frontTab.kind].icon;
-    const icon = frontTab.kind === "file" ? <FileIcon name={label} /> : <Icon />;
-    offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label, icon));
+    offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }
-  if (frontPr) offers.push(offerOf({ kind: "pr", ref: frontPr, label: prName(frontPr) }, prName(frontPr), <PullRequestOpen />));
+  if (frontPr) offers.push(offerOf({ kind: "pr", ref: frontPr, label: prName(frontPr) }, prName(frontPr)));
   if (extensionRoute) {
     const label = extensions.detail!.replace(/^[^:]*:/, "").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
-    offers.push(offerOf({ kind: "settings", route: extensionRoute, label }, label, <Plugin />));
+    offers.push(offerOf({ kind: "settings", route: extensionRoute, label }, label));
   }
-  if (inTabsView && devices.views.active && deviceName) offers.push(offerOf({ kind: "device", device: devices.views.active, label: deviceName }, deviceName, <Phone />));
+  if (inTabsView && devices.views.active && deviceName) offers.push(offerOf({ kind: "device", device: devices.views.active, label: deviceName }, deviceName));
   const frontRow = active ? rows?.find((row) => row.id === active) : undefined;
-  if (inTabsView && frontRow) offers.push(offerOf({ kind: "session", session: frontRow.id, label: frontRow.title }, frontRow.title, <Chat />));
+  if (inTabsView && frontRow) offers.push(offerOf({ kind: "session", session: frontRow.id, label: frontRow.title }, frontRow.title));
   const project = inTabsView ? every.projects?.find((each) => each.id === frontProject) : undefined;
-  if (project) offers.push(offerOf({ kind: "project", project: project.id, label: project.name }, project.name, <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />));
-  if (currentAppPage) offers.push(offerOf({ kind: "page", page: currentAppPage }, appPageInfo(currentAppPage).label, pageIcon(currentAppPage)));
+  if (project) offers.push(offerOf({ kind: "project", project: project.id, label: project.name }, project.name));
+  if (currentAppPage) offers.push(offerOf({ kind: "page", page: currentAppPage }, appPageInfo(currentAppPage).label));
   const openNow = offers.filter((each) => !findPin(pins, each.place));
   offered.current = openNow;
-
-  const unpinnedPages = APP_PAGES.filter((each) => !findPagePin(pins, each.page) && !openNow.some((offer) => offer.key === `page:${each.page}`));
 
   return (
     <nav
       ref={nav}
       aria-label={PIN_WORDS.listLabel}
-      data-count={few ? laid.length + 1 : laid.length}
-      data-more={!few || undefined}
-      onPointerEnter={() => setNear(true)}
-      onPointerLeave={() => setNear(false)}
-      onFocus={() => setNear(true)}
-      onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || setNear(false)}
+      data-count={Math.max(1, laid.length)}
       className="sidebar-tiles shrink-0"
       {...zone}
     >
@@ -353,39 +326,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           drag={tileDrag(pin)}
         />
       ))}
-      {(few || near || adding) && (
-        <div data-tile-slot={ADD_SLOT}>
-          <DropdownMenu modal={false} open={adding} onOpenChange={setAdding}>
-            <DropdownMenuTrigger render={<AddTileButton />} />
-            <DropdownMenuContent align="start">
-              {openNow.length > 0 && (
-                <>
-                  <DropdownMenuLabel>{PIN_WORDS.openNow}</DropdownMenuLabel>
-                  {openNow.map((offer) => (
-                    <DropdownMenuItem key={offer.key} onClick={() => pinPlace(offer.place)}>
-                      {offer.icon}
-                      <span className="min-w-0 flex-1 truncate">{offer.label}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </>
-              )}
-              {openNow.length > 0 && unpinnedPages.length > 0 && <DropdownMenuSeparator />}
-              {unpinnedPages.length > 0 && (
-                <>
-                  <DropdownMenuLabel>{PIN_WORDS.pages}</DropdownMenuLabel>
-                  {unpinnedPages.map((each) => (
-                    <DropdownMenuItem key={each.page} onClick={() => pinPage(each.page)}>
-                      {pageIcon(each.page)}
-                      {each.label}
-                    </DropdownMenuItem>
-                  ))}
-                </>
-              )}
-              {openNow.length === 0 && unpinnedPages.length === 0 && <DropdownMenuItem disabled>{PIN_WORDS.nothingToPin}</DropdownMenuItem>}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
     </nav>
   );
 }

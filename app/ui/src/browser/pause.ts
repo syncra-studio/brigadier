@@ -5,6 +5,7 @@ import { toArgs } from "../session/queued";
 import { newId } from "../session/store";
 import { tabAnywhere } from "../shell/tab-store";
 import { agentPage } from "./layer";
+import { agentShields } from "./overlay";
 
 /**
  * The user's takeover of an agent's browser tab, ported from the old app's agentPause: the user's own input in the
@@ -146,6 +147,20 @@ const showing = new Set<string>();
 export function pageShows(id: string, shows: boolean): void {
   if (shows) showing.add(id);
   else showing.delete(id);
+  tellSeen(id);
+}
+
+type Shell = Window["brigadierShell"] & { tabSeen(guest: number, seen: boolean): void };
+
+/** Tells main whether the user sees tab `id`'s page with no agent's shield over it: only then do its popups show (main's guestPopups.ts). */
+export function tellSeen(id: string): void {
+  let guest: number;
+  try {
+    guest = agentPage(id).guest;
+  } catch {
+    return;
+  }
+  (window.brigadierShell as Shell).tabSeen(guest, showing.has(id) && !agentShields(id));
 }
 
 /**
