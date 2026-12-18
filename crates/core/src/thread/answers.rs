@@ -60,7 +60,7 @@ impl Thread {
     /// wake carries it on, so its words stay out of a later "Worked for".
     pub(super) fn spoke(&mut self) {
         match self.open.as_mut() {
-            Some(o) => o.spoke |= !o.quiet,
+            Some(o) => o.spoke |= o.own_words(),
             None => self.ended.iter_mut().for_each(|o| o.spoke = true),
         }
     }

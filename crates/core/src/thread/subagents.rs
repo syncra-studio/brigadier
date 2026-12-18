@@ -93,7 +93,12 @@ impl Thread {
             if let Some(kept) = w["kept"].as_array_mut() {
                 kept.retain(|v| v.as_u64() != Some(n));
             }
-            if after != before {
+            // One still running when its block settled sat outside its folds: the nearest takes it.
+            let shows = |g: &u64| {
+                let r = &self.items[*g as usize - 1];
+                r["hidden"] != true && r["turnId"] == turn.as_str()
+            };
+            if take_in(&mut self.work[i], n, shows) || after != before {
                 self.sent_work = self.sent_work.min(i);
             }
         }
@@ -172,14 +177,7 @@ impl Thread {
     /// D124]. A reply it cut mid-way, only its divider or thinking (its group too) after it, stays
     /// out of the fold with the carry-on that finishes it: one reply under "Worked for" [D118].
     pub(super) fn hold_cut(&mut self, mut o: Open) {
-        let mid = |n: u64| {
-            let row = &self.items[n as usize - 1];
-            o.kept.contains(&n)
-                || super::project::always_kept(row)
-                || row["hidden"] == true
-                || matches!(row["kind"].as_str(), Some("reasoning" | "compaction"))
-                || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
-        };
+        let mid = |n: u64| o.kept.contains(&n) || passes(&self.items[n as usize - 1]);
         if let Some(answer) = (o.answer).filter(|&a| (a + 1..=self.items.len() as u64).all(mid)) {
             o.kept.push(answer);
         }
@@ -194,14 +192,7 @@ impl Thread {
     pub(super) fn rejoin(&mut self, mut o: Open) {
         // A reply a Stop or a cut left mid-way, nothing after it but lines and thinking, is
         // finished by the carry-on's text in the same row: one reply [D124, D154].
-        let mid = |n: u64| {
-            let row = &self.items[n as usize - 1];
-            o.kept.contains(&n)
-                || super::project::always_kept(row)
-                || row["hidden"] == true
-                || matches!(row["kind"].as_str(), Some("reasoning" | "compaction"))
-                || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
-        };
+        let mid = |n: u64| o.kept.contains(&n) || passes(&self.items[n as usize - 1]);
         // Not a model picked mid-turn: its carry-on starts under the divider, where it was picked [D124, D362].
         let cut = (o.cut() && !self.fold.switched)
             || matches!(o.stop.0.as_deref(), Some("user" | "lead"));
@@ -287,6 +278,54 @@ impl Thread {
             self.changed_turns.insert(at);
         }
     }
+}
+
+/// Takes row `n` into the fold of `work` nearest it, when it sat outside them all; the rows between,
+/// that `shows`, stay out of that fold as they showed. Whether it moved.
+fn take_in(work: &mut Value, n: u64, shows: impl Fn(&u64) -> bool) -> bool {
+    let span = |f: &Value| Some((f["folded"][0].as_u64()?, f["folded"][1].as_u64()?));
+    let Some(folds) = work["folds"].as_array_mut() else {
+        return false;
+    };
+    if (folds.iter().filter_map(span)).any(|(a, b)| (a..=b).contains(&n)) {
+        return false;
+    }
+    let near = (folds.iter_mut().filter_map(|f| span(f).map(|s| (f, s))))
+        .min_by_key(|(_, (a, b))| a.abs_diff(n).min(b.abs_diff(n)));
+    let Some((f, (a, b))) = near else {
+        return false;
+    };
+    let gap: Vec<Value> = (if n < a { n + 1..a } else { b + 1..n })
+        .filter(shows)
+        .map(Value::from)
+        .collect();
+    f["folded"] = json!([a.min(n), b.max(n)]);
+    keep(&mut f["kept"], &gap);
+    keep(&mut work["kept"], &gap);
+    if let Some((lo, hi)) = span(work) {
+        work["folded"] = json!([lo.min(n), hi.max(n)]);
+    }
+    true
+}
+
+fn keep(kept: &mut Value, gap: &[Value]) {
+    if let Some(k) = kept.as_array_mut() {
+        k.extend_from_slice(gap);
+        k.sort_by_key(Value::as_u64);
+        k.dedup();
+    }
+}
+
+/// A row a cut reply's carry-on may pass over to finish it: Brigadier's own lines, notices and
+/// cards, thinking, what nobody sees. Never the user's words, a question, an approval or a mockup:
+/// text after those is a reply of its own.
+fn passes(row: &Value) -> bool {
+    row["hidden"] == true
+        || matches!(
+            row["kind"].as_str(),
+            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui")
+        )
+        || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
 }
 
 /// The subagent row's steps, made on its first.

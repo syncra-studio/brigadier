@@ -100,6 +100,12 @@ impl Open {
     fn cut(&self) -> bool {
         self.stop.0.as_deref() == Some("rebirth")
     }
+
+    /// Its words count as its own: not quiet, or quiet whole, where they show if anything the
+    /// user should see un-quiets it. Only a wake's quiet part inside a block never does [D329].
+    fn own_words(&self) -> bool {
+        !self.quiet || self.quiet_at <= self.from
+    }
 }
 
 /// Saved whole with its rows apart (`saved`); what only says what changed since the last send isn't.
@@ -420,11 +426,15 @@ impl Thread {
     }
 
     fn end_children(&mut self, progress: &str, ts: u64) {
-        for (_, at) in std::mem::take(&mut self.children) {
+        // All end before any block they held settles, so none folds with one still running.
+        let ended: Vec<usize> = std::mem::take(&mut self.children).into_values().collect();
+        for &at in &ended {
             self.items[at]["progress"] = progress.into();
             self.items[at]["endedAt"] = ts.into();
             subagents::settle(&mut self.items[at], progress);
             self.changed_items.insert(at);
+        }
+        for at in ended {
             self.helper_ended(at, ts);
         }
     }
