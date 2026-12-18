@@ -127,9 +127,7 @@ impl Thread {
                 let Some(at) = self.row_of(&turn, &str_of("id")) else {
                     return;
                 };
-                if self.children.remove(&str_of("id")).is_some() {
-                    self.helper_ended(at, item["at"].as_u64().unwrap_or(ts));
-                }
+                let child = self.children.remove(&str_of("id")).is_some();
                 let stopped = self.stopping() || self.items[at]["progress"] == "cancelled";
                 let progress = match item["ok"] == true {
                     true => "done",
@@ -163,6 +161,9 @@ impl Thread {
                     _ => {}
                 }
                 row["progress"] = progress.into();
+                if child {
+                    self.helper_ended(at, ended);
+                }
                 self.step_changed(at);
             }
             "question" => {

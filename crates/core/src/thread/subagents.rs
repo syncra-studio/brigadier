@@ -175,6 +175,7 @@ impl Thread {
         let mid = |n: u64| {
             let row = &self.items[n as usize - 1];
             o.kept.contains(&n)
+                || super::project::always_kept(row)
                 || row["hidden"] == true
                 || matches!(row["kind"].as_str(), Some("reasoning" | "compaction"))
                 || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
@@ -196,6 +197,7 @@ impl Thread {
         let mid = |n: u64| {
             let row = &self.items[n as usize - 1];
             o.kept.contains(&n)
+                || super::project::always_kept(row)
                 || row["hidden"] == true
                 || matches!(row["kind"].as_str(), Some("reasoning" | "compaction"))
                 || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
@@ -218,7 +220,7 @@ impl Thread {
         // Its "You stopped" line would sit under the one reply, its pause a wait in its header.
         for at in o.joins.as_ref().map_or(self.items.len(), |j| j.0 as usize)..self.items.len() {
             if self.items[at]["reason"] == "stopped" {
-                self.items[at]["hidden"] = true.into();
+                self.hide(at);
                 self.changed_items.insert(at);
             }
         }

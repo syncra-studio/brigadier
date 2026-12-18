@@ -16,7 +16,7 @@ impl Thread {
         // A repeat Brigadier answers itself never shows: its step runs on as if never asked [D391].
         if to == Some("brigadier") {
             self.items[at]["to"] = "brigadier".into();
-            self.items[at]["hidden"] = true.into();
+            self.hide(at);
             return self.resume_group();
         }
         self.approval_tool(at, None);
@@ -369,14 +369,17 @@ impl Thread {
         let inside = self.items[at]["to"] != "parent" && self.items[tool]["kind"] != "childAgent";
         if let (Some(_), true) = (allowed, inside) {
             self.items[tool]["approval"] = self.items[at]["request"].clone();
-            self.items[at]["hidden"] = true.into();
+            self.hide(at);
             self.changed_items.insert(at);
             self.resume_group();
         } else if allowed.is_some() && tool < at {
             self.break_group();
             return self.move_down(tool);
         }
-        self.items[tool]["hidden"] = allowed.is_none().into();
+        match allowed {
+            None => self.hide(tool),
+            Some(_) => self.items[tool]["hidden"] = false.into(),
+        }
         self.step_changed(tool);
     }
 
@@ -392,7 +395,7 @@ impl Thread {
         });
         if let Some(a) = ask {
             row["approval"] = self.items[a]["request"].clone();
-            self.items[a]["hidden"] = true.into();
+            self.hide(a);
             self.changed_items.insert(a);
             self.resume_group();
         }

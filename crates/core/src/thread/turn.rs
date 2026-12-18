@@ -101,6 +101,7 @@ impl Thread {
             wait: None,
             waited: 0,
             waits: vec![],
+            idle: vec![],
             kept: vec![],
             answers: Default::default(),
             denials: vec![],
