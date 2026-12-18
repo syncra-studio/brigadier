@@ -324,6 +324,7 @@ fn sent(
     if running && f.child.as_ref().is_some_and(|c| c.backend != b) {
         return json!({"ok": false, "result": "refused", "error": "another backend's process is running; stop it first"});
     }
+    recover::given(spec, f, origin, text, command);
     let refolded;
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
@@ -383,7 +384,7 @@ fn sent(
                 ..run.clone()
             };
             crate::summary::mark(&mut run, origin);
-            bytes += &a.encode(&run, text);
+            bytes += &a.encode(&run, &sent);
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
                 req["spawn"] = spawn.into();

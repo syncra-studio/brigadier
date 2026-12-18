@@ -20,7 +20,7 @@ type Caps = [usize; 4];
 const LEAN: Caps = [10_000, 54_000, 18_000, 6_000];
 const WIDE: Caps = [24_000, 120_000, 64_000, 16_000];
 /// A post-compaction recovery's, and its most in tokens (about 16 KB lean, 48 KB wide).
-const RECOVERY_LEAN: Caps = [6_000, 4_000, 4_000, 4_000];
+const RECOVERY_LEAN: Caps = [6_000, 4_000, 4_000, 8_000];
 const RECOVERY_WIDE: Caps = [16_000, 16_000, 12_000, 10_000];
 const RECOVERY: (usize, usize) = (5_000, 16_000);
 /// What fitting never takes a section's cap below: the rules' and live state's core.
@@ -304,14 +304,19 @@ pub(super) fn packet(
 /// proportion to their caps, then the rules and live state down to their floors; none only when
 /// even the floors don't fit.
 fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
+    let (mut was, mut grow) = (usize::MAX, 1);
     for _ in 0..32 {
         let out = draw(caps);
         let used = super::estimate::tokens(&out);
         if used <= room {
             return Some(out);
         }
+        // A cap above what its section holds frees nothing: each pass that didn't shrink it
+        // steps twice as far.
+        grow = if used < was { 1 } else { grow * 2 };
+        was = used;
         // About three characters a token, and a margin so it settles in a few passes.
-        let over = (used - room) * 3 + 256;
+        let over = ((used - room) * 3 + 256).saturating_mul(grow);
         let spare: [usize; 4] = std::array::from_fn(|i| caps[i].saturating_sub(FLOORS[i]));
         let group = [[1, 2], [0, 3]]
             .into_iter()

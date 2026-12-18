@@ -292,6 +292,11 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
     // Given once per compaction: Brigadier's next turn doesn't give it again [send::recover].
     open::recall_given(spec, f);
+    recovered(spec, f)
+}
+
+/// `recall`'s words, without noting them given.
+pub(crate) fn recovered(spec: &Spec, f: &Fold) -> io::Result<String> {
     if skeleton::on() {
         let p = past(spec, false)?;
         return Ok(skeleton::recovery(spec, f, &p));
