@@ -151,6 +151,28 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
         .collect()
 }
 
+/// Where the compactions whose recovery went in are noted, in the session's folder.
+const RECALLED: &str = "recalled.json";
+
+/// How many of this conversation's compactions had their recovery put back, by its CLI's own hook
+/// or Brigadier's next turn; none for another conversation's. A hook runs at its compaction's end,
+/// which the fold may not have read yet: one ahead counts, more is stale.
+pub(crate) fn recalled(spec: &Spec, f: &fold::Fold) -> u64 {
+    let v: Value = (std::fs::read(spec.dir.join(RECALLED)).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let n = (v["done"].as_u64()).filter(|_| v["generation"] == f.generation);
+    n.filter(|&n| n <= f.cycle.done + 1).unwrap_or(0)
+}
+
+/// Notes the newest compaction's recovery as given: the one the fold read, or the one ending now.
+pub(crate) fn recall_given(spec: &Spec, f: &fold::Fold) {
+    let n = recalled(spec, f).max(f.cycle.done.saturating_sub(1)) + 1;
+    let v = serde_json::json!({"generation": f.generation, "done": n});
+    // A lost write only gives the recovery once more.
+    let _ = crate::write_atomic(&spec.dir.join(RECALLED), v.to_string().as_bytes());
+}
+
 /// The user's `!` commands still running, by their marks: the line and its terminal.
 pub(super) fn commands(spec: &Spec) -> Vec<(String, String)> {
     let marks = std::fs::read_dir(spec.dir.join("commands"))

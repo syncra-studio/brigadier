@@ -282,7 +282,7 @@ fn sent(
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else {
-        (None, text.to_string())
+        (None, recover::recalled(spec, f, origin, text, command))
     };
     // Settings › Routing's rules hold at every launch: a model one bars is refused, an effort above
     // a cap runs at the cap; a turn already running goes on [D376, D388 Q9 Q10, D392 P9].

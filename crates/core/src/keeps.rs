@@ -6,10 +6,11 @@ use crate::handoff::estimate::tokens;
 use serde_json::Value;
 use std::path::Path;
 
-/// The most a line, and the whole list, may hold, in estimated tokens; and its lines.
+/// The most a line, and the whole list, may hold, in estimated tokens; and its lines. Past them a
+/// new line is refused with the usage, never dropped silently; every hand-off carries them all.
 pub const LINE: usize = 100;
-pub const ALL: usize = 2_000;
-pub const LINES: usize = 20;
+pub const ALL: usize = 6_000;
+pub const LINES: usize = 60;
 
 /// One kept line: its immutable id, its words, and when they were written (ms; 0 unknown).
 pub struct Line {
