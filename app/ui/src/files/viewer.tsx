@@ -91,6 +91,7 @@ export function FileViewer({
   active,
   onReveal,
   pdf,
+  video,
 }: {
   /** Whose checkout the file is in, so its relative links and images are its; left out for a file that isn't a checkout's. */
   owner?: string;
@@ -106,6 +107,8 @@ export function FileViewer({
   onReveal?: () => void;
   /** A PDF's own address (an attachment's); a checkout's PDF is read to show. */
   pdf?: string;
+  /** A video attachment's own address, played inline instead of "Binary file not shown". */
+  video?: string;
 }) {
   const file = read.state === "read" ? read.file : null;
   // A read that answers within a moment shows with no skeleton before it, as VS Code's does [D1310].
@@ -164,6 +167,10 @@ export function FileViewer({
       ) : /\.pdf$/i.test(path) && (pdf || target) ? (
         // By its name, as a PDF needn't hold a NUL for the binary test.
         <PdfFrame url={pdf} target={target} path={path} file={file} />
+      ) : video ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
+          <video src={video} controls playsInline className="max-h-full max-w-full rounded-control" />
+        </div>
       ) : file!.text === null ? (
         <p className="p-4 text-sm text-muted-foreground">Binary file not shown</p>
       ) : (

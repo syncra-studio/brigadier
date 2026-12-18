@@ -7,6 +7,7 @@ import { showToast } from "../components/toast";
 import { Check, ChevronRight, Copy, Download } from "../icons";
 import { Chat } from "../icons/thread";
 import { attachInto, fileAt } from "../session/files";
+import { HOME_DRAFT } from "../session/draft";
 
 /*
  * Device Hub's "Saved" banner: a screenshot or recording just saved, in its chat's folder or the captures cache (Rust's
@@ -87,10 +88,12 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
         else if (outcome === "close") leave(capture.id);
       })
       .catch(() => undefined);
+  const videoMime = capture.path.endsWith(".webm") ? "video/webm" : capture.path.endsWith(".mov") ? "video/quicktime" : "video/mp4";
   // Into the chat's composer by its path, as a file dropped there would be.
   const toChat = (path: string) => {
-    if (owner && attachInto(owner, [fileAt(path, video ? "" : "image/png")])) leave(capture.id);
+    if (owner && attachInto(owner, [fileAt(path, video ? videoMime : "image/png")])) leave(capture.id);
   };
+  const subtitle = saved ? W.savedToDesktop : copied ? W.copied : owner && owner !== HOME_DRAFT ? W.inChat : W.temporary;
   const thumb = "size-7 shrink-0 rounded-xs object-cover object-top ring-1 ring-border";
   const act = (label: string, onClick: () => void, icon: ReactNode) => (
     <button
@@ -120,12 +123,12 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
         void ask("menu")?.finally(() => onMenu(false));
       }}
       data-leaving={capture.leaving || undefined}
-      className="glass capture-banner pointer-events-auto flex h-12 max-w-full items-center gap-2.5 rounded-content-card ps-2.5 pe-3.5 select-none"
+      className="glass capture-banner pointer-events-auto flex h-12 max-w-full items-center gap-2 rounded-content-card ps-2 pe-2.5 select-none"
     >
       {video ? <video src={`${capture.url}#t=0.001`} muted playsInline preload="auto" className={thumb} /> : <img src={capture.url} alt="" draggable={false} className={thumb} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-label leading-4 font-semibold capture-banner-title">{W.saved(video)}</span>
-        <span className="truncate text-2xs leading-3.5 text-muted-foreground">{saved ? W.savedToDesktop : showIn}</span>
+        <span className="truncate text-2xs leading-3.5 text-muted-foreground">{subtitle}</span>
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
         {act(copied ? W.copied : W.copy, () => void ask("copy"), copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />)}
@@ -134,6 +137,7 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
       </div>
       <button
         type="button"
+        title={showIn}
         aria-label={showIn}
         onClick={() => void ask("reveal")}
         className="flex size-4.25 shrink-0 cursor-pointer items-center justify-center rounded-capsule bg-fill-active text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
