@@ -5,7 +5,8 @@ import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, u
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
-import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, sameAddress, scheduleAgentTabCleanup, waited, withPopups } from "./agent-extras";
+import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
+import { devOf } from "./dev";
 import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
@@ -227,7 +228,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
       const whose = { driver: each.driver ?? "", paused: isPaused(each.id), asked: Boolean(askedOf(each.id)) };
       const opened = windowsOf(each.id).map(({ id, title, url }) => ({ id, title, url, ...whose, front: false, window: true }));
       return [{ id: each.id, title: shown?.title ?? "", url: shown?.url || each.target || "", ...whose, front: active === each.id }, ...opened];
-    }), ...unseen].map(async (each) => ({ ...each, ...(await agentShown(each.id, each.url, each.title)) })));
+    }), ...unseen].map(async (each) => ({ ...each, device: devOf(each.id).device, ...(await agentShown(each.id, each.url, each.title)) })));
     return { result: "tabs", tabs };
   }
   const id = tabOf(String(op.tab)), unseen = unseenBy(id) === driver;
@@ -267,6 +268,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   if (!pageReady(tab.id)) {
     await openPage(owner, tab.id, browserPage(tab.id)?.url || tab.target || "about:blank", backgroundBounds());
     await loaded(tab.id);
+    await wakeDevice(tab.id);
     if (op.op === "close" && (isPaused(tab.id) || driverOf(tab.id)?.driver !== driver)) return perform({ op, owner, driver, label });
     if (!users && isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
   }
@@ -303,7 +305,7 @@ async function openUnseen(op: Op, owner: string, driver: string, label: string):
 /** The calls that only look, which work on any tab of the session. */
 const READ_ONLY = new Set(["read", "screenshot", "events", "wait"]);
 /** The calls a window a page opened doesn't take. */
-const TABS_ONLY = new Set(["navigate", "go", "eval", "ask", "show", "close"]);
+const TABS_ONLY = new Set(["navigate", "go", "eval", "ask", "show", "close", "resize"]);
 
 async function act(tab: string, op: Op, owner: string, label: string, driver: string): Promise<Result> {
   switch (op.op) {
@@ -417,6 +419,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       if (!typing) selectTab(owner, tab);
       return { result: "asked", tab };
     }
+    case "resize":
+      return runResize(tab, op);
     case "fillSecret":
       cancelTabCleanup(tab);
       return runFillSecret(tab, op, (id) => page(id, owner, driver));

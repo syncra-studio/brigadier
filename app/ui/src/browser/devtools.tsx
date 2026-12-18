@@ -65,6 +65,8 @@ function layerOver(box: BrowserBounds): boolean {
   return false;
 }
 
+const NO_ROOM = { width: 0, height: 0 };
+
 /** Around the tab's page area: where it is laid out as a device, and DevTools beside or below it. */
 export function BrowserDevFrame({ id, active, children }: { id: string; active: boolean; children: ReactNode }) {
   const { devtools, dock, share, device } = useBrowserDev(id);
@@ -72,11 +74,12 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
   const openInMain = id in useAgentPause().devtools;
   const stage = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const [room, setRoom] = useState(NO_ROOM);
 
+  // Only the tab in front measures: one behind it has no room, and its page keeps the scale it was laid out at.
   useLayoutEffect(() => {
     const element = stage.current;
-    if (!element || !device) return;
+    if (!element || !device || !active) return;
     const measure = () => {
       const { width, height } = boundsOf(element);
       setRoom({ width: width - 24, height: height - 24 });
@@ -84,14 +87,18 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [device]);
+    return () => {
+      observer.disconnect();
+      setRoom(NO_ROOM);
+    };
+  }, [device, active]);
 
+  const fits = active && (!device || (room.width > 0 && room.height > 0));
   const scale = device ? fitScale(device, room) : 1;
-  useDeviceSize(id, device, scale, ready);
+  useDeviceSize(id, device, scale, ready && fits);
   useEffect(() => {
-    changeDev(id, { deviceScale: device ? scale : 1 });
-  }, [id, device, scale]);
+    if (fits) changeDev(id, { deviceScale: device ? scale : 1 });
+  }, [id, device, scale, fits]);
 
   // The page area, as big as the device shows.
   useLayoutEffect(() => {

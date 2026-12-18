@@ -17,6 +17,7 @@ export const DOING: Record<string, string> = {
   wait: "Waiting for the page",
   screenshot: "Looking at the page",
   eval: "Running a script",
+  resize: "Resizing the page",
 };
 
 export function withDialogs(result: Result, answer: unknown): Result {

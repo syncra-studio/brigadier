@@ -39,6 +39,12 @@ export const DEVICE_SIZES: readonly DeviceSize[] = [
 
 export const CUSTOM_SIZE = "Custom";
 
+/** A named size, as `brigadier browser resize` gives it. */
+export const deviceByName = (name: string): DeviceSize | undefined => DEVICE_SIZES.find((each) => each.name === name);
+
+/** Any other size: a phone's or tablet's pixel ratio up to 768 wide, and the browser's own user agent, so no reload. */
+export const customDevice = (width: number, height: number): DeviceSize => ({ name: CUSTOM_SIZE, width, height, pixelRatio: width <= 768 ? 2 : 1, userAgent: null });
+
 export type PickedElement = {
   url: string;
   selector: string;
@@ -101,6 +107,12 @@ export const clearDevice = (id: string): Promise<boolean> => devtools("deviceCle
 export function fitScale(device: Pick<DeviceSize, "width" | "height">, room: { width: number; height: number }): number {
   if (room.width <= 0 || room.height <= 0) return 1;
   return Math.min(1, room.width / device.width, room.height / device.height);
+}
+
+/** Where a tab behind the user's lies as `device`: whole in the window's corner, so a picture of it is all of it. */
+export function hiddenDeviceBounds(device: DeviceSize): { scale: number; bounds: BrowserBounds } {
+  const scale = fitScale(device, { width: window.innerWidth, height: window.innerHeight });
+  return { scale, bounds: { x: 0, y: 0, width: Math.round(device.width * scale), height: Math.round(device.height * scale) } };
 }
 
 /** A picked element as the agent reads it in a message: what it is and where, never a value. */

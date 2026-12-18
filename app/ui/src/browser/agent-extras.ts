@@ -6,8 +6,9 @@ import { errorOf, failed, type Result } from "./agent-answer";
 import { loaded, settled, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentRun, agentShown } from "./hands";
-import { agentPage, focusPage } from "./layer";
-import { closeBrowserPage } from "./pages";
+import { applyDevice, changeDev, clearDevice, customDevice, deviceByName, devOf, type DeviceSize, fitScale, hiddenDeviceBounds } from "./dev";
+import { agentPage, type BrowserBounds, focusPage, go, pageBounds } from "./layer";
+import { closeBrowserPage, loadStarts } from "./pages";
 import { askedOf, isPaused } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
@@ -182,4 +183,56 @@ export function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
   if (typeof error === "object" && error && "message" in error) return String(error.message);
   return String(error);
+}
+
+/** A tab behind the user's lies at `bounds`: the next time it shows, its place on screen takes over. */
+function lay(tab: string, bounds: BrowserBounds): void {
+  const { element } = agentPage(tab);
+  if (element) Object.assign(element.dataset, { left: String(bounds.x), top: String(bounds.y), width: String(bounds.width), height: String(bounds.height) });
+}
+
+/** A page whose user agent changed loads again: the one way it learns it. */
+async function reloaded(tab: string, changed: boolean): Promise<void> {
+  if (!changed) return;
+  loadStarts(tab);
+  go(tab, "reload");
+  await loaded(tab);
+}
+
+/** Lays a page behind the user's out as `device`, whole in the window's corner, so its pictures are all of it. */
+async function layHidden(tab: string, device: DeviceSize): Promise<number> {
+  const { scale, bounds } = hiddenDeviceBounds(device);
+  lay(tab, bounds);
+  await reloaded(tab, await applyDevice(tab, device, scale));
+  return scale;
+}
+
+/** A page that slept wakes as its device: behind the user's, laid out here; on screen, its frame does it. */
+export async function wakeDevice(tab: string): Promise<void> {
+  const { device } = devOf(tab);
+  if (device && pageBounds(tab) === null) changeDev(tab, { deviceScale: await layHidden(tab, device) });
+}
+
+/**
+ * `resize`: the tab's page as a device, or as the tab again, as Device sizes lays it. Emulation goes first, so only this
+ * call reloads for a changed user agent; then Device sizes follows, and on screen fits it to the tab.
+ */
+export async function runResize(tab: string, op: Record<string, unknown>): Promise<Result> {
+  const device = op.reset ? null : typeof op.device === "string" ? deviceByName(op.device) : customDevice(Number(op.width), Number(op.height));
+  if (device === undefined) return failed(`There is no device ${String(op.device)}.`);
+  const shown = pageBounds(tab);
+  let scale = 1;
+  if (!device) {
+    if (!shown) lay(tab, backgroundBounds());
+    await reloaded(tab, await clearDevice(tab));
+  } else if (!shown) scale = await layHidden(tab, device);
+  else {
+    scale = devOf(tab).device ? devOf(tab).deviceScale : fitScale(device, shown);
+    await reloaded(tab, await applyDevice(tab, device, scale));
+  }
+  changeDev(tab, { device, deviceScale: scale });
+  // The tab's frame lays it out, and the page's media queries and resize listeners run, before it is read.
+  await Promise.race([new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), wait(500)]);
+  await wait(150);
+  return { result: "resized", tab, device: device && { name: device.name, width: device.width, height: device.height } };
 }
