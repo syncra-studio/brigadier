@@ -118,36 +118,48 @@ const ofSearch = (pr: PrRow, asked: boolean): LivePull => ({
   approved: pr.review === "approved",
 });
 
-/** Two reads of one pull request: the newer one's word, what it doesn't say from the other. */
-function merged(a: LivePull, b: LivePull): LivePull {
-  const [old, now] = (b.updatedAtMs ?? 0) > (a.updatedAtMs ?? 0) ? [a, b] : [b, a];
+/** `now`'s word over `old`'s, what it doesn't say from `old`. */
+function over(old: LivePull, now: LivePull): LivePull {
   const said = Object.fromEntries(Object.entries(now).filter(([, value]) => value != null)) as LivePull;
   // A search only says that checks fail; a chat's read says how many.
   return { ...old, ...said, failed: now.failed && Math.max(now.failed, old.failed) };
 }
 
+/** Two reads of one pull request: the newer one's word, what it doesn't say from the other. */
+const merged = (a: LivePull, b: LivePull) => ((b.updatedAtMs ?? 0) > (a.updatedAtMs ?? 0) ? over(a, b) : over(b, a));
+
 const MARKS: Record<string, string> = { pass: "success", fail: "failure", pending: "pending" };
 
 /**
- * A search's rows, each with the newer word on it a chat's read (`chats`) or its page's last read (`seen`) has, as a
- * live folder merges them; none added or dropped.
+ * A search's rows read at `foundAt`, each with the newer word on it a chat's read (`chats`) has, as a live folder merges
+ * them, then its page's last read (`seen`) if nothing read it since; none added or dropped.
  */
-export function freshRows(found: PrRow[], chats: Pick<Row, "id" | "prs">[], seen: PrRow[]): LivePull[] {
+export function freshRows(found: PrRow[], foundAt: number | null, chats: Pick<Row, "id" | "prs">[], seen: { row: PrRow; at: number }[]): LivePull[] {
   const newer = new Map<string, LivePull>();
-  const add = (pull: LivePull) => {
-    const was = newer.get(pull.ref.toLowerCase());
-    newer.set(pull.ref.toLowerCase(), was ? merged(was, pull) : pull);
-  };
-  for (const row of chats) for (const pr of row.prs?.prs ?? []) ofChat(pr, row.id).forEach((pull) => add({ ...pull, checks: pr.checks && MARKS[pr.checks.mark] }));
-  seen.forEach((pr) => add(ofSearch(pr, false)));
-  // A tie goes to the chat's or page's read, which is never older than the search's.
+  // When a chat's watch last read each.
+  const chatAt = new Map<string, number>();
+  for (const row of chats)
+    for (const pr of row.prs?.prs ?? [])
+      ofChat(pr, row.id).forEach((read) => {
+        // No checks at all isn't checks passed.
+        const pull = { ...read, checks: pr.checks?.all ? MARKS[pr.checks.mark] : null };
+        const key = pull.ref.toLowerCase();
+        const was = newer.get(key);
+        newer.set(key, was ? merged(was, pull) : pull);
+        chatAt.set(key, Math.max(chatAt.get(key) ?? 0, row.prs?.okAt ?? 0));
+      });
+  const pages = new Map(seen.map((each) => [each.row.ref.toLowerCase(), each]));
+  // A tie goes to the chat's read, which is never older than the search's.
   return found.map((pr) => {
-    const now = newer.get(pr.ref.toLowerCase());
-    return now ? merged(now, ofSearch(pr, false)) : ofSearch(pr, false);
+    const key = pr.ref.toLowerCase();
+    const chat = newer.get(key);
+    const row = chat ? merged(chat, ofSearch(pr, false)) : ofSearch(pr, false);
+    const page = pages.get(key);
+    return page && page.at > Math.max(foundAt ?? 0, chatAt.get(key) ?? 0) ? over(row, ofSearch(page.row, false)) : row;
   });
 }
 
-/** A PR's page read as a search row; its read's time is when it changed, so a search wins only once it changes again. */
+/** A PR's page read as a search row; when it changed isn't known, so it keeps the other reads'. */
 export function prRowOf(pr: PullRequest): PrRow | null {
   if (!pr.ref) return null;
   const of = (state: PullRequest["checks"][number]["state"]) => pr.checks.some((each) => each.state === state);
@@ -161,7 +173,6 @@ export function prRowOf(pr: PullRequest): PrRow | null {
     draft: pr.state === "draft",
     author: pr.openedBy,
     createdAtMs: pr.openedAtMs,
-    updatedAtMs: pr.checkedAtMs,
     head: pr.branch,
     base: pr.base,
     additions: pr.additions,

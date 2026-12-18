@@ -36,16 +36,17 @@ const askedAt = new Map<string, number>();
 // When a PR was last written to on its page: a read before it is stale.
 let wroteAt = 0;
 const writes = store(0);
-/** Each PR's last page read this run, as a row by its ref: what's done there shows in the lists at once. */
-const seen = store<Record<string, PrRow>>({});
+/** Each PR's last page read this run, as a row by its ref with when it was read: what's done there shows in the lists at once. */
+const seen = store<Record<string, { row: PrRow; at: number }>>({});
 
-/** PR page read `pr` as the lists' rows take it; one no newer than theirs is left. */
+/** PR page read `pr` as the lists' rows take it; one read no later than theirs is left. */
 export function sawPr(pr: PullRequest): void {
   const row = prRowOf(pr);
+  const at = pr.checkedAtMs ?? 0;
   if (!row) return;
   const key = row.ref.toLowerCase();
   const was = seen.get()[key];
-  if (!was || (row.updatedAtMs ?? 0) > (was.updatedAtMs ?? 0)) seen.set({ ...seen.get(), [key]: row });
+  if (!was || at > was.at) seen.set({ ...seen.get(), [key]: { row, at } });
 }
 
 /** A PR was written to on its page: the lists showing read again, the rest when next shown. */
@@ -55,13 +56,13 @@ export function prWritten(): void {
 }
 
 /** Rows with the newest word on each, as the live folders show them: a chat's watch read, or the PR page's last read. */
-export function useFresh(): (rows: PrRow[]) => LivePull[] {
+export function useFresh(): (rows: PrRow[], readAt?: number | null) => LivePull[] {
   const rows = useRows();
   const pages = seen.use();
   return useMemo(() => {
     const chats = (rows ?? []).filter((row) => row.prs?.prs.length && !row.archived);
     const read = Object.values(pages);
-    return (found: PrRow[]) => freshRows(found, chats, read);
+    return (found: PrRow[], readAt: number | null = null) => freshRows(found, readAt, chats, read);
   }, [rows, pages]);
 }
 

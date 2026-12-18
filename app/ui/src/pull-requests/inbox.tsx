@@ -77,7 +77,7 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
-    const rows = got && fresh(got.prs).filter((row) => !seen.has(row.ref) && seen.add(row.ref));
+    const rows = got && fresh(got.prs, got.okAt).filter((row) => !seen.has(row.ref) && seen.add(row.ref));
     return { id: each.id, title: each.title, rows, more: !!got?.next, error: got?.error ?? null };
   });
   const sections = [...pins, ...found];
