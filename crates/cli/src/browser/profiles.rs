@@ -116,12 +116,14 @@ impl Places {
             if id == crate::HOME_DRAFT {
                 break;
             }
-            // A loose chat's is its space's.
+            let next = parent(data, &id)?;
+            // A loose chat's is its space's; a side chat's or worker's, its parent's.
             if of_project.is_none() {
                 of_project = core::load(data, &id)
                     .ok()
                     .and_then(|spec| match spec.project {
                         Some(p) => core::projects::get(data, &p).ok()?.browser_profile,
+                        None if next.is_some() => None,
                         None => {
                             let s = core::spaces::read(data).ok()?;
                             let at = s.of_chat(&id, None);
@@ -134,7 +136,7 @@ impl Places {
                     })
                     .filter(|picked| self.known(picked).is_ok());
             }
-            at = parent(data, &id)?;
+            at = next;
         }
         // One whose project's move was cut short by a crash is the default one too.
         Ok(of_project.unwrap_or_else(|| self.default_id.clone()))

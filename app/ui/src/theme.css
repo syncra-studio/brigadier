@@ -2190,6 +2190,11 @@
     linear-gradient(to right in oklch increasing hue, oklch(0.8 0.13 0), oklch(0.8 0.13 359.9));
   background-size: 8px 8px, 100% 100%, 100% 100%;
 }
+/* The pad's ring, on its pick: its hue across, its depth down (data-own, data-depth). */
+@utility theme-pad-ring {
+  left: calc(attr(data-own type(<number>), 0) / 359 * 100%);
+  top: calc(attr(data-depth type(<number>), 0) * 1%);
+}
 /* A slider drawn as a squiggle (Slider's `wave`): its track and what's filled, a wave across. */
 @utility slider-wave {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12'%3E%3Cpath d='M0 6 Q4 0 8 6 T16 6' fill='none' stroke='black' stroke-width='2.5'/%3E%3C/svg%3E") left center / 16px 100% repeat-x;

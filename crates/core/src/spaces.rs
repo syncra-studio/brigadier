@@ -10,12 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod check;
 mod pulls;
+pub use check::{check_id, check_look, name};
 pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs};
 
 const FILE: &str = "spaces.json";
-/// Proposed: a name is at most this many characters, as a project's.
-const NAME_CHARS: usize = 80;
 /// The Inbox's id, as the app names it: no space can have it.
 pub const INBOX: &str = "all";
 
@@ -211,62 +211,6 @@ pub fn change(data: &Path, f: impl FnOnce(&mut Saved) -> io::Result<()>) -> io::
         write_atomic(&data.join(FILE), &serde_json::to_vec_pretty(&saved)?)?;
     }
     Ok(saved)
-}
-
-/// A name as kept: trimmed, cut to `NAME_CHARS`, never empty.
-pub fn name(raw: &str, what: &str) -> io::Result<String> {
-    let name: String = raw.trim().chars().take(NAME_CHARS).collect();
-    if name.is_empty() {
-        return err(format!("A {what} needs a name."));
-    }
-    Ok(name)
-}
-
-/// An id the app made: plain name characters only.
-pub fn check_id(id: &str) -> io::Result<()> {
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    if id.is_empty() || id.len() > 128 || id.starts_with('-') || !id.chars().all(plain) {
-        return err(format!("invalid id {id:?}"));
-    }
-    Ok(())
-}
-
-/// A space's look: one emoji, one of the app's icons by name, or an image copied in; a colour
-/// among the tiles' or a hue; an intensity and a depth up to 100; and its picks' plain names.
-pub fn check_look(space: &Space) -> io::Result<()> {
-    let ok = |i: &str| match i.split_once(':') {
-        Some(("emoji", e)) => projects::icon::one_emoji(e),
-        Some(("glyph", g)) => {
-            !g.is_empty() && g.len() <= 40 && g.chars().all(|c| c.is_ascii_alphanumeric())
-        }
-        Some(("image", f)) => f.starts_with("icon-") && !f.contains(['/', '\\']),
-        _ => false,
-    };
-    if space.icon.as_deref().is_some_and(|i| !ok(i)) {
-        return err("A space's icon is one emoji, one of the app's icons, or an image.");
-    }
-    if space
-        .colour
-        .is_some_and(|c| u32::from(c) >= projects::icon::TAGS)
-    {
-        return err("That isn't one of the colours.");
-    }
-    if space.intensity.is_some_and(|i| i > 100) || space.depth.is_some_and(|d| d > 100) {
-        return err("Intensity and depth go up to 100.");
-    }
-    if space.hue.is_some_and(|h| h >= 360) {
-        return err("A hue is 0 to 359.");
-    }
-    let plain = |p: &String| {
-        p.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    };
-    if (space.github_account.iter().chain(&space.browser_profile))
-        .any(|p| p.is_empty() || p.len() > 128 || p.starts_with('-') || !plain(p))
-    {
-        return err("That isn't a GitHub login or a browser profile.");
-    }
-    Ok(())
 }
 
 impl Saved {
