@@ -60,6 +60,9 @@ struct Open {
     /// Its waits on the user, each from and till: a fold counts only its own.
     #[serde(default)]
     waits: Vec<(u64, u64)>,
+    /// The idle gaps its clock skipped between wakes, each from and till.
+    #[serde(default)]
+    idle: Vec<(u64, u64)>,
     /// `n` of rows pinned out of its work fold beyond what their kind keeps: a cut's reply [D124].
     kept: Vec<u64>,
     /// The user's own messages it took and their answers, which stay out of that fold too [D57].
@@ -418,11 +421,11 @@ impl Thread {
 
     fn end_children(&mut self, progress: &str, ts: u64) {
         for (_, at) in std::mem::take(&mut self.children) {
-            self.helper_ended(at, ts);
             self.items[at]["progress"] = progress.into();
             self.items[at]["endedAt"] = ts.into();
             subagents::settle(&mut self.items[at], progress);
             self.changed_items.insert(at);
+            self.helper_ended(at, ts);
         }
     }
 

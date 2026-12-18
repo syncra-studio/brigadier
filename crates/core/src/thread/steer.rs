@@ -42,7 +42,7 @@ impl Thread {
     /// tool id finds the new one. Its own visibility comes along unhidden.
     pub(super) fn move_down(&mut self, at: usize) {
         let mut row = self.items[at].clone();
-        self.items[at]["hidden"] = true.into();
+        self.hide(at);
         self.changed_items.insert(at);
         for key in ["id", "n", "turnId", "hidden"] {
             row.as_object_mut().map(|o| o.remove(key));

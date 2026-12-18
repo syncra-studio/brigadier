@@ -41,7 +41,7 @@ fn asks_user(r: &Value) -> bool {
 }
 
 /// A row never folded: the user's words and moments, lines and notices, what still runs.
-fn always_kept(r: &Value) -> bool {
+pub(super) fn always_kept(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user",
         "question" => r["to"].is_null(),
@@ -190,7 +190,9 @@ impl Thread {
             .filter(|&i| (row(i)["final"] == true) != (Some(i) == last))
             .map(|i| (body[i], Some(i) == last))
             .collect();
-        let sent = |i: usize| row(i)["sentAt"].as_u64().unwrap_or(o.started);
+        // Where it began, before its clock skipped any idle gap.
+        let began = o.started - o.idle.iter().map(|&(a, b)| b - a).sum::<u64>();
+        let sent = |i: usize| row(i)["sentAt"].as_u64().unwrap_or(began);
         let mut folds: Vec<Value> = vec![];
         let segs = cuts.len() + 1;
         let settled = end.filter(|_| o.input && !quiet && !o.internal);
@@ -203,11 +205,15 @@ impl Thread {
                 continue;
             }
             let (a, b) = (free[0], free[free.len() - 1]);
-            let from = if k == 0 { o.started } else { sent(cuts[k - 1]) };
+            let from = if k == 0 { began } else { sent(cuts[k - 1]) };
             let to = cuts.get(k).map_or(ended, |&c| sent(c));
             let wait = waited(&o.waits, from, to);
-            let lo = if k == 0 { o.from } else { body[cuts[k - 1]] };
-            let hi = cuts.get(k).map_or(usize::MAX, |&c| body[c]);
+            let lo = if k == 0 {
+                o.from
+            } else {
+                body[cuts[k - 1]] + 1
+            };
+            let hi = cuts.get(k).map_or(usize::MAX, |&c| body[c] + 1);
             let denied = (s..e)
                 .filter(|&i| kind(row(i)) == "approval" && row(i)["decision"] == "denied")
                 .count()
@@ -223,7 +229,7 @@ impl Thread {
                 _ => format!("work:{}:{k}", o.id),
             };
             let mut fold = json!({"id": id, "kind": fold_kind, "folded": [n(a), n(b)],
-                "ms": (to.saturating_sub(from)).saturating_sub(wait),
+                "ms": (to.saturating_sub(from)).saturating_sub(wait + waited(&o.idle, from, to)),
                 "kept": (a..=b).filter(shown).map(n).collect::<Vec<_>>()});
             if wait > 0 {
                 fold["waitedMs"] = wait.into();
@@ -276,6 +282,20 @@ impl Thread {
             "kept": kept_ns.iter().filter(|&&k| k >= lo_n && k <= hi_n).collect::<Vec<_>>(),
             "denied": self.turns[o.at]["denied"], "folds": folds});
         self.put_work(work);
+    }
+
+    /// A row hidden for itself: showing its quiet turn whole never shows it.
+    pub(super) fn hide(&mut self, at: usize) {
+        self.items[at]["hidden"] = true.into();
+        let held = self.held.values_mut().map(|(o, _)| o);
+        for o in self
+            .open
+            .iter_mut()
+            .chain(held)
+            .chain(self.ended.iter_mut())
+        {
+            o.quiet_hidden.remove(&at);
+        }
     }
 
     /// A Work in place of its turn's, or a new one: either goes to the view again.

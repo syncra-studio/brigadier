@@ -55,6 +55,7 @@ impl Thread {
     pub(super) fn skip_idle(&mut self, o: &mut Open, ts: u64) {
         let ended = self.turns[o.at]["endedAt"].as_u64().unwrap_or(ts);
         o.started += ts.saturating_sub(ended);
+        o.idle.push((ended, ts));
         self.turns[o.at]["startedAt"] = o.started.into();
     }
 }
