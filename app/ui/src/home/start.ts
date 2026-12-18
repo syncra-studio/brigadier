@@ -76,6 +76,8 @@ export const draftKey = (d: Pick<HomeDraft, "project" | "review"> = draft.get())
 const draft = store<HomeDraft>({ ...FRESH, project: localStorage.getItem(LAST) || null });
 queueMicrotask(() => setHomeTabs(draft.get().project));
 export const useHomeDraft = draft.use;
+/** The open draft's project; null: Chats'. */
+export const homeProject = () => draft.get().project;
 // Each draft as it was left, by its key.
 const kept = new Map<string, HomeDraft>();
 /** A change that moves to another draft keeps this one, its tabs with it, and takes that one back as it was left. */

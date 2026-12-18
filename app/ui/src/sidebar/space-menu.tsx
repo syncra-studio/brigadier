@@ -12,7 +12,7 @@ import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
-import { setSpaceHere, spaceHere } from "./here";
+import { keepLeft, setSpaceHere, spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
 import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
@@ -139,7 +139,9 @@ export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects:
       onConfirm={() => {
         deleting.set(null);
         if (!space) return;
+        // Showing it, the window goes where its chats go, the open one still open.
         if (to && spaceHere() === space.id) setSpaceHere(to.id);
+        keepLeft(space.id, null);
         deleteSpace(space.id, list);
       }}
     />
