@@ -191,7 +191,8 @@ impl Thread {
             .map(|i| (body[i], Some(i) == last))
             .collect();
         // Where it began, before its clock skipped any idle gap.
-        let began = o.started - o.idle.iter().map(|&(a, b)| b - a).sum::<u64>();
+        let skipped: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
+        let began = o.started.saturating_sub(skipped);
         let sent = |i: usize| row(i)["sentAt"].as_u64().unwrap_or(began);
         let mut folds: Vec<Value> = vec![];
         let segs = cuts.len() + 1;
