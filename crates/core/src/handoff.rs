@@ -290,9 +290,12 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
-    // Given once per compaction: Brigadier's next turn doesn't give it again [send::recover].
-    open::recall_given(spec, f);
-    recovered(spec, f)
+    // Given once per compaction, once built: Brigadier's next turn doesn't give it again [send::recover].
+    let r = recovered(spec, f)?;
+    if !r.is_empty() {
+        open::recall_given(spec, f);
+    }
+    Ok(r)
 }
 
 /// `recall`'s words, without noting them given.
