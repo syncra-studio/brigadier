@@ -53,13 +53,16 @@ pub fn ceiling_at(fit: Fit) -> u64 {
 }
 
 /// The ceiling a launch of `spec` on `b` gets, by its model's (or the list's default's) window and
-/// cliff: the window its CLI last reported for that model, else its list's.
+/// cliff: the window its CLI last reported for that model, else its list's, else a large one, as
+/// each CLI caps its own compaction at its model's real window.
 pub fn net(spec: &Spec, b: &str) -> u64 {
     let model = adapters::get(b).and_then(|a| a.runs(spec));
     let row = listed(spec, b, model.as_deref()).unwrap_or_default();
     let m = model.as_deref().or(row["id"].as_str()).unwrap_or_default();
-    let w = seen(spec, b).or(row["window"].as_u64());
-    ceiling_at((w, adapters::cliff(b, m)))
+    let w = seen(spec, b)
+        .or(row["window"].as_u64())
+        .unwrap_or(1_000_000);
+    ceiling_at((Some(w), adapters::cliff(b, m)))
 }
 
 /// The window the session's CLI last reported, while its child runs the model `spec` launches on `b`.
