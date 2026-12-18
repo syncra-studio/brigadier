@@ -60,6 +60,10 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
   const [listing, setListing] = useState(false);
   const accounts = useScopes()?.accounts ?? [];
   const profiles = useProfiles().filter((each) => !each.deleting);
+  const account = draft.github_account ?? "";
+  const profile = draft.browser_profile ?? "";
+  const showAccounts = accounts.length > 1 || Boolean(account);
+  const showProfiles = profiles.length > 1 || Boolean(profile);
   const named = draft.name.trim() !== "";
   const set = (part: Partial<Space>) => {
     const to = kept ? editedSpace : draftSpace;
@@ -158,13 +162,24 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
         )}
       </div>
       {listing && <p className="-mt-2 shrink-0 px-1 text-2xs text-faint-foreground">Picked projects move here with their chats.</p>}
-      {(accounts.length > 1 || profiles.length > 1) && (
+      {(showAccounts || showProfiles) && (
         <div className="flex shrink-0 flex-col divide-y divide-divider overflow-hidden rounded-control bg-fill-subtle">
-          {accounts.length > 1 && (
-            <MenuRow label="GitHub" value={draft.github_account ?? ""} onChange={(login) => set({ github_account: login || null })} options={[NONE, ...accounts.map((login) => ({ value: login, label: <Login login={login} /> }))]} />
+          {showAccounts && (
+            <MenuRow
+              label="GitHub"
+              value={account}
+              onChange={(login) => set({ github_account: login || null })}
+              // A pick signed out of since stays shown, so it can be seen and changed.
+              options={[NONE, ...[...accounts, ...(account && !accounts.includes(account) ? [account] : [])].map((login) => ({ value: login, label: <Login login={login} /> }))]}
+            />
           )}
-          {profiles.length > 1 && (
-            <MenuRow label="Browser" value={draft.browser_profile ?? ""} onChange={(id) => set({ browser_profile: id || null })} options={[NONE, ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))]} />
+          {showProfiles && (
+            <MenuRow
+              label="Browser"
+              value={profile}
+              onChange={(id) => set({ browser_profile: id || null })}
+              options={[NONE, ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> })), ...(profile && !profiles.some((each) => each.id === profile) ? [{ value: profile, label: "Removed profile" }] : [])]}
+            />
           )}
         </div>
       )}

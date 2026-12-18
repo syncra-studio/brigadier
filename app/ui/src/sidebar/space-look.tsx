@@ -170,8 +170,9 @@ function Pad({ look, onLook }: { look: Look; onLook: (part: Partial<Look>) => vo
       {own ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute flex size-7 -translate-1/2 items-center justify-center rounded-capsule border-2 border-foreground shadow-overlay"
-          style={{ left: `${(look.hue! / 359) * 100}%`, top: `${look.depth ?? 0}%` }}
+          data-own={look.hue!}
+          data-depth={look.depth ?? 0}
+          className="theme-pad-ring pointer-events-none absolute flex size-7 -translate-1/2 items-center justify-center rounded-capsule border-2 border-foreground shadow-overlay"
         >
           <LookDot look={look} className="size-4.5" />
         </span>
