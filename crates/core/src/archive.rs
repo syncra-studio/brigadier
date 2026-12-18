@@ -6,8 +6,10 @@ use serde_json::Value;
 use std::io;
 use std::path::Path;
 
-/// Most of a tool's input or a failure's output kept in an entry; the log keeps all of it.
+/// Most of a tool's input or output, or a failure's, kept in an entry; the log keeps all of it.
 const CAP: usize = 1000;
+/// Most of one pasted text an entry carries for search and read.
+const PASTE: usize = 16_000;
 
 pub struct Entry {
     /// `123` (its log frame) or `i45` (its inherited copy's line).
@@ -32,7 +34,11 @@ pub struct Entry {
 }
 
 fn capped(s: &str) -> String {
-    match s.char_indices().nth(CAP) {
+    upto(s, CAP)
+}
+
+fn upto(s: &str, max: usize) -> String {
+    match s.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", &s[..at]),
         None => s.to_string(),
     }
@@ -117,14 +123,19 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
 }
 
 /// Brigadier's own lines that `search` and `read` find besides the entries, never a hand-off's:
-/// what it told the agent ("[Brigadier: The user pressed Start night …]"), a worker's start, and a
-/// result its parent's wait or next message took, which has no input of its own.
+/// what it told the agent ("[Brigadier: The user pressed Start night …]"), a worker's start, a
+/// result its parent's wait or next message took, which has no input of its own, a line the agent
+/// kept, and a question card's words.
 pub fn noted(item: &Value, at: &str) -> Option<Entry> {
     let s = |k: &str| item[k].as_str().unwrap_or("");
     let (who, text) = match (s("kind"), s("event"), s("phase")) {
         ("input", ..) if s("origin") == "system" && item["control"].is_null() => {
             (String::new(), s("text").to_string())
         }
+        ("note", "kept", _) if matches!(s("op"), "add" | "replace") => {
+            (String::new(), format!("kept line: {}", s("text")))
+        }
+        ("question", ..) => (String::new(), format!("card: {}", card(item)?.1)),
         ("note", "worker", "started") => {
             let on = Some(s("on")).filter(|o| !o.is_empty());
             let on = on.map_or(String::new(), |o| format!(" on {o}"));
@@ -163,9 +174,55 @@ pub fn noted(item: &Value, at: &str) -> Option<Entry> {
     })
 }
 
-/// What `search` and `read` find under a reference: an entry, else Brigadier's own line.
+/// What `search` and `read` find under a reference: Brigadier's own line, a step's output, an
+/// entry, or an answer given for the user.
 pub fn found(item: &Value, at: String) -> Option<Entry> {
-    noted(item, &at).or_else(|| entry(item, at))
+    (noted(item, &at).or_else(|| returned(item, &at)))
+        .or_else(|| entry(item, at.clone()))
+        .or_else(|| answer_entry(item, at).filter(|e| e.from == "answer"))
+}
+
+/// A step's output that came back well, capped, so search finds what it returned; its reference
+/// opens it whole [D485].
+fn returned(item: &Value, at: &str) -> Option<Entry> {
+    let ok = item["kind"] == "tool_done" && item["ok"] != false;
+    let out = (item["output"].as_str()).filter(|o| ok && !o.trim().is_empty())?;
+    Some(Entry {
+        at: at.to_string(),
+        from: "output",
+        who: String::new(),
+        text: capped(out.trim_end()),
+        files: paths(&item["changes"]),
+        ts: item["ts"].as_u64().unwrap_or(0),
+        sent: vec![],
+        out: String::new(),
+        answer: false,
+        asked: String::new(),
+        pasted: vec![],
+    })
+}
+
+/// An entry's words with each text it pasted after them, each up to `max` characters, read from the
+/// session's sent files, so a paste-only message isn't blank.
+pub(crate) fn words(dir: &Path, e: &Entry, max: usize) -> String {
+    let sent = crate::message::sent(dir);
+    let pastes = (e.pasted.iter())
+        .filter_map(|id| crate::message::file_in(&sent, id))
+        .filter_map(|f| std::fs::read_to_string(f).ok());
+    let all: Vec<String> = std::iter::once(e.text.clone()).chain(pastes).collect();
+    all.iter()
+        .map(|t| upto(t.trim(), max))
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// An entry carrying what it pasted, so search and read find it.
+fn pasted(dir: &Path, mut e: Entry) -> Entry {
+    if !e.pasted.is_empty() {
+        e.text = words(dir, &e, PASTE);
+    }
+    e
 }
 
 /// An own log item's reference: its frame.
@@ -303,13 +360,13 @@ pub fn answered(dir: &Path, at: &str) -> Option<Entry> {
     found
 }
 
-/// Every answer Overnight, a reviewer or a parent gave for the user, and Overnight's decisions,
-/// which `read` leaves out of its entries, under its reference, inherited ones too.
+/// Overnight's decisions, which `read` leaves out of its entries, under their references, inherited
+/// ones too; the answers others gave for the user are entries (`found`).
 pub fn answers_by(dir: &Path) -> Vec<Entry> {
     let (mut all, mut cards) = (vec![], Cards::default());
     let _ = each(dir, |item, here| {
         cards.saw(item);
-        if !item["control"]["by"].is_null() || item["event"] == "overnight" {
+        if item["event"] == "overnight" {
             all.extend(answer_entry(item, here).map(|e| cards.on(item, e)));
         }
     });
@@ -374,7 +431,8 @@ pub fn inherited(dir: &Path) -> Vec<Entry> {
         };
         cards.saw(&item);
         if !summary(&item, &mut on) {
-            all.extend(found(&item, format!("i{n}")).map(|e| cards.on(&item, e)));
+            let e = found(&item, format!("i{n}")).map(|e| pasted(dir, e));
+            all.extend(e.map(|e| cards.on(&item, e)));
         }
     }
     all
@@ -386,7 +444,7 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
     each(dir, |item, at| {
         cards.saw(item);
         if !summary(item, &mut on) {
-            all.extend(found(item, at).map(|e| cards.on(item, e)));
+            all.extend(found(item, at).map(|e| cards.on(item, pasted(dir, e))));
         }
     })?;
     Ok(all)
@@ -394,7 +452,7 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
 
 /// A question card's request id and its words: each question with its options, as `read` shows
 /// them above the answer.
-fn card(item: &Value) -> Option<(String, String)> {
+pub(crate) fn card(item: &Value) -> Option<(String, String)> {
     let id = item["id"].as_str().filter(|_| item["kind"] == "question")?;
     let asked: Vec<String> = (item["request"]["items"].as_array().into_iter().flatten())
         .map(|q| {

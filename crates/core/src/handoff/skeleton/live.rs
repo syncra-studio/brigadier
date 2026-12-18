@@ -1,0 +1,146 @@
+//! Section 4 of a skeleton packet, the live state: what may be trimmed, then the slots it never
+//! cuts (workers, to-do list, git, recent commits, the session's file and check index), then the
+//! volatile tail with its snapshot time last, so everything before it stays the same between builds.
+
+use super::super::text::{fill, head};
+use super::super::{FILES, Past, board, note, pointers, records, state};
+use super::Context;
+use crate::{Spec, fold::Fold};
+use serde_json::Value;
+
+/// The to-do list's and the work's most, in characters.
+const PLAN: usize = 2_000;
+const WORK: usize = 2_000;
+
+/// The agent's own last to-do list, as it wrote it, or nothing.
+pub(in super::super) fn todo(f: &Fold, p: &Past) -> String {
+    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
+    else {
+        return String::new();
+    };
+    let plan = steps.iter().map(|s| {
+        format!(
+            "- [{}] {}\n",
+            s["status"].as_str().unwrap_or(""),
+            s["text"].as_str().unwrap_or("")
+        )
+    });
+    let when = pointers::written(p);
+    format!(
+        "\n## Your own last to-do list, as you wrote it{when}\n{}",
+        fill(plan, PLAN, "they're in the archive")
+    )
+}
+
+/// What came with the messages, the newest first.
+pub(super) fn sent(spec: &Spec, p: &Past) -> String {
+    let id = spec.id.as_str();
+    let sent = (p.entries.iter().rev())
+        .flat_map(|e| (e.sent.iter()).map(move |file| format!("- {id}#{}: {file}\n", e.at)));
+    let sent = fill(sent, FILES, "they're in that folder");
+    if sent.is_empty() {
+        return sent;
+    }
+    let folder = crate::message::sent(&spec.dir);
+    format!(
+        "\n## Files sent with the messages, in {}\n{sent}",
+        folder.display()
+    )
+}
+
+/// The File & Git Delta Index: each check's last verdict, then every file the session's steps
+/// changed, newest change first, each with that change's reference; within `max` characters.
+fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
+    let id = spec.id.as_str();
+    let rel = |f: &str| {
+        let base = [Some(spec.cwd.as_str()), was].into_iter().flatten();
+        let rel = base
+            .into_iter()
+            .find_map(|b| f.strip_prefix(b)?.strip_prefix('/'));
+        rel.unwrap_or(f).to_string()
+    };
+    let (mut files, mut checks) = (Vec::<(String, &str)>::new(), Vec::<(String, String)>::new());
+    for e in &p.entries {
+        for f in e.files.iter().map(|f| rel(f)) {
+            files.retain(|(x, _)| *x != f);
+            files.push((f, &e.at));
+        }
+        let Some(at) = e.text.find("brigadier check ").filter(|_| e.from == "tool") else {
+            continue;
+        };
+        let line = e.text[at..].lines().next().unwrap_or("");
+        let cmd = head(line.split("\",").next().unwrap_or(line), 160).replace("\\\"", "\"");
+        // A step's output pointer is set only when it finished well.
+        let verdict = match e.out.is_empty() {
+            true => "failed, cut, or no output",
+            false => "finished with output",
+        };
+        checks.retain(|(c, _)| *c != cmd);
+        checks.push((cmd, format!("{verdict} [ref: {id}#{}]", e.at)));
+    }
+    if files.is_empty() && checks.is_empty() {
+        return String::new();
+    }
+    let checks = (checks.into_iter().rev()).map(|(c, v)| format!("- check `{c}`: {v}\n"));
+    let files =
+        (files.into_iter().rev()).map(|(f, at)| format!("- {f} [last change: {id}#{at}]\n"));
+    format!(
+        "\n## File & check index (the whole session, newest first)\n{}",
+        fill(
+            checks.chain(files),
+            max,
+            "`git log --stat` and `brigadier search` have them"
+        )
+    )
+}
+
+/// Section 4: authoritative live ground truth & workboard, always placed last for recency. The
+/// state and board give way first; the workers, to-do list, git, commits and delta index are never
+/// cut, nor `## Next`; the snapshot time comes last.
+pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
+    let trimmed = state::section(spec, f, p) + &board::section(spec, f, p);
+    let mut kept = note::workers(spec, f, p).0;
+    kept += &todo(f, p);
+    let (work, others, branch) = state::work(spec, p, ctx.was, false);
+    if !work.is_empty() || !others.is_empty() {
+        kept += &format!(
+            "\n## The work\n{}{}",
+            head(&work, WORK),
+            head(&others, WORK)
+        );
+    }
+    let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%H %s"]);
+    if !commits.is_empty() {
+        kept += &format!("\n## Recent commits\n{commits}\n");
+    }
+    kept += &delta(spec, p, ctx.was, cap / 2);
+    let mut tail = String::new();
+    if p.stopped {
+        tail += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
+    } else if p.led {
+        tail += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
+    }
+    tail += &pointers::section(&spec.id, p, note::CONVERSATIONS);
+    let step = match ctx.why {
+        "" => String::new(),
+        why => {
+            let s = super::super::step::next(
+                &spec.id,
+                p,
+                why,
+                ctx.last,
+                &branch,
+                ctx.pending,
+                ctx.ahead,
+            );
+            format!("{s}\n")
+        }
+    };
+    tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
+    tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
+    let room = cap.saturating_sub(kept.len() + tail.len()).max(512);
+    format!(
+        "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{}{kept}{tail}",
+        head(&trimmed, room)
+    )
+}

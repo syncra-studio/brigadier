@@ -22,6 +22,20 @@ pub(crate) const RECONNECT: &str = "[Your last turn was cut off: the connection 
 /// What carries on a turn its agent's or host's death cut, when nobody chose it [D58].
 pub(crate) const DIED: &str = "[Your last turn was cut off: its process ended unexpectedly. Continue from where you left off.]";
 
+/// The next turn's words after a compaction, on any agent: the recovery first, once per compaction
+/// of this conversation, unless its CLI's own hook (Claude's) already put it back
+/// [session-design-research D101]. Never into a running turn, a command, a summary or compaction.
+pub(crate) fn recalled(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> String {
+    let quiet = command || f.turn.is_some() || matches!(origin, "summary" | "compact");
+    if quiet || text.is_empty() || f.cycle.done <= crate::handoff::open::recalled(spec, f) {
+        return text.into();
+    }
+    match crate::handoff::recall(spec, f) {
+        Ok(r) if !r.is_empty() => format!("{r}\n\n{text}"),
+        _ => text.into(),
+    }
+}
+
 /// Carries on a last turn a passing failure or a death nobody chose ended, in the same
 /// conversation, under the command id `fold::reconnect` gives that try, so it goes once
 /// [D339, D54, D58]; a death's also settles the steers its gone child never confirmed [D66].
