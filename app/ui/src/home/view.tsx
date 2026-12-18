@@ -1,9 +1,9 @@
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { PickerUsage } from "../accounts/usage-menu";
 import { Button } from "../components/button";
 import { PillDivider, SharedComposer } from "../components/composer/composer";
-import { type Draft, isEmpty, plainText } from "../components/composer/draft";
+import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../components/composer/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
 import { ModelPill } from "../components/composer/model-pill";
@@ -137,7 +137,11 @@ export function HomeView(props: HomeProps) {
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);
   const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
-  const pickerModel = props.model ?? (pickerProvider ? { provider: pickerProvider, model: "", effort: null } : null);
+  // While another project's models are read, the level and model last shown hold their places (the model's off), so nothing jumps.
+  const shown = useRef({ level: props.level, model: props.model });
+  if (props.groups !== null) shown.current = { level: props.level, model: props.model };
+  const level = props.groups === null ? shown.current.level : props.level;
+  const pickerModel = props.model ?? (pickerProvider ? { provider: pickerProvider, model: "", effort: null } : props.groups === null ? shown.current.model : null);
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(props.initial?.parts ?? []);
   const model = props.groups?.find((group) => group.provider === props.model?.provider)?.models.find((each) => each.id === props.model?.model);
@@ -183,24 +187,35 @@ export function HomeView(props: HomeProps) {
   useEffect(() => void (bar ? requestAnimationFrame(() => field.current?.focus()) : field.current?.focus()), [props.focus]);
   // The bar's composer types into the draft Home may show behind it: Home takes it as the bar closes, as setting a field focuses it.
   const covered = barOpen.use();
+  const at = useRef(props.draft);
   useEffect(() => (bar ? (barOpen.set(true), () => barOpen.set(false)) : undefined), []);
   useEffect(() => (bar || !covered || props.draft === undefined ? undefined : () => {
-    const now = draftOf(props.draft!);
+    const now = draftOf(at.current!);
     if (!now || JSON.stringify(now.parts) === JSON.stringify(typed.current)) return;
     field.current?.set(now.parts);
     setEmpty(isEmpty(now));
   }), [covered]);
-  // After a restart the draft is Rust's alone: it comes back unless something was typed first.
-  useEffect(() => {
+  // Another draft (another project picked): its words in the field, Home and its pickers staying as they are. After a
+  // restart each draft is Rust's alone: it comes back unless something was typed first.
+  useLayoutEffect(() => {
+    const mine = props.draft;
+    if (at.current !== mine) {
+      at.current = mine;
+      const now = props.initial ?? EMPTY_DRAFT;
+      typed.current = now.parts;
+      field.current?.set(now.parts);
+      setEmpty(isEmpty(now));
+      setRefused(mine ? givenRefused(mine) : null);
+    }
     if (props.initial?.attachmentIds.length) files.restore(props.initial.attachmentIds);
     void props.loadDraft?.().then((saved) => {
       const now = field.current;
-      if (!saved || !now || !isEmpty({ parts: now.parts(), attachmentIds: [] })) return;
+      if (!saved || !now || at.current !== mine || !isEmpty({ parts: now.parts(), attachmentIds: [] })) return;
       now.set(saved.parts);
       files.restore(saved.attachmentIds);
       setEmpty(false);
     });
-  }, []);
+  }, [props.draft]);
   const sendOff = blockedBy(props.sendHeld) ?? files.hold(typed.current);
   const setUp = props.groups?.find((group) => group.unavailable);
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
@@ -211,7 +226,7 @@ export function HomeView(props: HomeProps) {
   );
   // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
   const slim = !props.review;
-  const night = props.level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
+  const night = level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
   const chip = props.onSchedule && <ScheduleChip enabled={!empty} from={props.scheduleFrom} onSchedule={(timing) => send(field.current?.parts() ?? [], timing)} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
@@ -296,13 +311,13 @@ export function HomeView(props: HomeProps) {
       onDrop={files.onDrop}
       tiles={files.tilesRow}
       plus={extras.plus}
-      level={slim ? undefined : <>{props.level}{night}</>}
+      level={slim ? undefined : <>{level}{night}</>}
       status={slim ? <>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</> : undefined}
       model={slim ? undefined : modelPill}
       line={slim && !props.submit && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
           {where}
-          {props.level}
+          {level}
           <span className="flex-1" />
           {modelPill}
         </div>
@@ -321,6 +336,8 @@ export function HomeView(props: HomeProps) {
         commands={extras.commands}
         onOpen={extras.onOpen}
         onChange={(parts) => {
+          // The draft's own words, set as another project's draft came in: nothing typed, nothing to keep or warm.
+          if (JSON.stringify(parts) === JSON.stringify(typed.current)) return;
           typed.current = parts;
           setEmpty(isEmpty({ parts, attachmentIds: [] }));
           props.onDraft?.({ parts, attachmentIds: files.tileIds });

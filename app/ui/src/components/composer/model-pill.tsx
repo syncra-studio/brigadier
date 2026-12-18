@@ -38,7 +38,7 @@ export function ModelPill({ disabled, asked, ...picker }: Omit<PickerProps, "acc
         align="end"
         finalFocus={() => box.current?.closest("[data-slot=composer]")?.querySelector<HTMLElement>("[contenteditable=true]") ?? true}
         trigger={({ children, ...props }) => (
-          <ComposerPill {...props} className="max-w-80" aria-label={label} title={label} data-slot="model-picker-trigger">
+          <ComposerPill {...props} shrinks className="max-w-80" aria-label={label} title={label} data-slot="model-picker-trigger">
             {children}
           </ComposerPill>
         )}

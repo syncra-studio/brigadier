@@ -3246,7 +3246,9 @@
   column-gap: var(--spacing);
   --row-height: attr(data-height px, 0px);
   height: var(--row-height);
-  transition: --row-height var(--duration-fold) var(--ease-enter);
+  &[data-ready] {
+    transition: --row-height var(--duration-fold) var(--ease-enter);
+  }
   & > :first-child {
     grid-area: 1 / 2;
     z-index: 1;
