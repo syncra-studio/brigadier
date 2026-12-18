@@ -94,9 +94,10 @@ pub(super) fn lull_base((w, cliff): Fit) -> Option<u64> {
     Some(cliff.map_or(base, |c| base.min(c * 65 / 100)))
 }
 
-/// The window `model` has in `b`'s list, as Brigadier last checked this folder's.
+/// The window `model` (the default's where empty) has in `b`'s list, as Brigadier last checked
+/// this folder's.
 pub fn window(spec: &Spec, b: &str, model: &str) -> Option<u64> {
-    listed(spec, b, Some(model))?["window"].as_u64()
+    listed(spec, b, Some(model).filter(|m| !m.is_empty()))?["window"].as_u64()
 }
 
 /// `model`'s row (the default's where None) in the check this folder reads, as the pickers do
