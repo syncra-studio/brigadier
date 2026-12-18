@@ -1,4 +1,4 @@
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useState, useSyncExternalStore } from "react";
 
 import { cx } from "../components/cx";
 import { BarChart, Bell, Bolt, Bug, Chat, Code, Cursor, Desktop, Document, Folder, Globe, House, type IconProps, Key, Lightbulb, Moon, Nodes, Phone, Pin, Plug, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools } from "../icons";
@@ -19,6 +19,29 @@ export const picked = new Map<string, string>();
 
 /** A space's colour. */
 export const spaceTint = (space: Pick<Space, "name" | "colour">) => tintOf(space);
+
+/** What an element wearing a space's look takes (theme.css's [data-tint]): its colour or own hue, intensity and depth. */
+export const spaceGround = (space: Pick<Space, "name" | "colour" | "hue" | "intensity" | "depth">) => ({
+  "data-tint": space.hue == null ? String(spaceTint(space)) : "own",
+  "data-own": space.hue ?? undefined,
+  "data-intensity": space.intensity ?? undefined,
+  "data-depth": space.depth || undefined,
+});
+
+/** Whether the system is light now. */
+const systemLight = () => matchMedia("(prefers-color-scheme: light)").matches;
+const onScheme = (listener: () => void) => {
+  const query = matchMedia("(prefers-color-scheme: light)");
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+};
+/** The system going light or dark, for a space whose mode is auto. */
+export const useSystemLight = () => useSyncExternalStore(onScheme, systemLight);
+
+/** A space's window, light or dark (theme.css's [data-scheme]): its mode, auto as the system is (`light`). */
+export const spaceScheme = (space: Pick<Space, "mode">, light = systemLight()) => ({
+  "data-scheme": space.mode === "light" || (space.mode === "auto" && light) ? "light" : "dark",
+});
 
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
 

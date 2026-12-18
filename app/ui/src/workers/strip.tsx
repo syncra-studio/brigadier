@@ -17,6 +17,7 @@ import { appIcon } from "../browser/imports";
 import { stopComputer } from "../settings/notices";
 import type { Row } from "../daemon";
 import { type Job, jobName } from "../../../shared/rows";
+import { reviewingWords } from "../../../shared/workers";
 
 /*
  * The Workers strip above the composer, never under it [D388], as the old app's WorkersStrip, StripRow, StopWorker
@@ -119,12 +120,18 @@ function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
   );
 }
 
-/** A worker's pause/resume toggle and its End, side by side. */
-function WorkerControls({ worker, act }: { worker: Worker; act: Act }) {
+/** A worker's pause/resume toggle and its End, side by side; while its `review` runs, only the review's End. */
+function WorkerControls({ worker, review, act }: { worker: Worker; review?: Worker; act: Act }) {
   return (
     <span data-slot="worker-controls" className="flex shrink-0 items-center">
-      <PauseWorker worker={worker} act={act} />
-      <StopWorker worker={worker} act={act} />
+      {review ? (
+        <StopWorker worker={review} act={act} />
+      ) : (
+        <>
+          <PauseWorker worker={worker} act={act} />
+          <StopWorker worker={worker} act={act} />
+        </>
+      )}
     </span>
   );
 }
@@ -136,13 +143,14 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
  * One worker: `[g] Name · what it does · 1m 2s · +12 −3`: while it works its call at work, shimmering, else its
  * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A
  * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46]. A `subagent`'s
- * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here.
+ * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here. While its
+ * `review` runs it reads "Reviewing · ‹model›" and its X ends the review.
  */
-const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, lone = false, act, icon, onOpen, busy, subagent = false }) => {
+const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, review: under, lone = false, act, icon, onOpen, busy, subagent = false }) => {
   const { open } = useContext(WorkersPanel);
   const review = reviewer(worker);
   // A mockup's at work as its record says, as its tab's spinner [mockup-rebuild D7].
-  const working = busy ?? worker.kind === "working";
+  const working = busy ?? (worker.kind === "working" || Boolean(under));
   return (
     <li>
       <div className="flex min-w-0 items-start">
@@ -170,7 +178,7 @@ const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode;
             ) : null}
             <span aria-hidden className="text-row-object">·</span>
             <span className={cx("min-w-0 flex-1 truncate", working ? "shimmer" : cx("text-row-foreground", lone && BRIGHTENS))}>
-              {working ? (worker.now ?? worker.word) : worker.word}
+              {under ? reviewingWords(under) : working ? (worker.now ?? worker.word) : worker.word}
             </span>
             {!onOpen && <RowTime worker={worker} />}
             {!onOpen && (worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
@@ -183,7 +191,7 @@ const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode;
               Open
             </Button>
           )}
-          {!subagent && <WorkerControls worker={worker} act={act} />}
+          {!subagent && <WorkerControls worker={worker} review={under} act={act} />}
         </span>
       </div>
     </li>
@@ -373,17 +381,19 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
   const end = useAction();
   const live = workers.filter(onHand).toSorted((a, b) => a.startedAt - b.startedAt);
   const regular = live.filter((worker) => !reviewer(worker));
-  const reviews = live.filter(reviewer);
+  // A review of a worker here is in that worker's row; one of anything else keeps its own.
+  const reviewOf = new Map(live.filter((worker) => regular.some((each) => each.id === worker.reviews)).map((worker) => [worker.reviews!, worker]));
+  const reviews = live.filter((worker) => reviewer(worker) && !reviewOf.has(worker.reviews!));
   const ordered = [...regular, ...reviews];
-  // Pause all pauses non-reviewer workers at work or waiting; once none is left, Resume all resumes the paused.
-  const pausable = regular.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit").map((worker) => worker.id);
+  // Pause all pauses workers at work or waiting, not under review; once none is left, Resume all resumes the paused.
+  const pausable = regular.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
   const paused = regular.filter((worker) => worker.kind === "paused").map((worker) => worker.id);
   const resuming = pausable.length === 0;
   const toggled = resuming ? paused : pausable;
   const rows = (lone = false) => (
     <>
       {ordered.map((worker) => (
-        <StripRow key={worker.id} worker={worker} lone={lone} act={act} />
+        <StripRow key={worker.id} worker={worker} review={reviewOf.get(worker.id)} lone={lone} act={act} />
       ))}
       {/* A subagent opens its own read-only view, as the Subagents card's. */}
       <WorkersPanel.Provider value={{ open: (id) => id && openSubagent(id) }}>

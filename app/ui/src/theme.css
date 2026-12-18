@@ -769,6 +769,127 @@
   color-scheme: dark;
 }
 
+/* Light (the owner's light mockups: plain light, a space's colour a pale wash over it through frame-ground and
+   space-tint). The space's look sets data-scheme on the window's ground; the tokens are set again on the root, so
+   the ones mixed from them and everything portaled out of the ground follow. */
+:root:has(.frame-ground[data-scheme="light"]) {
+  color-scheme: light;
+  --color-background: #ffffff;
+  --color-card: #ffffff;
+  --color-ground: #ececee;
+  --color-ground-graphite: #d9d9de;
+  --color-tab-strip: rgb(0 0 0 / 5%);
+  --color-popover: #ffffff;
+  --color-popover-edge: rgb(0 0 0 / 10%);
+  --color-summary-edge: #e3e3e6;
+  --color-control: rgb(0 0 0 / 4.5%);
+  --color-glass-stroke: rgb(0 0 0 / 8%);
+  --color-selection: rgb(0 0 0 / 6.5%);
+  --color-muted: #e6e6e9;
+  --color-resize-line: rgb(0 0 0 / 15%);
+  --color-foreground: #1d1d1f;
+  --color-chat-title: #0d0d0d;
+  --color-primary: #0d0d0d;
+  --color-primary-fg: #ffffff;
+  --color-destructive: #d92d2a;
+  --color-warning: #c24a06;
+  --color-success: oklch(0.56 0.15 155);
+  --color-border: rgb(0 0 0 / 9%);
+  --color-divider: rgb(0 0 0 / 8%);
+  --color-input: rgb(0 0 0 / 16%);
+  --color-link: #0a6fd6;
+  /* The system's light colours; yellow darker still, as GitHub's light attention ink, so the "needs you" hand and
+     the notes icon read on white. */
+  --color-group-orange: #ff9500;
+  --color-group-blue: #007aff;
+  --color-group-green: #28a745;
+  --color-group-pink: #ff2d55;
+  --color-group-purple: #af52de;
+  --color-group-yellow: #a67c00;
+  --color-group-teal: #1f9fb5;
+  --color-group-red: #ff3b30;
+  --color-group-indigo: #5856d6;
+  --color-group-mint: #00a8a0;
+  --color-group-cyan: #1f9fd6;
+  --color-group-brown: #a2845e;
+  --color-group-grey: #8e8e93;
+  --color-pr-yellow: #9a6700;
+  --color-file-yellow: #9e9e1f;
+  --color-file-white: #7c8a8f;
+  --color-capture-press: rgb(0 0 0 / 10%);
+  --color-fill-subtle: rgb(0 0 0 / 4%);
+  --color-fill: rgb(0 0 0 / 6%);
+  --color-fill-hover: rgb(0 0 0 / 9%);
+  --color-fill-active: rgb(0 0 0 / 12%);
+  --color-fill-faint: rgb(0 0 0 / 2.5%);
+  --color-toolbar-foreground: rgb(0 0 0 / 52%);
+  --color-faint-foreground: rgb(0 0 0 / 48%);
+  /* Code: GitHub's light highlighter theme, as the dark is its dark. */
+  --color-syntax-keyword: #cf222e;
+  --color-syntax-function: #8250df;
+  --color-syntax-constant: #0550ae;
+  --color-syntax-string: #0a3069;
+  --color-syntax-builtin: #953800;
+  --color-syntax-comment: #6e7781;
+  --color-syntax-tag: #116329;
+  /* The terminal's colours that aren't a status colour: VS Code's light terminal's. */
+  --color-ansi-black: #000000;
+  --color-ansi-yellow: #949800;
+  --color-ansi-magenta: #bc05bc;
+  --color-ansi-cyan: #0598bc;
+  --color-ansi-white: #555555;
+  --color-ansi-bright-black: #666666;
+  --color-ansi-bright-red: #cd3131;
+  --color-ansi-bright-green: #14ce14;
+  --color-ansi-bright-yellow: #b5ba00;
+  --color-ansi-bright-blue: #0451a5;
+  --color-ansi-bright-magenta: #bc05bc;
+  --color-ansi-bright-cyan: #0598bc;
+  --color-ansi-bright-white: #a5a5a5;
+  --color-surface-under: #f4f4f5;
+  --color-dialog-backdrop: rgb(0 0 0 / 12%);
+  --color-glyph-1: oklch(0.55 0.18 300);
+  --color-glyph-2: oklch(0.55 0.12 190);
+  --color-glyph-3: oklch(0.55 0.19 350);
+  --color-glyph-4: oklch(0.55 0.16 145);
+  --color-glyph-5: oklch(0.6 0.15 70);
+  --color-glyph-6: oklch(0.52 0.17 250);
+  --color-glyph-7: oklch(0.56 0.18 30);
+  --color-glyph-8: oklch(0.58 0.15 115);
+  --color-composer: #ffffff;
+  --color-bubble: #f0f0f2;
+  --color-chat-foreground: #111113;
+  --color-chat-link: #2459c7;
+  --color-code-card: #f6f6f7;
+  --color-code-card-edge: #e5e5e8;
+  --color-rail-glass: rgb(255 255 255 / 70%);
+  /* Edges dark where the dark theme's are light. */
+  --shadow-hairline: inset 0 0 0 0.5px rgb(0 0 0 / 10%);
+  --shadow-composer: 0 0 0 0.5px rgb(0 0 0 / 10%), 0 4px 16px rgb(0 0 0 / 6%);
+  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 6%);
+  --shadow-find: 0 0 0 0.5px rgb(0 0 0 / 8%), 0 8px 16px -4px rgb(0 0 0 / 10%);
+  --shadow-mockup-control: 0 0 0 1px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 12%);
+  --shadow-material:
+    inset 0 0.5px 0 0.5px rgb(255 255 255 / 60%), 0 0 0 0.5px rgb(0 0 0 / 12%), 0 12px 32px -4px rgb(0 0 0 / 14%), 0 2px 8px rgb(0 0 0 / 8%);
+  /* The window's ground: the tint pale at the top over the light ground, not darkened. */
+  & .frame-ground::before {
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--tint) 30%, var(--color-ground)) 0%,
+      color-mix(in srgb, var(--tint) 14%, var(--color-ground)) 35%,
+      color-mix(in srgb, var(--tint) 4%, var(--color-ground)) 80%
+    );
+  }
+  /* Swiping Back and Forward: a grey disc and dark arrow, as Chromium's in light. */
+  & .swipe-round {
+    background: var(--color-muted);
+    color: var(--color-foreground);
+    &[data-armed] {
+      background: color-mix(in srgb, var(--color-foreground) 18%, var(--color-muted));
+    }
+  }
+}
+
 @layer base {
   /* Every view scrolls itself; the window never does. A fast fling that runs off a list's end used to rubber-band
      the page and flash its overlay scrollbar at the window's right edge [D290]. */
@@ -1681,7 +1802,7 @@
 
 /* The page after the last space: its tinted button and colour dots, using existing tokens. */
 @utility new-project-go {
-  background-color: color-mix(in srgb, var(--tint) 88%, var(--color-primary));
+  background-color: color-mix(in srgb, var(--tint-lit, var(--tint)) 88%, var(--color-primary));
   color: var(--color-tile-ink);
   transition:
     filter var(--duration-sidebar-hover),
@@ -2027,8 +2148,24 @@
 }
 /* A space's tint, its tile colour eased into the ground by its intensity (data-intensity, 0–100, the space's own).
    Full is 45% of the tile: the most at which every tint keeps the text clear at the
-   window's top, where it's brightest: the text 8.6:1 or more, muted text 4.6:1, faint 4.2:1, the amber mark 3:1. */
-[data-tint] { --tint: color-mix(in srgb, var(--tint-hue) calc(attr(data-intensity type(<number>), 100) * 0.45%), var(--color-ground)); }
+   window's top, where it's brightest: the text 8.6:1 or more, muted text 4.6:1, faint 4.2:1, the amber mark 3:1.
+   Its depth (data-depth, 0–100) mixes the colour into black, up to half: a deep one is a soft near-black, darker
+   and so clearer still. A hue of its own (data-tint="own", data-own 0–359) is at the tiles' calm lightness and
+   colourfulness, no brighter than the brightest: text 9.3:1, muted 4.9:1, faint 4.3:1 at every hue. */
+[data-tint] {
+  --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.45%);
+  --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.5%));
+  --tint: color-mix(in srgb, var(--tint-shade) var(--tint-share), var(--color-ground));
+  /* Its colour at no depth, under what's drawn in tile ink (new-project-go). */
+  --tint-lit: color-mix(in srgb, var(--tint-hue) var(--tint-share), var(--color-ground));
+}
+/* On a light window (data-scheme="light") a pale wash: 30% of the tile at full, a deep one a quarter into black, so
+   no ground goes grey: dark text 12.5:1 or more at every pick, muted and faint within a tenth of the bare ground's. */
+[data-tint][data-scheme="light"] {
+  --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.3%);
+  --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.25%));
+}
+[data-tint="own"] { --tint-hue: oklch(0.8 0.13 attr(data-own type(<number>), 0)); }
 [data-tint="0"] { --tint-hue: var(--color-tile-coral); }
 [data-tint="1"] { --tint-hue: var(--color-tile-mint); }
 [data-tint="2"] { --tint-hue: var(--color-tile-sunflower); }
@@ -2039,6 +2176,29 @@
 [data-tint="7"] { --tint-hue: var(--color-tile-pink); }
 [data-tint="8"] { --tint-hue: var(--color-tile-periwinkle); }
 [data-tint="9"] { --tint-hue: var(--color-tile-rose); }
+/* A space's colour as a dot (its [data-tint] look): a deep one ringed in its colour, so it reads on the dark. */
+@utility tint-dot {
+  background-color: var(--tint-shade);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint-hue) 40%, transparent);
+}
+/* The theme's pad, Arc's: every hue across at the tiles' calm lightness (as [data-tint="own"]), deeper downwards
+   to half black, under a fine grid of dots. */
+@utility theme-pad {
+  background-image:
+    radial-gradient(circle, rgb(255 255 255 / 14%) 0.75px, transparent 1px),
+    linear-gradient(to bottom, transparent, rgb(0 0 0 / 50%)),
+    linear-gradient(to right in oklch increasing hue, oklch(0.8 0.13 0), oklch(0.8 0.13 359.9));
+  background-size: 8px 8px, 100% 100%, 100% 100%;
+}
+/* The pad's ring, on its pick: its hue across, its depth down (data-own, data-depth). */
+@utility theme-pad-ring {
+  left: calc(attr(data-own type(<number>), 0) / 359 * 100%);
+  top: calc(attr(data-depth type(<number>), 0) * 1%);
+}
+/* A slider drawn as a squiggle (Slider's `wave`): its track and what's filled, a wave across. */
+@utility slider-wave {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12'%3E%3Cpath d='M0 6 Q4 0 8 6 T16 6' fill='none' stroke='black' stroke-width='2.5'/%3E%3C/svg%3E") left center / 16px 100% repeat-x;
+}
 /* A swipe between spaces scrubs the tint itself (sidebar/swipe.ts). */
 [data-swiping] {
   transition: none;
@@ -2461,7 +2621,7 @@
       fill: var(--color-primary);
     }
     & .sidebar-new-cross {
-      stroke: var(--color-tile-ink);
+      stroke: var(--color-primary-fg);
     }
   }
 }
@@ -3936,9 +4096,10 @@
   width: calc(attr(data-digits type(<number>), 1) * 1ch + var(--spacing) * 8);
 }
 
-/* A highlighted token in the theme's own colour (data-colour, from shiki's pierre-dark) [D1059]. */
+/* A highlighted token in the theme's own colour (data-colour from shiki's pierre-dark, data-light from pierre-light,
+   picked by the page's color-scheme) [D1059]. */
 @utility token-colour {
-  color: attr(data-colour type(<color>), currentcolor);
+  color: light-dark(attr(data-light type(<color>), currentcolor), attr(data-colour type(<color>), currentcolor));
 }
 
 /* A message rail tick's line: its width grows by `data-grow` (0–1, the fisheye) toward the hovered size. */

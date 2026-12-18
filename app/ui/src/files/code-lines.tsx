@@ -10,7 +10,7 @@ type Match = { line: number; start: number; end: number };
 type Range = { start: number; end: number; current: boolean };
 
 /** A line's text in coloured pieces, with the parts in `ranges` marked (the current one more). */
-function marked(pieces: readonly Pick<Token, "content" | "colour" | "italic">[], ranges: readonly Range[]): ReactNode[] {
+function marked(pieces: readonly Pick<Token, "content" | "colour" | "light" | "italic">[], ranges: readonly Range[]): ReactNode[] {
   const out: ReactNode[] = [];
   let at = 0;
   for (const [index, piece] of pieces.entries()) {
@@ -34,7 +34,7 @@ function marked(pieces: readonly Pick<Token, "content" | "colour" | "italic">[],
     if (cut < end) parts.push(piece.content.slice(cut - start));
     out.push(
       // Pieces of a line never reorder.
-      <span key={index} data-colour={piece.colour} className={cx(piece.colour && "token-colour", piece.italic && "italic")}>
+      <span key={index} data-colour={piece.colour} data-light={piece.light} className={cx(piece.colour && "token-colour", piece.italic && "italic")}>
         {parts}
       </span>,
     );
@@ -201,7 +201,7 @@ export function CodeLines({
                 <span data-digits={digits} className="line-gutter shrink-0 ps-4 pe-4 text-end text-muted-foreground select-none">
                   {number}
                 </span>
-                <span className="pe-4">{marked(lineTokens?.[index] ?? [{ content, colour: undefined, italic: false }], byLine.get(number) ?? [])}</span>
+                <span className="pe-4">{marked(lineTokens?.[index] ?? [{ content, colour: undefined, light: undefined, italic: false }], byLine.get(number) ?? [])}</span>
               </div>
             );
           }}

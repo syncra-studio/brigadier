@@ -10,12 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod check;
 mod pulls;
+pub use check::{check_id, check_look, name};
 pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs};
 
 const FILE: &str = "spaces.json";
-/// Proposed: a name is at most this many characters, as a project's.
-const NAME_CHARS: usize = 80;
 /// The Inbox's id, as the app names it: no space can have it.
 pub const INBOX: &str = "all";
 
@@ -33,6 +33,22 @@ pub struct Space {
     /// How strongly its colour tints the window, 0 to 100; None: 100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intensity: Option<u8>,
+    /// A hue of its own, 0 to 359, picked on the theme's pad: the window takes it, at the presets'
+    /// calm lightness and colourfulness (theme.css), in place of `colour`'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<u16>,
+    /// How far its colour is mixed into black, 0 to 100; None: 0, as bright as the presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<u8>,
+    /// Light or dark, or as the system is; None: dark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// The GitHub account and browser profile a project takes as it comes in (`space put`); its
+    /// loose chats' tabs open in the profile too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_profile: Option<String>,
     /// Its Chats group (the loose chats) closed, as a project's `folded`.
     #[serde(default)]
     pub folded: bool,
@@ -50,6 +66,15 @@ pub struct Space {
 pub enum View {
     Inbox,
     Projects,
+}
+
+/// A space's window: light, dark, or as the system is.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Auto,
+    Light,
+    Dark,
 }
 
 /// A folder of chats, inside `parent` or at the top of its space: of any of the space's chats
@@ -134,6 +159,11 @@ fn main_space() -> Space {
         icon: Some("emoji:🏠".into()),
         colour: None,
         intensity: None,
+        hue: None,
+        depth: None,
+        mode: None,
+        github_account: None,
+        browser_profile: None,
         folded: false,
         view: None,
         hidden_live: Vec::new(),
@@ -183,50 +213,6 @@ pub fn change(data: &Path, f: impl FnOnce(&mut Saved) -> io::Result<()>) -> io::
     Ok(saved)
 }
 
-/// A name as kept: trimmed, cut to `NAME_CHARS`, never empty.
-pub fn name(raw: &str, what: &str) -> io::Result<String> {
-    let name: String = raw.trim().chars().take(NAME_CHARS).collect();
-    if name.is_empty() {
-        return err(format!("A {what} needs a name."));
-    }
-    Ok(name)
-}
-
-/// An id the app made: plain name characters only.
-pub fn check_id(id: &str) -> io::Result<()> {
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    if id.is_empty() || id.len() > 128 || id.starts_with('-') || !id.chars().all(plain) {
-        return err(format!("invalid id {id:?}"));
-    }
-    Ok(())
-}
-
-/// A space's look: one emoji, one of the app's icons by name, or an image copied in; a colour
-/// among the tiles'; an intensity up to 100.
-pub fn check_look(space: &Space) -> io::Result<()> {
-    let ok = |i: &str| match i.split_once(':') {
-        Some(("emoji", e)) => projects::icon::one_emoji(e),
-        Some(("glyph", g)) => {
-            !g.is_empty() && g.len() <= 40 && g.chars().all(|c| c.is_ascii_alphanumeric())
-        }
-        Some(("image", f)) => f.starts_with("icon-") && !f.contains(['/', '\\']),
-        _ => false,
-    };
-    if space.icon.as_deref().is_some_and(|i| !ok(i)) {
-        return err("A space's icon is one emoji, one of the app's icons, or an image.");
-    }
-    if space
-        .colour
-        .is_some_and(|c| u32::from(c) >= projects::icon::TAGS)
-    {
-        return err("That isn't one of the colours.");
-    }
-    if space.intensity.is_some_and(|i| i > 100) {
-        return err("Intensity goes up to 100.");
-    }
-    Ok(())
-}
-
 impl Saved {
     /// The first space; "main" only for records never read.
     pub fn first(&self) -> &str {
@@ -241,6 +227,11 @@ impl Saved {
             icon: None,
             colour: None,
             intensity: None,
+            hue: None,
+            depth: None,
+            mode: None,
+            github_account: None,
+            browser_profile: None,
             folded: false,
             view: None,
             hidden_live: Vec::new(),

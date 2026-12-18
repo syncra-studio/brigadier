@@ -322,7 +322,7 @@ export function inProject(row: PrRow, project: Scopes["projects"][number] | unde
 }
 
 /** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
-function useScopes(): Scopes | null {
+export function useScopes(): Scopes | null {
   const { daemon, projects } = useDaemon();
   // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
   const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);

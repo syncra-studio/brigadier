@@ -6,12 +6,14 @@ import type { DiffViewProps } from "./diff-view";
 
 /**
  * The diff engine itself (old PierreDiff), loaded on demand through `DiffView` so it and its highlighter never weigh on
- * the first paint. Lines in pierre-dark's syntax colours (D1042), changed lines tinted with a bar at their start, the
+ * the first paint. Lines in pierre's syntax colours (D1042), changed lines tinted with a bar at their start, the
  * words a replaced line changed marked. Its type and spacing come from the `diff-look` utility.
  */
 
 /** Shiki's WebAssembly highlighter, several times faster than its JavaScript one (needs 'wasm-unsafe-eval'). */
 const HIGHLIGHTER = "shiki-wasm";
+/** Its syntax colours, dark and light. */
+const THEMES = { dark: "pierre-dark", light: "pierre-light" };
 
 const COMMON_LANGUAGES = ["typescript", "tsx", "javascript", "json", "rust", "python", "css", "html", "bash", "toml", "yaml"];
 
@@ -28,10 +30,10 @@ const yieldToPage = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /** Loads the highlighter, its theme and the common grammars ahead of the first diff, a piece at a time. */
 export async function warmDiffs(): Promise<void> {
-  const shiki = await getSharedHighlighter({ themes: ["pierre-dark"], langs: COMMON_LANGUAGES, preferredHighlighter: HIGHLIGHTER });
+  const shiki = await getSharedHighlighter({ themes: ["pierre-dark", "pierre-light"], langs: COMMON_LANGUAGES, preferredHighlighter: HIGHLIGHTER });
   for (const lang of ["typescript", "tsx"]) {
     for (const piece of WARM_PIECES) {
-      shiki.codeToTokens(piece, { lang, theme: "pierre-dark" });
+      shiki.codeToTokens(piece, { lang, themes: THEMES });
       await yieldToPage();
     }
   }
@@ -41,7 +43,8 @@ export async function warmDiffs(): Promise<void> {
  * The theme paints its own near-black; the diff sits on the tab's background instead. A picked range's fill stops at
  * its lines: the box, notes and hunk bars under them don't take it.
  */
-const ON_TAB = `pre { --diffs-bg: var(--color-background) !important; background-color: var(--color-background) !important; }
+const ON_TAB = `:host { color-scheme: inherit; }
+pre { --diffs-bg: var(--color-background) !important; background-color: var(--color-background) !important; }
 :is([data-line-annotation], [data-gutter-buffer=annotation])[data-selected-line] { --diffs-computed-selected-line-bg: var(--diffs-computed-diff-line-bg) !important; }`;
 
 /**
@@ -73,8 +76,9 @@ export default function PierreDiff<T>({
   const sides = source.kind === "patch" ? source.sides : undefined;
   const options = useMemo<FileDiffOptions<T, undefined>>(
     () => ({
-      theme: "pierre-dark",
-      themeType: "dark",
+      theme: THEMES,
+      // The page's color-scheme picks one (theme.css's light scheme); ON_TAB makes the host inherit it.
+      themeType: "system",
       preferredHighlighter: HIGHLIGHTER,
       disableFileHeader: true,
       disableLineNumbers: !look.numbered,

@@ -45,7 +45,7 @@ import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, Sett
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { spaceTint } from "./sidebar/space-mark";
+import { spaceGround, spaceScheme, useSystemLight } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, spaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { leavePlace } from "./sidebar/in-place";
 import type { SessionRow } from "./sidebar/words";
@@ -274,6 +274,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
+  const light = useSystemLight();
   const leaving = useLeaving();
   const elsewhere = useElsewhere();
   const switched = useRef<string | null>(null);
@@ -332,7 +333,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" data-tint={worn && spaceTint(worn)} data-intensity={worn?.intensity ?? undefined} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : pane === "settings" ? "settings" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? { ...spaceGround(worn), ...spaceScheme(worn, light) } : {})} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : pane === "settings" ? "settings" : "page"}>
         <Sidebar
           projects={projects ?? []}
           active={active}

@@ -1,29 +1,28 @@
 import { type ReactNode, useState } from "react";
 
+import { useProfiles } from "../browser/profiles";
 import { Button } from "../components/button";
 import { CheckboxMark } from "../components/checkbox";
-import { cx } from "../components/cx";
 import { Input } from "../components/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { ChevronDown, ChevronRight, Pencil } from "../icons";
 import { SimpleSmile } from "../icons/note";
 import type { Project } from "../projects/projects";
-import { ProjectBadge, TAGS } from "./row";
-import { LookPopover } from "./space-look";
-import { SpaceMark, spaceTint } from "./space-mark";
+import { Login, Profile } from "../projects/settings";
+import { useScopes } from "../pull-requests/inbox";
+import { ProjectBadge } from "./row";
+import { IconPopover, LookDot, lookName, ThemePanel } from "./space-look";
+import { SpaceMark } from "./space-mark";
 import { cancelDraft, createSpace, draftPicks, draftSpace, editedSpace, saveSpace, type Spaces } from "./spaces";
-import { PROJECT_ICONS } from "../../../shared/projects";
 import type { Space } from "../../../shared/spaces";
 
 /*
- * New space: a page in the sidebar's own column, where the space will live. Its name, its look (the window wears it as
- * it's picked) and the projects that move in; Create makes it, Cancel, Esc or leaving it makes nothing. Space settings
- * is the same page on a space there is (`kept`): its name and look, kept by Save.
+ * New space: a page in the sidebar's own column, where the space will live. Its name, its icon, its theme (the window
+ * wears it as it's picked), the projects that move in, and with more than one to pick from, the GitHub account and
+ * browser profile its projects take as they come in; Create makes it, Cancel, Esc or leaving it makes nothing. Space
+ * settings is the same page on a space there is (`kept`), kept by Save.
  */
-
-/** The look popover from the page's icon or its Theme row, picking into the draft. */
-const Look = ({ draft, trigger, set }: { draft: Space; trigger: React.ReactElement; set: (part: Partial<Space>) => void }) => (
-  <LookPopover trigger={trigger} space={draft} onLook={set} onHold={(intensity) => set({ intensity })} />
-);
 
 /** A row of the page's card: its label, then what it's set to. */
 function Row({ label, children, open, ...props }: { label: string; children: ReactNode; open?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -36,10 +35,35 @@ function Row({ label, children, open, ...props }: { label: string; children: Rea
   );
 }
 
+/** A row of the card that picks from a menu; "" is none. */
+function MenuRow({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: ReactNode }[]; onChange: (value: string) => void }) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger render={<Row label={label}>{options.find((each) => each.value === value)?.label}</Row>} />
+      <DropdownMenuContent side="right" align="start">
+        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as string)}>
+          {options.map((each) => (
+            <DropdownMenuRadioItem key={each.value} value={each.value}>
+              {each.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const NONE = { value: "", label: "None" };
+
 export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kept?: Space; projects: Project[]; seen: Spaces }) {
   const picks = draftPicks.use();
   const [listing, setListing] = useState(false);
-  const tint = spaceTint(draft);
+  const accounts = useScopes()?.accounts ?? [];
+  const profiles = useProfiles().filter((each) => !each.deleting);
+  const account = draft.github_account ?? "";
+  const profile = draft.browser_profile ?? "";
+  const showAccounts = accounts.length > 1 || Boolean(account);
+  const showProfiles = profiles.length > 1 || Boolean(profile);
   const named = draft.name.trim() !== "";
   const set = (part: Partial<Space>) => {
     const to = kept ? editedSpace : draftSpace;
@@ -65,11 +89,11 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
       }}
     >
       <div className="flex shrink-0 flex-col items-center gap-3 text-center">
-        <Look
-          draft={draft}
-          set={set}
+        <IconPopover
+          space={draft}
+          onIcon={(icon) => set({ icon })}
           trigger={
-            <button type="button" aria-label="Choose icon and colour" className="relative flex size-16 shrink-0 cursor-pointer items-center justify-center rounded-surface bg-fill-subtle hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill">
+            <button type="button" aria-label="Choose icon" className="relative flex size-16 shrink-0 cursor-pointer items-center justify-center rounded-surface bg-fill-subtle hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill">
               {draft.icon ? <SpaceMark space={draft} size="size-9 text-xs" glyph="size-3/5" /> : <SimpleSmile className="size-7 text-faint-foreground" />}
               <span aria-hidden className="absolute -end-1 -bottom-1 flex size-5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
                 <Pencil className="size-icon-xs" />
@@ -79,7 +103,7 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
         />
         <div className="flex flex-col gap-1">
           <h2 className="text-sm font-semibold">{kept ? "Space settings" : "Create space"}</h2>
-          <p className="text-2xs text-faint-foreground">{kept ? "Its name, icon and colour." : "A space keeps its own projects, chats and look."}</p>
+          <p className="text-2xs text-faint-foreground">{kept ? "Its name, icon and theme." : "A space keeps its own projects, chats and look."}</p>
         </div>
       </div>
       <Input
@@ -94,16 +118,19 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
         onKeyDown={(event) => event.key === "Enter" && named && keep()}
       />
       <div className="flex min-h-0 shrink flex-col divide-y divide-divider overflow-hidden rounded-control bg-fill-subtle">
-        <Look
-          draft={draft}
-          set={set}
-          trigger={
-            <Row label="Theme">
-              <span aria-hidden className={cx("size-2.5 shrink-0 rounded-capsule", TAGS[tint])} />
-              <span className="truncate">{PROJECT_ICONS.colours[tint]}</span>
-            </Row>
-          }
-        />
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Row label="Choose a theme">
+                <LookDot look={draft} className="size-2.5" />
+                <span className="truncate">{lookName(draft)}</span>
+              </Row>
+            }
+          />
+          <PopoverContent side="right" align="center" sideOffset={16} padded={false}>
+            <ThemePanel look={draft} onLook={set} />
+          </PopoverContent>
+        </Popover>
         {!kept && (
           <Row label="Projects" open={listing} aria-expanded={listing} onClick={() => setListing(!listing)}>
             {listing ? (
@@ -135,6 +162,27 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
         )}
       </div>
       {listing && <p className="-mt-2 shrink-0 px-1 text-2xs text-faint-foreground">Picked projects move here with their chats.</p>}
+      {(showAccounts || showProfiles) && (
+        <div className="flex shrink-0 flex-col divide-y divide-divider overflow-hidden rounded-control bg-fill-subtle">
+          {showAccounts && (
+            <MenuRow
+              label="GitHub"
+              value={account}
+              onChange={(login) => set({ github_account: login || null })}
+              // A pick signed out of since stays shown, so it can be seen and changed.
+              options={[NONE, ...[...accounts, ...(account && !accounts.includes(account) ? [account] : [])].map((login) => ({ value: login, label: <Login login={login} /> }))]}
+            />
+          )}
+          {showProfiles && (
+            <MenuRow
+              label="Browser"
+              value={profile}
+              onChange={(id) => set({ browser_profile: id || null })}
+              options={[NONE, ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> })), ...(profile && !profiles.some((each) => each.id === profile) ? [{ value: profile, label: "Removed profile" }] : [])]}
+            />
+          )}
+        </div>
+      )}
       <span className="flex-1" />
       <div className="flex shrink-0 flex-col gap-1">
         <Button disabled={!named} className="w-full justify-center disabled:opacity-disabled" onClick={keep}>

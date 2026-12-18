@@ -12,7 +12,7 @@ import { heldLabel } from "./held";
 import { held, ProjectBadge, ROW_DRAG, SessionRowItem } from "./row";
 import { nameOf, type Space, useSpaceDrag } from "./space";
 import { SpaceMenuItems } from "./space-menu";
-import { SpaceMark, spaceTint } from "./space-mark";
+import { SpaceMark, spaceGround } from "./space-mark";
 import { putChat, putProject } from "./spaces";
 import type { SessionRow } from "./words";
 
@@ -85,8 +85,7 @@ export function SpacesPane({ spaces, current, active, offline, onOpen, onRename,
           <div key={each.id} {...slot} className="flex w-62 shrink-0 data-lifted:*:invisible">
             <section
               aria-label={nameOf(each)}
-              data-tint={spaceTint(each.space!)}
-              data-intensity={each.space!.intensity ?? undefined}
+              {...spaceGround(each.space!)}
               data-drop={onto === each.id || undefined}
               className="library-space flex h-full w-full flex-col p-2"
               onDragOver={over(each)}

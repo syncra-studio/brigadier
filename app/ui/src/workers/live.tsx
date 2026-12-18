@@ -24,7 +24,7 @@ import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
-import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
+import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 /*
  * 4.2's drawn parts on Rust's rows [D3010, D3012, D3013, D3018]: a worker's row carries `worker`, which Rust folds
@@ -314,7 +314,14 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   const items = shown?.items ?? NO_ITEMS;
   // Its first message is the brief, which the view shows above.
   const brief = items.find((item) => item.kind === "message" && item.role === "user");
-  const rest = useMemo(() => items.filter((item) => item !== brief), [items, brief]);
+  const reviewers = useReviewers(worker.id);
+  const by = reviewers.map((reviewer) => reviewer.id).join(" ");
+  // A review's findings are in its block, not again as the message they reached it in.
+  const rest = useMemo(() => {
+    const from = new Set(by.split(" "));
+    return items.filter((item) => item !== brief && !(item.kind === "message" && item.from && from.has(item.from)));
+  }, [items, brief, by]);
+  const reviews = reviewers.map((reviewer) => ({ id: reviewer.id, at: reviewer.startedAt, live: onHand(reviewer), node: <TimelineReview reviewer={reviewer} owner={owner} /> }));
   // A message on its way shows under its thread until Rust's has it, Try again if refused [D108].
   const sending = useSending(worker.id);
   const arriving = useArriving(worker.id, answered);
@@ -333,13 +340,32 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
             <WorkerDetails worker={worker} />
           ) : (
             // Its own folder, where its images are kept [D289].
-            <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} footer={(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>} />
+            <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} reviews={reviews} footer={(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>} />
           )}
         </ParentName>
         {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker />}
       </SessionOfThread>
     </section>
   );
+}
+
+/** Worker `id`'s reviews, oldest first: Rust's `reviews` on each reviewer's row names whose it is [D48]. */
+function useReviewers(id: string): Worker[] {
+  const rows = useRows() ?? [];
+  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.reviews === id).map(asWorker).toSorted((a, b) => a.startedAt - b.startedAt);
+}
+
+/** One review in its worker's timeline: the reviewer's own thread, asked again as its row changes; End review stops it. */
+function TimelineReview({ reviewer, owner }: { reviewer: Worker; owner: string }) {
+  const [session, setSession] = useState<Session | null>(null);
+  useEffect(() => {
+    let live = true;
+    ask({ op: "peek", session: reviewer.id }, (reply) => live && reply.ok && setSession(reply.session));
+    return () => {
+      live = false;
+    };
+  }, [reviewer.id, reviewer.heardAt]);
+  return <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => void stop(owner, [reviewer.id])} />;
 }
 
 /**

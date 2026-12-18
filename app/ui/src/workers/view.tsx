@@ -1,11 +1,13 @@
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { Section } from "../components/section";
 import { TooltipIconButton } from "../components/icon-button";
 import { ProviderMark } from "../components/composer/model-picker";
-import { ArrowLeft, ChevronRight, InfoCircle } from "../icons";
+import { ArrowLeft, ChevronRight, InfoCircle, X } from "../icons";
+import { Button } from "../components/button";
+import { STEPS } from "../components/thread/activity-row";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Body } from "../components/thread/body";
 import { ImageRow } from "../components/thread/image";
@@ -19,8 +21,9 @@ import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
 import { duration, hhmm, useSecond } from "../thread/words";
 import { useProviderMark } from "../session/model";
-import { AgentKindTag, finished, waiting, type Worker } from "./chip";
+import { AgentKindTag, finished, onHand, waiting, type Worker } from "./chip";
 import { liveLine } from "../../../shared/session/turn";
+import { reviewerModel } from "../../../shared/workers";
 
 /*
  * One worker in its tab, as the old app's WorkerDetail, WorkerThread and WorkerBrief [D3013] under a
@@ -162,6 +165,7 @@ function WorkHeader({ worker, turns }: { worker: Worker; turns: readonly Turn[] 
 }
 
 const NO_WORK: ReadonlyMap<string, Work> = new Map();
+const NO_REVIEWS: readonly TimelineReview[] = [];
 
 /** One row of its thread: a group, a reply with no actions, a message it was sent as a bubble, or the thread's own row. */
 function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }) {
@@ -207,8 +211,8 @@ function thinking(rows: readonly Shown[]): boolean {
  * Its thread, read only, as the old WorkerTranscript: the brief, the receipt, how long it worked, its earlier rows
  * folded once it's over ("4 previous messages"), its last three, the live line while it works, and what it waits for.
  */
-export function WorkerThread({ worker, items, turns, setup, footer }: { worker: Worker; items: readonly Item[]; turns: readonly Turn[]; setup?: Setup | null; /** Messages on their way, under its last row [D108]. */ footer?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+/** A thread's rows as the panel draws them: Rust's groups, without the thread's turn headers and answer actions, each group opening on its own. */
+function useShown(items: readonly Item[], turns: readonly Turn[]) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) =>
     setOpened((was) => {
@@ -218,8 +222,37 @@ export function WorkerThread({ worker, items, turns, setup, footer }: { worker: 
     });
   const lines = useMemo(lineMaker, []);
   const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, turn])), [turns]);
-  // Rust's groups, without the thread's turn headers and answer actions: the panel has one header of its own.
   const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group"), [lines, items, byId, opened]);
+  return { rows, toggle };
+}
+
+/** A review in its worker's timeline: one in the worker's own thread, at its start [option A]. */
+export type TimelineReview = { id: string; at: number; live: boolean; node: ReactNode };
+
+export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO_REVIEWS }: {
+  worker: Worker;
+  items: readonly Item[];
+  turns: readonly Turn[];
+  setup?: Setup | null;
+  /** Messages on their way, under its last row [D108]. */
+  footer?: ReactNode;
+  /** Its reviews, each between its rows by when it began: its work before, its fixes after. */
+  reviews?: readonly TimelineReview[];
+}) {
+  const [open, setOpen] = useState(false);
+  const { rows, toggle } = useShown(items, turns);
+  // Each review before the first row of a turn begun after it, else after its last.
+  const place = reviews.map((review) => {
+    const at = rows.findIndex((line) => (line.turn?.startedAt ?? 0) > review.at);
+    return at < 0 ? rows.length : at;
+  });
+  const reviewsAt = (index: number) => reviews.map((review, k) => place[k] === index && <Fragment key={review.id}>{review.node}</Fragment>);
+  const row = (line: Shown, index: number) => (
+    <Fragment key={line.id}>
+      {reviewsAt(index)}
+      <Row line={line} onToggle={toggle} />
+    </Fragment>
+  );
   const working = worker.kind === "working";
   // All of it in view while it works (or was ended), its history folded once it's over, so no row moves into the fold while watched.
   const previous = working || worker.kind === "stopped" ? [] : rows.slice(0, Math.max(0, rows.length - 3));
@@ -256,18 +289,57 @@ export function WorkerThread({ worker, items, turns, setup, footer }: { worker: 
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="flex flex-col gap-4 py-4">
-                {previous.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
+                {previous.map(row)}
               </div>
             </CollapsibleContent>
           </Collapsible>
         )}
-        {rows.slice(previous.length).map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
+        {rows.slice(previous.length).map((line, at) => row(line, previous.length + at))}
+        {reviewsAt(rows.length)}
         {/* Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. */}
-        {working && thinking(rows) && <LiveLine line={liveLine(worker.state)} turn={turns.at(-1)?.id} />}
+        {/* While its review runs, the review says what happens. */}
+        {working && !reviews.some((review) => review.live) && thinking(rows) && <LiveLine line={liveLine(worker.state)} turn={turns.at(-1)?.id} />}
         {/* What it waits for: the user, or a limit's reset. */}
         {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
         {footer}
       </div>
     </div>
+  );
+}
+
+/**
+ * A review in its worker's timeline [option A]: "Review by ‹model› · Reviewing for 1m 2s" and End review while it
+ * runs, then how it went; under it, on the thread's step rule, the reviewer's own rows, its findings streaming in.
+ */
+export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; onEnd: () => void }) {
+  // Its brief is the review's ask, not its work.
+  const work = useMemo(() => items.filter((item) => !(item.kind === "message" && item.role === "user")), [items]);
+  const { rows, toggle } = useShown(work, turns);
+  const live = onHand(reviewer);
+  const now = useSecond(live);
+  const took = duration((live ? now : (reviewer.lastAt ?? now)) - reviewer.startedAt);
+  const model = reviewerModel(reviewer);
+  const done = reviewer.kind === "done" || reviewer.kind === "merged" || reviewer.kind === "doneNotMerged";
+  return (
+    <section data-slot="worker-review" data-state={live ? "running" : reviewer.kind} aria-label={`Review by ${model}`} className="flex min-w-0 flex-col">
+      <div className="flex min-h-6 min-w-0 items-center gap-2 text-sm text-row-foreground">
+        <WorkerGlyph id={reviewer.id} className="size-4 shrink-0" />
+        <span className={cx("min-w-0 truncate", live && "shimmer")}>Review by {model}</span>
+        <span aria-hidden className="text-row-object">·</span>
+        <span className="min-w-0 flex-1 truncate text-faint-foreground tabular-nums">{live ? `Reviewing for ${took}` : done ? `Took ${took}` : `${reviewer.word} after ${took}`}</span>
+        {live && (
+          <Button size="xs" variant="ghost" data-slot="worker-review-end" onClick={onEnd} className="text-row-foreground hover:text-foreground">
+            <X />
+            End review
+          </Button>
+        )}
+      </div>
+      {(rows.length > 0 || live) && (
+        <div className={STEPS}>
+          {rows.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
+          {reviewer.kind === "working" && thinking(rows) && <LiveLine line={liveLine(reviewer.state)} turn={turns.at(-1)?.id} />}
+        </div>
+      )}
+    </section>
   );
 }
