@@ -50,6 +50,20 @@ impl Thread {
             o.answers.followed |= row["cid"] != o.id.as_str();
             o.wake = false;
         }
+        let spoke = matches!(row["kind"].as_str(), Some("question" | "mockup"))
+            || row["kind"] == "message" && row["role"] == "assistant";
+        if spoke {
+            self.spoke();
+        }
+    }
+
+    /// The block running, or the one just ended, replied, asked or showed a mockup: no later
+    /// wake carries it on, so its words stay out of a later "Worked for".
+    pub(super) fn spoke(&mut self) {
+        match self.open.as_mut() {
+            Some(o) => o.spoke |= !o.quiet,
+            None => self.ended.iter_mut().for_each(|o| o.spoke = true),
+        }
     }
 
     /// An item a rewind dropped: the user's message into a held block still counts as its, so the

@@ -8,6 +8,7 @@ import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
+import { KeptHold } from "./kept";
 import { heights, keepHeights, type Heights } from "./left";
 import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
@@ -247,6 +248,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     },
     [follow],
   );
+  const hold = useCallback(() => follow.hold(), [follow]);
   if (follow.pending && newest && [newest.id, newest.cid, newest.turnId].includes(follow.pending)) follow.pending = null;
 
   // Find in the conversation: it reads the scroller, opens folds and scrolls only through these.
@@ -402,6 +404,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       >
         {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. */}
         <div className="data-sliding:overflow-y-clip">
+          <KeptHold value={hold}>
           <Virtualizer
             ref={list}
             scrollRef={scrollEl}
@@ -422,6 +425,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             {/* The newest row a message: its time and actions in view, as its bubble's on its way, which hide their kept room otherwise. */}
             {(line: Line) => <LineRow key={line.id} {...line} dated={dated.has(line.id)} older={line.id !== latest && !(after === null && line.id === tail?.id && line.type === "item" && line.item.kind === "message" && line.item.role === "user")} onToggle={toggle} />}
           </Virtualizer>
+          </KeptHold>
         </div>
         <div data-footer>
           <div className={`${COLUMN} pb-8`}>
