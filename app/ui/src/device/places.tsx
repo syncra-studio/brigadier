@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
-import { useDaemon, useRows } from "../daemon";
+import { useDaemonStatus, useRows } from "../daemon";
 import { own } from "../shell/tab-store";
 import { ChevronDown, Phone, Spinner } from "../icons";
 import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/device";
@@ -122,7 +122,7 @@ function Empty({ active, owner }: { active: boolean; owner: string }) {
 
 /** Every device on this machine, listed afresh while the panel shows. */
 function useDevices(active: boolean, session: string) {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const [listed, list] = useDeviceList(session);
   useEffect(() => {
     if (daemon) list();

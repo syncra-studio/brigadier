@@ -157,6 +157,8 @@ const SAID: Record<string, string> = { completed: "Done: ", in_progress: "Under 
 export const planSaid = (status: string) => SAID[status] ?? "To do: ";
 export const PLAN_DONE = "Plan done";
 export const PLAN_TITLE = "Plan";
+/** A chat's background, as both apps name it [D145, D200]: the sheet or tab, what's left running quietly, and what ever ran. */
+export const BACKGROUND_WORDS = { title: "Background", services: "Servers and apps", history: "Background history" } as const;
 /** The plan's count: done of all, or past PLAN_FINISHED how many are left; the ended steps' row, "3 done, 1 cancelled". */
 export const planCount = (done: number, total: number, left: number, over: boolean) => (done > PLAN_FINISHED && !over ? `${left} left` : `${done}/${total}`);
 export const planEnded = (done: number, ended: number) => [done && `${done} done`, ended > done && `${ended - done} cancelled`].filter(Boolean).join(", ");
@@ -329,6 +331,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   if (isApproval(row)) return "Needs you · approval";
   // Answered, with subagents, workers, cards or background jobs active.
   if ((row.mark === "working" || row.mark === "needs" || row.mark === "background") && (row.state === "idle" || row.state === "idle_jobs" || row.state === "stopped")) return MARK_WORDS[row.mark];
+  if (row.mark === "working" && (row.state === "failed" || row.state === "undelivered")) return MARK_WORDS.working;
   if (row.state === "retrying") return retryWords(row.reason, true);
   if (Object.hasOwn(STATE_WORDS, row.state)) return STATE_WORDS[row.state];
   return row.mark && MARK_WORDS[row.mark];

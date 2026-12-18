@@ -22,14 +22,14 @@ import { deleteRows } from "../sessions/archived";
 import { archive, keptUnread, restore, unread } from "./actions";
 import { Clock } from "../icons/source";
 import { editInPage, newSchedule, openScheduled, openWaiting, useWaiting, waitingOf } from "../scheduled/route";
-import { deleteSchedule, editSchedule, hideSchedule, runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
+import { archiveSchedule, deleteSchedule, editSchedule, runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { placeOf } from "./drop";
 import { AutoFolder, Drawer, openChat, QuietLine, WaitsMark } from "./live-parts";
 import { HIDE_ON_HOVER, SidebarMark, stepIn } from "./row";
 import { hideLive, newFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { rankSchedules, type ScheduleStand } from "../../../shared/live-folders";
-import { atWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
+import { atWords, endWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
@@ -92,33 +92,29 @@ function ScheduleItems({ schedule, latest }: { schedule: Schedule; latest?: Row 
 }
 
 /**
- * Archive on a schedule's row: it leaves at once and its chats go to Archived, with Undo while the toast shows; Rust
- * deletes the schedule once it's gone.
+ * Archive on a schedule's row: Rust keeps it archived, out of the sidebar and never run, and its chats go to Archived,
+ * with Undo while the toast shows. Scheduled lists it under Archived, where resuming it brings it back.
  */
-function archiveSchedule(schedule: Schedule, rows: Row[]) {
-  hideSchedule(schedule.id, true);
+function archiveRuns(schedule: Schedule, rows: Row[]) {
+  archiveSchedule(schedule.id, true);
   leaveIfOpen(rows.map((row) => row.id));
   if (waitingOf(window.location.hash) === schedule.id) window.location.hash = "";
   for (const row of rows) archive(row);
-  let undone = false;
   const toast = toastManager.add({
     title: SCHEDULE_WORDS.archived,
     type: "neutral",
-    timeout: 4000,
     data: {
       actions: [
         {
           label: SCHEDULE_WORDS.undo,
           run: () => {
-            undone = true;
             toastManager.close(toast);
-            hideSchedule(schedule.id, false);
+            archiveSchedule(schedule.id, false);
             for (const row of rows) restore(row);
           },
         },
       ],
     },
-    onClose: () => void (undone || (deleteSchedule(schedule.id), hideSchedule(schedule.id, false))),
   });
 }
 
@@ -179,7 +175,7 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
     ) : chats[0]?.row.mark === "unread" && (!here || keptId === chats[0].row.id) ? (
       <SidebarMark mark="unread" label="Unread" />
     ) : (
-      <span className={cx(SLOT, "pe-0.5 text-xs text-faint-foreground tabular-nums")}>{schedule.on && schedule.next ? soonWords(schedule.next, now) : SCHEDULE_WORDS.paused}</span>
+      <span className={cx(SLOT, "pe-0.5 text-xs text-faint-foreground tabular-nums")}>{stand === "stopped" ? endWords("stopped") : schedule.on && schedule.next ? soonWords(schedule.next, now) : SCHEDULE_WORDS.paused}</span>
     );
   const newest = chats[0]?.row;
   const items = (
@@ -206,7 +202,7 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       {live.length > 0 && (
-        <DropdownMenuItem onClick={() => archiveSchedule(schedule, live)}>
+        <DropdownMenuItem onClick={() => archiveRuns(schedule, live)}>
           <Archive />
           Archive
         </DropdownMenuItem>
@@ -250,7 +246,7 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
             </DropdownMenu>
             {going === null && live.length > 0 && (
               <Tooltip>
-                <TooltipTrigger render={<RowAction thread aria-label="Archive" onClick={() => archiveSchedule(schedule, live)} />}>
+                <TooltipTrigger render={<RowAction thread aria-label="Archive" onClick={() => archiveRuns(schedule, live)} />}>
                   <Archive />
                 </TooltipTrigger>
                 <TooltipContent side="bottom">Archive</TooltipContent>
@@ -330,7 +326,7 @@ export function ScheduledFolder({ space, active, row }: { space: string; active:
     const own = flagValue(each.start, "--space");
     return space === (project ? ofProject(project) : (list.find((one) => one.id === own) ?? list[0]!).id);
   };
-  const listed = rankSchedules(projects ? (schedules ?? []).filter(inside) : [], rows ?? []);
+  const listed = rankSchedules(projects ? (schedules ?? []).filter((each) => !each.archived && inside(each)) : [], rows ?? []);
   const own = list.find((one) => one.id === space);
   const top = listed[0]?.stand;
   return (

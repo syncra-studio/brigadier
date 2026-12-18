@@ -1,17 +1,18 @@
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
+import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { holdRuns, releaseRuns, type Row, sideSource, useDaemon, usePicks, useRow, useRows } from "../daemon";
+import { holdRuns, releaseRuns, type Row, sideSource, useDaemonProjects, useDaemonStatus, usePicks, useRow, useRows } from "../daemon";
 import { asGroups } from "../session/model";
-import { latestOf, type ModelChoice, type ModelGroup, reconcileEffort, startModel } from "../../../shared/session/model";
+import { choiceOf, latestOf, type ModelChoice, type ModelGroup, type ModelRow, reconcileEffort, startModel } from "../../../shared/session/model";
 import { History } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
 import { useStored } from "../sidebar/sidebar";
-import { NotesProject, useNoteRun, useNotesProject } from "./run";
+import { NotesProject, runNote, useNotesProject } from "./run";
 import { NOTE_WORDS } from "../../../shared/notes";
 import { ChatCompose } from "../icons/tab";
 import { ArrivingBubbles, useArriving } from "../peers/live";
@@ -28,7 +29,9 @@ import { Thread } from "../thread/thread";
  * there (Rust's), else its last session's, else the first it offers.
  */
 export function useStartModel(project: string | undefined): { model: ModelChoice | null; loading: boolean } {
-  const { daemon, rows, projects } = useDaemon();
+  const { daemon } = useDaemonStatus();
+  const rows = useRows();
+  const projects = useDaemonProjects();
   const picks = usePicks();
   const [listed, setListed] = useState<{ project: string; groups: ModelGroup[] } | null>(null);
   useEffect(() => {
@@ -54,8 +57,9 @@ export function useStartModel(project: string | undefined): { model: ModelChoice
  * A note with its chat floating over it, as the Pull Requests page's review chat [D237], able to read and write the
  * note [D281]. `chat`: the note's, as Rust read it; until it has one the chat is a round button, and Rust makes it on
  * first use. A note on Home has one too, on the new chat's picked agent, and it comes into the session with it [D287].
+ * `at`: the project a tab's note is in when that isn't its owner's, whose folder its chats are made and listed in.
  */
-export function NoteWithChat({ owner, note, chat, active, offline, onChat, children }: { owner: string; note: string; chat: string | null; active: boolean; offline: boolean; onChat: (id: string) => void; children: (ask: (draft: Draft) => void) => ReactNode }) {
+export function NoteWithChat({ owner, at = null, note, chat, active, offline, onChat, children }: { owner: string; at?: string | null; note: string; chat: string | null; active: boolean; offline: boolean; onChat: (id: string) => void; children: (ask: (draft: Draft) => void) => ReactNode }) {
   const [kept, setLook] = useStored<DockLook>("notes.dock", "compact");
   // A new chat's id while Rust makes it: its composer shows at once, sending once it's in.
   const [starting, setStarting] = useState<string | null>(null);
@@ -71,13 +75,18 @@ export function NoteWithChat({ owner, note, chat, active, offline, onChat, child
     };
   }, []);
   // Home's chat runs on what a new chat there starts on [D287]; on the Notes page, on its project's.
+  // Out of its session's project, a note is Home's there, its chat on the session's agent.
+  const of = at === null ? owner : HOME;
   const page = useContext(NotesProject);
-  const project = useNotesProject(owner);
+  const notesProject = useNotesProject(owner);
+  const project = at ?? notesProject;
   const home = useStartModel(owner === HOME && !page ? (project ?? "") : undefined);
-  const model = page ? page.model : home.model;
+  const ownerRow = useRow(owner === HOME ? undefined : owner);
+  const model = page ? page.model : owner === HOME ? home.model : choiceOf(ownerRow as ModelRow | undefined);
   const modelsLoading = Boolean(owner === HOME && (page ? page.modelsLoading : home.loading));
-  const projectArgs = owner === HOME && project ? ["--project", project] : [];
-  const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...projectArgs] : null;
+  const run = useCallback((args: string[]) => runNote(of, project || null, args), [of, project]);
+  const projectArgs = of === HOME && project ? ["--project", project] : [];
+  const pick = of !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...projectArgs] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     setWanted(true);
@@ -102,7 +111,7 @@ export function NoteWithChat({ owner, note, chat, active, offline, onChat, child
     // Its composer's own commands wait till Rust has made it.
     if (!reopen) (holdRuns(id), setStarting(id));
     const args = reopen ? [id, "--open", ...projectArgs] : [id, ...(how ? [how] : []), ...(pick ?? [])];
-    void daemonRun(["note", owner, "chat", note, ...args]).then((reply) => {
+    void daemonRun(["note", of, "chat", note, ...args]).then((reply) => {
       if (!reopen) releaseRuns(id, !reply.ok);
       if (!live.current) return;
       setStarting(null);
@@ -130,7 +139,7 @@ export function NoteWithChat({ owner, note, chat, active, offline, onChat, child
         onRestore={() => open()}
         actions={
           <>
-            <ChatHistory owner={owner} id={chat} onOpen={(reopen) => open({ reopen })} />
+            <ChatHistory run={run} id={chat} onOpen={(reopen) => open({ reopen })} />
             <TooltipIconButton tooltip="New chat" look="round" onClick={() => open("--new")}>
               <ChatCompose />
             </TooltipIconButton>
@@ -144,10 +153,9 @@ export function NoteWithChat({ owner, note, chat, active, offline, onChat, child
 }
 
 /** The session's earlier side chats, newest first, each reopened here; shown only when there are some [D288]. */
-function ChatHistory({ owner, id, onOpen }: { owner: string; id: string | null; onOpen: (chat: string) => void }) {
+function ChatHistory({ run, id, onOpen }: { run: (args: string[]) => Promise<any>; id: string | null; onOpen: (chat: string) => void }) {
   const rows = useRows();
   const [kept, setKept] = useState<string[]>([]);
-  const run = useNoteRun(owner);
   useEffect(() => {
     let live = true;
     void run(["chats"]).then((reply) => live && reply.ok && setKept(reply.chats));
@@ -183,13 +191,21 @@ function ChatThread({ id, made, active, offline }: { id: string; made: boolean; 
   const row = useRow(id);
   const source = useMemo(() => sideSource(id, made && active), [id, made, active]);
   const shown = useSyncExternalStore(source.subscribe, source.get);
+  const failed = useSyncExternalStore(source.subscribe, source.error);
   // A message on its way shows under the thread until Rust's has it, as the session's does.
   const sending = useSending(id);
   const arriving = useArriving(id, source);
   return (
     <>
       <div className="min-h-0 flex-1 px-4 pt-4">
-        {made && shown && (
+        {made && failed && (
+          <ErrorLine
+            size="sm"
+            error={failed === "not_found" ? "This chat isn't here any more." : `Couldn't load this chat: ${failed}`}
+            actions={failed !== "not_found" && <Button size="sm" variant="ghost" onClick={source.retry}>Try again</Button>}
+          />
+        )}
+        {made && !failed && shown && (
           <SessionOfThread value={{ id, offline }}>
             <Thread id={id} source={source} footer={(sending || arriving.length > 0) && <><SentBubbles id={id} source={source} /><ArrivingBubbles list={arriving} /></>} />
           </SessionOfThread>

@@ -27,12 +27,34 @@ pub fn drive(input: &Value) -> Option<Value> {
 }
 
 /// Whether a command drives the user's apps in front of them: cliclick, or osascript to System
-/// Events or an app [D929]. A brief to a worker that names them doesn't [D28].
+/// Events or an app [D929], read as the programs it starts; a brief to a worker that names them
+/// doesn't [D28]. A shell reading a pipe runs what's piped, so the line as said is read then.
 pub fn drives(command: &str) -> bool {
-    let c = crate::adapters::guard::said(command).to_lowercase();
-    let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
+    use crate::adapters::guard::{SHELLS, said, started};
     let app = ["system events", "tell app", "application(", "application ("];
-    c.contains("cliclick") || (c.contains("osascript") && app.iter().any(|w| c.contains(w)))
+    let to_app = |s: &str| {
+        let s = s
+            .to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        s.contains("cliclick") || (s.contains("osascript") && app.iter().any(|w| s.contains(w)))
+    };
+    let found = |file: &str, words: std::vec::IntoIter<String>| {
+        let ran = match file {
+            "cliclick" => true,
+            // Without `-e` or a heredoc, it runs a file or what's piped: the line as said is read.
+            "osascript" => {
+                let words: Vec<String> = words.collect();
+                let piped = !words.iter().any(|w| w == "-e" || w.starts_with('\0'));
+                to_app(&format!("osascript {}", words.join(" ")))
+                    || (piped && to_app(&said(command)))
+            }
+            sh => SHELLS.contains(&sh) && to_app(&said(command)),
+        };
+        ran.then(String::new)
+    };
+    started(command, &found, 0, false).is_some()
 }
 
 /// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.

@@ -391,11 +391,21 @@ fn short(_dir: &Path, tmp: PathBuf) -> PathBuf {
 
 #[cfg(unix)]
 fn short(dir: &Path, tmp: PathBuf) -> PathBuf {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     let (roof, link) = (roof(), link(dir));
     let _ = fs::DirBuilder::new().mode(0o700).create(&roof);
-    let mine = fs::symlink_metadata(&roof)
-        .is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::getuid() } && m.mode() & 0o077 == 0);
+    let own = || {
+        fs::symlink_metadata(&roof)
+            .ok()
+            .filter(|m| m.is_dir() && m.uid() == unsafe { libc::getuid() })
+    };
+    // The user's own, left open to others by another tool or an older build: theirs alone again,
+    // else every socket under it falls back to a path too long to bind. /tmp's sticky bit keeps it
+    // ours between the look and the chmod.
+    if own().is_some_and(|m| m.mode() & 0o077 != 0) {
+        let _ = fs::set_permissions(&roof, fs::Permissions::from_mode(0o700));
+    }
+    let mine = own().is_some_and(|m| m.mode() & 0o077 == 0);
     if !mine {
         return tmp;
     }

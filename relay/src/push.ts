@@ -76,20 +76,27 @@ async function token(env: Env) {
 // Whether this deploy can push: until the owner sets the three secrets, push answers "off" (status 0).
 export const configured = (env: Env) => Boolean(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID);
 
-async function postApns(env: Env, device: string, headers: Record<string, string>, payload: object) {
+/** APNs' answer for one push: its status, and on a refusal the `reason` its JSON body gives, which says whether the token is dead. */
+export type Pushed = { status: number; reason?: string };
+
+async function postApns(env: Env, device: string, headers: Record<string, string>, payload: object): Promise<Pushed> {
   const body = JSON.stringify(payload);
-  if (utf8(body).length > MAX) return 413;
+  if (utf8(body).length > MAX) return { status: 413 };
   const r = await fetch(`${env.APNS_URL ?? "https://api.push.apple.com"}/3/device/${device}`, {
     method: "POST",
     headers: { authorization: `bearer ${await token(env)}`, ...headers },
     body,
   });
-  await r.body?.cancel();
-  return r.status;
+  if (r.status === 200) {
+    await r.body?.cancel();
+    return { status: 200 };
+  }
+  const said = (await r.json().catch(() => null)) as { reason?: unknown } | null;
+  return typeof said?.reason === "string" && /^[A-Za-z]{1,64}$/.test(said.reason) ? { status: r.status, reason: said.reason } : { status: r.status };
 }
 
 // One sealed notification to APNs, kept nowhere: the extension replaces the fixed text with what `e` opens to.
-// APNs' status, or 413 when it wouldn't fit.
+// APNs' answer, or 413 when it wouldn't fit.
 export async function apns(env: Env, device: string, sealed: string, collapse?: string) {
   const expiration = String(Math.floor(Date.now() / 1000) + 86_400);
   const headers: Record<string, string> = {

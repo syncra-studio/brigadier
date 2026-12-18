@@ -9,7 +9,7 @@ import { store } from "../onboarding/api";
 import { ALL, useSpaceHere } from "../sidebar/here";
 import { ProjectBadge } from "../sidebar/row";
 import { useSpaces } from "../sidebar/spaces";
-import { useDaemon } from "../daemon";
+import { useDaemonProjects } from "../daemon";
 import { BranchList, branchLabel, type RepoState } from "./branch";
 import { WORK_IN_WORDS } from "../../../shared/projects";
 import { HOME_WORDS } from "../../../shared/words";
@@ -61,7 +61,7 @@ export function WherePicker(props: {
   // Home's and the bar's in a space of the user's: its projects only, titled with it.
   const here = useSpaceHere();
   const seen = useSpaces();
-  const { projects: listed } = useDaemon();
+  const listed = useDaemonProjects();
   const space = here !== ALL ? seen.list.find((each) => each.id === here) : undefined;
   const ofSpace = (each: DraftProject) => {
     const full = listed?.find((one) => one.id === each.id);

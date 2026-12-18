@@ -36,7 +36,7 @@ pub(crate) use deliver::{batch, ours};
 pub(crate) use ask::asked;
 pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
-pub(crate) use line::live as live_line;
+pub(crate) use line::{live as live_line, now as review_now};
 pub(crate) use plan::{plan_gone, plan_held};
 pub(crate) use task::{elsewhere, plan};
 

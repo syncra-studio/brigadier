@@ -20,6 +20,15 @@ const BUNDLED: &[&str] = &[
     "unified-computer-use",
 ];
 
+/// Codex's own computer use and browsers, off on every turn, sealed or not: Brigadier's drive
+/// them (`codex features list`, 0.172).
+const FEATURES: &[&str] = &[
+    "computer_use",
+    "browser_use",
+    "browser_use_external",
+    "in_app_browser",
+];
+
 /// A plugin name that competes with Brigadier, from any marketplace.
 fn competes(name: &str) -> bool {
     ["computer-use", "chrome", "browser"]
@@ -29,6 +38,9 @@ fn competes(name: &str) -> bool {
 
 pub(super) fn add(spec: &Spec, config: &mut Value) {
     config["features.plugins"] = crate::adapters::user_hooks().into();
+    for f in FEATURES {
+        config[format!("features.{f}")] = false.into();
+    }
     let off = |config: &mut Value, id: &str| config[format!("plugins.{id}.enabled")] = false.into();
     for name in BUNDLED {
         off(config, &format!("{name}@openai-bundled"));

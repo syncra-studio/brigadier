@@ -95,9 +95,9 @@ pub(super) fn start(
     let (ready, connected) = std::sync::mpsc::channel();
     let (sv, st) = (server.clone(), state.clone());
     thread::spawn(move || listen(&sv, &st, &child, ready));
-    // However slow its start: `listen` ends the helper if the server ends first.
+    // `listen` ends the helper if the server ends first; one that never connects ends with its lease.
     connected
-        .recv()
+        .recv_timeout(Duration::from_secs(30))
         .map_err(|_| "OpenCode's events never connected")?;
     Ok((server, state, lease))
 }

@@ -14,7 +14,7 @@ use std::time::Duration;
 mod control;
 mod events;
 mod grants;
-mod models;
+pub(super) mod models;
 mod plugins;
 mod record;
 pub(super) mod rules;
@@ -39,7 +39,8 @@ impl Adapter for Codex {
             ("code", "gptsol", None, 20),
             ("debug", "gptsol", None, 30),
             ("web", "gptterra", None, 20),
-            ("drive", "gptluna", None, 20),
+            ("drive", "gptterra", None, 20),
+            ("quick", "gptluna", None, 20),
             ("review", "gptsol", None, 20),
         ]
     }

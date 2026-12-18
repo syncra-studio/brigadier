@@ -12,6 +12,8 @@ use std::thread;
 /// Starts or reaches a server.
 pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Way, String> {
     let name = str(&server["name"]);
+    // Another browser while agents browse in Brigadier's (Settings › Browser).
+    brigadier_core::adapters::guard::browser::competes(server).map_or(Ok(()), Err)?;
     let way = match server["url"].as_str() {
         Some(url) => {
             // A library one with its key or the daemon's current token, straight from the daemon.

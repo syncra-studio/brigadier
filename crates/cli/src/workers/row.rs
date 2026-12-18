@@ -43,9 +43,9 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         "no_turn_started" => ("working", "Still starting".into()),
         // A turn that ended with background jobs left has ended: its result says how [D324], once
         // it's written. Till then, or with a message on its way to it, it works on.
-        "idle" | "idle_jobs" if reports(dir, &l, f) => ("working", "Working".into()),
         // A rewind of its lead's dropped the turn that started it: stopped, its result gone.
         _ if dir.join(super::rewound::MARK).exists() => ("stopped", "Cut off by a rewind".into()),
+        "idle" | "idle_jobs" | "failed" if reports(dir, &l, f) => ("working", "Working".into()),
         _ => match last["how"].as_str() {
             // Brigadier cut it, not its work: its card says so, as its result does (#929).
             Some("failed") if last["cut"] == true => ("failed", "Cut off".into()),
@@ -100,11 +100,12 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         "due": waits.map(|h| h["resets"].as_u64().unwrap_or(0))})
 }
 
-/// `busy`, for the row in `dir`.
+/// `busy`, for the row in `dir`, or an ended turn's result still on its way to its parent.
 fn reports(dir: &Path, l: &Link, f: &Fold) -> bool {
     let wid = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    (dir.parent().and_then(Path::parent))
-        .is_some_and(|data| super::busy_in(data, wid, l, || Ok(f), true))
+    (dir.parent().and_then(Path::parent)).is_some_and(|data| {
+        super::busy_in(data, wid, l, || Ok(f), true) || super::result::finishing(data, wid, l, f)
+    })
 }
 
 /// "15:10", or a day or more away "Mon 09:00", as the model picker says when a limit resets.

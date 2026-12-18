@@ -86,8 +86,10 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             plain(a(4)?)?;
             Ok(None)
         }
-        // Build's message, as shipped phones send it.
-        ("mockup", "send", 6) if !page && a(4)? == "--cid" => {
+        // Build's message, as shipped phones send it; newer ones add `--no-answer` when its card went stale.
+        ("mockup", "send", 6 | 7)
+            if !page && a(4)? == "--cid" && (n == 6 || a(6)? == "--no-answer") =>
+        {
             words(a(3)?)?;
             plain(a(5)?)?;
             Ok(None)

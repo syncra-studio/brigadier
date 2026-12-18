@@ -1,7 +1,7 @@
 import type { DragEvent } from "react";
 
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
-import { useDaemon } from "../daemon";
+import { view } from "../daemon";
 import { FOLDER_DRAG, heldFolder, heldProject, PROJECT_DRAG } from "./drop";
 import { orderPins, pinPlace, unpin } from "./pin-store";
 import { held, ROW_DRAG } from "./row";
@@ -36,13 +36,12 @@ export const pinOut = {
  * way, a new tile or its own lifted; one of the grid's own of those held off the grid leaves its slot.
  */
 export function usePinDrag(pins: Pin[]) {
-  const every = useDaemon();
   const spaces = useSpaces();
 
   // What's held, as a place a tile could stand for.
   const heldPlace = (types: readonly string[]): Place | null => {
     if (types.includes(ROW_DRAG)) {
-      const row = every.rows?.find((each) => each.id === held.id);
+      const row = view.rows?.find((each) => each.id === held.id);
       return row ? { kind: "session", session: row.id, label: row.title } : null;
     }
     if (types.includes(PROJECT_DRAG)) return heldProject.id ? { kind: "project", project: heldProject.id, label: heldProject.name } : null;

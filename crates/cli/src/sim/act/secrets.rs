@@ -155,7 +155,7 @@ pub(in crate::sim) fn fill(
     // The page's site is read before a tap: the keyboard hides Safari's address bar.
     let (web, on) = place(d, &now)?;
     let site = vault::site_of(&item.origin);
-    if web && !site.is_empty() && !vault::same_site(&on, &site) {
+    if web && !site.is_empty() && !vault::same_host(&site, &on) {
         return Err(format!(
             "Not sent: `{}` is for {site}, and this page is on {on}.",
             item.label

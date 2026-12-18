@@ -1,6 +1,6 @@
 //! The sessions list a subscriber gets: the snapshot on subscribe and each pass's update after it.
 
-use super::{Shared, State, git, lock, prs, switch};
+use super::{Shared, State, git, lock, prs};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -19,7 +19,6 @@ pub(crate) fn publish(
     lid: Option<Value>,
     indexing: Option<bool>,
 ) {
-    switch::hold(data, &mut rows);
     let mut s = lock(state);
     let read = spaces::read(data);
     // Every row and project says its space; a damaged file keeps the last records read.

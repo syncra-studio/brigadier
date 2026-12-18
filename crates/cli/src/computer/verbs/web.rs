@@ -11,17 +11,47 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
+/// Refuses opening or reading another browser while agents browse in Brigadier's (Settings ›
+/// Browser), unless the user named it (`--asked`).
+pub(super) fn elsewhere(data: &Path, w: &super::Words) -> Option<String> {
+    let app: Vec<&str> = (w.rest.iter().copied())
+        .take_while(|r| !r.contains("://") && !r.starts_with(['/', '~']))
+        .collect();
+    let app = app.join(" ");
+    (matches!(w.verb, "open" | "read")
+        && !w.values.contains_key("--asked")
+        && named(&app)
+        && crate::settings::get(data, "agent_browser") == "brigadier")
+        .then(|| format!("Refused: {app} is another browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser` for web pages. Only if the user asked for that browser, add --asked \"<their words, as they wrote them>\"."))
+}
+
+/// `kept` (a lead's `args` without `--asked`) with the `--asked` it had put back past the verb,
+/// wherever it stood, for `elsewhere`.
+pub(crate) fn asked_back(args: &[String], mut kept: Vec<String>) -> Vec<String> {
+    let at = (args.iter().take_while(|a| *a != "--")).position(|a| a == "--asked");
+    let end = kept.len().min(2);
+    kept.splice(
+        end..end,
+        at.into_iter()
+            .flat_map(|i| args[i..].iter().take(2).cloned()),
+    );
+    kept
+}
+
+/// Whether `app` is a browser by its name.
+// shortcut: browsers by name; an address bar also tells one, once a read has seen it.
+pub(super) fn named(app: &str) -> bool {
+    const BROWSERS: [&str; 13] = [
+        "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia",
+        "opera", "vivaldi", "helium", "zen",
+    ];
+    (app.to_lowercase().split(|c: char| !c.is_alphanumeric())).any(|w| BROWSERS.contains(&w))
+}
+
 /// Notes the chat of `me` the first time computer use acts in a browser app, one by its name or
 /// whose window has an address bar, once ever and only before any sign-in import. Never waits.
 pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
-    // shortcut: browsers by name; an address bar also tells one, once a read has seen it.
-    const BROWSERS: [&str; 12] = [
-        "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia",
-        "opera", "vivaldi", "helium",
-    ];
-    let named =
-        (app.to_lowercase().split(|c: char| !c.is_alphanumeric())).any(|w| BROWSERS.contains(&w));
-    if !(named || address) {
+    if !(named(app) || address) {
         return;
     }
     // Told once on this computer, or the user imported sign-ins already: no note.

@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
 import { MAC } from "../device/menus";
 import { Grid } from "../icons/tab";
-import { useDaemon } from "../daemon";
+import { useDaemonStatus } from "../daemon";
 import { intoQuestion } from "../components/composer/question-kept";
 import { daemonRun } from "../session/composer";
 import { openQuestion } from "../session/decisions";
@@ -36,6 +36,8 @@ import { useMockupById, useSessionMockups } from "./store";
 const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 393, height: 852 } };
 
 const FRAME = "rounded-surface border border-border bg-background shadow-mockup-control";
+/** How often a live page showing asks again whether its server still answers. */
+const RECHECK_MS = 5_000;
 
 function listed(letters: readonly string[]): string {
   if (letters.length <= 1) return letters[0] ?? "";
@@ -71,11 +73,12 @@ async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly Moc
 
 /**
  * Whether a local preview's server still answers, asked before its page mounts so a dead one never shows Chromium's
- * error page. `stopped` stays on through a retry, `checking` is that retry's or the first ask's. The session that made
- * the mockup holds its record, not a fork showing it.
+ * error page, and again while it shows, so one that stops falls back to its picture. `stopped` stays on through a
+ * retry, `checking` is that retry's or the first ask's. The session that made the mockup holds its record, not a fork
+ * showing it.
  */
 function useLivePreview(mockup: Mockup | null, option: MockupOption | null, active: boolean) {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const [session, id] = [mockup?.session, mockup?.id];
   const letter = option?.kind === "url" ? option.key : null;
   const key = letter && `${id}:${letter}:${option?.url}`;
@@ -83,17 +86,24 @@ function useLivePreview(mockup: Mockup | null, option: MockupOption | null, acti
   const [retryTick, setRetryTick] = useState(0);
   // Coming back to an option asks again.
   useEffect(() => () => setProbe(null), [key]);
+  const asked = probe?.key === key ? probe : null;
+  const showing = asked?.state === "live";
   useEffect(() => {
     if (!active || !key || !letter || !session || !id || !daemon) return;
     let current = true;
-    void daemonRun(["mockup", session, "alive", id, letter]).then((reply) => {
-      // A lost connection says nothing about the server: reconnecting asks again.
-      if (!current || reply.error === "disconnected") return;
-      setProbe({ key, state: reply.ok && reply.alive ? "live" : "snapshot" });
-    });
-    return () => void (current = false);
-  }, [active, session, id, letter, key, retryTick, daemon]);
-  const asked = probe?.key === key ? probe : null;
+    const ask = () =>
+      void daemonRun(["mockup", session, "alive", id, letter]).then((reply) => {
+        // A lost connection says nothing about the server: reconnecting asks again.
+        if (!current || reply.error === "disconnected") return;
+        const state = reply.ok && reply.alive ? "live" : "snapshot";
+        setProbe((was) => (was?.key === key && was.state === state ? was : { key, state }));
+      });
+    const again = showing ? setInterval(ask, RECHECK_MS) : (ask(), undefined);
+    return () => {
+      current = false;
+      clearInterval(again);
+    };
+  }, [active, session, id, letter, key, retryTick, daemon, showing]);
   const state = key ? (asked?.state ?? "checking") : "live";
   return {
     state,

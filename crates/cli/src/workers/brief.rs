@@ -37,8 +37,8 @@ pub(super) fn lead(
     }
     if let Some(b) = given.filter(|b| !b.is_empty() && !review) {
         let n = b.chars().count();
-        if n > 1000 {
-            return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 1,000: a line each.")});
+        if n > 2500 {
+            return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 2,500: a line each.")});
         }
         if let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes()) {
             return json!({"ok": false, "error": format!("The brief wasn't kept: {e}")});

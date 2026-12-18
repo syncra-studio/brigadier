@@ -116,6 +116,7 @@ pub(super) fn failed(code: i64, msg: &str) -> Value {
     let mut end = json!({"ok": false, "code": code, "error": msg});
     if code == -32002 || notices::lost(msg) {
         end["kind"] = "unresumable".into();
+        end["error"] = notices::words(msg).into();
     } else if notices::quota(msg) {
         end["kind"] = "limited".into();
         end["resets"] = notices::resets_at(msg).into();

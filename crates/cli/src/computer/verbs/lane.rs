@@ -199,10 +199,16 @@ pub(super) fn browser(
             // A hover may change the control under it: click only the node still so named.
             let scope = json!({"scope_ref": args["ref"]});
             let now = was.and_then(|w| {
-                snap(data, me, s, scope, here)
-                    .ok()?
-                    .root(w.shape())
-                    .cloned()
+                let scoped = snap(data, me, s, scope, here).ok();
+                let kept = scoped.and_then(|p| p.root(w.shape()).cloned());
+                // A reflow that made the node again voids its ref: the one control on the whole
+                // page still so named.
+                kept.or_else(|| {
+                    let page = snap(data, me, s, json!({}), here).ok()?;
+                    let mut like = page.ctls.iter().filter(|c| c.shape() == w.shape());
+                    let c = like.next().filter(|_| page.complete)?;
+                    like.next().is_none().then(|| c.clone())
+                })
             });
             let Some(c) = now else {
                 return Err((String::new(), "Sent: only a hover went to its point, to show it, and the control there changed under it, so nothing was clicked. Read again.".into()));

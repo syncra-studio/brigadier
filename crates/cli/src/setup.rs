@@ -13,7 +13,7 @@ use std::{fs, thread};
 
 mod branches;
 mod catalogue;
-pub(crate) use catalogue::{agents, agents_for};
+pub(crate) use catalogue::{agents, agents_for, checked_lately};
 mod forges;
 mod kept;
 mod profile;

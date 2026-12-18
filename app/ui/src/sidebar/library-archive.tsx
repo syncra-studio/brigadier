@@ -5,7 +5,7 @@ import { ContextMenu, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
-import { useDaemon } from "../daemon";
+import { useDaemonProjects } from "../daemon";
 import { Check, DotsHorizontal, Filter, Folder, Trash, Unarchive } from "../icons";
 import { ArchivedDelete, type ArchivedRow, ArchivedRowMenu, titleOf, useArchived } from "../sessions/use-archived";
 import { KindMenu, MoreMenu, SearchField } from "../settings/archived-toolbar";
@@ -35,7 +35,7 @@ const tool = (tip: string, icon: ReactNode, on = false) => (
  * It does all that Settings → Archived does, on the same `useArchived`.
  */
 export function ArchivePane({ onClose }: { onClose: () => void }) {
-  const { projects } = useDaemon();
+  const projects = useDaemonProjects();
   const list = useArchived("archived");
   const { online, reply, error, pick, filter } = list;
   const { order } = filter;

@@ -52,46 +52,25 @@ fn read(path: &Path) -> Value {
 }
 
 /// The job whose name or line names the first of `words` that one names (custom jobs checked
-/// before seeded defaults), falling back to built-in `drive` for browser/simulator/computer driving,
+/// before seeded defaults), falling back to built-in `drive` for driving and `quick` for look-ups,
 /// else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let all = jobs::custom_first(jobs);
-    let line = |j: &Value| format!("{} {}", str_of(j, "name"), str_of(j, "for")).to_lowercase();
-    let found = (words.iter())
-        .find_map(|w| all.iter().find(|j| line(j).contains(w)).copied())
-        .or_else(|| {
-            let driving = words
-                .iter()
-                .any(|w| matches!(*w, "computer" | "simulator" | "emulator" | "browser"));
-            driving.then(|| jobs::by_id(jobs, jobs::DRIVE_ID)).flatten()
-        });
-    match found {
-        Some(j) => Some(str_of(j, "name").into()),
-        None if !all.is_empty() => Some(format!(
-            "<one of: {}>",
-            all.iter()
-                .map(|j| str_of(j, "name"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-        None => None,
+    if let Some(j) = jobs::job_of(jobs, words) {
+        return Some(str_of(j, "name").into());
     }
+    let all: Vec<&str> = jobs::custom_first(jobs)
+        .iter()
+        .map(|j| str_of(j, "name"))
+        .collect();
+    (!all.is_empty()).then(|| format!("<one of: {}>", all.join(", ")))
 }
 
-/// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
-/// names look-ups (custom jobs first, falling back to built-in `drive`), else its cheapest.
+/// By agent, the model a lead's own look-up subagents run on: its entry on the job that names
+/// look-ups (custom jobs first, falling back to built-in `quick`), else its cheapest.
 fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
-    let names = |j: &&&Value| {
-        let line = str_of(j, "for").to_lowercase();
-        line.contains("lookup") || line.contains("look-up")
-    };
-    let job = jobs::custom_first(all)
-        .iter()
-        .find(names)
-        .copied()
-        .or_else(|| jobs::by_id(all, jobs::DRIVE_ID));
+    let job = jobs::job_of(all, &["lookup", "look-up"]);
     let entries = job.and_then(|j| j["entries"].as_array());
     (adapters::all().into_iter())
         .filter_map(|a| {
@@ -255,12 +234,16 @@ pub(crate) fn current(data: &Path) -> Value {
 pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
+    spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
+    (spec.told.computer, spec.told.simulators) =
+        (crate::computer::on(data), crate::mods::simulators_on(data));
     if !spec.naked {
         let t = current(data);
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
         spec.lookups = lookups(data, all);
-        spec.jobs = jobs::pairs(all);
-        spec.rule_lines = rules::lines(data);
+        spec.told.jobs = jobs::pairs(all);
+        spec.told.rule_lines = rules::lines(data);
+        spec.told.drive = job_for(data, &["browser", "simulator", "computer"]);
         sync::seed_told(data, &spec.id, all);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].

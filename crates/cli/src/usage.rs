@@ -231,11 +231,7 @@ fn record(
         let whole = who.is_some();
         merge(entry, limits, &since, at, whole);
         // One login under two homes reads as one, a linked one too: its twins take the same sample.
-        let ids = accounts::accounts_of(&accounts::load(data), agent);
-        let twins: Vec<String> = (ids.into_iter().map(|(id, _)| id))
-            .filter(|id| id != account && one_quota(&v, agent, id, account))
-            .collect();
-        for id in twins {
+        for id in twins(&accounts::load(data), &v, agent, account) {
             // Never emptied by what one home's cache lacks: it only gains windows.
             merge(&mut v[key(agent, &id)], limits, &since, at, false);
         }
@@ -250,18 +246,22 @@ pub(crate) fn same_login(data: &Path, v: &Value, agent: &str, x: &str, y: &str) 
     x == y || (!linked(x) && !linked(y) && one_quota(v, agent, x, y))
 }
 
+/// `agent`'s other entries on `id`'s quota: a removed login's too, its limits still hold [#1056].
+pub(crate) fn twins(v: &Value, u: &Value, agent: &str, id: &str) -> Vec<String> {
+    let all = accounts::accounts_of(&json!({"accounts": v["accounts"]}), agent);
+    let twin = |x: &String| x != id && one_quota(u, agent, x, id);
+    all.into_iter().map(|(x, _)| x).filter(twin).collect()
+}
+
 /// Whether two entries draw on one quota: same email and organisation, a linked one's too [#1056].
 pub(crate) fn one_quota(v: &Value, agent: &str, x: &str, y: &str) -> bool {
-    if x == y {
-        return true;
-    }
     let who = |id: &str| {
         let e = &v[key(agent, id)];
         let email = e["email"].as_str().filter(|_| e["signed_in"] == true)?;
-        let org = e.get("org").unwrap_or(&e["check"]["org"]);
+        let org = (e.get("org").filter(|o| !o.is_null())).unwrap_or(&e["check"]["org"]);
         Some((email.to_lowercase(), org.clone()))
     };
-    who(x).is_some_and(|w| who(y) == Some(w))
+    x == y || who(x).is_some_and(|w| who(y) == Some(w))
 }
 
 /// Merges a sample read at `at` into one entry's windows by `record`'s rule, each of `limits` known

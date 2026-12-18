@@ -240,9 +240,9 @@ export function SpaceSheet({
           </Card>
 
           <Card>
-            <Pressable accessibilityRole="button" onPress={() => { close(); void askText("Rename space", live.name, { confirm: "Rename" }).then((name) => name?.trim() && name.trim() !== live.name && void editSpace(live.mac, live.id, { name: name.trim() })); }} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" onPress={() => { close(); void askText("Space name", live.name, { confirm: "Save" }).then((name) => name?.trim() && name.trim() !== live.name && void editSpace(live.mac, live.id, { name: name.trim() })); }} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <Pencil width={18} height={18} color={color.foreground} />
-              <Text style={st.rowText}>Rename space</Text>
+              <Text style={st.rowText}>Space name</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), setInnerMode("look"))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <Sparkles width={18} height={18} color={color.foreground} />

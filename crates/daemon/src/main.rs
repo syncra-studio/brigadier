@@ -44,20 +44,18 @@
 //! With Allow connections on, it runs the phone gateway (`remote`).
 
 use brigadier::index::Index;
-use brigadier_core::{awake_mode, data_dir};
-use brigadier_core::{host::accounts, projects};
+use brigadier_core::{awake_mode, data_dir, host::accounts, projects};
 use brigadier_frames::{lock_held, take_lock, wire};
 use lists::publish;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 mod awake;
 mod caller;
@@ -121,13 +119,16 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Asked to end: the main loop does, after its pass.
+/// Asked to end: the main loop does, after its pass, woken at once through `WAKE`, a pipe.
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)]
+static WAKE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
-/// Only a store: nothing else is safe in a signal handler.
+/// Only a store and a write: nothing else is safe in a signal handler.
 #[cfg(unix)]
 extern "C" fn shut_down(_: libc::c_int) {
     SHUTDOWN.store(true, Ordering::Relaxed);
+    unsafe { libc::write(WAKE.load(Ordering::Relaxed), [0u8].as_ptr().cast(), 1) };
 }
 
 fn main() -> io::Result<()> {
@@ -198,6 +199,8 @@ fn main() -> io::Result<()> {
     brigadier_core::os::set_daemon_mode(true);
     #[cfg(unix)]
     let mut stderr = fs::File::from(std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?);
+    #[cfg(unix)]
+    let _stamped = logging::stamp(&stderr);
     // Its stderr is append-only there, so the log is cut through its own handle; a daemon started
     // by hand still runs when there's none to open.
     #[cfg(windows)]
@@ -288,8 +291,15 @@ fn main() -> io::Result<()> {
     let mut full: Option<Instant> = None;
     let mut remote = remote::Remote::default();
     #[cfg(unix)]
-    for sig in [libc::SIGTERM, libc::SIGINT] {
-        unsafe { libc::signal(sig, shut_down as *const () as libc::sighandler_t) };
+    {
+        let (mut woken, wake) = io::pipe()?;
+        WAKE.store(std::os::fd::IntoRawFd::into_raw_fd(wake), Ordering::Relaxed);
+        thread::spawn(move || {
+            io::Read::read_exact(&mut woken, &mut [0]).map(|()| brigadier::queue::wake::now())
+        });
+        for sig in [libc::SIGTERM, libc::SIGINT] {
+            unsafe { libc::signal(sig, shut_down as *const () as libc::sighandler_t) };
+        }
     }
     while !SHUTDOWN.load(Ordering::Relaxed) {
         if let Err(e) = logging::trim(&mut stderr) {
@@ -306,7 +316,7 @@ fn main() -> io::Result<()> {
             break;
         }
         let looked = brigadier_frames::log::now_ms();
-        match index.sync(all) {
+        match index.sync_with(all, &mut switch::Hooks::new(&data)) {
             Ok((rows, gone)) => {
                 // A full pass is done once it looked at every session.
                 if all && !index.behind {
@@ -368,17 +378,16 @@ fn main() -> io::Result<()> {
             Err(e) => eprintln!("brigadierd: {e}"),
         }
         // The passes below take a row missing for a session gone: they wait for every row, as the
-        // app's do, and the next pass carries on at once.
-        if index.behind {
+        // app's do, and the next pass carries on at once. A stop skips them.
+        if index.behind || SHUTDOWN.load(Ordering::Relaxed) {
             continue;
         }
         switch::auto_switch(&data, &index.rows, &mut seen);
         // A switch begun shows at once, one that failed tells its limit, whatever the log says.
-        let again: Vec<Value> = (switch::again().iter())
-            .filter_map(|id| index.rows.get(id).cloned())
-            .collect();
+        let again = switch::again();
         if !again.is_empty() {
-            publish(&state, &data, again, vec![], None, None);
+            index.touch(&again);
+            brigadier::queue::wake::now();
         }
         switch::rebirth(&data, &index.rows);
         switch::reconnect(&data, &index.rows);
@@ -411,6 +420,7 @@ fn main() -> io::Result<()> {
     }
     lid.shutdown(&data);
     awake.set(false);
+    brigadier::voice::stop_helper();
     Ok(())
 }
 

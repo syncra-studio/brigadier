@@ -16,51 +16,66 @@ pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
 
-/// Minimum new tokens a renewed conversation grows before a lull renewal fires, so high CLI
-/// overhead or a fuller packet never triggers rapid-fire renewals.
-const MIN_GROWTH: u64 = 60_000;
+/// A model's window and the price cliff its adapter declares, each where known: the lines' inputs.
+pub type Fit = (Option<u64>, Option<u64>);
+
+/// A window this large holds a heavy turn longer before renewing pays (bench/quota ceiling sweep).
+const LARGE: u64 = 500_000;
 
 /// The line a conversation is compacted or reborn at, after a turn ends: 120k tokens (or 60% of a
-/// smaller window) for deterministic skeleton renewal; 200k / 70% for the legacy note.
-/// `BRIGADIER_REBIRTH_AT` overrides it for drills.
-pub fn threshold(window: Option<u64>) -> u64 {
-    if let Some(at) = std::env::var("BRIGADIER_REBIRTH_AT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-    {
+/// smaller window), 160k on a large one, for skeleton renewal; 200k / 70% for the legacy note;
+/// never past 85% of a price cliff. `BRIGADIER_REBIRTH_AT` overrides it for drills.
+pub fn threshold((window, cliff): Fit) -> u64 {
+    let at = std::env::var("BRIGADIER_REBIRTH_AT").ok();
+    if let Some(at) = at.and_then(|v| v.parse().ok()) {
         return at;
     }
-    if crate::handoff::skeleton::on() {
-        return window.map_or(120_000, |w| (w / 10 * 6).min(120_000));
-    }
-    window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
+    let t = match window {
+        _ if !crate::handoff::skeleton::on() => {
+            window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
+        }
+        Some(LARGE..) => 160_000,
+        w => w.map_or(120_000, |w| (w / 10 * 6).min(120_000)),
+    };
+    cliff.map_or(t, |c| t.min(c * 85 / 100))
+}
+
+/// The ceiling each CLI's own compaction waits for on a model of unknown price cliff.
+pub fn ceiling(window: Option<u64>) -> u64 {
+    ceiling_at((window, None))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
 /// past the line: the line plus 45k (never above 85% of a smaller window) for skeleton renewal, or
-/// 1.2 × line (never above 90%) for legacy mode.
-pub fn ceiling(window: Option<u64>) -> u64 {
-    let t = threshold(window);
-    if crate::handoff::skeleton::on() {
-        let c = (t + 45_000).max(t / 5 * 6);
-        return window.map_or(c, |w| c.min(w / 20 * 17));
-    }
-    let c = t / 5 * 6;
-    window.map_or(c, |w| c.min(w / 10 * 9))
+/// 1.2 × line (never above 90%) for legacy mode; always under 95% of a price cliff.
+pub fn ceiling_at(fit: Fit) -> u64 {
+    let (t, (window, cliff)) = (threshold(fit), fit);
+    let (c, most) = match crate::handoff::skeleton::on() {
+        true => ((t + 45_000).max(t / 5 * 6), window.map(|w| w / 20 * 17)),
+        false => (t / 5 * 6, window.map(|w| w / 10 * 9)),
+    };
+    let caps = most.into_iter().chain(cliff.map(|c| c / 20 * 19));
+    caps.fold(c, u64::min)
 }
 
-/// Default idle duration before opportunistic cache-expiry renewal (55 minutes, matching ~1h cache TTL).
-const IDLE_RENEW_MS: u64 = 55 * 60_000;
+/// The ceiling a launch of `spec` on `b` gets, by its model's (or the list's default's) window and cliff.
+pub fn net(spec: &Spec, b: &str) -> u64 {
+    let model = adapters::get(b).and_then(|a| a.runs(spec));
+    let row = listed(spec, b, model.as_deref()).unwrap_or_default();
+    let m = model.as_deref().or(row["id"].as_str()).unwrap_or_default();
+    ceiling_at((row["window"].as_u64(), adapters::cliff(b, m)))
+}
 
+/// Idle time before opportunistic cache-expiry renewal: 55 minutes, matching the ~1h cache TTL;
+/// `BRIGADIER_IDLE_RENEW_MS` sets it.
 fn idle_renew_ms() -> u64 {
-    std::env::var("BRIGADIER_IDLE_RENEW_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(IDLE_RENEW_MS)
+    let set = std::env::var("BRIGADIER_IDLE_RENEW_MS").ok();
+    set.and_then(|v| v.parse().ok()).unwrap_or(55 * 60_000)
 }
 
-/// Base lull ceiling for window `w` when skeleton lull renewal is active, else None.
-fn lull_base(w: Option<u64>) -> Option<u64> {
+/// Base lull ceiling when skeleton lull renewal is active, else None: 85k (or 45% of a smaller
+/// window), 120k on a large one, never past 65% of a price cliff.
+fn lull_base((w, cliff): Fit) -> Option<u64> {
     if !crate::handoff::skeleton::on() {
         return None;
     }
@@ -72,20 +87,27 @@ fn lull_base(w: Option<u64>) -> Option<u64> {
     if std::env::var_os("BRIGADIER_REBIRTH_AT").is_some() {
         return None;
     }
-    Some(w.map_or(85_000, |w| (w * 45 / 100).min(85_000)))
+    let base = match w {
+        Some(LARGE..) => 120_000,
+        w => w.map_or(85_000, |w| (w * 45 / 100).min(85_000)),
+    };
+    Some(cliff.map_or(base, |c| base.min(c * 65 / 100)))
 }
 
-/// Soft ceiling for lull renewal (85k or 45% of a smaller window, raised after a renewal to keep
-/// at least `MIN_GROWTH` tokens of headroom up to the hard line).
+/// Soft ceiling for lull renewal, raised after a renewal to keep headroom up to the hard line: the
+/// least it grows first, so CLI overhead or a fuller packet never renews again and again, is 60k,
+/// 80k on a large window, 35% of a price cliff.
 fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
-    let (c, b) = (f.context.clone().unwrap_or_default(), backend(spec, f));
-    let w = c["window"].as_u64().or_else(|| listed(spec, f, b, None));
-    let base = lull_base(w)?;
+    let fit = fit_to(spec, f, backend(spec, f), None);
+    let c = f.context.clone().unwrap_or_default();
+    let base = lull_base(fit)?;
+    let grow = if fit.0 >= Some(LARGE) { 80_000 } else { 60_000 };
+    let grow = fit.1.map_or(grow, |c| grow.min(c * 35 / 100));
     let floor = c["sent"]
         .as_u64()
         .and_then(|_| c["start"].as_u64())
         .filter(|&s| s > 0)
-        .map_or(base, |s| s.saturating_add(MIN_GROWTH).min(threshold(w)));
+        .map_or(base, |s| s.saturating_add(grow).min(threshold(fit)));
     Some(base.max(floor))
 }
 
@@ -118,19 +140,11 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     {
         return false;
     }
-    let ms = idle_renew_ms();
-    if ms == 0 {
-        return false;
-    }
-    let Some(used) = f.context.as_ref().and_then(|c| c["used"].as_u64()) else {
-        return false;
-    };
-    let floor = (line(spec, f) * 52 / 100).min(60_000);
-    if used < floor {
-        return false;
-    }
+    let (ms, floor) = (idle_renew_ms(), (line(spec, f) * 52 / 100).min(60_000));
+    let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
-    last_ts > 0 && brigadier_frames::log::now_ms().saturating_sub(last_ts) >= ms
+    let idle = brigadier_frames::log::now_ms().saturating_sub(last_ts);
+    ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
 /// Compactions a conversation has before its rebirth, as its agent's adapter says [D11, D31,
@@ -157,19 +171,19 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
     // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
-    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0), any emergency mid-turn CLI
-    // compaction renews on the next turn so lossy compactions never stack.
-    if c.early.is_some() || c.asked.is_some() || little || c.done > most {
+    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0), one emergency mid-turn CLI
+    // compaction that left under 40% of the line goes on, its cache kept; a second renews, so
+    // lossy compactions never stack.
+    let spent = c.done > most && !(most == 0 && c.done == 1 && c.after.is_some());
+    if c.early.is_some() || c.asked.is_some() || little || spent {
         return Some("rebirth");
     }
     if !full(spec, f) {
         return None;
     }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
-    match c.done < most && used.is_some_and(|u| u >= FLOOR) {
-        true => Some("compact"),
-        false => Some("rebirth"),
-    }
+    let compact = c.done < most && used.is_some_and(|u| u >= FLOOR);
+    Some(if compact { "compact" } else { "rebirth" })
 }
 
 /// Whether its CLI compacts: one started, or asked for under 2 minutes ago; what's queued waits.
@@ -179,16 +193,16 @@ pub fn compacting(f: &Fold) -> bool {
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
-/// at a clean lull past the soft ceiling, or after >= 55 min idle past the 60k floor.
+/// at a lull past the soft ceiling, or idle past the floor; never while `busy` [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
-    if step(spec, f) == Some("rebirth") || idle_expired(spec, f) {
-        return true;
-    }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
-    !compacting(f)
-        && !began_past(spec, f)
-        && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
-        && at_lull(spec, f)
+    let lull = || {
+        !compacting(f)
+            && !began_past(spec, f)
+            && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
+            && at_lull(spec, f)
+    };
+    !busy(f) && (step(spec, f) == Some("rebirth") || idle_expired(spec, f) || lull())
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
@@ -212,10 +226,13 @@ pub fn unresumed(spec: &Spec, f: &Fold, label: &str, sent: &str) -> (Option<Valu
 
 /// The window `model` has in `b`'s list, as Brigadier last checked this folder's.
 pub fn window(spec: &Spec, b: &str, model: &str) -> Option<u64> {
-    // The check this folder reads, as the pickers do (checked.rs) [C27].
+    listed(spec, b, Some(model))?["window"].as_u64()
+}
+/// `model`'s row (the default's where None) in the check this folder reads, as the pickers do (checked.rs) [C27].
+fn listed(spec: &Spec, b: &str, model: Option<&str>) -> Option<Value> {
     let check = crate::checked::kept(&crate::data_of(spec), b, std::path::Path::new(&spec.cwd))?;
-    let models = check["models"].as_array()?;
-    models.iter().find(|m| m["id"] == model)?["window"].as_u64()
+    let pick = |m: &&Value| model.map_or(m["default"] == true, |x| m["id"] == x);
+    check["models"].as_array()?.iter().find(pick).cloned()
 }
 
 /// The agent its next turn goes to: the one picked, while no turn runs; else the session's [D90].
@@ -232,13 +249,6 @@ pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
         "" => &spec.backend,
         b => b,
     }
-}
-
-/// The window its model's list gives, for a CLI that doesn't say it in its events: the last check
-/// Brigadier kept for this folder. `model`, else the one `b` runs.
-fn listed(spec: &Spec, f: &Fold, b: &str, model: Option<&str>) -> Option<u64> {
-    let model = model.map(String::from).or(as_run(spec, f, b, None).model)?;
-    window(spec, b, &model)
 }
 
 /// A context reading, `{used, window, start}`: the window kept from an earlier one where its CLI
@@ -264,34 +274,31 @@ pub fn reading(was: Option<&Value>, item: &Value) -> Value {
 
 /// The renewal line of the conversation's window, as the fold last read it.
 pub fn line(spec: &Spec, f: &Fold) -> u64 {
-    let (c, b) = (f.context.clone().unwrap_or_default(), backend(spec, f));
-    threshold(c["window"].as_u64().or_else(|| listed(spec, f, b, None)))
+    threshold(fit_to(spec, f, backend(spec, f), None))
 }
 
-/// The window a fresh conversation on `to` runs under, on `model` where one was picked.
-fn window_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> Option<u64> {
+/// The window and price cliff a fresh conversation on `to` runs under, on `model` where one was
+/// picked: the window as the fold last read it on the same model, else its list's.
+fn fit_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> Fit {
     let runs = as_run(spec, f, to, None).model;
-    if to == backend(spec, f) && model.is_none_or(|m| runs.as_deref() == Some(m)) {
-        f.context
-            .as_ref()
-            .and_then(|c| c["window"].as_u64())
-            .or_else(|| listed(spec, f, to, None))
-    } else {
-        listed(spec, f, to, model)
-    }
+    let same = to == backend(spec, f) && model.is_none_or(|m| runs.as_deref() == Some(m));
+    let read = (f.context.as_ref()).and_then(|c| c["window"].as_u64().filter(|_| same));
+    let model = model.map(String::from).or(runs);
+    let w = read.or_else(|| window(spec, to, model.as_deref()?));
+    (w, model.and_then(|m| adapters::cliff(to, &m)))
 }
 
 /// The renewal line a fresh conversation on `to` starts under, on `model` where one was picked.
 pub fn line_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> u64 {
-    threshold(window_to(spec, f, to, model))
+    threshold(fit_to(spec, f, to, model))
 }
 
 /// The line a fresh hand-off packet is sized against on `to`: the destination's base lull line
 /// when lull renewal is active (so a packet never starts past its own lull line), else `line_to`.
 pub fn room_line(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> u64 {
-    let w = window_to(spec, f, to, model);
-    let hard = threshold(w);
-    lull_base(w).map_or(hard, |l| l.min(hard))
+    let fit = fit_to(spec, f, to, model);
+    let hard = threshold(fit);
+    lull_base(fit).map_or(hard, |l| l.min(hard))
 }
 
 /// Whether the conversation has passed its threshold, having begun below it.
@@ -478,14 +485,10 @@ pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
     // A cut carries the guard's count on; the user's message starts it over. One whose input
     // never ran keeps the count it had.
     let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
+    let (id, moved) = (last["id"].as_str().unwrap_or(""), last["moved"] == true);
     let empty = match last["never_ran"] == true {
         true => last["switch"]["empty"].as_u64().unwrap_or(0),
-        false => empty(
-            f,
-            last["id"].as_str().unwrap_or(""),
-            &last["switch"],
-            last["moved"] == true,
-        ),
+        false => empty(f, id, &last["switch"], moved),
     };
     let empty = (why == "cut").then_some(empty);
     // Routine skeleton renewals run invisibly on the next input; only cuts/legacy show a divider.

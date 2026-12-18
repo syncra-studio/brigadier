@@ -356,11 +356,17 @@ impl Thread {
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
             "note" if item["event"] == "spawn_failed" => self.switch_orphaned(),
-            // The app's quit, right after its stop: that stop's line says so.
+            // The app's quit, right after its stop: the line that stop drew, in the turn it ended.
             "note" if item["event"] == "quit" => {
-                let at = self.items.iter().rposition(|r| r["reason"] == "stopped");
+                let from = self.ended.as_ref().filter(|o| o.stop.1).map(|o| o.from);
+                let line = |r: &Value| r["kind"] == "line" && r["reason"] == "stopped";
+                let at = from.and_then(|from| {
+                    let at = self.items.iter().skip(from).rposition(line);
+                    at.map(|at| from + at)
+                });
                 if let Some(at) = at {
                     self.items[at]["by"] = "quit".into();
+                    self.changed_items.insert(at);
                 }
             }
             // Send as new [D204]: a row per session started here, intent then result; never sent to the agent.

@@ -101,7 +101,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
     markSentDrawn(each.cid);
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };
-    const words = each.op[2] ?? plainText(each.draft.parts);
+    const words = (each.op[0] === "send" ? each.op[2] : undefined) ?? plainText(each.draft.parts);
     // Match UserBubble's gap and Copy row height so the real row takes its place without shifting.
     const padTop = !dated && (index > 0 || afterUser) ? space(3) : space(8);
     const actions = each.stuck || each.offline ? <OnItsWay id={id} entry={each} /> : <CopyButton text={words} copied="Message copied" size="xs" tint={color.mutedForeground} />;

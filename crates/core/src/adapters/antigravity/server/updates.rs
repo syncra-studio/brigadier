@@ -201,6 +201,8 @@ fn handle_tool(st: &mut State, u: &Value) {
                 false => raw = json!({"output": last}),
             }
         }
+        // Words streamed while it ran come before its end, not after it.
+        flush_buffers(st);
         emit(
             "brigadier.tool_end",
             json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]}),

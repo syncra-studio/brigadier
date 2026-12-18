@@ -45,32 +45,30 @@ pub(crate) fn of(
     let idle = |wid: &str| {
         core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turn.is_none())
     };
-    let reviewed = |wid: &str| {
-        link(data, wid).is_some_and(|l| {
-            matches!(
-                l.review["state"].as_str(),
-                Some("running" | "glancing" | "sending" | "sent")
-            )
+    // A review that holds its result, whatever its record says: who and in which phase [D48].
+    let held =
+        |wid: &str| link(data, wid).and_then(|l| crate::workers::review_now(data, &l.review));
+    // It owes a turn none runs yet: its message waits in line, so not "running".
+    let going = |wid: &str| {
+        waits(wid).unwrap_or(if owes(wid) && idle(wid) {
+            "queued"
+        } else {
+            "running"
         })
     };
-    let words = |wid: &str, s: Standing| match s {
+    let words = |wid: &str, s: Standing| match (s, held(wid)) {
         // A Pause holds its turn's result till Resume: the record still says started.
         // Whatever came before: a new task may run after an earlier result.
         _ if paused(wid) => "paused".into(),
-        // Its task's result held for a review not yet a worker of its own (a glance), or a later
-        // task's: an earlier result isn't where it stands. Its turn counts only while its host
-        // lives (one that died wrote its result).
-        Standing::Working | Standing::Back if owes(wid) && reviewed(wid) => {
-            "in review, not delivered".into()
-        }
-        Standing::Back if owes(wid) && alive(wid) => waits(wid).unwrap_or("running").into(),
-        Standing::Working if !owes(wid) && idle(wid) && stopped(wid) => "stopped".into(),
-        Standing::Working => waits(wid).unwrap_or("running").into(),
-        Standing::Reviewing(of) => format!("reviewing {of}"),
-        Standing::Reviewed(_) if !reviewed(wid) && idle(wid) && stopped(wid) => "stopped".into(),
-        Standing::Reviewed(_) if !reviewed(wid) => waits(wid).unwrap_or("running").into(),
-        Standing::Reviewed(by) => format!("in review by {by}, not delivered"),
-        Standing::Back => {
+        (Standing::Reviewing(of), _) => format!("reviewing {of}"),
+        (_, Some(r)) => format!("{r}, not delivered"),
+        // Its turn counts only while its host lives (one that died wrote its result).
+        (Standing::Back, _) if owes(wid) && alive(wid) => going(wid).into(),
+        (Standing::Working, _) if !owes(wid) && idle(wid) && stopped(wid) => "stopped".into(),
+        (Standing::Working, _) => going(wid).into(),
+        (Standing::Reviewed(_), _) if idle(wid) && stopped(wid) => "stopped".into(),
+        (Standing::Reviewed(_), _) => going(wid).into(),
+        (Standing::Back, _) => {
             // Its newest result, not words to or from it while it ran (as `workers` reads it).
             let told = |r: &Res| ["told", "notice", "shell"].contains(&r.how.as_str());
             let newest = (results.iter().rev()).find(|(_, r)| r.wid == wid && !told(r));

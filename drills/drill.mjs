@@ -28,7 +28,7 @@ const WIN = process.platform === 'win32'
 const EXE = WIN ? '.exe' : ''
 const MAC = process.platform === 'darwin'
 // Paths with / on Windows too, so the drill's matches read the same on every system.
-let BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : process.env.BIN)
+let BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : path.resolve(process.env.BIN))
 // macOS keeps /tmp: its os.tmpdir() is a long per-user folder, which would change socket paths and results.
 const TMP = process.platform === 'darwin' ? '/tmp' : fs.realpathSync.native(os.tmpdir()).replaceAll('\\', '/')
 const ROOT = process.env.DRILL_ROOT ?? `${TMP}/brigadier-drill`
@@ -5467,7 +5467,7 @@ async function l2Drill() {
     }
     // Each on its job's first entry, as the routing now stands: one set here, one as seeded.
     const now_ = (cli(['routing', '--json']).out.jobs ?? [])
-    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Drive apps & quick actions']]) {
+    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Drive apps & devices']]) {
       const want = now_.find((j) => j.name === job)?.entries?.[0]
       send('t1', `${n} brigadier:start+--job+"${job.replaceAll(' ', '+')}"+--title+${n}+'${n}w+say:1'`)
       await waitFor(() => workerOf(`${n}w`) && l2Of(workerOf(`${n}w`)).setups.length, 60000, 300)
@@ -5574,7 +5574,7 @@ async function l2Drill() {
     // reviewed after the fix pass. Its row says "Reviewing · …" meanwhile; its reviewer has no row.
     const finding = (n, title, code, answer, pre = '') => [`## 1. ${n} — ${title}`, `Code: \`${code}\``, 'Introduced: this change adds it.',
       'Failure: wrong.', `Evidence: Traced: ${n}`, `Fix: change it. ${pre}answer:${answer}`, '', 'Checks: none', 'Findings: 1'].join('\n')
-    fs.writeFileSync(`${dir}/early.sh`, `printf 'const a = 1;\\n' > a.js && git add . && git commit -qm A && ${BIN}/brigadier start --reviewing session > ${dir}/early.out 2>&1; until [ -f ${dir}/go ]; do sleep 0.2; done; printf '{"name":"b"}\\n' > package.json && git add . && git commit -qm B\n`)
+    fs.writeFileSync(`${dir}/early.sh`, `printf 'const a = 1;\\n' > a.js && git add . && git commit -qm A && "${BIN}/brigadier" start --reviewing session > "${dir}/early.out" 2>&1; until [ -f "${dir}/go" ]; do sleep 0.2; done; printf '{"name":"b"}\\n' > package.json && git add . && git commit -qm B\n`)
     fs.writeFileSync(`${dir}/t4.md`, 'Kept a as it is.\nFixed: 0, rejected: 1, accepted: 0')
     asLead('q3', `brigadier:help>/dev/null;sh+${dir}/early.sh reviewed:${dir}/r4.md`)
     await waitFor(() => fs.existsSync(`${dir}/early.out`) && workerOf('q3w'), 60000, 300)
@@ -5610,7 +5610,7 @@ async function l2Drill() {
     fs.writeFileSync(`${dir}/fix6.sh`, `printf 'c\\n' > c.txt && git add . && git commit -qm fix\n`)
     fs.writeFileSync(`${dir}/t6.md`, 'Fixed b.\nFixed: 1, rejected: 0, accepted: 0')
     fs.writeFileSync(`${dir}/r6.md`, finding('b.js:1', 'b is two', 'const b = 2;', `${dir}/t6.md`, `brigadier:help>/dev/null;sh+${dir}/fix6.sh `))
-    fs.writeFileSync(`${dir}/lone.sh`, `printf 'const b = 2;\\n' > b.js && git add . && git commit -qm b && ${BIN}/brigadier start --reviewing session > /dev/null 2>&1\n`)
+    fs.writeFileSync(`${dir}/lone.sh`, `printf 'const b = 2;\\n' > b.js && git add . && git commit -qm b && "${BIN}/brigadier" start --reviewing session > /dev/null 2>&1\n`)
     asLead('q5', `brigadier:help>/dev/null;sh+${dir}/lone.sh reviewed:${dir}/r6.md`)
     await waitFor(() => workerOf('q5w') && results(workerOf('q5w')).length, 90000, 500)
     await sleep(2000)
@@ -5729,6 +5729,15 @@ async function l2Drill() {
     checks.d18_words_last_as_its_words = at(t1, /^Its words:$/) > at(t1, /^Measured by Brigadier/) && at(t1, /^Done: the steps/) === at(t1, /^Its words:$/) + 1
     checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
     checks.d18_nothing_to_merge = /^Merged into .*: nothing to merge/m.test(t3)
+    // The lead and every session under it stop before its repository goes: one still running there races the drop.
+    const parentOf = (id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).parent } catch { return null } }
+    const tree = new Set(['o5'])
+    for (let more = true; more;) {
+      const before = tree.size
+      for (const id of fs.readdirSync(`${DATA}/sessions`)) if (tree.has(parentOf(id))) tree.add(id)
+      more = tree.size > before
+    }
+    for (const id of tree) await cliAsync(['stop', id])
     drop(orepo)
   })
 
@@ -5747,7 +5756,10 @@ async function l2Drill() {
     const sent = (o) => /runs in a worker/.test(o)
     const runnable = (o) => /brigadier start --job "[^"<]+" --title "<name>" "<brief>"/.test(o) && /Only if the user asked you to do it yourself/.test(o)
     const said = 'click through the signup page yourself'
+    const computer_off = as('d1', ['computer', 'apps'])
+    cli(['settings', 'computer_use', 'true'])
     const got = {
+      computer_off,
       computer: as('d1', ['computer', 'apps']), sim_tap: as('d1', ['sim', 'tap', 'e1']), sim_list: as('d1', ['sim', 'list']),
       click: as('d1', ['browser', 'click', 'e1']), type: as('d1', ['browser', 'type', 'e1', 'hi']), evals: as('d1', ['browser', 'eval', '1+1']),
       snapshot: as('d1', ['browser', 'snapshot']), shot: as('d1', ['browser', 'screenshot']), open: as('d1', ['browser', 'open', 'https://example.com']),
@@ -5775,7 +5787,9 @@ async function l2Drill() {
     got.no_jobs = { set: emptied?.ok ? true : emptied?.message ?? emptied?.error ?? JSON.stringify(emptied), left: (cli(['routing', '--json']).out.jobs ?? []).map((j) => j.name),
       click: as('d1', ['browser', 'click', 'e1']), start: as('d1', ['start', '--title', 'x', 'x']) }
     cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })])
+    cli(['settings', 'computer_use', 'false'])
     r.devices = got
+    checks.d21_lead_computer_off_before_worker = process.platform === 'linux' ? /isn't on Linux/.test(got.computer_off) : /Computer use is off/.test(got.computer_off) && !sent(got.computer_off)
     checks.d21_lead_computer_sent_on = process.platform === 'linux' ? /isn't on Linux/.test(got.computer) : runnable(got.computer)
     checks.d21_lead_sim_drive_sent_on = runnable(got.sim_tap) && !sent(got.sim_list)
     checks.d22_lead_page_drive_sent_on = [got.click, got.type, got.evals].every(runnable)

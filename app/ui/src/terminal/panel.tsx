@@ -8,7 +8,7 @@ import { Plus, X } from "../icons";
 import { setPanelHeight, usePanelMemory } from "../panel/memory";
 import { keysOf } from "../shortcuts";
 import { openTab, useTabs } from "../shell/tab-store";
-import { closeTerminal, dockOf, setDock, showTerminal, useDock } from "./dock";
+import { closeTerminal, dockOf, panelKeys, setDock, showTerminal, useDock } from "./dock";
 
 const LazyTerminalTab = lazy(() => import("./terminal").then((m) => ({ default: m.TerminalTab })));
 
@@ -39,6 +39,8 @@ export function TerminalPanel({ owner, archived }: { owner: string; archived: bo
       data-terminal-panel
       data-height={height ?? undefined}
       inert={!dock.open}
+      onFocus={(event) => event.currentTarget.contains(event.relatedTarget) || panelKeys(owner, true, event.relatedTarget)}
+      onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || panelKeys(owner, false)}
       className={cx("bottom-panel-height flex shrink-0 flex-col", dock.open ? "relative" : "undrawn absolute inset-x-0 bottom-0")}
     >
       <div className="flex h-full min-h-0 flex-col overflow-clip rounded-content-card space-tint">

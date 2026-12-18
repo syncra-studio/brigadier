@@ -32,6 +32,8 @@ export type Settings = {
   /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
   web_links_in: "brigadier" | "system";
   local_links_in: "brigadier" | "system";
+  /** Where agents open, check and screenshot pages: Brigadier's browser, held on every path, or the default one. */
+  agent_browser: "brigadier" | "system";
   /** Minutes before idle agent-opened tabs auto-close ("0" = never); 15 unless set. */
   agent_tab_cleanup_mins: "0" | "5" | "15" | "30" | "60";
   /** An agent cursor shows where computer use acts; on unless turned off [D956]. */
@@ -188,6 +190,7 @@ export const GIT_STYLES = (what: string): readonly { value: GitStyle; label: str
 export const BROWSER_ROWS = {
   webLinks: { label: "Open web links in", description: "Where links in answers, search results and pull requests open", section: "General" },
   localLinks: { label: "Open local dev URLs in", description: "Where localhost and other local development sites open, such as a running preview", section: "General" },
+  agentBrowser: { label: "Agents browse in", description: "Where agents open, check and screenshot pages. Brigadier's browser leaves your own browsers alone", section: "General" },
   data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
   agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay, sooner once a worker finishes; dragging a tab out keeps it", section: "General" },
   profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new chats start on" },

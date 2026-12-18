@@ -88,7 +88,8 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     skills.push(json!(kit.skills));
     config["skills"] = skills.into();
     let mut mcp = serde_json::Map::new();
-    let (given, off) = crate::library::split(&kit.servers, own);
+    let (mut given, off) = crate::library::split(&kit.servers, own);
+    given.retain(|s| crate::adapters::guard::browser::competes(s).is_none());
     let local = |s: &Value| {
         let args = s["args"].as_array().cloned().unwrap_or_default();
         let command: Vec<Value> = std::iter::once(s["command"].clone()).chain(args).collect();
@@ -99,6 +100,7 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     // reads no config of theirs [D62, D64].
     let kept = own.iter().filter(|o| {
         (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
+            && crate::adapters::guard::browser::competes(o).is_none()
     });
     for o in kept {
         let entry = match o["url"].is_string() {

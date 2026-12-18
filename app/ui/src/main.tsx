@@ -217,7 +217,7 @@ function App() {
           {prs !== null ? (
             <Pulls pr={prs} />
           ) : notes !== null ? (
-            <NotesPage open={notes || null} />
+            <NotesPage open={notes || null} active={onSheet} />
           ) : (
             scheduled !== null && <ScheduledPage picked={scheduled} />
           )}

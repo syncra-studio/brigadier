@@ -15,7 +15,7 @@ import { Confirm } from "../act/Confirm";
 import { forMac } from "../compose/state";
 import { barIcon } from "../desk";
 import { haptic } from "../haptics";
-import { focus, linkOf, macNow, quiet } from "../link";
+import { focus, linkOf, macNow, quiet, quietOn } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
 import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -74,7 +74,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [ready, pc]);
   // Saved lists show at once, never under the cover.
   const cover = front && !drawerOpen && !ready && trying && !failed.current.get(pc) && !asks && !coverTimedOut && !saved.length && !projects.length;
-  const hushed = useSyncExternalStore(quiet.subscribe, quiet.get);
+  const hushed = useSyncExternalStore(quiet.subscribe, () => (pc === "all" ? Object.keys(computers.get()).some(quietOn) : quietOn(pc)));
   useEffect(() => {
     if (front && pc !== "all") focus(pc);
   }, [front, pc]);
@@ -158,6 +158,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     }
   };
   const deleteNext = useRef<Listed[]>([]);
+  const sent = useRef<Promise<unknown>>(Promise.resolve()); // The delete the next Mac's confirm waits for.
   const bar = useHeaderHeight();
   const deletePicked = (rows = [...(picked?.values() ?? [])]) => {
     setPicked(null);
@@ -465,10 +466,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           destructive
           shown={asked.rows.length === 1 ? undefined : asked.rows.map((row) => row.title || SIDEBAR_WORDS.untitled).join(", ")}
           rows={asked.rows.length === 1 ? asked.rows.map((row) => ({ Icon: Chat, title: row.title || SIDEBAR_WORDS.untitled, line: row.project ? projectOf.get(`${asked.mac}:${row.project}`)?.name : undefined })) : undefined}
-          onConfirm={() => void deleteRows(asked.rows, asked.mac)}
+          onConfirm={() => (sent.current = deleteRows(asked.rows, asked.mac))}
           onDone={(reply) => {
             deleting.set(null);
-            reply ? deletePicked(deleteNext.current) : (deleteNext.current = []);
+            reply ? void sent.current.then(deletePicked.bind(null, deleteNext.current)) : (deleteNext.current = []);
           }}
         />
       ) : null}

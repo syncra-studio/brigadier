@@ -376,6 +376,11 @@ pub fn forks(spec: &Spec, exe: &Path, cwd: &Path, conv: &str) -> Option<Vec<Stri
     .flatten()
 }
 
+/// GPT-6.2-Sol and GPT-6-Luna bill input at 2× and output at 1.5× past 272k prompt tokens.
+pub fn cliff(model: &str) -> Option<u64> {
+    matches!(model, "gpt-6.2-sol" | "gpt-6-luna").then_some(272_000)
+}
+
 fn info(m: &Value) -> ModelInfo {
     let efforts = m["supportedReasoningEfforts"]
         .as_array()

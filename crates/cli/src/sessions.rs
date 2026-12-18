@@ -20,7 +20,7 @@ pub(crate) mod freed;
 mod jobs;
 mod removal;
 pub(crate) mod servers;
-pub(crate) use jobs::{end as end_jobs, quit};
+pub(crate) use jobs::{end as end_jobs, quit, quit_check};
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;

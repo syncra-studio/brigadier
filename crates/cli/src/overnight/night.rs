@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 const MINUTE: u64 = 60_000;
@@ -54,7 +54,7 @@ fn once(id: &str, row: &Value, f: impl FnOnce() -> io::Result<u64> + Send + 'sta
     ]);
     let now = log::now_ms();
     {
-        let mut next = NEXT.lock().unwrap();
+        let mut next = NEXT.lock().unwrap_or_else(PoisonError::into_inner);
         let next = next.get_or_insert_with(HashMap::new);
         match next.get(id) {
             Some((u64::MAX, _)) => return,
@@ -68,7 +68,7 @@ fn once(id: &str, row: &Value, f: impl FnOnce() -> io::Result<u64> + Send + 'sta
             eprintln!("brigadierd: overnight {id}: {e}");
             MINUTE
         });
-        if let Some(next) = NEXT.lock().unwrap().as_mut() {
+        if let Some(next) = NEXT.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
             next.insert(id, (log::now_ms() + wait, at));
         }
     });
@@ -90,20 +90,25 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let (data, sid) = (data.to_path_buf(), id.clone());
         once(id, &row.clone(), move || ask(&data, &sid));
     }
-    // A scheduled Full access run's allow card has nobody to answer it: denied as the night denies one.
-    let unattended = |id: &str, r: &Value| {
+    // Waiting on the user in a scheduled run's chat, or a worker under one; a link file each.
+    let scheduled = |id: &str, r: &Value| {
         r["state"] == "waiting_answer"
-            && r["level"] == "full"
-            && crate::schedules::unattended(data, id)
+            && rows
+                .get(&workers::place(data, id).0)
+                .is_some_and(|c| c["schedule"].is_string())
     };
-    for (id, row) in rows.iter().filter(|(id, r)| unattended(id, r)) {
-        let (data, sid) = (data.to_path_buf(), id.clone());
+    let scheduled: Vec<_> = rows.iter().filter(|(id, r)| scheduled(id, r)).collect();
+    // A scheduled Full access run's allow card has nobody to answer it: denied as the night denies one.
+    let unattended =
+        |id: &str, r: &Value| r["level"] == "full" && crate::schedules::unattended(data, id);
+    for (id, row) in scheduled.iter().filter(|(id, r)| unattended(id, r)) {
+        let (data, sid) = (data.to_path_buf(), id.to_string());
         once(&format!("{id} scheduled"), row, move || {
             deny(&data, &sid).map(|()| 2_000)
         });
     }
     // A scheduled run's question left unanswered past its schedule's minutes: decided by its agent.
-    for (id, row) in rows.iter().filter(|(_, r)| r["state"] == "waiting_answer") {
+    for (id, row) in scheduled {
         let (data, sid) = (data.to_path_buf(), id.clone());
         once(&format!("{id} decide"), row, move || {
             crate::schedules::decide(&data, &sid)

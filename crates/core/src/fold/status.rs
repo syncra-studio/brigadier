@@ -124,13 +124,22 @@ pub fn works(fold: &Fold, live: &Live) -> bool {
         return false;
     };
     let t = adapters::get(&turn.backend).map(|a| a.timing());
-    let quiet_ms = t.map_or(30_000, |t| [t.no_start_ms, t.stall_ms][turn.began as usize]);
+    let quiet_ms = t
+        .as_ref()
+        .map_or(30_000, |t| [t.no_start_ms, t.stall_ms][turn.began as usize]);
     let silence = live.now.saturating_sub(fold.last_out.max(delivered));
     silence < quiet_ms
         || turn.thinks(silence)
         || !fold.agents.is_empty()
         || fold.pending.wakes()
-        || (!turn.tools.is_empty() && live.running_below > 0)
+        || (!turn.tools.is_empty()
+            && (live.running_below > 0 || silence < tool_ms(t.map_or(120_000, |t| t.stall_ms))))
+}
+
+/// How long a tool its turn runs may stay silent with no process of its own below: an external
+/// MCP or RPC tool's wait, still stalled past ten minutes.
+fn tool_ms(stall_ms: u64) -> u64 {
+    stall_ms.saturating_mul(5).min(600_000)
 }
 
 /// How long after a limit an automatic switch counts as on its way; one not made by then found
@@ -173,7 +182,7 @@ pub fn mark(
             "needs"
         }),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
-        "idle" | "idle_jobs" | "stopped" if holding => Some("working"),
+        "idle" | "idle_jobs" | "stopped" | "failed" if holding => Some("working"),
         // The agent is done; what it left running is only a calm mark [D68, D105].
         "idle_jobs" if fold.finished > seen => Some("unread"),
         "idle_jobs" => Some("background"),
@@ -444,7 +453,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if silence < timing.silent_ms || turn.thinks(silence) {
         return ("working", Value::Null);
     }
-    if (!turn.tools.is_empty() && live.running_below > 0)
+    if (!turn.tools.is_empty() && (live.running_below > 0 || silence < tool_ms(timing.stall_ms)))
         || !fold.agents.is_empty()
         || fold.pending.wakes()
     {

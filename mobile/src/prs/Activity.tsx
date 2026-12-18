@@ -2,7 +2,7 @@
 // commits, comments, reviews with their line threads (Reply, Resolve), the other events in words, then Leave a comment.
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { ago, DID, reviewDid } from "../../../app/shared/prs";
+import { ago, itemWords, reviewDid } from "../../../app/shared/prs";
 import type { PrComment, PrItem, PrThread, PullRequest } from "../../../app/shared/pull-requests";
 import { Branch, Check, ChevronRight } from "../../../app/ui/src/icons";
 import { Eye } from "../../../app/ui/src/icons/settings";
@@ -107,18 +107,10 @@ export function Activity({ pr, keep, busy, act }: { pr: PullRequest; keep: strin
           {item.threads.map((t) => <ThreadCard key={t.id} thread={t} comments={comments} keep={keep} now={now} busy={busy} act={act} />)}
         </View>;
       }
-      case "requested":
-        return <EventLine key={item.id} icon={<Eye {...ICON} />} who={item.actor} words={`requested a review from ${item.who.filter(Boolean).join(", ")}`} at={item.atMs} now={now} />;
-      case "dismissed":
-        return <EventLine key={item.id} icon={<Eye {...ICON} />} who={item.actor} words={`dismissed ${item.who ?? "a"} review`} at={item.atMs} now={now} />;
-      case "deployed":
-        return <EventLine key={item.id} icon={<ChevronRight {...ICON} />} who={item.actor} words={`deployed to ${item.env ?? "an environment"}`} at={item.atMs} now={now} />;
-      case "mentioned":
-        return <EventLine key={item.id} icon={<ChevronRight {...ICON} />} who={item.actor} words={`mentioned this in #${item.number ?? ""}${item.title ? ` ${item.title}` : ""}`} at={item.atMs} now={now} />;
-      case "deleted":
-        return <EventLine key={item.id} icon={<Branch {...ICON} />} who={item.actor} words={`deleted the ${item.branch ?? "head"} branch`} at={item.atMs} now={now} />;
-      default:
-        return <EventLine key={item.id} icon={<Branch {...ICON} />} who={item.actor} words={DID[item.kind] ?? ""} at={item.atMs} now={now} />;
+      default: {
+        const icon = item.kind === "requested" || item.kind === "dismissed" ? <Eye {...ICON} /> : item.kind === "deployed" || item.kind === "mentioned" ? <ChevronRight {...ICON} /> : <Branch {...ICON} />;
+        return <EventLine key={item.id} icon={icon} who={item.actor} words={itemWords(item)} at={item.atMs} now={now} />;
+      }
     }
   };
   // A read kept from before the timeline has only its comments.

@@ -37,10 +37,11 @@ export const openCards = new Map<string, { question: PendingQuestion; show: () =
  * Build's message as the open card's answer, in its open question, with the answers already given, as the desktop's
  * `answerWith`: a plain send would end the card with the message alone. False with no card to take it. Refused, the
  * card comes back with the message in its field; `onStale`: the card closed first, so the message answered nothing.
+ * `request`: only that card, never another open by then.
  */
-export function answerWith(session: string, message: string, onStale: () => void): boolean {
+export function answerWith(session: string, message: string, onStale: () => void, request?: string): boolean {
   const card = openCards.get(session);
-  if (!card) return false;
+  if (!card || (request !== undefined && card.question.id !== request)) return false;
   const { question } = card;
   const key = keptKey(session, question);
   let now = kept.get(key) ?? FRESH;

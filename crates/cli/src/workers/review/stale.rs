@@ -192,6 +192,17 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
     match state {
         "running" => {
             if by_active {
+                // A review past 5 and 10 min is told once at each; a quick one stays quiet.
+                let mins = log::now_ms()
+                    .saturating_sub(l.review["state_at"].as_u64().unwrap_or(u64::MAX))
+                    / 60_000;
+                if let (Some(m), Some(now)) = (
+                    [10, 5].into_iter().find(|m| mins >= *m),
+                    super::line::now(data, &l.review),
+                ) {
+                    let key = format!("review_{by}_{m}m");
+                    let _ = crate::workers::asks::told_review_long(data, wid, &key, &now);
+                }
                 return;
             }
             let by_blocked = by_row.is_some_and(|r| {

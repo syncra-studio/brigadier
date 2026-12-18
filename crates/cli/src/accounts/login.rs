@@ -16,29 +16,20 @@ pub(super) fn remove(data: &Path, a: &dyn Adapter, check_only: bool) -> io::Resu
             a.label()
         )));
     }
-    // On it, or picked for its next turn [D226]; read before it goes, when a fold still shows it.
-    let on = |s: &String| {
-        let f = core::fold(&core::session_dir(data, s), true).map(|f| f.fold);
-        f.is_ok_and(|f| {
-            let b = match f.backend.as_str() {
-                "" => core::load(data, s).map(|s| s.backend).unwrap_or_default(),
-                b => b.to_string(),
-            };
-            let picked = f.picked.as_ref().filter(|p| p.backend == a.name());
-            (b == a.name() && !f.accounts.contains_key(&b))
-                || picked.is_some_and(|p| p.account.as_deref() == Some(""))
-        })
-    };
-    let ids = core::ids(data);
-    let using: Vec<&String> = ids.iter().filter(|s| on(s)).collect();
     if check_only {
-        return Ok(json!({"ok": true, "chats": using.len()}));
+        let chats = (core::ids(data).iter())
+            .filter(|s| on(data, s, a.name(), ""))
+            .count();
+        return Ok(json!({"ok": true, "chats": chats}));
     }
-    // Off first: no turn starts on it [D172]. Each that passed its fence before is waited out.
+    // Off first: no turn starts on it [D172]. Each that passed its fence before is waited out, so
+    // a fold shows it; one made meanwhile is read after.
     set(data, a, true)?;
+    let ids = core::ids(data);
     for s in &ids {
         drop(core::worktrees::lock(&core::session_dir(data, s)));
     }
+    let using: Vec<&String> = (ids.iter()).filter(|s| on(data, s, a.name(), "")).collect();
     let freed = free(data, &ids, using);
     if !freed.as_ref().is_ok_and(Option::is_none) {
         set(data, a, false)?;
@@ -46,24 +37,46 @@ pub(super) fn remove(data: &Path, a: &dyn Adapter, check_only: bool) -> io::Resu
     Ok(freed?.unwrap_or_else(|| json!({"ok": true})))
 }
 
+/// Whether chat `s` is on agent `b`'s account `id` ("" the computer's login, which a chat with no
+/// account of its own for `b` is on), or has it picked for its next turn [D226]. With the login
+/// off, a fold has moved its chats onto an added account: one still where it moved is on the login.
+fn on(data: &Path, s: &str, b: &str, id: &str) -> bool {
+    let f = core::fold(&core::session_dir(data, s), true).map(|f| f.fold);
+    f.is_ok_and(|f| {
+        let backend = match f.backend.as_str() {
+            "" => core::load(data, s).map(|s| s.backend).unwrap_or_default(),
+            x => x.to_string(),
+        };
+        let moved = |x: &str| f.moved.get(b).is_some_and(|m| m == x);
+        let mine = |x: Option<&String>| match id {
+            "" => x.is_none_or(|x| x.is_empty() || moved(x)),
+            id => x.is_some_and(|x| x == id),
+        };
+        let picked = f.picked.as_ref().filter(|p| p.backend == b);
+        (backend == b && mine(f.accounts.get(b)))
+            || picked.is_some_and(|p| mine(p.account.as_ref().or(f.accounts.get(b))))
+    })
+}
+
 /// Removes added account `id` and the computer's login its row merged (`own_login`): the same
 /// account, so it leaves Brigadier, the login first, each with its own busy check [#1056].
 pub(super) fn with_added(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     let a = super::find(data, id)?.0;
     if check_only {
-        let chats = |v: Value| v["chats"].as_u64().unwrap_or(0);
-        let on = chats(remove(data, a, true)?) + chats(super::remove(data, id, true)?);
-        return Ok(json!({"ok": true, "chats": on}));
+        // A chat on both, on one and picked for the other, counts once.
+        let both = |s: &String| on(data, s, a.name(), "") || on(data, s, a.name(), id);
+        let chats = core::ids(data).iter().filter(|s| both(s)).count();
+        return Ok(json!({"ok": true, "chats": chats}));
     }
     let login = remove(data, a, false)?;
     if login["ok"] != true {
         return Ok(login);
     }
-    let added = super::remove(data, id, false)?;
-    if added["ok"] != true {
+    let added = super::remove(data, id, false);
+    if !added.as_ref().is_ok_and(|v| v["ok"] == true) {
         set(data, a, false)?;
     }
-    Ok(added)
+    added
 }
 
 /// Takes agent `a`'s computer login out of Brigadier (`off`) or adds it back (`accounts add A

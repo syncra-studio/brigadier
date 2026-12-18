@@ -1,38 +1,36 @@
 //! Where a session and its workers keep what they make: a screenshot, a recording, a page's or an
 //! app's capture, its checkout's files.
 
-use crate::git::{self, Target};
-use crate::{check_id, session_dir};
+use crate::check_id;
+use serde_json::Value;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// Whether `path` is in one of session `id`'s own artifact roots, or one of its workers' (theirs
-/// too): its folder's `tmp`, `simulator`, `browser` and `computer`, and its checkout. Taken as it
-/// resolves on disk, so a link or `..` can't lead out; a path that isn't there isn't in one.
-pub fn own_artifact(data: &Path, id: &str, path: &Path) -> bool {
-    let Ok(path) = path.canonicalize() else {
-        return false;
-    };
-    let inside = |root: &Path| root.canonicalize().is_ok_and(|r| path.starts_with(r));
-    let mut ids = vec![id.to_string()];
-    let mut next = 0;
-    while let Some(id) = ids.get(next).cloned() {
-        next += 1;
-        let dir = session_dir(data, &id);
-        let roots = ["tmp", "simulator", "browser", "computer"];
-        if roots.iter().any(|r| inside(&dir.join(r)))
-            || git::checkout(data, &Target::Session(&id)).is_ok_and(|c| inside(&c.root))
-        {
-            return true;
+/// The folder, canonical, that holds `path` where `owner`'s agent or one of its workers, any
+/// depth, made it: that session's own `tmp`, the browser's, the simulator's or the computer's
+/// shots, or its checkout. None for any other file.
+pub fn artifact_root(data: &Path, owner: &str, path: &Path) -> Option<PathBuf> {
+    let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
+    let real = canonical(path)?;
+    let by = real.strip_prefix(canonical(&data.join("sessions"))?).ok()?;
+    let by = by.components().next()?.as_os_str().to_str()?;
+    let mut at = by.to_string();
+    for _ in 0..8 {
+        if at == owner {
+            let dir = crate::session_dir(data, by);
+            let shots = ["simulator", "browser", "computer"].map(|d| dir.join(d));
+            let checkout = crate::git::files_of(data, &crate::git::Target::Session(by));
+            return (std::iter::once(crate::background::tmp(&dir)).chain(shots))
+                .chain(checkout.map(|c| c.root))
+                .filter_map(|d| canonical(&d))
+                .find(|d| real.starts_with(d));
         }
-        // Its workers, each a `workers/<id>.json` record.
-        let workers = (fs::read_dir(dir.join("workers"))
-            .into_iter()
-            .flatten()
-            .flatten())
-        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".json")?.to_string()))
-        .filter(|w| check_id(w).is_ok() && !ids.contains(w));
-        ids.extend(workers.collect::<Vec<_>>());
+        let link = fs::read(crate::session_dir(data, &at).join("worker.json")).ok()?;
+        let link: Value = serde_json::from_slice(&link).ok()?;
+        at = link["parent"]
+            .as_str()
+            .filter(|p| check_id(p).is_ok())?
+            .into();
     }
-    false
+    None
 }

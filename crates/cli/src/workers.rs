@@ -27,12 +27,13 @@ pub use family::{below_ids, delete, outside, tree};
 pub(crate) use make::{begin, ours};
 pub(crate) use result::reported;
 pub use result::{
-    carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, with_next,
+    carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, will_deliver,
+    with_next,
 };
-pub(crate) use result::{hop as result_hop, settled, standing, take_shell, told_shell, unrun};
+pub(crate) use result::{hop as result_hop, now, settled, standing, take_shell, told_shell, unrun};
 pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
-pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews};
+pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_now};
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, skill::still};
 

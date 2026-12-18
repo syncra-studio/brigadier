@@ -20,7 +20,7 @@ mod branches;
 mod hand;
 mod litter;
 mod sweep;
-pub use artifacts::own_artifact;
+pub use artifacts::artifact_root;
 pub use back::restore;
 pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;

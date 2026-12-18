@@ -83,13 +83,16 @@ export function releaseRuns(id: string, gone = false): void {
 /** How long a request may go unanswered before its caller is told, so a lost answer never leaves one waiting. */
 const TIMEOUT_MS = 60_000;
 /**
- * The commands and ops with no limit: each can wait on the user (a sign-in, a system prompt), the network or long work,
- * or sends what a false failure would have the user send twice. A lost connection still ends them.
+ * What has no limit: each can wait on the user (a sign-in, a system prompt), the network or long work, or sends what a
+ * false failure would have the user send twice. A lost connection still ends them. The ops, by `op`:
  */
-const UNTIMED = new Set(
-  ("accounts agents archive attach awake browser computer delete draft feedback forges fork host mods plugins projects queue rebirth reconnect recover remote " +
-    "restore rewind send setup shell side sim source start storage switch voice warm workers sim_boot sim_control sim_create sim_delete sim_launch sim_watch").split(" "),
-);
+const UNTIMED_OPS = new Set(["browser", "terminal", "sim_boot", "sim_control", "sim_create", "sim_delete", "sim_launch", "sim_watch"]);
+/** And the commands, by a `run`'s first argument. */
+const UNTIMED_RUNS = new Set([
+  "accounts", "agents", "archive", "attach", "awake", "browser", "computer", "delete", "draft", "feedback", "forges", "fork", "host",
+  "models", "mods", "note", "plugins", "projects", "queue", "rebirth", "reconnect", "recover", "remote", "restore", "rewind", "schedule",
+  "send", "setup", "shell", "side", "sim", "source", "start", "stop", "storage", "switch", "terminal", "voice", "warm", "workers",
+]);
 
 /** Keeps `pick` as where a new chat in `project` (null: none) starts: shown at once, Rust's own back where it refused [D30]. */
 export function savePick(project: string | null, pick: ModelPick): void {
@@ -115,7 +118,8 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
     onReply?.({ ok: false, error: "disconnected" });
     return 0;
   }
-  return wire.ask(request, onReply, UNTIMED.has(String(op === "run" ? args?.[0] : op)) ? 0 : TIMEOUT_MS);
+  const untimed = op === "run" ? UNTIMED_RUNS.has(String(args?.[0])) : UNTIMED_OPS.has(String(op));
+  return wire.ask(request, onReply, untimed ? 0 : TIMEOUT_MS);
 }
 
 /** Where the git watch's pushed frames go: one watch per connection [D71]. */
@@ -259,12 +263,17 @@ let side: string | undefined;
 let sideSession: Session | null = null;
 let sideRe = 0;
 let sideN: number | undefined;
-function setSide(next: Session | null): void {
+// Why the followed chat can't be read (`not_found`: it's gone), and whether an older page is on its way.
+let sideError: string | null = null;
+let sideOlder = false;
+function setSide(next: Session | null, error: string | null = null): void {
   sideSession = next;
+  sideError = error;
   for (const listener of sides.keys()) listener();
 }
 function followSide(): void {
   sideN = undefined;
+  if (sideError) setSide(sideSession);
   if (!view.daemon) return;
   sideRe = side ? send({ op: "thread", session: side, side: true }) : 0;
   if (!side) send({ op: "thread_unwatch", side: true });
@@ -279,12 +288,14 @@ function pickSide(): void {
 }
 function applySide(frame: Record<string, any>): void {
   if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return followSide();
-  if (frame.error || !sideSession || sideN === undefined) return;
+  if (frame.error) return setSide(sideSession, frame.error);
+  if (!sideSession || sideN === undefined) return;
   sideN = frame.n;
   setSide(applyThreadFrame(sideSession, frame, sideSession.before ?? null, null));
 }
-/** A session's thread followed beside the open one while it's read, as a view's source; with `follow` off, its kept rows. */
-export const sideSource = (id: string, follow = true): Source => ({
+/** A session's thread followed beside the open one while it's read, as a view's source; with `follow` off, its kept rows.
+ *  `error`: why it can't be read, till `retry` follows it again. */
+export const sideSource = (id: string, follow = true): Source & { error(): string | null; retry(): void } => ({
   subscribe(listener) {
     if (!follow) return () => {};
     sides.set(listener, id);
@@ -292,6 +303,20 @@ export const sideSource = (id: string, follow = true): Source => ({
     return () => (sides.delete(listener), pickSide());
   },
   get: () => (side === id ? sideSession : (left.get(id) ?? null)),
+  error: () => (side === id ? sideError : null),
+  retry: () => void (side === id && followSide()),
+  older() {
+    const before = side === id ? sideSession?.before : null;
+    if (sideOlder || before == null || sideN === undefined) return;
+    sideOlder = true;
+    const re = sideRe;
+    ask({ op: "thread_older", session: id, before }, (frame) => {
+      sideOlder = false;
+      // Not one followed again meanwhile (another chat, a reconnect), whose rows it would no longer reach.
+      if (side !== id || sideRe !== re || !sideSession || !frame.ok) return;
+      setSide(mergePage(sideSession, frame, sideSession.before ?? null, sideSession.after ?? null).session);
+    });
+  },
 });
 
 function subscribe(): void {
@@ -326,7 +351,7 @@ function onFrame(frame: Record<string, any>): void {
     n = frame.n;
     listed(frame, true, true);
   } else if (side && frame.re === sideRe) {
-    if (!frame.ok) return;
+    if (!frame.ok) return setSide(sideSession, frame.error ?? "error");
     sideN = frame.n;
     setSide(frame.session);
   } else if (thread && frame.re === threadRe) {

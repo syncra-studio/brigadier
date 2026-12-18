@@ -84,8 +84,22 @@ pub(super) fn run(
         (Some(_), None, false) => call
             .number("--around", 3, LAST_MOST)
             .map(|n| crate::relay::read(data, id, row, at, n, user)),
+        // `--limit`, as `sessions` takes it, reads as `--last`.
+        (None, None, false)
+            if call.value("--last").is_some() && call.value("--limit").is_some() =>
+        {
+            Err(refuse("--limit is --last's other name: pass one of them."))
+        }
         (None, None, false) => call
-            .number("--last", 10, LAST_MOST)
+            .number(
+                if call.value("--limit").is_some() {
+                    "--limit"
+                } else {
+                    "--last"
+                },
+                10,
+                LAST_MOST,
+            )
             .map(|n| crate::relay::read(data, id, row, at, n, user)),
     };
     // Your own worker's session says where it stands: a report in it may not have reached you [D26].
@@ -103,7 +117,7 @@ pub(super) fn run(
         r
     });
     reply.map(|mut r| {
-        if let Some(w) = standing.filter(|_| r["ok"] == true) {
+        if let Some(w) = standing.filter(|_| r["ok"] == true && !call.has("--raw")) {
             r["text"] = format!(
                 "{}\n[{id} is your worker: {w}]\n",
                 r["text"].as_str().unwrap_or("").trim_end()
@@ -311,7 +325,8 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
         return refuse(&format!("Couldn't write {}: {e}", path.display()));
     }
     let path = path.display().to_string();
-    json!({"ok": true, "path": path, "bytes": out.len(), "text": format!("{id}#{at}, whole: {path} ({} bytes)\n", out.len())})
+    // The bare path, so a script can open it as printed.
+    json!({"ok": true, "path": path, "bytes": out.len(), "text": format!("{path}\n")})
 }
 
 /// `name` made new in `dir`, neither followed as a link: the agent can write its own `tmp/`, and a

@@ -13,7 +13,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 const URL: &str = "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q5_K_M.gguf";
@@ -191,13 +191,19 @@ pub fn started(data: &Path) {
     helper::sweep(&dir(data));
 }
 
-fn stop_helper() {
-    if let Some(mut h) = lock(&HELPER).take() {
-        let _ = writeln!(h.stdin, "{}", json!({"id": 0, "op": "quit"}));
-        let _ = h.stdin.flush();
-        let _ = h.child.kill();
-        let _ = h.child.wait();
+/// Asks the helper to quit, so it lets the model go itself, and kills it only if it hasn't in 2 s.
+pub fn stop_helper() {
+    let Some(mut h) = lock(&HELPER).take() else {
+        return;
+    };
+    let _ = writeln!(h.stdin, "{}", json!({"id": 0, "op": "quit"}));
+    let _ = h.stdin.flush();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while matches!(h.child.try_wait(), Ok(None)) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
     }
+    let _ = h.child.kill();
+    let _ = h.child.wait();
 }
 
 fn start_download(data: &Path) {

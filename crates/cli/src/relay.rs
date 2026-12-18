@@ -103,6 +103,7 @@ into the folder since this chat started is on the map from its next start.",
                 "--recommended",
                 "--fixtures",
                 "--dir",
+                "--replace",
             ],
             &["--standalone"],
         ),
@@ -386,10 +387,18 @@ pub(crate) fn sender(e: &core::archive::Entry) -> String {
 }
 
 /// The session's archive, oldest first: a fork's inherited copy, then its own active branch [D103].
-/// Without `steps`, only the messages: the user's, other senders' and its agent's texts.
+/// Without `steps`, only the messages: the user's, other senders', its agent's, and why a turn failed.
 pub(crate) fn archive(data: &Path, id: &str, steps: bool) -> Vec<core::archive::Entry> {
-    let mut all = core::archive::read(&core::session_dir(data, id)).unwrap_or_default();
-    all.retain(|e| steps || matches!(e.from, "user" | "agent" | "worker" | "peer"));
+    let dir = core::session_dir(data, id);
+    let mut all = core::archive::read(&dir).unwrap_or_default();
+    let mut failed = std::collections::HashSet::new();
+    if !steps && all.iter().any(|e| e.from == "error") {
+        let _ = core::archive::each(&dir, |i, at| {
+            failed.extend((i["kind"] == "failed").then_some(at))
+        });
+    }
+    let said = |e: &core::archive::Entry| matches!(e.from, "user" | "agent" | "worker" | "peer");
+    all.retain(|e| steps || said(e) || (e.from == "error" && failed.contains(&e.at)));
     all
 }
 

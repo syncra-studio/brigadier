@@ -29,12 +29,13 @@ pub fn refresh() -> Login {
         let v = user.or(machine).or_else(|| std::env::var(&k).ok())?;
         (!v.is_empty()).then_some((k, v))
     });
-    let login = Login {
+    let mut login = Login {
         path: Some(path)
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()),
         vars: vars.collect(),
     };
+    super::build::append_toolchains(&mut login.path);
     *LOGIN.lock().unwrap() = Some((login.clone(), std::time::Instant::now()));
     login
 }

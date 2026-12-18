@@ -70,12 +70,11 @@ pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 use attach::book::unsent;
 use brigadier_core::{self as core, adapters, fold};
 use brigadier_frames::{log, procs};
+pub use help::USAGE;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-
-pub use help::USAGE;
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()
@@ -371,6 +370,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             Ok(Value::Null)
         }
+        "quit" if has(args, "--check") => Ok(sessions::quit_check(data)),
         "quit" => Ok(sessions::quit(data)),
         "stop" => queue::stop(data, arg(args, 1)?, "user", None).inspect(|_| {
             workers::still(data, &args[1]);

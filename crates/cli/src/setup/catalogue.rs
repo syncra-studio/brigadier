@@ -12,8 +12,11 @@ use std::{
     io,
     path::Path,
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+/// How long an agent's check stands for a `--fresh` asked again: one within it reads that check.
+const FRESH_FOR: Duration = Duration::from_secs(60);
 
 fn now_ns() -> u64 {
     SystemTime::now()
@@ -61,6 +64,29 @@ pub(crate) fn agents_for(
                     .unwrap_or_else(|_| Err(io::Error::other("agent check panicked")))
             })
             .collect()
+    })
+}
+
+/// Whether each agent's own check in `cwd`, on its chosen account, was made within `FRESH_FOR` and
+/// found it ready: one that didn't (not installed, signed out, failed) is always checked again.
+pub(crate) fn checked_lately(
+    data: &Path,
+    cwd: &Path,
+    names: &[&'static dyn Adapter],
+    chosen: &BTreeMap<String, String>,
+) -> bool {
+    let now = (SystemTime::now().duration_since(UNIX_EPOCH)).unwrap_or_default();
+    names.iter().all(|a| {
+        let name = core::checked::name(a.name(), chosen.get(a.name()).map(String::as_str));
+        let ready = |c: &Value| {
+            c["error"].is_null()
+                && c["signed_in"] != false
+                && c["account_usable"] != false
+                && c["models"].as_array().is_some_and(|m| !m.is_empty())
+        };
+        let at =
+            (core::checked::saved(data, &name, cwd).filter(ready)).and_then(|c| c["at"].as_u64());
+        at.is_some_and(|at| now.saturating_sub(Duration::from_millis(at)) < FRESH_FOR)
     })
 }
 

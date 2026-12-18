@@ -223,6 +223,7 @@ impl Fold {
     /// conversation, so its rewind points come too [#1056].
     pub fn move_login(&mut self, backend: &str, to: &str) {
         self.accounts.insert(backend.into(), to.into());
+        self.moved.insert(backend.into(), to.into());
         for b in &mut self.boundaries {
             if b.backend == backend && b.account.is_empty() {
                 b.account = to.into();

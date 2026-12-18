@@ -1,6 +1,8 @@
-//! The phone's one Live Activity card per Mac: every running chat as a row, kept current by
-//! APNs `liveactivity` pushes while the phone is locked. One watch per device.
+//! The phone's one Live Activity card per Mac: every running chat as a row. Made here alone: told
+//! to each signed-in phone (`{"card": …}`), which shows it while open, and kept current by APNs
+//! `liveactivity` pushes while the phone is locked. One watch per device.
 
+use super::link::{self, Step};
 use super::{HOST, State, allow};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -20,6 +22,13 @@ const RECENT_MS: f64 = 10.0 * 60_000.0;
 pub(super) struct Activity {
     loaded: bool,
     watches: HashMap<String, Watch>,
+    /// The card as phones are told it: `cs`, the turns running (`id:sent`), and once none runs,
+    /// `end`, the seconds it stays up. Null until a pass has made one.
+    card: Value,
+    /// Since when no turn runs, for the grace before the card ends.
+    idle_since: Option<Instant>,
+    /// The signed-in streams told the card, with each one's device.
+    told: HashMap<u32, String>,
 }
 
 struct Watch {
@@ -29,7 +38,6 @@ struct Watch {
     last_ts: u64,
     last_sent: Option<(&'static str, Value)>,
     last_sent_at: Option<Instant>,
-    idle_since: Option<Instant>,
     ending: Option<(Instant, u8)>,
 }
 
@@ -65,6 +73,8 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
         .is_some_and(|w| w.token == token);
     if !same {
         let last_ts = s.activity.watches.get(device).map_or(now_s, |w| w.last_ts);
+        // A new card starts with the card it was told: no push repeats it.
+        let shown = running(&s.activity.card).then(|| ("update", s.activity.card["cs"].clone()));
         s.activity.watches.insert(
             device.to_string(),
             Watch {
@@ -72,16 +82,14 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
                 registered_unix: now_s,
                 registered: Instant::now(),
                 last_ts,
-                last_sent: None,
-                last_sent_at: None,
-                idle_since: None,
+                last_sent_at: shown.as_ref().map(|_| Instant::now()),
+                last_sent: shown,
                 ending: None,
             },
         );
     } else if let Some(w) = s.activity.watches.get_mut(device) {
         w.registered = Instant::now();
         w.registered_unix = now_s;
-        w.idle_since = None;
         w.ending = None;
     }
     save(s, &s.data);
@@ -121,7 +129,6 @@ fn load(s: &mut State, data: &Path) {
                 last_ts: item["last_ts"].as_u64().unwrap_or(0),
                 last_sent: None,
                 last_sent_at: None,
-                idle_since: None,
                 ending: None,
             },
         );
@@ -185,34 +192,47 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     if s.activity.watches.len() != before {
         save(s, data);
     }
-    if s.activity.watches.is_empty() || !can_push(s, data) {
+    let signed: Vec<(u32, String)> = (s.streams.iter())
+        .filter(|(_, st)| st.step == Step::Device { hello: true })
+        .map(|(id, st)| (*id, st.device.clone()))
+        .collect();
+    s.activity
+        .told
+        .retain(|id, device| signed.iter().any(|(i, d)| i == id && d == device));
+    if s.activity.watches.is_empty() && signed.is_empty() {
+        // No one to tell: a card kept now would be stale when a phone comes back.
+        (s.activity.card, s.activity.idle_since) = (Value::Null, None);
         return;
     }
 
     let now_s = unix_s();
     let now_i = Instant::now();
-    let (running, cs) = card(rows, now_s);
-    let state = cs["state"].as_str().unwrap_or("done");
-    let (event, dismiss) = match (running, state) {
-        (true, _) => ("update", None),
-        (false, "error") => ("end", Some(now_s + 60)),
-        _ => ("end", Some(now_s + 30)),
-    };
+    next_card(&mut s.activity, rows, now_s);
+    if s.activity.card.is_null() {
+        return;
+    }
+    let frame = json!({ "card": s.activity.card });
+    for (id, device) in signed {
+        if !s.activity.told.contains_key(&id) && link::reply(s, id, &frame).is_ok() {
+            s.activity.told.insert(id, device);
+        }
+    }
+    if s.activity.watches.is_empty() || !can_push(s, data) {
+        return;
+    }
+
+    let cs = s.activity.card["cs"].clone();
+    let dismiss = s.activity.card["end"].as_u64().map(|end| now_s + end);
+    let event = if dismiss.is_some() { "end" } else { "update" };
     let mut pending = vec![];
     for (device, w) in &mut s.activity.watches {
-        // A short grace before ending, so a queued follow-up turn doesn't end the card.
         if event == "end" {
-            let since = *w.idle_since.get_or_insert(now_i);
-            if since.elapsed() < IDLE_GRACE {
-                continue;
-            }
             if let Some((at, attempts)) = w.ending
                 && (attempts >= 3 || at.elapsed() < END_RETRY)
             {
                 continue;
             }
         } else {
-            w.idle_since = None;
             w.ending = None;
             if w.last_sent.as_ref().is_some_and(|(_, prev)| *prev == cs) {
                 continue;
@@ -250,12 +270,45 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
+/// The card made again from `rows`. With no turn running it ends after a short grace, so a queued
+/// follow-up turn doesn't end it: at once with no chat left on it, a minute with one failed, else
+/// half a minute. Any change is told to every phone again.
+fn next_card(a: &mut Activity, rows: &BTreeMap<String, Value>, now_s: u64) {
+    let (turns, cs) = card(rows, now_s);
+    let next = if !turns.is_empty() {
+        a.idle_since = None;
+        json!({"cs": cs, "running": turns})
+    } else {
+        let since = *a.idle_since.get_or_insert_with(Instant::now);
+        if running(&a.card) && since.elapsed() < IDLE_GRACE {
+            return;
+        }
+        let end = if cs["rows"].as_array().is_none_or(Vec::is_empty) {
+            0
+        } else if cs["state"] == "error" {
+            60
+        } else {
+            30
+        };
+        json!({"cs": cs, "running": [], "end": end})
+    };
+    if next != a.card {
+        a.card = next;
+        a.told.clear();
+    }
+}
+
+fn running(card: &Value) -> bool {
+    card["running"].as_array().is_some_and(|r| !r.is_empty())
+}
+
 /// The card: its rows by urgency (needs you, failed, working, just finished), each with its
-/// mark, at most `ROWS`, with the counts of all. True while any chat works or needs you.
-fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
+/// mark, at most `ROWS`, with the counts of all; and the turns that work or need you, `id:sent`.
+fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (Vec<String>, Value) {
     let now_ms = now_s as f64 * 1000.0;
     let mut listed: Vec<(u8, f64, Value)> = vec![];
     let (mut working, mut needs) = (0, 0);
+    let mut turns = vec![];
     for (id, r) in rows {
         let shown = (r["archived"].is_null() || r["archived"] == false)
             && r["lifecycle"]["op"] != "delete"
@@ -287,11 +340,14 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
             2 => working += 1,
             _ => {}
         }
+        if rank == 0 || rank == 2 {
+            turns.push(format!("{id}:{}", r["sent"].as_f64().unwrap_or(0.0)));
+        }
         let project = (r["project"].as_str())
             .and_then(|p| HOST.get().and_then(|h| (h.project)(p)))
             .unwrap_or(Value::Null);
         let icon = match (project["icon"].as_str(), project["colour"].as_u64()) {
-            (Some(i), _) if !i.starts_with("image:") => i.to_string(),
+            (Some(i), _) if !i.is_empty() && !i.starts_with("image:") => i.to_string(),
             (_, Some(c)) => format!("tag:{c}"),
             _ => String::new(),
         };
@@ -325,9 +381,8 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (bool, Value) {
     } else {
         "done"
     };
-    let running = needs + working > 0;
     (
-        running,
+        turns,
         json!({"state": state, "working": working, "needs": needs, "more": more, "rows": rows}),
     )
 }

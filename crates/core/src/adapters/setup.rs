@@ -95,7 +95,7 @@ pub fn install_argv(line: &str) -> Vec<String> {
 }
 
 /// Reads the login shell's environment again (an install may have changed it). A shell that
-/// fails or hangs leaves the system PATH and no variables.
+/// fails or hangs leaves the system PATH, the toolchain folders and no variables.
 #[cfg(unix)]
 pub fn refresh() -> Login {
     let shell = shell();
@@ -121,6 +121,7 @@ pub fn refresh() -> Login {
             }
         }
     }
+    build::append_toolchains(&mut login.path);
     *LOGIN.lock().unwrap() = Some((login.clone(), Instant::now()));
     login
 }

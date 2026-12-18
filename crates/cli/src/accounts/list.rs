@@ -49,11 +49,23 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();
-                        // A limit mark holds for every entry on its quota, a linked profile's too [#1056].
+                        // A limit mark holds for every entry on its quota, a linked profile's and a removed login's too [#1056].
                         let (u, ids) = (usage::load(data), rows.iter().map(|r| r["id"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>());
+                        let login_off = !v["logins_off"][a.name()].is_null();
+                        let login_key = format!("{}/", a.name());
+                        let login_marked = v["limited_at"][&login_key].as_u64().unwrap_or(0);
+                        let login_until = login_off.then(|| v["limited"][&login_key].as_u64()).flatten();
                         let marks: Vec<Option<u64>> = ids
                             .iter()
-                            .map(|x| (0..rows.len()).filter(|&j| usage::one_quota(&u, a.name(), x, &ids[j])).filter_map(|j| rows[j]["limited_until"].as_u64()).max())
+                            .map(|x| {
+                                let from_rows = (0..rows.len())
+                                    .filter(|&j| usage::one_quota(&u, a.name(), x, &ids[j]))
+                                    .filter_map(|j| rows[j]["limited_until"].as_u64());
+                                let from_login = login_until
+                                    .filter(|_| usage::one_quota(&u, a.name(), x, ""))
+                                    .filter(|_| !usage::of(data, a.name(), x).iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > login_marked));
+                                from_rows.chain(from_login).max()
+                            })
                             .collect();
                         for (r, m) in rows.iter_mut().zip(marks) {
                             if let Some(m) = m {
@@ -99,31 +111,32 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         // pick, else the login, placed as routing places it [D182]. `now` for a model
                         // under no window of its own, the default; `now_for` each model one of its own
                         // sends elsewhere, as a chat on it starts there.
-                        // A removed login is no base: the first added one work can run on [#1056].
+                        // A removed login is no base: the start's own stand-in, else none at all [#1056].
                         let removed = !v["logins_off"][a.name()].is_null();
-                        let first = (rows.iter()).find(|r| removed && usable(&r["check"])).and_then(|r| r["id"].as_str());
-                        let base = if in_use { picked.as_str() } else { first.unwrap_or("") };
+                        let base = if in_use { picked.clone() } else { super::start::base_in(v, &u, a.name()) };
+                        let none = removed && base.is_empty();
                         let on = |model: &str| {
                             let spec = Spec { backend: a.name().into(), model: (!model.is_empty()).then(|| model.into()), ..Default::default() };
-                            let id = crate::routing::starts_on(data, a, model, base, "", false, &|id| crate::models::fits(data, &spec, id));
+                            let id = crate::routing::starts_on(data, a, model, &base, "", false, &|id| crate::models::fits(data, &spec, id));
                             // The login's, on the one row it shares with an added account.
                             if id.is_empty() { login.clone() } else { id }
                         };
-                        let now = on("");
+                        let now = (!none).then(|| on(""));
                         let scoped: std::collections::BTreeSet<String> = (accounts_of(v, a.name()).into_iter())
+                            .filter(|_| !none)
                             .flat_map(|(id, _)| usage::of(data, a.name(), &id))
                             .flat_map(|w| w.models.unwrap_or_default())
                             .collect();
                         let now_for: serde_json::Map<String, Value> = (scoped.into_iter())
                             .map(|m| (on(&m), m))
-                            .filter(|(id, _)| *id != now)
+                            .filter(|(id, _)| now.as_ref() != Some(id))
                             .map(|(id, m)| (m, id.into()))
                             .collect();
                         // What the last settle said, for a screen that didn't close it (the phone).
                         let note = &v["notes"][a.name()];
                         let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
                         json!({"vendor": acc.vendor, "home": acc.home, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
-                            "use": if in_use { picked.as_str() } else { "" }, "now": now, "now_for": now_for, "login_removed": removed})
+                            "use": if in_use { Some(picked.as_str()) } else { (!none).then_some("") }, "now": now, "now_for": now_for, "login_removed": removed})
                     });
                     let single_usage = rows.is_none().then(|| {
                         let known: Vec<_> = usage::of(data, a.name(), "")

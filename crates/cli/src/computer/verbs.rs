@@ -32,7 +32,7 @@ pub(super) mod shot;
 pub(super) mod still;
 mod tree;
 mod typing;
-mod web;
+pub(super) mod web;
 mod window;
 mod words;
 
@@ -54,8 +54,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use window::read;
-pub(super) use words::asks_help;
 use words::{Words, words};
+pub(super) use words::{off_refusal, precheck};
 
 /// How many rows a read gives, and how deep; `--full` gives more.
 const ROWS: (u64, u64) = (300, 12);
@@ -213,14 +213,9 @@ fn checked(
         )));
     }
     if !super::on(data) {
-        // Its fix for the chat's row (words.ts toolFix): Install until its helper was ever fetched.
-        let fix = if data.join("computer").exists() {
-            "Turn on"
-        } else {
-            "Install"
-        };
-        return Err(refuse(&format!("{OFF} [{fix}]")));
+        return Err(off_refusal(data));
     }
+    web::elsewhere(data, w).map_or(Ok(()), |no| Err(refuse(&no)))?;
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     let step = format!("{} {}", w.verb, w.rest.join(" "));

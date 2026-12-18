@@ -61,10 +61,12 @@ pub(crate) fn fits(data: &Path, spec: &Spec, id: &str) -> bool {
     else {
         return true;
     };
-    let found = models.iter().find(|m| match &spec.model {
-        Some(x) => m["id"] == *x,
-        None => m["default"] == true,
-    });
+    let found = (models.iter())
+        .find(|m| match &spec.model {
+            Some(x) => m["id"] == *x,
+            None => m["default"] == true,
+        })
+        .or_else(|| (spec.model.as_deref()).and_then(|id| ran_as(models.iter(), id)));
     found.is_some_and(|m| (spec.effort.as_deref()).is_none_or(|e| has_effort(m, e)))
 }
 

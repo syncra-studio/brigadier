@@ -40,7 +40,7 @@ pub fn show(data: &Path, me: &str, what: &str) -> Value {
     let picture = || {
         file.is_absolute()
             && (brigadier_core::message::is_image(file) || crate::attach::svg(file))
-            && brigadier_core::session::own_artifact(data, me, file)
+            && brigadier_core::session::artifact_root(data, me, file).is_some()
     };
     let tab = format!("t-{}", crate::control::new_cid());
     let mut args: Vec<String> = if web {

@@ -19,7 +19,7 @@ import { Grid } from "../icons/tab";
 import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
 import { answerWith, openQuestion } from "../session/decisions";
-import { sendMessage } from "../session/sent";
+import { go } from "../session/sent";
 import { openTab } from "../shell/tab-store";
 import { rememberMockup } from "./store";
 
@@ -95,16 +95,25 @@ function OptionThumb({
   );
 }
 
-/** Build's message: the answer to a question waiting on its card, keeping any given there; else, or the card closed meanwhile, a plain send. */
+/**
+ * Build's message: the answer to the question card open as it's clicked, keeping any given there. With none, or that card
+ * closed meanwhile, a message that answers nothing else waiting, a later question or a plan: it was never theirs.
+ */
 export function sendBuild(owner: string, mockup: Mockup, option: MockupOption) {
   const text = buildOptionMessage(mockup, option);
-  const fallback = () => void sendMessage(daemonRun, owner, text);
+  const draft = { parts: [text], attachmentIds: [] };
+  const plain = () => {
+    const cid = crypto.randomUUID();
+    const op = ["mockup", owner, "send", text, "--cid", cid, "--no-answer"];
+    void go(daemonRun, owner, { cid, kind: "send", op, draft, at: Date.now(), peer: true }, null);
+  };
   const refused = (error: string) => {
     const card = openQuestion(owner);
     if (card) card.show();
     else showToast(error, { tone: "error" });
   };
-  if (!answerWith(daemonRun, owner, { parts: [text], attachmentIds: [] }, refused, { any: true, onStale: fallback })) fallback();
+  const request = openQuestion(owner)?.question.id;
+  if (!request || !answerWith(daemonRun, owner, draft, refused, { request, onStale: plain })) plain();
 }
 
 /** Inline mockup card rendered directly in the thread (or a quiet text line for legacy logs). */

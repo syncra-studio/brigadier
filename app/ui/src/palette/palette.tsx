@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../compon
 import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
 import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
 import { setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
@@ -242,8 +242,6 @@ function ResultRow({ result, projects, rows }: { result: Result; projects: Map<s
 }
 
 type PaletteProps = {
-  /** undefined until the first list arrives. */
-  rows: PaletteRow[] | undefined;
   projects: Project[];
   offline: boolean;
   search: TextSearch;
@@ -261,10 +259,11 @@ type PaletteProps = {
 };
 
 /** The palette's input and results: the old app's, with message text matches under their titles. */
-function PaletteBody({ rows: every, projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd, hint }: PaletteProps) {
+function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
-  // An archived worker is its parent's, no chat of its own [D3012].
+  // Every row only while it's open. An archived worker is its parent's, no chat of its own [D3012].
+  const every = useShown(useRows());
   const rows = every?.filter((row) => !(row.archived && row.worker));
   const commands = [...useCommands(every ?? [], front), ...usePlaces(every ?? [], projects, front)];
   const text = useTextSearch(only ? "" : query, search, offline);
@@ -441,9 +440,11 @@ export const closeSearch = () => opened.set(false);
  * Home's form in it and shows it in the sidebar, as the old app did.
  */
 export function GlobalSearch() {
-  const { daemon, rows, projects } = useDaemon();
-  const shown = useShown(rows);
+  const online = useOnline();
+  const projects = useDaemonProjects();
   const open = opened.use();
+  const { hash } = window.location;
+  const thread = useRow(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : undefined);
   const only = open === "commands";
   const [kept, keep] = useStored<Mode>("commander.mode", "search");
   const mode = only ? "search" : kept;
@@ -471,8 +472,7 @@ export function GlobalSearch() {
     return () => removeEventListener("hashchange", close);
   }, [open]);
   if (!onboarded) return null;
-  const { hash } = window.location;
-  const inFront = hash.startsWith("#thread/") ? shown?.find((row) => hash === `#thread/${encodeURIComponent(row.id)}`)?.project : hash === "" ? home : null;
+  const inFront = hash.startsWith("#thread/") ? thread?.project : hash === "" ? home : null;
   return (
     <SearchPalette
       open={open !== false}
@@ -482,9 +482,8 @@ export function GlobalSearch() {
         keep(mode === "new" ? "search" : "new");
         opened.set("search");
       }}
-      rows={shown}
       projects={projects ?? []}
-      offline={!daemon}
+      offline={!online}
       search={searchText}
       onOpenSession={(id) => (closeSheets(), openChat(id))}
       onOpenProject={(id) => {

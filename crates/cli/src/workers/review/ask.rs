@@ -172,8 +172,12 @@ pub(crate) fn asked(
     flags: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Value> {
     let of = flags("--reviewing")?;
+    // A lead's own session review takes an agent or model of another company, which its plan
+    // checks; the switch's reviews pick their own.
+    let own = of == "session" && link(data, me).is_none();
     let bad = ["--job", "--agent", "--model", "--effort", "--retry"]
         .into_iter()
+        .filter(|f| !own || !matches!(*f, "--agent" | "--model"))
         .find(|f| flags(f).is_some());
     if let Some(f) = bad {
         return Some(refuse(&format!(

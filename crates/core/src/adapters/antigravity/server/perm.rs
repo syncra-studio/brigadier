@@ -112,11 +112,12 @@ pub(super) fn cancel(st: &mut State) {
 }
 
 /// A shell command another guard refuses, with its reason: the user's apps driven in front of
-/// them, an agent's CLI started, a kill by name.
+/// them, an agent's CLI started, a kill by name, a page opened in another browser.
 fn guarded(cmd: &str) -> Option<String> {
     (claude::hooks::drives(cmd).then(|| claude::hooks::DRIVE.to_string()))
         .or_else(|| guard::starts_agent(cmd).map(|cli| guard::refusal(&cli)))
         .or_else(|| guard::steer::kills(cmd))
+        .or_else(|| guard::browser::opens(cmd))
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {

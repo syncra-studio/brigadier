@@ -3,7 +3,9 @@
 //! its level, never in the daemon, so it isn't on `brigadier`'s grant [D3023]. Started with the
 //! session's mark under its agent, it's the session's; it ends as its worker's task does.
 
-use crate::sessions::servers;
+mod copy;
+mod pages;
+
 use brigadier_core::{self as core, agent::SESSION};
 use brigadier_frames::{procs, spawn, take_lock};
 use serde::{Deserialize, Serialize};
@@ -15,18 +17,23 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-pub const HELP: &str = "brigadier preview [--json]
-brigadier preview <name> [--restart] [--json] [-- <command>]
+pub(crate) use pages::serves;
+use pages::url;
+
+pub const HELP: &str = "brigadier preview [--all] [--json]
+brigadier preview <name> [--restart] [--front] [--keychain] [--json] [-- <command>]
 brigadier preview <name> --stop
 
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
 stops it, waits till it's gone, then starts <command>, else its last; --stop stops it; with
 neither and no command, it says how it is. Alone, it lists your previews and the ones other sessions
-run in your worktree: name, running or not, URL, owner and log. It gets a free port of its own in $PORT, and its own
-BRIGADIER_DATA; quote the command so its $PORT is the preview's:
-brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its log. It stops when your
-task ends.
+run in your worktree: name, running or not, URL, owner and log; --all adds every session's running
+ones. It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
+$PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
+log. It stops when your task ends, and with it the daemon of its BRIGADIER_DATA.
+A test copy of Brigadier stays behind your windows unless your shell sets BRIGADIER_BEHIND; --front
+shows it in front. --keychain gives it a throwaway keychain (BRIGADIER_KEYCHAIN) for its secrets.
 Stop what you started by its pid, --restart or --stop, never pkill/killall by name: that hits the
 user's own Brigadier and apps too (macOS pkill reads options after the pattern as more patterns).
 Your session's ports are $BRIGADIER_PORT to +9, other sessions' others: use them for any you pin.";
@@ -89,8 +96,8 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         return Ok(json!({"ok": true, "text": HELP}));
     }
     // Alone: this worktree's previews, yours and other sessions', each how it is [D23].
-    if command.is_empty() && flags.iter().all(|f| f == "--json") {
-        let mut v = list(dir);
+    if command.is_empty() && flags.iter().all(|f| f == "--json" || f == "--all") {
+        let mut v = list(dir, has("--all"));
         if has("--json")
             && let Some(v) = v.as_object_mut()
         {
@@ -109,10 +116,12 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
             "Name it: `brigadier preview <name> -- <command>`, a name of letters, digits, - and _.",
         ));
     };
-    if let Some(odd) = flags[1..]
-        .iter()
-        .find(|f| !matches!(f.as_str(), "--restart" | "--stop" | "--json"))
-    {
+    if let Some(odd) = flags[1..].iter().find(|f| {
+        !matches!(
+            f.as_str(),
+            "--restart" | "--stop" | "--json" | "--front" | "--keychain"
+        )
+    }) {
         return Err(io::Error::other(format!(
             "`{odd}` isn't an option of `brigadier preview`. `brigadier preview --help` shows its options."
         )));
@@ -167,8 +176,11 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     {
         return Err(io::Error::other(why));
     }
-    if let Some(p) = live {
-        stop(p)?;
+    let data = at.join(format!("{name}.data"));
+    match live {
+        Some(p) => stop(p)?,
+        // One that ended may have left its daemon: a new copy would talk to that old one.
+        None => copy::end_daemon(&data),
     }
     if has("--stop") || command.is_empty() {
         let how = if live.is_some() {
@@ -181,6 +193,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
             json!({"ok": true, "text": format!("{name}: {how}."), "name": name, "state": how}),
         );
     }
+    copy::fits(&data, name)?;
     let port = match was.as_ref().map(|p| p.port) {
         Some(p) if TcpListener::bind(("127.0.0.1", p)).is_ok() => p,
         _ => TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port(),
@@ -198,10 +211,8 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     cmd.args([flag, &command])
         .env(SESSION, dir)
         .env("PORT", port.to_string())
-        .env("BRIGADIER_DATA", at.join(format!("{name}.data")))
-        // An agent's test copy of Brigadier never takes the front (app/main/main.ts); a command
-        // starting with BRIGADIER_BEHIND=0 shows it there.
-        .env("BRIGADIER_BEHIND", "1");
+        .env("BRIGADIER_DATA", &data);
+    copy::env(&mut cmd, &at, name, has("--front"), has("--keychain"))?;
     if let Some(login) = login {
         cmd.env("PATH", login);
     }
@@ -275,12 +286,20 @@ fn mates(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `preview` alone: yours, live or not, and the ones other sessions run in this worktree.
-fn list(dir: &Path) -> Value {
+/// `preview` alone: yours, live or not, and the ones other sessions run in this worktree, or with
+/// `every` anywhere.
+fn list(dir: &Path, every: bool) -> Value {
     let data = dir.parent().and_then(Path::parent).unwrap_or(dir);
+    let others = match every {
+        true => (core::ids(data).into_iter())
+            .map(|id| core::session_dir(data, &id))
+            .filter(|d| d != dir)
+            .collect(),
+        false => mates(dir),
+    };
     let mut previews = vec![];
     for (d, own) in
-        std::iter::once((dir.to_path_buf(), true)).chain(mates(dir).into_iter().map(|d| (d, false)))
+        std::iter::once((dir.to_path_buf(), true)).chain(others.into_iter().map(|d| (d, false)))
     {
         for (name, p) in all(data, &id(&d)) {
             let live = !group(&p).is_empty();
@@ -309,8 +328,14 @@ fn list(dir: &Path) -> Value {
         })
         .collect();
     let text = match lines.is_empty() {
-        true => "No previews in this worktree. Start one: `brigadier preview <name> -- <command>`."
-            .into(),
+        true => format!(
+            "No previews {}. Start one: `brigadier preview <name> -- <command>`.",
+            if every {
+                "anywhere"
+            } else {
+                "in this worktree"
+            }
+        ),
         false => lines.join("\n"),
     };
     json!({"ok": true, "previews": previews, "text": text})
@@ -361,6 +386,7 @@ fn stop(p: &Preview) -> io::Result<()> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    copy::end_daemon(&p.log.with_extension("data"));
     Ok(())
 }
 
@@ -389,42 +415,6 @@ pub(crate) fn end_all(dir: &Path) {
         }
         let _ = fs::remove_file(&path);
     }
-}
-
-/// Where it answers: its port, else the first local address its log printed, either only while a
-/// process of its own listens there.
-fn url(p: &Preview) -> Option<String> {
-    let log = fs::read(&p.log).unwrap_or_default();
-    let printed = servers::addresses(&String::from_utf8_lossy(&log));
-    let own = format!("http://localhost:{}", p.port);
-    ([own].into_iter().chain(printed)).find(|u| {
-        let origin = servers::origin(u);
-        servers::answers(origin) && listens(p, port_of(origin))
-    })
-}
-
-/// The port an origin is on: its own, else its scheme's.
-fn port_of(origin: &str) -> u16 {
-    (origin.rsplit_once(':'))
-        .and_then(|(_, n)| n.parse::<u16>().ok())
-        .unwrap_or(if origin.starts_with("https") { 443 } else { 80 })
-}
-
-/// Whether its group listens on `port`, and nothing else does: another server may hold the same
-/// port on the other loopback, and a page there isn't its.
-fn listens(p: &Preview, port: u16) -> bool {
-    // shortcut: Windows has no lsof; there its own port alone is trusted.
-    if cfg!(windows) {
-        return port == p.port;
-    }
-    let tcp = format!("-iTCP:{port}");
-    let out = Command::new("lsof")
-        .args(["-nP", "-t", "-a", &tcp, "-sTCP:LISTEN"])
-        .output();
-    let text = out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into());
-    let group = group(p);
-    let pids: Vec<i32> = (text.lines().filter_map(|l| l.trim().parse().ok())).collect();
-    !pids.is_empty() && (pids.iter()).all(|pid| group.iter().any(|g| g.pid == *pid))
 }
 
 fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value {
@@ -457,41 +447,4 @@ fn all(data: &Path, wid: &str) -> Vec<(String, Preview)> {
             Some((name.to_string_lossy().into_owned(), read(&path)?))
         })
         .collect()
-}
-
-/// The port of a page on this computer: localhost, 127.0.0.1 or [::1], by http or https.
-fn local_port(url: &str) -> Option<u16> {
-    let (scheme, rest) = url.split_once("://")?;
-    let https = match scheme.to_ascii_lowercase().as_str() {
-        "http" => false,
-        "https" => true,
-        _ => return None,
-    };
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let at = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let (host, port) = match at.rsplit_once(':') {
-        Some((h, p)) if !p.contains(']') => (h, Some(p)),
-        _ => (at, None),
-    };
-    if !matches!(
-        host.to_ascii_lowercase().as_str(),
-        "localhost" | "127.0.0.1" | "[::1]"
-    ) {
-        return None;
-    }
-    port.map_or(Some(if https { 443 } else { 80 }), |p| p.parse().ok())
-}
-
-/// Whether `url` is a page of one of session `wid`'s own live previews: on this computer, on its
-/// own port or one its log printed, one of its own processes listening there.
-pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
-    let Some(port) = local_port(url) else {
-        return false;
-    };
-    all(data, wid).iter().any(|(_, p)| {
-        let log = fs::read(&p.log).unwrap_or_default();
-        let printed = servers::addresses(&String::from_utf8_lossy(&log));
-        let on = p.port == port || printed.iter().any(|u| port_of(servers::origin(u)) == port);
-        on && listens(p, port)
-    })
 }

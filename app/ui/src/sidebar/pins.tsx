@@ -17,7 +17,7 @@ import { tabName } from "../shell/other-tab";
 import { ProjectBadge } from "./row";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { useDaemon } from "../daemon";
+import { useDaemonProjects, useDaemonSpaces, useRow, useRows } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe, Plugin, Plus, PullRequestOpen } from "../icons";
 import { StarFilled } from "../icons/composer";
@@ -108,7 +108,8 @@ function PinTile({
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
   const liveNoteEmoji = useNoteEmoji(pin.kind === "note" ? pin.note : "");
   const liveDevice = useDeviceName(pin.kind === "device" ? pin.device : undefined);
-  const { rows, projects } = useDaemon();
+  const row = useRow(pin.kind === "session" ? pin.session : undefined);
+  const projects = useDaemonProjects();
   const { folders } = useSpaces();
   const waiting = useWaitingRuns();
   let fullLabel: string;
@@ -126,7 +127,6 @@ function PinTile({
     // No favicon, or one that fails to load: the grey globe.
     icon = <WebFavicon src={pin.icon ?? liveIcon} fallback={<Globe className="text-group-grey" />} />;
   } else if (pin.kind === "session") {
-    const row = rows?.find((each) => each.id === pin.session);
     const project = projects?.find((each) => each.id === row?.project);
     fullLabel = row?.title || pin.label;
     icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat className="text-group-blue" />;
@@ -186,7 +186,7 @@ function PinTile({
  */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
-  const every = useDaemon();
+  const every = { rows: useRows(), projects: useDaemonProjects(), folders: useDaemonSpaces().folders };
   const spaces = useSpaces();
   // A pin to a session, project or folder that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
   const pins = usePins().filter((pin) =>

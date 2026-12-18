@@ -11,7 +11,7 @@ import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { hush, shownStream, streamNow } from "../link";
+import { sendOn, shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { loadThreadSettings } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
@@ -227,10 +227,15 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.backend, target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
-  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
-  // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
-  // Sent while not connected, or on a hushed cut: the quiet time ends, and it says it is reconnecting.
-  const submit = (other: boolean) => void ((!connected || shownStream() !== streamNow()) && hush(0), shell || to || toWorker || !own.typed(partsNow(), setField) ? (own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$), submitAs(other)) : undefined);
+  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
+  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions(scope);
+  const submit = (other: boolean) => {
+    const reached = sendOn(connected);
+    // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
+    if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
+    own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$);
+    (reached === connected ? submitAs : sendActions({ ...scope, connected: false }).submit)(other);
+  };
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = useStuck(row?.queue?.items);

@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { useDaemon } from "../daemon";
+import { useRows } from "../daemon";
 import { Plus, Tag } from "../icons";
 import { store } from "../onboarding/api";
 import { label } from "./actions";
@@ -17,7 +17,7 @@ import type { SessionRow } from "./words";
 
 /** The row menu's Label ›: each label in use, ticked where this session has it, then New label. */
 export function LabelMenu({ row }: { row: SessionRow }) {
-  const { rows } = useDaemon();
+  const rows = useRows();
   const mine = row.labels ?? [];
   const all = [...new Set([...(rows ?? []).flatMap((each) => (each as SessionRow).labels ?? []), ...mine])].toSorted((a, b) => a.localeCompare(b));
   return (

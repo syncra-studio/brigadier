@@ -3,7 +3,7 @@
 import { Spinning } from "../Loader";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { CheckCircle, ChevronDown, ChevronRight, Dot, X } from "../../../app/ui/src/icons";
+import { CheckCircle, ChevronDown, ChevronRight, Dot, Spinner, X } from "../../../app/ui/src/icons";
 import { lists } from "../mac/mac";
 import { color, fontWeight, space, touch } from "../theme";
 import { Card } from "./group";
@@ -11,18 +11,19 @@ import { Line, Sheet, st } from "./Sheet";
 import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, planCount, planEnded, planSaid } from "../../../app/shared/rows";
 
 type Step = { text: string; status: string };
-const MARK: Record<string, (tone: string) => ReactNode> = {
+// The step in progress spins only while the chat works, as the desktop's.
+const MARK: Record<string, (tone: string, working: boolean) => ReactNode> = {
   completed: (tone) => <CheckCircle width={20} height={20} color={tone} />,
-  in_progress: (tone) => <Spinning size="small" color={tone} />,
+  in_progress: (tone, working) => (working ? <Spinning size="small" color={tone} /> : <Spinner width={20} height={20} color={tone} />),
   cancelled: (tone) => <X width={20} height={20} color={tone} />,
 };
 
 /** A step whole, however long: its mark on the first line, its words wrapping under themselves. */
-function StepRow({ step }: { step: Step }) {
+function StepRow({ step, working }: { step: Step; working: boolean }) {
   const tone = ENDED.has(step.status) ? color.mutedForeground : color.foreground;
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, minHeight: touch, paddingHorizontal: 12, paddingVertical: 11 }} accessible accessibilityLabel={planSaid(step.status) + step.text}>
-      <View style={{ minWidth: space(5), height: 22, alignItems: "center", justifyContent: "center" }}>{(MARK[step.status] ?? ((tone: string) => <Dot width={20} height={20} color={tone} />))(tone)}</View>
+      <View style={{ minWidth: space(5), height: 22, alignItems: "center", justifyContent: "center" }}>{(MARK[step.status] ?? ((tone: string) => <Dot width={20} height={20} color={tone} />))(tone, working)}</View>
       <Text style={[st.lineText, { flex: 1, color: tone }, step.status === "in_progress" && { fontWeight: fontWeight.medium }]}>{step.text}</Text>
     </View>
   );
@@ -30,6 +31,7 @@ function StepRow({ step }: { step: Step }) {
 
 export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
   const plan = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.plan) ?? [];
+  const working = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.mark === "working");
   const [earlier, setEarlier] = useState(false);
   const [shown, setShown] = useState(FINISHED);
   const finished = plan.filter((step) => step.status === "completed");
@@ -48,13 +50,13 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
               <Text style={[st.lineText, { color: color.mutedForeground }]}>{planEnded(done, ended.length)}</Text>
             </Line>
           )}
-          {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e:${step.status}:${step.text}:${at}`} step={step} />)}
+          {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e:${step.status}:${step.text}:${at}`} step={step} working={working} />)}
           {(over || earlier) && ended.length > shown && (
             <Line onPress={() => setShown(shown + FINISHED)}>
               <Text style={[st.lineText, { color: color.mutedForeground }]}>Show {ended.length - shown} more</Text>
             </Line>
           )}
-          {left.map((step, at) => <StepRow key={`l:${step.status}:${step.text}:${at}`} step={step} />)}
+          {left.map((step, at) => <StepRow key={`l:${step.status}:${step.text}:${at}`} step={step} working={working} />)}
         </Card>
       )}
     </Sheet>

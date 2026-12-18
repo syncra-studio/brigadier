@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { newId } from "../session/store";
-import { dockOf, onStrip, setDock, setDockKey } from "../terminal/dock";
+import { dockOf, dropDocks, onStrip, setDock, setDockKey } from "../terminal/dock";
 import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
 
 export * from "./tab-kinds";
@@ -73,14 +73,9 @@ function land(key: string, slot: Slot, reply: Record<string, any>): void {
     // Only kinds this build draws: a daemon from another build may still keep a kind this one dropped (worker tabs).
     const tabs = (reply.tabs as Tab[]).filter((tab) => tab.kind in TAB_KINDS);
     slot.rust = { tabs, active: tabs.some((tab) => tab.id === reply.active) ? reply.active : CHAT, groups: reply.groups ?? {} };
-    // A terminal in front (an agent's `brigadier terminal open`, the phone's pick, a reopen) shows in the panel, and
-    // the front goes back to the tab it was opened from.
-    const front = tabs.find((tab) => tab.id === slot.rust.active);
-    if (front && !onStrip(front)) {
-      setDockKey(key, { open: true, front: front.id });
-      const back = tabs.some((tab) => tab.id === front.opener && onStrip(tab)) ? front.opener : CHAT;
-      return push(key, { args: ["select", back], change: (now) => (has(now, back) ? { ...now, active: back } : now) });
-    }
+    // A terminal Rust brought to the front (an agent's `brigadier terminal open`, the phone's pick, a reopen) shows in
+    // the panel; Rust kept the tab it was opened from in front.
+    if (tabs.some((tab) => tab.id === reply.terminal)) setDockKey(key, { open: true, front: reply.terminal });
   }
   draw(slot);
 }
@@ -480,8 +475,12 @@ export function carryHome(to: string, start: () => void): void {
 }
 
 /** A session Rust gave back is gone, its tabs with it: they're Home's again, read there [D30]. */
-export const dropTabs = (owner: string): void => void (slots.delete(owner), notify());
-export const pruneTabs = (live: ReadonlySet<string>): void => { for (const k of [...slots.keys()]) if (!k.startsWith("@") && !live.has(k)) slots.delete(k); };
+export const dropTabs = (owner: string): void => void (slots.delete(owner), dropDocks((key) => key === owner), notify());
+export const pruneTabs = (live: ReadonlySet<string>): void => {
+  const gone = (key: string) => !key.startsWith("@") && !live.has(key);
+  for (const k of [...slots.keys()]) if (gone(k)) slots.delete(k);
+  dropDocks(gone);
+};
 export function rereadTabs(key: string): void { slotOf(key).rev = null; read(key); }
 
 /** A file that isn't an image opens in a tab, never the default app: `label` names it there [D2104]. */

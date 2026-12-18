@@ -1,4 +1,4 @@
-//! `schedule [list | add <json> | edit <id> <json> | on <id> | off <id> | run <id> | delete <id>]`:
+//! `schedule [list | add <json> | edit <id> <json> | on|off|archive|unarchive|run|delete <id>]`:
 //! scheduled chats, each a saved New chat and a time, kept in `schedules.json` in the data folder
 //! across every project. The daemon's pass starts each one due as an ordinary new session, or as
 //! the next message of the one chat its runs share, so every agent works. Times are the computer's local time. Every change
@@ -12,7 +12,7 @@ use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
@@ -71,6 +71,9 @@ struct Schedule {
     decide: Option<u64>,
     #[serde(default)]
     runs: Vec<Run>,
+    /// Out of the sidebar and never run, its `on` kept for when it's back; `on` brings it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    archived: bool,
 }
 
 impl Schedule {
@@ -326,7 +329,7 @@ pub fn pass(data: &Path) {
     static SEEN: Mutex<Option<(u64, Option<Instant>)>> = Mutex::new(None);
     let now = log::now_ms();
     let started = {
-        let mut seen = SEEN.lock().unwrap();
+        let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
         let (started, last) = seen.get_or_insert((now, None));
         if last.is_some_and(|l| l.elapsed() < EVERY) {
             return;
@@ -338,7 +341,7 @@ pub fn pass(data: &Path) {
         let mut all = None;
         let mut starts = vec![];
         let mut changed = false;
-        for s in saved.schedules.iter_mut().filter(|s| s.on) {
+        for s in saved.schedules.iter_mut().filter(|s| s.on && !s.archived) {
             let Some(next) = s.next.filter(|n| *n <= now) else {
                 continue;
             };
@@ -432,6 +435,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     limit: given.limit.map_or(Ok(None), minutes_of)?,
                     decide: given.decide.map_or(Ok(None), minutes_of)?,
                     runs: vec![],
+                    archived: false,
                 });
             }
             "edit" => {
@@ -469,9 +473,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if s.next.is_none() {
                     return Err(io::Error::other("Its time has passed. Pick a new one."));
                 }
-                s.on = true;
+                (s.on, s.archived) = (true, false);
             }
             "off" => find(saved, arg(args, 2)?)?.turn_off(),
+            "archive" | "unarchive" => find(saved, arg(args, 2)?)?.archive(cmd == "archive", now),
             // Its chats stay.
             "delete" => {
                 let id = arg(args, 2)?;

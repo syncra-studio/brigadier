@@ -32,9 +32,17 @@ let silent = false;
 let linked: string | undefined;
 let check: net.Socket | undefined;
 
-/** The socket file there now, none once removed. A Windows pipe has none: looking would take the daemon's next link. */
+/** The socket file there now, none once removed. A Windows pipe has no file, and opening it would take the daemon's next
+ * link: its name in the pipe list instead, none once its daemon is gone. One replaced there ends the old one, which
+ * ends the link itself. */
 function file(): string | undefined {
-  if (process.platform === "win32") return "pipe";
+  if (process.platform === "win32") {
+    try {
+      return fs.readdirSync("\\\\.\\pipe\\").includes(path.basename(socketPath)) ? "pipe" : undefined;
+    } catch {
+      return "pipe";
+    }
+  }
   const at = fs.statSync(socketPath, { throwIfNoEntry: false });
   return at && `${at.ino} ${at.ctimeMs}`;
 }
@@ -45,32 +53,39 @@ function hello(): Buffer {
   return version;
 }
 
-/** Connects to `socketPath`, using a short `/tmp/brigadier-socket-*` alias when a Unix path exceeds `sun_path`. */
-function dial(): net.Socket {
-  if (process.platform === "win32" || Buffer.byteLength(socketPath) <= UNIX_PATH_MAX) {
-    return net.connect(socketPath);
-  }
-  let dir: string | undefined;
+/** Past `sun_path`'s cap, the socket is dialled through one short link to its folder in /tmp, as crates/frames' at_path
+ * does: made once for this process, again only if something cleared it, and gone when it exits. */
+const long = process.platform !== "win32" && Buffer.byteLength(socketPath) > UNIX_PATH_MAX;
+let alias: string | undefined;
+if (long) {
+  process.once("exit", drop);
+  // The app ends this process with TERM, which would skip "exit".
+  process.once("SIGTERM", () => process.exit());
+}
+
+function drop(): void {
   try {
-    dir = fs.mkdtempSync("/tmp/brigadier-socket-");
-    const alias = path.join(dir, "d");
-    fs.symlinkSync(path.resolve(path.dirname(socketPath)), alias);
-    const created = dir;
-    const s = net.connect(path.join(alias, path.basename(socketPath)));
-    let cleaned = false;
-    const clean = () => {
-      if (cleaned) return;
-      cleaned = true;
-      try { fs.rmSync(created, { recursive: true, force: true }); } catch {}
-    };
-    s.once("connect", clean);
-    s.once("error", clean);
-    s.once("close", clean);
-    return s;
+    if (alias) fs.rmSync(alias, { recursive: true, force: true });
+  } catch {}
+  alias = undefined;
+}
+
+function target(): string {
+  if (!long) return socketPath;
+  if (alias && fs.lstatSync(path.join(alias, "d"), { throwIfNoEntry: false })) return path.join(alias, "d", path.basename(socketPath));
+  drop();
+  try {
+    alias = fs.mkdtempSync("/tmp/brigadier-socket-");
+    fs.symlinkSync(path.resolve(path.dirname(socketPath)), path.join(alias, "d"));
+    return path.join(alias, "d", path.basename(socketPath));
   } catch {
-    if (dir) try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-    return net.connect(socketPath);
+    drop();
+    return socketPath;
   }
+}
+
+function dial(): net.Socket {
+  return net.connect(target());
 }
 
 function connect(): void {

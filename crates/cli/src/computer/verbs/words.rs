@@ -22,7 +22,7 @@ pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
     let mut it = args.iter().skip(2).map(String::as_str);
     while let Some(a) = it.next() {
         match a {
-            "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" => {
+            "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" | "--asked" => {
                 let v = it
                     .next()
                     .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
@@ -53,4 +53,31 @@ impl Words<'_> {
 /// Whether `args` ask for the help, read as the help is given.
 pub(in crate::computer) fn asks_help(args: &[String]) -> bool {
     words(args).is_ok_and(|w| w.help())
+}
+
+/// Refusal when Computer use is off in Extensions, with its row's `[Install]` or `[Turn on]` fix.
+pub(in crate::computer) fn off_refusal(data: &std::path::Path) -> Value {
+    let fix = if data.join("computer").exists() {
+        "Turn on"
+    } else {
+        "Install"
+    };
+    refuse(&format!("{} [{fix}]", super::OFF))
+}
+
+/// Platform and off-switch check before delegating to a worker: returns `Ok(help)` or a refusal.
+pub(in crate::computer) fn precheck(
+    data: &std::path::Path,
+    args: &[String],
+) -> Result<bool, Value> {
+    let help = asks_help(&crate::routing::asked::without_asked(args));
+    if cfg!(target_os = "linux") && !help {
+        return Err(refuse(
+            "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
+        ));
+    }
+    if !help && !super::super::on(data) {
+        return Err(off_refusal(data));
+    }
+    Ok(help)
 }

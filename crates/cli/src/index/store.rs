@@ -3,6 +3,7 @@
 use super::{Entry, Row, row};
 use brigadier_core::{self as core, Folded};
 use rusqlite::{Connection, params};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -240,4 +241,35 @@ pub(super) fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>>
         );
     }
     Ok(entries)
+}
+
+/// One pass's changed rows and gone sessions, in one short transaction.
+pub(super) fn write(
+    db: &mut Connection,
+    changed: &[Value],
+    gone: &[String],
+) -> rusqlite::Result<()> {
+    if changed.is_empty() && gone.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction()?;
+    for row in changed {
+        tx.execute(
+            "INSERT INTO sessions(id, title, state, backend, updated, items, archived) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET title=?2, state=?3, backend=?4, updated=?5, items=?6, archived=?7",
+            // A row says it's archived once archive exists (1v); until then every row is active.
+            params![row["id"].as_str(), row["title"].as_str(), row["state"].as_str(),
+                    row["backend"].as_str(), row["updated"].as_i64(), row["items"].as_i64(),
+                    !matches!(row["archived"], Value::Null | Value::Bool(false))],
+        )?;
+    }
+    for id in gone {
+        tx.execute("DELETE FROM sessions WHERE id=?1", params![id])?;
+        delete_text(&tx, id)?;
+    }
+    if gone.len() >= 5 {
+        // Incremental FTS5 segment merge after bulk deletes keeps search latency flat.
+        let _ = tx.execute("INSERT INTO text(text, rank) VALUES('merge', 64)", []);
+    }
+    tx.commit()
 }

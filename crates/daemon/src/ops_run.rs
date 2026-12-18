@@ -54,18 +54,25 @@ impl Pool {
 }
 
 /// What the user waits on in a chat: never behind a search, a git read or a delete.
-const URGENT: [&str; 24] = [
-    "stop", "send", "answer", "start", "recover", "queue", "level", "seen", "draft", "rename",
-    "pin", "snooze", "place", "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips",
-    "note", "remote", "pick",
+const URGENT: [&str; 21] = [
+    "stop", "answer", "queue", "level", "seen", "draft", "rename", "pin", "snooze", "place",
+    "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips", "note", "remote", "pick",
 ];
 
-/// Runs the job of the `"run"` command `cmd`: an urgent one on its own threads.
+/// What reaches or starts an agent, which can take seconds: never ahead of a Stop or an answer.
+const LIFECYCLE: [&str; 3] = ["start", "send", "recover"];
+
+/// Runs the job of the `"run"` command `cmd`: an urgent one, or one that reaches an agent, on
+/// threads of its own.
 pub(super) fn run_command(cmd: &str, re: Value, out: &Sender<String>, job: impl Reply) {
-    static POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(16));
-    match URGENT.contains(&cmd) {
-        true => POOL.run(re, out, job),
-        false => run_op(re, out, job),
+    static URGENT_POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(16));
+    static LIFECYCLE_POOL: LazyLock<Pool> = LazyLock::new(|| Pool::new(16));
+    if URGENT.contains(&cmd) {
+        URGENT_POOL.run(re, out, job)
+    } else if LIFECYCLE.contains(&cmd) {
+        LIFECYCLE_POOL.run(re, out, job)
+    } else {
+        run_op(re, out, job)
     }
 }
 

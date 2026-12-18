@@ -8,7 +8,7 @@ pub mod connector;
 mod control;
 pub mod hooks;
 pub mod mcp;
-mod models;
+pub(super) mod models;
 mod tools;
 mod trust;
 mod turn;

@@ -86,23 +86,25 @@ export function logoSvg(pk: string, logo: Logo) {
 }
 
 // The Live Activity card's copy of each logo, in the App Group the card shares (app.json, plugins/live-activity.js): a
-// PNG by project id at its 18 pt badge at 3x, as the card reads nothing else and no SVG. A project new since the app
-// last ran has none: the card draws its emoji or letters.
+// PNG by project id at its 18 pt badge at 3x, as the card reads nothing else and no SVG, in its computer's own folder
+// (two computers' projects may share an id), named by the hex of its key as LiveActivityViews.swift's projectLogo reads
+// it. A project new since the app last ran has none: the card draws its emoji or letters.
 export const SHARED_PX = 54;
-const sharedFile = (id: string) => (Notify.logoFolder ? new File(Notify.logoFolder, `${id}.png`) : null);
+const hex = (pk: string) => Array.from(new TextEncoder().encode(pk), (b) => b.toString(16).padStart(2, "0")).join("");
+const sharedFile = (pk: string, id: string) => (Notify.logoFolder ? new File(Notify.logoFolder, hex(pk), `${id}.png`) : null);
 /** SVG logos waiting to be drawn into their PNG (rows.tsx's LogoShots). */
-export const svgShots = store<{ id: string; xml: string; n: number }[]>([]);
+export const svgShots = store<{ pk: string; id: string; xml: string; n: number }[]>([]);
 let shotCount = 0;
 
 /** Project `id`'s logo copied for the card, or its copy removed. */
 async function share(pk: string, id: string, logo: Logo | null) {
-  const file = sharedFile(id);
+  const file = sharedFile(pk, id);
   if (!file) return;
   try {
     if (!logo) return void (file.exists && file.delete());
     if (logo.kind === "svg") {
       const xml = logoSvg(pk, logo);
-      if (xml) svgShots.set([...svgShots.get().filter((s) => s.id !== id), { id, xml, n: ++shotCount }]);
+      if (xml) svgShots.set([...svgShots.get().filter((s) => s.pk !== pk || s.id !== id), { pk, id, xml, n: ++shotCount }]);
       return;
     }
     const image = await ImageManipulator.manipulate(logoUri(pk, logo)).renderAsync();
@@ -116,9 +118,9 @@ async function share(pk: string, id: string, logo: Logo | null) {
 }
 
 /** An SVG logo drawn (`png`, base64; "" when it failed): kept for the card, and the next one's turn. */
-export function svgShot(shot: { id: string; xml: string }, png: string) {
+export function svgShot(shot: { pk: string; id: string; xml: string }, png: string) {
   svgShots.set(svgShots.get().filter((s) => s !== shot));
-  const file = sharedFile(shot.id);
+  const file = sharedFile(shot.pk, shot.id);
   if (!file || !png) return;
   try {
     if (!file.parentDirectory.exists) file.parentDirectory.create({ intermediates: true });
@@ -185,7 +187,14 @@ export function ensureProjectLogo(pk: string, project: Pick<Project, "id" | "ico
 // Started by App, not on load: mac.ts reaches this file through pair.ts and liveActivity.ts before `computers` exists.
 const live = new Set<string>();
 const picks = new Map<string, string | null>();
-export const keepLogos = () => computers.subscribe(() => {
+export const keepLogos = () => {
+  // The card's copies from before each computer had its own folder: gone, each copied again into its computer's.
+  try {
+    if (Notify.logoFolder && new Directory(Notify.logoFolder).exists) for (const old of new Directory(Notify.logoFolder).list()) if (old instanceof File) old.delete();
+  } catch (e) {
+    console.warn("logos tidy:", e);
+  }
+  return computers.subscribe(() => {
   const all = computers.get();
   for (const [pk, list] of Object.entries(all)) {
     if (!list.ready) {
@@ -201,22 +210,25 @@ export const keepLogos = () => computers.subscribe(() => {
       const changedPick = picks.has(key) && picks.get(key) !== pick;
       if (changedPick || (fresh && !getProjectLogo(pk, project))) void ensureProjectLogo(pk, project, changedPick);
       // One kept before the card had copies: copied now.
-      else if (fresh && !sharedFile(project.id)?.exists) void share(pk, project.id, getProjectLogo(pk, project));
+      else if (fresh && !sharedFile(pk, project.id)?.exists) void share(pk, project.id, getProjectLogo(pk, project));
       picks.set(key, pick);
     }
     // Only an image needs asking for; a new one has a new name, so none is kept under it yet.
     for (const space of [...(list.spaces ?? []), ...(list.inbox ? [list.inbox] : [])]) if (space.icon?.startsWith("image:")) void ensureProjectLogo(pk, { id: space.id, icon: space.icon }, false, "space");
   }
-});
+  });
+};
 
 // Computer `pk` forgotten (cache.ts's forgetCache): none of its logos stay.
 onForget.add((pk) => {
-  for (const id of Object.keys(indexOf(pk))) void share(pk, id, null);
   indexes.delete(pk);
+  svgShots.set(svgShots.get().filter((s) => s.pk !== pk));
   for (const key of [...svgs.keys()]) if (key.startsWith(`${pk}\n`)) svgs.delete(key);
   for (const key of [...picks.keys(), ...tried]) if (key.startsWith(`${pk}\n`)) (picks.delete(key), tried.delete(key));
   try {
     if (dirOf(pk).exists) dirOf(pk).delete();
+    const shared = Notify.logoFolder ? new Directory(Notify.logoFolder, hex(pk)) : null;
+    if (shared?.exists) shared.delete();
   } catch (e) {
     console.warn("logos forget:", e);
   }

@@ -206,6 +206,27 @@ export function useRefusal(id: string, what: string, text: string | null, clear:
 
 const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", build: "the build output", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
 
+/** Resume, and Resume all when the quit stopped others: every row read only while this one's quit notice shows. */
+function QuitResume({ id, run, onResume }: { id: string; run: Runner; onResume: () => void }) {
+  const quit = useRows()?.filter((row) => row.quit && !row.archived) ?? [];
+  const all = () => {
+    onResume();
+    for (const row of quit) if (row.id !== id) void run(["queue", row.id, "resume"]);
+  };
+  return (
+    <>
+      <Button variant="link-blue" size="xs" className="-my-0.5" onClick={onResume}>
+        Resume
+      </Button>
+      {quit.length > 1 && (
+        <Button variant="link-blue" size="xs" className="-my-0.5" onClick={all}>
+          Resume all {quit.length}
+        </Button>
+      )}
+    </>
+  );
+}
+
 /**
  * The session's notices on the composer's rail (D64, D487), from what Rust and the daemon already report: the
  * thread that couldn't load (with Retry), the app's own connection, a setup that didn't finish. ✕ hides one for
@@ -213,7 +234,7 @@ const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", buil
  */
 export function SessionNotices({ id, offline, source, run, onResume }: { id: string; offline: boolean; source: Source; run: Runner; onResume?: () => void }) {
   const thread = useThread();
-  const quit = useRows()?.filter((row) => row.quit && !row.archived) ?? [];
+  const quit = useRow(id)?.quit === true;
   const session = useSyncExternalStore(source.subscribe, source.get);
   const [gone, setGone] = useState<ReadonlySet<Key>>(new Set());
   const retiring = useRetiring(id);
@@ -257,25 +278,7 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
     notices.push({ id: "start", level: "error", text: `Couldn’t start this conversation. ${start.error}`, action: again });
   }
   // Stopped by the app's quit, as Rust's row says: Resume carries it on as after a Stop, and every chat the quit stopped at once.
-  if (onResume && !offline && quit.some((row) => row.id === id)) {
-    const all = () => {
-      onResume();
-      for (const row of quit) if (row.id !== id) void run(["queue", row.id, "resume"]);
-    };
-    const action = (
-      <>
-        <Button variant="link-blue" size="xs" className="-my-0.5" onClick={onResume}>
-          Resume
-        </Button>
-        {quit.length > 1 && (
-          <Button variant="link-blue" size="xs" className="-my-0.5" onClick={all}>
-            Resume all {quit.length}
-          </Button>
-        )}
-      </>
-    );
-    notices.push({ id: "quit", level: "info", text: QUIT_WORDS, action });
-  }
+  if (onResume && !offline && quit) notices.push({ id: "quit", level: "info", text: QUIT_WORDS, action: <QuitResume id={id} run={run} onResume={onResume} /> });
   // A git action that failed here, said here and not in a toast [D1264].
   const git = useGitNotice(id);
   if (git.notice) notices.push(git.notice);

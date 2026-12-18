@@ -1,5 +1,5 @@
 import type { LexicalEditor } from "lexical";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -93,10 +93,30 @@ function ProjectItems({ item, project, onMove }: { item?: string; project: strin
 }
 
 /** The note's project, or that it has none: picking another moves the note there, and typing goes on. */
-function ProjectChip({ project, onMove, editor }: { project: string; onMove?: (to: string) => void; editor: () => LexicalEditor | null }) {
+// The project menus of the notes in front, the last shown last: what ⌘K's Move note opens.
+const movers = new Set<() => void>();
+const moverListeners = new Set<() => void>();
+let mover: (() => void) | undefined;
+function setMovers(): void {
+  mover = [...movers].at(-1);
+  moverListeners.forEach((on) => on());
+}
+/** Opens the project menu of the note in front, or undefined with none that can move. */
+export const useMoveNote = () => useSyncExternalStore((on) => (moverListeners.add(on), () => void moverListeners.delete(on)), () => mover);
+
+function ProjectChip({ project, active, onMove, editor }: { project: string; active: boolean; onMove?: (to: string) => void; editor: () => LexicalEditor | null }) {
   const at = useProjects()?.find((each) => each.id === project);
+  const [open, setOpen] = useState(false);
+  const movable = active && Boolean(onMove);
+  useEffect(() => {
+    if (!movable) return;
+    const opens = () => setOpen(true);
+    movers.add(opens);
+    setMovers();
+    return () => (movers.delete(opens), setMovers());
+  }, [movable]);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger disabled={!onMove} render={<button type="button" data-slot="note-project" aria-label={`Project: ${at?.name ?? NO_PROJECT}`} className="note-capsule note-file-button max-w-48" />}>
         <ProjectBadge {...at} name={at?.name ?? null} />
         <span className="min-w-0 truncate text-label">{at?.name ?? NO_PROJECT}</span>
@@ -159,7 +179,7 @@ export function NoteFileItems({ item, pinned, sidebarPinned, project, onMove, on
 }
 
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
-export function NoteTopBar({ content, getContent, name, listing, editor, sidebarPinned, project, onMove, onSidebarPin, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
+export function NoteTopBar({ content, getContent, name, listing, editor, sidebarPinned, project, active, onMove, onSidebarPin, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; active: boolean; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -219,7 +239,7 @@ export function NoteTopBar({ content, getContent, name, listing, editor, sidebar
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <ProjectChip project={project} onMove={onMove} editor={editor} />
+      <ProjectChip project={project} active={active} onMove={onMove} editor={editor} />
       {notice && <span role="status" className="note-notice">{notice}</span>}
       <ConfirmDialog
         open={deleting}

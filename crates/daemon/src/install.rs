@@ -165,6 +165,8 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
                 v.to_string_lossy().into_owned(),
             )
         })
+        // macOS's own for this process (malloc's debugging, XPC's), not the daemon's; ours stays.
+        .filter(|(k, _)| k == LARGE_CACHE || (!k.starts_with("Malloc") && !k.starts_with("XPC_")))
         // XML can't hold other control characters; such a variable would fail the whole plist.
         .filter(|(k, v)| {
             !format!("{k}{v}")

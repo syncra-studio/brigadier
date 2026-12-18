@@ -225,6 +225,32 @@ pub(crate) fn quit(data: &Path) -> Value {
     json!({"ok": true})
 }
 
+/// What `quit` would stop, for the app's Quit to ask first: chats and workers at work, and what
+/// their turns and `!` commands left running.
+pub(crate) fn quit_check(data: &Path) -> Value {
+    let all = procs::all();
+    let (mut chats, mut workers, mut background) = (0, 0, 0);
+    for id in core::ids(data) {
+        let dir = core::session_dir(data, &id);
+        if core::session::lifecycle(&dir).0.is_some() {
+            continue;
+        }
+        let Ok(f) = core::fold(&dir, true) else {
+            continue;
+        };
+        let live = fold::live(&f.fold, owner::state(data, &id), &dir, &all);
+        if core::session::busy(&f.fold, &live) {
+            *if workers::link(data, &id).is_some() {
+                &mut workers
+            } else {
+                &mut chats
+            } += 1;
+        }
+        background += live.left.len() + crate::tabs::terminal::shell::running(data, &id).len();
+    }
+    json!({"chats": chats, "workers": workers, "background": background})
+}
+
 /// The daemon ends its device work, recordings saved whole and the devices it booted shut down,
 /// as only it knows what runs on them; with no daemon to ask, it's done here.
 fn devices_quit(data: &Path) {

@@ -16,7 +16,7 @@ use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 fn no(why: &str) -> io::Error {
     io::Error::other(why)
@@ -298,7 +298,7 @@ pub(crate) fn settle(data: &Path, id: &str) -> io::Result<()> {
     owner::ensure(data, &spec)?;
     // The daemon's pass and whoever ended the night both come here: each note is told once.
     static TELLS: Mutex<()> = Mutex::new(());
-    let _one = TELLS.lock().unwrap();
+    let _one = TELLS.lock().unwrap_or_else(PoisonError::into_inner);
     for note in &load(&spec.dir).notes {
         let mut said = note.clone();
         said["event"] = "overnight".into();

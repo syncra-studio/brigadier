@@ -89,6 +89,11 @@ fn main() {
             eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
             process::exit(2);
         }
+        // A page opened in another browser while agents browse in Brigadier's (Settings › Browser).
+        if let Some(why) = brigadier_core::adapters::guard::browser::opens(&command) {
+            eprintln!("{why}");
+            process::exit(2);
+        }
         // Another agent's CLI, started by the agent itself [D175].
         if let Some(cli) = brigadier_core::adapters::guard::starts_agent(&command) {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
@@ -357,8 +362,13 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
             });
     // And remote access's state: offers, devices and the gateway [beat-competitors D62].
     let remote = args.first().is_some_and(|a| a == "remote");
+    // The vault's key sits in the Keychain item only the daemon may open (secrets/mac.rs).
+    let vault = args.first().is_some_and(|a| a == "browser")
+        && args
+            .get(2)
+            .is_some_and(|a| a == "credentials" || a == "imports");
     if who["app"] == true
-        && (held || remote || args.first().is_some_and(|a| a == "plugins") && signing)
+        && (held || remote || vault || args.first().is_some_and(|a| a == "plugins") && signing)
     {
         let _ = conn.set_timeout(Some(Duration::from_secs(660)));
         let reply = conn.call(&json!({"id": 2, "op": "run", "args": args}));
@@ -443,6 +453,7 @@ fn shell(command: &str) -> ! {
         .flatten()
         .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
+        .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::browser::opens(command))?)
     {
         eprintln!("{why}");
         process::exit(1);

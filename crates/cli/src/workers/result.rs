@@ -20,8 +20,9 @@ use super::{Link, Record, link, read_json};
 use brigadier_core::fold;
 use brigadier_core::{self as core};
 use brigadier_frames::log;
-pub use deliver::deliver;
 pub(crate) use deliver::settled;
+pub use deliver::{deliver, will_deliver};
+pub(crate) use measured::{active, now};
 pub(super) use report::{Of, own, write, write_as};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,6 +31,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+pub(super) use take::finishing;
 pub use take::{
     carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unrun, went_with,
     with_next,

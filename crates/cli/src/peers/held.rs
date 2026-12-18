@@ -251,3 +251,14 @@ pub fn row(data: &Path, id: &str) -> Vec<Value> {
     };
     ins.into_iter().filter_map(each).collect()
 }
+
+/// Whether a message on its way into `id`, or held for it, still goes: its sender's record of it
+/// isn't settled. Its row stays working till it is.
+pub fn waking(data: &Path, id: &str) -> bool {
+    let mut ins = all::<In>(data, id, "in").into_iter();
+    ins.any(|i| {
+        matches!(i.state.as_str(), "adding" | "held" | "steering")
+            && workers::read_json::<Out>(&path(data, &i.from, "out", &i.mid))
+                .is_some_and(|o| !DONE.contains(&o.state.as_str()))
+    })
+}

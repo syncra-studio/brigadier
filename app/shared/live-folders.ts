@@ -189,8 +189,8 @@ export const isWatching = (watch: Row["prWatch"], ref: string) => Boolean(watch?
 export const watchArgs = (watch: Row["prWatch"], ref: string): string[] =>
   isWatching(watch, ref) ? ["watch", "off", ...(watch!.prs.length ? ["--pr", watch!.prs.find((each) => each.toLowerCase() === ref.toLowerCase())!] : [])] : ["watch", "on", "--pr", ref];
 
-/** What a schedule says first: a run needs you or is under way, its last one failed, its next, or that it's paused. */
-const STANDS = ["needs", "running", "failed", "next", "paused"] as const;
+/** What a schedule says first: a run needs you or is under way, its last one failed or was stopped, its next, or that it's paused. */
+const STANDS = ["needs", "running", "failed", "stopped", "next", "paused"] as const;
 export type ScheduleStand = (typeof STANDS)[number];
 type RunRow = Pick<Row, "id" | "mark" | "schedule" | "archived" | "sent">;
 
@@ -205,7 +205,7 @@ export function rankSchedules<T extends RunRow>(schedules: Schedule[], rows: T[]
     .map((schedule) => {
       const runs = rows.filter((row) => row.schedule === schedule.id && !row.archived);
       const run = runs.find((row) => row.mark === "needs") ?? runs.find((row) => row.mark === "working");
-      const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.on && schedule.next ? "next" : "paused";
+      const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.runs[0]?.how === "stopped" ? "stopped" : schedule.on && schedule.next ? "next" : "paused";
       return { schedule, stand, run };
     })
     .sort((a, b) => STANDS.indexOf(a.stand) - STANDS.indexOf(b.stand) || (a.schedule.next ?? Infinity) - (b.schedule.next ?? Infinity) || 0);

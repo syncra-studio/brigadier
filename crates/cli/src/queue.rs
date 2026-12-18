@@ -194,13 +194,17 @@ pub fn hold(dir: &Path) -> io::Result<(fs::File, bool)> {
         .write(true)
         .open(dir.join("queue.lock"))?;
     lock.lock()?;
-    let q = read(dir)?;
-    // A message for a worker never goes here.
-    let mine = q.items.iter().any(|i| i.to.is_none());
-    Ok((
-        lock,
-        mine || q.editing.as_ref().is_some_and(|e| e.to.is_none()),
-    ))
+    Ok((lock, mine(&read(dir)?)))
+}
+
+/// Whether the user's own messages wait or one is being edited: a message for a worker never goes here.
+fn mine(q: &Queue) -> bool {
+    q.items.iter().any(|i| i.to.is_none()) || q.editing.as_ref().is_some_and(|e| e.to.is_none())
+}
+
+/// The same, read without the lock.
+pub fn waiting(dir: &Path) -> bool {
+    read(dir).is_ok_and(|q| mine(&q))
 }
 
 /// Whether what waits stays put: Stop paused the queue and none of its messages is being edited. A rewind may go

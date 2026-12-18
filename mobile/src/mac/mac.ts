@@ -12,6 +12,7 @@ import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/t
 import Link from "../../modules/link";
 import { cached, keep } from "../cache";
 import { focus, linkOf, macNow, onClosed } from "../link";
+import { onCard } from "../liveActivity";
 import { keepRoute } from "../pair/pair";
 import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
@@ -370,6 +371,7 @@ export const screenAudioHandlers = new Set<(frame: Frame) => void>();
 
 function onFrame(pk: string, frame: Frame) {
   if (frame.route !== undefined) return void keepRoute(pk, frame.route).catch(() => {});
+  if (frame.card !== undefined) return onCard(pk, frame.card);
   // A terminal's, simulator's and site's live on the focused computer's stream; the thread's on its own computer's.
   if (frame.term !== undefined) return pk === macNow() && termHandlers.forEach((handler) => handler(frame));
   if (frame.sim !== undefined) return pk === macNow() && simHandlers.forEach((handler) => handler(frame));

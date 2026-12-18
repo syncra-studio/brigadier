@@ -36,8 +36,8 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
   note?: string;
   /** Several commands: signed in turn, stopping at the first that fails; `onDone` gets its reply and its index. */
   args?: string[] | string[][];
-  /** Instead of `args`: the sheet closes at once and this goes on behind it, as the desktop's delete. */
-  onConfirm?: () => void;
+  /** Instead of `args`: the sheet closes at once and this goes on behind it, as the desktop's delete; buzzes on its reply. */
+  onConfirm?: () => Promise<Frame>;
   /** The Mac it was asked on: on any other, nothing is signed or sent. */
   mac?: string;
   onDone: (reply: Frame | null, at?: number) => void;
@@ -54,7 +54,10 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
     going.current = true;
     setBusy(true);
     setError(null);
-    onConfirm?.();
+    if (onConfirm) {
+      void onConfirm().then((r) => (r.ok ? haptic.success : haptic.error)(), () => haptic.error());
+      return setResult({ reply: { ok: true }, at: 0 });
+    }
     const all = (typeof args[0] === "string" ? [args] : args) as string[][];
     let reply: Frame = { ok: true };
     for (; done.current < all.length; done.current++) {

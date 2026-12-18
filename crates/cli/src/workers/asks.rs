@@ -61,6 +61,7 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     if !row["worker"].is_null() {
         user_waits(data, id, row["worker"]["kind"] == "needsYou");
         left::pass(data, id, row);
+        milestones(data, id, row);
     } else {
         quiet::pass(data, id, row);
     }
@@ -211,6 +212,47 @@ pub(crate) fn told_review_stuck(
         l.title
     );
     write(data, &l, wid, (id, ""), text, "")
+}
+
+/// Worker `wid`'s lead is told once as it passes 25, 60 and 120 min at work, and 2 compactions in
+/// one conversation, with where it stands; nothing stops it.
+fn milestones(data: &Path, wid: &str, row: &Value) {
+    let Some(l) = link(data, wid).filter(|l| row["running"] == true && l.review["of"].is_null())
+    else {
+        return;
+    };
+    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else {
+        return;
+    };
+    let mins = super::result::active(&f) / 60_000;
+    let (key, what) = match [120, 60, 25].into_iter().find(|m| mins >= *m) {
+        Some(m) if !path_of(data, &l.parent, wid, &format!("at{m}m")).exists() => {
+            (format!("at{m}m"), format!("has worked {m} min"))
+        }
+        _ if f.cycle.done >= 2 => (
+            format!("compacted{}", f.convs.len()),
+            format!("compacted {} times in one conversation", f.cycle.done),
+        ),
+        _ => return,
+    };
+    let now = super::result::now(data, wid).unwrap_or_default();
+    let text = format!(
+        "Worker {} ({wid}) {what}: {now}. It goes on; `brigadier read {wid}` shows what it does. Go on with what you were doing.",
+        l.title
+    );
+    let _ = write(data, &l, wid, (&key, ""), text, "");
+}
+
+/// Tells worker `wid`'s lead once by `key` that its review runs long: `text`.
+pub(crate) fn told_review_long(data: &Path, wid: &str, key: &str, text: &str) -> io::Result<()> {
+    let Some(l) = link(data, wid) else {
+        return Ok(());
+    };
+    let text = format!(
+        "Worker {} ({wid}) is {text}. It goes on; go on with what you were doing.",
+        l.title
+    );
+    write(data, &l, wid, (key, ""), text, "")
 }
 
 /// One ask's record in the parent's results, once: its file's id and the ask it names.

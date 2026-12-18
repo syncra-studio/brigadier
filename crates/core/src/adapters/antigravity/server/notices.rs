@@ -31,6 +31,8 @@ const LOST: &[&str] = &[
     "plan model not specified",
     "unknown model key MODEL_PLACEHOLDER_",
     "Corrupted thought signature",
+    // agy 1.5.31's limit on all of a conversation's media in one request: every turn after fails.
+    "inline media budget",
 ];
 
 pub(super) enum Notice {
@@ -119,17 +121,15 @@ pub(super) fn ending(notice: &str) -> serde_json::Value {
 }
 
 /// Google's own sentence first where agy wraps it, else the notice without its warning sign.
-fn words(notice: &str) -> String {
+pub(super) fn words(notice: &str) -> String {
     if notice.contains("unknown model key MODEL_PLACEHOLDER_") {
         return "Antigravity lost its model configuration and reset this chat. Send your message again to continue.".into();
     }
     if verification(notice) {
         return "Google needs you to verify this account. Sign in to Antigravity again.".into();
     }
-    // agy 1.5.31's limit on all of a conversation's media in one request; 1.5.32 turns the
-    // older ones into text references by itself.
     if notice.contains("inline media budget") {
-        return "This conversation holds more images or video than Antigravity sends in one request (24 MB). Antigravity CLI 1.5.32 and newer drop the older ones by themselves: update with `agy update`.".into();
+        return "This conversation holds more images or video than Antigravity sends in one request (24 MB). Send your message again to continue in a fresh one.".into();
     }
     let bare = notice.strip_prefix(WARN).unwrap_or(notice).trim();
     let Some((_, rest)) = bare.split_once(", Message: ") else {

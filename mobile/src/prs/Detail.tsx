@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { askText, choose, confirm } from "../ask";
 import type { PrCheck, PrReviewer, PullRequest } from "../../../app/shared/pull-requests";
-import { ago, CHECK_WORDS, MERGE_METHODS, mergeBlocked, REVIEW_DECISIONS, REVIEW_WORDS, STATE_WORDS } from "../../../app/shared/prs";
+import { ago, CHECK_WORDS, lasted, MERGE_METHODS, prActions, prArgs, prRefused, REVIEW_DECISIONS, REVIEW_WORDS, reviewerActions, STATE_WORDS } from "../../../app/shared/prs";
 import { wholeSha } from "../../../app/shared/live-folders";
 import { failure } from "../../../app/shared/session/run";
 import { ArrowRight, CheckCircle, DotsHorizontal, Minus, PR_LOOK, Spinner } from "../../../app/ui/src/icons";
@@ -38,9 +38,6 @@ const REVIEW_ICON: Record<PrReviewer["state"], ReactNode> = {
 };
 type Decision = (typeof REVIEW_DECISIONS)[number]["value"];
 
-/** "2m 13s", "31s". */
-const lasted = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60_000)}m ${String(Math.round(ms / 1000) % 60).padStart(2, "0")}s`);
-
 /** Five rows, then Show more / Show less, as the desktop's aside. */
 function Five({ children }: { children: ReactNode[] }) {
   const [all, setAll] = useState(false);
@@ -54,6 +51,8 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   const { run } = forMac();
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A write the computer didn't take, as said: kept apart from reads, which say a host not answering.
+  const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [tab, setTab] = useState<"summary" | "code">("summary");
@@ -69,7 +68,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     const at = ++reads.current;
     inFlightRef.current = true;
     try {
-      const r = await run(["host", id, "view", target]);
+      const r = await run(prArgs(id, "view", target));
       if (at !== reads.current) return;
       setFresh(Boolean(r.ok && r.pr && !r.pr.problem));
       if (!r.ok || !r.pr) return setError(failure(r));
@@ -83,8 +82,9 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     let live = true;
     setPr(null);
     setError(null);
+    setRefused(null);
     setFresh(false);
-    void run(["host", id, "view", target, "kept"]).then((r) => live && r.ok && r.pr && setPr((was) => was ?? r.pr));
+    void run(prArgs(id, "view", target, "kept")).then((r) => live && r.ok && r.pr && setPr((was) => was ?? r.pr));
     void read();
     return () => { live = false; reads.current++; inFlightRef.current = false; };
   }, [id, target]);
@@ -96,14 +96,14 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     }, 30_000);
     return () => clearInterval(timer);
   }, [id, target, shouldPoll]);
-  // A PR write through Rust, the desktop's argv [D164–D166]: resolves once the host took it, else shows the host's words.
+  // A PR write through Rust, the desktop's argv [D164–D166]: resolves once the host took it, else says why not.
   const act = async (verb: string, ...rest: string[]) => {
     if (busy || !fresh) return false;
     setBusy(true);
-    setError(null);
-    const r = await signed(["host", id, verb, target, ...rest]);
+    setRefused(null);
+    const r = await signed(prArgs(id, verb, target, ...rest));
     setBusy(false);
-    if (!r.ok) { haptic.error(); setError(failure(r)); return false; }
+    if (!r.ok) { haptic.error(); setRefused(prRefused(r)); return false; }
     haptic.success();
     await read();
     return true;
@@ -113,13 +113,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   </View>;
 
   const off = busy || !fresh;
-  const live = pr.state === "open" || pr.state === "draft";
-  const blocked = mergeBlocked(pr);
-  const pending = pr.pending?.count ?? 0;
-  const mine = pr.reviewers.find((r) => r.login === pr.viewer && r.state !== "requested");
-  const behind = pr.state === "open" && (pr.mergeState === "behind" || pr.status === "behind");
-  const conflicts = pr.state === "open" && (Boolean(pr.blockers?.conflicts) || pr.mergeState === "dirty");
-  const canReview = live && !(pr.authored && !pending);
+  const { live, blocked, pending, mine, behind, conflicts, canReview, primary: main } = prActions(pr);
   const host = pr.host || "The host";
 
   // Merge pull request: the method's own words confirm it, only while the host still has the head shown [D164, D1077].
@@ -145,12 +139,12 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
 
   // One main action, as the desktop's toolbar ranks them: Mark ready, Merge, Approve, Update branch, Reopen.
   const primary: { title: string; disabled?: boolean; go: () => void } | null =
-    pr.state === "draft" ? { title: "Mark ready", go: () => void act("ready") }
-    : pr.state === "open" && !blocked ? { title: "Merge", go: merge }
-    : pr.state === "open" && !pr.authored && !mine ? { title: pending ? `Approve · ${pending}` : "Approve", go: review }
-    : behind ? { title: "Update branch", go: update }
-    : pr.state === "open" ? { title: "Merge", disabled: true, go: merge }
-    : pr.state === "closed" && pr.canEdit ? { title: "Reopen", go: () => void act("reopen") }
+    main === "ready" ? { title: "Mark ready", go: () => void act("ready") }
+    : main === "merge" ? { title: "Merge", go: merge }
+    : main === "approve" ? { title: pending ? `Approve · ${pending}` : "Approve", go: review }
+    : main === "update" ? { title: "Update branch", go: update }
+    : main === "merge-blocked" ? { title: "Merge", disabled: true, go: merge }
+    : main === "reopen" ? { title: "Reopen", go: () => void act("reopen") }
     : null;
   // The rest under ⋯; a write waits for a fresh read, as `act` does.
   const more: { title: string; go: () => void; write?: boolean; off?: boolean; destructive?: boolean }[] = [
@@ -208,6 +202,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     </View>
     {pr.state === "open" && blocked ? <Text style={css.note}>{blocked}</Text> : null}
     {error ? <Text style={group.detail}>{calm(error, true)}</Text> : null}
+    {refused ? <Text style={group.detail}>{refused}</Text> : null}
     {reviewing ? <View style={{ gap: 6 }}>
       <Text style={css.note}>{REVIEW_DECISIONS.find((d) => d.value === reviewing)!.label} · review comment {reviewing === "approve" ? "optional" : "required"}</Text>
       <Writer label="Review comment" verb="Submit review" busy={off} optional={reviewing === "approve"} onCancel={() => setReviewing(null)}
@@ -233,10 +228,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
         </Five></Card> : null}
         <Text style={group.heading}>{pr.reviewers.length ? "Reviewers" : "No reviewers"}</Text>
         {pr.reviewers.length ? <Card><Five>{pr.reviewers.map((r) => {
-          const can = [
-            ...(r.login === pr.viewer && r.state === "requested" ? [{ title: "Remove me", verb: "remove" }] : []),
-            ...(r.state !== "requested" && pr.state === "open" && pr.authored ? [{ title: "Re-request review", verb: "rerequest" }] : []),
-          ];
+          const can = reviewerActions(pr, r);
           return <ListRow key={r.login} icon={REVIEW_ICON[r.state]} title={r.login} line={REVIEW_WORDS[r.state]} disabled={can.length > 0 && off}
             onPress={can.length ? () => void choose(r.login, can.map((c) => c.title)).then((at) => at !== null && act("reviewers", can[at]!.verb, r.login)) : undefined} />;
         })}</Five></Card> : null}

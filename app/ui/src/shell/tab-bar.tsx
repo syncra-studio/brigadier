@@ -17,7 +17,7 @@ import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./ch
 import { OtherTab } from "./other-tab";
 import { endOf, isChip, isHeld, type Item, itemsOf, startOf, TabSlides, useTabDrag } from "./tab-drag";
 import { useTabKeys } from "./tab-keys";
-import { stripOf } from "../terminal/dock";
+import { closeTerminal, panelHasKeys, stripOf, termsOf } from "../terminal/dock";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
@@ -232,7 +232,9 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
       window.brigadier?.onMenu((command) => {
         if (command !== "close-tab" || under || tabsBlocked()) return;
         const front = tabsOf(owner).active;
-        if (front === CHAT) leave(row);
+        // File › Close, as ⌘W: the terminal in front, while the panel has the keyboard (tab-keys.ts).
+        if (panelHasKeys(owner)) closeTerminal(owner, termsOf(owner).front!);
+        else if (front === CHAT) leave(row);
         else closeTab(owner, front);
       }),
     [owner, row, under],

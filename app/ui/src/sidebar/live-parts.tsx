@@ -22,7 +22,6 @@ import type { Live } from "../../../shared/spaces";
 export function Drawer({ open, rest, under = false, children }: { open: boolean; rest?: { id: string; list: ReactNode }; under?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const was = useRef(open);
-  const tall = useRef<number | null>(null);
   // What was in it stays drawn while it closes.
   const last = useRef(children);
   if (open) last.current = children;
@@ -31,15 +30,25 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
   useLayoutEffect(() => {
     if (was.current !== open) fold(box.current!, (was.current = open), rest?.id ?? null, () => setShut(true));
     else if (shut) settle(box.current!);
-    else if (open && tall.current !== null) fit(box.current!, tall.current);
-    // One with folders in it leaves their rows to them.
-    tall.current = open && !box.current!.querySelector("[data-drawer]") ? (box.current!.firstElementChild as HTMLElement).offsetHeight : null;
-    if (tall.current !== null) place(box.current!);
-    glideSoon();
-  });
+  }, [open, shut, rest?.id]);
+  // Its rows came, went or moved, as the page changed them: open, it eases to its new height and notes where they sit,
+  // and the list glides. Not on a redraw that changed nothing.
   useLayoutEffect(() => {
     const el = box.current!;
-    return () => settle(el);
+    const list = el.firstElementChild as HTMLElement;
+    let tall: number | null = null;
+    const look = () => {
+      const open = !el.inert && !el.hasAttribute("data-shut");
+      if (open && tall !== null) fit(el, tall);
+      // One with folders in it leaves their rows to them.
+      tall = open && !el.querySelector("[data-drawer]") ? list.offsetHeight : null;
+      if (tall !== null) place(el);
+      glideSoon();
+    };
+    look();
+    const changes = new MutationObserver(look);
+    changes.observe(el, { childList: true, subtree: true, attributeFilter: ["inert", "data-shut"] });
+    return () => (changes.disconnect(), settle(el));
   }, []);
   const shown = shut ? rest?.list : last.current;
   return (
