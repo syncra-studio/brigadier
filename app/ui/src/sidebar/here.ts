@@ -38,15 +38,15 @@ export const useSpaceHere = () =>
     spaceHere,
   );
 
-/** What a space showed when the window last left it: `chat`, or Home (null); and its Home's project (null: Chats'). */
-export type Left = { chat: string | null; project: string | null };
+/** What a space showed when the window last left it: `chat`, or Home (null); and the project last picked there for a new chat (null: No project; unset: none picked yet). */
+export type Left = { chat: string | null; project?: string | null };
 const LEFT = "sidebar.left";
 let left: Record<string, Left> = JSON.parse(sessionStorage.getItem(LEFT) ?? localStorage.getItem(LEFT) ?? "{}");
 export const leftIn = (space: string): Left | undefined => left[space];
 /** Keeps what `space` shows; null forgets it, as a deleted space goes. */
 export function keepLeft(space: string, change: Partial<Left> | null): void {
   const { [space]: was, ...rest } = left;
-  left = change ? { ...rest, [space]: { ...(was ?? { chat: null, project: null }), ...change } } : rest;
+  left = change ? { ...rest, [space]: { ...(was ?? { chat: null }), ...change } } : rest;
   sessionStorage.setItem(LEFT, JSON.stringify(left));
   localStorage.setItem(LEFT, JSON.stringify(left));
 }

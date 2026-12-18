@@ -243,7 +243,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     else if (pin.kind === "session") (selectTab(pin.session, CHAT), (window.location.hash = `#thread/${encodeURIComponent(pin.session)}`));
     else if (pin.kind === "tab") {
       if (pin.owner) window.location.hash = `#thread/${encodeURIComponent(pin.owner)}`;
-      else newSession(pin.project || null);
+      else (newSession(pin.project || null), pin.project && showProject(pin.project, false));
       const at = pin.owner || HOME;
       // Read first, as a session not yet shown has none here; else one of its kind and target, as a reopened terminal.
       void tabsRead(at).then(({ tabs }) => {

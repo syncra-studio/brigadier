@@ -8,6 +8,7 @@ import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
 import { ask, useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
+import { prInFront } from "../pull-requests/route";
 import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
 import { setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
@@ -335,7 +336,6 @@ function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, 
 
 const PALETTE_FRAME = "max-w-palette gap-0 p-0";
 const PALETTE_TOP = "top-1/5";
-
 type Mode = "search" | "new";
 
 /** The switch to the other mode, as the owner chose it: a faint Tab key and that mode's name; a click switches too. */
@@ -348,14 +348,15 @@ function ModeHint({ mode, onSwitch }: { mode: Mode; onSwitch: () => void }) {
   );
 }
 
-/** New session: Home's composer alone on the space's draft, the one Home shows there; the draft open before comes back as it closes. */
+/** New session: Home's composer alone on the space's draft, its last picked project, which a pick here keeps for it and
+ *  Home. A PR's review draft under it comes back as it closes, while its page still shows it. */
 function NewSession({ hint }: { hint: ReactNode }) {
-  const was = useHomeDraft();
+  const was = useHomeDraft().review;
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
     setHomeDraft({ project: spaceProject(), review: undefined });
     setReady(true);
-    return () => setHomeDraft({ project: was.project, review: was.review });
+    return () => void (was && prInFront() === was && setHomeDraft({ review: was }));
   }, []);
   const ends = { end: <>{hint}<Kbd>esc</Kbd></> };
   return ready && (

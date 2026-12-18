@@ -29,7 +29,7 @@ import { landing, listenToMenu } from "./projects/adding";
 import { setShowProject } from "./projects/store";
 import { FeedbackBar } from "./feedback/bar";
 import { FolderDrop } from "./shell/folder-drop";
-import { keepInSidebar, useAllProjects, useLeaving, useProjects } from "./projects/projects";
+import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ImageViewerHost } from "./components/image-viewer";
@@ -46,7 +46,8 @@ import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { spaceGround, spaceScheme, useSystemLight } from "./sidebar/space-mark";
-import { keepLeft, leftIn, setSpaceHere, spaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
+import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
+import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
 import { leavePlace } from "./sidebar/in-place";
 import type { SessionRow } from "./sidebar/words";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
@@ -262,43 +263,41 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   const projects = useProjects();
   const [open, setOpen] = useStored("sidebar.open", true);
   const [width, setWidth] = useStored<number | null>("sidebar.width", null);
-  // This window's space (sidebar/here.ts), whose colour the window takes; a project's id kept from before spaces is its
-  // space, and one gone, or the old Inbox, is the first.
+  // This window's space (sidebar/active.ts), whose colour the window takes; the rest read it as drawn here.
   const kept = useSpaceHere();
   const { spaces: listed } = useDaemonSpaces();
   const seen = useSpaces();
   const draft = draftSpace.use();
-  const old = projects?.find((project) => project.id === kept);
-  const space = kept !== null && draft?.id === kept ? kept : seen.list.some((each) => each.id === kept) ? kept! : old ? seen.ofProject(old) : seen.list[0]!.id;
-  const here = draft?.id === space ? draft : seen.list.find((each) => each.id === space);
+  const { space, of: here, projects: inSpace } = useActiveSpace();
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
   const light = useSystemLight();
   const leaving = useLeaving();
+  seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();
   const switched = useRef<string | null>(null);
-  const latest = useRef({ space, seen, projects, leaving, elsewhere, draft });
-  latest.current = { space, seen, projects, leaving, elsewhere, draft };
+  const latest = useRef({ space, seen, elsewhere, draft });
+  latest.current = { space, seen, elsewhere, draft };
   // A switch the user asks for keeps what this space shows and brings back what the other showed: its chat, while it's
   // still there, its own and in no other window; else its Home, on its project's draft. A chat is kept under its own
   // space, never this one, as the hash follows a switch a moment later.
   const setSpace = useCallback((to: string) => {
-    const { space: from, seen, projects, leaving, elsewhere, draft } = latest.current;
+    const { space: from, seen, elsewhere, draft } = latest.current;
     if (to === from) return setSpaceHere(to);
     const rowOf = (id: string | null) => (id === null ? undefined : shownRows?.find((row) => row.id === id));
     const open = openOf(window.location.hash);
     const openRow = rowOf(open);
     if (openRow) keepLeft(seen.ofRow(openRow), { chat: openRow.id });
-    else if (open === null && draft?.id !== from) keepLeft(from, { chat: null, project: homeProject() });
-    const projectOf = (id: string | null) => projects?.find((each) => each.id === id && !each.out_of_sidebar && !leaving.has(each.id) && seen.ofProject(each) === to)?.id ?? null;
-    const memo = leftIn(to);
-    const row = rowOf(memo?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
+    else if (open === null && draft?.id !== from) keepLeft(from, { chat: null });
+    const projectOf = (id: string | null) => projectsHere(to)?.some((each) => each.id === id);
+    const row = rowOf(leftIn(to)?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
     const chat = row && !row.archived && !row.worker && !row.noteChat && seen.ofRow(row) === to && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
-    const home = projectOf(memo?.project ?? null);
     switched.current = to;
     leavePlace();
-    if (!chat) (setHomeDraft({ project: home, review: undefined }), keepLeft(to, { chat: null, project: home }));
+    // Home's draft, ⌘K's and ⌘N's are the space's own project, with a chat brought back too.
+    setHomeDraft({ project: spaceProject(to), review: undefined });
+    if (!chat) keepLeft(to, { chat: null });
     setSpaceHere(to);
     window.location.hash = chat ? `#thread/${encodeURIComponent(chat)}` : "";
   }, []);
@@ -311,18 +310,24 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
         const project = projects?.find((each) => each.id === id);
         if (project?.out_of_sidebar) void keepInSidebar(project, true);
         if (!project) return;
-        const at = spaceHere();
-        if (landing.get()?.id === id && at) void keepDraft().then((kept) => kept && putProject(project, at));
+        const at = activeSpace();
+        if (landing.get()?.id === id) void keepDraft().then((kept) => kept && putProject(project, at));
         else setSpaceHere(seen.ofProject(project));
       }),
     [projects, seen],
   );
   const home = active === null;
-  // Home is the space's: switching spaces on Home shows the draft New chat would there; a switch has put its own there.
+  // Home's draft, and ⌘K's, is one of the space's projects: another space's (a chat opened there, a project moved or
+  // hidden) gives way to the one last picked here; a switch has put its own. Never before the projects come.
+  const drawn = useRef<string | null>(null);
+  const ids = inSpace?.map((each) => each.id).join();
   useEffect(() => {
-    if (switched.current === space) switched.current = null;
-    else if (home) setHomeDraft({ project: spaceProject() });
-  }, [space]);
+    if (switched.current === space) return void ((switched.current = null), (drawn.current = space));
+    if (!inSpace) return;
+    const [moved, project] = [drawn.current !== space, homeProject()];
+    drawn.current = space;
+    if (project === null ? moved : !inSpace.some((each) => each.id === project)) setHomeDraft({ project: spaceProject(space) });
+  }, [space, ids]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   const { pane } = useLibrary();
   return (
@@ -399,7 +404,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   // Home, and the draft picked on it, is what this space shows.
   const { project } = useHomeDraft();
   const home = active === null;
-  useEffect(() => void (home && seen.list.some((each) => each.id === space) && keepLeft(space, { chat: null, project })), [home, project]);
+  useEffect(() => void (home && seen.list.some((each) => each.id === space) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
   useSeen(activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
@@ -418,18 +423,13 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
 }
 
 // Home is a new session's draft [D161], a project's or Chats', with its own tabs [D706].
+// A removed project's draft goes with it, as the shell keeps the draft one of the space's.
 function Home({ children }: { children: ReactNode }) {
-  const { project } = useHomeDraft();
-  const projects = useAllProjects();
-  // A removed project's draft goes with it, once its Remove has gone through.
-  const gone = project !== null && projects !== undefined && !projects.some((each) => each.id === project);
-  useLayoutEffect(() => setHomeDraft({ review: undefined, ...(gone && { project: null }) }), [gone]);
+  useLayoutEffect(() => setHomeDraft({ review: undefined }), []);
   return (
-    <>
-      <TabbedMain owner={HOME} archived={false}>
-        {children}
-      </TabbedMain>
-    </>
+    <TabbedMain owner={HOME} archived={false}>
+      {children}
+    </TabbedMain>
   );
 }
 

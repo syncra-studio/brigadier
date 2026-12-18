@@ -22,7 +22,8 @@ import { closeSettings, openSettings, openSettingsRoute } from "../settings/shel
 import { TabIcon, tabName } from "../shell/other-tab";
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
-import { goSpace, setSpaceHere, spaceHere } from "../sidebar/here";
+import { goSpace, setSpaceHere } from "../sidebar/here";
+import { activeSpace } from "../sidebar/active";
 import { leavePlace } from "../sidebar/in-place";
 import { PARTS, showPane } from "../sidebar/library";
 import { LiveIcon } from "../sidebar/live";
@@ -72,7 +73,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   useBrowserPages();
   const projectOf = new Map(projects.map((each) => [each.id, each]));
   const rowOf = new Map(rows.map((each) => [each.id, each]));
-  const here = spaceHere();
+  const here = activeSpace();
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
     // Its space, with it and the folders it's in open, as its tile opens it.

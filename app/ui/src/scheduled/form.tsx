@@ -9,7 +9,7 @@ import { Kbd } from "../components/kbd";
 import { HomeDraft } from "../home/home";
 import { ChevronDown } from "../icons";
 import { ChevronUp } from "../icons/thread";
-import { type HomeDraft as DraftState, useHomeDraft } from "../home/start";
+import { type HomeDraft as DraftState, spaceProject } from "../home/start";
 import { dropTiles } from "../session/files";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import type { Schedule, When } from "../../../shared/schedules";
@@ -71,10 +71,9 @@ export const DETAIL_HEAD = "flex min-h-12 shrink-0 items-center gap-2 px-4 pt-2"
 
 /** New schedule and Edit, in the page's detail: what each run does, in Home's own composer on a draft of its own, and when; the rest is folded away. */
 export function ScheduleForm({ seed, onClose, onMade }: { seed: Seed; onClose: () => void; onMade: (id: string) => void }) {
-  const home = useHomeDraft().project;
   const editing = seed.schedule;
   const [name, setName] = useState(editing?.name ?? seed.name ?? "");
-  const [draft, setDraft] = useState(() => stateOf(editing?.start, home));
+  const [draft, setDraft] = useState(() => stateOf(editing?.start, spaceProject()));
   const words = useRef<Draft | undefined>(editing ? wordsOf(editing.start) : seed.prompt ? { parts: [seed.prompt], attachmentIds: [] } : undefined);
   const [picked, setPicked] = usePicking(editing?.when ?? seed.when ?? { kind: "daily", time: "10:00" });
   const [same, setSame] = useState(editing?.same ?? seed.same ?? false);
