@@ -48,12 +48,8 @@ pub(super) fn list(server: &Server, dir: &str) {
         json!({"name": k["id"], "description": k["description"], "kind": "skill", "path": path, "instant": false})
     });
     // A skill named as one of its commands shows once, as the command [D54].
-    let mut all: Vec<Value> = std::iter::once(compact()).chain(commands).collect();
-    for k in skills {
-        if !all.iter().any(|c| c["name"] == k["name"]) {
-            all.push(k);
-        }
-    }
+    let mut all: Vec<Value> = (std::iter::once(compact()).chain(commands).chain(skills)).collect();
+    crate::library::unique(&mut all);
     say(json!({"type": "brigadier.commands", "data": all}));
 }
 

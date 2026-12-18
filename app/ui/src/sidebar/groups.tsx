@@ -7,6 +7,7 @@ import { NavRow } from "../components/nav";
 import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { newSession } from "../home/start";
+import { spaceProject } from "./active";
 import { Chat, ChevronDown, DotsHorizontal, FolderPlus, Plus } from "../icons";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
@@ -48,7 +49,7 @@ export function Chevron({ open }: { open: boolean }) {
 export function NewChatRow({ space }: { space: string }) {
   return (
     <div className="group/row relative shrink-0">
-      <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={() => newSession(null)}>
+      <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={() => newSession(spaceProject(space))}>
         <Plus />
         New chat
       </NavRow>

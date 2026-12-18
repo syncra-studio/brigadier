@@ -78,6 +78,9 @@ struct Open {
     /// A worker's result or the agent's own wake opened it, no message since: the next wake carries it on.
     #[serde(default)]
     wake: bool,
+    /// It replied, asked or showed a mockup: a worker's result no longer carries it on.
+    #[serde(default)]
+    spoke: bool,
 }
 
 impl Open {

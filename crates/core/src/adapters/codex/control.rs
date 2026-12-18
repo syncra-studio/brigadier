@@ -246,18 +246,19 @@ fn skills_off(spec: &Spec, open: &mut Value, names: &[String], home: &Path, cwd:
     let own = super::super::Adapter::fixed_commands(&super::Codex, Some(cwd), Some(spec));
     // One found where it's kept is linked there itself: off, the library's would go with it.
     let links = spec.dir.join("plugins/.claude/skills");
-    let given = |k: &Value| {
-        let link = links
-            .join(k["name"].as_str().unwrap_or(""))
-            .join("SKILL.md");
-        let own = brigadier_frames::canonical(k["path"].as_str().unwrap_or(""));
-        own.is_ok_and(|o| brigadier_frames::canonical(link).is_ok_and(|l| l == o))
-    };
+    let canon = |p: &Path| brigadier_frames::canonical(p).ok();
     let off: Vec<String> = (own.iter())
         .filter(|k| k["kind"] == "skill")
         .filter(|k| names.iter().any(|n| k["name"] == **n) || hidden.has(k))
-        .filter(|k| hidden.has(k) || !given(k))
-        .filter_map(|k| brigadier_frames::canonical(k["path"].as_str()?).ok())
+        // Its namesakes in its other folders too; each but the library's own, unless held off.
+        .flat_map(|k| {
+            let name = k["name"].as_str().unwrap_or("");
+            let (held, link) = (hidden.has(k), canon(&links.join(name).join("SKILL.md")));
+            let also = k["also"].as_array().into_iter().flatten();
+            (std::iter::once(&k["path"]).chain(also))
+                .filter_map(|p| canon(Path::new(p.as_str()?)))
+                .filter(move |p| held || link.as_ref() != Some(p))
+        })
         .map(|p| format!("{{path = {}, enabled = false}}", json!(p)))
         .collect();
     if !off.is_empty() {

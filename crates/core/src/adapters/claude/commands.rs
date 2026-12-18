@@ -61,9 +61,9 @@ pub fn commands(v: &Value) -> Option<Event> {
     // A list given whole, as `initialize` gives it.
     if let Some(all) = v["commands"].as_array() {
         let names = all.iter().filter_map(|c| c["name"].as_str()).filter(shown);
-        return Some(Event::Commands(
-            names.map(|n| row(n, "command", all)).collect(),
-        ));
+        let mut list: Vec<Value> = names.map(|n| row(n, "command", all)).collect();
+        crate::library::unique(&mut list);
+        return Some(Event::Commands(list));
     }
     let names = |key: &str| -> Vec<&str> {
         (v[key].as_array().into_iter().flatten())
@@ -93,9 +93,11 @@ pub fn commands(v: &Value) -> Option<Event> {
         };
         row(name, kind, &known)
     });
+    let mut list: Vec<Value> = list.collect();
+    crate::library::unique(&mut list);
     v["slash_commands"]
         .is_array()
-        .then(|| Event::Commands(list.collect()))
+        .then_some(Event::Commands(list))
 }
 
 /// Where it keeps skills and commands, in the old app's order: the project's `.claude` folders, from

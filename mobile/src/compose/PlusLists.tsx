@@ -2,7 +2,7 @@
 // skill under the plugin it comes with), each row its name over its grey line, and words when nothing matches.
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { commandMatches, fuzzyMatch } from "../../../app/shared/menus";
+import { commandMatches, fuzzyMatch, uniqueById } from "../../../app/shared/menus";
 import { KIND_HEADINGS } from "../../../app/shared/session/composer";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { Card, ListRow } from "../sheets/group";
@@ -14,7 +14,7 @@ import type { Command, Mention } from "./Menus";
 export function CommandList({ kind, commands, onPick }: { kind: keyof typeof KIND_HEADINGS; commands: Command[]; onPick: (command: Command) => void }) {
   const [query, setQuery] = useState("");
   const q = query.trim();
-  const shown = q ? commandMatches(commands, q) : [...commands].sort((a, b) => a.label.localeCompare(b.label));
+  const shown = q ? commandMatches(commands, q) : uniqueById(commands).sort((a, b) => a.label.localeCompare(b.label));
   const sections = new Map<string, Command[]>();
   for (const command of shown) {
     const plugin = /^\/?([^:/\s]+):/.exec(command.label)?.[1] ?? "";

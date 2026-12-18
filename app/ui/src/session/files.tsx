@@ -190,6 +190,12 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
         }, () => {});
       }
       drop();
+      const diskPath = !inText && reply.tooLarge ? onDisk.get(file) : undefined;
+      if (diskPath) {
+        // A path-backed file (like a long simulator recording) over the upload ceiling goes in as its path, as Finder drops do.
+        change(draft, (now) => ({ ...now, tiles: now.tiles.filter((each) => each !== id) }));
+        return insert(field, diskPath);
+      }
       set(owner, id, { id, name, mime, state: "failed", error: String(reply.message ?? reply.error ?? "Couldn't attach this file") });
       // A failed image or paste in the text shows as a tile too, saying why.
       if (inText) change(draft, (now) => ({ ...now, tiles: now.tiles.includes(id) ? now.tiles : [...now.tiles, id] }));

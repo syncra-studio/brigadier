@@ -7,6 +7,7 @@
 // Each platform's H.264 encoder, one `Encoder` interface and `wanted()`; PNG when it's off or refuses
 // (D27, D40, D60, D91).
 mod adb;
+mod capture;
 mod device;
 mod frames;
 #[cfg(target_os = "macos")]
@@ -342,6 +343,9 @@ async fn handle(req: &Value) -> Result<Value, String> {
             .await
             .map_err(|_| "The emulator's gRPC didn't open a stream.")?;
     }
+    if op == "record" && req["value"] != true {
+        return capture::stop(req).await;
+    }
     let e = emu(req).await?;
     if device::OPS.contains(&op) || req["name"] == "shake" {
         return device::op(&e, op, req).await;
@@ -434,6 +438,8 @@ async fn handle(req: &Value) -> Result<Value, String> {
             let got = e.client.clone().get_clipboard(()).await.map_err(words)?;
             return Ok(json!({"text": got.into_inner().text}));
         }
+        "screenshot" => return capture::screenshot(&e, req).await,
+        "record" => return capture::record(&e, req).await,
         "setClipboard" => {
             let text = req["text"].as_str().unwrap_or("").to_string();
             (e.client.clone().set_clipboard(pb::ClipData { text }).await).map_err(words)?;
@@ -480,6 +486,7 @@ async fn main() {
         });
         let _ = queue.send(req);
     }
-    // The daemon closed the pipe: it's gone, and so is this.
+    // The daemon closed the pipe: it's gone, and so is this, its recordings saved whole first.
+    capture::finish_all().await;
     std::process::exit(0);
 }

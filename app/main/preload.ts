@@ -91,9 +91,14 @@ contextBridge.exposeInMainWorld("brigadier", {
   copyFeedback: (item: { text: string } | { png: string }, url?: string): Promise<void> => ipcRenderer.invoke("feedback-copy", item, url),
   feedbackScreenshot: (): Promise<string> => ipcRenderer.invoke("feedback-screenshot"),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
-  /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, its
-   *  right-click menu (`send`: with Send to Chat, picked as the file's path), or why one wasn't saved; "close" when its banner should go. */
-  capture: (what: "drag" | "reveal" | "menu" | "failed", at: string, extra?: boolean | string): Promise<{ send: string } | "close" | undefined> =>
+  /** A device's screenshot or recording, by its `/capture/...` path (captures.ts): dragged out, shown in the file manager, its
+   *  right-click menu (`send`: with Send to Chat, picked as the file's path), copied, saved to the Desktop (`saved`: the copy's
+   *  path), or why one wasn't saved; "close" when its banner should go. */
+  capture: (
+    what: "drag" | "reveal" | "menu" | "copy" | "save" | "failed",
+    at: string,
+    extra?: boolean | string,
+  ): Promise<{ send: string } | { saved: string } | "close" | "done" | undefined> =>
     ipcRenderer.invoke("capture", what, at, extra),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),

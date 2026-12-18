@@ -5,7 +5,7 @@ import { connected, useDaemon, view } from "../daemon";
 import { newSession } from "../home/start";
 import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
-import { ALL, spaceHere } from "../sidebar/here";
+import { activeSpace } from "../sidebar/active";
 import { tintOf } from "../sidebar/row";
 import { keepDraft, putProject } from "../sidebar/spaces";
 import { ADD_WORDS, cloneUrl, folderFromUrl, SHORTHAND } from "../../../shared/projects";
@@ -183,7 +183,7 @@ export function dropAdd(id: string): void {
 /** A pending add in `folder`, shown at once; its badge takes its colour from its name. */
 function start(id: string, folder: string, doing: string, work: (id: string, look: Partial<Shown>, who?: GitIdentity) => Promise<Project>) {
   // It shows pending in the space it was added from, a new one kept by it, and Rust puts it there once it's made.
-  const space = spaceHere() !== ALL ? spaceHere() : null;
+  const space = activeSpace();
   const kept = space ? keepDraft() : null;
   const look = { ...(space && { space }) };
   const ghost: Shown = { id, name: baseName(folder), folder, trusted: true, setup: "", include: [], added: Date.now(), pending: true, ...look };

@@ -23,7 +23,7 @@ import { useBootFrom } from "./add";
 import { closeDevice } from "./close";
 import { DriverCursor, openChat, useDriving } from "./driver";
 import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
-import { around, bringBack, closeTab, heardPush, setHolder, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooks, useRecording, useShownTimes, useViews, type Where } from "./views";
+import { around, bringBack, closeTab, expectRecording, heardPush, setHolder, settled, swap, toPanel, toPip, toWindow, useDeviceList, useHolder, useLooks, useRecording, useShownTimes, useViews, type Where } from "./views";
 
 // The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
@@ -129,7 +129,7 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
   // If a device shuts down unexpectedly while recording, finalize once from the active view.
   const recording = useRecording(device?.id), cut = Boolean(active && recording && device && !device.booted && !elsewhere);
   useEffect(() => {
-    if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, String(reply.path), reply.seconds) : captureFailed(device.id, true, reply.error), list()));
+    if (cut && device) ask({ op: "sim_control", device: device.id, control: "record", value: false }, (reply) => (reply.ok ? captured(device.id, reply) : captureFailed(device.id, true, reply.error), list()));
   }, [cut, device?.id, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
@@ -379,10 +379,10 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
       ? () => boot()
       : () => (device && streamed.delete(device.id), list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
-  const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
-    ask({ op: "sim_control", device: device.id, session: sessionKey, ...each }, (reply) => (reply.ok ? then?.(reply) : each.control === "screenshot" || each.control === "record" ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
-  const capturing = (each: Control) => each.control === "screenshot" || (each.control === "record" && !each.value);
-  const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
+  const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) => {
+    if (each.control === "record") expectRecording(device.id, each.value ? Date.now() : null);
+    ask({ op: "sim_control", device: device.id, session: sessionKey, chat: place === "panel" ? owner : undefined, ...each }, (reply) => (reply.ok ? then?.(reply) : each.control === "screenshot" || each.control === "record" ? captureFailed(device.id, each.control === "record", reply.error) : failed(reply.error), after?.()));
+  };
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
   const move = (to: Where) => {
     if (to === "panel") return toPanel(device.id);
@@ -462,14 +462,14 @@ export function DeviceView({ owner, id, place = "panel", active = true, onExpand
           control(
             each,
             (reply) => {
-              if (capturing(each)) saved(reply);
+              if (each.control === "screenshot" || (each.control === "record" && !each.value)) captured(device.id, reply);
               if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
               // The volume as the device reads it after the press (control.rs).
               if (each.control === "button") showToast(String(reply.text));
             },
             () => {
               // Rust's word, so every view stays in sync even on error.
-              if (each.control === "record") list();
+              if (each.control === "record") (settled(device.id), list());
               then?.();
             },
           ),

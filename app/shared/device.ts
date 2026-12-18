@@ -358,7 +358,12 @@ export const DEVICE_WORDS = {
   yourDevices: "Your devices",
   running: "Running",
   start: "Start",
-  saved: (video: boolean) => (video ? "Recording Saved" : "Screenshot Saved"),
+  saved: (video: boolean) => (video ? "Recording" : "Screenshot"),
+  inChat: "In this chat",
+  temporary: "Temporary",
+  copied: "Copied",
+  saveToDesktop: "Save to Desktop",
+  savedToDesktop: "Saved to Desktop",
   notSaved: (video: boolean) => (video ? "Recording not saved" : "Screenshot not saved"),
 };
 

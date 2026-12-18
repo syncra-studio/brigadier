@@ -9,6 +9,7 @@ import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
 import { draftKey, newChat, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
+import { showProject } from "../projects/store";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { prPageOf, prTabOf } from "../pull-requests/route";
@@ -76,6 +77,8 @@ function land(place: Place, index: number): void {
   history.set({ ...history.get(), at: index });
   landing = { place, at: performance.now() };
   if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null, review: place.review });
+  // Its project's Home is in that project's space.
+  if (place.hash === "" && place.project) showProject(place.project, false);
   const owner = ownerOf(place);
   const tabs = owner === null ? null : readTabsOf(owner);
   if (owner !== null && place.tab && tabs && tabs.active !== place.tab) selectTab(place.hash === "" ? HOME : owner, place.tab);
@@ -146,7 +149,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
   const hereKey = JSON.stringify(here);
   // A PR's review draft is its page's, never a place of Home's, which waits under it.
-  useEffect(() => void (here.review || record(here)), [hereKey]);
+  // ⌘K's composer moves no place: its draft is the space's, under the glass.
+  useEffect(() => void (here.review || document.querySelector(".commander-composer") || record(here)), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
   const { projects } = useDaemon();

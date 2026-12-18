@@ -1,7 +1,7 @@
 //! A device card's Edit, Device and View menus and its pill (simulator.md "Controls", D51): one op per
 //! control, on iOS through simctl or the helper's private calls, on Android through adb and the
-//! emulator's gRPC. A control a platform hasn't answers so (D53). Screenshots and recordings go to
-//! the Desktop, as Claude Code's do.
+//! emulator's gRPC. A control a platform hasn't answers so (D53). The owner's screenshots and
+//! recordings go to their chat's folder or a cache (record/folder.rs).
 
 use super::create::Booting;
 pub use super::create::{create, delete};
@@ -50,13 +50,18 @@ pub fn control(data: &Path, req: &Value) -> Value {
         return done;
     }
     let id = req["device"].as_str().unwrap_or("");
-    let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id));
+    let what = req["control"].as_str().unwrap_or("");
+    // A capture starts at once, on the device as last listed.
+    let known = verbs::cached(id).filter(|_| matches!(what, "screenshot" | "record"));
+    let found = match known {
+        Some(d) => Ok(Some(d)),
+        None => verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id)),
+    };
     let d = match found {
         Ok(Some(d)) => d,
         Ok(None) => return json!({"ok": false, "error": format!("No device {id}.")}),
         Err(e) => return json!({"ok": false, "error": e}),
     };
-    let what = req["control"].as_str().unwrap_or("");
     let start = what == "record" && req["value"] == true;
     if !d.booted {
         if what == "shutdown" {
@@ -225,19 +230,9 @@ fn ios(data: &Path, d: &simctl::Device, what: &str, req: &Value) -> Result<Value
                 _ => Err("The clipboard couldn't be set: try again.".into()),
             }
         }
-        "screenshot" => {
-            let part = record::part(data, udid, "png");
-            let made = ran(&[
-                "io",
-                udid,
-                "screenshot",
-                "--mask=black",
-                &part.to_string_lossy(),
-            ])
-            .and_then(|_| record::place(&part, "Screenshot", &d.name));
-            let _ = std::fs::remove_file(&part);
-            Ok(json!({"path": made?}))
-        }
+        "screenshot" => record::screenshot(data, d, req, Ok(json!({"udid": udid})), |part| {
+            simctl::run(&["io", udid, "screenshot", "--mask=black", part], 30).map(drop)
+        }),
         "record" if req["value"] == true => record::ios(data, d, req),
         "record" => record::finish(d),
         "shutdown" => simctl::shutdown(udid).map(|_| json!({})),
@@ -367,13 +362,9 @@ fn droid(
         }
         "clipboard" => grpc("clipboard").map(|v| json!({"text": v["text"]})),
         "setClipboard" => grpc("setClipboard").map(|_| json!({})),
-        "screenshot" => {
-            let part = record::part(data, &d.udid, "png");
-            let made = android::screenshot(serial, &part.to_string_lossy())
-                .and_then(|_| record::place(&part, "Screenshot", &d.name));
-            let _ = std::fs::remove_file(&part);
-            Ok(json!({"path": made?}))
-        }
+        "screenshot" => record::screenshot(data, d, req, droid::target(data, d), |part| {
+            android::screenshot(serial, part)
+        }),
         "record" if req["value"] == true => record::droid(data, serial, d, req),
         "record" => record::finish(d),
         "shutdown" => emulator::shutdown(serial).map(|_| json!({})),

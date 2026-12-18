@@ -172,9 +172,8 @@ pub(super) fn watch(
         if moved {
             marks = thread.mockup_marks().to_vec();
         }
-        let shown = mockups
-            .changed(data, id, tick % 10 == 0 || moved)
-            .map(|m| marked(m, &marks));
+        // Sent only when a set's file or its card's mark changed, never on a timer.
+        let shown = mockups.changed(data, id, moved).map(|m| marked(m, &marks));
         let at = stamp();
         let tabs = (at != tabs_at).then(|| brigadier::phone_tabs(data, id));
         tabs_at = at;

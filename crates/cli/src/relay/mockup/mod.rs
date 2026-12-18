@@ -222,7 +222,7 @@ pub(super) fn run(
         None => setup::existing(&spec.dir, &cwd, app.as_ref()),
     };
 
-    // `--replace <mid>`: the set drawn again in place, under its id, its card's newest row.
+    // `--replace <mid>`: the set drawn again in place, under its id, its one card updated where it is.
     let replacing = match trimmed("--replace") {
         Some(mid) => match valid(&mid)
             .then(|| record::read(&record::path(&owner_dir, &mid)))

@@ -69,6 +69,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     return [:]
   }
   guard let udid = req["udid"] as? String else { throw Failure(words: "No device given.") }
+  if op == "record", req["value"] as? Bool != true { return try Recorder.stop(udid) }
   let device = try Sim.device(udid)
   switch op {
   case "watch":
@@ -110,6 +111,13 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     return [:]
   case "picture":
     return ["picture": try picture(device)]
+  // Screenshot and Record (capture.swift), from the screen's own surface.
+  case "screenshot":
+    guard let path = req["path"] as? String else { throw Failure(words: "No file given.") }
+    try Shot.write(device, to: path)
+    return [:]
+  case "record":
+    return try Recorder.handle(device, req)
   case "fingers":
     guard let paths = req["paths"] as? [[[Double]]], paths.count == 2, paths.joined().allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "Not sent: two paths, one a finger.")
@@ -301,7 +309,8 @@ Thread.detachNewThread {
     let key = (op == "elements" ? "ax." : "") + udid
     (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async { run(req, id) }
   }
-  // The daemon closed the pipe: it's gone, and so is this.
+  // The daemon closed the pipe: it's gone, and so is this, its recordings saved whole first.
+  Recorder.finishAll()
   exit(0)
 }
 dispatchMain()

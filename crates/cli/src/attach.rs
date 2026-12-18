@@ -392,7 +392,7 @@ const VIEW_MAX: u64 = 64 << 20;
 
 /// The old app's words for a file over the app's ceiling [D2022 #14].
 fn too_large() -> Value {
-    json!({"ok": false, "error": format!("File is too large to upload (maximum {} MB)", MAX_BYTES >> 20)})
+    json!({"ok": false, "tooLarge": true, "error": format!("File is too large to upload (maximum {} MB)", MAX_BYTES >> 20)})
 }
 
 /// Where draft `id`'s book is: a session's, or Home's, a file of its own for each project's draft
