@@ -143,7 +143,8 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
         update(id, {
           url: event.url,
           loading: event.loading,
-          ...(event.loading ? { failed: null, error: null, crashed: false } : {}),
+          // Only a load starting clears them: a navigation within it or the page keeps the errors it caught.
+          ...(event.start ? { failed: null, error: null, crashed: false } : {}),
           // Another site's. A pushState looks like any other load here and nothing sends its icon again;
           // a new page of this site keeps the old icon until its own arrives, as in a browser.
           ...(originOf(event.url) !== originOf(shown?.url ?? "") ? { favicon: null } : {}),

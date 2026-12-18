@@ -8,7 +8,7 @@ import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
-import { pruneTabs } from "./shell/tab-store";
+import { pruneTabs, syncTabs } from "./shell/tab-store";
 import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
@@ -253,6 +253,7 @@ function applyThread(frame: Record<string, any>): void {
   if (frame.n !== threadN + 1) return watch(reachOf(session));
   threadN = frame.n;
   if (frame.mockups) setMockups(thread.id, frame.mockups);
+  if (frame.tabs) syncTabs(thread.id);
   setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
 }
 

@@ -74,8 +74,6 @@ export function useFocus(owner: string): void {
     if (!owner || owner === HOME || owner.startsWith("@")) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const publish = () => {
-      // Hidden, not unfocused: a <webview> the user clicks into takes focus from this document.
-      if (document.visibilityState === "hidden") return;
       const focus = JSON.stringify(snapshot(owner));
       if (told.get(owner) === focus) return;
       ask({ op: "focus_set", session: owner, focus: JSON.parse(focus) }, (reply) => reply.ok && told.set(owner, focus));
@@ -87,12 +85,16 @@ export function useFocus(owner: string): void {
     // Back at the Mac: the phone may have told its own view since (mobile/src/mac/focus.ts), so tell this one again.
     const back = (e: Event) => e.target === window && (told.delete(owner), soon());
     addEventListener("focus", back);
+    const shows = () => document.visibilityState === "visible" && (told.delete(owner), soon());
+    document.addEventListener("visibilitychange", shows);
     const offTabs = subscribe(soon), offPages = subscribePages(soon);
     const events = ["scroll", "hashchange", "focus", "click"] as const;
     for (const e of events) addEventListener(e, soon, true);
     document.addEventListener("selectionchange", soon);
-    // What has no event of its own here (the panel, Settings) is looked at now and then.
-    const every = setInterval(soon, 3000);
+    // What has no event of its own here (the panel, Settings) is looked at now and then, never while the window is
+    // hidden (not unfocused: a <webview> the user clicks into takes focus from this document), so an idle Mac in the
+    // background never tells over the phone's view. A change made here is told whenever.
+    const every = setInterval(() => document.visibilityState !== "hidden" && soon(), 3000);
     soon();
     return () => {
       clearTimeout(timer);
@@ -101,6 +103,7 @@ export function useFocus(owner: string): void {
       offPages();
       for (const e of events) removeEventListener(e, soon, true);
       removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", shows);
       document.removeEventListener("selectionchange", soon);
     };
   }, [owner]);

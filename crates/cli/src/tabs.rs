@@ -108,6 +108,10 @@ struct Tabs {
     /// was opened from stays in front, so the app has nothing to write back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal: Option<String>,
+    /// The file tab the last change asked to show its line, for the app to scroll there again,
+    /// also when it was in front at that line already (`brigadier show path:line`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reveal: Option<String>,
 }
 
 impl Tabs {
@@ -200,7 +204,7 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 }
 
 fn state(tabs: &Tabs) -> Value {
-    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "terminal": tabs.terminal})
+    json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "terminal": tabs.terminal, "reveal": tabs.reveal})
 }
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
@@ -244,6 +248,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     let was = read(&path);
     let mut now = was.clone();
+    now.reveal = None;
     match op {
         "reopen" => {
             if let Some(Closed { mut tab, index, .. }) = now.closed.pop()
@@ -350,6 +355,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     }
                 };
             }
+            now.reveal = line.map(|_| now.active.clone());
         }
         "keep" => {
             if let Some(at) = now.at(arg(args, 3)?) {
@@ -483,9 +489,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // A terminal shows in its panel, behind or not: what's in front stays as it was.
     now.front_terminal();
     crate::has(args, "--behind").then(|| now.active.clone_from(&was.active));
+    now.reveal = now.reveal.take().filter(|tab| *tab == now.active);
     now.regroup(id);
-    // Brought to the front again, it's said again: the user may have hidden the panel since.
-    if now != was || now.terminal.is_some() {
+    // Brought to the front again, it's said again: the user may have hidden the panel since, or scrolled off its line.
+    if now != was || now.terminal.is_some() || now.reveal.is_some() {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);

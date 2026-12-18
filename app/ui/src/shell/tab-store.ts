@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonStatus, useRow } from "../daemon";
 import { newId } from "../session/store";
 import { dockOf, dropDocks, onStrip, setDock, setDockKey } from "../terminal/dock";
 import { CHAT, groupOf, HOME, isFolded, TAB_KINDS, type Tab, type TabKind, type Tabs } from "./tab-kinds";
@@ -66,8 +66,9 @@ function draw(slot: Slot): void {
   for (const listener of listeners) listener();
 }
 
-// Only a newer word counts: an answer overtaken by a later one never takes the view back.
-function land(key: string, slot: Slot, reply: Record<string, any>): void {
+// Only a newer word counts: an answer overtaken by a later one never takes the view back. `mine`: the answer to this
+// window's own change, whose line it scrolled to already.
+function land(key: string, slot: Slot, reply: Record<string, any>, mine = false): void {
   if (slot.rev === null || reply.rev > slot.rev) {
     slot.rev = reply.rev;
     // Only kinds this build draws: a daemon from another build may still keep a kind this one dropped (worker tabs).
@@ -76,6 +77,8 @@ function land(key: string, slot: Slot, reply: Record<string, any>): void {
     // A terminal Rust brought to the front (an agent's `brigadier terminal open`, the phone's pick, a reopen) shows in
     // the panel; Rust kept the tab it was opened from in front.
     if (tabs.some((tab) => tab.id === reply.terminal)) setDockKey(key, { open: true, front: reply.terminal });
+    // A file Rust brought to the front at a line (an agent's `brigadier show path:line`) scrolls there, again too.
+    if (!mine && reply.reveal && reply.reveal === slot.rust.active) reveals.set(reply.reveal, revealOf(reply.reveal) + 1);
   }
   draw(slot);
 }
@@ -85,6 +88,8 @@ function read(owner: string): void {
     if (reply.ok) land(owner, slotOf(owner), reply);
   });
 }
+/** Rust's tabs of session `key` changed (its thread's watch saw tabs.json written): read them now. */
+export const syncTabs = (key: string): void => read(key);
 
 function pump(owner: string): void {
   const slot = slotOf(owner);
@@ -108,7 +113,7 @@ function pump(owner: string): void {
       return;
     }
     slot.pending.shift();
-    if (reply.ok) land(owner, slot, reply);
+    if (reply.ok) land(owner, slot, reply, true);
     else {
       draw(slot);
       showToast(String(reply.error), { tone: "error" });
@@ -147,8 +152,8 @@ export function useTabsRead(owner: string): boolean {
 /** Asks Rust on opening, on every reconnect and when the session's folder changed (an agent's `brigadier show` opens
  *  a tab there), and sends again what the link took. */
 export function useTabsFromRust(owner: string): void {
-  const { daemon, rows } = useDaemon();
-  const touched = rows?.find((row) => row.id === owner)?.touched;
+  const { daemon } = useDaemonStatus();
+  const touched = useRow(owner)?.touched;
   const key = useSyncExternalStore(subscribe, () => own(owner));
   useEffect(() => {
     if (!daemon) return;
