@@ -259,6 +259,12 @@ pub fn answer(rt: &Runtime, asked: &Asked) -> Result<Value, Refusal> {
     extras.info = info(&line.decrypt(&receive(&mut socket)?)?);
     // Whether the phone can check its owner.
     let verify = extras.info.option("uv");
+    let members = decode(asked.command(verify, &extras)?.get(1..).unwrap_or_default());
+    if let Some(ask) = members.and_then(|m| extras.probe(&m))
+        && let Some(reply) = extra(&mut socket, &mut line, &ask)?
+    {
+        extras.probed(&reply);
+    }
     if let Some(ask) = extras.agreement()
         && let Some(reply) = extra(&mut socket, &mut line, &ask)?
     {

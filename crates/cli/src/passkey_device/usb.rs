@@ -60,6 +60,13 @@ impl Token for Key {
         let mut command = cbor.to_vec();
         let asks = matches!(number, CREATE | GET);
         if asks {
+            let mut members = decode(&cbor[1..]).ok_or(WebauthnCError::Cbor)?;
+            let probe = lock(&self.extras).probe(&members);
+            if let Some(ask) = probe
+                && let Ok(reply) = self.token.transmit_raw(&ask, ui).await
+            {
+                lock(&self.extras).probed(&reply);
+            }
             let agreement = lock(&self.extras).agreement();
             // A key that won't share a key signs in all the same, without the PRF.
             if let Some(ask) = agreement
@@ -67,7 +74,6 @@ impl Token for Key {
             {
                 lock(&self.extras).agreed(&reply);
             }
-            let mut members = decode(&cbor[1..]).ok_or(WebauthnCError::Cbor)?;
             if number == CREATE && self.discoverable.load(Relaxed) {
                 let wants = (members.entry(Cbor::Integer(7)))
                     .or_insert_with(|| Cbor::Map(Default::default()));
