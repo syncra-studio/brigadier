@@ -6,10 +6,13 @@ import { contextBridge, ipcRenderer } from "electron";
 
 type Answer = { response?: any; error?: { name: string; message: string }; native?: true };
 
-/** Whether this frame may ask: a site's own page may, another site's frame in it only where the page allows it. */
+type Policy = { allowsFeature(name: string): boolean };
+
+/** Whether this frame may ask: a site's own page may, another site's frame in it only where the page allows it (its
+ * `allow` attribute). Chromium has the frame's policy in place from the frame's first script, cross-site frames too. */
 function allowed(create: boolean): boolean {
-  const { featurePolicy } = document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } };
-  return featurePolicy?.allowsFeature(`publickey-credentials-${create ? "create" : "get"}`) ?? window.top === window;
+  const { permissionsPolicy, featurePolicy } = document as Document & { permissionsPolicy?: Policy; featurePolicy?: Policy };
+  return (permissionsPolicy ?? featurePolicy)?.allowsFeature(`publickey-credentials-${create ? "create" : "get"}`) ?? window.top === window;
 }
 
 // A frame that may not ask keeps the browser's own, which refuses by itself.
@@ -24,6 +27,28 @@ if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
       return btoa(Array.from(view, (byte) => String.fromCharCode(byte)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     };
     const known = (list: PublicKeyCredentialDescriptor[] = []) => Array.from(list, ({ id }) => ({ id: text(id) }));
+    // The extensions a phone or a security key answers, their bytes in base64url as WebAuthn's JSON has them.
+    type Salts = { first: BufferSource; second?: BufferSource };
+    type Extensions = {
+      credProps?: boolean;
+      largeBlob?: { support?: string; read?: boolean; write?: BufferSource };
+      prf?: { eval?: Salts; evalByCredential?: Record<string, Salts> };
+    };
+    const salts = ({ first, second }: Salts) => ({ first: text(first), ...(second && { second: text(second) }) });
+    const extensionsJson = ({ credProps, largeBlob, prf }: Extensions) => ({
+      ...(credProps && { credProps: true }),
+      ...(largeBlob && {
+        largeBlob: { support: largeBlob.support, read: largeBlob.read, ...(largeBlob.write && { write: text(largeBlob.write) }) },
+      }),
+      ...(prf && {
+        prf: {
+          ...(prf.eval && { eval: salts(prf.eval) }),
+          ...(prf.evalByCredential && {
+            evalByCredential: Object.fromEntries(Object.entries(prf.evalByCredential).map(([id, given]) => [id, salts(given)])),
+          }),
+        },
+      }),
+    });
 
     const creation = ({ challenge, rp, user, pubKeyCredParams, excludeCredentials, authenticatorSelection, extensions }: PublicKeyCredentialCreationOptions) => ({
       challenge: text(challenge),
@@ -37,18 +62,26 @@ if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
         requireResidentKey: !!authenticatorSelection?.requireResidentKey,
         userVerification: authenticatorSelection?.userVerification,
       },
-      extensions: { credProps: !!extensions?.credProps },
+      extensions: extensionsJson((extensions ?? {}) as Extensions),
     });
-    const request = ({ challenge, rpId, allowCredentials, userVerification }: PublicKeyCredentialRequestOptions) => ({
+    const request = ({ challenge, rpId, allowCredentials, userVerification, extensions }: PublicKeyCredentialRequestOptions) => ({
       challenge: text(challenge),
       rpId,
       allowCredentials: known(allowCredentials),
       userVerification,
+      extensions: extensionsJson((extensions ?? {}) as Extensions),
     });
 
     // The browser's own classes can't be made by a script, so an answer is an object of that class with its members on it.
     const made = (type: { prototype: object }, members: object) =>
       Object.create(type.prototype, Object.fromEntries(Object.entries(members).map(([name, value]) => [name, { value, enumerable: true, configurable: true }])));
+    // What `getClientExtensionResults()` gives: bytes as ArrayBuffers, where `toJSON()` keeps them base64url.
+    const outputs = (given: any) => {
+      const results = structuredClone(given ?? {});
+      if (typeof results.largeBlob?.blob === "string") results.largeBlob.blob = bytes(results.largeBlob.blob);
+      for (const salt of ["first", "second"]) if (typeof results.prf?.results?.[salt] === "string") results.prf.results[salt] = bytes(results.prf.results[salt]);
+      return results;
+    };
     const credential = (answer: any) => {
       const { response } = answer;
       const clientDataJSON = bytes(response.clientDataJSON);
@@ -58,7 +91,7 @@ if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
         rawId: bytes(answer.rawId),
         type: answer.type,
         authenticatorAttachment: answer.authenticatorAttachment,
-        getClientExtensionResults: () => structuredClone(answer.clientExtensionResults),
+        getClientExtensionResults: () => outputs(answer.clientExtensionResults),
         toJSON: () => structuredClone(answer),
         response: response.attestationObject
           ? made(AuthenticatorAttestationResponse, {
@@ -121,6 +154,8 @@ if (allowed(false) || allowed(true)) contextBridge.executeInMainWorld({
         relatedOrigins: false,
         userVerifyingPlatformAuthenticator: true,
         "extension:credProps": true,
+        "extension:largeBlob": true,
+        "extension:prf": true,
       }),
     });
   },

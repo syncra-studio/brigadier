@@ -3,8 +3,11 @@
 //! line. It ends with its answer, on `cancel`, or with its stdin, and the system lets Bluetooth and the key go then.
 
 mod ctap;
+mod extensions;
+mod large_blobs;
 mod noise;
 mod phone;
+mod pin_protocol;
 mod usb;
 
 use brigadier::browser::passkeys::{Ask, Refusal};

@@ -1,7 +1,8 @@
 //! A passkey on a phone or tablet (CTAP 2.2's hybrid transport, the standard QR code): the phone scans the code and
 //! proves over Bluetooth that it is near, then both meet at the tunnel server its maker runs, encrypted end to end.
 
-use super::ctap::{Asked, Map, at, bytes, decode, encode, map, named, text};
+use super::ctap::{Asked, Map, at, bytes, decode, encode, map, text};
+use super::extensions::{Extras, Info};
 use super::noise::{Handshake, Line, derive, new_key};
 use super::{failed, random, status, tell};
 use aes_gcm::aes::Aes256;
@@ -199,10 +200,19 @@ fn command(socket: &mut Socket, line: &mut Line, command: &[u8]) -> Result<Vec<u
     }
 }
 
-/// Whether the phone says it can check its owner: `{4: {uv: true}}` in what it tells of itself.
-fn verifies(first: &[u8]) -> bool {
-    let info = decode(first).and_then(|m| decode(bytes(at(&m, 1))?));
-    info.is_some_and(|info| named(at(&info, 4), "uv") == Some(&Cbor::Bool(true)))
+/// What the phone tells of itself first: `{1: getInfo}`.
+fn info(first: &[u8]) -> Info {
+    let info = decode(first).and_then(|m| bytes(at(&m, 1)).map(Info::new));
+    info.unwrap_or_default()
+}
+
+/// A command whose answer is only for an extension: its CBOR, or nothing where the phone turned it down.
+fn extra(socket: &mut Socket, line: &mut Line, ask: &[u8]) -> Result<Option<Vec<u8>>, Refusal> {
+    let reply = command(socket, line, ask)?;
+    Ok(reply
+        .split_first()
+        .filter(|(status, _)| **status == 0)
+        .map(|(_, cbor)| cbor.to_vec()))
 }
 
 pub fn answer(rt: &Runtime, asked: &Asked) -> Result<Value, Refusal> {
@@ -245,15 +255,39 @@ pub fn answer(rt: &Runtime, asked: &Asked) -> Result<Value, Refusal> {
         Handshake::start(&identity, &drawn(&secret, &signal, Use::Handshake)?)?;
     send(&mut socket, hello)?;
     let mut line = handshake.finish(&identity, &receive(&mut socket)?)?;
-    let verify = verifies(&line.decrypt(&receive(&mut socket)?)?);
+    let mut extras = Extras::new(&asked.ask)?;
+    extras.info = info(&line.decrypt(&receive(&mut socket)?)?);
+    // Whether the phone can check its owner.
+    let verify = extras.info.option("uv");
+    let members = decode(asked.command(verify, &extras)?.get(1..).unwrap_or_default());
+    if let Some(ask) = members.and_then(|m| extras.probe(&m))
+        && let Some(reply) = extra(&mut socket, &mut line, &ask)?
+    {
+        extras.probed(&reply);
+    }
+    if let Some(ask) = extras.agreement()
+        && let Some(reply) = extra(&mut socket, &mut line, &ask)?
+    {
+        extras.agreed(&reply);
+    }
     status("confirm_phone");
-    let reply = command(&mut socket, &mut line, &asked.command(verify)?)?;
+    let reply = command(&mut socket, &mut line, &asked.command(verify, &extras)?)?;
+    if let Some((0, answer)) = reply.split_first() {
+        extras.answered(answer);
+        let mut last = None;
+        while let Some(ask) = extras.next(last.as_deref()) {
+            last = extra(&mut socket, &mut line, &ask).unwrap_or_default();
+        }
+    }
     if let Ok(bye) = line.encrypt(&[0]) {
         let _ = send(&mut socket, bye);
     }
     let _ = socket.close(None);
     match reply.split_first() {
-        Some((0, answer)) => asked.answer(answer, &["hybrid", "internal"], asked.discoverable()),
+        Some((0, answer)) => {
+            let transports = ["hybrid", "internal"];
+            asked.answer(answer, &transports, asked.discoverable(), &extras.results)
+        }
         Some((status, _)) => Err(asked.refused(*status)),
         None => Err(lost()),
     }

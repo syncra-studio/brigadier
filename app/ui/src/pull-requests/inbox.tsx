@@ -19,7 +19,7 @@ import { Login } from "../projects/settings";
 import { useStored } from "../sidebar/sidebar";
 import { age, PrRowItems } from "./row-menu";
 import { openPrPage, pastedRef, pinned, type PrRow } from "./route";
-import { fetchScopes, SCOPES_TTL_MS, type Scopes, scopesCache, SECTIONS, useSections, type View } from "./sections";
+import { fetchScopes, SCOPES_TTL_MS, type Scopes, scopesCache, SECTIONS, useFresh, useSections, type View } from "./sections";
 
 /*
  * The Pull Requests page's list tab [D241 D243]: Open / Closed, the filter menu (which sections show, and the view), a
@@ -55,6 +55,7 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const set = (next: Partial<Filters>) => setFilters({ ...filters, ...next });
   const [view, setView] = useStored<View>("pullRequests.view", "detailed");
   const pinnedRows = pinned.use();
+  const fresh = useFresh();
   const show = filters.show ?? "all";
   // Merged PRs live under Closed: a kept Merged state, from before Open or Closed, and Show's Recently merged read as Closed.
   const state: State = filters.state === "closed" || (filters.state as string) === "merged" || show === "merged" ? "closed" : "open";
@@ -69,14 +70,14 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other); Pinned first.
   const seen = new Set<string>();
   // Closed with the merged, as Recently merged is; none while words search.
-  const pinnedHere = pinnedRows.filter((row) => {
+  const pinnedHere = fresh(pinnedRows).filter((row) => {
     if (words || (row.state !== "open") !== (state === "closed")) return false;
     return inProject(row, project);
   });
   const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
-    const rows = got?.prs.filter((row) => !seen.has(row.ref) && seen.add(row.ref));
+    const rows = got && fresh(got.prs, got.okAt).filter((row) => !seen.has(row.ref) && seen.add(row.ref));
     return { id: each.id, title: each.title, rows, more: !!got?.next, error: got?.error ?? null };
   });
   const sections = [...pins, ...found];
@@ -322,17 +323,21 @@ export function inProject(row: PrRow, project: Scopes["projects"][number] | unde
 
 /** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
 export function useScopes(): Scopes | null {
-  const { daemon } = useDaemon();
+  const { daemon, projects } = useDaemon();
   // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
   const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);
+  // Read again as projects come, past the cache when the last read missed one, as the live folders do.
+  const ids = (projects ?? []).map((each) => each.id).join(" ");
+  const shown = scopesCache?.value ?? scopes;
+  const fresh = !!shown && (projects ?? []).some((each) => !shown.projects.some((one) => one.id === each.id));
   useEffect(() => {
     if (!daemon) return;
-    if (scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) {
+    if (!fresh && scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) {
       if (scopes !== scopesCache.value) setScopes(scopesCache.value);
       return;
     }
     let live = true;
-    void fetchScopes().then((next) => {
+    void fetchScopes(fresh).then((next) => {
       if (!live) return;
       // Unread, the menus offer All alone and the search still goes.
       setScopes(next ?? scopes ?? { accounts: [], projects: [] });
@@ -340,8 +345,8 @@ export function useScopes(): Scopes | null {
     return () => {
       live = false;
     };
-  }, [daemon]);
-  return scopesCache?.value ?? scopes;
+  }, [daemon, ids]);
+  return shown;
 }
 
 /** `value` once it has held still for 400ms, as the sidebar's search waits. */

@@ -297,8 +297,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   return (
     <>
       <HomeView
-        // Drawn again on another draft's words: the composer reads `initial` as it mounts.
-        key={key}
         review={draft.review && prName(draft.review)}
         // Its project is looked up first: until then it can't start.
         projects={draft.review && reviewIn === undefined ? undefined : projects}

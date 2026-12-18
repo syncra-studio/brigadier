@@ -7,7 +7,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
-import { Segmented } from "../components/segmented";
+import { Select } from "../components/select";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
@@ -21,7 +21,7 @@ import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, readAccounts, refreshProviders, removeAccount, setAtLimit, useAccounts, useNow } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, activeLimits, primaryLimit } from "./usage";
-import { AT_LIMIT, type AtLimit, atLimit, SWITCH_ASKS, accountName, activePlan, inUseOf, visibleAccounts } from "../../../shared/accounts";
+import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, atLimit, SWITCH_ASKS, accountName, activePlan, inUseOf, visibleAccounts } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
@@ -187,41 +187,9 @@ function Overview({
     <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
       <SettingsSection title="Fallback" setting="Fallback">
         <SettingsCard>
-          <SettingsRow
-            label="Auto-continue at limit"
-            description={value === "wait" ? "Pause and wait for the limit to reset." : "Keep working automatically when an account runs out."}
-            error={failed.agents}
-          >
-            <Switch
-              checked={value !== "wait"}
-              disabled={!online}
-              aria-label="Auto-continue at limit"
-              onCheckedChange={(on) => onAtLimit(on ? "accounts" : "wait")}
-            />
+          <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents}>
+            <Select label={AT_LIMIT.label} value={value} options={AT_LIMIT_OPTIONS} align="end" disabled={!online} onChange={(to) => onAtLimit(to)} />
           </SettingsRow>
-          {value !== "wait" && (
-            <SettingsRow
-              label="Continue using"
-              description={
-                value === "switch"
-                  ? "Try other accounts first, then move to the next agent in Routing."
-                  : "Use another signed-in account for the same agent."
-              }
-            >
-              <Segmented
-                label="Continue using"
-                value={value === "switch" ? "switch" : "accounts"}
-                disabled={!online}
-                fill
-                className="w-auto"
-                options={[
-                  { value: "accounts", label: "Same agent" },
-                  { value: "switch", label: "Any agent" },
-                ]}
-                onChange={(next) => onAtLimit(next)}
-              />
-            </SettingsRow>
-          )}
         </SettingsCard>
       </SettingsSection>
 

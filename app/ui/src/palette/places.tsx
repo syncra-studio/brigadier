@@ -22,7 +22,7 @@ import { closeSettings, openSettings, openSettingsRoute } from "../settings/shel
 import { TabIcon, tabName } from "../shell/other-tab";
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
-import { setSpaceHere, spaceHere } from "../sidebar/here";
+import { goSpace, setSpaceHere, spaceHere } from "../sidebar/here";
 import { leavePlace } from "../sidebar/in-place";
 import { PARTS, showPane } from "../sidebar/library";
 import { LiveIcon } from "../sidebar/live";
@@ -121,7 +121,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     })),
     ...spaces.list
       .filter((each) => each.id !== here)
-      .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => setSpaceHere(each.id) })),
+      .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => goSpace(each.id) })),
     // The project in front first, as its General is listed with nothing typed.
     ...projects
       .toSorted((a, b) => Number(b === front) - Number(a === front))
@@ -134,8 +134,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
         typed: project !== front || id !== "project",
         run: () => openProject(project.id, id),
       }))),
-    // Usage is an app page already, above.
-    ...SETTINGS_PAGES.filter(({ id }) => !APP_PAGES.some((each) => each.page === id)).map(({ id, label, formerly, icon, tone }) => ({
+    ...SETTINGS_PAGES.map(({ id, label, formerly, icon, tone }) => ({
       id: `settings:${id}`,
       title: id === "general" ? "Settings" : label,
       also: ["settings", id === "general" ? label : "", ...(formerly ?? [])].join(" "),

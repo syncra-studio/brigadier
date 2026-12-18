@@ -40,7 +40,7 @@ let appAgent = "";
  * session's agent: service and shared workers only take this one. Before ready, so every session starts with it. */
 export function usePlainAgent(): void {
   appAgent = app.userAgentFallback;
-  app.userAgentFallback = appAgent.replace(/ (Electron|Brigadier)\/\S+/g, "").replace(/Chrome\/(\d+)[\d.]*/, "Chrome/$1.0.0.0");
+  app.userAgentFallback = appAgent.replace(/ (Electron|Brigadier((%20| )?Dev)?)\/\S+/g, "").replace(/Chrome\/(\d+)[\d.]*/, "Chrome/$1.0.0.0");
 }
 
 /** Before the window opens, so its page's will-attach-webview is guarded. `origin` is the app's page. */

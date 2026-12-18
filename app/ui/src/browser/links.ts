@@ -1,5 +1,6 @@
 import { onboarding } from "../onboarding/api";
 import { liveReviewChat, openPrPage, pastedRef, prInFront } from "../pull-requests/route";
+import { setHomeDraft } from "../home/start";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { HOME, openTab } from "../shell/tab-store";
@@ -54,9 +55,12 @@ export function openLink(url: string, { swap = false, session }: { swap?: boolea
   const target = swap ? (chosen === "brigadier" ? "system" : "brigadier") : chosen;
   const owner = session ?? sessionInFront();
   if (target === "brigadier" && owner) {
+    const toHome = !session && owner === HOME;
+    // A PR's review draft holds Home's tabs while it shows: Home's own take the tab, else it goes as the draft does.
+    if (toHome && prInFront() !== null) setHomeDraft({ review: undefined });
     openTab(owner, "browser", url);
     // Home's tab opened from another page (Pull Requests…): Home comes to the front to show it.
-    if (!session && owner === HOME) (leavePlace(), (window.location.hash = ""));
+    if (toHome) (leavePlace(), (window.location.hash = ""));
   } else window.brigadier?.openLink(url);
 }
 

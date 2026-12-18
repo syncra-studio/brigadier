@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ask, useDaemonStatus, useOnline } from "../daemon";
+import { ask, useDaemonStatus, useOnline, useRows } from "../daemon";
 import { store } from "../onboarding/api";
-import { LOOK_MS, pullReads, type PullsFound } from "../../../shared/live-folders";
+import { freshRows, type LivePull, LOOK_MS, prRowOf, pullReads, type PullsFound } from "../../../shared/live-folders";
+import type { PullRequest } from "../../../shared/pull-requests";
 import type { PrRow } from "./route";
 
 /* The searches behind the Pull Requests page's sections [D159 D262]. */
@@ -30,11 +31,45 @@ const cachedAt = new Map<string, number>();
 // Reads asked so far, and each view's newest to have landed whole: an older one that lands after it is dropped.
 let asks = 0;
 const landed = new Map<string, number>();
+// When each view last asked the host, so one on its way isn't asked again; one that failed takes it back.
+const askedAt = new Map<string, number>();
+// When a PR was last written to on its page: a read before it is stale.
+let wroteAt = 0;
+const writes = store(0);
+/** Each PR's last page read this run, as a row by its ref with when it was read: what's done there shows in the lists at once. */
+const seen = store<Record<string, { row: PrRow; at: number }>>({});
+
+/** PR page read `pr` as the lists' rows take it; one read no later than theirs is left. */
+export function sawPr(pr: PullRequest): void {
+  const row = prRowOf(pr);
+  const at = pr.checkedAtMs ?? 0;
+  if (!row) return;
+  const key = row.ref.toLowerCase();
+  const was = seen.get()[key];
+  if (!was || at > was.at) seen.set({ ...seen.get(), [key]: { row, at } });
+}
+
+/** A PR was written to on its page: the lists showing read again, the rest when next shown. */
+export function prWritten(): void {
+  wroteAt = Date.now();
+  writes.set(writes.get() + 1);
+}
+
+/** Rows with the newest word on each, as the live folders show them: a chat's watch read, or the PR page's last read. */
+export function useFresh(): (rows: PrRow[], readAt?: number | null) => LivePull[] {
+  const rows = useRows();
+  const pages = seen.use();
+  return useMemo(() => {
+    const chats = (rows ?? []).filter((row) => row.prs?.prs.length && !row.archived);
+    const read = Object.values(pages);
+    return (found: PrRow[], readAt: number | null = null) => freshRows(found, readAt, chats, read);
+  }, [rows, pages]);
+}
 
 /**
- * The sections' rows: the kept read at once when not yet in memory, then live if missing or stale; again on focus once
- * stale, and unconditionally on `again`. `flags` go with each read (`--as <login>`); a reply to queries or flags since
- * changed is dropped. `reading`: this view's is on its way.
+ * The sections' rows: the kept read at once, then live if missing or stale; the kept read again on focus and every minute
+ * while shown, live once stale, and unconditionally on `again` or a write on a PR's page. `flags` go with each read
+ * (`--as <login>`); a reply to queries or flags since changed is dropped. `reading`: this view's is on its way.
  */
 export function useSections(queries: string[], flags: string[] = []): { read: Read | null; reading: boolean; again: () => void } {
   const { daemon } = useDaemonStatus();
@@ -42,7 +77,6 @@ export function useSections(queries: string[], flags: string[] = []): { read: Re
   const [read, setRead] = useState<Read | null>(() => last.get(key) ?? null);
   // Each view's reads on their way.
   const [reads, setReads] = useState<Record<string, number>>({});
-  const at = useRef(0);
   const asking = useRef(key);
   asking.current = key;
   // Other queries or flags start from their own last read, or nothing: another view's rows aren't these.
@@ -62,36 +96,63 @@ export function useSections(queries: string[], flags: string[] = []): { read: Re
     const now = last.get(asked);
     if (!reply.ok) return !keptOnly && asked === asking.current && setRead({ found: now?.found ?? {}, error: String(reply.error) });
     const found = { ...(now?.found ?? {}) };
-    // A kept read only fills what isn't shown yet: it's never newer than this run's.
-    (reply.found as Found[]).forEach((each, i) => (keptOnly ? each && !found[askedQueries[i]!] : true) && (found[askedQueries[i]!] = each));
+    // A kept read fills what isn't shown yet, or takes the place of an older one (another window's read).
+    let changed = !keptOnly;
+    (reply.found as Found[]).forEach((each, i) => {
+      const query = askedQueries[i]!;
+      if (keptOnly && !(each && (each.okAt ?? 0) > (found[query]?.okAt ?? -1))) return;
+      found[query] = each;
+      changed = true;
+    });
+    if (!changed) return;
     last.set(asked, { found });
     if (asked === asking.current) setRead({ found });
   };
   const again = () => {
     if (!queries.length) return;
-    at.current = Date.now();
+    const was = askedAt.get(key) ?? 0;
+    askedAt.set(key, Date.now());
     const turn = ++asks;
     const snapshot = queries;
     const count = (by: number) => setReads((all) => ({ ...all, [key]: (all[key] ?? 0) + by }));
     count(1);
     ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags] }, (reply) => {
       count(-1);
+      // One that failed doesn't hold the next back: focus or the next look asks again.
+      if (!reply.ok || (reply.found as Found[]).some((each) => each?.error)) askedAt.set(key, was);
       if (reply.error !== "disconnected") land(key, snapshot, reply, turn);
     });
+  };
+  // Stale: asked, read whole and every section's read all older than a minute, or than the last write on a PR's page.
+  const stale = () => {
+    const found = last.get(key)?.found ?? {};
+    const okAt = Math.min(...queries.map((query) => found[query]?.okAt ?? 0));
+    const freshAt = Math.max(askedAt.get(key) ?? 0, cachedAt.get(key) ?? 0, okAt);
+    return freshAt <= wroteAt || Date.now() - freshAt > FRESH_MS;
   };
   useEffect(() => {
     if (!daemon || !queries.length) return;
     const snapshot = queries;
-    const hasMemory = last.has(key);
-    if (!hasMemory) {
-      ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags, "--kept"] }, (reply) => land(key, snapshot, reply));
-    }
-    const freshAt = cachedAt.get(key) ?? 0;
-    if (!hasMemory || Date.now() - freshAt >= FRESH_MS) again();
-    const focus = () => Date.now() - Math.max(at.current, cachedAt.get(key) ?? 0) > FRESH_MS && again();
-    addEventListener("focus", focus);
-    return () => removeEventListener("focus", focus);
+    const look = () =>
+      ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags, "--kept"] }, (reply) => {
+        if (reply.error === "disconnected") return;
+        land(key, snapshot, reply);
+        if (stale()) again();
+      });
+    look();
+    if (stale()) again();
+    const timer = setInterval(() => document.hidden || look(), LOOK_MS);
+    addEventListener("focus", look);
+    return () => (clearInterval(timer), removeEventListener("focus", look));
   }, [daemon, key]);
+  // A write on a PR's page: read again now.
+  const wrote = writes.use();
+  const heard = useRef(wrote);
+  useEffect(() => {
+    if (heard.current === wrote) return;
+    heard.current = wrote;
+    if (daemon) again();
+  }, [wrote]);
   return { read, reading: (reads[key] ?? 0) > 0, again };
 }
 
