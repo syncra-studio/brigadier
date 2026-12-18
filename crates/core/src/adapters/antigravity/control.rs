@@ -432,5 +432,6 @@ pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
     folders.push((home.join("config/skills"), String::new()));
     folders.push((home.join("antigravity-cli/skills"), String::new()));
     list.extend(files::skills_in(folders));
+    crate::library::unique(&mut list);
     list
 }

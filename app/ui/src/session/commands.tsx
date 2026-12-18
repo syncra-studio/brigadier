@@ -17,7 +17,7 @@ import { ROUTING_ROWS } from "../settings/routing";
 import { openSettings, openSettingsRoute } from "../settings/shell";
 import { leavePlace } from "../sidebar/in-place";
 import { HOME_DRAFT } from "./draft";
-import { type ListedCommand, listedCommand, typedChip } from "../../../shared/menus";
+import { type ListedCommand, listedCommand, typedChip, uniqueById } from "../../../shared/menus";
 import type { Draft } from "../components/composer/draft";
 import { useOwnCommands } from "./own-commands";
 import { urlOf } from "./files";
@@ -67,7 +67,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
 
   // The same array until the list changes: a new one each render re-ran the `/` menu, whose update re-rendered Home, and so on. `extra`'s length says what it holds.
   // Brigadier's tools first, so an agent's own command of the same name is the one typing it makes.
-  const all = useMemo(() => listed && [...TOOL_COMMANDS, ...listed, ...extra], [listed, extra.length]);
+  const all = useMemo(() => listed && uniqueById([...TOOL_COMMANDS, ...listed, ...extra]), [listed, extra.length]);
   const commands: Commands = {
     commands: all,
     onMenu: () => setOpened((times) => times + 1),

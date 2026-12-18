@@ -257,7 +257,9 @@ fn skills_off(spec: &Spec, open: &mut Value, names: &[String], home: &Path, cwd:
         .filter(|k| k["kind"] == "skill")
         .filter(|k| names.iter().any(|n| k["name"] == **n) || hidden.has(k))
         .filter(|k| hidden.has(k) || !given(k))
-        .filter_map(|k| brigadier_frames::canonical(k["path"].as_str()?).ok())
+        // Its namesakes in its other folders too, or `~/.agents/skills/<name>` lists it again.
+        .flat_map(|k| std::iter::once(&k["path"]).chain(k["also"].as_array().into_iter().flatten()))
+        .filter_map(|p| brigadier_frames::canonical(p.as_str()?).ok())
         .map(|p| format!("{{path = {}, enabled = false}}", json!(p)))
         .collect();
     if !off.is_empty() {

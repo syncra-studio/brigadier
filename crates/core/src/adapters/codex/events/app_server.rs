@@ -143,7 +143,10 @@ fn commands(list: &Value) -> Vec<Value> {
             json!({"name": k["name"], "description": k["description"], "kind": "skill",
             "path": k["path"], "instant": false})
         });
-    own().into_iter().chain(skills).collect()
+    let mut all: Vec<Value> = own().into_iter().chain(skills).collect();
+    // One skill in two of its folders comes twice: the first shows.
+    crate::library::unique(&mut all);
+    all
 }
 
 /// Whether a failed turn hit a usage limit.

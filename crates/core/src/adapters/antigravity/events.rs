@@ -372,6 +372,8 @@ fn commands(d: &Value) -> Vec<Value> {
             "instant": instant,
         }));
     }
+    // Its own and the user's skill of one name both come: the first shows.
+    crate::library::unique(&mut out);
     out
 }
 

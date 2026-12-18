@@ -127,11 +127,12 @@ impl Hidden {
     }
 
     /// Whether a listed command is one of these: a skill of the user's, in a folder, by its name
-    /// or the folder's, which the library names it by. An agent's own, with no file, isn't, nor
-    /// Codex's, in `skills/.system` or its admin's `/etc/codex`.
+    /// or the folder's, which the library names it by; one an agent lists with no file (as a
+    /// command) by its name alone. Not Codex's, in `skills/.system` or its admin's `/etc/codex`.
     pub fn has(&self, k: &Value) -> bool {
-        let (name, Some(path)) = (plain_str(&k["name"]), k["path"].as_str()) else {
-            return false;
+        let name = plain_str(&k["name"]);
+        let Some(path) = k["path"].as_str() else {
+            return self.why(name).is_some();
         };
         let folder = (Path::new(path).parent().and_then(Path::file_name))
             .map_or(String::new(), |n| n.to_string_lossy().into_owned());
@@ -141,6 +142,12 @@ impl Hidden {
             && !path.starts_with("/etc/codex/")
             && self.why(name).or(self.why(&folder)).is_some()
     }
+}
+
+/// A command list with each name once, its first.
+pub fn unique(list: &mut Vec<Value>) {
+    let mut seen = std::collections::HashSet::new();
+    list.retain(|c| seen.insert(c["name"].to_string()));
 }
 
 /// The names of an agent's own servers the library found and holds off for `project`: off, or

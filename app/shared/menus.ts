@@ -52,7 +52,14 @@ type Ranked = { id: string; label: string; kind: CommandKind; library?: boolean;
 export const commandGroup = (command: { kind: CommandKind; library?: boolean }) => (command.kind === "skill" && !command.library ? "command" : command.kind);
 
 /** Commands matching `query`: a name typed whole first, then best first within each kind, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
-export function commandMatches<T extends Ranked>(commands: readonly T[], query: string): T[] {
+/** Each id once, its first: rows are keyed by id, and a key twice leaves stray rows behind. */
+export function uniqueById<T extends { id: string }>(list: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return list.filter((each) => !seen.has(each.id) && !!seen.add(each.id));
+}
+
+export function commandMatches<T extends Ranked>(all: readonly T[], query: string): T[] {
+  const commands = uniqueById(all);
   const order = { command: 0, tool: 1, skill: 2, mcp: 3, prompt: 4 };
   const group = (command: T) => (command.from ? `5 ${command.from}` : `${order[commandGroup(command)]}`);
   const names = (command: T) => [command.label, command.id, ...(command.aliases ?? []).map((alias) => `/${alias}`)];

@@ -59,9 +59,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // The project's kept list is the running login's: another login picked reads its own [D226].
     let at = kept(data, &backend, project.as_deref()).filter(|_| !login_picked);
     let mut commands = match (listed, &at) {
-        (Some(list), Some(at)) if keep => {
+        (Some(mut list), Some(at)) if keep => {
             // shortcut: written as it's asked for; a list no composer asks for stays stale until one does.
             fs::create_dir_all(at.parent().unwrap())?;
+            if let Some(l) = list.as_array_mut() {
+                core::library::unique(l);
+            }
             // By its path in the checkout: the project's other checkouts read the list too.
             let mut inside = list.clone();
             relative(&mut inside, run.as_ref().map_or("", |run| &run.cwd));
@@ -87,6 +90,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 json!(fixed.unwrap_or_default())
             }),
     };
+    // Each name once, its first, a list kept before this held too: the menu keys rows by name.
+    if let Some(l) = commands.as_array_mut() {
+        core::library::unique(l);
+    }
     // Nor is it running yet: its instant ones (compact) have no conversation to act on [D210].
     if let Some(l) = commands.as_array_mut().filter(|_| picked) {
         l.retain(|c| c["instant"] != true);
