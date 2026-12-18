@@ -64,7 +64,7 @@ export function ProjectsPane({ shown, spaces, active, offline, onOpen, onRename,
   }, [chosenKey]);
   const open = (each: Space) => {
     if (each.project!.out_of_sidebar) void keepInSidebar(each.project!, true);
-    onSpace(each.id);
+    onSpace(seen.ofProject(each.project!));
     onClose();
   };
   const toggle = (each: Space) => void keepInSidebar(each.project!, Boolean(each.project!.out_of_sidebar));

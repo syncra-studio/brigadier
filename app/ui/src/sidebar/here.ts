@@ -37,3 +37,21 @@ export const useSpaceHere = () =>
     (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
     spaceHere,
   );
+
+/** What a space showed when the window last left it: `chat`, or Home (null); and its Home's project (null: Chats'). */
+export type Left = { chat: string | null; project: string | null };
+const LEFT = "sidebar.left";
+let left: Record<string, Left> = JSON.parse(sessionStorage.getItem(LEFT) ?? localStorage.getItem(LEFT) ?? "{}");
+export const leftIn = (space: string): Left | undefined => left[space];
+/** Keeps what `space` shows; null forgets it, as a deleted space goes. */
+export function keepLeft(space: string, change: Partial<Left> | null): void {
+  const { [space]: was, ...rest } = left;
+  left = change ? { ...rest, [space]: { ...(was ?? { chat: null, project: null }), ...change } } : rest;
+  sessionStorage.setItem(LEFT, JSON.stringify(left));
+  localStorage.setItem(LEFT, JSON.stringify(left));
+}
+
+/** A switch the user asked for (a swipe, a space's icon or key, Go to): the shell's, which brings back what it last showed. */
+let switcher: (id: string) => void = setSpaceHere;
+export const goSpace = (id: string) => switcher(id);
+export const switchesSpace = (to: (id: string) => void) => void (switcher = to);
