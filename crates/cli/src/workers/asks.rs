@@ -5,8 +5,10 @@
 //! the message; the user sees no card, and the worker's thread shows the ask and the answer.
 
 mod left;
+mod notes;
 mod quiet;
 pub(crate) use left::{bring_back, ready as built_goes, unbuilt, worktree};
+pub(crate) use notes::told_review_long;
 
 use super::result::{Res, open, path_of};
 use super::write_json;
@@ -61,7 +63,7 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     if !row["worker"].is_null() {
         user_waits(data, id, row["worker"]["kind"] == "needsYou");
         left::pass(data, id, row);
-        milestones(data, id, row);
+        notes::milestones(data, id, row);
     } else {
         quiet::pass(data, id, row);
     }
@@ -202,11 +204,9 @@ pub(crate) fn told_review_stuck(
     let Some(l) = link(data, wid) else {
         return Ok(());
     };
-    let who = if by.is_empty() {
-        String::new()
-    } else {
-        format!(" by {by}")
-    };
+    let who = (!by.is_empty())
+        .then(|| format!(" by {by}"))
+        .unwrap_or_default();
     let text = format!(
         "Worker {} ({wid}) has been stuck in review ({state}{who}) for {mins} min with nothing running; its result has not been delivered. Inspect with `brigadier read {wid}` or stop it with `brigadier stop {wid}`.",
         l.title
@@ -214,54 +214,9 @@ pub(crate) fn told_review_stuck(
     write(data, &l, wid, (id, "", W), text, "")
 }
 
-/// Worker `wid`'s lead's thread notes once as it passes 25, 60 and 120 min at work, and 2
-/// compactions in one conversation, where it stands; nothing stops it, and no lead turn is paid for it.
-fn milestones(data: &Path, wid: &str, row: &Value) {
-    let Some(l) = link(data, wid).filter(|l| row["running"] == true && l.review["of"].is_null())
-    else {
-        return;
-    };
-    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else {
-        return;
-    };
-    let mins = super::result::active(&f) / 60_000;
-    let (key, what) = match [120, 60, 25].into_iter().find(|m| mins >= *m) {
-        Some(m) if !path_of(data, &l.parent, wid, &format!("at{m}m")).exists() => {
-            (format!("at{m}m"), format!("has worked {m} min"))
-        }
-        _ if f.cycle.done >= 2 => (
-            format!("compacted{}", f.convs.len()),
-            format!("compacted {} times in one conversation", f.cycle.done),
-        ),
-        _ => return,
-    };
-    if path_of(data, &l.parent, wid, &key).exists() {
-        return;
-    }
-    let now = super::result::now(data, wid).unwrap_or_default();
-    let text = format!("Worker {} ({wid}) {what}: {now}.", l.title);
-    let id = format!("worker:{wid}:{key}");
-    let note = json!({"op": "note", "data": {"event": "account", "id": id, "text": text}});
-    if owner::call(data, &l.parent, note).is_ok() {
-        let _ = write(data, &l, wid, (&key, "", "noted"), text, "");
-    }
-}
-
-/// Tells worker `wid`'s lead once by `key` that its review runs long: `text`.
-pub(crate) fn told_review_long(data: &Path, wid: &str, key: &str, text: &str) -> io::Result<()> {
-    let Some(l) = link(data, wid) else {
-        return Ok(());
-    };
-    let text = format!(
-        "Worker {} ({wid}) is {text}. It goes on; go on with what you were doing.",
-        l.title
-    );
-    write(data, &l, wid, (key, "", W), text, "")
-}
-
 /// One ask's record in the parent's results, once: its file's id, the ask it names and its state:
 /// only a "written" one goes to the parent; a "noted" one only marks it said.
-fn write(
+pub(super) fn write(
     data: &Path,
     l: &super::Link,
     wid: &str,

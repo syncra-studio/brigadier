@@ -61,7 +61,9 @@ impl Thread {
         match kind {
             "note" if super::a2ui::noted(item) => self.a2ui_note(item),
             "text" | "text_delta" => self.said(item, kind, ts),
-            "unanswered" => self.open.iter_mut().for_each(|o| o.answer = None),
+            "unanswered" => self.open.iter_mut().for_each(|o| {
+                o.answer = o.answer.filter(|_| o.quiet);
+            }),
             "reasoning" => self.thought_done(str_of("text")),
             "reasoning_delta" => self.thought_delta(&str_of("text")),
             "output_delta" => self.output_delta(&turn, &str_of("id"), &str_of("text")),
