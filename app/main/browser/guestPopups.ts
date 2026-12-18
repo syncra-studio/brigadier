@@ -1,8 +1,9 @@
 // What a page's new windows become. A <webview> can't adopt a window that already has an opener, so there are
 // two kinds: window.open with features (a sign-in popup, say) is a real window that keeps window.opener and
 // postMessage, and anything else (target=_blank, window.open with no features) is a tab of the opener, with none.
-import { BrowserWindow, type HandlerDetails, type WebContents } from "electron";
+import { type BrowserWindow, type HandlerDetails, ipcMain, type WebContents, webContents } from "electron";
 
+import { fromAppPage } from "./appPage";
 import { watchGuest } from "./browserAgent";
 import { watchSiteActivity } from "./browserClearData";
 import { installGuestPasskeys } from "./browserPasskeys";
@@ -16,6 +17,28 @@ const tabGuest = new WeakMap<WebContents, WebContents>();
 
 /** The tab's guest a window came from; none for a tab's own. */
 export const openerTab = (contents: WebContents): WebContents | undefined => tabGuest.get(contents);
+
+/** The tabs' guests the user sees now with no agent holding them (the UI's pause.ts): only their popups show. */
+const seen = new Set<number>();
+/** Each tab's popups, by its guest's id. */
+const popups = new Map<number, Set<BrowserWindow>>();
+/** Popups opened unseen (a hidden or driven tab's): they show only while their tab is seen. */
+const held = new WeakSet<BrowserWindow>();
+
+/** The app's page tells which of its tabs the user sees, so a hidden or driven tab's popup can't cover the app. */
+export function installGuestPopups(): void {
+  ipcMain.on("brigadier:tab-seen", (event, guest: unknown, shows: unknown) => {
+    const tab = typeof guest === "number" ? webContents.fromId(guest) : undefined;
+    if (!fromAppPage(event) || !tab || tab.hostWebContents?.id !== event.sender.id || seen.has(tab.id) === (shows === true)) return;
+    if (shows === true) seen.add(tab.id);
+    else seen.delete(tab.id);
+    for (const window of popups.get(tab.id) ?? []) {
+      if (!held.has(window)) continue;
+      if (shows === true) window.show();
+      else window.hide();
+    }
+  });
+}
 
 export const webOrBlank = (url: string) => /^https?:/.test(url) || url === "about:blank" || url === "";
 
@@ -48,12 +71,11 @@ export function installGuest(contents: WebContents): void {
       openAsTab(contents, details.url);
       return { action: "deny" };
     }
-    const host = (tabGuest.get(contents) ?? contents).hostWebContents;
-    const parent = host ? BrowserWindow.fromWebContents(host) : null;
+    // No parent: on macOS that pins it above the whole app, in every space, shown or not.
     return {
       action: "allow",
       overrideBrowserWindowOptions: {
-        ...(parent ? { parent } : {}),
+        show: seen.has((tabGuest.get(contents) ?? contents).id),
         fullscreenable: false,
         // The opener's session comes by itself, so the popup is signed in as its tab is.
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, webviewTag: false, webSecurity: true, allowRunningInsecureContent: false },
@@ -70,6 +92,7 @@ function adopt(window: BrowserWindow, opener: WebContents): void {
   installGuest(page);
   watchGuest(page);
   tellWindow(window, tab);
+  track(window, tab);
   // A popup has no address bar: its title always says whose page this is, which a sign-in needs.
   const title = (text: string) => {
     let site = "";
@@ -83,6 +106,29 @@ function adopt(window: BrowserWindow, opener: WebContents): void {
     title(text);
   });
   page.on("did-navigate", () => title(page.getTitle()));
+}
+
+/** Keeps an unseen tab's popup hidden, even from the page's focus(), and closes it with its tab. */
+function track(window: BrowserWindow, tab: WebContents): void {
+  const id = tab.id;
+  if (!window.isVisible()) held.add(window);
+  if (held.has(window) && seen.has(id)) window.show();
+  const unseen = () => {
+    if (held.has(window) && !seen.has(id) && !window.isDestroyed()) window.hide();
+  };
+  window.on("show", unseen);
+  window.on("focus", unseen);
+  const mine = popups.get(id) ?? new Set<BrowserWindow>();
+  if (!popups.has(id)) {
+    popups.set(id, mine);
+    tab.once("destroyed", () => {
+      popups.delete(id);
+      seen.delete(id);
+      for (const popup of mine) if (!popup.isDestroyed()) popup.destroy();
+    });
+  }
+  mine.add(window);
+  window.once("closed", () => mine.delete(window));
 }
 
 /** Tells the page hosting the tab of its window, so the tab's agent can work in it (the UI's windows.ts). */

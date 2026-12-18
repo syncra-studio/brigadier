@@ -5,7 +5,7 @@ import { guardFocus, userComposing } from "./focus-guard";
 import { agentPage, focusPage, loadPage, pageBounds, setPageAwake } from "./layer";
 import { dropOverlay, glideTo, pressAt, raiseShield } from "./overlay";
 import { takeBackTab } from "./give";
-import { devToolsOpen, driverOf, isPaused, userUsed } from "./pause";
+import { devToolsOpen, driverOf, isPaused, tellSeen, userUsed } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 type Answer = Record<string, unknown>;
@@ -253,6 +253,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
 export async function agentDrive(id: string, on: boolean, resumed = false, stale = () => false): Promise<void> {
   if (!on) {
     dropOverlay(id, true);
+    tellSeen(id);
     setPageAwake(id, false);
     const page = maybePage(id);
     if (!page || stale()) return;
@@ -269,6 +270,7 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
   raiseShield(id, element, pageBounds(id), () => {
     // Take over: the tab is the user's until they hand it back, and so is the keyboard.
     dropOverlay(id);
+    tellSeen(id);
     userUsed(id);
     element.focus();
   }, ({ x, y, deltaX, deltaY }) => void agent({ call: "wheel", guest: page.guest, x, y, deltaX, deltaY }), () => {
@@ -276,6 +278,7 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
     const owner = driverOf(id);
     if (owner) takeBackTab(owner.session, id);
   });
+  tellSeen(id);
   if (!resumed) return;
   // Continue: the hold comes back as it was, and refs from before the user's turn mean nothing now.
   await agent({ call: "attach", guest: page.guest });
