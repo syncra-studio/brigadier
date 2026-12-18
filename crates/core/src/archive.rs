@@ -218,7 +218,7 @@ pub(crate) fn words(dir: &Path, e: &Entry, max: usize) -> String {
 }
 
 /// An entry carrying what it pasted, so search and read find it.
-fn pasted(dir: &Path, mut e: Entry) -> Entry {
+pub fn pasted(dir: &Path, mut e: Entry) -> Entry {
     if !e.pasted.is_empty() {
         e.text = words(dir, &e, PASTE);
     }
