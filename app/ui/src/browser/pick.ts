@@ -66,10 +66,13 @@ export const scrollOf = (id: string) => call<Scroll>("scroll", id);
 export const wheelOn = (id: string, at: { x: number; y: number; deltaX: number; deltaY: number }) => void call("wheel", id, at).catch(() => {});
 export const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
 
-/** An element in Design mode as it is now: its inline and computed styles, its words if it holds only words, its box on screen. */
-export type Designed = { inline: Record<string, string>; computed: Record<string, string>; text: string | null; box: BrowserBounds };
-/** Sets `styles` inline on node `node` ("" takes one off) and `text` as its words, live on the page, and reads it back. */
-export const designOn = (id: string, node: number, styles: Record<string, string> = {}, text?: string) => call<Designed>("design", id, { node, styles, text });
+/** An element in Design mode as it is now: its computed styles, its words if it holds only words, its box on screen. */
+export type Designed = { computed: Record<string, string>; text: string | null; box: BrowserBounds };
+/**
+ * Node `node` as it was, then the whole edit so far on it, live on the page: `styles` inline and `text` as its words;
+ * and reads it back. `end`: "restore" puts it back for good, "keep" leaves the edit, added to the chat.
+ */
+export const designOn = (id: string, node: number, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") => call<Designed>("design", id, { node, styles, text, end });
 
 /** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. */
 function chatOf(id: string): string | null {
