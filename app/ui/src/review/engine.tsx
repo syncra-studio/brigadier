@@ -43,7 +43,8 @@ export async function warmDiffs(): Promise<void> {
  * The theme paints its own near-black; the diff sits on the tab's background instead. A picked range's fill stops at
  * its lines: the box, notes and hunk bars under them don't take it.
  */
-const ON_TAB = `pre { --diffs-bg: var(--color-background) !important; background-color: var(--color-background) !important; }
+const ON_TAB = `:host { color-scheme: inherit; }
+pre { --diffs-bg: var(--color-background) !important; background-color: var(--color-background) !important; }
 :is([data-line-annotation], [data-gutter-buffer=annotation])[data-selected-line] { --diffs-computed-selected-line-bg: var(--diffs-computed-diff-line-bg) !important; }`;
 
 /**
@@ -76,7 +77,7 @@ export default function PierreDiff<T>({
   const options = useMemo<FileDiffOptions<T, undefined>>(
     () => ({
       theme: THEMES,
-      // The page's color-scheme picks one (theme.css's light scheme).
+      // The page's color-scheme picks one (theme.css's light scheme); ON_TAB makes the host inherit it.
       themeType: "system",
       preferredHighlighter: HIGHLIGHTER,
       disableFileHeader: true,
