@@ -68,7 +68,7 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   const pins = words ? [] : [{ id: "pinned", title: "Pinned", rows: fresh(pinnedRows).filter((row) => (row.state === "open") === (state === "open") && inProject(row, project) && seen.add(row.ref)) }];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
-    return { id: each.id, title: each.title, rows: got && fresh(got.prs).filter((row) => !seen.has(row.ref) && seen.add(row.ref)), error: got?.error ?? null, issue: got?.authIssue };
+    return { id: each.id, title: each.title, rows: got && fresh(got.prs, got.okAt).filter((row) => !seen.has(row.ref) && seen.add(row.ref)), error: got?.error ?? null, issue: got?.authIssue };
   });
   const sections = [...pins, ...found];
   // A pinned PR read again keeps its row as it is now, as the inbox does.
