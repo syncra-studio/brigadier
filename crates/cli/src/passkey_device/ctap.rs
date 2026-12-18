@@ -1,5 +1,6 @@
 //! CTAP2 as a phone and a security key both speak it: the request in CBOR, and the answer turned into WebAuthn's.
 
+use super::extensions::Extras;
 use super::failed;
 use brigadier::browser::passkeys::{
     Ask, Created, ES256, Known, Refusal, created, signed, spki, unb64,
@@ -34,6 +35,15 @@ fn fields<const N: usize>(members: [(&str, Cbor); N]) -> Cbor {
 
 pub fn text(text: &str) -> Cbor {
     Cbor::Text(text.to_owned())
+}
+
+pub fn int(n: impl Into<i128>) -> Cbor {
+    Cbor::Integer(n.into())
+}
+
+/// A command whose answer only an extension needs: none where its members can't be written.
+pub fn request(number: u8, members: Map) -> Option<Vec<u8>> {
+    Some([vec![number], encode(members).ok()?].concat())
 }
 
 pub fn encode(map: Map) -> Result<Vec<u8>, Refusal> {
@@ -100,7 +110,7 @@ impl Asked {
     }
 
     /// The command for a phone, its first byte the command's number. `verify`: the phone can check its owner.
-    pub fn command(&self, verify: bool) -> Result<Vec<u8>, Refusal> {
+    pub fn command(&self, verify: bool, extras: &Extras) -> Result<Vec<u8>, Refusal> {
         let options = &self.ask.options;
         let hash = Cbor::Bytes(self.hash());
         let mut wants = Map::new();
@@ -146,6 +156,7 @@ impl Asked {
             let key = if self.ask.create { 7 } else { 5 };
             members.insert(Cbor::Integer(key), Cbor::Map(wants));
         }
+        extras.add(&mut members);
         Ok([vec![number], encode(members)?].concat())
     }
 
@@ -177,13 +188,14 @@ impl Asked {
         })
     }
 
-    /// The device's answer as the page gets it. `transports` are how the site can ask for the passkey again, and
-    /// `discoverable` whether a new one was asked to sign in by itself.
+    /// The device's answer as the page gets it. `transports` are how the site can ask for the passkey again,
+    /// `discoverable` whether a new one was asked to sign in by itself, and `extensions` what its extensions gave.
     pub fn answer(
         &self,
         reply: &[u8],
         transports: &[&str],
         discoverable: bool,
+        extensions: &Value,
     ) -> Result<Value, Refusal> {
         let unread = || failed("The device's answer can't be read.");
         let reply = decode(reply).ok_or_else(unread)?;
@@ -214,6 +226,7 @@ impl Asked {
                 user,
                 &self.client_data,
                 false,
+                extensions.clone(),
             ));
         }
         // rpIdHash 32, flags 1, count 4, the maker's id 16, the id's length 2, the id, then its key.
@@ -235,13 +248,17 @@ impl Asked {
             // A key's model stays private, as the `none` attestation promises.
             data[37..53].fill(0);
         }
+        let mut results = self.ask.created_extensions(discoverable);
+        if let (Some(results), Some(given)) = (results.as_object_mut(), extensions.as_object()) {
+            results.extend(given.clone());
+        }
         let new = Created {
             id: &data[55..end],
             auth_data: &data,
             alg,
             spki,
             transports,
-            extensions: self.ask.created_extensions(discoverable),
+            extensions: results,
         };
         Ok(created(&new, &self.client_data))
     }

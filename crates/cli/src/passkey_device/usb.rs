@@ -1,6 +1,7 @@
 //! A passkey on a USB security key, through `webauthn-authenticator-rs`: waiting for the key, its PIN and its touch.
 
 use super::ctap::{Asked, CREATE, GET, decode, encode, text};
+use super::extensions::{Extras, INFO, Info};
 use super::{failed, status, tell};
 use brigadier::browser::passkeys::Refusal;
 use futures::StreamExt;
@@ -23,13 +24,23 @@ use webauthn_rs_proto::AuthenticatorTransport;
 /// The time a second key already plugged in has to turn up beside the first.
 const TOGETHER: Duration = Duration::from_millis(300);
 
-/// The key, its requests and answers passing through here for the two things the library leaves out: asking for a
-/// passkey that signs in by itself (`rk`), and whose account an answer is for.
-#[derive(Debug)]
+/// The key, its requests and answers passing through here for what the library leaves out: asking for a passkey
+/// that signs in by itself (`rk`), whose account an answer is for, and the site's extensions.
 struct Key {
     token: USBToken,
     discoverable: Arc<AtomicBool>,
     reply: Arc<Mutex<Vec<u8>>>,
+    extras: Arc<Mutex<Extras>>,
+}
+
+impl std::fmt::Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.token.fmt(f)
+    }
+}
+
+fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[async_trait::async_trait]
@@ -47,19 +58,41 @@ impl Token for Key {
     ) -> Result<Vec<u8>, WebauthnCError> {
         let number = cbor.first().copied().unwrap_or_default();
         let mut command = cbor.to_vec();
-        if number == CREATE && self.discoverable.load(Relaxed) {
-            let mut members = decode(&cbor[1..]).ok_or(WebauthnCError::Cbor)?;
-            let wants =
-                (members.entry(Cbor::Integer(7))).or_insert_with(|| Cbor::Map(Default::default()));
-            if let Cbor::Map(wants) = wants {
-                wants.insert(text("rk"), Cbor::Bool(true));
+        let asks = matches!(number, CREATE | GET);
+        if asks {
+            let agreement = lock(&self.extras).agreement();
+            // A key that won't share a key signs in all the same, without the PRF.
+            if let Some(ask) = agreement
+                && let Ok(reply) = self.token.transmit_raw(&ask, ui).await
+            {
+                lock(&self.extras).agreed(&reply);
             }
+            let mut members = decode(&cbor[1..]).ok_or(WebauthnCError::Cbor)?;
+            if number == CREATE && self.discoverable.load(Relaxed) {
+                let wants = (members.entry(Cbor::Integer(7)))
+                    .or_insert_with(|| Cbor::Map(Default::default()));
+                if let Cbor::Map(wants) = wants {
+                    wants.insert(text("rk"), Cbor::Bool(true));
+                }
+            }
+            lock(&self.extras).add(&mut members);
             command.truncate(1);
             command.extend(encode(members).map_err(|_| WebauthnCError::Cbor)?);
         }
         let reply = self.token.transmit_raw(&command, ui).await?;
-        if matches!(number, CREATE | GET) {
-            *self.reply.lock().unwrap_or_else(|e| e.into_inner()) = reply.clone();
+        if number == INFO {
+            lock(&self.extras).info = Info::new(&reply);
+        }
+        if asks {
+            *lock(&self.reply) = reply.clone();
+            lock(&self.extras).answered(&reply);
+            let mut last = None;
+            loop {
+                let Some(ask) = lock(&self.extras).next(last.as_deref()) else {
+                    break;
+                };
+                last = self.token.transmit_raw(&ask, ui).await.ok();
+            }
         }
         Ok(reply)
     }
@@ -78,9 +111,10 @@ impl Token for Key {
 }
 
 /// What the key needs from its owner, told once each time it changes.
-#[derive(Debug)]
 struct Owner {
     pins: Mutex<mpsc::Receiver<String>>,
+    /// Where the PIN given goes too, for a token that writes the key's blob store.
+    extras: Arc<Mutex<Extras>>,
     /// Why the last PIN wasn't taken.
     wrong: Mutex<Option<&'static str>>,
     said: Mutex<&'static str>,
@@ -95,12 +129,19 @@ impl Owner {
     }
 }
 
+impl std::fmt::Debug for Owner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Owner")
+    }
+}
+
 impl UiCallback for Owner {
     fn request_pin(&self) -> Option<String> {
         *self.said.lock().ok()? = "pin_required";
         let wrong = self.wrong.lock().ok()?.take();
         tell(json!({"event": "status", "status": "pin_required", "message": wrong}));
         let pin = self.pins.lock().ok()?.recv().ok();
+        lock(&self.extras).pin.clone_from(&pin);
         self.say("touch_key");
         pin
     }
@@ -201,13 +242,16 @@ pub fn answer(rt: &Runtime, asked: &Asked, pins: mpsc::Receiver<String>) -> Resu
     let token = (rt.block_on(plugged(&transport, &mut events))).map_err(refused)?;
     let reply = Arc::new(Mutex::new(vec![]));
     let rk = Arc::new(AtomicBool::new(false));
+    let extras = Arc::new(Mutex::new(Extras::new(&asked.ask)?));
     let key = Key {
         token,
         discoverable: rk.clone(),
         reply: reply.clone(),
+        extras: extras.clone(),
     };
     let owner = Owner {
         pins: Mutex::new(pins),
+        extras: extras.clone(),
         wrong: Mutex::new(None),
         said: Mutex::new("insert_key"),
     };
@@ -246,15 +290,16 @@ pub fn answer(rt: &Runtime, asked: &Asked, pins: mpsc::Receiver<String>) -> Resu
                 key.perform_auth(asked.hash(), options, 0).map(drop)
             }
         };
-        let raw = std::mem::take(&mut *reply.lock().unwrap_or_else(|e| e.into_inner()));
+        let raw = std::mem::take(&mut *lock(&reply));
+        let results = lock(&extras).results.clone();
         match done {
             Err(e) => match again(&e) {
-                Some(wrong) => *owner.wrong.lock().unwrap_or_else(|e| e.into_inner()) = Some(wrong),
+                Some(wrong) => *lock(&owner.wrong) = Some(wrong),
                 // The library wants an answer to name its passkey; a key may leave out the only one asked for.
                 None if raw.is_empty() => return Err(refused(e)),
-                None => return asked.answer(&raw, &["usb"], discoverable),
+                None => return asked.answer(&raw, &["usb"], discoverable, &results),
             },
-            Ok(()) => return asked.answer(&raw, &["usb"], discoverable),
+            Ok(()) => return asked.answer(&raw, &["usb"], discoverable, &results),
         }
     }
 }
