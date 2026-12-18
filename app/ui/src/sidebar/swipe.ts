@@ -22,6 +22,16 @@ const cross = (gesture: { near: number }, near: number) => {
   tap();
 };
 const clamp = (n: number, min = 0, max = 1) => Math.min(Math.max(n, min), max);
+/**
+ * A flick a lift would commit, -1 leftward, 1 rightward, 0 none: a lift at >= `SWIPE.vel` once the fingers moved 5% of
+ * `width` its way, kept till it falls under half that or turns, so a wobble around it taps once. A quick flick lands
+ * short of half, so the tap comes with it, fingers still down, not after the lift.
+ */
+const flickOf = (held: number, x: number, vel: number, width: number) => {
+  const way = Math.sign(vel);
+  if (Math.abs(vel) >= SWIPE.vel && way * x >= 0.05 * width) return way;
+  return held && way === held && Math.abs(vel) >= SWIPE.vel / 2 ? held : 0;
+};
 // Untucked Library width (calc(var(--spacing) * 104.5) = 26.125rem), used on frame 0 before React untucks the strip.
 const PANE_REM = 26.125;
 // Circumference of the r=12.25 progress ring SVG circle (2π * 12.25).
@@ -48,6 +58,8 @@ type SpaceGesture = {
   lo: number; hi: number; toLibrary: boolean; toNew: boolean;
   /** The page a lift would land on now (-1 the Library, count New project); Arc taps when it changes, fingers still down. */
   near: number;
+  /** The flick a lift would commit now (`flickOf`). */
+  flick: number;
   tintScrub: Animation | null; tintKey: string;
 };
 
@@ -233,14 +245,15 @@ export function useSpaceSwipe(
       const hi = inLibrary ? 0 : clamp(from + 1, 0, maxP);
       gestureRef.current = {
         baseAt: cur.at, slideW, startP, startPage, libW, p: startP, page: startPage, damped: 0, paged: inLibrary, armed: false, tintScrub: null, tintKey: "",
-        lo, hi, toLibrary: inLibrary || from === 0, toNew: !inLibrary && from >= maxP, near: inLibrary ? -1 : from,
+        lo, hi, toLibrary: inLibrary || from === 0, toNew: !inLibrary && from >= maxP, near: inLibrary ? -1 : from, flick: 0,
       };
       holdTrack(startP);
       return true;
     },
-    move: (x) => {
+    move: (x, vel) => {
       const gesture = gestureRef.current;
       if (!gesture) return;
+      gesture.flick = flickOf(gesture.flick, x, vel, gesture.slideW);
       const { count: n, scrub: scrubPage, newStep: ns } = latest.current;
       const maxP = Math.max(n - 1, 0);
       // One continuous coordinate: positive enters Library past space 0; negative moves into spaces [0, maxP].
@@ -254,7 +267,7 @@ export function useSpaceSwipe(
         holdTrack(0);
         scrubTint(gesture, 0);
         scrubPage(gesture.page);
-        cross(gesture, gesture.page > SWIPE.page ? -1 : 0);
+        cross(gesture, (gesture.flick || (gesture.page > SWIPE.page ? 1 : -1)) > 0 ? -1 : 0);
         return;
       }
       if (gesture.paged && gesture.page > 0) {
@@ -288,7 +301,9 @@ export function useSpaceSwipe(
       gesture.p = clamp(spaceP, gesture.lo, gesture.hi);
       holdTrack(gesture.p);
       scrubTint(gesture, gesture.p);
-      cross(gesture, Math.round(gesture.p));
+      // Where a lift lands now, as `end` works it out: a flick's next one its way, else the nearest.
+      const { p, lo, hi, flick } = gesture;
+      cross(gesture, flick < 0 ? clamp(Math.floor(p + 1e-4) + 1, lo, hi) : flick > 0 ? clamp(Math.ceil(p - 1e-4) - 1, lo, hi) : Math.round(p));
     },
     end: (x, vel) => {
       const gesture = gestureRef.current;
@@ -300,6 +315,8 @@ export function useSpaceSwipe(
         const flickOpen = vel >= SWIPE.vel;
         const flickClose = vel <= -SWIPE.vel;
         const openLib = flickOpen || (!flickClose && gesture.page > SWIPE.page);
+        // A flick quicker than its tap: late, but felt if a finger's still down.
+        if (openLib && gesture.near !== -1) tap();
         cur.setLibrary(openLib, { how: openLib && !flickOpen ? SPRINGS.librarySlow : SPRINGS.library });
         springTrack(gesture.p, 0, SPRINGS.swipe);
         settleTint(gesture, 0, SPRINGS.swipe);
@@ -335,6 +352,7 @@ export function useSpaceSwipe(
         target = clamp(Math.round(gesture.p), 0, maxP);
       }
       target = clamp(target, gesture.lo, gesture.hi);
+      if (target !== cur.at && target !== gesture.near) tap();
       springTrack(gesture.p, target, SPRINGS.swipe);
       settleTint(gesture, target, SPRINGS.swipe);
       if (target !== cur.at) {
@@ -430,22 +448,23 @@ export function useLibrarySwipe(area: RefObject<HTMLElement | null>) {
   const { open, library, setLibrary, scrub, pageAt } = useSidebar();
   const latest = useRef({ open, library, setLibrary, scrub, pageAt });
   latest.current = { open, library, setLibrary, scrub, pageAt };
-  const active = useRef<{ startPage: number; width: number; near: number } | null>(null);
+  const active = useRef<{ startPage: number; width: number; near: number; flick: number } | null>(null);
   useSideways(area, {
     start: (dx) => {
       const cur = latest.current;
       const el = area.current;
       const live = cur.pageAt();
       if (!cur.open || (!cur.library && live <= 0.01) || (cur.library && live >= 0.99 && dx >= 0) || !el) return false;
-      active.current = { startPage: live, width: libraryWidth(el, false), near: live > SWIPE.page ? 1 : 0 };
+      active.current = { startPage: live, width: libraryWidth(el, false), near: live > SWIPE.page ? 1 : 0, flick: 0 };
       return true;
     },
-    move: (x) => {
+    move: (x, vel) => {
       const gesture = active.current;
       if (!gesture) return;
       const page = clamp(gesture.startPage + x / gesture.width);
       latest.current.scrub(page);
-      cross(gesture, page > SWIPE.page ? 1 : 0);
+      gesture.flick = flickOf(gesture.flick, x, vel, gesture.width);
+      cross(gesture, (gesture.flick || (page > SWIPE.page ? 1 : -1)) > 0 ? 1 : 0);
     },
     end: (x, vel) => {
       const gesture = active.current;
