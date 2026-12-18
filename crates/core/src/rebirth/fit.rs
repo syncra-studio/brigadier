@@ -123,14 +123,19 @@ pub fn line(spec: &Spec, f: &Fold) -> u64 {
 }
 
 /// The window and price cliff a fresh conversation on `to` runs under, on `model` where one was
-/// picked: the window as the fold last read it on the same model, else its list's.
+/// picked (else the list's default): the window as the fold last read it on the same model, else
+/// its list's.
 pub(super) fn fit_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> Fit {
     let runs = as_run(spec, f, to, None).model;
     let same = to == backend(spec, f) && model.is_none_or(|m| runs.as_deref() == Some(m));
     let read = (f.context.as_ref()).and_then(|c| c["window"].as_u64().filter(|_| same));
     let model = model.map(String::from).or(runs);
-    let w = read.or_else(|| window(spec, to, model.as_deref()?));
-    (w, model.and_then(|m| adapters::cliff(to, &m)))
+    // No model picked: the list's default, as `net` reads it.
+    let row = (read.is_none() || model.is_none()).then(|| listed(spec, to, model.as_deref()));
+    let row = row.flatten().unwrap_or_default();
+    let w = read.or(row["window"].as_u64());
+    let m = model.or_else(|| row["id"].as_str().map(String::from));
+    (w, m.and_then(|m| adapters::cliff(to, &m)))
 }
 
 /// The renewal line a fresh conversation on `to` starts under, on `model` where one was picked.

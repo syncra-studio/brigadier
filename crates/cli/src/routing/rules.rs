@@ -250,7 +250,7 @@ pub(super) fn resolve_effort(
 /// - Otherwise the user pin in Routing (`entry_pin`) always wins over orchestrator `--effort`.
 /// - When on Auto (`entry_pin == None`), orchestrator's semantic `--effort` (`low|medium|high|max`)
 ///   maps cleanly onto `efforts` (or `None` when the model has no efforts); with none asked, the
-///   quick and debug jobs run low, others the model's default.
+///   quick jobs run low, debug ones medium, others the model's default.
 fn uncapped(
     m: &Value,
     explicit_model: bool,
@@ -303,10 +303,15 @@ fn uncapped(
     if is_review {
         return Ok((mapped("high"), "review_default"));
     }
-    let light = job.is_some_and(|j| [super::jobs::QUICK_ID, super::jobs::DEBUG_ID].contains(&j));
+    // A quick job runs light; a look into the codebase, at medium.
+    let light = match job {
+        Some(super::jobs::QUICK_ID) => Some("low"),
+        Some(super::jobs::DEBUG_ID) => Some("medium"),
+        _ => None,
+    };
     match asked_effort {
         Some(req) => Ok((mapped(req), "orchestrator")),
-        None if light => Ok((mapped("low"), "auto")),
+        None if let Some(e) = light => Ok((mapped(e), "auto")),
         None => Ok((
             default_effort
                 .map(String::from)
