@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
-import { AT_LIMIT, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, effectiveAccount, inUseOf, type Limit, limitsOf, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
+import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, effectiveAccount, inUseOf, type Limit, limitsOf, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
 import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
@@ -17,8 +17,6 @@ import { resetsWords, tone } from "./usage";
 
 const RADIUS = 5;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-const AT_LIMIT_OPTIONS = (Object.keys(AT_LIMIT.options) as AtLimit[]).map((value): { value: AtLimit; label: string; hint: string } => ({ value, ...AT_LIMIT.options[value] }));
-
 /**
  * The account list, where an agent has logins to pick from: `value` the picked one. `automatic` (Home) adds the
  * Automatic row, `value` undefined, naming the account it starts on now; a session runs on one login and has none.
@@ -78,7 +76,7 @@ function AccountRow({ checked, name, line, end, tip, disabled, onPick }: { check
 /**
  * The model picker's foot row for the agent browsed: its account (Automatic on Home, with the one it starts on), its
  * tightest limit as a ring and share, and a chevron. It opens the account menu beside the picker: each account with its
- * own usage to pick from, else the meters; then the at-a-limit choice and a link to Settings › Usage. A pick closes
+ * own usage to pick from, else the meters; then the at-a-limit choice and a link to Settings › Providers. A pick closes
  * only this menu. ← or Esc go back to the row, as `back` takes the focus again.
  */
 export function UsageFoot({ id, provider, model, usage, login, container, back, highlighted, onHover }: {
@@ -245,7 +243,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
               data-stop=""
               onClick={() => {
                 setOpen(false);
-                openSettings("usage");
+                openSettings("providers");
               }}
               className="mt-0.5 flex h-nav-row cursor-pointer items-center justify-between gap-2 rounded-menu-item px-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
             >

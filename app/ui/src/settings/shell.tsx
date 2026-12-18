@@ -246,8 +246,7 @@ export function SettingsNav({ current }: { current: string }) {
                         </NavRow>
                       </ContextMenuTrigger>
                       <ContextMenuContent>
-                        {/* Usage is an app page's pin already. */}
-                        <PinMenuItem place={page.id === "usage" ? { kind: "page", page: "usage" } : { kind: "settings", route: page.id, label: page.label }} />
+                        <PinMenuItem place={{ kind: "settings", route: page.id, label: page.label }} />
                       </ContextMenuContent>
                     </ContextMenu>
                 ))}

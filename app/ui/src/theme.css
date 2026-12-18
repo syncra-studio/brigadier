@@ -2466,14 +2466,17 @@
   }
 }
 /* The Library at the window's edge: its 104 rail, a hairline, then its bare pane as wide as what it shows: a list alone
-   (This Mac, Archive, Projects with none) 336; every other, one width so a tile changes nothing,
-   the list's 296 and a reading width, but never past 90% of the window with the rail. */
+   (This Mac, Archive, Projects with none) 336; Settings 90% of the window with the rail; every other, one width so a
+   tile changes nothing, the list's 296 and a reading width, but never past that 90%. */
 [data-library] {
   --library-pane-width: 21rem;
   --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
 }
 [data-library="page"] {
   --library-pane-width: min(calc(var(--spacing) * 74 + var(--container-reading)), max(21rem, calc(90vw - var(--spacing) * 28.5)));
+}
+[data-library="settings"] {
+  --library-pane-width: max(21rem, calc(90vw - var(--spacing) * 28.5));
 }
 /* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
 @utility library-rail {
@@ -3243,7 +3246,9 @@
   column-gap: var(--spacing);
   --row-height: attr(data-height px, 0px);
   height: var(--row-height);
-  transition: --row-height var(--duration-fold) var(--ease-enter);
+  &[data-ready] {
+    transition: --row-height var(--duration-fold) var(--ease-enter);
+  }
   & > :first-child {
     grid-area: 1 / 2;
     z-index: 1;
@@ -3273,7 +3278,9 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    transition: none;
+    &[data-ready] {
+      transition: none;
+    }
     &[data-grown] > [data-slot="composer-footer"] {
       animation: none;
     }

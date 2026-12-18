@@ -1,7 +1,7 @@
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { PIN_WORDS, type Place, findPin } from "../../../shared/pins";
-import { openLink } from "../browser/links";
+import { openLink, swapped } from "../browser/links";
 import { Button } from "../components/button";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
@@ -194,7 +194,7 @@ export function PrToolbar({
             <TooltipIconButton tooltip="Copy URL" look="toolbar" onClick={() => copyWithToast(pr.url, "link")}>
               <Link />
             </TooltipIconButton>
-            <TooltipIconButton tooltip={pr.host ? `Open on ${pr.host}` : "Open in browser"} look="toolbar" onClick={() => openLink(pr.url)}>
+            <TooltipIconButton tooltip={pr.host ? `Open on ${pr.host}` : "Open in browser"} look="toolbar" onClick={(event) => openLink(pr.url, { swap: swapped(event) })}>
               {(() => {
                 const brand = hostBrandOf(pr.host);
                 return brand ? <BrandMark brand={brand} /> : <ArrowUpRight />;

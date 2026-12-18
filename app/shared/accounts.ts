@@ -353,7 +353,10 @@ export const AT_LIMIT = {
   },
 } as const;
 
-/** Settings › Usage and the composer ring's popover words. */
+/** AT_LIMIT's choices, for its Select in Settings › Providers and the composer ring's popover. */
+export const AT_LIMIT_OPTIONS = (Object.keys(AT_LIMIT.options) as AtLimit[]).map((value): { value: AtLimit; label: string; hint: string } => ({ value, ...AT_LIMIT.options[value] }));
+
+/** The composer ring's popover words. */
 export const USAGE_WORDS = {
   title: "Usage",
   description: "Usage limits across your agents and what Brigadier does when an account runs out.",

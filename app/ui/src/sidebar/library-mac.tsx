@@ -1,21 +1,25 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { readAccounts, useAccounts, useNow } from "../accounts/api";
 import { primaryLimit, resetsWords, tone } from "../accounts/usage";
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
+import { useSidebar } from "../components/sidebar";
 import { Select } from "../components/select";
+import { Switch } from "../components/switch";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { UsageBar } from "../components/usage-bar";
 import { Plus } from "../icons";
 import { readAgents, useAgents } from "../onboarding/api";
-import { setSetting, useSettings } from "../settings/api";
+import { useDaemon } from "../daemon";
+import { lidHint, lidShown, seenSlept, setLid, setSetting, type Settings, useLid, useSettings } from "../settings/api";
 import { GENERAL_ROWS, useSave } from "../settings/general";
 import { SettingsSection } from "../settings/parts";
 import { type Account, accountName, limitsOf, visibleAccounts } from "../../../shared/accounts";
-import { KEEP_AWAKE } from "../../../shared/settings";
+import { KEEP_AWAKE, sleptLine } from "../../../shared/settings";
+import { useLibrary } from "./library";
 import { UpdatesRow } from "./updates";
 
 /*
@@ -27,18 +31,48 @@ export function MacPane({ onSettings }: { onSettings: (route: string) => void })
   const save = useSave();
   return (
     <div className="app-no-drag scroll-edge-fade hide-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-2.5">
-      <Block title="Usage" onMore={() => onSettings("usage")}>
+      <Block title="Usage" onMore={() => onSettings("providers")}>
         <UsageRows onAdd={() => onSettings("providers")} />
       </Block>
       <Block title="Keep awake" onMore={() => onSettings("general")}>
         <SettingsRow label="This computer" error={save.error ?? error}>
           {settings && <Select label={GENERAL_ROWS.keepAwake.label} value={settings.awake} options={KEEP_AWAKE} onChange={(value) => save.run(() => setSetting("awake", value))} />}
         </SettingsRow>
+        {settings && <LidRows settings={settings} />}
       </Block>
       <Block title="Updates" onMore={() => onSettings("general")}>
         <UpdatesRow />
       </Block>
     </div>
+  );
+}
+
+/** With the lid closed too, and a night it slept on low battery, as Settings › General shows them. */
+function LidRows({ settings }: { settings: Settings }) {
+  const save = useSave();
+  const lid = useLid();
+  const slept = useDaemon().lid?.slept;
+  // Seen once the pane is left or its window closes, as Settings marks it; never while it's kept hidden.
+  const { library } = useSidebar();
+  const shown = useLibrary().pane === "mac" && library;
+  useEffect(() => {
+    if (!slept || !shown) return;
+    const seen = () => seenSlept(slept.at);
+    addEventListener("pagehide", seen);
+    return () => {
+      removeEventListener("pagehide", seen);
+      seen();
+    };
+  }, [slept?.at, shown]);
+  return (
+    <>
+      {lidShown(lid.state) && (
+        <SettingsRow label={GENERAL_ROWS.lidClosed.label} description={lidHint(settings, lid)} error={save.error}>
+          <Switch aria-label={GENERAL_ROWS.lidClosed.label} checked={settings.awake_lid} disabled={lid.settingUp} onCheckedChange={(on) => save.run(() => setLid(on))} />
+        </SettingsRow>
+      )}
+      {slept && <SettingsRow label={sleptLine(slept)} />}
+    </>
   );
 }
 

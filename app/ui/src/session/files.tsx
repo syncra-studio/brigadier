@@ -122,12 +122,13 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   const { all } = useSyncExternalStore(subscribe, () => filesOf(owner));
   const { tiles: shownTiles } = useSyncExternalStore(subscribe, () => filesOf(draft));
   const files = { all, tiles: shownTiles };
-  const shown = useRef(files.tiles);
+  // Another draft's tiles shown (Home on another project) aren't a change to keep: only one within a draft is.
+  const shown = useRef({ draft, tiles: files.tiles });
   useEffect(() => {
-    if (shown.current === files.tiles) return;
-    shown.current = files.tiles;
-    onTiles?.(files.tiles);
-  }, [files.tiles]);
+    const was = shown.current;
+    shown.current = { draft, tiles: files.tiles };
+    if (was.draft === draft && was.tiles !== files.tiles) onTiles?.(files.tiles);
+  }, [draft, files.tiles]);
   const [results, setResults] = useState<Mentions["results"]>(null);
   const asked = useRef<string | null>(null);
   // After a restart, the draft's files come back from Rust's folder, by their ids.

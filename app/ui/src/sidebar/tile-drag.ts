@@ -1,7 +1,7 @@
 import { type DragEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useDragEnd } from "./drop";
-import { fadeAway, land, tileMove } from "./motion";
+import { fadeAway, grab, land, tileMove } from "./motion";
 
 // Tiles that move by drag, the rest sliding to make room: the favorites (pin-drag.ts) and the spaces (space.tsx). Each is
 // its list's child of `data-tile-slot`, holding the tile that moves.
@@ -81,6 +81,8 @@ export function useTileDrag<T extends { id: string }>(
 ) {
   const nav = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
+  // Taken by a handle inside its tile: how far the tile's centre is from the pointer, which picks the slot it's over.
+  const aim = useRef({ x: 0, y: 0 });
   const [lift, setLift] = useState<Lift<T> | null>(null);
   const from = lift ? items.findIndex((each) => each.id === lift.id) : -1;
   const moving = lift?.item ?? items[from];
@@ -88,7 +90,7 @@ export function useTileDrag<T extends { id: string }>(
   const laid = moving && lift!.at >= 0 ? rest.toSpliced(lift!.at, 0, moving) : rest;
   const out = lift && lift.at < 0 ? items[from] : undefined;
   useTileMotion(nav);
-  const drop = () => ((dragging.current = null), hold?.(null), setLift(null));
+  const drop = () => ((dragging.current = null), (aim.current = { x: 0, y: 0 }), hold?.(null), setLift(null));
   useDragEnd(lift !== null, drop);
 
   const liftTo = (next: Lift<T>) => {
@@ -102,15 +104,13 @@ export function useTileDrag<T extends { id: string }>(
     if (!next || !nav.current) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
-    // Past the list's edges, in a zone larger than it, its nearest.
-    const list = nav.current.getBoundingClientRect();
-    const x = Math.min(Math.max(event.clientX, list.left), list.right - 1);
-    const y = Math.min(Math.max(event.clientY, list.top), list.bottom - 1);
+    // Past the tiles' edges, the list's padding or a zone larger than it, its nearest.
+    const boxes = [...nav.current.children].map((slot) => slot.getBoundingClientRect());
+    const shown = boxes.filter((box) => box.height > 0);
+    const x = Math.min(Math.max(event.clientX + aim.current.x, Math.min(...shown.map((box) => box.left))), Math.max(...shown.map((box) => box.right)) - 1);
+    const y = Math.min(Math.max(event.clientY + aim.current.y, Math.min(...shown.map((box) => box.top))), Math.max(...shown.map((box) => box.bottom)) - 1);
     // Each takes the half of the 8px gap beside it; one a filter emptied, none.
-    const over = [...nav.current.children].findIndex((slot) => {
-      const box = slot.getBoundingClientRect();
-      return box.height > 0 && x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4;
-    });
+    const over = boxes.findIndex((box) => box.height > 0 && x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4);
     // The slot under the pointer, one after the tiles being the end; off them all, where it was, or the end once back from off.
     const most = next.item ? items.length : items.length - 1;
     const at = over >= 0 ? Math.min(Math.max(over - lead, 0), most) : next.at >= 0 ? next.at : most;
@@ -134,6 +134,7 @@ export function useTileDrag<T extends { id: string }>(
     drop();
   };
 
+  /** On a tile's slot, or on a handle inside its tile, which then drags the whole tile, its centre picking the slot. */
   const tileDrag = (item: T) => ({
     draggable: true,
     onDragStart: (event: DragEvent) => {
@@ -141,8 +142,20 @@ export function useTileDrag<T extends { id: string }>(
       hold?.(item);
       event.dataTransfer.setData(type, item.id);
       event.dataTransfer.effectAllowed = "move";
-      // Emptied once the drag has its picture of the tile.
-      requestAnimationFrame(() => dragging.current === item.id && setLift({ id: item.id, at: items.indexOf(item) }));
+      const handle = event.currentTarget as HTMLElement;
+      const tile = handle.dataset.tileSlot === undefined ? handle.closest<HTMLElement>("[data-tile-slot] > *") : null;
+      const box = tile?.getBoundingClientRect();
+      const held = box && { x: event.clientX - box.x, y: event.clientY - box.y };
+      if (tile && box && held) {
+        event.dataTransfer.setDragImage(tile, held.x, held.y);
+        aim.current = { x: box.width / 2 - held.x, y: box.height / 2 - held.y };
+      }
+      // Emptied once the drag has its picture of the tile; a handle's tile lands from where it's held.
+      requestAnimationFrame(() => {
+        if (dragging.current !== item.id) return;
+        if (tile && held) Object.assign(grab, { el: tile, ...held });
+        setLift({ id: item.id, at: items.indexOf(item) });
+      });
     },
     onDragEnd: drop,
   });

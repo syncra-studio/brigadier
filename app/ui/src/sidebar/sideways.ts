@@ -34,8 +34,8 @@ function scrollsSideways(from: EventTarget | null, limit: HTMLElement, deltaX: n
 type SidewaysHandlers = {
   /** Called on the first horizontal movement of a trackpad gesture; return true to own it. */
   start: (dx: number) => boolean;
-  /** Called on each .changed event with accumulated scaled displacement `x` (pt, rightward positive). */
-  move: (x: number) => void;
+  /** Called on each .changed event with accumulated scaled displacement `x` (pt, rightward positive) and the velocity a lift now would have. */
+  move: (x: number, vel: number) => void;
   /** Called on .ended with total scaled displacement `x` and release velocity `vel` (scaled pt / 16.67 ms frame). */
   end: (x: number, vel: number) => void;
   /** Called on .cancelled: snap back cleanly without changing space. */
@@ -170,7 +170,7 @@ export function useSideways(area: RefObject<HTMLElement | null>, on: SidewaysHan
           }
           samples.push({ t: timestamp, x });
           while (samples.length > 2 && timestamp - samples[0]!.t > VEL_WINDOW_MS) samples.shift();
-          latest.current.move(x);
+          latest.current.move(x, releaseVelocity(timestamp));
         }
         return;
       }
@@ -227,7 +227,7 @@ export function useSideways(area: RefObject<HTMLElement | null>, on: SidewaysHan
       }
       samples.push({ t: event.timeStamp, x });
       while (samples.length > 2 && event.timeStamp - samples[0]!.t > VEL_WINDOW_MS) samples.shift();
-      latest.current.move(x);
+      latest.current.move(x, releaseVelocity(event.timeStamp));
       clearTimeout(fallbackTimer);
       fallbackTimer = window.setTimeout(() => {
         if (mode === "active") finishActive(performance.now());
