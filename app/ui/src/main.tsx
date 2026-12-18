@@ -45,7 +45,7 @@ import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, Sett
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { spaceGround, spaceScheme, systemLight } from "./sidebar/space-mark";
+import { spaceGround, spaceScheme, useSystemLight } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, spaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { leavePlace } from "./sidebar/in-place";
 import type { SessionRow } from "./sidebar/words";
@@ -71,12 +71,6 @@ const onHash = (listener: () => void) => {
   return () => window.removeEventListener("hashchange", listener);
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
-// The system going light or dark, for a space whose mode is auto.
-const onScheme = (listener: () => void) => {
-  const query = matchMedia("(prefers-color-scheme: light)");
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
-};
 
 // The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and a night's morning.
 if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
@@ -280,7 +274,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
-  const light = useSyncExternalStore(onScheme, systemLight);
+  const light = useSystemLight();
   const leaving = useLeaving();
   const elsewhere = useElsewhere();
   const switched = useRef<string | null>(null);
