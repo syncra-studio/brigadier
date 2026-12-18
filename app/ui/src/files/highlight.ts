@@ -4,7 +4,7 @@
  */
 
 /** A coloured piece of a line. */
-export type Token = { content: string; colour: string | undefined; italic: boolean };
+export type Token = { content: string; colour: string | undefined; light: string | undefined; italic: boolean };
 
 /** Text longer than this shows without colours, which would take too long to work out (the old cap). */
 export const HIGHLIGHT_CHARS = 300_000;
@@ -18,8 +18,10 @@ export async function highlight(text: string, path: string): Promise<Token[][] |
   const lang = getFiletypeFromFileName(path);
   if (lang === "text") return null;
   const shiki = await getSharedHighlighter({ themes: ["pierre-dark", "pierre-light"], langs: [lang], preferredHighlighter: HIGHLIGHTER });
-  // Both themes' colours, light-dark() letting the page's color-scheme pick one (theme.css's light scheme).
+  // Both themes' colours; theme.css's token-colour picks one by the page's color-scheme.
   return shiki
-    .codeToTokens(text, { lang, themes: { dark: "pierre-dark", light: "pierre-light" }, defaultColor: "light-dark()" })
-    .tokens.map((line) => line.map((token) => ({ content: token.content, colour: token.htmlStyle?.color, italic: token.htmlStyle?.["--shiki-dark-font-style"] === "italic" })));
+    .codeToTokens(text, { lang, themes: { dark: "pierre-dark", light: "pierre-light" }, defaultColor: false })
+    .tokens.map((line) =>
+      line.map((token) => ({ content: token.content, colour: token.htmlStyle?.["--shiki-dark"], light: token.htmlStyle?.["--shiki-light"], italic: token.htmlStyle?.["--shiki-dark-font-style"] === "italic" })),
+    );
 }

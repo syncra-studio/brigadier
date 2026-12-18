@@ -4096,9 +4096,10 @@
   width: calc(attr(data-digits type(<number>), 1) * 1ch + var(--spacing) * 8);
 }
 
-/* A highlighted token in the theme's own colour (data-colour, from shiki's pierre-dark) [D1059]. */
+/* A highlighted token in the theme's own colour (data-colour from shiki's pierre-dark, data-light from pierre-light,
+   picked by the page's color-scheme) [D1059]. */
 @utility token-colour {
-  color: attr(data-colour type(<color>), currentcolor);
+  color: light-dark(attr(data-light type(<color>), currentcolor), attr(data-colour type(<color>), currentcolor));
 }
 
 /* A message rail tick's line: its width grows by `data-grow` (0–1, the fisheye) toward the hovered size. */
