@@ -205,8 +205,13 @@ fn panel(data: &Path, me: &str, what: &str, behind: bool) -> Option<std::io::Res
                 id => terms.iter().find(|t| *t == id).cloned(),
             };
             let Some(id) = id else {
+                let what = if rest.is_empty() {
+                    "No terminal".into()
+                } else {
+                    format!("No terminal {rest}")
+                };
                 return no(format!(
-                    "No terminal {rest} is open here: `brigadier terminal list` lists them, `brigadier terminal open` opens one."
+                    "{what} is open here: `brigadier terminal list` lists them, `brigadier terminal open` opens one."
                 ));
             };
             go(["tabs", me, "select", &id].map(String::from).into())?;

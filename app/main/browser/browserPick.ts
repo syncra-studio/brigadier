@@ -218,8 +218,10 @@ export async function design(guest: WebContents, node: number, deviceScale = 1, 
       was.css === null ? el.removeAttribute("style") : el.setAttribute("style", was.css);
       if (leaf && was.text !== null) el.textContent = was.text;
     }
-    // The typed object model: a value the page can't take, half typed, leaves the property as it was.
-    for (const [name, value] of Object.entries(styles)) { try { el.attributeStyleMap.set(name, value); } catch {} }
+    // Style declarations support shorthands (padding, margin, gap, border-radius) and drop half-typed invalid values.
+    const base = (was ? was.css : before.css)?.trim();
+    const extra = Object.entries(styles).filter(([k, v]) => names.includes(k) && v && !/[;{}]/.test(v)).map(([k, v]) => k + ": " + v).join("; ");
+    if (extra) el.setAttribute("style", base ? base.replace(/;?\\s*$/, "; ") + extra : extra);
     if (leaf && typeof text === "string") el.textContent = text;
     const computed = getComputedStyle(el);
     return { before, computed: Object.fromEntries(names.map((n) => [n, computed.getPropertyValue(n)])), text: leaf ? el.textContent : null };
