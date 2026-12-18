@@ -412,6 +412,15 @@ pub(super) fn serve(
                 reply["re"] = re;
                 let _ = out.send(reply.to_string());
             }
+            // What the user sees in a session now, told to its agent with their next message.
+            "focus_set" => {
+                let id = req["session"].as_str().filter(|id| check_id(id).is_ok());
+                let dir = id.map(|id| brigadier_core::session_dir(data, id));
+                let ok = dir.filter(|d| d.is_dir()).is_some_and(|d| {
+                    brigadier_core::message::context::set(&d, req["focus"].clone()).is_ok()
+                });
+                let _ = out.send(json!({"re": re, "ok": ok}).to_string());
+            }
             // The composer's `@` menu, from the rows this daemon holds [D2010].
             "mention" => {
                 let rows = lock(state).rows.clone();

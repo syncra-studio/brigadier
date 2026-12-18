@@ -103,7 +103,7 @@ export function ReviewTab(props: ReviewTabProps) {
   const label = props.picked ?? scopes.find((entry) => entry.value === scope)?.label(review?.base ?? null);
 
   return (
-    <div data-slot="review-tab" className="flex min-h-0 flex-1 flex-col bg-background">
+    <div data-slot="review-tab" data-split={split || undefined} className="flex min-h-0 flex-1 flex-col bg-background">
       <div className="flex h-panel-header shrink-0 items-center gap-1 border-b border-border px-2">
         {props.onScope && (
           <DropdownMenu modal={false}>

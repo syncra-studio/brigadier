@@ -62,6 +62,8 @@ const subscribe = (listener: () => void) => {
 };
 
 export const useBrowserPage = (id: string): BrowserPage | undefined => useSyncExternalStore(subscribe, () => pages.get(id));
+/** Every page's change, for the focus the app tells its agents (shell/focus.ts). */
+export const subscribePages = subscribe;
 export const browserPage = (id: string): BrowserPage | undefined => pages.get(id);
 
 /** Bumped on every change, so a reader of all the pages draws again. */
