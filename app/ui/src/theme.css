@@ -2264,6 +2264,9 @@
   flex-wrap: wrap;
   gap: calc(var(--spacing) * 2);
   container-type: inline-size;
+  /* The column's gap above it (sidebar.tsx gap-2.5) is its own, so a drop there stays on it as it grows. */
+  margin-top: calc(var(--spacing) * -2.5);
+  padding-top: calc(var(--spacing) * 2.5);
   & > * {
     --tiles-most: 4;
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
@@ -2281,10 +2284,9 @@
       --tiles-most: 1;
     }
   }
-  /* With none shown, still a place to drop one, taking no more room than the column's gap (sidebar.tsx gap-2.5). */
+  /* With none shown, still a place to drop one: the gap above, and none below. */
   &:not(:has(> :not([hidden]))) {
-    min-height: calc(var(--spacing) * 2.5);
-    margin-block: calc(var(--spacing) * -2.5);
+    margin-bottom: calc(var(--spacing) * -2.5);
   }
   /* A dragged tile's slot stays empty while it follows the pointer. */
   & > [data-lifted] > * {
