@@ -195,8 +195,9 @@ impl Thread {
         let at = self.add(row);
         self.streaming = streaming.then_some(at);
         // The turn's answer is its last text, unless its CLI marks that text as said on the way
-        // (Codex's commentary) or its turn as having none (Claude's empty result) [D6].
-        if let Some(o) = self.open.as_mut().filter(|_| item["commentary"] != true) {
+        // (Codex's commentary) or its turn as having none (Claude's empty result) [D6]. A quiet
+        // turn's hidden text never takes the answer from the block's real reply [D329].
+        if let Some(o) = (self.open.as_mut()).filter(|o| item["commentary"] != true && !o.quiet) {
             o.answer = Some(at as u64 + 1);
         }
     }

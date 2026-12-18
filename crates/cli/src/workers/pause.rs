@@ -48,6 +48,8 @@ fn pause(data: &Path, top: &str, wid: &str) -> Value {
     let mark = |paused: bool| -> io::Result<Value> {
         let (root, _) = place(data, wid);
         let _family = family_lock(data, &root)?;
+        // Under its queue lock too, as every change to its link, so no other change is lost.
+        let _queue = crate::queue::hold(&dir)?;
         let mut l = link(data, wid).ok_or_else(|| io::Error::other("the worker has ended"))?;
         l.paused = paused;
         write_json(&dir.join("worker.json"), &l)?;
@@ -95,7 +97,7 @@ fn resume(data: &Path, wid: &str) -> Value {
     let Ok(_family) = family_lock(data, &root) else {
         return refuse("Couldn't resume the worker");
     };
-    let Some(mut l) = link(data, wid).filter(|l| l.paused) else {
+    let Some(l) = link(data, wid).filter(|l| l.paused) else {
         return json!({"ok": true});
     };
     let dir = core::session_dir(data, wid);
@@ -122,9 +124,13 @@ fn resume(data: &Path, wid: &str) -> Value {
         }
     };
     // Only the continue reports back, once what was held went before it: one result at the end.
-    l.report = vec![cid];
-    (l.paused, l.last) = (false, Value::Null);
-    if let Err(e) = write_json(&dir.join("worker.json"), &l) {
+    // Read again under its queue lock: a review or a peer may have changed it meanwhile.
+    let wrote = crate::queue::hold(&dir).and_then(|_queue| {
+        let mut l = link(data, wid).unwrap_or(l);
+        (l.report, l.paused, l.last) = (vec![cid], false, Value::Null);
+        write_json(&dir.join("worker.json"), &l)
+    });
+    if let Err(e) = wrote {
         return refuse(&e.to_string());
     }
     match crate::queue::release(&dir) {

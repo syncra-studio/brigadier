@@ -115,13 +115,13 @@ fn known(data: &Path) -> BTreeSet<String> {
 }
 
 pub(super) fn open(data: &Path, pid: &str) {
-    let mut open = OPEN.lock().unwrap();
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     open.get_or_insert_with(|| known(data)).insert(pid.into());
 }
 
 /// Clears the cached end snapshot for `wid` so the next pass re-checks its results and review.
 pub(super) fn recheck(wid: &str) {
-    if let Some(seen) = SEEN.lock().unwrap().as_mut() {
+    if let Some(seen) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         seen.remove(wid);
     }
 }
@@ -147,7 +147,7 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
         row["worker"]["review"],
     ]);
     {
-        let mut seen = SEEN.lock().unwrap();
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
         if seen
             .get_or_insert_with(HashMap::new)
             .insert(wid.into(), at.clone())
@@ -156,7 +156,10 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
             return;
         }
     }
-    WRITING.lock().unwrap().insert(wid.into());
+    WRITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(wid.into());
     let (data, wid, cut) = (
         data.to_path_buf(),
         wid.to_string(),
@@ -168,16 +171,25 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
         let waits = std::panic::catch_unwind(|| write_ended(&data, &wid, cut));
         // One waiting on background work, or whose check errored, is looked at again on the next pass.
         if !matches!(waits, Ok(Ok(false))) {
-            SEEN.lock().unwrap().as_mut().map(|s| s.remove(&wid));
+            SEEN.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .map(|s| s.remove(&wid));
         }
-        WRITING.lock().unwrap().remove(&wid);
+        WRITING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&wid);
         crate::queue::wake::now();
     });
 }
 
 /// Whether `wid`'s result is being written now: its archive waits, as the result reads its folder.
 pub(super) fn writing(wid: &str) -> bool {
-    WRITING.lock().unwrap().contains(wid)
+    WRITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(wid)
 }
 
 /// Writes the result of each reported turn of `wid` that ended and has none yet. `cut`: its host
