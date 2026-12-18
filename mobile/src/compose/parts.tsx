@@ -1,7 +1,7 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt } from "../../../app/shared/chips";
+import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
 import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X } from "../../../app/ui/src/icons";
 import { XCircle } from "../../../app/ui/src/landing/icons";
@@ -235,7 +235,7 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
   if (chip.kind === "pick") {
     // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is in the
     // Mac's draft, which a device can't send or remove (attach.rs), so the pick is sent or removed there (send.ts).
-    const title = chip.pick.note || "No note";
+    const title = pickChipLabel(chip.pick);
     return <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · on your computer</Text>} label={`${title} ${chip.pick.label}, on your computer`} />;
   }
   const words = agentChipWords(chip.chip);

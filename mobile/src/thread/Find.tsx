@@ -1,6 +1,6 @@
 // Find in the conversation [D470], the desktop's thread/find.tsx in touch form: from the ⋯ menu, a bar where the
 // composer was (as Safari's find on page), the field, "2 / 7 results", ‹ › and Done. It finds, case aside, in the
-// words of each row the thread holds (find-text.ts `words`, the fields Rust's `thread/find.rs` searches) and, through
+// words of each row the thread holds (app/shared/find.ts `words`, the fields Rust's `thread/find.rs` searches) and, through
 // Rust's count, in the older rows not loaded yet; going to one loads older pages until it is in, opens the fold or
 // group that holds it, and brings its row to the middle.
 // shortcut: no wash over the matched words in a row, only the row brought into view; add marks when the rows' text can take them.
@@ -11,7 +11,7 @@ import type { Session } from "../../../app/shared/thread";
 import { store } from "../../../app/shared/store";
 import { ChevronLeft, ChevronRight } from "../../../app/ui/src/icons";
 import { Search } from "../../../app/ui/src/icons/tab";
-import { findLabel, lower, MAX_RESULTS, positions, words } from "../../../app/ui/src/thread/find-text";
+import { findLabel, lower, MAX_RESULTS, positions, words } from "../../../app/shared/find";
 import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
 import { haptic } from "../haptics";

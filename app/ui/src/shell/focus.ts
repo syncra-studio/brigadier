@@ -4,7 +4,8 @@ import { ask } from "../daemon";
 import { panelNow } from "../panel/memory";
 import { settingsOpen } from "../settings/shell";
 import { activeSpace } from "../sidebar/active";
-import { dockOf } from "../terminal/dock";
+import { viewsOf } from "../device/views";
+import { dockOf, termsOf } from "../terminal/dock";
 import { CHAT, HOME, subscribe, tabsOf } from "./tab-store";
 
 /**
@@ -49,6 +50,9 @@ function snapshot(owner: string): Record<string, unknown> {
   const kinds: Record<string, number> = {};
   for (const t of tabs) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
   const dock = dockOf(owner), panel = panelNow(owner);
+  const views = viewsOf(owner);
+  // The device the user sees: the panel's in front, else one in a corner or its own window.
+  const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
   return {
     screen: settingsOpen() ? "settings" : "session",
@@ -58,7 +62,8 @@ function snapshot(owner: string): Record<string, unknown> {
     ...(tab?.kind === "file" && { file: fileFocus(tab.target) }),
     ...(review && { review: { scope: tab?.scope ?? "last", file: topOf(review, '[data-slot="review-file"]')?.getAttribute("data-path") ?? tab?.target, split: review.hasAttribute("data-split") } }),
     ...(page && { browser: { tabId: tab!.id, title: page.title, url: page.url, loading: page.loading, failed: !!page.failed, error: page.error ?? undefined, tabs: kinds.browser ?? 0 } }),
-    terminal: { open: dock.open, id: dock.open ? dock.front : undefined },
+    terminal: { open: dock.open, id: dock.open ? termsOf(owner).front : undefined },
+    ...(device && { device }),
     panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
   };
 }
@@ -79,6 +84,9 @@ export function useFocus(owner: string): void {
       clearTimeout(timer);
       timer = setTimeout(publish, WAIT_MS);
     };
+    // Back at the Mac: the phone may have told its own view since (mobile/src/mac/focus.ts), so tell this one again.
+    const back = (e: Event) => e.target === window && (told.delete(owner), soon());
+    addEventListener("focus", back);
     const offTabs = subscribe(soon), offPages = subscribePages(soon);
     const events = ["scroll", "hashchange", "focus", "click"] as const;
     for (const e of events) addEventListener(e, soon, true);
@@ -92,6 +100,7 @@ export function useFocus(owner: string): void {
       offTabs();
       offPages();
       for (const e of events) removeEventListener(e, soon, true);
+      removeEventListener("focus", back);
       document.removeEventListener("selectionchange", soon);
     };
   }, [owner]);

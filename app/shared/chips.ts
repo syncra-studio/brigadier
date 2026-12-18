@@ -133,6 +133,12 @@ export function withChips(message: string, sent: readonly Chip[]): string {
   return [message.trim(), ...blocks].filter(Boolean).join("\n\n");
 }
 
+/** A pick's title on its tile, the same on both apps: its note, else what Design mode changed, else that it has none. */
+export function pickChipLabel(pick: PagePick): string {
+  const n = pick.designChanges?.length ?? 0;
+  return pick.note || (n > 0 ? `${n} design ${n === 1 ? "change" : "changes"}` : "No note");
+}
+
 /** A pick's number among the picks waiting, from 1, as its tile and its pin show it. */
 export const pickNumber = (chips: readonly Chip[], id: string) => chips.filter((chip) => chip.kind === "pick").findIndex((chip) => chip.id === id) + 1;
 

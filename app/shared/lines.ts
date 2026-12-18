@@ -34,6 +34,21 @@ export const workKey = (turnId: string) => `work:${turnId}`;
 /** What a running turn's header toggles: its work shut away till it ends, when it folds as any turn [D93]. */
 export const shutKey = (turnId: string) => `shut:${turnId}`;
 
+/**
+ * The opened set with these groups and work folds (`ids`, as `lines` has them) open: one shut away (a `shut:` toggle key,
+ * a running turn's or a latest stopped one's) by dropping that key, any other by adding its key, as a click would.
+ */
+export function openedWith(was: ReadonlySet<string>, ids: readonly string[], lines: readonly Line[]): Set<string> {
+  const next = new Set(was);
+  for (const id of ids) {
+    const line = lines.find((each) => each.id === id);
+    const key = (line?.type === "work" && line.toggleKey) || id;
+    if (key.startsWith("shut:")) next.delete(key);
+    else next.add(key);
+  }
+  return next;
+}
+
 /** A user message that starts a turn: a steer joins the running one [D183]. */
 const opens = (item: Item | undefined) => item?.kind === "message" && item.role === "user" && !item.steer;
 

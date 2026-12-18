@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { cameUnder, lastHeld, lineMaker, shutKey, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import { cameUnder, lastHeld, lineMaker, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
@@ -254,7 +254,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Find in the conversation: it reads the scroller, opens folds and scrolls only through these.
   const scroller = useCallback(() => follow.el, [follow]);
   // A stopped or failed turn's work the user shut while it's the latest opens too.
-  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => new Set([...was, ...ids].filter((id) => !ids.some((each) => id === shutKey(each))))), []);
+  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => openedWith(was, ids, drawnData.current)), []);
   const toIndex = useCallback((index: number) => (follow.away(), list.current?.scrollToIndex(index, { align: "start" })), [follow]);
   const leaveEnd = useCallback(() => follow.away(), [follow]);
 

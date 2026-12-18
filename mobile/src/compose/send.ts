@@ -10,6 +10,7 @@ import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import type { Going } from "../../../app/shared/session/uncertain";
+import { tellFocus } from "../mac/focus";
 import { lists } from "../mac/mac";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
@@ -175,6 +176,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
   const submit = (other: boolean, chosen?: "now" | "queue"): void => {
     const parts = partsNow();
+    tellFocus(id);
     // A page pick's picture is in the Mac's own draft, which a message from here can't carry: the pick waits for the Mac.
     const sent = waitingChips.of(id).filter((chip) => chip.kind !== "pick");
     const tiles = readyNow();
@@ -225,6 +227,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (isEmpty({ parts, attachmentIds: tiles }) && sent.length === 0) {
       // Held with nothing typed, it steers the first queued message [D183].
       if (other && running && canSteer && items[0]?.state === "queued" && !items[0].shell) steerQueued(items[0].id);
+      // Only a page pick waits: it goes with a message from the Mac, so say so rather than do nothing.
+      else if (waitingChips.of(id).length > 0) setError("A page pick goes only with a message sent from your computer");
       return;
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
@@ -311,8 +315,9 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   const submitNew = (parts: Draft["parts"], tiles: readonly string[]) => {
     const rest = parts.filter((part) => !isNew(part));
     if (tiles.length > 0) return setError("Remove the files to send this as a new chat");
-    // `side` can't take what waits above the field from here [allow.rs], and they'd wait on here too.
-    if (waitingChips.of(id).length > 0) return setError("What waits above the field can't go to a new chat from iPhone: send it here first");
+    // `side` can't take what waits above the field from here [allow.rs], and they'd wait on here too. A page pick waits
+    // for the Mac's own send either way (`submit`), so it doesn't hold this one up.
+    if (waitingChips.of(id).some((chip) => chip.kind !== "pick")) return setError("What waits above the field can't go to a new chat from iPhone: send it here first");
     if (isEmpty({ parts: rest, attachmentIds: [] })) return;
     // One string, signed as it is.
     const message = plainText(rest).trim();

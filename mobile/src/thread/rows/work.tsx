@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { shutKey, workKey } from "../../../../app/shared/lines";
-import { finished, reviewer } from "../../../../app/shared/workers";
+import { workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
 import { lists, thread } from "../../mac/mac";
 import { color } from "../../theme";
@@ -25,28 +25,15 @@ export function useSecond(live: boolean) {
  * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start [D128], with what it
  * waits on and "· waiting for you" [D551]; then "Worked for 3m 4s ›" (with "· waited for 1m 2s"), which opens and shuts
  * the turn's folded work; while it runs, a tap shuts its work away till it ends [D93].
- * shortcut: no workers' count, which needs the session's worker rows the phone doesn't have yet.
  */
 export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id ?? "");
-  // Narrow derived summary (no Workers.tsx import, avoids require cycle and skips re-renders on unrelated list updates).
+  // Narrow derived summary: skips re-renders on unrelated list updates.
   const stats = useSyncExternalStore(lists.subscribe, () => {
     if (!live || !owner) return "0:0:0";
-    let activeCount = 0;
-    let pausedCount = 0;
-    let lastHeard = 0;
-    for (const row of lists.get().rows) {
-      const w = row.worker;
-      if (!w || w.parent !== owner || reviewer(w)) continue;
-      if (w.kind === "paused") pausedCount++;
-      if (!finished(w)) {
-        activeCount++;
-        const t = w.ended ?? row.updated ?? 0;
-        if (t > lastHeard) lastHeard = t;
-      }
-    }
+    const { activeCount, pausedCount, lastHeard } = workHeaderStats(lists.get().rows, owner);
     return `${activeCount}:${pausedCount}:${lastHeard}`;
   });
   const [activeCount, pausedCount, lastHeard] = stats.split(":").map(Number);

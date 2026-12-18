@@ -1,4 +1,4 @@
-import { useThread } from "../../daemon";
+import { useRows, useThread } from "../../daemon";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, StepKind, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
@@ -8,8 +8,7 @@ import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
-import { finished, reviewer } from "../../workers/chip";
-import { useWorkers } from "../../workers/live";
+import { workHeaderStats } from "../../../../shared/workers";
 
 const RULE = "flex w-fit max-w-full items-center";
 // One line at any width: a ticking label that wraps would change the row's height every second.
@@ -25,11 +24,9 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
 export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  const all = useWorkers(useThread()?.id ?? "").filter((worker) => !reviewer(worker));
-  const workers = all.filter((worker) => !finished(worker));
-  const paused = all.filter((worker) => worker.kind === "paused").length;
-  const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, ...workers.map((worker) => worker.heardAt ?? 0));
-  const label = workHeaderWords(turn, work, now, workers.length, paused, heard, fold);
+  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useRows() ?? [], useThread()?.id ?? "");
+  const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
+  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
   if (open === null) {
     return (
       <p className={RULE}>

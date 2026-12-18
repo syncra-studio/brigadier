@@ -12,6 +12,8 @@ use std::cell::Cell;
 use std::path::Path;
 
 pub(super) const REFUSED: &str = "Not from the phone";
+/// The most of a phone's `focus_set`, as JSON: a few short lines' worth (`message/context.rs`).
+const FOCUS_MOST: usize = 8192;
 
 /// A request that passed the table, as it is sent on. Its field is private: nothing else builds one.
 pub(super) struct Checked(Value, Option<Need>);
@@ -146,6 +148,15 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             req["q"].as_str().ok_or(REFUSED)?;
             copy("q", &text)?;
             &["q"]
+        }
+        // What the phone shows in a visible session, so its next message is told that, not the Mac's.
+        "focus_set" => {
+            let focus = &req["focus"];
+            (focus.is_object() && focus.to_string().len() <= FOCUS_MOST)
+                .then_some(())
+                .ok_or(REFUSED)?;
+            out.insert("focus".into(), focus.clone());
+            &["focus"]
         }
         // The Review tab's status watch of a session's own checkout; never a project's.
         "git" => &[],

@@ -11,6 +11,7 @@ import { Glass } from "../Glass";
 import { haptic } from "../haptics";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
+import { usePhoneFocus } from "../mac/focus";
 import { computers, lists, older, openThread, rememberThreadPlace, thread, threadMacNow, threadPlace } from "../mac/mac";
 import { pageTint } from "../lists/ground";
 import { findSpaceFor } from "../lists/layout";
@@ -24,7 +25,7 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { cameUnder, type Line, lineMaker, threadSetup, withSetup } from "../../../app/shared/lines";
+import { cameUnder, type Line, lineMaker, openedWith, threadSetup, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
@@ -38,6 +39,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const pk = mac ?? macNow();
   const key = `${pk}\n${id}`;
   useEffect(() => navigation.addListener("focus", () => openThread(id, pk)), [navigation, id, pk]);
+  usePhoneFocus(id, pk);
   const now = useSyncExternalStore(thread.subscribe, thread.get);
   // Its rows as last held stay while the computer follows another thread over it (a worker's, in the Workers sheet).
   const held = useRef<typeof now>(null);
@@ -175,7 +177,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const last = session.turns.at(-1);
   const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
-  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened), session.id, setup), [make, session.items, turns, work, opened, setup, session.id]);
+  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup), [make, session.items, turns, work, opened, session.after, setup, session.id]);
   const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
   const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
   const found = lines.findIndex((line) => line.id === start);
@@ -421,7 +423,7 @@ function useFindGoTo(id: string, lines: Line[], hidden: number, reach: (at: numb
     if (!line) {
       // In a turn's folded work: its folds opened (a shut latest one by dropping its shut key), the next lines hold it.
       const shut = lines.filter((each) => each.type === "work" && each.open === false && each.turn.id === target.turn);
-      if (shut.length) setOpened((was) => { const next = new Set(was); for (const each of shut) each.type === "work" && each.toggleKey?.startsWith("shut:") ? next.delete(each.toggleKey) : next.add(each.id); return next; });
+      if (shut.length) setOpened((was) => openedWith(was, shut.map((each) => each.id), shut));
       else done.current = target.at;
       return;
     }
