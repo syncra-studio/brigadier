@@ -163,10 +163,10 @@ impl Thread {
                     _ => {}
                 }
                 row["progress"] = progress.into();
+                self.step_changed(at);
                 if child {
                     self.helper_ended(at, ended);
                 }
-                self.step_changed(at);
             }
             "question" => {
                 self.break_group();

@@ -188,19 +188,17 @@ impl Thread {
     }
 
     fn a2ui_update(&mut self, at: usize, messages: &[Value]) {
-        let row = &mut self.items[at];
-        if let Some(saved) = row["messages"].as_array_mut() {
-            if let Some(delete) = messages
-                .last()
-                .filter(|last| last.get("deleteSurface").is_some())
-            {
-                saved.clear();
-                saved.push(delete.clone());
-                row["hidden"] = true.into();
-            } else {
-                saved.extend_from_slice(messages);
-            }
-            self.changed_items.insert(at);
+        let Some(saved) = self.items[at]["messages"].as_array_mut() else {
+            return;
+        };
+        let delete = (messages.last()).filter(|last| last.get("deleteSurface").is_some());
+        match delete {
+            Some(delete) => *saved = vec![delete.clone()],
+            None => saved.extend_from_slice(messages),
         }
+        if delete.is_some() {
+            self.hide(at);
+        }
+        self.changed_items.insert(at);
     }
 }

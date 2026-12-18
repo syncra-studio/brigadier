@@ -123,26 +123,35 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
         pinned.push((*ord, format!("- [{id}#{at} answer{who}]{asked} {text}\n")));
     }
     pinned.sort_by_key(|(ord, _)| *ord);
-    lines.extend(pinned.into_iter().map(|(_, l)| l));
+    let pinned: Vec<String> = pinned.into_iter().map(|(_, l)| l).collect();
     let mut out =
         String::from("\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n");
-    let mut left = cap;
+    if lines.is_empty() && pinned.is_empty() {
+        out += "(all user messages are in Sections 2–3 below)\n";
+    }
+    // The rulings and card answers keep their own room: kept lines never crowd them out.
+    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 3);
+    let left = put(&mut out, &lines, cap - room, id, p);
+    put(&mut out, &pinned, left + room, id, p);
+    out
+}
+
+/// `lines` into `out`, oldest first, within `left` characters, a clear marker where it cut the
+/// rest; what's left.
+fn put(out: &mut String, lines: &[String], mut left: usize, id: &str, p: &Past) -> usize {
     for (n, l) in lines.iter().enumerate() {
         if l.len() > left {
             let more = lines.len() - n;
-            out += &format!(
-                "({more} more pinned lines omitted: `{}` reads every user word, `brigadier read {id} --note` the kept lines)\n",
+            *out += &format!(
+                "({more} more pinned lines omitted: `{}` reads every user word, `brigadier keep` lists the kept lines)\n",
                 user_range(id, p)
             );
-            break;
+            return 0;
         }
         left -= l.len();
-        out += l;
+        *out += l;
     }
-    if lines.is_empty() {
-        out += "(all user messages are in Sections 2–3 below)\n";
-    }
-    out
+    left
 }
 
 /// Section 2: deterministic depth-1 archive of turns spilled from Section 3, newest kept first
@@ -251,8 +260,6 @@ fn render(
     let (spilled, recent) = split_history(all, hist_cap);
     let range = range(id, p);
     out += &rules(spec, p, rules_cap);
-    out += &super::skills::section(spec, p);
-    out += &live::sent(spec, p);
     out += &fact_bank(spilled, bank_cap, &range);
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if let Some(b) = spilled.last() {
@@ -304,19 +311,17 @@ pub(super) fn packet(
 /// proportion to their caps, then the rules and live state down to their floors; none only when
 /// even the floors don't fit.
 fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
-    let (mut was, mut grow) = (usize::MAX, 1);
     for _ in 0..32 {
         let out = draw(caps);
         let used = super::estimate::tokens(&out);
         if used <= room {
             return Some(out);
         }
-        // A cap above what its section holds frees nothing: each pass that didn't shrink it
-        // steps twice as far.
-        grow = if used < was { 1 } else { grow * 2 };
-        was = used;
+        // A cap above what its section holds frees nothing: each starts from what it drew.
+        let drawn = lens(&out);
+        caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
         // About three characters a token, and a margin so it settles in a few passes.
-        let over = ((used - room) * 3 + 256).saturating_mul(grow);
+        let over = (used - room) * 3 + 256;
         let spare: [usize; 4] = std::array::from_fn(|i| caps[i].saturating_sub(FLOORS[i]));
         let group = [[1, 2], [0, 3]]
             .into_iter()
@@ -327,6 +332,21 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
         }
     }
     None
+}
+
+/// Each numbered section's length in `out`, by its `=== n.` header.
+fn lens(out: &str) -> Caps {
+    let (mut at, mut from) = ([out.len(); 5], 0);
+    for (n, at) in at.iter_mut().take(4).enumerate() {
+        if let Some(i) = out[from..].find(&format!("\n=== {}. ", n + 1)) {
+            (*at, from) = (from + i, from + i + 1);
+        }
+    }
+    std::array::from_fn(|n| {
+        at[n + 1]
+            .min(out.len())
+            .saturating_sub(at[n].min(at[n + 1]))
+    })
 }
 
 /// Post-compaction recovery block, for any agent: never reads any CLI's compaction summary text.
