@@ -1,18 +1,21 @@
 import { execFile } from "node:child_process";
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, readFile } from "node:fs/promises";
+import { constants, createReadStream, existsSync, statSync } from "node:fs";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
+import { PLAIN } from "./assets";
 import { handleFromApp } from "./browser/appPage";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, type MenuItemConstructorOptions, nativeImage, ShareMenu, shell } from "electron";
 
 /*
  * A device's screenshots and recordings, as its Saved banner uses them (app/ui/src/device/capture.tsx).
- * Rust names them as Device Hub does, "<Screenshot|Screen Recording> <device> <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<png|mp4|webm>", on the Desktop;
- * the page names one by `/capture/<name>`, and nothing else on the Desktop can be read, dragged or trashed this way.
+ * Rust names them as Device Hub does, "<Screenshot|Screen Recording> <device> <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<png|mp4|webm>",
+ * in a chat's `simulator` folder or the captures cache (crates/cli/src/sim/control/record/folder.rs), and the banner's Save
+ * copies one to the Desktop. The page names one by `/capture/<session id>/<name>`, `/capture/@cache/<name>` or, on the
+ * Desktop, `/capture/<name>`; nothing else in those folders can be read, dragged or trashed this way.
  */
 const NAME = /^[^./\\\0][^/\\\0]* ((?:\d{4}-\d\d-\d\d|\d\d-\d\d-\d{4}) at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mp4|mov|webm)$/;
 
@@ -48,10 +51,16 @@ export function ranged(file: string, request: Request): Response {
   return new Response(body, { status: 200, headers: { "Content-Type": type, "Accept-Ranges": "bytes", "Content-Length": String(size) } });
 }
 
-/** The capture's file, by `/capture/<name>`, if it's still there. */
+/** Brigadier's data folder, the captures' folders' home (`serveCaptures`). */
+let data = "";
+// Rust's home Desktop, not app.getPath("desktop"), so both name the same folder.
+const desktop = () => path.join(homedir(), "Desktop");
+
+/** The capture's file, by its `/capture/...` path, if it's still there. */
 export function captureFile(pathname: string): string | null {
-  const [, kind, escaped = "", ...more] = pathname.split("/");
-  if (kind !== "capture" || more.length) return null;
+  const [, kind, ...rest] = pathname.split("/");
+  const [where, escaped = ""] = rest.length === 1 ? ["", rest[0]] : rest;
+  if (kind !== "capture" || rest.length > 2) return null;
   let name: string;
   try {
     name = decodeURIComponent(escaped);
@@ -59,12 +68,35 @@ export function captureFile(pathname: string): string | null {
     return null;
   }
   if (!NAME.test(name)) return null;
-  // Rust's home Desktop, not app.getPath("desktop"), so both name the same folder.
-  const file = path.join(homedir(), "Desktop", name);
+  const folder =
+    where === ""
+      ? desktop()
+      : where === "@cache"
+        ? data && path.join(data, "sim-records", "captures")
+        : data && PLAIN.test(where) && !/^(setup|term)-/.test(where) && path.join(data, "sessions", where, "simulator");
+  if (!folder) return null;
+  const file = path.join(folder, name);
   return existsSync(file) ? file : null;
 }
 
-export function serveCaptures(): void {
+/** `file` copied onto the Desktop at a free name, as Rust names captures; its `/capture/<name>`. */
+async function saveToDesktop(file: string): Promise<string> {
+  await mkdir(desktop(), { recursive: true });
+  const ext = path.extname(file);
+  const base = path.basename(file, ext).replace(/( at \d\d\.\d\d\.\d\d) \d+$/, "$1");
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? `${base}${ext}` : `${base} ${n}${ext}`;
+    try {
+      await copyFile(file, path.join(desktop(), name), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+      return `/capture/${encodeURIComponent(name)}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+}
+
+export function serveCaptures(dataDir: string): void {
+  data = dataDir;
   handleFromApp("feedback-copy", async (_event, item: { text: string } | { png: string }, url?: string) => {
     if (url && !/^https:\/\/github\.com\/syncra-studio\/brigadier\/issues\//.test(url)) throw new Error("Invalid feedback link.");
     if ("text" in item) clipboard.writeText(item.text);
@@ -79,12 +111,14 @@ export function serveCaptures(): void {
     if (image.isEmpty()) throw new Error("The window screenshot was empty.");
     return image.toDataURL();
   });
-  handleFromApp("capture", async (event, what: "drag" | "reveal" | "menu" | "failed", at: string, extra?: boolean | string) => {
+  handleFromApp("capture", async (event, what: "drag" | "reveal" | "menu" | "copy" | "save" | "failed", at: string, extra?: boolean | string) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (what === "failed") return alert(window, "Unable to Save Screen Capture", String(extra ?? SAVE_FAILED));
     const file = captureFile(at);
-    if (!file) return alert(window, what === "reveal" ? "Unable to Show in Finder" : "Unable to Open Screen Capture", "The file is no longer on the Desktop.").then(() => "close" as const);
+    if (!file) return alert(window, what === "reveal" ? "Unable to Show in Finder" : "Unable to Open Screen Capture", "The file is no longer there.").then(() => "close" as const);
     if (what === "reveal") return (shell.showItemInFolder(file), "close" as const);
+    if (what === "copy") return copy(file).then(() => "done" as const, () => alert(window, "Unable to Copy Screen Capture", "The screen capture could not be put on the clipboard."));
+    if (what === "save") return saveToDesktop(file).then((saved) => ({ saved }), () => alert(window, "Unable to Save Screen Capture", SAVE_FAILED));
     if (what === "menu") return window ? captureMenu(window, file, extra === true) : undefined;
     // Dragged out to Finder, Mail or a chat, with the picture itself, or the system's icon for a video, under the pointer.
     const picture = file.endsWith(".png") ? nativeImage.createFromPath(file) : null;
@@ -103,7 +137,8 @@ async function alert(window: BrowserWindow | null, title: string, detail: string
   await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
 }
 
-/** What the banner does after its menu: Send to Chat attaches the file at `send` by its path, and a revealed or trashed capture's banner goes. */
+/** What the banner does after its menu: Send to Chat attaches the file at `send` by its path, and a revealed or trashed capture's banner goes.
+ *  Its own Copy and Save are "done" and `saved` (the Desktop copy's `/capture/<name>`), or undefined after the alert. */
 type Outcome = { send: string } | "close" | undefined;
 
 /**

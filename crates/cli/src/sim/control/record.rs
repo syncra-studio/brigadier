@@ -1,16 +1,19 @@
 //! Device screenshots' Desktop naming and screen recordings (iOS `simctl recordVideo` and Android
 //! `screenrecord`, with `emu screenrecord` fallback for older Android images). Each is made out of
 //! sight (`part`) and shows in its folder only once, whole (`place`), as Apple's Simulator does.
+//! The owner's are written by the helper from its live frames at once where it can (`live`).
 
+mod folder;
 mod run;
 
-use super::super::{android, lock, simctl};
+use super::super::{android, droid, helper, lock, simctl};
 use brigadier_frames::procs;
+pub(in crate::sim) use folder::screenshot;
+use folder::{cache, folder, moved, place};
 use run::{pull_android, spawn_ready, wait_child};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Condvar, Mutex};
@@ -25,6 +28,10 @@ struct Active {
     /// The device's name, for the Desktop name, or the agent's own file it's moved to.
     name: String,
     into: Option<PathBuf>,
+    /// The owner's folder for it, with no `into` (folder.rs).
+    dir: PathBuf,
+    /// The helper writing it, and its device there (`live`): stopped through it.
+    helper: Option<(PathBuf, Value)>,
     started: SystemTime,
     /// Android adb serial (both on-device and `emu screenrecord` fallback).
     serial: Option<String>,
@@ -38,7 +45,7 @@ struct Active {
 
 impl Active {
     /// One starting now, for `req`'s `into` and `by` (and its `turn`).
-    fn of(note: PathBuf, name: &str, req: &Value) -> Active {
+    fn of(note: PathBuf, dir: PathBuf, name: &str, req: &Value) -> Active {
         let by = (req["by"].as_str()).map(|s| (s.into(), req["turn"].as_str().map(String::from)));
         let (child, file, serial, remote) = (None, PathBuf::new(), None, None);
         let (name, started) = (name.into(), SystemTime::now());
@@ -48,6 +55,8 @@ impl Active {
             file,
             name,
             into,
+            dir,
+            helper: None,
             started,
             serial,
             remote,
@@ -140,7 +149,10 @@ pub(super) fn start_slot(udid: &str) -> Result<(), String> {
     if all.contains_key(udid) {
         return Err("This device is already recording.".into());
     }
-    all.insert(udid.into(), Active::of(PathBuf::new(), "", &Value::Null));
+    all.insert(
+        udid.into(),
+        Active::of(PathBuf::new(), PathBuf::new(), "", &Value::Null),
+    );
     Ok(())
 }
 
@@ -175,63 +187,33 @@ pub(super) fn part(data: &Path, udid: &str, ext: &str) -> PathBuf {
     dir.join(format!("{udid}-{at}.{ext}"))
 }
 
-/// Links finished `part` onto the Desktop whole, at a free name as Device Hub names its captures:
-/// "<kind> <device> <dd-MM-yyyy> at <HH.mm.ss>[ <n>].<ext>".
-pub(super) fn place(part: &Path, kind: &str, name: &str) -> Result<PathBuf, String> {
-    let ext = part.extension().unwrap_or_default().to_string_lossy();
-    let stamp = stamp();
-    let clean = name.replace(|c: char| !c.is_alphanumeric() && !" .()".contains(c), "-");
-    let dir = std::env::home_dir().unwrap_or_default().join("Desktop");
-    let _ = fs::create_dir_all(&dir);
-    for n in 1u32.. {
-        let to = match n {
-            1 => dir.join(format!("{kind} {clean} {stamp}.{ext}")),
-            n => dir.join(format!("{kind} {clean} {stamp} {n}.{ext}")),
-        };
-        match fs::hard_link(part, &to) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-            Ok(()) => {}
-            // Another volume.
-            Err(_) if !to.exists() => {
-                moved(part, &to).map_err(|e| format!("Couldn't save it to the Desktop: {e}"))?
-            }
-            Err(_) => continue,
-        }
-        let _ = fs::remove_file(part);
-        return Ok(to);
-    }
-    unreachable!()
+/// Starts an `.mp4` from the helper's own live frames: at once, with no process to start. None
+/// where it can't (an old helper, or no hardware encoder), for simctl's or adb's.
+fn live(data: &Path, d: &simctl::Device, req: &Value, target: Value) -> Option<Value> {
+    let file = part(data, &d.udid, "mp4");
+    let mut call = target.clone();
+    (call["op"], call["value"]) = ("record".into(), true.into());
+    call["path"] = file.to_string_lossy().into();
+    helper::call(data, &|| true, call, Duration::from_secs(10)).ok()?;
+    let a = Active::of(note(data, &d.udid), folder(data, req), &d.name, req);
+    let (serial, helper) = (d.serial.clone(), Some((data.into(), target)));
+    Some(begin(
+        &d.udid,
+        Active {
+            file,
+            serial,
+            helper,
+            ..a
+        },
+    ))
 }
 
-/// `from` moved to `to` whole: renamed, or from another volume copied in hidden beside it, then
-/// renamed in, so a half copy never shows.
-fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
-    if fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    let name = to.file_name().unwrap_or_default().to_string_lossy();
-    let hidden = to.with_file_name(format!(".{name}.part"));
-    let done = fs::copy(from, &hidden).and_then(|_| fs::rename(&hidden, to));
-    let _ = fs::remove_file(&hidden);
-    done?;
-    let _ = fs::remove_file(from);
-    Ok(())
-}
-
-/// Now in local time, as "dd-MM-yyyy at HH.mm.ss".
-fn stamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let t = brigadier_core::os::local_time(secs as i64);
-    let (y, mo, d) = (t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
-    let (h, mi, s) = (t.tm_hour, t.tm_min, t.tm_sec);
-    format!("{d:02}-{mo:02}-{y} at {h:02}.{mi:02}.{s:02}")
-}
-
-/// Starts a full-quality `.mp4` recording directly via `xcrun simctl io recordVideo`, for `into`
-/// (an agent's, in its session) or the Desktop.
+/// Starts a full-quality `.mp4` recording, by the helper else `xcrun simctl io recordVideo`, for
+/// `into` (an agent's, in its session) or the owner's folder.
 pub(super) fn ios(data: &Path, d: &simctl::Device, req: &Value) -> Result<Value, String> {
+    if let Some(done) = live(data, d, req, json!({"udid": d.udid})) {
+        return Ok(done);
+    }
     let file = part(data, &d.udid, "mp4");
     let mut cmd = Command::new("/usr/bin/xcrun");
     cmd.args([
@@ -244,7 +226,7 @@ pub(super) fn ios(data: &Path, d: &simctl::Device, req: &Value) -> Result<Value,
     ])
     .arg(&file);
     let child = spawn_ready(cmd, "Recording started", Duration::from_secs(20), false)?;
-    let a = Active::of(note(data, &d.udid), &d.name, req);
+    let a = Active::of(note(data, &d.udid), folder(data, req), &d.name, req);
     Ok(begin(
         &d.udid,
         Active {
@@ -255,15 +237,22 @@ pub(super) fn ios(data: &Path, d: &simctl::Device, req: &Value) -> Result<Value,
     ))
 }
 
-/// Starts a full-resolution `.mp4` via Android `screenrecord`; falls back to `emu screenrecord` `.webm`.
+/// Starts a full-resolution `.mp4` by the helper, else Android `screenrecord`, else `emu
+/// screenrecord` `.webm`.
 pub(super) fn droid(
     data: &Path,
     serial: &str,
     d: &simctl::Device,
     req: &Value,
 ) -> Result<Value, String> {
+    if let Some(done) = droid::target(data, d)
+        .ok()
+        .and_then(|t| live(data, d, req, t))
+    {
+        return Ok(done);
+    }
     let mut file = part(data, &d.udid, "mp4");
-    let a = Active::of(note(data, &d.udid), &d.name, req);
+    let a = Active::of(note(data, &d.udid), folder(data, req), &d.name, req);
     let serial_of = Some(serial.to_string());
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let remote = format!("{ON_DEVICE}/{name}");
@@ -350,7 +339,10 @@ pub(in crate::sim) fn save(mut t: Taken, serial: Option<&str>) -> Result<Value, 
     }
     let seconds = active.started.elapsed().map(|s| s.as_secs()).unwrap_or(0);
     let dev_serial = active.serial.clone().or(serial.map(String::from));
-    if let (Some(s), Some(remote)) = (&dev_serial, active.remote.as_deref()) {
+    if let Some((data, mut stop)) = active.helper.take() {
+        (stop["op"], stop["value"]) = ("record".into(), false.into());
+        helper::call(&data, &|| true, stop, Duration::from_secs(40))?;
+    } else if let (Some(s), Some(remote)) = (&dev_serial, active.remote.as_deref()) {
         let pulled = pull_android(s, remote, &active.file);
         if let Some(mut child) = active.child.take() {
             wait_child(&mut child, Duration::from_secs(5));
@@ -365,12 +357,17 @@ pub(in crate::sim) fn save(mut t: Taken, serial: Option<&str>) -> Result<Value, 
     } else if let Some(s) = &dev_serial {
         let _ = android::adb(&["-s", s, "emu", "screenrecord", "stop"], 60);
     }
-    let path = keep(&active.file, active.into.as_deref(), &active.name)?;
+    let path = keep(
+        &active.file,
+        active.into.as_deref(),
+        &active.name,
+        &active.dir,
+    )?;
     Ok(json!({"path": path, "seconds": seconds}))
 }
 
-/// Moves finished recording `file` to `into`, else the Desktop; an empty one goes.
-fn keep(file: &Path, into: Option<&Path>, name: &str) -> Result<PathBuf, String> {
+/// Moves finished recording `file` to `into`, else `dir`; an empty one goes.
+fn keep(file: &Path, into: Option<&Path>, name: &str, dir: &Path) -> Result<PathBuf, String> {
     if fs::metadata(file).map_or(0, |m| m.len()) == 0 {
         let _ = fs::remove_file(file);
         return Err("The recording was empty or lost.".into());
@@ -382,7 +379,7 @@ fn keep(file: &Path, into: Option<&Path>, name: &str) -> Result<PathBuf, String>
             moved(file, &to).map_err(|e| format!("Couldn't save recording: {e}"))?;
             Ok(to)
         }
-        None => place(file, "Screen Recording", name),
+        None => place(file, "Screen Recording", name, dir),
     }
 }
 
@@ -426,7 +423,7 @@ fn keep_note(udid: &str) {
     let pid = a.child.as_ref().map(|c| c.id() as i32);
     let start = pid.and_then(procs::info).map(|p| p.start_us);
     let v = json!({"pid": pid, "start": start, "file": a.file, "name": a.name, "into": a.into,
-        "serial": a.serial, "remote": a.remote});
+        "serial": a.serial, "remote": a.remote, "dir": a.dir, "helper": a.helper.is_some()});
     let _ = fs::create_dir_all(a.note.parent().unwrap_or(&a.note));
     let _ = fs::write(&a.note, v.to_string());
 }
@@ -450,6 +447,8 @@ pub(in crate::sim) fn finish_left(data: &Path) {
         let live = (v["pid"].as_i64().zip(v["start"].as_u64()))
             .and_then(|(pid, start)| procs::same(pid as i32, start));
         match (serial, remote, live) {
+            // The helper finished it as the daemon left (its pipe closed).
+            _ if v["helper"] == true => {}
             (Some(s), Some(r), _) => drop(pull_android(s, r, &file)),
             (Some(s), None, _) => drop(android::adb(&["-s", s, "emu", "screenrecord", "stop"], 60)),
             (None, _, Some(p)) => {
@@ -465,7 +464,9 @@ pub(in crate::sim) fn finish_left(data: &Path) {
             _ => {}
         }
         let into = v["into"].as_str().map(Path::new);
-        let _ = keep(&file, into, v["name"].as_str().unwrap_or_default());
+        let dir = v["dir"].as_str().filter(|d| !d.is_empty());
+        let dir = dir.map_or_else(|| cache(data), PathBuf::from);
+        let _ = keep(&file, into, v["name"].as_str().unwrap_or_default(), &dir);
     }
     // Only parts older than this daemon: it serves captures while this runs, and theirs are newer.
     let Some(me) = procs::info(std::process::id() as i32) else {
