@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 const DIR: &str = "thread";
 /// Bumped when what's saved changes shape.
-const FORMAT: u64 = 2;
+const FORMAT: u64 = 3;
 /// Where a row only in memory is.
 const MEMORY: u64 = u64::MAX;
 /// Unsaved rows that save before the log's end (proposed, O134): about 60 MB at most in memory.

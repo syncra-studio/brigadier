@@ -38,30 +38,11 @@ impl Thread {
         }
     }
 
-    /// A new row: hidden in a quiet turn; one added once its turn was over, holding nothing, is
-    /// drawn under that turn's stamp, in time order [D45].
+    /// A new row added once its turn was over, holding nothing, is drawn under that turn's
+    /// stamp, in time order [D45].
     pub(super) fn mark_row(&mut self, row: &mut Value) {
         if self.open.is_none() && self.held.is_empty() && !self.turns.is_empty() {
             row["after"] = true.into();
-        }
-        self.quiet_row(row);
-    }
-
-    /// A row of a quiet turn is hidden, unless it asks the user or the user's own words join it.
-    pub(super) fn quiet_row(&mut self, row: &mut Value) {
-        if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
-            match row["kind"].as_str() {
-                // A mockup's moments are the user's, whoever's turn is open [mockup-rebuild D46].
-                Some("approval" | "question" | "compaction" | "mockup") => {}
-                // How a worker's run ended: its start row no longer says it [D328].
-                Some("team") if row["word"] != "started" => {}
-                Some("message") if row["origin"] == "user" => {
-                    o.quiet = false;
-                    self.turns[o.at]["quiet"] = false.into();
-                    self.changed_turns.insert(o.at);
-                }
-                _ => row["hidden"] = true.into(),
-            }
         }
     }
 
@@ -78,24 +59,10 @@ impl Thread {
         self.kept_as(row, None)
     }
 
+    /// Its kind keeps it out of the work fold; it ends the run of steps before it.
     pub(super) fn kept_as(&mut self, row: Value, id: Option<String>) -> usize {
         self.break_group();
-        let at = self.add_as(row, id);
-        if self.items[at]["hidden"] != true {
-            let n = at as u64 + 1;
-            // Keep out of the running turn and any held or just-ended block a later wake may carry on.
-            let blocks = self
-                .open
-                .iter_mut()
-                .chain(self.held.values_mut().map(|(o, _)| o))
-                .chain(self.ended.iter_mut());
-            for o in blocks {
-                if !o.kept.contains(&n) {
-                    o.kept.push(n);
-                }
-            }
-        }
-        at
+        self.add_as(row, id)
     }
 
     /// An agent's browser tab handed to the user (pause.ts): one row, kept out of the work fold,

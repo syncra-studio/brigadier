@@ -35,22 +35,13 @@ impl Thread {
             r.remove("to");
         }
         self.changed_items.insert(at);
-        let question = self.items[at]["kind"] == "question";
-        if question {
-            self.retain_reply(true, at);
-        }
         let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
         // Or the turn held for the subagent that asks: it waits on the user as a running one [D128].
         let held = self.held.get_mut(&turn).map(|(o, _)| o);
-        if let Some(o) = self.open.as_mut().or(held) {
-            if question {
-                o.kept.push(at as u64 + 1);
-            }
-            if o.wait.is_none() {
-                o.wait = Some(ts);
-                self.turns[o.at]["waitingSince"] = ts.into();
-                self.changed_turns.insert(o.at);
-            }
+        if let Some(o) = self.open.as_mut().or(held).filter(|o| o.wait.is_none()) {
+            o.wait = Some(ts);
+            self.turns[o.at]["waitingSince"] = ts.into();
+            self.changed_turns.insert(o.at);
         }
     }
 
@@ -155,6 +146,7 @@ impl Thread {
         for o in self.open.iter_mut().chain(held) {
             if let Some(since) = o.wait.take() {
                 o.waited += ts.saturating_sub(since);
+                o.waits.push((since, ts));
                 let turn = &mut self.turns[o.at];
                 turn["waitingSince"] = Value::Null;
                 turn["waitedMs"] = o.waited.into();

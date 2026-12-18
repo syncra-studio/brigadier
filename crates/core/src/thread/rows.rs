@@ -33,7 +33,6 @@ impl Thread {
             return;
         };
         let ms = ts.saturating_sub(o.started);
-        o.quiet &= self.cutting.is_none();
         let row = super::changes::stop_row(reason, ms, o);
         self.kept_row(row);
     }
@@ -281,7 +280,7 @@ impl Thread {
             "denied" => match self.open.as_mut() {
                 // None judged it: its agent's own check gave no verdict, and its turn says so [D455].
                 Some(o) if item["unchecked"] == true => self.turns[o.at]["unchecked"] = true.into(),
-                Some(o) => o.denied += 1,
+                Some(o) => o.denials.push(self.items.len()),
                 None => {}
             },
             // A failed turn: one row at its end, Rust's reason and the CLI's own words; the UI writes the rest and offers Retry [D487, D54].
