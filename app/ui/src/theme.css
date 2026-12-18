@@ -3278,7 +3278,9 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    transition: none;
+    &[data-ready] {
+      transition: none;
+    }
     &[data-grown] > [data-slot="composer-footer"] {
       animation: none;
     }
