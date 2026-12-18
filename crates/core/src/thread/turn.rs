@@ -94,22 +94,24 @@ impl Thread {
             from: self.items.len(),
             started: ts,
             input: false,
-            first: None,
             answer: None,
             group: None,
             groups: 0,
             asked: None,
             wait: None,
             waited: 0,
+            waits: vec![],
             kept: vec![],
             answers: Default::default(),
-            denied: 0,
+            denials: vec![],
             stop: (None, false),
             stop_from: None,
             quiet: t.quiet,
+            quiet_at: self.items.len(),
+            internal: matches!(t.origin.as_str(), "summary" | "compact"),
+            quiet_hidden: Default::default(),
             joins: None,
             after: None,
-            wake: !t.quiet && (t.origin == "agent" || t.origin.starts_with("result:")),
             spoke: false,
         });
     }
@@ -158,6 +160,10 @@ impl Thread {
                         }
                     }
                     row["streaming"] = false.into();
+                    // Said on the way (Codex's commentary): never its turn's answer, it folds.
+                    if item["commentary"] == true {
+                        row["commentary"] = true.into();
+                    }
                     self.streaming = None;
                     if let Some(o) = self
                         .open
@@ -178,16 +184,14 @@ impl Thread {
         if kind.is_empty() || (kind == "text" && s(item, &["text"]).trim().is_empty()) {
             return;
         }
-        // A reply the agent follows with another, nothing run between, stays shown: never folded.
-        if item["commentary"] != true {
-            self.retain_reply(false, self.items.len());
-        }
         self.break_group();
         let streaming = kind == "text_delta";
-        let at = self.add(
-            json!({"kind": "message", "role": "assistant", "text": item["text"],
-            "streaming": streaming, "sentAt": ts}),
-        );
+        let mut row = json!({"kind": "message", "role": "assistant", "text": item["text"],
+            "streaming": streaming, "sentAt": ts});
+        if item["commentary"] == true {
+            row["commentary"] = true.into();
+        }
+        let at = self.add(row);
         self.streaming = streaming.then_some(at);
         // The turn's answer is its last text, unless its CLI marks that text as said on the way
         // (Codex's commentary) or its turn as having none (Claude's empty result) [D6].
@@ -249,6 +253,9 @@ impl Thread {
                 let block = o.id.clone();
                 o.backend.clone_from(&t.backend);
                 // A worker's ask its parent answers stays out of the block it carries on [D329].
+                if t.quiet && !o.quiet {
+                    o.quiet_at = self.items.len();
+                }
                 o.quiet = t.quiet;
                 self.turns[o.at]["backend"] = t.backend.clone().into();
                 if resuming {
@@ -479,9 +486,11 @@ impl Thread {
             .saturating_sub(at("startedAt"))
             .saturating_sub(at("waitedMs"));
         // Nothing of the turn's own folds: the empty span after its input.
-        self.work.push(
+        let fold = json!({"id": format!("work:{}", turn.as_str().unwrap_or("")), "kind": "work",
+            "ms": ms, "folded": [n + 1, n], "kept": []});
+        self.put_work(
             json!({"turnId": turn, "ms": ms, "folded": [n + 1, n], "kept": [],
-            "denied": t["denied"]}),
+            "denied": t["denied"], "kind": "work", "folds": [fold]}),
         );
     }
 }

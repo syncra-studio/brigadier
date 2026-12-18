@@ -41,13 +41,10 @@ impl Thread {
             if matches!(phase, "sent" | "stopped" | "refused") {
                 let state = if phase == "sent" { "sending" } else { phase };
                 self.break_group();
-                let at = self.add(
+                self.add(
                     json!({"kind": "peer", "mid": mid, "to": item["to"], "text": item["text"],
                     "wait": item["wait"] == true, "state": state, "why": item["why"]}),
                 );
-                if let Some(o) = self.open.as_mut() {
-                    o.kept.push(at as u64 + 1);
-                }
             }
             return;
         };
