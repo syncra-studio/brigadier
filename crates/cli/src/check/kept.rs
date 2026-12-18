@@ -2,11 +2,47 @@
 //! again for a night's last commit.
 
 use super::{CACHE, Slot, now_ms, shell, top_and_head};
-use brigadier_core::{background, worktree_setup};
+use brigadier_core::{background, worktree_setup, worktrees::lost};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// Each check's exit, a JSON line per run, in its caller's session folder.
+const RECORD: &str = "checks.jsonl";
+
+/// Each check's own exit, kept in its caller's session folder whatever its tree, clean or not: what
+/// that session's turn ran trusts it over a piped line's exit, across commits and restarts.
+pub(super) fn record(cmd: &str, exit: i64, dir: &Path) {
+    let Some(session) = std::env::var_os(brigadier_core::agent::SESSION) else {
+        return;
+    };
+    let top = top_and_head(dir);
+    let tree = (top.as_ref()).and_then(|(t, ..)| lost::fingerprint(t).ok().flatten());
+    let head = top.map(|(_, h, _)| h);
+    let line = json!({"cmd": cmd, "exit": exit, "head": head, "tree": tree, "ts": now_ms()});
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(Path::new(&session).join(RECORD));
+    let _ = file.and_then(|mut f| writeln!(f, "{line}"));
+}
+
+/// The exit session folder `dir` recorded for each of `cmds` from `from` to `to` (ms), each its
+/// latest: the first failure's, else 0. None unless every one is recorded.
+pub fn recorded(dir: &Path, cmds: &[String], from: u64, to: u64) -> Option<i64> {
+    let text = std::fs::read_to_string(dir.join(RECORD)).ok()?;
+    let runs: Vec<Value> = (text.lines())
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|r: &Value| r["ts"].as_u64().is_some_and(|t| (from..=to).contains(&t)))
+        .collect();
+    let exit =
+        |cmd: &String| runs.iter().rev().find(|r| r["cmd"] == cmd.as_str())?["exit"].as_i64();
+    let exits = (cmds.iter()).map(exit).collect::<Option<Vec<i64>>>()?;
+    (!exits.is_empty()).then(|| exits.into_iter().find(|&e| e != 0).unwrap_or(0))
+}
 
 /// `check --list`: the checks kept for `dir`'s commit, for a lead or reviewer before it reports [D23].
 pub(super) fn list(dir: &Path) -> Value {
@@ -33,7 +69,7 @@ pub fn kept_at(dir: &Path, head: &str) -> Vec<String> {
     let Some((_, _, repo)) = top_and_head(dir) else {
         return vec![];
     };
-    let cache = CACHE.0.lock().unwrap();
+    let cache = CACHE.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut lines: Vec<String> = (cache.values())
         .filter_map(|s| match s {
             Slot::Done {
@@ -61,7 +97,7 @@ pub fn kept_at(dir: &Path, head: &str) -> Vec<String> {
 /// first failure's, else 0. None unless every one is kept: a `brigadier check … | tail`'s own [D45].
 pub fn kept_for(dir: &Path, cmds: &[String]) -> Option<i64> {
     let (_, head, repo) = top_and_head(dir)?;
-    let cache = CACHE.0.lock().unwrap();
+    let cache = CACHE.0.lock().unwrap_or_else(|e| e.into_inner());
     let exit = |cmd: &String| {
         (cache.values())
             .filter_map(|s| match s {
@@ -91,7 +127,7 @@ pub fn kept_for_worker(dir: &Path, wid: &str, cmds: &[String]) -> Option<i64> {
         return None;
     }
     let found: Vec<(std::path::PathBuf, String, i64)> = {
-        let cache = CACHE.0.lock().unwrap();
+        let cache = CACHE.0.lock().unwrap_or_else(|e| e.into_inner());
         cmds.iter()
             .map(|cmd| {
                 (cache.values())
@@ -138,7 +174,7 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
     };
     // Each with its newest run at this commit.
     let mut checks: BTreeMap<(PathBuf, String), Option<Ran>> = BTreeMap::new();
-    let cache = CACHE.0.lock().unwrap();
+    let cache = CACHE.0.lock().unwrap_or_else(|e| e.into_inner());
     for s in cache.values() {
         if let Slot::Done {
             exit: 0,
