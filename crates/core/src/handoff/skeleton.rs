@@ -317,12 +317,15 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
         if used <= room {
             return Some(out);
         }
-        // A cap above what its section holds frees nothing: each starts from what it drew.
+        // A cap above what its section holds frees nothing: each gives way from what it drew. The
+        // fact bank keeps its cap while history can still spill turns into it.
         let drawn = lens(&out);
-        caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
+        let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
+        let spills = shown[2] > FLOORS[2];
+        caps = std::array::from_fn(|i| if i == 1 && spills { caps[i] } else { shown[i] });
         // About three characters a token, and a margin so it settles in a few passes.
         let over = (used - room) * 3 + 256;
-        let spare: [usize; 4] = std::array::from_fn(|i| caps[i].saturating_sub(FLOORS[i]));
+        let spare: [usize; 4] = std::array::from_fn(|i| shown[i].saturating_sub(FLOORS[i]));
         let group = [[1, 2], [0, 3]]
             .into_iter()
             .find(|g| g.iter().any(|&i| spare[i] > 0))?;

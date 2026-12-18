@@ -220,7 +220,7 @@ impl Thread {
             .and_then(|id| self.held.get(id))
             .is_some_and(|(o, _)| o.cut());
         // Only wakes (subagent/worker/system wake or a Brigadier cut carry-on) rejoin a held turn;
-        // a user or peer message settles it first. A worker's ask, quiet, leaves it be.
+        // a user or peer message settles it first. A worker's quiet ask leaves it be, its wakes too.
         let asks = t.origin.starts_with("result:asks:");
         let wakes = (matches!(t.origin.as_str(), "agent" | "system")
             || t.origin.starts_with("result:") && !asks)
@@ -229,7 +229,6 @@ impl Thread {
         // ended, as the next message after a stop is in any CLI [D693]. The agent waking on its own,
         // for a command it left running that ended after its block folded, carries that block on: no
         // new block without the user's words [D117, D179].
-        let resume = t.origin == "system" && t.text == crate::send::RESUME;
         // Brigadier's resume once the network is back, or after a death nobody chose: its own
         // block, the failed or interrupted row saying it carried on [D339, D58].
         let died = t.origin == "system" && t.text == crate::send::DIED;
@@ -240,13 +239,14 @@ impl Thread {
             self.items[at]["resumed"] = true.into();
             self.changed_items.insert(at);
         }
-        let resume = resume || reconnect;
+        let resume = reconnect || t.origin == "system" && t.text == crate::send::RESUME;
         // An older Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
         let back = t.origin == "system" && crate::rules::sent_back(&t.text);
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
         let carried = self.cids.contains(&t.id);
-        let resumed = (self.ended.take()).filter(|o| self.resumes(o, t, back, carried));
+        let free = |o: &Open| !(o.quiet && wakes && last.is_some());
+        let resumed = (self.ended.take()).filter(|o| free(o) && self.resumes(o, t, back, carried));
         let resuming = resumed.is_some();
         let held = last
             .filter(|_| wakes && !resuming)
