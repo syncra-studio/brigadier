@@ -33,7 +33,7 @@ pub(in super::super) fn todo(f: &Fold, p: &Past) -> String {
 }
 
 /// What came with the messages, the newest first.
-pub(super) fn sent(spec: &Spec, p: &Past) -> String {
+fn sent(spec: &Spec, p: &Past) -> String {
     let id = spec.id.as_str();
     let sent = (p.entries.iter().rev())
         .flat_map(|e| (e.sent.iter()).map(move |file| format!("- {id}#{}: {file}\n", e.at)));
@@ -94,26 +94,59 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
     )
 }
 
+/// Each slot within its fair share of `max`: one that needs less gives the rest to the others, so
+/// no long slot cuts off those after it.
+fn shares(slots: &[String], max: usize) -> String {
+    let mut caps: Vec<usize> = slots.iter().map(String::len).collect();
+    let (mut left, mut open): (usize, Vec<usize>) = (max, (0..slots.len()).collect());
+    while !open.is_empty() {
+        let share = left / open.len();
+        let (fits, over): (Vec<usize>, Vec<usize>) = open.iter().partition(|&&i| caps[i] <= share);
+        if fits.is_empty() {
+            over.iter().for_each(|&i| caps[i] = share);
+            break;
+        }
+        left -= fits.iter().map(|&i| caps[i]).sum::<usize>();
+        open = over;
+    }
+    (slots.iter().zip(caps))
+        .map(|(s, c)| match s.len() > c {
+            true => head(s, c) + "\n",
+            false => s.clone(),
+        })
+        .collect()
+}
+
 /// Section 4: authoritative live ground truth & workboard, always placed last for recency. The
-/// state and board give way first; the workers, to-do list, git, commits and delta index only once
-/// nothing else is left within `cap`, never `## Next`; the snapshot time comes last.
+/// state and board give way first; the workers, to-do list, git, commits, delta index, skills and
+/// files sent only once nothing else is left within `cap`, each then to its share, never `## Next`;
+/// the snapshot time comes last. What changes as the session goes on lives here, never above, so
+/// Sections 1-3 stay one prefix the prompt cache keeps.
 pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
     let trimmed = state::section(spec, f, p) + &board::section(spec, f, p);
-    let mut kept = note::workers(spec, f, p).0;
-    kept += &todo(f, p);
     let (work, others, branch) = state::work(spec, p, ctx.was, false);
-    if !work.is_empty() || !others.is_empty() {
-        kept += &format!(
+    let work = match work.is_empty() && others.is_empty() {
+        true => String::new(),
+        false => format!(
             "\n## The work\n{}{}",
             head(&work, WORK),
             head(&others, WORK)
-        );
-    }
+        ),
+    };
     let commits = super::super::text::git(&spec.cwd, &["log", "-n", "8", "--format=%H %s"]);
-    if !commits.is_empty() {
-        kept += &format!("\n## Recent commits\n{commits}\n");
-    }
-    kept += &delta(spec, p, ctx.was, cap / 2);
+    let commits = match commits.is_empty() {
+        true => commits,
+        false => format!("\n## Recent commits\n{commits}\n"),
+    };
+    let slots = [
+        note::workers(spec, f, p).0,
+        todo(f, p),
+        work,
+        commits,
+        delta(spec, p, ctx.was, cap / 2),
+        super::super::skills::section(spec, p),
+        sent(spec, p),
+    ];
     let mut tail = String::new();
     if p.stopped {
         tail += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
@@ -139,19 +172,10 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
     // The state and board give way first; the reserved slots only when the room has no more.
-    let (room, last) = (
-        cap.saturating_sub(kept.len() + tail.len()),
-        cap.saturating_sub(tail.len()),
-    );
-    let trimmed = if room == 0 {
-        String::new()
-    } else {
-        head(&trimmed, room)
-    };
-    let kept = if kept.len() > last {
-        head(&kept, last) + "\n"
-    } else {
-        kept
+    let kept = shares(&slots, cap.saturating_sub(tail.len()));
+    let trimmed = match cap.saturating_sub(kept.len() + tail.len()) {
+        0 => String::new(),
+        room => head(&trimmed, room),
     };
     format!(
         "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{trimmed}{kept}{tail}"

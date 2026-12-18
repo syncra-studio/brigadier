@@ -10,8 +10,8 @@ pub(super) const HELP: &str = "brigadier keep [\"<line>\"] [--replace K \"<line>
 
 Keeps a line for good: a change to the goal, or a decision and why. Every fresh conversation of this
 session starts with your kept lines whole, as you wrote them. With no line, lists them, numbered;
---replace K puts a new line in place of line K, --drop K drops it. At most 20 lines, 100 tokens a line
-and 650 in all: past that, drop or shorten one first. Keep only what must never be lost.";
+--replace K puts a new line in place of line K, --drop K drops it. At most 60 lines, 100 tokens a line
+and 6,000 in all: past that, drop or shorten one first. Keep only what must never be lost.";
 
 fn text(list: &[keeps::Line]) -> String {
     match list.is_empty() {
