@@ -52,6 +52,9 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
                                iphone-pro-max, pixel, ipad, ipad-pro, laptop, laptop-large, desktop, or WxH (100 to
                                4000); reset gives it the tab's size again. Use it for responsive layouts, never
                                window.open or a pop-up window
+  context                      the page the user looks at (else --tab, your last, the first): address, title,
+                               console errors and its text, bounded, in one call
+  keep                         your tab (or --tab) stays open as the user's after your turn; a page only
   show                         brings the tab to the front, when the user asks to see it (not from a worker)
   close                        closes your tab, or your worker's tab waiting for user help.
                                If the user already used a tab waiting for help, it stays open as theirs.

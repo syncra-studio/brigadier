@@ -11,7 +11,7 @@ pub(super) fn led(
     text: &str,
 ) -> (Option<String>, Option<String>) {
     // A command stays its message's first words, the lead after it, or the agent never runs it [D54].
-    let join = |lead: &str, text: &str| match text.starts_with('/') {
+    let join = |lead: &str, text: &str| match command(text) {
         true => format!("{text}\n\n{lead}"),
         false => format!("{lead}\n\n{text}"),
     };
@@ -29,7 +29,7 @@ pub(super) fn led(
     };
     // What the user sees in the app, at the end only, so all before it stays cached; never after a
     // command, whose words are its arguments.
-    let tail = (!text.starts_with('/')).then(|| crate::message::context::tail(spec, f, origin));
+    let tail = (!command(text)).then(|| crate::message::context::tail(spec, f, origin));
     match tail.flatten() {
         Some(tail) => (
             Some(format!("{}\n\n{tail}", led.as_deref().unwrap_or(text))),
@@ -37,6 +37,13 @@ pub(super) fn led(
         ),
         None => (led, night),
     }
+}
+
+/// A slash command, not a path: its first word is `/name`, with no `/` after the first.
+fn command(text: &str) -> bool {
+    let word = text.trim_start().split_whitespace().next().unwrap_or("");
+    word.strip_prefix('/')
+        .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
 /// Overnight's line counts as told once a message that carried it went through: a refused or

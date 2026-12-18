@@ -52,16 +52,17 @@ async function openDevTools(sender: WebContents, guest: WebContents, bounds: Bou
   view.webContents.on("will-navigate", (event) => {
     if (!event.url.startsWith("devtools:")) event.preventDefault();
   });
-  // DevTools takes the debugger: Pick ends, and the app hears it as its next ask fails.
-  pickOff(guest);
   const entry = { view, window };
   fronts.set(guest.id, entry);
   guest.once("destroyed", () => dropFront(guest.id));
   view.webContents.once("destroyed", () => devToolsEnded(guest));
   placeFront(guest.id, bounds);
   window.contentView.addChildView(view);
+  // DevTools takes the debugger: Pick ends first, Design's edits put back and the debugger let go; the app hears it
+  // as its next ask fails.
+  await pickOff(guest);
   await beforeDevTools(guest);
-  // If guest was destroyed or DevTools was closed while awaiting beforeDevTools, clean up instead of attaching.
+  // If guest was destroyed or DevTools was closed while awaiting, clean up instead of attaching.
   if (guest.isDestroyed() || view.webContents.isDestroyed() || fronts.get(guest.id) !== entry) {
     if (fronts.get(guest.id) === entry) dropFront(guest.id);
     return;

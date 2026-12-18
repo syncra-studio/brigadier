@@ -143,8 +143,10 @@ pub fn lines(f: &Value) -> Vec<String> {
 /// The widgets' `modelContent` lines, by surface, within the chat's whole budget.
 fn widgets(dir: &Path) -> Vec<String> {
     let mut saved = crate::thread::Saved::view(dir);
-    if saved.advance(dir, false).is_err() || saved.rewound {
-        return vec![];
+    // A rewind cut what the checkpoint folded: fold the log again from its start.
+    if saved.advance(dir, false).is_ok() && saved.rewound {
+        saved = crate::thread::Saved::default();
+        let _ = saved.advance(dir, false);
     }
     // By surface, so the same widgets read the same each time.
     let mut all: Vec<_> = (saved.thread.a2ui_rows())
@@ -173,15 +175,33 @@ fn epoch(f: &Fold) -> String {
     format!("{}.{}", f.generation, f.compactions)
 }
 
-/// The device the right panel shows, as the app keeps its simulator views.
+/// The devices the user sees: the right panel's, each picture in picture and detached window, as
+/// the app keeps its simulator views.
 fn device(spec: &Spec, focus: &mut Value) {
-    if focus["panel"]["card"] != "device" || focus["device"].is_string() {
+    if focus["device"].is_string() {
         return;
     }
     let views: Value = (fs::read(crate::data_of(spec).join("sim-views.json")).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    focus["device"] = views["sessions"][&spec.id]["active"].clone();
+    let mine = &views["sessions"][&spec.id];
+    let mut shown = vec![];
+    if let Some(d) = mine["active"]
+        .as_str()
+        .filter(|_| focus["panel"]["card"] == "device")
+    {
+        shown.push(d.to_string());
+    }
+    for (key, how) in [("pips", "picture in picture"), ("windows", "own window")] {
+        for d in mine[key].as_array().into_iter().flatten() {
+            if let Some(d) = d["device"].as_str() {
+                shown.push(format!("{d} ({how})"));
+            }
+        }
+    }
+    if !shown.is_empty() {
+        focus["device"] = shown.join(", ").into();
+    }
 }
 
 fn hash(text: &str) -> String {
@@ -198,11 +218,17 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str) -> Option<String> {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     // A compaction or fresh conversation forgot what it was told: it hears all again, this message
-    // too when it starts a fresh one (a pick, a rebirth, a lost record).
+    // too when it starts a fresh one (a pick, a rebirth or its redo, a lost record with no child
+    // holding it, a fork's hand-off). The fork is judged without `fork::handoff`, which may try
+    // a native fork.
+    let b = crate::rebirth::next(spec, f);
+    let redo = (f.turns()).any(|t| matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")));
     let fresh = f.turn.is_none()
         && (f.picked.is_some()
+            || redo
+            || f.branching.contains(b)
             || crate::rebirth::renews(spec, f)
-            || crate::rebirth::lost(spec, f, None));
+            || (f.child.is_none() && crate::rebirth::lost(spec, f, None)));
     if fresh || was["compactions"] != epoch(f).as_str() {
         was = json!({});
     }

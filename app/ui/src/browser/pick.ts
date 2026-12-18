@@ -8,7 +8,7 @@ import { agentLetGo, agentShown } from "./hands";
 import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
 import { isDriven, userUsed } from "./pause";
-import { type DesignChange, designLines, type PagePick } from "../../../shared/chips";
+import { type DesignChange, type PagePick, withChips } from "../../../shared/chips";
 
 /**
  * A Browser tab's Pick and Screenshot (main's browser/browserPick.ts). Pick: the user points at the page and each
@@ -176,13 +176,13 @@ export async function keepPick(id: string, taken: Taken, at: { box: BrowserBound
   const text = picked ? elementText(picked) : `An area I drew on ${shown}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels, in a ${viewport} viewport.`;
   const file = `Pick of ${label.replace(/[^\w.#-]+/g, " ").trim() || "page"}.png`;
   const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })]);
-  // Home's draft carries no chips: the words go above what's typed, the crop beside them.
+  const pick: PagePick = { tab: id, url, attachment: ids?.[0] ?? "", file, label, text, note, box, ...(designChanges?.length ? { designChanges } : {}) };
+  // Home's draft carries no chips: the words a chip sends go above what's typed, the crop beside them, if it went.
   if (session === HOME || !ids?.[0]) {
-    const changes = designChanges?.length ? `\nRequested design changes:\n${designLines(designChanges)}` : "";
-    putBack(session, `${text}${changes}${note ? `\n\n${note}` : ""}\n`, true);
+    const words = withChips("", [{ kind: "pick", id: "", pick }]);
+    putBack(session, `${ids?.[0] ? words : words.replace(/\n- its crop: .*/, "")}\n`, true);
     showToast(`Added pick of ${label} to chat`);
     return;
   }
-  const pick: PagePick = { tab: id, url, attachment: ids[0], file, label, text, note, box, ...(designChanges?.length ? { designChanges } : {}) };
   addChip(session, { kind: "pick", id: crypto.randomUUID(), pick });
 }

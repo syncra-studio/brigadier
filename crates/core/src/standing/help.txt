@@ -16,14 +16,15 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier keep "<line>"     keep a goal change or a decision for good; it starts every fresh conversation
   brigadier search "…"        every session's past: messages, tool calls, errors holding these words
   brigadier show <target>     show a file, url, review, terminal or tab in your session; alone lists tabs
+  brigadier context           what the user sees in the app: view, tabs, devices, git
   brigadier a2ui form|table|chart|show|update|help   inline widgets (forms, tables, charts, cards); help first
-  brigadier check "<cmd>"     a test or build once per tree: the same one at the same snapshot is reused, not run again
+  brigadier check "<cmd>"     a test or build once per tree: reused at the same snapshot, not run again
   brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
   brigadier terminal …        the user's terminal tabs and ! commands: list, read their output; open one for the user
-  brigadier mcp list|tools|call  the user's MCP servers and account connectors: list them, their tools, call one
+  brigadier mcp list|tools|call  the user's MCP servers and account connectors, and their tools
   brigadier browser …         your own tab in Brigadier's browser: open a page, read it, take a screenshot
   brigadier computer …        the user's desktop apps, in the background, when files, shell and CLIs can't
-  brigadier sim …             iOS Simulators and Android emulators: create, boot, shutdown, delete, erase, install, launch, tap, type, set conditions, logs, show; always these, never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked for one
+  brigadier sim …             iOS Simulators and Android emulators: set up, install, launch, tap, type, logs, show; always these, never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked for one
   brigadier mockup --title "<name>" --option "<name>|<why>|<file|url>"…   show 1–6 mockups of the real app: `mockup setup`, then localhost URLs; HTML only for a new look (--standalone)
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, done
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there

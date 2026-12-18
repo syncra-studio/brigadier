@@ -76,12 +76,12 @@ export function DesignCard({ id, draft, room, zoom, number, onBox, onClose }: { 
   };
   const changes = () => changesOf(values, text);
 
-  /** The page shows the whole edit: it goes back to how it was, then takes each change. */
-  const show = (all: Record<string, string>, words: string | null) => {
-    const edits = changesOf(all, words);
+  /** The page takes the whole edit: it goes back to how it was, then takes each change. */
+  const apply = (edits: DesignChange[]) => {
     const styles = Object.fromEntries(edits.filter((each) => each.property !== "text").map((each) => [each.property, each.to]));
-    void designOn(id, draft.node, styles, edits.find((each) => each.property === "text")?.to).then((read) => onBox(read.box), () => {});
+    return designOn(id, draft.node, styles, edits.find((each) => each.property === "text")?.to);
   };
+  const show = (all: Record<string, string>, words: string | null) => void apply(changesOf(all, words)).then((read) => onBox(read.box), () => {});
 
   const reset = () => {
     if (!original) return;
@@ -94,9 +94,11 @@ export function DesignCard({ id, draft, room, zoom, number, onBox, onClose }: { 
   const add = async () => {
     const edits = changes();
     kept.current = true;
-    void designOn(id, draft.node, {}, undefined, "keep").catch(() => {});
     onClose();
     try {
+      // An edit may have moved or resized it since the last box came back: measured again, as the page has it now.
+      const box = edits.length ? await apply(edits).then((read) => read.box, () => draft.box) : draft.box;
+      void designOn(id, draft.node, {}, undefined, "keep").catch(() => {});
       const [picked, { crop }] = await Promise.all([draft.picked, takePick(id, null, box, room)]);
       await keepPick(id, { picked, crop }, { box, scroll: draft.scroll, zoom, room }, note.trim(), edits);
     } catch (error) {

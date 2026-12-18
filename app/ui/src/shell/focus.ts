@@ -69,7 +69,8 @@ export function useFocus(owner: string): void {
     if (!owner || owner === HOME || owner.startsWith("@")) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const publish = () => {
-      if (!document.hasFocus()) return;
+      // Hidden, not unfocused: a <webview> the user clicks into takes focus from this document.
+      if (document.visibilityState === "hidden") return;
       const focus = JSON.stringify(snapshot(owner));
       if (told.get(owner) === focus) return;
       ask({ op: "focus_set", session: owner, focus: JSON.parse(focus) }, (reply) => reply.ok && told.set(owner, focus));

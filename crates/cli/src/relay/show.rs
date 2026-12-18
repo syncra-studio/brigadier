@@ -160,20 +160,31 @@ fn panel(data: &Path, me: &str, what: &str, behind: bool) -> Option<std::io::Res
         "review" => {
             let (scope, file) = match rest.split_once(':') {
                 Some((s, f)) if SCOPES.contains(&s) => (Some(s), f),
+                Some((s, _)) => {
+                    return no(format!(
+                        "No Review scope {s:?}: give one of {}, or a file alone (a file named with a colon: ./name).",
+                        SCOPES[1..].join(", ")
+                    ));
+                }
                 None if SCOPES.contains(&rest) => (Some(rest), ""),
-                _ => (None, rest),
+                None => (None, rest),
+            };
+            // A file as the checkout names it, an absolute one too.
+            let file = match file.trim_start_matches("./") {
+                "" => String::new(),
+                f => relative(data, me, f.into())?,
             };
             let tab = format!("t-{}", crate::control::new_cid());
             let mut args: Vec<String> = ["tabs", me, "open", &tab, "review"]
                 .map(String::from)
                 .into();
             if !file.is_empty() {
-                args.push(file.trim_start_matches("./").into());
+                args.push(file.clone());
             }
             let opened = go(args)?;
             let scope = scope.map(|s| if s == "last-turn" { "last" } else { s });
             // Its new tab, or the Review tab already on that file that it reused.
-            let file = file.trim_start_matches("./");
+            let file = file.as_str();
             let id = (opened["tabs"].as_array().into_iter().flatten())
                 .filter(|t| t["kind"] == "review")
                 .filter(|t| {

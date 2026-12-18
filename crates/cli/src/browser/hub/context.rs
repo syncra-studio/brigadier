@@ -41,13 +41,29 @@ fn keep(data: &Path, me: &str, owner: &str, named: Option<String>) -> Value {
     };
     let tab = tab.split('/').next().unwrap_or("").to_string();
     let args = ["tabs", owner, "user", &tab].map(String::from);
-    match crate::tabs::run(data, &args) {
-        Ok(state) if (state["tabs"].as_array().into_iter().flatten()).any(|t| t["id"] == tab) => {
-            json!({"ok": true, "tab": tab, "text": format!("Tab {tab} stays open for the user as theirs after your turn. You may read it now, not act in it.")})
+    let state = match crate::tabs::run(data, &["tabs".into(), owner.into()]) {
+        Ok(state) => state,
+        Err(e) => return refuse(&e.to_string()),
+    };
+    let kind = (state["tabs"].as_array().into_iter().flatten())
+        .find(|t| t["id"] == tab.as_str())
+        .map(|t| t["kind"].clone());
+    match kind {
+        None => return refuse(&format!("There is no tab {tab} in your session.")),
+        Some(k) if k != "browser" => {
+            return refuse(&format!(
+                "Tab {tab} isn't a browser tab: only a page can be kept."
+            ));
         }
-        Ok(_) => refuse(&format!("There is no tab {tab} in your session.")),
-        Err(e) => refuse(&e.to_string()),
+        _ => {}
     }
+    if let Err(e) = crate::tabs::run(data, &args) {
+        return refuse(&e.to_string());
+    }
+    // The user's now: no agent's last tab, nor one it may drive.
+    lock(&HUB.tabs).retain(|_, t| t.split('/').next() != Some(tab.as_str()));
+    lock(&HUB.drivable).retain(|(_, t)| *t != tab);
+    json!({"ok": true, "tab": tab, "text": format!("Tab {tab} stays open for the user as theirs after your turn. You may read it now with --tab {tab}, not act in it.")})
 }
 
 /// The tab the user looks at (else `--tab`, else the agent's last, else the session's first page):

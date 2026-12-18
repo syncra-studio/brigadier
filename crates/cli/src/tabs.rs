@@ -480,8 +480,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         _ => return Err(io::Error::other(USAGE)),
     }
-    crate::has(args, "--behind").then(|| now.active.clone_from(&was.active));
+    // A terminal shows in its panel, behind or not: what's in front stays as it was.
     now.front_terminal();
+    crate::has(args, "--behind").then(|| now.active.clone_from(&was.active));
     now.regroup(id);
     // Brought to the front again, it's said again: the user may have hidden the panel since.
     if now != was || now.terminal.is_some() {
