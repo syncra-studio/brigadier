@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 pub(super) struct Back {
     pub(super) words: Vec<String>,
     pub(super) ids: Vec<String>,
+    /// Each one's images, by path, which go with its words.
+    pub(super) images: Vec<Value>,
     pub(super) taken: Vec<String>,
     pub(super) unknown: Vec<String>,
 }
@@ -71,8 +73,13 @@ pub(super) fn unconfirmed(
         let run = as_run(spec, f, backend, None);
         let resume = f.resume.get(backend);
         let took = resume.is_some_and(|id| a.accepted(&run, id, cid));
-        // shortcut: a steer's images don't go with it again; carry its parts if that shows.
         if !took && resume.is_some_and(|id| a.missed(&run, id, cid)) {
+            let sent = crate::message::sent(&spec.dir);
+            let images = (crate::message::ids(&input["parts"]).into_iter())
+                .filter_map(|id| crate::message::file_in(&sent, &id))
+                .filter(|p| crate::message::is_image(p))
+                .map(|p| p.display().to_string());
+            back.images.push(images.collect());
             back.words.push(input["text"].as_str().unwrap_or("").into());
             back.ids.push(cid.clone());
             continue;
@@ -93,7 +100,8 @@ pub(super) fn unconfirmed(
 /// came, ahead of its own words; its input keeps them all, so a resend of it carries them again.
 pub(super) fn carry(msg: &mut Message, back: &Back) {
     let had = msg.parts["back"].as_array().cloned().unwrap_or_default();
-    let now = (back.ids.iter().zip(&back.words)).map(|(c, t)| json!({"cid": c, "text": t}));
+    let now = (back.ids.iter().zip(&back.words).zip(&back.images))
+        .map(|((c, t), i)| json!({"cid": c, "text": t, "images": i}));
     let all: Vec<Value> = had.into_iter().chain(now).collect();
     if all.is_empty() {
         return;
@@ -101,6 +109,14 @@ pub(super) fn carry(msg: &mut Message, back: &Back) {
     let words = all.iter().filter_map(|c| c["text"].as_str());
     let own = [msg.agent.as_str()].into_iter().filter(|t| !t.is_empty());
     msg.agent = words.chain(own).collect::<Vec<_>>().join("\n\n");
+    let images = all
+        .iter()
+        .flat_map(|c| c["images"].as_array().into_iter().flatten());
+    msg.images.extend(
+        images
+            .filter_map(Value::as_str)
+            .map(std::path::PathBuf::from),
+    );
     if !msg.parts.is_object() {
         msg.parts = json!({});
     }

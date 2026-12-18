@@ -3,8 +3,14 @@
 //! [D289, D301]. Every adapter's helper keeps them here, provider-neutral.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// The longest edge and the most bytes of a picture sent to an agent: a model's API refuses a
+/// larger one, and a session that sent one can't go on.
+const EDGE: u32 = 1568;
+const BYTES: u64 = 3_500_000;
 
 /// An id the attachments endpoint takes: plain name characters only, at most 128.
 pub fn plain(id: &str) -> String {
@@ -56,4 +62,59 @@ pub fn decode(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// Fits the picture at `path` in place to what every model's API takes, its format kept. By macOS's
+/// own `sips`; where it's missing the picture stays as it is.
+pub fn fit(path: &Path) {
+    for max in [EDGE, 1200, 900, 600] {
+        if !over(path) {
+            return;
+        }
+        if edge(path).is_some_and(|e| e <= max) {
+            continue; // only ever shrunk
+        }
+        let mut sips = Command::new("sips");
+        sips.arg("-Z").arg(max.to_string()).arg(path);
+        if !(sips.stdout(Stdio::null()).stderr(Stdio::null()).status()).is_ok_and(|s| s.success()) {
+            return;
+        }
+    }
+}
+
+/// The bytes to send of the picture at `path`, fitted on a copy so the user's own stays whole.
+pub fn fitted(path: &Path) -> Option<Vec<u8>> {
+    if !over(path) {
+        return fs::read(path).ok();
+    }
+    let name = path.file_name()?.to_string_lossy();
+    let copy = std::env::temp_dir().join(format!("brigadier-fit-{}-{name}", std::process::id()));
+    fs::copy(path, &copy).ok()?;
+    fit(&copy);
+    let bytes = fs::read(&copy).ok();
+    let _ = fs::remove_file(&copy);
+    bytes
+}
+
+fn over(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() > BYTES) || edge(path).is_some_and(|e| e > EDGE)
+}
+
+/// Its longest edge in pixels: a PNG's from its header, any other's as `sips` reads it.
+fn edge(path: &Path) -> Option<u32> {
+    let mut head = [0u8; 24];
+    fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    if head.starts_with(b"\x89PNG") {
+        let n = |i: usize| u32::from_be_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
+        return Some(n(16).max(n(20)));
+    }
+    let out = (Command::new("sips")
+        .args(["-g", "pixelWidth", "-g", "pixelHeight"])
+        .arg(path))
+    .stderr(Stdio::null())
+    .output()
+    .ok()?;
+    (String::from_utf8_lossy(&out.stdout).lines())
+        .filter_map(|l| l.trim().split_once(": ")?.1.parse().ok())
+        .max()
 }

@@ -189,6 +189,7 @@ fn run(data: &Path, me: &str, w: &Words, here: &dyn Fn() -> bool) -> Value {
                 png_info = png::inspect(&bytes);
                 let path = shot_dir.join(format!("audit-{now}-{safe_name}.png"));
                 if fs::write(&path, &bytes).is_ok() {
+                    brigadier_core::images::fit(&path);
                     path_str = Some(path.display().to_string());
                     if png_info.valid
                         && !png_info.blank

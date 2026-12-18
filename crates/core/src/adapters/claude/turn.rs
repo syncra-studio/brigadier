@@ -122,7 +122,7 @@ pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
     let mut content = json!(text);
     if !images.is_empty() {
         let blocks = images.iter().filter_map(|p| {
-            let data = brigadier_frames::base64(&std::fs::read(p).ok()?);
+            let data = brigadier_frames::base64(&crate::images::fitted(p)?);
             Some(json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}}))
         });
         content = std::iter::once(json!({"type": "text", "text": text}))
@@ -140,7 +140,8 @@ pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
 pub fn status(v: &Value) -> Vec<Event> {
     let compacting = match (v["status"].as_str(), v["compact_result"].as_str()) {
         (Some("compacting"), _) => Some(Event::Compaction("running")),
-        (_, Some("failed")) => Some(Event::Compaction("failed")),
+        // Its end, by any result but success: one that never took can't stay running.
+        (_, Some(r)) if r != "success" => Some(Event::Compaction("failed")),
         _ => None,
     };
     super::control::level(v)
