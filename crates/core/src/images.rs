@@ -88,7 +88,10 @@ pub fn fitted(path: &Path) -> Option<Vec<u8>> {
         return fs::read(path).ok();
     }
     let name = path.file_name()?.to_string_lossy();
-    let copy = std::env::temp_dir().join(format!("brigadier-fit-{}-{name}", std::process::id()));
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let copy =
+        std::env::temp_dir().join(format!("brigadier-fit-{}-{n}-{name}", std::process::id()));
     fs::copy(path, &copy).ok()?;
     fit(&copy);
     let bytes = fs::read(&copy).ok();

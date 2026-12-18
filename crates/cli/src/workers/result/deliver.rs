@@ -99,7 +99,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
     let held = any("held");
     // One that waited and went, its delivery still to say, is settled below too.
     let to_say = |all: &[(PathBuf, Res)]| (all.iter()).any(|(_, r)| unsent::to_say(r));
-    if held && !any("written") && !any("sent") && !to_say(&results) {
+    if held && !any("written") && !any("sent") && !any("sending") && !to_say(&results) {
         return Ok(());
     }
     let dir = core::session_dir(data, pid);
@@ -155,7 +155,13 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
     let Some((path, mut r)) = next else {
         // Read again: a message may have taken one that waited since (`went_with`).
         let now = all(data, pid);
-        if !held && !proving && !now.iter().any(|(_, r)| r.state == "sent") && !to_say(&now) {
+        if !held
+            && !proving
+            && !now
+                .iter()
+                .any(|(_, r)| matches!(r.state.as_str(), "sent" | "sending"))
+            && !to_say(&now)
+        {
             OPEN.lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
