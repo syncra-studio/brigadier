@@ -235,6 +235,9 @@ fn milestones(data: &Path, wid: &str, row: &Value) {
         ),
         _ => return,
     };
+    if path_of(data, &l.parent, wid, &key).exists() {
+        return;
+    }
     let now = super::result::now(data, wid).unwrap_or_default();
     let text = format!("Worker {} ({wid}) {what}: {now}.", l.title);
     let id = format!("worker:{wid}:{key}");
