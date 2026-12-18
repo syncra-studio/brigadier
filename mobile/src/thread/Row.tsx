@@ -14,7 +14,7 @@ import { GroupLine } from "./rows/body";
 import { WorkHeader } from "./rows/work";
 
 // The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message.
-const GAPS: Record<Gap, number> = { first: space(8), input: space(8), turn: space(3), part: space(3), step: space(1), stack: space(3) };
+const GAPS: Record<Gap, number> = { first: space(8), input: space(8), steer: space(6), turn: space(3), part: space(3), step: space(1), stack: space(3) };
 
 /** A row a turn just added fades in as the rows above slide up (Thread.tsx) [D130]. */
 const ENTER = FadeIn.duration(180);
@@ -31,7 +31,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.type === "marks" ? (
           <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
         ) : line.type === "work" ? (
-          <WorkHeader turn={line.turn} work={line.work} open={line.open} onToggle={onToggle} />
+          <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "a2ui" ? (

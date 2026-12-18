@@ -23,8 +23,8 @@ import type { Gap, Line } from "./lines";
 import "./markdown.css";
 
 // The first row 32 under the pane's top, find's bar over it [D205]; then an even 12 between rows [D84], and 32 over
-// the user's message: 64 from the answer's words, its actions between.
-const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-3" };
+// the user's message: 64 from the answer's words, its actions between; 24 over a steer.
+const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", steer: "pt-6", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-3" };
 
 type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
 
@@ -45,7 +45,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.type === "marks" ? (
         <AnswerMarks text={props.item.text} time={props.item.sentAt} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
-        <WorkHeader turn={props.turn} work={props.work} open={props.open} onToggle={props.onToggle} />
+        <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} open={props.open} onToggle={props.onToggle} />
       ) : props.type === "group" ? (
         <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (

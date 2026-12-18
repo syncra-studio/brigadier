@@ -24,7 +24,7 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { cameUnder, type Line, lineMaker, threadSetup, withSetup, workKey } from "../../../app/shared/lines";
+import { cameUnder, type Line, lineMaker, threadSetup, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
@@ -419,9 +419,9 @@ function useFindGoTo(id: string, lines: Line[], hidden: number, reach: (at: numb
     const line = lines[at];
     if (line?.type === "group" && !line.open && line.item.id !== target.item) return setOpened((was) => new Set(was).add(line.id));
     if (!line) {
-      // In a finished turn's folded work: opened, the next lines hold it.
-      const fold = target.turn ? workKey(target.turn) : null;
-      if (fold && lines.some((each) => each.id === fold && each.type === "work" && each.open === false)) setOpened((was) => new Set(was).add(fold));
+      // In a turn's folded work: its folds opened (a shut latest one by dropping its shut key), the next lines hold it.
+      const shut = lines.filter((each) => each.type === "work" && each.open === false && each.turn.id === target.turn);
+      if (shut.length) setOpened((was) => { const next = new Set(was); for (const each of shut) each.type === "work" && each.toggleKey?.startsWith("shut:") ? next.delete(each.toggleKey) : next.add(each.id); return next; });
       else done.current = target.at;
       return;
     }

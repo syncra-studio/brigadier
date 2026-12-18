@@ -39,11 +39,11 @@ function firstAt(items: readonly Item[], n: number): number {
 const coveredBy = new WeakMap<Row, Item[]>();
 /** What a closed work fold or group holds, which the list doesn't draw. */
 export function covered(line: Row, items: readonly Item[]): Item[] {
-  const span = line.type === "work" && line.open === false ? line.work?.folded : line.type === "group" && !line.open ? line.item.span : undefined;
+  const span = line.type === "work" && line.open === false ? (line.fold ?? line.work)?.folded : line.type === "group" && !line.open ? line.item.span : undefined;
   if (!span) return [];
   let out = coveredBy.get(line);
   if (out) return out;
-  const kept = line.type === "work" ? (line.work?.kept ?? []) : [];
+  const kept = line.type === "work" ? ((line.fold ?? line.work)?.kept ?? []) : [];
   out = [];
   for (let at = firstAt(items, span[0]); at < items.length && (items[at]!.n ?? 0) <= span[1]; at++) {
     const item = items[at]!;

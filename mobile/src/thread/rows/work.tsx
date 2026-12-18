@@ -1,7 +1,7 @@
 // A turn's work header, after the desktop's components/thread/work.tsx.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Turn, Work } from "../../../../app/shared/thread";
+import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { shutKey, workKey } from "../../../../app/shared/lines";
 import { finished, reviewer } from "../../../../app/shared/workers";
@@ -27,7 +27,7 @@ export function useSecond(live: boolean) {
  * the turn's folded work; while it runs, a tap shuts its work away till it ends [D93].
  * shortcut: no workers' count, which needs the session's worker rows the phone doesn't have yet.
  */
-export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: Work | undefined; open: boolean | null; onToggle: (id: string) => void }) {
+export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id ?? "");
@@ -51,11 +51,11 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
   });
   const [activeCount, pausedCount, lastHeard] = stats.split(":").map(Number);
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard ?? 0);
-  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard);
+  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard, fold);
   const words = <Text style={st.label}>{label}</Text>;
   if (open === null) return <View style={st.rule}>{words}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(live ? shutKey(turn.id) : workKey(turn.id)))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id)))))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
       {words}
       <Chevron open={open} faint />
     </Pressable>
