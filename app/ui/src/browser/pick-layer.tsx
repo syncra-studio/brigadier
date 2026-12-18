@@ -6,10 +6,11 @@ import { ArrowUp } from "../icons";
 import { useChips } from "../panel/chips";
 import { HOME } from "../shell/tab-store";
 import { useBrowserDev } from "./dev";
+import { DesignCard, type DesignDraft } from "./pick-design";
 import { followLayout } from "./follow";
 import type { BrowserBounds } from "./layer";
 import { useBrowserPage } from "./pages";
-import { failed, keepPick, pickOff, type Scroll, scrollOf, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
+import { describe, failed, keepPick, pickOff, type Scroll, scrollOf, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
 import { type PagePick, pickNumber } from "../../../shared/chips";
 
 /** A press that moves less than this is a click (it picks the element), not a drag (it draws a box). */
@@ -116,7 +117,7 @@ function Pin({ box, number, note }: { box: BrowserBounds; number: number; note: 
  * the picks waiting in the chat show as numbered pins. The wheel still scrolls the page.
  */
 export function PickLayer({ id, owner, area, active }: { id: string; owner: string; area: RefObject<HTMLElement | null>; active: boolean }) {
-  const { picking, pickReady, deviceScale } = useBrowserDev(id);
+  const { picking, pickReady, deviceScale, mode } = useBrowserDev(id);
   const page = useBrowserPage(id);
   const scale = (page?.zoom ?? 1) * (deviceScale || 1);
   const session = owner.startsWith(HOME) ? HOME : owner;
@@ -125,6 +126,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   const [spot, setSpot] = useState<Spot | null>(null);
   const [drag, setDrag] = useState<BrowserBounds | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [design, setDesign] = useState<DesignDraft | null>(null);
   const [scroll, setScroll] = useState<Scroll>({ x: 0, y: 0 });
   const frame = useRef<HTMLDivElement>(null);
   const down = useRef<{ x: number; y: number } | null>(null);
@@ -143,7 +145,14 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   useEffect(() => {
     setSpot(null);
     setDraft(null);
+    setDesign(null);
   }, [page?.url]);
+
+  // Switching between Comment and Design drops what either had open.
+  useEffect(() => {
+    setDraft(null);
+    setDesign(null);
+  }, [mode]);
 
   // Over the page's area, wherever it goes; not while the tab is behind another or under a dialog.
   useEffect(() => {
@@ -162,6 +171,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       setSpot(null);
       setDrag(null);
       setDraft(null);
+      setDesign(null);
       return;
     }
     frame.current?.focus({ preventScroll: true });
@@ -175,16 +185,17 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (document.querySelector("[role=menu], [role=dialog], [role=alertdialog], [data-slot=popover-content]")) return;
-      if (draft) {
+      if (draft || design) {
         event.preventDefault();
         setDraft(null);
+        setDesign(null);
       } else {
         pickOff(id);
       }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [on, id, draft]);
+  }, [on, id, draft, design]);
 
   // The tab goes: Pick lets go of its page.
   useEffect(() => () => pickOff(id), [id]);
@@ -218,11 +229,18 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
     taken.catch(() => {});
     setDraft({ box, scroll: at, name, taken });
   };
+  const designOf = (found: Spot) => {
+    const picked = describe(id, found.node);
+    // Read at once, as it was before any edit; a failure shows when the edit is added.
+    picked.catch(() => {});
+    setDraft(null);
+    setDesign({ node: found.node, name: found.name, box: found.box, scroll: found.scroll, picked });
+  };
   const keep = (note: string) => {
     if (!draft) return;
     const { box, scroll: at, taken } = draft;
     setDraft(null);
-    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom: scale }, note)).catch(failed);
+    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom: scale, room: bounds }, note)).catch(failed);
   };
 
   const picks = chips.flatMap((chip) => (chip.kind === "pick" && chip.pick.tab === id && chip.pick.url === page?.url ? [{ id: chip.id, pick: chip.pick }] : []));
@@ -235,7 +253,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       {...placed(bounds)}
       className="mockup-over pointer-events-auto absolute cursor-crosshair overflow-hidden outline-none"
       onPointerMove={(event) => {
-        if (draft || !pickReady) return;
+        if (draft || design || !pickReady) return;
         const at = local(event);
         const start = down.current;
         const box = start && dragged(start, at);
@@ -247,14 +265,14 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
         if (!start) look(at);
       }}
       onPointerDown={(event) => {
-        if (draft || !pickReady || event.button !== 0) return;
+        if (draft || design || !pickReady || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         down.current = local(event);
       }}
       onPointerUp={(event) => {
         const start = down.current;
         down.current = null;
-        if (!start || draft || clicking.current) return;
+        if (!start || draft || design || clicking.current) return;
         // From where it lifted, not the last drawn drag: a quick one lifts before it draws.
         const box = dragged(start, local(event));
         if (box) {
@@ -268,7 +286,8 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
           clicking.current = false;
           if (!found) return;
           setScroll(found.scroll);
-          begin(found.box, found.name, found.node, found.scroll);
+          if (mode === "design") designOf(found);
+          else begin(found.box, found.name, found.node, found.scroll);
         }, (error) => {
           clicking.current = false;
           lost(error);
@@ -276,7 +295,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       }}
       onPointerLeave={() => setSpot(null)}
       onWheel={(event) => {
-        if (draft) return;
+        if (draft || design) return;
         const at = local(event);
         wheelOn(id, { ...at, deltaX: event.deltaX, deltaY: event.deltaY });
         setSpot(null);
@@ -287,7 +306,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       {picks.map(({ id: chip, pick }) => (
         <Pin key={chip} box={onScreen(pick)} number={pickNumber(chips, chip)} note={pick.note} />
       ))}
-      {spot && !draft && !drag && (
+      {spot && !draft && !design && !drag && (
         <Outline
           box={spot.box}
           label={
@@ -299,6 +318,21 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
         />
       )}
       {drag && <Outline box={drag} label={sizeLabel(drag, scale)} />}
+      {design && (
+        <>
+          <Outline box={design.box} />
+          <DesignCard
+            key={design.node}
+            id={id}
+            draft={design}
+            room={bounds}
+            zoom={scale}
+            number={chips.filter((chip) => chip.kind === "pick").length + 1}
+            onBox={(box) => setDesign((was) => was && { ...was, box })}
+            onClose={() => setDesign(null)}
+          />
+        </>
+      )}
       {draft && (
         <>
           <Outline box={draft.box} />

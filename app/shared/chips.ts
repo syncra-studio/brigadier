@@ -30,7 +30,16 @@ export type PagePick = {
   note: string;
   /** Its box in the page, in CSS pixels from the page's top left, for its pin. */
   box: { x: number; y: number; width: number; height: number };
+  /** A Design mode edit: what the user changed on the page, live, for the agent to make in the code. */
+  designChanges?: DesignChange[];
 };
+
+/** One change of a Design mode edit: a style property, or `text` for the element's words, from what it was to what it is. */
+export type DesignChange = { property: string; from: string; to: string };
+
+/** A design edit's changes as the agent reads them, one a line. */
+export const designLines = (changes: readonly DesignChange[]) =>
+  changes.map((change) => (change.property === "text" ? `- text: "${change.from}" -> "${change.to}"` : `- ${change.property}: ${change.from || "(none)"} -> ${change.to || "(none)"}`)).join("\n");
 
 /** A comment on a range of lines, waiting as a chip to go with the next message (D1040). */
 export type DiffComment = {
@@ -111,7 +120,11 @@ export const chipsBack = (given: readonly Chip[], held: readonly Chip[], ids: re
 export function withChips(message: string, sent: readonly Chip[]): string {
   const blocks = sent.map((chip) => {
     if (chip.kind === "agent") return chip.text;
-    if (chip.kind === "pick") return `Pick ${pickNumber(sent, chip.id)}: ${chip.pick.text}\n- its crop: the attached image ${chip.pick.file}${chip.pick.note ? `\n\n${chip.pick.note}` : ""}`;
+    if (chip.kind === "pick") {
+      const { text, file, note, designChanges } = chip.pick;
+      const changes = designChanges?.length ? `\nRequested design changes, previewed live on the page (make them in the code):\n${designLines(designChanges)}` : "";
+      return `${designChanges?.length ? "Design edit" : "Pick"} ${pickNumber(sent, chip.id)}: ${text}${changes}\n- its crop: the attached image ${file}${note ? `\n\n${note}` : ""}`;
+    }
     const { on, comment } = chip;
     const lines = comment.start === comment.end ? `${comment.start}` : `${comment.start}-${comment.end}`;
     const where = [on !== "review" && `in commit ${on.slice(0, 12)}`, comment.side === "deletions" && "before the change"].filter(Boolean).join(", ");

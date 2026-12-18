@@ -10,7 +10,7 @@ import { BrowserWindow, webContents, WebContentsView, type IpcMainInvokeEvent, t
 
 import { handleFromApp } from "./appPage";
 import { beforeDevTools, devToolsEnded, devToolsOpen } from "./browserAgent";
-import { crop, describePicked, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
+import { crop, describePicked, design, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
 
 /** The session of DevTools' front ends, in memory: it isn't a profile and holds nothing of one. */
 const FRONT_PARTITION = "brigadier-devtools";
@@ -138,6 +138,8 @@ type Args = {
   node?: number;
   whole?: boolean;
   copy?: boolean;
+  styles?: Record<string, string>;
+  text?: string;
 };
 
 export function installBrowserDevtools(): void {
@@ -168,6 +170,8 @@ export function installBrowserDevtools(): void {
         return spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
       case "describe":
         return describePicked(guest, args.node ?? 0);
+      case "design":
+        return design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text);
       case "scroll":
         return scrollOf(guest);
       case "wheel":

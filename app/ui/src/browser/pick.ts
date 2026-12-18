@@ -8,7 +8,7 @@ import { agentLetGo, agentShown } from "./hands";
 import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
 import { isDriven, userUsed } from "./pause";
-import type { PagePick } from "../../../shared/chips";
+import { type DesignChange, designLines, type PagePick } from "../../../shared/chips";
 
 /**
  * A Browser tab's Pick and Screenshot (main's browser/browserPick.ts). Pick: the user points at the page and each
@@ -64,7 +64,12 @@ export const togglePick = (id: string) => (devOf(id).picking ? pickOff(id) : voi
 export const spotAt = (id: string, x: number, y: number) => call<Omit<Spot, "box"> & { box: BrowserBounds } | null>("spot", id, { x, y });
 export const scrollOf = (id: string) => call<Scroll>("scroll", id);
 export const wheelOn = (id: string, at: { x: number; y: number; deltaX: number; deltaY: number }) => void call("wheel", id, at).catch(() => {});
-const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
+export const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
+
+/** An element in Design mode as it is now: its inline and computed styles, its words if it holds only words, its box on screen. */
+export type Designed = { inline: Record<string, string>; computed: Record<string, string>; text: string | null; box: BrowserBounds };
+/** Sets `styles` inline on node `node` ("" takes one off) and `text` as its words, live on the page, and reads it back. */
+export const designOn = (id: string, node: number, styles: Record<string, string> = {}, text?: string) => call<Designed>("design", id, { node, styles, text });
 
 /** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. */
 function chatOf(id: string): string | null {
@@ -151,7 +156,7 @@ export async function takePick(id: string, node: number | null, box: BrowserBoun
 }
 
 /** The pick goes into the chat: its crop attached, and its chip with the words the agent reads. */
-export async function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number }, note: string): Promise<void> {
+export async function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number; room: BrowserBounds }, note: string, designChanges?: DesignChange[]): Promise<void> {
   const session = chatOf(id);
   if (!session) {
     showToast("There is no chat open to add it to.", { tone: "error" });
@@ -164,15 +169,17 @@ export async function keepPick(id: string, taken: Taken, at: { box: BrowserBound
   const label = picked ? (picked.selector.split(" > ").at(-1) ?? picked.tag) : "Area";
   const size = `${Math.round(at.box.width / at.zoom)}×${Math.round(at.box.height / at.zoom)}`;
   const box = { x: at.box.x / at.zoom + at.scroll.x, y: at.box.y / at.zoom + at.scroll.y, width: at.box.width / at.zoom, height: at.box.height / at.zoom };
-  const text = picked ? elementText(picked) : `An area I drew on ${shown}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels.`;
+  const viewport = `${Math.round(at.room.width / at.zoom)}×${Math.round(at.room.height / at.zoom)}`;
+  const text = picked ? elementText(picked) : `An area I drew on ${shown}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels, in a ${viewport} viewport.`;
   const file = `Pick of ${label.replace(/[^\w.#-]+/g, " ").trim() || "page"}.png`;
   const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })]);
   // Home's draft carries no chips: the words go above what's typed, the crop beside them.
   if (session === HOME || !ids?.[0]) {
-    putBack(session, `${text}${note ? `\n\n${note}` : ""}\n`, true);
+    const changes = designChanges?.length ? `\nRequested design changes:\n${designLines(designChanges)}` : "";
+    putBack(session, `${text}${changes}${note ? `\n\n${note}` : ""}\n`, true);
     showToast(`Added pick of ${label} to chat`);
     return;
   }
-  const pick: PagePick = { tab: id, url, attachment: ids[0], file, label, text, note, box };
+  const pick: PagePick = { tab: id, url, attachment: ids[0], file, label, text, note, box, ...(designChanges?.length ? { designChanges } : {}) };
   addChip(session, { kind: "pick", id: crypto.randomUUID(), pick });
 }
