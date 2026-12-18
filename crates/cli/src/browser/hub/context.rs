@@ -22,7 +22,7 @@ pub(super) fn handle(
     args: &[String],
     here: &dyn Fn() -> bool,
 ) -> Option<Value> {
-    let verb = args.first().map(String::as_str)?;
+    let verb = args.get(1).map(String::as_str)?;
     if !matches!(verb, "context" | "keep") || args.iter().any(|a| a == "--help") {
         return None;
     }
@@ -75,7 +75,11 @@ fn context(
         return json!({"ok": true, "text": "No browser tab is open in your session."});
     };
     let run = |words: &[&str]| {
-        let mut args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        let mut args: Vec<String> = ["browser"]
+            .iter()
+            .chain(words)
+            .map(|w| w.to_string())
+            .collect();
         args.extend(["--tab".into(), tab.clone()]);
         super::agent(data, me, &args, here)
     };

@@ -66,7 +66,7 @@ fn sent(
     let origin = if renew { "system" } else { origin };
     // The hand-off sent alone ahead of a native command (below) [D210].
     let ahead = renew && cid.starts_with("ho-");
-    let (led, night) = lead::led(spec, origin, &msg.agent);
+    let (led, night) = lead::led(spec, f, origin, &msg.agent);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, or a worker's result, uses their
     // pick; a message into a running turn stays with it, the pick waiting for the next [D90, D76;

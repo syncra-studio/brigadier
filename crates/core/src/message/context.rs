@@ -3,7 +3,7 @@
 //! ambient UI state the app keeps in `focus.json`, and the widgets' `modelContent`. A compaction or
 //! a fresh conversation tells both again.
 
-use crate::{Spec, write_atomic};
+use crate::{Spec, fold::Fold, write_atomic};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
@@ -140,18 +140,22 @@ pub fn lines(f: &Value) -> Vec<String> {
     out
 }
 
-/// The widgets' `modelContent` lines, newest last, within the chat's whole budget.
+/// The widgets' `modelContent` lines, by surface, within the chat's whole budget.
 fn widgets(dir: &Path) -> Vec<String> {
     let mut saved = crate::thread::Saved::view(dir);
     if saved.advance(dir, false).is_err() || saved.rewound {
         return vec![];
     }
+    // By surface, so the same widgets read the same each time.
+    let mut all: Vec<_> = (saved.thread.a2ui_rows())
+        .filter_map(|row| {
+            let messages = row["messages"].as_array().map_or(&[][..], Vec::as_slice);
+            crate::a2ui::model_content(messages)
+        })
+        .collect();
+    all.sort();
     let (mut out, mut bytes) = (vec![], 0);
-    for row in saved.thread.a2ui_rows() {
-        let messages = row["messages"].as_array().map_or(&[][..], Vec::as_slice);
-        let Some((surface, json)) = crate::a2ui::model_content(messages) else {
-            continue;
-        };
+    for (surface, json) in all {
         bytes += json.len();
         if bytes > crate::a2ui::MODEL_TOTAL {
             break;
@@ -165,27 +169,47 @@ fn widgets(dir: &Path) -> Vec<String> {
     out
 }
 
+fn epoch(f: &Fold) -> String {
+    format!("{}.{}", f.generation, f.compactions)
+}
+
+/// The device the right panel shows, as the app keeps its simulator views.
+fn device(spec: &Spec, focus: &mut Value) {
+    if focus["panel"]["card"] != "device" || focus["device"].is_string() {
+        return;
+    }
+    let views: Value = (fs::read(crate::data_dir().join("sim-views.json")).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    focus["device"] = views["sessions"][&spec.id]["active"].clone();
+}
+
 fn hash(text: &str) -> String {
     format!("{:08x}", crc32fast::hash(text.as_bytes()))
 }
 
 /// The block to add at the end of the user's message to `spec`'s agent, if anything changed since
 /// the last one it was told of; never for a turn the user didn't send.
-pub fn tail(spec: &Spec, origin: &str) -> Option<String> {
+pub fn tail(spec: &Spec, f: &Fold, origin: &str) -> Option<String> {
     if origin != "user" {
         return None;
     }
-    let f = crate::fold(&spec.dir, true).ok()?;
-    let epoch = format!("{}.{}", f.fold.generation, f.fold.compactions);
     let mut was: Value = (fs::read(spec.dir.join(SENT)).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    // A compaction or fresh conversation forgot what it was told: it hears all again.
-    if was["compactions"] != epoch.as_str() {
+    // A compaction or fresh conversation forgot what it was told: it hears all again, this message
+    // too when it starts a fresh one (a pick, a rebirth, a lost record).
+    let fresh = f.turn.is_none()
+        && (f.picked.is_some()
+            || crate::rebirth::renews(spec, f)
+            || crate::rebirth::lost(spec, f, None));
+    if fresh || was["compactions"] != epoch(f).as_str() {
         was = json!({});
     }
     let mut out = vec![];
-    let focus = lines(&focus(&spec.dir));
+    let mut focus = focus(&spec.dir);
+    device(spec, &mut focus);
+    let focus = lines(&focus);
     let widgets = widgets(&spec.dir);
     let parts = [
         (
@@ -203,7 +227,7 @@ pub fn tail(spec: &Spec, origin: &str) -> Option<String> {
             "- No widget holds live data now.",
         ),
     ];
-    let mut now = json!({"compactions": epoch});
+    let mut now = json!({});
     for (key, lines, open, close, cleared) in parts {
         let h = match lines.is_empty() {
             true => String::new(),
@@ -230,10 +254,12 @@ pub fn tail(spec: &Spec, origin: &str) -> Option<String> {
 /// The message that carried the tail went through: what it told is what the agent knows now. A
 /// refused or failed one leaves it for the next message.
 pub fn told(dir: &Path, ok: bool) {
-    let Some(now) = pending().remove(dir) else {
+    let Some(mut now) = pending().remove(dir) else {
         return;
     };
-    if ok {
+    // The conversation it went to, a fresh one's once it started.
+    if let (true, Ok(f)) = (ok, crate::fold(dir, true)) {
+        now["compactions"] = epoch(&f.fold).into();
         let _ = write_atomic(&dir.join(SENT), now.to_string().as_bytes());
     }
 }

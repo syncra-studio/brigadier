@@ -1,10 +1,15 @@
 //! What a turn's message starts with, for its agent only: the record keeps what the user wrote
 //! [D109, D127].
 
-use crate::Spec;
+use crate::{Spec, fold::Fold};
 
 /// The message as led, if it is, and Overnight's line alone, for a fresh conversation's hand-off.
-pub(super) fn led(spec: &Spec, origin: &str, text: &str) -> (Option<String>, Option<String>) {
+pub(super) fn led(
+    spec: &Spec,
+    f: &Fold,
+    origin: &str,
+    text: &str,
+) -> (Option<String>, Option<String>) {
     // A command stays its message's first words, the lead after it, or the agent never runs it [D54].
     let join = |lead: &str, text: &str| match text.starts_with('/') {
         true => format!("{text}\n\n{lead}"),
@@ -22,8 +27,10 @@ pub(super) fn led(spec: &Spec, origin: &str, text: &str) -> (Option<String>, Opt
         (Some(line), all) if !all.is_empty() => Some(join(line, all)),
         _ => led,
     };
-    // What the user sees in the app, at the end only, so all before it stays cached.
-    match crate::message::context::tail(spec, origin) {
+    // What the user sees in the app, at the end only, so all before it stays cached; never after a
+    // command, whose words are its arguments.
+    let tail = (!text.starts_with('/')).then(|| crate::message::context::tail(spec, f, origin));
+    match tail.flatten() {
         Some(tail) => (
             Some(format!("{}\n\n{tail}", led.as_deref().unwrap_or(text))),
             night,
