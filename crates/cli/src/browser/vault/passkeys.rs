@@ -212,6 +212,7 @@ fn sign(vault: &mut VaultData, given: &VaultAsk) -> Result<Value, Refusal> {
         Some(&unb64(&passkey.user_id)?),
         &client_data,
         true,
+        json!({}),
     ))
 }
 

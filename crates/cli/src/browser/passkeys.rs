@@ -6,6 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::net::IpAddr;
 
 /// ES256, the one algorithm the vault signs with.
@@ -116,12 +117,14 @@ pub fn b64(bytes: &[u8]) -> String {
 }
 
 pub fn unb64(text: &str) -> Result<Vec<u8>, Refusal> {
-    (URL_SAFE_NO_PAD.decode(text.trim_end_matches('='))).map_err(|_| {
-        Refusal::new(
-            "DataError",
-            "The site sent a passkey request that can't be read.",
-        )
-    })
+    (URL_SAFE_NO_PAD.decode(text.trim_end_matches('='))).map_err(|_| unreadable())
+}
+
+fn unreadable() -> Refusal {
+    Refusal::new(
+        "DataError",
+        "The site sent a passkey request that can't be read.",
+    )
 }
 
 impl Ask {
@@ -172,13 +175,51 @@ impl Ask {
             .collect()
     }
 
-    /// What a new passkey's `getClientExtensionResults()` holds, for the extensions the site asked about.
+    /// What a new passkey's `getClientExtensionResults()` holds, for the extensions the site asked about: none of
+    /// a large blob or a PRF until the device says it has them.
     pub fn created_extensions(&self, discoverable: bool) -> Value {
-        match self.options.extensions["credProps"] == true {
-            true => json!({"credProps": {"rk": discoverable}}),
-            false => json!({}),
+        let asked = &self.options.extensions;
+        let mut results = json!({});
+        if asked["credProps"] == true {
+            results["credProps"] = json!({"rk": discoverable});
         }
+        if asked["largeBlob"].is_object() {
+            results["largeBlob"] = json!({"supported": false});
+        }
+        if asked["prf"].is_object() {
+            results["prf"] = json!({"enabled": false});
+        }
+        results
     }
+
+    /// The `largeBlob` extension's input: `support` on a new passkey, `read` or `write` on a sign-in.
+    pub fn large_blob(&self) -> &Value {
+        &self.options.extensions["largeBlob"]
+    }
+
+    /// The PRF salts for a passkey, by its base64url id: its own where the site named them, else everyone's.
+    pub fn prf_salts(&self, credential: Option<&str>) -> Result<Option<Vec<Vec<u8>>>, Refusal> {
+        let prf = &self.options.extensions["prf"];
+        let by_id = credential.and_then(|id| prf["evalByCredential"].get(id));
+        prf_salts(by_id.unwrap_or(&prf["eval"]))
+    }
+}
+
+/// One `{first, second}` PRF input, each salt hashed as WebAuthn has it, `SHA-256("WebAuthn PRF" 0 input)`, so a site
+/// never picks an authenticator's raw salt.
+pub fn prf_salts(input: &Value) -> Result<Option<Vec<Vec<u8>>>, Refusal> {
+    if !input.is_object() {
+        return Ok(None);
+    }
+    let salt = |input: &str| -> Result<Vec<u8>, Refusal> {
+        Ok(Sha256::digest([&b"WebAuthn PRF\0"[..], &unb64(input)?].concat()).to_vec())
+    };
+    let first = input["first"].as_str().ok_or_else(unreadable)?;
+    let mut salts = vec![salt(first)?];
+    if let Some(second) = input["second"].as_str() {
+        salts.push(salt(second)?);
+    }
+    Ok(Some(salts))
 }
 
 /// `asked`, or the origin's own host: never a site the origin isn't part of, nor one many owners share (`co.uk`).
@@ -288,6 +329,7 @@ pub fn signed(
     user: Option<&[u8]>,
     client_data: &[u8],
     platform: bool,
+    extensions: Value,
 ) -> Value {
     let id = b64(id);
     let mut response = json!({
@@ -301,7 +343,7 @@ pub fn signed(
     json!({
         "id": id, "rawId": id, "type": "public-key",
         "authenticatorAttachment": if platform { "platform" } else { "cross-platform" },
-        "clientExtensionResults": {},
+        "clientExtensionResults": extensions,
         "response": response,
     })
 }
