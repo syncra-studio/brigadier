@@ -324,7 +324,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         Err(e) => {
             return fail(
                 vec![
-                    format!("worktree: {e}"),
+                    e.to_string(),
                     format!("{}: kept to try again", dir.display()),
                 ],
                 swept,
