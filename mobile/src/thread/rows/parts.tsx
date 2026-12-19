@@ -1,4 +1,5 @@
 // The thread rows' shared pieces, after the desktop's activity-row, line, labeled-divider, tip, error-line and error-state.
+import { useNavigation } from "@react-navigation/native";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from "react-native";
 import type { StepKind } from "../../../../app/shared/thread";
@@ -6,16 +7,26 @@ import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, type Ic
 import { DialogButton } from "../../Button";
 import { Shimmer } from "../../compose/motion";
 import { haptic } from "../../haptics";
-import { thread } from "../../mac/mac";
+import { openThread } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 import { color, mono, space, text } from "../../theme";
 
 // What the user opened stays open while its row scrolls out of the list and back, as the desktop's useKept;
 // keyed by the open session too, since row ids (i2) repeat from one session to the next.
 const kept = new Map<string, boolean>();
 export function useKept(key: string, initial = false): [boolean, (open: boolean) => void] {
-  const at = `${thread.get()?.id ?? ""}:${key}`;
+  const at = `${useThreadSession().id}:${key}`;
   const [open, setOpen] = useState(() => kept.get(at) ?? initial);
   return [open, (next) => (kept.set(at, next), setOpen(next))];
+}
+
+/** Opens another session's thread over this one, as a ref to it does. */
+export function useOpenSession() {
+  const navigation = useNavigation<{ push: (screen: "thread", params: { id: string; title: string }) => void }>();
+  return (id: string, title: string) => {
+    openThread(id);
+    navigation.push("thread", { id, title });
+  };
 }
 
 /** Live words, as the desktop's `shimmer`: the live text's colour, pulsing. */
@@ -132,13 +143,14 @@ export function Divider({ icon, children, tip, live = false, inline = false, aft
 }
 
 /** Something that failed, said calmly: one red line, Try again where it can be, and Details opening the error's own words. */
-export function ErrorState({ summary, details, onRetry }: { summary: string; details?: string | null; onRetry?: () => void }) {
+export function ErrorState({ summary, details, onRetry, actions }: { summary: string; details?: string | null; onRetry?: () => void; /** Before Try again: what its reason offers. */ actions?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const words = details?.trim() ?? "";
   return (
     <View style={{ gap: space(1) }}>
       <View style={s.wrap}>
         <ErrorLine error={summary} />
+        {actions}
         {onRetry && (
           <DialogButton title="Try again" variant="link-blue" size="inline" onPress={onRetry} />
         )}
@@ -224,4 +236,6 @@ export const s = StyleSheet.create({
   box: { borderRadius: 14, backgroundColor: color.codeSurface, paddingHorizontal: space(3), paddingVertical: space(2) },
   // An opened group's steps: 12 apart on a rule under the row's icon, each at its words' start [D95].
   steps: { marginLeft: space(2), marginTop: space(3), gap: space(3), borderLeftWidth: 1, borderLeftColor: color.divider, paddingLeft: space(3.75) },
+  // A line's own words under it, on the same rule (a handoff's note).
+  note: { marginLeft: space(2), marginTop: space(1.5), borderLeftWidth: 1, borderLeftColor: color.divider, paddingLeft: space(3) },
 });

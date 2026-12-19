@@ -8,7 +8,8 @@ import { haptic } from "../../haptics";
 import { color, fontWeight, mono, space, text } from "../../theme";
 import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
-import { lists, thread } from "../../mac/mac";
+import { lists } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 
 /** A card's words with their backticked names as code; `exact` (a command, a tool's input) keeps the backticks as written. */
 export function CodeSpans({ text: words, exact = false }: { text: string; exact?: boolean }) {
@@ -125,14 +126,14 @@ const ACTIONS: Record<ApprovalAction, IconType> = {
 };
 
 // A worker's asks name the session that answers them, as the desktop's [D131]; a rename shows at once.
-const parentName = () => {
+const parentName = (id: string) => {
   const { rows } = lists.get();
-  const parent = rows.find((row) => row.id === thread.get()?.id)?.worker?.parent;
+  const parent = rows.find((row) => row.id === id)?.worker?.parent;
   return rows.find((row) => row.id === parent)?.title || PARENT;
 };
 const useParentOf = (to: string | undefined) => {
-  const name = useSyncExternalStore(lists.subscribe, parentName);
-  useSyncExternalStore(thread.subscribe, parentName);
+  const { id } = useThreadSession();
+  const name = useSyncExternalStore(lists.subscribe, () => parentName(id));
   return to === "parent" ? name : undefined;
 };
 

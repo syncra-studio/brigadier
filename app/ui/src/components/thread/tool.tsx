@@ -10,6 +10,7 @@ import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { DETAIL, OpeningRow, ROW, StepIcon, Words } from "./activity-row";
 import { actionWords, shellEnding, toolObject, VERBS } from "../../../../shared/words";
+import { toolRowWords } from "../../../../shared/thread-rows";
 import { readImage } from "../../../../shared/files";
 import { SessionOfThread } from "../../accounts/limit";
 import { ReplyImage } from "./image";
@@ -71,26 +72,8 @@ export function ToolRow({
   /** What the agent said a command does: its row reads by it, its command shows opened [D214]. */
   description?: string;
 }) {
-  const command = kind === "run" || Boolean(line);
-  const skill = kind === "skill";
-  const object = toolObject(kind, name, input, server);
-  const said = command && description ? description : null;
-  const shown = said ?? object;
-  const colon = said ? ":" : "";
-  const running = progress === "running" || progress === "pending";
-  const [doing, done, waiting] = VERBS[kind];
-  const words =
-    progress === "running" && server ? (
-      <Words verb={`${object}:`} object={actionWords(name)} live />
-    ) : progress === "pending" ? (
-      <Words verb={`Waiting to ${waiting}${colon}`} object={shown} />
-    ) : progress === "cancelled" ? (
-      <Words verb={`Stopped${colon}`} object={command ? shown : `${doing.toLowerCase()} ${object}`} />
-    ) : bare && command ? (
-      <Words verb={line || object} live={progress === "running"} />
-    ) : (
-      <Words verb={`${running ? doing : done}${colon}`} object={progress === "failed" && !command ? `${object} — failed` : shown} live={progress === "running"} />
-    );
+  const { command, skill, object, live: running, verb, what, shimmer } = toolRowWords({ kind, name, input, progress, line, bare, server, description });
+  const words = <Words verb={verb} object={what} live={shimmer} />;
   const head = (
     <>
       <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />

@@ -7,16 +7,12 @@ import type { Item } from "../../thread/item";
 import { cx } from "../cx";
 import { StateDot } from "../state-dot";
 import { StepIcon } from "./activity-row";
+import { handoffStatusWords } from "../../../../shared/thread-rows";
 
 type Handoff = Extract<Item, { kind: "browser_handoff" }>;
 
-/** Each state's words, in its tone. */
-const STATUS: Record<Handoff["status"], { tone: string; words: string }> = {
-  waiting: { tone: "text-warning", words: "waiting" },
-  handed_back: { tone: "text-success", words: "handed back" },
-  closed: { tone: "text-quiet-foreground", words: "tab closed" },
-  ended: { tone: "text-quiet-foreground", words: "no longer waiting" },
-};
+/** Each tone's color. */
+const TONE = { needs: "text-warning", ready: "text-success", off: "text-quiet-foreground" } as const;
 
 /**
  * An agent's browser tab handed to the user, one step line that changes in place: the site, why, and its state, with
@@ -26,7 +22,7 @@ export function HandoffRow({ item }: { item: Handoff }) {
   const session = useContext(SessionOfThread)?.id;
   const { tabs } = useTabs(session ?? "");
   const tabOpen = Boolean(session && tabs.some((tab) => tab.id === item.tab));
-  const status = STATUS[item.status] ?? STATUS.ended;
+  const status = handoffStatusWords(item.status);
   return (
     <div className="flex min-w-0 flex-col">
       <div role="status" className="flex min-h-5.25 w-full min-w-0 items-center gap-2 text-sm leading-5.25 text-row-foreground">
@@ -40,8 +36,8 @@ export function HandoffRow({ item }: { item: Handoff }) {
           )}
           {item.reason}
         </span>
-        <span className={cx("flex shrink-0 items-center gap-1.5", status.tone)}>
-          <StateDot tone={item.status === "waiting" ? "needs" : item.status === "handed_back" ? "ready" : "off"} />
+        <span className={cx("flex shrink-0 items-center gap-1.5", TONE[status.tone])}>
+          <StateDot tone={status.tone} />
           {status.words}
         </span>
         {item.status === "waiting" && session && tabOpen && (

@@ -1,9 +1,9 @@
 import { useRows, useThread } from "../../daemon";
 import { Lightbulb, Mcp } from "../../icons";
-import type { Item, StepKind, Turn, Work, WorkFold } from "../../thread/item";
+import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
-import { groupWords, ORDER, useSecond } from "../../thread/words";
 import { workHeaderWords } from "../../../../shared/words";
+import { groupRowMeta, thoughtTitle, useSecond } from "../../../../shared/thread-rows";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
@@ -54,14 +54,12 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
  * sessions", with the first kind's icon [D697, D755]. It says only steps that ended; a running one draws under it (GroupLine).
  */
 export function GroupRow({ item, members, open, onToggle }: { item: Group; members: readonly Item[]; open: boolean; onToggle: (id: string) => void }) {
-  const kinds = members.map((m): StepKind | null => (m.kind === "fileChange" ? "edit" : m.kind === "childAgent" ? "agent" : m.kind === "tool" ? (m.step ?? "other") : null));
-  const kind = ORDER.find((k) => kinds.includes(k));
-  const mcp = kind === "other" && members.every((m) => m.kind !== "tool" || Boolean(m.server));
+  const { words, kind, mcp } = groupRowMeta(members);
   return (
     <button type="button" aria-expanded={open} onClick={() => onToggle(item.id)} className={cx(ROW, TOGGLE)}>
       {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
       <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />
-      <Words verb={groupWords(members)} />
+      <Words verb={words} />
       <Chevron />
     </button>
   );
@@ -69,7 +67,7 @@ export function GroupRow({ item, members, open, onToggle }: { item: Group; membe
 
 /** A thought's line: its heading or first words, opening to the whole thought [D752]. */
 export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }> }) {
-  const words = item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
+  const words = thoughtTitle(item);
   // A thought the CLI sent without its words (Claude's) has nothing to open.
   if (!item.text.trim())
     return (
