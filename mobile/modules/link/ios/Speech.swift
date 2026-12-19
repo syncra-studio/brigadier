@@ -13,6 +13,8 @@ final class SpeechEngine {
     private var task: SFSpeechRecognitionTask?
     private var active = false
     private var lastLevelAt: TimeInterval = 0
+    private var kept = ""  // words from segments iOS closed after a pause
+    private var last = ""  // the current segment's latest text
 
     func supported() -> Bool {
         guard let rec = SFSpeechRecognizer(locale: Locale.current) else { return false }
@@ -49,6 +51,8 @@ final class SpeechEngine {
                     req.requiresOnDeviceRecognition = true
                 }
                 self.request = req
+                self.kept = ""
+                self.last = ""
 
                 let input = self.engine.inputNode
                 let format = input.outputFormat(forBus: 0)
@@ -71,7 +75,7 @@ final class SpeechEngine {
                         guard let self else { return }
                         if let result {
                             self.emit?("speech", [
-                                "text": result.bestTranscription.formattedString,
+                                "text": self.heard(result.bestTranscription.formattedString),
                                 "final": result.isFinal,
                             ])
                             if result.isFinal {
@@ -118,6 +122,19 @@ final class SpeechEngine {
         task = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if notify { emit?("speech", ["final": true]) }
+    }
+
+    /// Recent iOS restarts the transcription after a pause, so a shorter text with a new first word starts a
+    /// new segment and the old one is kept; a text that repeats the kept words is the full text again.
+    private func heard(_ text: String) -> String {
+        let firstWord = { (s: String) in s.split(separator: " ").first?.lowercased() }
+        if !kept.isEmpty, text.lowercased().hasPrefix(kept.lowercased()) {
+            kept = ""
+        } else if !text.isEmpty, text.count < last.count, firstWord(text) != firstWord(last) {
+            kept = [kept, last].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        if !text.isEmpty { last = text }
+        return [kept, text].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     private func reportLevel(_ buffer: AVAudioPCMBuffer) {
