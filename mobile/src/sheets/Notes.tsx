@@ -67,7 +67,7 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
   // All when the kept one is gone (the project removed).
   const project = saved === "" || projects.some((each) => each.id === saved) ? saved : ALL;
   // null: the computer hasn't said its projects yet.
-  const ids = !home || project === "" ? [""] : project !== ALL ? [project] : ready ? projects.map((each) => each.id) : null;
+  const ids = !home || project === "" ? [""] : project !== ALL ? [project] : ready ? [...projects.map((each) => each.id), ""] : null;
   const chat = async (note: string, name: string, had: string | null) => {
     if (onChat) return onChat(note, name, had);
     if (had) {onClose(); onOpen?.(had, name); return;}
@@ -88,11 +88,13 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
     if (!result.ok) return Alert.alert(failure(result));
     onClose(); onOpen?.(String(result.chat), name);
   };
-  // In one project New note makes it there; with All projects it asks which.
+  // In one project New note makes it there; with All projects it asks which (or goes to no project when none exist).
   const into = (then: (project: string) => void) => {
     // A chat's notes are in its own scope: no project is named.
     if (!home || project !== ALL) return then(home ? project : "");
-    void picker({ title: NOTE_WORDS.newIn, options: projects.map((each) => each.name) }).then((at) => at !== null && projects[at] && then(projects[at].id));
+    if (!projects.length) return then("");
+    const choices = [...projects.map((each) => ({ id: each.id, name: each.name })), { id: "", name: "Chats without a project" }];
+    void picker({ title: NOTE_WORDS.newIn, options: choices.map((each) => each.name) }).then((at) => at !== null && choices[at] && then(choices[at].id));
   };
   const dirtyRef = useRef(false);
   const close = () => {
