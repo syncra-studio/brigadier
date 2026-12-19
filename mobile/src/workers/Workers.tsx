@@ -352,7 +352,7 @@ const styles = StyleSheet.create({
   compactName: { flex: 1, flexShrink: 1, fontSize: 14, color: color.foreground },
   compactTime: { fontSize: 12.5, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   top: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  brief: { alignSelf: "flex-end", maxWidth: "100%", gap: space(1), borderRadius: radius.lg, backgroundColor: color.muted, paddingHorizontal: space(3), paddingVertical: space(2) },
+  brief: { alignSelf: "flex-end", maxWidth: "100%", gap: space(1), borderRadius: radius.thread, backgroundColor: color.muted, paddingHorizontal: space(3), paddingVertical: space(2) },
   more: { fontSize: 13, color: color.mutedForeground },
   part: { gap: space(1) },
   review: { gap: space(1), paddingVertical: space(2) },
