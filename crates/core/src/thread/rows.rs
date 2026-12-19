@@ -289,7 +289,7 @@ impl Thread {
             // A failed turn: one row at its end, Rust's reason and the CLI's own words; the UI writes the rest and offers Retry [D487, D54].
             "failed" => {
                 // A turn its limit ended fails with it: the limit's row says so.
-                if self.failed.as_deref() == Some(&turn) || self.limit_of(&turn).is_some() {
+                if self.failed_skip(&turn, item) {
                     return;
                 }
                 self.failed = Some(turn.clone());

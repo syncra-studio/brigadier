@@ -104,6 +104,11 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
   const hasStyledChips = !shell && chips.length > 0;
+  // A `!` typed fast can reach here before the field drops it for shell mode: don't add a second one.
+  const strip = useRef(false);
+  useEffect(() => {
+    if (!shell) strip.current = false;
+  }, [shell]);
   return (
     <View>
       {shell ? (
@@ -120,7 +125,15 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
         placeholder={placeholder}
         placeholderTextColor={color.placeholder}
         value={hasStyledChips ? undefined : shownText}
-        onChangeText={(next) => onChange(shell ? `!${next}` : next)}
+        onChangeText={(next) => {
+          if (!shell) {
+            if (next.startsWith("!")) strip.current = true;
+            return onChange(next);
+          }
+          const unstripped = strip.current && next.startsWith("!") && next !== words && (next.startsWith(words) || words.startsWith(next));
+          if (!unstripped) strip.current = false;
+          onChange(unstripped ? next : `!${next}`);
+        }}
         onKeyPress={(event) => shell && words === "!" && event.nativeEvent.key === "Backspace" && onChange("")}
         selection={caret === undefined ? undefined : { start: caret, end: caret }}
         onSelectionChange={(event) => onCursor(event.nativeEvent.selection.end)}

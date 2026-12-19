@@ -104,7 +104,7 @@ const st = StyleSheet.create({
   lines: { fontSize: 13, color: color.mutedForeground },
   end: { marginStart: "auto" },
   buttons: { flexDirection: "row", alignItems: "center" },
-  pre: { paddingHorizontal: space(4), paddingBottom: space(3) },
+  pre: { minWidth: "100%", paddingHorizontal: space(4), paddingBottom: space(3) },
   code: { fontSize: 13, lineHeight: LINE_HEIGHT, fontFamily: mono, color: color.chatForeground },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.codeCard}, transparent)` },
   fadeTop: { top: 0, bottom: undefined, experimental_backgroundImage: `linear-gradient(to bottom, ${color.codeCard}, transparent)` },

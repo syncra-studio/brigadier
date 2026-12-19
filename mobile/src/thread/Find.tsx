@@ -151,7 +151,6 @@ export function FindBar({ id }: { id: string }) {
           bare
           icon={<Search width={17} height={17} color={color.mutedForeground} />}
           autoFocus
-          value={query}
           onChange={setQuery}
           placeholder="Search chat…"
           label="Find in chat"

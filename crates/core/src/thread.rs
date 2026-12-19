@@ -476,6 +476,17 @@ impl Thread {
         at
     }
 
+    /// A failure with no row: already failed, its limit's row says it, or a steer's interrupt with no words [D487].
+    pub(super) fn failed_skip(&self, turn: &str, item: &Value) -> bool {
+        let quiet = item["why"].as_str().unwrap_or("").is_empty()
+            && item["message"].as_str().unwrap_or("").is_empty();
+        self.failed.as_deref() == Some(turn)
+            || self.limit_of(turn).is_some()
+            || quiet
+                && (self.fold.turn.as_ref())
+                    .is_some_and(|t| t.joined.iter().any(|c| self.acking.contains(c)))
+    }
+
     /// Only unfinished script or CLI startup needs the host's live state.
     pub fn setup_running(&self, setup: &Value) -> bool {
         self.startup.running(setup)

@@ -26,7 +26,9 @@ export function useSeen(id: string | undefined, pk: string) {
   const conn = useSyncExternalStore(computers.subscribe, () => (computers.get()[pk]?.ready ? linkOf(pk).shownNow() : -1));
   const active = useSyncExternalStore(onApp, () => AppState.currentState === "active");
   const covered = useSyncExternalStore(sheet.subscribe, () => sheet.get() !== null);
-  const looked = useIsFocused() && !useUnderSheet() && !covered && active;
+  const focused = useIsFocused();
+  const under = useUnderSheet();
+  const looked = focused && !under && !covered && active;
   // Read at `finished` while here: unread again at the same end is the user's own mark.
   const kept = useRef<{ id?: string; read?: number; unread: boolean }>({ unread: false });
   useEffect(() => {
