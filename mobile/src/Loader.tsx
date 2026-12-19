@@ -1,4 +1,4 @@
-// The phone's loader, matching desktop's #splash & IntroMark (app/ui/index.html, splash.tsx, onboarding/mark.tsx):
+// The phone's loader, matching desktop's #splash & IntroMark (app/ui/index.html, splash.tsx, onboarding/mark.tsx, app/shared/brand-mark.ts):
 // starts at the exact 56pt white 15-stripe mark on --color-ground where the native splash screen leaves off,
 // softly brings in the desktop's graphite ambient pools, sweeps left to right across the 10 project colours
 // on a 4.6s loop, and fades out smoothly (120ms hold + 220ms ease-out, matching --splash-hold / --splash-reveal).
@@ -6,9 +6,10 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { ActivityIndicator, type ActivityIndicatorProps, StyleSheet, Text, View } from "react-native";
 import Reanimated, { Easing, type SharedValue, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { COLUMN_GAP, CORE_BARS, FIRST_COLUMN_X, STRIPES } from "../../app/shared/brand-mark";
 import { PROJECT_SPECTRUM } from "../../app/shared/projects";
 import { store } from "../../app/shared/store";
-import { BrigadierMark } from "../../app/ui/src/onboarding/mark";
+import { BrigadierMark } from "./BrandMark";
 import { Shimmer, useStill } from "./compose/motion";
 import { mixHex } from "./lists/ground";
 import { color, colorOf, space } from "./theme";
@@ -20,10 +21,6 @@ export const covering = store(false);
 /** Matches app.json's expo-splash-screen imageWidth so Splash -> Loader -> Intro never shifts a single pixel. */
 export const SPLASH_MARK_SIZE = 56;
 
-const FIRST_COLUMN_X = 27.2;
-const COLUMN_GAP = 14.4;
-const STRIPES = [38.4, 108.8, 145.6, 171.2, 185.6, 198.4, 204.8, 211.2, 204.8, 198.4, 185.6, 171.2, 145.6, 108.8, 38.4] as const;
-const CORE_BARS = [0, 0, 57.6, 97.6, 124.8, 144, 153.6, 156.8, 153.6, 144, 124.8, 97.6, 57.6, 0, 0] as const;
 const LOOP_S = 4.6;
 // Desktop #splash hold + reveal timings (theme.css --splash-hold / --splash-reveal).
 const SPLASH_HOLD_MS = 120;

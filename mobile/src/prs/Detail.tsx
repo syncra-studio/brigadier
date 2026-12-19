@@ -9,8 +9,7 @@ import type { PrCheck, PrReviewer, PullRequest } from "../../../app/shared/pull-
 import { ago, CHECK_WORDS, lasted, MERGE_METHODS, prActions, prArgs, prRefused, REVIEW_DECISIONS, REVIEW_WORDS, reviewerActions, STATE_WORDS } from "../../../app/shared/prs";
 import { wholeSha } from "../../../app/shared/live-folders";
 import { failure } from "../../../app/shared/session/run";
-import { ArrowRight, CheckCircle, DotsHorizontal, Minus, PR_LOOK, Spinner } from "../../../app/ui/src/icons";
-import { Clock, XCircle } from "../../../app/ui/src/landing/icons";
+import { ArrowRight, CheckCircle, Clock, DotsHorizontal, Minus, PR_LOOK, Spinner, XCircle } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";

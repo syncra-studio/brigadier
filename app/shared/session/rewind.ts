@@ -1,5 +1,6 @@
 // Rust's rewind preview as both apps read it, and the rewind's words [D384, D481].
-import { files, named } from "../words";
+import { files, named, REWIND_CANT } from "../words";
+import type { ComposerRow } from "./queued";
 
 /**
  * Rust's answer: what a restore would put back and leave alone. No paths, no file choice [D481]. `sharer`: the files
@@ -69,6 +70,28 @@ export const staysWords = ({ hand, big, nested, stale = [] }: { hand: string[]; 
     nested.length > 0 && `Nested repositories stay as they are: ${named(nested)}.`,
     stale.length > 0 && `No snapshot was taken of these repos for every turn, so they stay as they are: ${named(stale)}.`,
   ].filter((line): line is string => Boolean(line));
+
+/**
+ * What a preview offers on files: what goes back, what stays and its lines, and `none`, whether one line says why nothing
+ * can go back (D1247, over D481's none): Rust's reason, or what stays.
+ */
+export function rewindStays(preview: RewindPreview | null | undefined) {
+  const { paths = [], hand = [], leftOut = [], nested = [], stale = [] } = preview ?? {};
+  const big = leftOut.filter((path) => !nested.includes(path));
+  const can = paths.length > 0;
+  const cant = preview?.why === undefined ? undefined : REWIND_CANT[preview.why];
+  const none = !!preview && !can && !preview.sharer && preview.error === undefined && !!(cant || (preview.why === undefined && hand.length + leftOut.length + stale.length > 0));
+  return { paths, can, cant, none, stays: staysWords({ hand, big, nested, stale }) };
+}
+
+/**
+ * Why a rewind can't start now, by the session's row: a `!` command running, or queued messages about to send. A paused
+ * queue's stay queued through it; one being edited still waits. A running turn is stopped first, not refused.
+ */
+export function rewindBlocked(row: ComposerRow | undefined): string | undefined {
+  if ((row?.queue?.running?.length ?? 0) > 0) return "Wait for the shell command to finish";
+  if (row?.queue?.editing || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0)) return "Send or remove the queued messages first";
+}
 
 /** What came of a rewind, in its toast. */
 export function rewoundWords(reply: Record<string, any>, restore: boolean): string {

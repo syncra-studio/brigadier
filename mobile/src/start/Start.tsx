@@ -29,7 +29,7 @@ import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
 import { ProjectBadge } from "../lists/rows";
 import { Glass, useUnderSheet } from "../Glass";
 import { haptic } from "../haptics";
-import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
+import { BrigadierMark } from "../BrandMark";
 import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
 import { PlusButton, PlusSheet } from "../compose/Plus";
@@ -353,7 +353,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       <Pressable style={{ flex: 1, paddingTop: head }} onPress={Keyboard.dismiss} accessible={false} onLayout={({ nativeEvent: { layout } }) => (room.value = layout.height)}>
         <Reanimated.View style={[st.hero, rise]}>
           <View style={st.heroBody} onLayout={({ nativeEvent: { layout } }) => (tall.value = layout.height)}>
-            <BrigadierMark className="size-16 text-foreground" />
+            <BrigadierMark size={space(16)} />
             <Text style={st.heroText}>{greeting}</Text>
           </View>
         </Reanimated.View>

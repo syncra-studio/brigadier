@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } fr
 
 import { Dialog, DialogContent } from "../components/dialog";
 import { RewindContext, RewindForm } from "../components/thread/rewind";
-import { previewOf, redoneWords, REWIND_WORDS, type RewindPreview, rewoundWords, why } from "../../../shared/session/rewind";
+import { previewOf, redoneWords, rewindBlocked, REWIND_WORDS, type RewindPreview, rewoundWords, why } from "../../../shared/session/rewind";
 import { showToast, toastManager } from "../components/toast";
 import { threadSource, useRow } from "../daemon";
 import type { Source } from "../thread/thread";
@@ -56,10 +56,9 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
   useEffect(() => {
     if (running?.replied && !runningPresent) setRunning(null);
   }, [running, runningPresent]);
-  // A paused queue's messages stay queued through a rewind; one being edited, or a queue about to send, still waits.
-  const queued = !!row?.queue?.editing || !!row?.queue?.running || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0);
+  const waits = rewindBlocked(row);
   const value = useMemo(() => {
-    const blocked = offline ? "Reconnecting…" : running || stopping ? "Rewinding…" : row?.queue?.running ? "Wait for the shell command to finish" : queued ? "Send or remove the queued messages first" : undefined;
+    const blocked = offline ? "Reconnecting…" : running || stopping ? "Rewinding…" : waits;
     // Rust looks at the folder as the pointer or focus reaches the message, so by the click the dialog
     // opens whole, in one frame [D446, D480].
     const look = (cid: string) => {
@@ -93,7 +92,7 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
       offer: (cid: string, text: string) => (pointSet.has(cid) ? { blocked, open: () => open(cid, text), look: () => look(cid) } : undefined),
       gone: (n: number | undefined, turn: string | undefined) => !!running && ((first && n !== undefined && first.n !== undefined && n >= first.n) || (turn !== undefined && turnsGone.has(turn))),
     };
-  }, [pointSet, running, stopping, offline, row?.running, queued, id, run, looked, source]);
+  }, [pointSet, running, stopping, offline, row?.running, waits, id, run, looked, source]);
   // The turn has stopped: the edit goes on as if clicked now.
   useEffect(() => {
     if (!stopping || row?.running) return;
@@ -117,8 +116,9 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
       // A `!` command's report goes back as the command.
       const draft = item?.kind === "message" ? item.draft : null;
       putBack(id, text, true, draft?.shell ? { parts: [`!${draft.shell}`], attachmentIds: [] } : draft);
-      // Rewind removes the message itself, so Redo file changes lives on its toast [D1192, D1196, D1246].
-      const actions = restore && reply.restored > 0 ? [{ label: REWIND_WORDS.redo, run: () => undoRestore(run, id, cid, op) }] : [];
+      // Rewind removes the message itself, so Redo file changes lives on its toast [D1192, D1196, D1246]; an undo done
+      // already (its first answer lost) says no count, and Redo stays offered for it.
+      const actions = restore && (reply.restored > 0 || reply.already === true) ? [{ label: REWIND_WORDS.redo, run: () => undoRestore(run, id, cid, op) }] : [];
       showToast(rewoundWords(reply, restore), { tone: reply.already || (restore && reply.complete === false) ? "neutral" : "success", actions });
     });
   };

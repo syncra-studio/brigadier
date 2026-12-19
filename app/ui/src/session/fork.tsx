@@ -4,7 +4,8 @@ import { SessionOfThread } from "../accounts/limit";
 import type { ModelGroup } from "../components/composer/model-picker";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, MenuRow } from "../components/menu";
-import { ForkMenu, type ForkOffer, ForkPlaces } from "../components/thread/fork-menu";
+import { ForkMenu, ForkPlaces } from "../components/thread/fork-menu";
+import { type ForkOffer, forkRefused } from "../../../shared/session/fork";
 import { ForkedFrom } from "../components/thread/forked-from";
 import { ask, useRow } from "../daemon";
 import { BranchAlt, Spinner } from "../icons";
@@ -37,7 +38,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
   const read = () =>
     ask({ op: "run", args: ["fork", row.id, "--latest"] }, (reply) => {
       setOffer(reply.ok ? (reply as unknown as Latest) : undefined);
-      setError(reply.ok ? undefined : String(reply.message ?? reply.error ?? "Couldn't check this chat"));
+      setError(reply.ok ? undefined : forkRefused(reply, "Couldn't check this chat"));
     });
   return (
     <DropdownMenuSub onOpenChange={(open) => open && read()}>
@@ -99,7 +100,7 @@ function Fork({ at }: { at: string }) {
       .finally(done);
     ask({ op: "run", args: ["fork", session.id, "--check", at] }, (reply) => {
       setOffer(reply.ok ? (reply as unknown as ForkOffer) : undefined);
-      setError(reply.ok ? undefined : String(reply.message ?? reply.error ?? "Couldn't check this answer"));
+      setError(reply.ok ? undefined : forkRefused(reply));
       done();
     });
   };

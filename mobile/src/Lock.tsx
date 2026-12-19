@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { store } from "../../app/shared/store";
-import { BrigadierMark } from "../../app/ui/src/onboarding/mark";
+import { BrigadierMark } from "./BrandMark";
 import { DialogButton } from "./Button";
 import Link from "../modules/link";
 import { color } from "./theme";
