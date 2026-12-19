@@ -45,6 +45,12 @@ pub(super) fn start(
         }
         _ => return Err(REFUSED),
     };
+    // A chat with no project starts in the phone's space, as the desktop's New chat; an unknown
+    // one falls back to the first (`spaces::begin`).
+    if let Some(space) = f.get("--space") {
+        f.get("--project").is_none().then_some(()).ok_or(REFUSED)?;
+        plain(space)?;
+    }
     plain(f.get("--cid").ok_or(REFUSED)?)?;
     json_of(f.get("--draft").ok_or(REFUSED)?)?;
     f.get("--draft-rev").map(number).transpose()?;
@@ -88,7 +94,7 @@ pub(super) fn start(
     Ok(())
 }
 
-const START: [(&str, bool); 18] = [
+const START: [(&str, bool); 19] = [
     ("--project", true),
     ("--scratch", false),
     ("--cwd", true),
@@ -107,6 +113,7 @@ const START: [(&str, bool); 18] = [
     ("--level", true),
     ("--overnight", false),
     ("--carry-changes", false),
+    ("--space", true),
 ];
 
 fn names_login(cx: &Ctx, id: &str, f: &Flags) -> Result<bool, Fail> {

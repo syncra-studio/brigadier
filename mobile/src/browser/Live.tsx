@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, type IconProps, Reload, X } from "../../../app/ui/src/icons";
 import { Volume, VolumeOff } from "../../../app/ui/src/icons/browser";
+import { browserAddress } from "../../../app/shared/browser";
 import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
 import Link from "../../modules/link";
@@ -27,7 +28,6 @@ import { type Mode, Pad, type PadHandle } from "./Trackpad";
 
 const EXTRA_KEYS = ["Esc", "Tab", "↑", "↓", "Enter"] as const;
 const KEY_NAME: Record<(typeof EXTRA_KEYS)[number], string> = { Esc: "Escape", Tab: "Tab", "↑": "ArrowUp", "↓": "ArrowDown", Enter: "Enter" };
-const LOCAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[^/:]+\.(local|localhost))(:\d+)?(\/|$)/i;
 
 /** Isolated JPEG frame viewer so 10-30 fps screen frames never re-render the Live HUD, URL pill, or dock. */
 const LiveFrame = memo(function LiveFrame({
@@ -261,10 +261,9 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const go = async () => {
     const typed = (await askText("Open address", address.current, { confirm: "Go" }))?.trim();
     if (!typed) return;
-    const scheme = LOCAL_HOST.test(typed) ? "http://" : "https://";
-    const url = /^https?:\/\//i.test(typed) ? typed.replace(/^https?/i, (s) => s.toLowerCase()) : `${scheme}${typed}`;
-    if (/\s/.test(url)) return void setError("That isn't a web address.");
-    void input("navigate", url);
+    // As the desktop's address bar: a page, a local one on http, else a search.
+    const url = browserAddress(typed);
+    if (url) void input("navigate", url);
   };
   const press = (kind: string) => {
     void Haptics.selectionAsync();

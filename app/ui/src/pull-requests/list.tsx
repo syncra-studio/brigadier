@@ -22,7 +22,7 @@ import { age, PrRowItems } from "./row-menu";
 import { blocked } from "../shell/titlebar";
 import { openPrPage, pastedRef, pinned, prInFront, showPr } from "./route";
 import { SECTIONS, useFresh, useSections } from "./sections";
-import { type LivePull, pullBadge, type PullTone, staleWords } from "../../../shared/live-folders";
+import { type LivePull, pullCue, type PullTone, staleWords } from "../../../shared/live-folders";
 
 /*
  * The Pull Requests page (EeR6H, CZ4nX): beside the sidebar its list card, the filter (Open or Closed) and a search that
@@ -215,12 +215,10 @@ export function PrCards({ current, children }: { current: string; children?: Rea
   );
 }
 
-/** What a row says at its end: merged or closed, else what's most urgent as the live folders rank it, else passing checks. */
+/** What a row says at its end (live-folders.ts pullCue), passing checks as a check. */
 function cueOf(row: LivePull): { label: ReactNode; tone: PullTone; title?: string } | null {
-  if (row.state !== "open") return { label: row.state === "merged" ? "Merged" : "Closed", tone: "quiet" };
-  const badge = pullBadge(row);
-  if (badge.label !== `#${row.number}`) return badge;
-  return row.checks === "success" ? { label: <Check />, tone: "good", title: "Checks passed" } : null;
+  const cue = pullCue(row);
+  return cue?.passed ? { label: <Check />, tone: cue.tone, title: cue.label } : cue;
 }
 
 /** A PR in the list: its author, title, state, "repo #n · age" and its cue; its "…" and a right-click open its menu. */

@@ -1,25 +1,19 @@
 // Where a link in a chat opens on the phone, as the desktop's browser/links.ts [D66, D69]: a local page in a tab of the
-// chat on the computer, watched live here; a PR of this chat in its sheet; any other page in Safari; mail in Mail.
+// chat on the computer, watched live here; a PR of this chat in its sheet, another on the PR page; any other page in
+// Safari; mail in Mail.
 // Touch and hold: Open in Safari, Copy link, Share; a local page instead offers to open on the computer.
 import { choose } from "../ask";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
 import { Alert, Linking, Share } from "react-native";
+import { localUrl } from "../../../app/shared/browser";
 import { pastedRef } from "../../../app/shared/prs";
 import { forMac } from "../compose/state";
+import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
+import { openPr } from "../prs/open";
 import { refusal } from "../powers/powers";
 import { sheet } from "../sheets/open";
-
-/** Hosts a local development server answers on, as the desktop's `localUrl`: loopback addresses and `*.localhost`. */
-export function localUrl(url: string): boolean {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    return host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0" || host === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
-  } catch {
-    return false;
-  }
-}
 
 /** Opens `url` from the chat open now (`id`, else the thread's). */
 export function openLink(url: string, id = thread.get()?.id): void {
@@ -28,6 +22,8 @@ export function openLink(url: string, id = thread.get()?.id): void {
   const ref = pastedRef(url);
   const pr = ref ? lists.get().rows.find((row) => row.id === id)?.prs?.prs.find((each) => each.url && pastedRef(each.url) === ref) : undefined;
   if (pr) return sheet.set({ id, kind: "pr", pr });
+  // Any other PR on the PR page, as the desktop opens it in a tab rather than the browser.
+  if (ref) return openPr(macNow(), ref);
   if (localUrl(url)) return openOnComputer(url, id);
   void Linking.openURL(url);
 }

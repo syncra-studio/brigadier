@@ -13,7 +13,7 @@ use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
-const KEYS: [&str; 22] = [
+const KEYS: [&str; 26] = [
     "default_level",
     "notify_finished",
     "notify_needs_you",
@@ -35,6 +35,10 @@ const KEYS: [&str; 22] = [
     "computer_cursor",
     "vault_enabled",
     "vault_agent_access",
+    "vault_autofill",
+    "vault_auto_submit",
+    "vault_allow_insecure",
+    "live_pr_folders",
     brigadier_core::a2ui::KEY,
 ];
 
@@ -197,8 +201,10 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 "commit_instructions" | "pr_instructions" | "branch_prefix"
             ) =>
         {
-            words(a(2)?)?;
+            // Instructions are free text, as the desktop saves them, even one that opens with
+            // `--`: `settings KEY VALUE` reads its value by place, never as a flag (`cli/settings.rs`).
             if a(1)? == "branch_prefix" {
+                words(a(2)?)?;
                 brigadier_core::worktrees::names::check_prefix(a(2)?).map_err(|_| REFUSED)?;
             }
             write()
