@@ -21,6 +21,7 @@ import { Line, Sheet, st } from "../sheets/Sheet";
 import { color, radius, space, touch } from "../theme";
 import { CardInput } from "../thread/CardParts";
 import { Row } from "../thread/Row";
+import { SessionOfThread } from "../thread/session-context";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
@@ -186,6 +187,8 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
   const review = reviewers.find(onHand);
   const items = useMemo(() => (session ? workerThread(session.items, new Set(reviewers.map((each) => each.id))).rest : []), [session?.items, reviewers]);
   const { lines, toggle } = useLines(items, session);
+  // Its rows are the worker's own: what they do goes to it, not the lead.
+  const ctx = useMemo(() => ({ id: worker.id, mac: macNow(), session }), [worker.id, session]);
   // Each review before the first row of a turn begun after it, else after its last.
   const place = reviewers.map((each) => {
     const at = lines.findIndex((line) => "turn" in line && (line.turn?.startedAt ?? 0) > each.startedAt);
@@ -205,11 +208,13 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
           {!session ? (
             <Text style={st.muted}>Opening…</Text>
           ) : (
-            <View>
-              {lines.map((line, index) => [reviewsAt(index), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
-              {reviewsAt(lines.length)}
-              {lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}
-            </View>
+            <SessionOfThread.Provider value={ctx}>
+              <View>
+                {lines.map((line, index) => [reviewsAt(index), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
+                {reviewsAt(lines.length)}
+                {lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}
+              </View>
+            </SessionOfThread.Provider>
           )}
         </>
       )}
@@ -271,6 +276,7 @@ function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolea
   }, [reviewer.id, reviewer.heardAt]);
   const work = useMemo(() => reviewWork(session?.items ?? []), [session?.items]);
   const { lines, toggle } = useLines(work, session);
+  const ctx = useMemo(() => ({ id: reviewer.id, mac: macNow(), session }), [reviewer.id, session]);
   const live = onHand(reviewer);
   const now = useSecond(live);
   return (
@@ -280,7 +286,9 @@ function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolea
         <Text style={[styles.reviewWords, styles.shrink]} numberOfLines={1}>{`Review by ${reviewerModel(reviewer)} · ${reviewTime(reviewer, now)}`}</Text>
         {live ? <DialogButton title="End review" Icon={X} variant="ghost" size="inline" disabled={busy} onPress={onEnd} /> : null}
       </View>
-      {lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={reviewer.id} mac={macNow()} />)}
+      <SessionOfThread.Provider value={ctx}>
+        {lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={reviewer.id} mac={macNow()} />)}
+      </SessionOfThread.Provider>
     </View>
   );
 }

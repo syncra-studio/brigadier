@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { Older, Paged } from "../daemon";
 import { matches } from "../shortcuts";
 import { FindBar } from "./find-bar";
-import { clippedBy, countOf, covered, findInThread, firstBelow, isRange, itemOf, NOTHING, sameHit, unloadedAt, withOlder, type Away, type Found, type Row } from "./find-hits";
+import { clippedBy, countOf, covered, findInThread, firstBelow, isRange, itemOf, keptAt, NOTHING, sameHit, unloadedAt, withOlder, type Away, type Found, type Row } from "./find-hits";
 import { findLabel, lower, MAX_RESULTS, paint, startSearching, unpaint } from "./find-text";
 import { setKept } from "./kept";
 import type { Item, Session } from "./item";
@@ -129,10 +129,7 @@ export function Find(props: FindProps) {
     // The thread changed under the bar: the match gone to stays, where it still is; one not loaded keeps its place
     // counted from its own side.
     const kept = last.ranges[at - last.before];
-    const same = kept ? found.ranges.findIndex((hit) => sameHit(hit, kept)) : -1;
-    const newer = at >= last.before + last.ranges.length;
-    const index = same >= 0 ? found.before + same : at < last.before ? at : newer ? count - (countOf(last) - at) : at - last.before + found.before;
-    choose(Math.max(0, Math.min(index, count - 1)));
+    choose(keptAt(last, found, at, kept ? found.ranges.findIndex((hit) => sameHit(hit, kept)) : -1));
     return found;
   };
   const research = () => run(state.current.query, false);
@@ -303,7 +300,7 @@ export function Find(props: FindProps) {
     toggling.current = true;
     for (const key of expanded.current) {
       const more = root?.querySelector<HTMLButtonElement>(`button[data-kept="${CSS.escape(key)}"]`);
-      if (!more) setKept(key, false);
+      if (!more) setKept(key, false, now.current.id);
       else if (more.getAttribute("aria-expanded") === "true") more.click();
     }
     toggling.current = false;

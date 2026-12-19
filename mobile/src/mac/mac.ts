@@ -343,7 +343,7 @@ function watch(id: string, held: Session | null, mac = macNow()) {
   threadN = undefined;
   olderRe = 0;
   // Reaching back to the rows it already holds (from the first once its whole history is in), so pages stay.
-  const reach = held ? { from: held.before ?? 1 } : {};
+  const reach = held ? { from: held.before ?? 1, ...(held.after != null && { to: held.after }) } : {};
   const re = send(mac, { op: "thread", session: id, ...reach }, (reply) => {
     if (re !== threadRe || threadMac !== mac || thread.get()?.id !== id) return;
     // The stream ended first: the thread waits for its computer, and the next sign-in asks again (`start`).
@@ -360,19 +360,52 @@ export function older(): boolean {
   flushThread();
   const open = thread.get();
   if (open?.status !== "ready" || open.session.before == null || olderRe) return false;
-  const { id } = open;
-  const mac = threadMac;
-  const re = send(mac, { op: "thread_older", session: id, before: open.session.before }, (reply) => {
-    if (re !== olderRe || threadMac !== mac) return;
-    olderRe = 0;
+  olderRe = page({ op: "thread_older", before: open.session.before }, () => (olderRe = 0), () => olderRe);
+  return olderRe !== 0;
+}
+
+/** Find going to row `n`, not held: the turns around it, an island; the rows under it come as the view gets there [D503]. */
+export function jump(n: number, done: (ok: boolean) => void) {
+  flushThread();
+  // An older page on its way would start from rows no longer held.
+  olderRe = newerRe = 0;
+  jumpRe = page({ op: "thread_around", n }, done, () => jumpRe);
+  if (!jumpRe) done(false);
+}
+
+/** The page under an island's last row, one at a time. */
+export function newer() {
+  flushThread();
+  const after = thread.get()?.session?.after;
+  if (after == null || newerRe) return;
+  newerRe = page({ op: "thread_older", after }, () => (newerRe = 0), () => newerRe);
+}
+
+/** Back from an island to the newest rows: the snapshot again, the island gone at once. */
+export function latest() {
+  flushThread();
+  const open = thread.get();
+  if (open?.status !== "ready" || open.session.after == null) return;
+  thread.set({ ...open, session: { ...open.session, after: null } });
+  watch(open.id, null, threadMac);
+}
+
+let jumpRe = 0;
+let newerRe = 0;
+/** A page of the open thread put with its rows (the desktop's merge, app/shared/thread.ts); `mine`, whether it is still the one asked. */
+function page(req: object, done: (ok: boolean) => void, mine: () => number): number {
+  const open = thread.get();
+  if (open?.status !== "ready" || threadN === undefined) return 0;
+  const [id, mac, watching] = [open.id, threadMac, threadRe];
+  const re: number = send(mac, { session: id, ...req }, (reply) => {
+    if (re !== mine()) return;
     flushThread();
     const now = thread.get();
-    if (!reply.ok || now?.id !== id || now.status !== "ready") return;
-    // The desktop's page merge (app/shared/thread.ts): the page's copies win, the rows by `n`.
-    thread.set({ ...now, session: mergePage(now.session, reply, now.session.before ?? null, null).session });
+    const ok = reply.ok === true && threadRe === watching && threadMac === mac && now?.id === id && now.status === "ready";
+    if (ok) thread.set({ ...now, session: mergePage(now.session, reply, now.session.before ?? null, now.session.after ?? null).session });
+    done(ok);
   });
-  olderRe = re;
-  return re !== 0;
+  return re;
 }
 
 /** Who takes a terminal's pushes (`term`), as the desktop's termHandlers: the terminal sheet open. */
@@ -427,10 +460,10 @@ function applyThread(frame: Frame) {
   }
   if (open.status !== "ready" || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(open.id, open.session, threadMac);
-  // No island here: the phone holds its newest rows. Applied before its number is taken, as the list's.
+  // Applied before its number is taken, as the list's; past an island's end, nothing till the view gets there.
   // Each item's place, kept across pushes so a streamed token costs a lookup, not a rebuild; made again when the items are another list.
   if (itemsAt !== open.session.items) itemAt = new Map(open.session.items.map((item, at) => [item.id, at]));
-  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null, itemAt);
+  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, open.session.after ?? null, itemAt);
   itemsAt = session.items;
   threadN = frame.n;
   const mockups = frame.mockups ? { mockups: frame.mockups as Session["mockups"] } : {};

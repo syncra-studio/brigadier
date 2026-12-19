@@ -14,7 +14,8 @@ import type { Going } from "../../../app/shared/session/uncertain";
 import { currentOf } from "../../../app/shared/cards-state";
 import { answerWith, kept, keptKey, openCards, picks } from "../cards/kept";
 import { tellFocus } from "../mac/focus";
-import { lists } from "../mac/mac";
+import { lists, thread } from "../mac/mac";
+import { markStop } from "../../../app/shared/session/stopping";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { modelSetSettled } from "./Model";
@@ -418,7 +419,11 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   const stop = () => {
     setStopping(true);
     setError(null);
+    // The thread shows its turn stopped at once, as the desktop's [D30, D693].
+    const open = thread.get();
+    const shown = markStop(id, open?.id === id ? open.session : null);
     void run(["stop", id]).then((reply) => {
+      shown(reply.ok === true);
       if (reply.ok) return;
       setStopping(false);
       setError(failure(reply));
