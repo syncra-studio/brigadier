@@ -252,6 +252,7 @@ pub fn run(
             Some("schedule") => crate::schedules::agent::HELP,
             Some("computer") => crate::computer::HELP,
             Some("sim") => crate::sim::HELP,
+            Some("a2ui") => crate::a2ui::HELP,
             Some(c) => match spec(c) {
                 Some((h, ..)) => h,
                 None if mod_help.is_some() => mod_help.as_deref().unwrap_or(""),
