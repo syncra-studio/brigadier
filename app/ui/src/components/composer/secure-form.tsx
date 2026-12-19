@@ -9,27 +9,11 @@ import { Kbd } from "../kbd";
 import { Eye, EyeOff } from "../../icons";
 import { Lock } from "../../icons/browser";
 import { errorText, run } from "../../onboarding/api";
-import type { ApprovalDecision, PendingApproval } from "../../../../shared/cards";
+import { type ApprovalDecision, type PendingApproval, parseSecureForm, type SecureMeta } from "../../../../shared/cards";
 import { ActionCard, ActionCardActions, ActionCardTitle, actionButton, StepCounter } from "./decision-parts";
 import type { ApprovalStep } from "./approval";
 
-type SecureMeta = {
-  secureForm: true;
-  kind?: "login" | "secret" | "card";
-  origin?: string;
-  label?: string;
-};
-
-/** Parses `approval.input` when the request is a `browser-secret-*` secure-form pause. */
-export function parseSecureForm(approval: PendingApproval): SecureMeta | null {
-  if (!approval.id.startsWith("browser-secret-") || !approval.input) return null;
-  try {
-    const parsed = JSON.parse(approval.input) as Partial<SecureMeta>;
-    return parsed?.secureForm === true ? (parsed as SecureMeta) : null;
-  } catch {
-    return null;
-  }
-}
+export { parseSecureForm };
 
 export function SecureFormCard({
   approval,

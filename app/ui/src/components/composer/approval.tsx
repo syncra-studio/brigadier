@@ -12,6 +12,7 @@ import { ActionCard, ActionCardActions, ActionCardTitle, ActionFileList, ActionF
 import { plainText } from "./draft";
 import { ComposerField, type ComposerFieldHandle } from "./field";
 import { parseSecureForm, SecureFormCard } from "./secure-form";
+import { approvalWaiting } from "../../../../shared/cards-state";
 
 export type { ApprovalDecision, PendingApproval } from "../../../../shared/cards";
 
@@ -193,7 +194,7 @@ export function ApprovalCard({
     if (!inField(active) || active?.closest("[data-slot=composer-card]")) card.current?.focus({ preventScroll: true });
   }, [secureMeta]);
   const reviewing = approval.revising ? undefined : approval.review;
-  const waits = Boolean(approval.review || approval.revising);
+  const waits = approvalWaiting(approval);
   useCardKeys(!busy && !waits && !secureMeta, { enter: primary, escape }, card);
 
   if (secureMeta) {

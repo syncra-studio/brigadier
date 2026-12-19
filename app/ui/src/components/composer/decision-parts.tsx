@@ -6,6 +6,9 @@ import { matches } from "../../shortcuts";
 import { Badge } from "../badge";
 import { cx } from "../cx";
 import { TooltipIconButton } from "../icon-button";
+import { codeSpanTokens } from "../../../../shared/cards-state";
+
+export { cardKey, forgetCards } from "../../../../shared/cards-state";
 
 /**
  * A card's words with their backticked names as code; `exact` (a command, a tool's input) keeps the backticks
@@ -13,17 +16,15 @@ import { TooltipIconButton } from "../icon-button";
  * shortcut: web addresses stay plain text; draw them as links once the app opens links from cards.
  */
 export function CodeSpans({ text, exact = false }: { text: string; exact?: boolean }) {
-  return text
-    .split(/`([^`\n]+)`/)
-    .map((part, index) =>
-      index % 2 === 0 || exact ? (
-        <Fragment key={index}>{index % 2 === 0 ? part : `\`${part}\``}</Fragment>
-      ) : (
-        <code key={index} className="rounded-control bg-muted px-1 py-px font-mono text-code-inline">
-          {part}
-        </code>
-      ),
-    );
+  return codeSpanTokens(text).map(({ text: part, code }, index) =>
+    !code || exact ? (
+      <Fragment key={index}>{code ? `\`${part}\`` : part}</Fragment>
+    ) : (
+      <code key={index} className="rounded-control bg-muted px-1 py-px font-mono text-code-inline">
+        {part}
+      </code>
+    ),
+  );
 }
 
 /** A field the user types in: its keys are its own, not the card's. */
@@ -222,14 +223,6 @@ export function DismissButton({ onClick }: { onClick: () => void }) {
       Dismiss
     </button>
   );
-}
-
-/** A card cache's key: request ids are only unique within their session. */
-export const cardKey = (session: string, id: string) => `${session}\n${id}`;
-
-/** Drops a session's cached cards that are no longer waiting, settled or gone. */
-export function forgetCards(cache: Map<string, unknown>, session: string, keep: ReadonlySet<string>): void {
-  for (const key of cache.keys()) if (key.startsWith(`${session}\n`) && !keep.has(key.slice(session.length + 1))) cache.delete(key);
 }
 
 /** A question card's header: a few words over the question (a round's title), the question, `aside` (the round's pager), then ✕. */

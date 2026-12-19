@@ -7,10 +7,11 @@ import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
-import type { Item, Session } from "../thread/item";
+import type { Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { useWorkers } from "../workers/live";
-import { refusalWords, WAITING_FOR_YOU } from "../../../shared/cards";
+import { WAITING_FOR_YOU } from "../../../shared/cards";
+import { answering, approvalPrioritySort, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers } from "../../../shared/cards-state";
 import { NIGHT_WORDS } from "../../../shared/session/composer";
 import type { Runner } from "./composer";
 import { BrowserActivityRail } from "./browser-rail";
@@ -22,33 +23,11 @@ import { saidDraft } from "./files";
  * Rust's row moves on; it's never shown as delivered nor sent again [D222]. A refusal brings the card back with its
  * error; one Rust no longer lists (a stale request: the turn ended, it was answered elsewhere) gets Dismiss beside it.
  */
-type Answer = {
-  request: PendingApproval | PendingQuestion;
-  decision?: ApprovalDecision;
-  /** What to do instead, typed with a deny [D192]. */
-  reason?: string;
-  answers?: Given[];
-  /** How far it got: on its way, delivered, or logged without proof it was delivered. */
-  state: "sending" | "delivered" | "logged";
-  /** Rust refused it; kept, with the card, until answered again or (once Rust no longer lists it) dismissed. */
-  error?: string;
-};
-let answering = new Map<string, ReadonlyMap<string, Answer>>();
-let answeringRev = 0;
-const listeners = new Set<() => void>();
-function setAnswer(session: string, request: string, answer: Answer | undefined): void {
-  const mine = new Map(answering.get(session));
-  if (answer) mine.set(request, answer);
-  else mine.delete(request);
-  answering = new Map(answering).set(session, mine);
-  answeringRev++;
-  for (const listener of listeners) listener();
-}
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+type Answer = CardAnswer;
+const subscribe = answering.subscribe;
 export const subscribeAnswers = subscribe;
+let answeringRev = 0;
+answering.subscribe(() => answeringRev++);
 export const answersVersion = () => answeringRev;
 
 /** Whether a live thread snapshot has an approval or question card currently waiting on the user. */
@@ -57,7 +36,7 @@ export const hasLiveCard = (session: Session | null | undefined): boolean =>
 
 /** Whether the user just answered all waiting cards in `session` before Rust's row caught up. */
 export function hasAnsweredCards(session: string): boolean {
-  const mine = answering.get(session);
+  const mine = answering.get().get(session);
   if (!mine || mine.size === 0) return false;
   let active = false;
   for (const each of mine.values()) if (each.error === undefined) { active = true; break; }
@@ -66,39 +45,8 @@ export function hasAnsweredCards(session: string): boolean {
   return shown?.id === session ? !hasLiveCard(shown) : true;
 }
 
-const requestOf = (item: Item) => (item.kind === "approval" ? item.request.id : item.kind === "question" ? item.request?.id : undefined);
-/** Rust's row shows an answer. */
-const decided = (item: Item) => (item.kind === "approval" ? item.decision === "approved" || item.decision === "denied" : item.kind === "question" && item.answer !== null && !item.withdrawn);
-/** Rust's row no longer waits: answered or withdrawn. */
-const moved = (item: Item) => (item.kind === "approval" ? item.decision !== null : item.kind === "question" && (item.answer !== null || item.withdrawn === true));
-
-function overlay(session: Session, mine: ReadonlyMap<string, Answer> | undefined): Session {
-  if (!mine?.size) return session;
-  const hidden = (id: string) => mine.has(id) && mine.get(id)?.error === undefined;
-  return {
-    ...session,
-    items: session.items.map((item) => {
-      const id = requestOf(item);
-      const answer = id === undefined ? undefined : mine.get(id);
-      if (!answer || answer.error !== undefined || answer.state === "logged" || decided(item)) return item;
-      if (item.kind === "approval") return { ...item, decision: answer.decision === "deny" ? "denied" : "approved" };
-      if (item.kind === "question") {
-        let images = 0;
-        const said = (answer.answers ?? []).map((each) => {
-          if (each === null || typeof each === "string") return { text: each, files: null };
-          const one = saidDraft(session.id, each, images);
-          images = one.images;
-          return one;
-        });
-        const answers = said.map((each) => each.text);
-        return { ...item, answer: answers.filter((each) => each !== null).join("\n"), answers, files: said.map((each) => each.files), withdrawn: false };
-      }
-      return item;
-    }),
-    approvals: session.approvals?.filter((each) => !hidden(each.id)),
-    questions: session.questions?.filter((each) => !hidden(each.id)),
-  };
-}
+/** A draft answer as its row shows it, its files from the session's own. */
+const overlay = (session: Session, mine: ReadonlyMap<string, Answer> | undefined) => sharedOverlay(session, mine, (draft, images) => saidDraft(session.id, draft, images));
 
 let answeringMemo: { from: Session | null; mine: ReadonlyMap<string, Answer> | undefined; out: Session | null } = { from: null, mine: undefined, out: null };
 /** The open thread with the answers on their way already in it. */
@@ -113,7 +61,7 @@ export const answeringSource: Omit<Source, "older"> & Pick<typeof threadSource, 
   },
   get() {
     const from = threadSource.get();
-    const mine = from ? answering.get(from.id) : undefined;
+    const mine = from ? answering.get().get(from.id) : undefined;
     if (from !== answeringMemo.from || mine !== answeringMemo.mine) answeringMemo = { from, mine, out: from && overlay(from, mine) };
     return answeringMemo.out;
   },
@@ -138,7 +86,7 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
     },
     get() {
       const now = from.get();
-      const mine = now ? answering.get(now.id) : undefined;
+      const mine = now ? answering.get().get(now.id) : undefined;
       if (now !== memo.from || mine !== memo.mine) memo = { from: now, mine, out: now && overlay(now, mine) };
       return memo.out;
     },
@@ -148,29 +96,12 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
 
 /**
  * Sends an answer through Rust (`brigadier answer`); the promise fails with a refusal's words, after the card was already
- * hidden. With `onStale`, one the card closed before it could take goes there instead, and the card stays gone; not
- * after a try that failed, which may be what closed it: the same words would go twice.
+ * hidden. `owner`: whose card shows it, a worker's approval its parent's, so its error and Dismiss stay there.
  */
-function send(run: Runner, session: string, answer: Answer, onStale?: () => void): Promise<void> {
-  const { request, decision, reason, answers } = answer;
-  const retry = answering.get(session)?.get(request.id)?.error !== undefined;
-  setAnswer(session, request.id, answer);
-  const args = answers ? ["--answers", JSON.stringify(answers)] : [decision!, ...(reason ? ["--reason", reason] : [])];
-  return run(["answer", session, request.id, ...args]).then((reply) => {
-    if (reply.ok) return setAnswer(session, request.id, { ...answer, state: reply.result === "delivered" ? "delivered" : "logged" });
-    if (onStale && !retry && ((reply.error === "not_pending" && reply.why !== "uncertain") || reply.error === "not_running")) {
-      setAnswer(session, request.id, undefined);
-      return onStale();
-    }
-    const error = refusalWords(reply);
-    // A held worker's card drawn again (its model filled): the refusal shows on the new card, the old id gone [C22].
-    if (typeof reply.request === "string" && reply.request !== request.id) {
-      setAnswer(session, request.id, undefined);
-      setAnswer(session, reply.request, { ...answer, request: { ...request, id: reply.request }, error });
-    } else setAnswer(session, request.id, { ...answer, error });
-    throw new Error(error);
+const send = (run: Runner, session: string, answer: Omit<Answer, "state">, onStale?: () => void, owner = session): Promise<void> =>
+  sendAnswer(run, session, answer, { owner, onStale }).then((error) => {
+    if (error !== null) throw new Error(error);
   });
-}
 
 // Each session's question card shown while it can take words (not held, not stale), and what brings it back from aside.
 const openCards = new Map<string, { question: PendingQuestion; show: () => void }>();
@@ -193,7 +124,7 @@ export function answerWith(
   const question = openCards.get(session)?.question;
   const takes = options?.request ? question?.id === options.request : question && standing(session, question).some((given) => given !== null);
   if (!question || !takes) return false;
-  void send(run, session, { request: question, answers: withMessage(session, question, message), state: "sending" }, options?.onStale).then(
+  void send(run, session, { request: question, answers: withMessage(session, question, message) }, options?.onStale).then(
     () => forgetCard(session, question),
     (cause: Error) => onRefused?.(cause.message),
   );
@@ -230,39 +161,29 @@ function useWorkerApprovals(owner: string): WorkerApproval[] {
 /** What waits on the user in this session: Rust's lists without the answers on their way, plus refused stale ones, and its workers' approvals. */
 function useWaiting(id: string, source: Source) {
   const shown = useSyncExternalStore(source.subscribe, source.get);
-  // All sessions' answers: a worker's, on this card, is under the worker's id.
-  const all = useSyncExternalStore(subscribe, () => answering);
+  // Its workers' answers too: those are kept under this session, whose card shows them.
+  const all = useSyncExternalStore(subscribe, answering.get);
   const mine = all.get(id);
   const session = shown?.id === id ? shown : null;
   // Rust's own rows (the overlaid ones always show the answer): an entry goes once its row has moved on.
   const raw = (source as { raw?: () => Session | null }).raw?.() ?? threadSource.get();
-  const workers = useWorkerApprovals(id).filter((each) => {
-    const answer = all.get(each.session)?.get(each.id);
-    return !answer || answer.error !== undefined;
-  });
+  const asked = useWorkerApprovals(id);
+  const workers = asked.filter((each) => mine?.get(each.id)?.error !== undefined || !mine?.has(each.id));
   useEffect(() => {
     if (raw?.id !== id) return;
-    for (const item of raw.items) {
-      const request = requestOf(item);
-      const answer = request === undefined ? undefined : mine?.get(request);
-      // One on its way waits for its reply (Rust's row reads withdrawn between log and delivery); a refused one for
-      // another answer or its Dismiss.
-      if (!answer || answer.error !== undefined || answer.state === "sending") continue;
-      const done = answer.state === "delivered" ? decided(item) : moved(item);
-      if (done) setAnswer(id, request!, undefined);
-    }
+    settleAnswers(raw, mine);
+    // A worker's answer taken goes once that worker no longer lists it.
+    for (const each of mine?.values() ?? [])
+      if ("session" in each.request && each.error === undefined && each.state !== "sending" && !asked.some((one) => one.id === each.request.id)) setAnswer(id, each.request.id, undefined);
     // The cards' kept text goes with requests that no longer wait, so nothing outlives its request.
-    const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...workers].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
+    const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...asked].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
     forgetReasons(id, keep);
     forgetQuestions(id, keep);
   });
-  const listed = (list: { id: string }[] | undefined, each: Answer) => list?.some((one) => one.id === each.request.id) === true;
   // Refused, and nothing waits on it any more (the turn ended, it was answered elsewhere): stale.
-  const stale = [...(mine?.values() ?? [])].filter((each) => each.error !== undefined && !listed("items" in each.request ? session?.questions : session?.approvals, each));
+  const stale = staleAnswers(mine, new Set([...(session?.approvals ?? []), ...(session?.questions ?? []), ...asked].map((each) => each.id)));
   // A plan its review holds, or its agent revises, has nothing to answer: what can be answered (its reviewer's own ask) shows first [D395, D401].
-  const approvals: (PendingApproval | WorkerApproval)[] = [...(session?.approvals ?? []), ...stale.flatMap((each) => ("items" in each.request ? [] : [each.request])), ...workers].sort(
-    (a, b) => Number(Boolean(a.review || a.revising)) - Number(Boolean(b.review || b.revising)),
-  );
+  const approvals: (PendingApproval | WorkerApproval)[] = approvalPrioritySort([...(session?.approvals ?? []), ...stale.flatMap((each) => ("items" in each.request ? [] : [each.request])), ...workers]);
   const questions = [...(session?.questions ?? []), ...stale.flatMap((each) => ("items" in each.request ? [each.request] : []))];
   return {
     approvals,
@@ -288,7 +209,7 @@ export function SessionApprovals({ id, run, source }: { id: string; run: Runner;
       error={error}
       onAnswer={(request, decision, reason) => {
         const found = approvals.find((each) => each.id === request);
-        return found ? send(run, "session" in found ? found.session : id, { request: found, decision, reason, state: "sending" }) : Promise.resolve();
+        return found ? send(run, "session" in found ? found.session : id, { request: found, decision, reason }, undefined, id) : Promise.resolve();
       }}
     />
   );
@@ -355,7 +276,7 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
         question={question}
         error={error(question.id)}
         dismiss={dismiss(question.id)}
-        onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
+        onAnswer={(answers) => send(run, id, { request: question, answers })}
         onDismiss={() => setAside(true)}
         footer={
           <>

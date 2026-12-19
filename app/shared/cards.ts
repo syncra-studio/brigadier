@@ -40,6 +40,20 @@ export type PendingApproval = {
 
 export type ApprovalDecision = "allow" | "allowSession" | "deny";
 
+/** A secure-form pause: the user types a secret straight into Brigadier's Keychain-sealed store, never the chat. */
+export type SecureMeta = { secureForm: true; kind?: "login" | "secret" | "card"; origin?: string; label?: string };
+
+/** Parses `approval.input` when the request is a `browser-secret-*` secure-form pause. */
+export function parseSecureForm(approval: PendingApproval): SecureMeta | null {
+  if (!approval.id.startsWith("browser-secret-") || !approval.input) return null;
+  try {
+    const parsed = JSON.parse(approval.input) as Partial<SecureMeta>;
+    return parsed?.secureForm === true ? (parsed as SecureMeta) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One question of a round, as Rust sends it (msgs/w18-fields-4.md, boss D177). Its text passes as is. */
 export type QuestionItem = {
   text: string;
