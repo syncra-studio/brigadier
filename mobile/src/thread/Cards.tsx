@@ -3,14 +3,12 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { APPROVAL_WORDS, type ApprovalDecision, type Given, grantTip, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
-import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, pickedOf, put, shownMarks, shownParts, useShown } from "../../../app/shared/cards-state";
+import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, currentOf, pickedOf, put, shownMarks, shownParts, useShown } from "../../../app/shared/cards-state";
 import { plainText } from "../../../app/shared/draft";
-import { ChevronDown, Commit, Cursor, Dock, Globe, Key, Paperclip, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
+import { ChevronDown, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { answering, forget, send } from "../cards/answers";
-import { cardFiles, filesOf, pickInto, removeFile, tilesKey } from "../cards/files";
-import { current, FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers } from "../cards/kept";
-import { Tile } from "../compose/parts";
+import { FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers } from "../cards/kept";
 import { haptic } from "../haptics";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
@@ -277,7 +275,7 @@ function ApprovalCard({ approval, owner, session, error, onDismiss, step, onHide
 /** How long a picked answer shows its checkmark before advancing, as the desktop's. */
 const COMMIT_MS = 300;
 
-/** Each question keeps its own words, marks, pick and files, so paging back and forth loses none of them. */
+/** Each question keeps its own words, marks and pick, so paging back and forth loses none of them. */
 function QuestionCard({ question, session, error, onDismiss, onHide }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void; onHide: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const stack = fontScale >= 1.3 || width < 340;
@@ -291,8 +289,6 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   useEffect(() => () => void (timer.current && (clearTimeout(timer.current), picks.delete(key))), []);
   const { items } = question;
   const at = Math.min(state.page, items.length - 1);
-  const filesKey = tilesKey(key, at);
-  const files = useSyncExternalStore(cardFiles.subscribe, () => filesOf(filesKey));
   const keep = (next: Kept) => {
     kept.set(key, next);
     setState(next);
@@ -309,10 +305,12 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
     keep({ ...state, answers });
     void sendAnswers(session, question, answers);
   };
+  // The answers given so far as they stand now: one changed after paging back goes changed.
+  const givenAt = (i: number) => (state.answers[i] === undefined ? undefined : currentOf(items[i]!, state, i, question.held));
   const answer = (given: Given, picked = false) => {
     if (timer.current && !picked) return;
     // On to the first one still open, or the round goes.
-    const round = answerRound(state, items.length, at, given, (i) => state.answers[i]);
+    const round = answerRound(state, items.length, at, given, givenAt);
     setOther(null);
     if (round.open >= 0) return keep(round.kept);
     go(round.answers);
@@ -341,16 +339,16 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   };
   // The timer answers with the card as it is then, not as it was when picked.
   latest.current = (given) => answer(given, true);
-  const now = current(key, item, state, at, question.held);
+  const now = currentOf(item, state, at, question.held);
   const ready = now !== null;
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
-  const hasField = !question.held || Boolean(other || typed || files.length);
+  const hasField = !question.held || Boolean(other || typed);
   const trailing = (
     <>
       {items.length > 1 ? <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} /> : null}
       <CloseButton icon={ChevronDown} label={HIDE} onPress={onHide} />
-      {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} /> : null}
+      {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => givenAt(i) ?? null))} /> : null}
     </>
   );
   return (
@@ -386,11 +384,6 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
             })}
           </View>
         ) : null}
-        {files.length > 0 ? (
-          <View style={st.tiles}>
-            {files.map((file) => <Tile key={file.id} owner={session} file={file} onOpen={() => {}} onRemove={() => removeFile(session, filesKey, file.id)} />)}
-          </View>
-        ) : null}
         {hasField || item.multiSelect ? (
           <View style={[st.footer, (stack || !hasField) && st.stack]}>
             {hasField ? (
@@ -405,7 +398,6 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
                   autoFocus={picked !== null}
                   style={st.grow}
                 />
-                <CloseButton icon={Paperclip} label="Attach files" onPress={() => void pickInto(session, filesKey)} />
               </View>
             ) : null}
             <DialogButton

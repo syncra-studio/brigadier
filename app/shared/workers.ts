@@ -243,7 +243,7 @@ const isWorker = <R extends { worker?: WorkerRow | null }>(row: R): row is R & {
 
 /** Session `parent`'s own workers, reviewers included, oldest first. */
 export const workersOf = (rows: readonly (Omit<WorkerListRow, "worker"> & { worker?: WorkerRow | null })[], parent: string, nowOf?: (now: NonNullable<WorkerRow["now"]>) => string) =>
-  rows.filter(isWorker).filter((row) => row.worker.parent === parent).map((row) => asWorker(row, nowOf)).toSorted((a, b) => a.startedAt - b.startedAt);
+  rows.filter(isWorker).filter((row) => row.worker.parent === parent).map((row) => asWorker(row, nowOf)).sort((a, b) => a.startedAt - b.startedAt);
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
 export function familyOf<R extends { id: string; worker?: WorkerRow | null }>(rows: readonly R[], id: string): (R & { worker: WorkerRow })[] {
@@ -252,12 +252,12 @@ export function familyOf<R extends { id: string; worker?: WorkerRow | null }>(ro
   // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
   for (const parent of under) for (const row of workers) if (row.worker.parent === parent) under.add(row.id);
   under.delete(id);
-  return workers.filter((row) => under.has(row.id)).toSorted((a, b) => a.worker.started - b.worker.started);
+  return workers.filter((row) => under.has(row.id)).sort((a, b) => a.worker.started - b.worker.started);
 }
 
 /** Worker `id`'s reviewers, oldest first: Rust's `reviews` on each reviewer's row names whose it is [D48]. */
 export const reviewersOf = <R extends { worker?: WorkerRow | null }>(rows: readonly R[], id: string) =>
-  rows.filter(isWorker).filter((row) => row.worker.reviews === id).toSorted((a, b) => a.worker.started - b.worker.started);
+  rows.filter(isWorker).filter((row) => row.worker.reviews === id).sort((a, b) => a.worker.started - b.worker.started);
 
 /** Whether it waits rather than works: for the user, a limit to reset, or the message that continues it. */
 export const waiting = (worker: { kind: WorkerStateKind }) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
@@ -278,7 +278,7 @@ type StripWorker = { id: string; kind: WorkerStateKind; reviews?: string; starte
  * (`reviewOf`) and no Pause for it; Pause all pauses those at work or waiting, else Resume all resumes the paused.
  */
 export function pauseResumeTargets<W extends StripWorker>(workers: readonly W[]) {
-  const live = workers.filter(onHand).toSorted((a, b) => a.startedAt - b.startedAt);
+  const live = workers.filter(onHand).sort((a, b) => a.startedAt - b.startedAt);
   const regular = live.filter((worker) => !reviewer(worker));
   const reviewOf = new Map(live.filter((worker) => regular.some((each) => each.id === worker.reviews)).map((worker) => [worker.reviews!, worker]));
   const reviews = live.filter((worker) => reviewer(worker) && !reviewOf.has(worker.reviews!));
