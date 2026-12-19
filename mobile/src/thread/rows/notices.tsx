@@ -195,7 +195,7 @@ const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolea
  */
 function Failed({ item }: { item: Failed }) {
   const { id, row } = useOnlineRow();
-  const { session } = useThreadSession();
+  const { id: sessionId, session } = useThreadSession();
   const navigation = useNavigation<{ navigate: (screen: "start", params: { project?: string; name: string }) => void }>();
   const isLastFailed = session?.items.findLast((each) => each.kind === "notice" && "why" in each)?.turnId === item.turnId;
   const canRewind = Boolean(session?.rewind?.includes(item.turnId));
@@ -207,7 +207,7 @@ function Failed({ item }: { item: Failed }) {
   if (row?.reconnect?.turn === item.turnId && !item.resumed) return <Live>Reconnecting…</Live>;
   // What its reason offers: a new chat in its project for one ended for safety, another model for one that's gone.
   const fresh = () => {
-    const project = lists.get().rows.find((each) => each.id === id)?.project ?? undefined;
+    const project = lists.get().rows.find((each) => each.id === sessionId)?.project ?? undefined;
     navigation.navigate("start", { project, name: (project && lists.get().projects.find((each) => each.id === project)?.name) || "" });
   };
   const offer = item.why === "ended-for-safety" ? <Action label="Start a new one" onPress={fresh} /> : item.why === "model-unavailable" ? <Action label="Choose another model" onPress={() => askModel.set(askModel.get() + 1)} /> : null;
