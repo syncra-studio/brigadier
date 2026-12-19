@@ -10,8 +10,8 @@ mod fit;
 
 use crate::fold::Fold;
 use crate::{Spec, adapters, as_run};
-pub use fit::{Fit, ceiling, ceiling_at, line, line_to, net, room_line, threshold, window};
-use fit::{fit_to, lull_base};
+pub use fit::{ceiling, line, line_to, net, room_line, threshold, window};
+use fit::{lull_base, window_to};
 use serde_json::{Value, json};
 
 /// Whether agents get their CLI's to-do tool, whose list the hand-off carries [D104, D116];
@@ -28,18 +28,16 @@ fn idle_renew_ms() -> u64 {
 }
 
 /// Soft ceiling for lull renewal, raised after a renewal to keep headroom up to the hard line: the
-/// least it grows first, so CLI overhead or a fuller packet never renews again and again, is 60k,
-/// at most 35% of a price cliff.
+/// least it grows first, so CLI overhead or a fuller packet never renews again and again, is 60k.
 fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
-    let fit = fit_to(spec, f, backend(spec, f), None);
+    let w = window_to(spec, f, backend(spec, f), None);
     let c = f.context.clone().unwrap_or_default();
-    let base = lull_base(fit)?;
-    let grow = fit.1.map_or(60_000, |c| 60_000.min(c * 35 / 100));
+    let base = lull_base(w)?;
     let floor = c["sent"]
         .as_u64()
         .and_then(|_| c["start"].as_u64())
         .filter(|&s| s > 0)
-        .map_or(base, |s| s.saturating_add(grow).min(threshold(fit)));
+        .map_or(base, |s| s.saturating_add(60_000).min(threshold(w)));
     Some(base.max(floor))
 }
 

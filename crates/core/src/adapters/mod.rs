@@ -461,16 +461,6 @@ pub fn drive(agent: &str, input: &Value) -> Option<Value> {
     }
 }
 
-/// The prompt size past which `agent`'s provider bills a whole request of `model` at a higher
-/// rate, as its adapter declares: Brigadier's lines and its CLI's compaction stay under it.
-pub fn cliff(agent: &str, model: &str) -> Option<u64> {
-    match agent {
-        "claude" => claude::models::cliff(model),
-        "codex" => codex::models::cliff(model),
-        _ => None,
-    }
-}
-
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {
     all().into_iter().find(|a| a.name() == name)
 }

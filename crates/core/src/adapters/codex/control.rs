@@ -136,14 +136,14 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let memory = super::super::memory(spec);
     open["config"]["features.memories"] = memory.into();
     open["config"]["memories.generate_memories"] = memory.into();
-    // Its compaction only past the ceiling of its model's window and cliff: Brigadier's rebirth
-    // comes first, and its own catches one turn that keeps growing [D7, D31]. A summary turn, or
-    // a model whose window and cliff aren't known, has none: it compacts at its model's own limit.
+    // Its compaction only past the ceiling of its model's window: Brigadier's rebirth comes
+    // first, and its own catches one turn that keeps growing [D7, D31]. A summary turn, or a model
+    // whose window isn't known, has none: it compacts at its model's own limit.
     let m = spec.model.as_deref().unwrap_or_default();
-    let w = crate::rebirth::window(spec, "codex", m);
-    if !spec.opts.contains_key("summary") && (w.is_some() || super::models::cliff(m).is_some()) {
-        let net = crate::rebirth::net(spec, "codex");
-        open["config"]["model_auto_compact_token_limit"] = net.into();
+    if !spec.opts.contains_key("summary")
+        && let Some(w) = crate::rebirth::window(spec, "codex", m)
+    {
+        open["config"]["model_auto_compact_token_limit"] = crate::rebirth::ceiling(Some(w)).into();
     }
     // Its plan tool, off unless asked for (codex-rs config `tools.update_plan`) [D104, D116].
     open["config"]["tools.update_plan.enabled"] = crate::rebirth::todo().into();
