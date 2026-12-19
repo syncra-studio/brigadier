@@ -2,7 +2,7 @@
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "../haptics";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import { KeyboardEvents, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { makeMutable, useAnimatedReaction, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -135,14 +135,26 @@ export function useHeldKeyboard(lift: number) {
   return { at, ride };
 }
 
+// The keyboard between its will and did show or hide.
+let keyboardMoving = false;
+for (const name of ["keyboardWillShow", "keyboardWillHide"] as const) KeyboardEvents.addListener(name, () => (keyboardMoving = true));
+for (const name of ["keyboardDidShow", "keyboardDidHide"] as const) KeyboardEvents.addListener(name, () => (keyboardMoving = false));
+
 function holdSheet() {
   let released = false;
   sheetHeld.value = ++heldSheets;
+  const letGo = () => {
+    heldSheets = Math.max(0, heldSheets - 1);
+    sheetHeld.value = heldSheets;
+  };
   return () => {
     if (released) return;
     released = true;
-    heldSheets = Math.max(0, heldSheets - 1);
-    sheetHeld.value = heldSheets;
+    if (!keyboardMoving) return letGo();
+    // iOS brings the keyboard back as the sheet goes: let go once it's up, or the chat takes its padding from half-way and jumps.
+    const done = () => (clearTimeout(late), subs.forEach((sub) => sub.remove()), letGo());
+    const subs = (["keyboardDidShow", "keyboardDidHide"] as const).map((name) => KeyboardEvents.addListener(name, done));
+    const late = setTimeout(done, 1000);
   };
 }
 
