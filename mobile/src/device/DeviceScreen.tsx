@@ -111,7 +111,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const { looking, lookingRef, refused, onRefused, onLooking } = useLooking(devices?.find((d) => d.id === deviceId), reload);
 
   const applyPush = useCallback((push: SimPush) => {
-    if (push.ev === "frame") rotRef.current = push.rot ?? 0;
+    if (push.ev === "frame") rotRef.current = push.rot ?? push.turn ?? 0;
     if (push.ev === "frame" && push.codec !== "native") {
       clearTimeout(keyframeTimer.current);
       const turns = ((push.rot ?? 0) + (push.turn ?? 0)) % 2;

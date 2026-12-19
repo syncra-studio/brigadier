@@ -81,6 +81,7 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
                     ("--new", false),
                     ("--backend", true),
                     ("--model", true),
+                    ("--effort", true),
                 ],
             )?;
             if f.has("--open") {
@@ -96,7 +97,8 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
                     brigadier_core::adapters::get(f.get("--backend").ok_or(REFUSED)?)
                         .ok_or(REFUSED)?;
                     super::rows::model_id(f.get("--model").ok_or(REFUSED)?)?;
-                } else if f.has("--backend") || f.has("--model") {
+                    f.get("--effort").map(plain).transpose()?;
+                } else if f.has("--backend") || f.has("--model") || f.has("--effort") {
                     return Err(REFUSED);
                 }
             }

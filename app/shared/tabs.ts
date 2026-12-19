@@ -31,11 +31,11 @@ export const isRef = (target?: string | null) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.
 /** A PR tab's name: the list's, "repo #12" for one named in full, else "#12". */
 export const prTabName = (target: string) => (target === "list" || !target ? "Pull requests" : target.includes("#") ? target.slice(target.indexOf("/") + 1).replace("#", " #") : `#${target}`);
 
-/** A tab's name without its live title: an attachment's, a file's, a PR's, else its kind's (a Review or Agents tab
+/** A tab's name without its live title: an attachment's, a file's, a PR's, else its kind's (a Review, Agents or Note tab
  * keeps its kind's, whatever it shows). */
 export function tabName(tab: { kind: string; target?: string | null }): string {
   const target = tab.target ?? undefined;
   if (tab.kind === "attachment") return target?.split("/")[1] ?? TAB_NAMES.attachment;
-  if (target === undefined || ["review", "workers", "subagents"].includes(tab.kind)) return kindName(tab.kind);
+  if (target === undefined || ["review", "workers", "subagents", "note"].includes(tab.kind)) return kindName(tab.kind);
   return tab.kind === "pr" ? prTabName(target) : baseName(target);
 }
