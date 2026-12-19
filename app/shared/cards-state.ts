@@ -31,7 +31,7 @@ export const approvalWaiting = (approval: Pick<PendingApproval, "review" | "revi
 
 /** What can be answered first, a held or revised plan after it. */
 export const approvalPrioritySort = <T extends Pick<PendingApproval, "review" | "revising">>(approvals: readonly T[]): T[] =>
-  approvals.toSorted((a, b) => Number(approvalWaiting(a)) - Number(approvalWaiting(b)));
+  [...approvals].sort((a, b) => Number(approvalWaiting(a)) - Number(approvalWaiting(b)));
 
 export const put = <T>(list: readonly T[], at: number, value: T): T[] => {
   const next = [...list];

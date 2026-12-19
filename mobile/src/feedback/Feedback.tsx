@@ -143,6 +143,9 @@ function Desk({ current }: { current: Capture }) {
     Location: whereOf(current.where, marks),
     "Recent actions": current.actions,
   };
+  // The diagnostics as they are when it posts: some may come in while it checks.
+  const latest = useRef({ evidence, left });
+  latest.current = { evidence, left };
   const names = evidenceNames.filter((name) => name !== "Screenshot" && evidence[name]);
   const busy = going(phase);
   const hidden = () => capture.get()?.hidden === true;
@@ -197,8 +200,8 @@ function Desk({ current }: { current: Capture }) {
       let posted: Posted[] = [];
       await publish(run, {
         drafts: [draft],
-        evidence,
-        included: evidenceNames.filter((name) => !left.includes(name)),
+        evidence: latest.current.evidence,
+        included: evidenceNames.filter((name) => !latest.current.left.includes(name)),
         png,
         posted,
         onPosted: (done) => (posted = done),

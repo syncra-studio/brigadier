@@ -84,8 +84,9 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   if (opened) return <WorkerPage lead={id} worker={opened} onBack={() => setOpen(undefined)} onClose={onClose} />;
   const workers = all.filter((worker) => !reviewer(worker));
   // A review on hand sits in its worker's line, End review its only control; Pause all leaves a worker under review be.
-  const { regular, reviewOf, resuming, toggled } = pauseResumeTargets(all);
-  const active = workers.filter((worker) => !finished(worker));
+  const { regular, reviewOf, ordered, resuming, toggled } = pauseResumeTargets(all);
+  // A review whose worker isn't on hand stands on its own line, with End review.
+  const active = [...workers.filter((worker) => !finished(worker)), ...ordered.filter(reviewer)];
   const done = workers.filter(finished);
   const held = active.filter((worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded").length;
   const line = (worker: Worker) => <WorkerLine key={worker.id} worker={worker} review={reviewOf.get(worker.id)} busy={busy.has(worker.id)} onOpen={() => setOpen(worker.id)} onAct={(how, target) => act(how, [target], worker.id)} />;

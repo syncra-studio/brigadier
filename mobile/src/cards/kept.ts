@@ -3,7 +3,6 @@
 import { type Given, type PendingQuestion, withMessage } from "../../../app/shared/cards";
 import { answerOf, currentOf, FRESH as BARE, type Kept as Shared, put, shownParts } from "../../../app/shared/cards-state";
 import { send } from "./answers";
-import { dropFiles, readyIds, tilesKey } from "./files";
 
 /** The desktop's kept card; `build`: Build's message, once put among its answers. */
 export type Kept = Shared & { build?: string };
@@ -14,16 +13,12 @@ export const keptKey = (session: string, question: PendingQuestion) => `${sessio
 /** The label just picked on a card, while its checkmark shows; taken from here, it doesn't answer by itself. */
 export const picks = new Map<string, string>();
 
-/** A question's answer as it stands, its files included. */
-export const current = (key: string, item: PendingQuestion["items"][number], now: Kept, at: number, held?: boolean) => currentOf(item, now, at, held, readyIds(tilesKey(key, at)));
-
 /** Sends a card's answers; what was kept for it goes once the Mac takes them, so a refused round comes back as it was. */
 export async function sendAnswers(session: string, question: PendingQuestion, answers: readonly (Given | undefined)[], onStale?: () => void) {
   await send(session, { request: question, answers: answers.map((each) => each ?? null) }, { onStale });
   if (answerOf(session, question.id)?.error !== undefined) return;
   const key = keptKey(session, question);
   kept.delete(key);
-  question.items.forEach((_, at) => dropFiles(tilesKey(key, at)));
 }
 
 /** Each session's question card that waits and can take words (not held, not stale), and what shows it again if hidden. */
@@ -52,7 +47,7 @@ export function answerWith(session: string, message: string, onStale: () => void
   const { answers, build } = now;
   // A refused Build's message is already among them: this one takes its place.
   const bare = (given: Given) => (build && typeof given === "string" ? given.replace(build, "").trim() || null : given);
-  const standing = question.items.map((item, i) => bare(i === at ? current(key, item, now, at) : (answers[i] ?? null)));
+  const standing = question.items.map((item, i) => bare(i === at || answers[i] !== undefined ? currentOf(item, now, i) : null));
   const sent = withMessage(standing, answers, at, message);
   // Kept as it went, the message in its field and what's open still open, for a refusal to bring back; taken, `sendAnswers` drops it.
   const slot = sent.findIndex((each, i) => each !== standing[i]);
