@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ago, itemWords, reviewDid } from "../../../app/shared/prs";
+import { plural } from "../../../app/shared/words";
 import type { PrComment, PrItem, PrThread, PullRequest } from "../../../app/shared/pull-requests";
 import { Branch, Check, ChevronRight } from "../../../app/ui/src/icons";
 import { Eye } from "../../../app/ui/src/icons/settings";
@@ -43,14 +44,15 @@ function CommentCard({ comment, did = "commented", keep, now }: { comment: PrCom
   </View>;
 }
 
-/** A review's line thread: its file and line, folded when resolved or outdated as GitHub folds it; Reply and Resolve. */
-function ThreadCard({ thread, comments, keep, now, busy, act }: { thread: PrThread; comments: Map<string, PrComment>; keep: string; now: number; busy: boolean; act: Act }) {
+/** A review's line thread: its file and line, folded when resolved or outdated as GitHub folds it; Reply and Resolve.
+ * `bare`: under its line in Changes, not indented under its review. */
+export function ThreadCard({ thread, comments, keep, now, busy, act, bare }: { thread: PrThread; comments: Map<string, PrComment>; keep: string; now: number; busy: boolean; act: Act; bare?: boolean }) {
   const said = thread.comments.flatMap((id) => comments.get(id) ?? []);
   const first = said[0];
   const [open, setOpen] = useState(!(thread.resolved || thread.outdated));
   const [replying, setReplying] = useState(false);
   const where = first?.path ? (first.line === null ? first.path : `${first.path}:${first.line}`) : thread.path;
-  return <View style={css.thread}>
+  return <View style={[css.thread, bare && { marginLeft: 0, marginVertical: space(1) }]}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), setOpen(!open))} style={({ pressed }) => [css.threadHead, pressed && { backgroundColor: color.fill }]}>
       <View style={open && { transform: [{ rotate: "90deg" }] }}><ChevronRight width={12} height={12} color={color.mutedForeground} /></View>
       <Text style={css.path} numberOfLines={1}>{where ?? ""}</Text>
@@ -122,6 +124,10 @@ export function Activity({ pr, keep, busy, act }: { pr: PullRequest; keep: strin
     <View style={{ gap: space(3) }}>
       <EventLine icon={<View style={css.dot} />} who={pr.openedBy} words="opened this pull request" at={pr.openedAtMs} now={now} />
       {items.map(entry)}
+      {pr.drafts?.length ? <View style={{ gap: space(2) }}>
+        <EventLine icon={<Eye {...ICON} />} words={`${plural(pr.drafts.length, "pending comment")}, only visible to you until you submit your review`} at={null} now={now} />
+        {pr.drafts.map((t) => <ThreadCard key={t.id} thread={t} comments={comments} keep={keep} now={now} busy={busy} act={act} />)}
+      </View> : null}
       {pr.autoMerge ? <EventLine icon={<Check {...ICON} color={color.success} />} words="Automerge enabled — the branch will merge when all requirements are met." at={null} now={now} /> : null}
     </View>
     {pr.state === "open" || pr.state === "draft" ? <Writer label="Leave a comment" verb="Comment" busy={busy} onSend={(text) => act("comment", "--text", text)} /> : null}

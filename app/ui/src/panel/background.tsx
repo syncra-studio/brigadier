@@ -14,7 +14,7 @@ import { CardSection } from "./card";
 import { openBackgroundHistory } from "./open";
 import { Line, Rows } from "./source/rows";
 import type { Job } from "./types";
-import { BACKGROUND_WORDS, isQuietService, jobName as nameOf, jobPorts as portsOf, startedAt } from "../../../shared/rows";
+import { BACKGROUND_WORDS, isQuietService, jobName as nameOf, jobPorts as portsOf, startedAt, stopArgs } from "../../../shared/rows";
 
 /** A running process or watch: the session it belongs to, and its worker, null for the session itself. */
 export type BackgroundProcess = Job & { session: string; owner: Worker | null };
@@ -39,11 +39,7 @@ export const ranFor = (job: Job, now: number) => (job.pid || job.started ? durat
 
 /** Stops a background process or `!` command via the daemon. */
 const stopBackgroundJob = (job: BackgroundProcess): Promise<void> =>
-  run(
-    job.command
-      ? ["shell", job.session, "stop", job.command]
-      : ["jobs", job.session, "stop", String(job.pid), String(job.start_us), ...(job.copy ? ["--copy", job.copy] : [])],
-  ).then(() => {});
+  run(stopArgs(job.session, job)).then(() => {});
 
 /**
  * Optimistic stopping for background processes: a stopped row goes at once, Rust's row confirms it, and a failed

@@ -148,8 +148,8 @@ export type Pr = {
  */
 export type KeptPrs = { okAt: number | null; error: string | null; branch?: string; prs: Pr[] };
 
-/** A plan's step as its CLI marks it ([D144]): ended, done or given up; else under way or still to do. */
-export const PLAN_ENDED: ReadonlySet<string> = new Set(["completed", "cancelled"]);
+/** A plan's step as its CLI marks it ([D144]): ended, done, given up or failed; else under way or still to do. */
+export const PLAN_ENDED: ReadonlySet<string> = new Set(["completed", "cancelled", "failed"]);
 /** The finished steps the line counts and the opened list shows at a time; past it, "N left" and Show more. */
 export const PLAN_FINISHED = 10;
 const SAID: Record<string, string> = { completed: "Done: ", in_progress: "Under way: ", cancelled: "Cancelled: ", failed: "Failed: " };
@@ -159,9 +159,10 @@ export const PLAN_DONE = "Plan done";
 export const PLAN_TITLE = "Plan";
 /** A chat's background, as both apps name it [D145, D200]: the sheet or tab, what's left running quietly, and what ever ran. */
 export const BACKGROUND_WORDS = { title: "Background", services: "Servers and apps", history: "Background history" } as const;
-/** The plan's count: done of all, or past PLAN_FINISHED how many are left; the ended steps' row, "3 done, 1 cancelled". */
+/** The plan's count: done of all, or past PLAN_FINISHED how many are left; the ended steps' row, "3 done, 1 failed, 1 cancelled". */
 export const planCount = (done: number, total: number, left: number, over: boolean) => (done > PLAN_FINISHED && !over ? `${left} left` : `${done}/${total}`);
-export const planEnded = (done: number, ended: number) => [done && `${done} done`, ended > done && `${ended - done} cancelled`].filter(Boolean).join(", ");
+export const planEnded = (done: number, ended: number, failed = 0) =>
+  [done && `${done} done`, failed && `${failed} failed`, ended > done + failed && `${ended - done - failed} cancelled`].filter(Boolean).join(", ");
 
 /**
  * A process tree: its topmost process, checked by its start time (μs, Rust's identity), when it began by the wall clock (ms),
@@ -178,6 +179,9 @@ export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string };
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
+/** The CLI's words that stop session `session`'s job: a `!` command by its id, else its process, a test copy with its data. */
+export const stopArgs = (session: string, job: Job): string[] =>
+  job.command ? ["shell", session, "stop", job.command] : ["jobs", session, "stop", String(job.pid), String(job.start_us), ...(job.copy ? ["--copy", job.copy] : [])];
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 /** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
 export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>

@@ -4,14 +4,14 @@ import { Skeleton } from "../Loader";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Linking, RefreshControl, ScrollView, Text } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
-import type { PullRequest } from "../../../app/shared/pull-requests";
-import type { PrRow } from "../../../app/shared/pull-requests";
+import { freshRows, prRowOf, pullCue, type PullTone } from "../../../app/shared/live-folders";
+import type { PrRow, PullRequest } from "../../../app/shared/pull-requests";
 import { pastedRef } from "../../../app/shared/prs";
 import { failure } from "../../../app/shared/session/run";
-import { PR_LOOK } from "../../../app/ui/src/icons";
+import { Check, PR_LOOK } from "../../../app/ui/src/icons";
 import { forMac } from "../compose/state";
 import { focus, macNow } from "../link";
-import { computers } from "../mac/mac";
+import { computers, lists } from "../mac/mac";
 import { Segmented, Select } from "../kit";
 import { haptic } from "../haptics";
 import { Card, group, ListRow } from "../sheets/group";
@@ -21,10 +21,10 @@ import { PrDetail } from "./Detail";
 import { prTarget } from "./open";
 import { Back, calm, Field } from "./parts";
 
-type Found = { prs: PrRow[]; error?: string | null };
-// GitHub's review-requested covers you and your teams; merged PRs sit under Closed, as the desktop's (PR 909).
+type Found = { prs: PrRow[]; okAt?: number | null; error?: string | null };
+// Asked of you yourself, as the desktop's "Needs my review"; merged PRs sit under Closed, as the desktop's (PR 909).
 const SECTIONS = {
-  open: [{ value: "review", label: "Needs your review", query: "is:open review-requested:@me" }, { value: "authored", label: "Yours", query: "is:open author:@me" }],
+  open: [{ value: "review", label: "Needs your review", query: "is:open user-review-requested:@me" }, { value: "authored", label: "Yours", query: "is:open author:@me" }],
   closed: [{ value: "merged", label: "Recently merged", query: "is:merged involves:@me" }, { value: "closed", label: "Closed", query: "is:closed is:unmerged involves:@me" }],
 };
 
@@ -35,14 +35,7 @@ export function PrInbox({ onChat }: { onChat: (id: string, title: string) => voi
   return <InboxBody key={pc} pc={pc} picker={picker} onChat={onChat} />;
 }
 
-/** A row's one word: what stops it, or nothing when nothing does. */
-function word(pr: PrRow): { words: string; tint: string } | null {
-  if (pr.state !== "open") return null;
-  if (pr.draft) return { words: "Draft", tint: color.mutedForeground };
-  if (pr.checks === "failure" || pr.checks === "error") return { words: "Failing", tint: color.destructive };
-  if (pr.checks === "pending" || pr.checks === "expected") return { words: "Running", tint: color.mutedForeground };
-  return null;
-}
+const TONES: Record<PullTone, string> = { bad: color.destructive, warn: color.warning, good: color.success, quiet: color.faintForeground };
 
 function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode; onChat: (id: string, title: string) => void }) {
   const { run } = forMac(pc);
@@ -57,6 +50,17 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
   // Taken once: the page opened again starts on its list.
   useEffect(() => prTarget.set(null), []);
   const [asking, setAsking] = useState<PullRequest | null>(null);
+  // Each PR page's last read, and the chats' own reads: a row says the newest word, as the desktop's lists (useFresh).
+  const [pages, setPages] = useState<Record<string, { row: PrRow; at: number }>>({});
+  const chats = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  const wrote = useRef(false);
+  const saw = (pr: PullRequest) => {
+    const row = prRowOf(pr);
+    const at = pr.checkedAtMs ?? 0;
+    if (row) setPages((was) => ((was[row.ref.toLowerCase()]?.at ?? -1) < at ? { ...was, [row.ref.toLowerCase()]: { row, at } } : was));
+  };
+  // Back from a PR written to, its lists read again.
+  const back = () => (setTarget(null), wrote.current && ((wrote.current = false), setTick((n) => n + 1)));
   const serial = useRef(0);
   const sought = words.trim();
   const sections = sought ? [{ value: "found", label: "Found", query: `is:${state} involves:@me ${sought}` }] : SECTIONS[state];
@@ -81,24 +85,26 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
     return () => { live = false; clearTimeout(timer); };
   }, [key, tick]);
   const seen = new Set<string>();
-  const row = (pr: PrRow) => {
+  const row = (pr: ReturnType<typeof freshRows>[number]) => {
     if (seen.has(pr.ref)) return null;
     seen.add(pr.ref);
     const look = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state] ?? PR_LOOK.open;
-    const end = word(pr);
+    const end = pullCue(pr);
     const repo = pr.ref.split("#")[0].split("/").pop();
     return <ListRow key={pr.ref} label={pr.title} icon={<look.Icon width={17} height={17} color={colorOf(look.tint.replace("text-", ""))} />} title={pr.title}
       line={[`${repo} #${pr.number}`, pr.author].filter(Boolean).join(" · ")}
-      end={end ? <Text style={{ fontSize: 15, color: end.tint }}>{end.words}</Text> : null}
+      end={end?.passed ? <Check width={15} height={15} color={TONES.good} /> : end ? <Text style={{ fontSize: 15, color: TONES[end.tone] }}>{end.label}</Text> : null}
       onPress={() => setTarget(pr.ref)} />;
   };
-  const shown = sections.map((s) => ({ ...s, prs: found?.[s.value]?.prs ?? [] })).filter((s) => s.prs.length);
+  const live = chats.filter((each) => each.prs?.prs.length && !each.archived);
+  const read = Object.values(pages);
+  const shown = sections.map((s) => ({ ...s, prs: freshRows(found?.[s.value]?.prs ?? [], found?.[s.value]?.okAt ?? null, live, read) })).filter((s) => s.prs.length);
   const pasted = pastedRef(words);
   return <ScrollView contentContainerStyle={{ padding: 20, paddingTop: under + 20, paddingBottom: 40, gap: 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     refreshControl={target || asking ? undefined : <RefreshControl refreshing={busy && found !== null} onRefresh={() => (haptic.soft(), setTick((n) => n + 1))} tintColor={color.mutedForeground} />}>
     {asking ? <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} /> : target ? <>
-      <Back title="Pull requests" onPress={() => setTarget(null)} />
-      <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} />
+      <Back title="Pull requests" onPress={back} />
+      <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} onRead={saw} onWritten={() => (wrote.current = true)} />
     </> : <>
       {picker}
       <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={setState} />

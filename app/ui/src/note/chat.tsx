@@ -5,15 +5,15 @@ import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
-import { holdRuns, releaseRuns, type Row, sideSource, useDaemonProjects, useDaemonStatus, usePicks, useRow, useRows } from "../daemon";
+import { holdRuns, releaseRuns, sideSource, useDaemonProjects, useDaemonStatus, usePicks, useRow, useRows } from "../daemon";
 import { asGroups } from "../session/model";
-import { choiceOf, latestOf, type ModelChoice, type ModelGroup, type ModelRow, reconcileEffort, startModel } from "../../../shared/session/model";
+import { choiceOf, type ModelChoice, type ModelGroup, type ModelRow } from "../../../shared/session/model";
 import { History } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
 import { useStored } from "../sidebar/sidebar";
 import { NotesProject, runNote, useNotesProject } from "./run";
-import { NOTE_WORDS } from "../../../shared/notes";
+import { modelArgs, NOTE_WORDS, noteChatModel } from "../../../shared/notes";
 import { ChatCompose } from "../icons/tab";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { daemonRun, failure, SessionComposer } from "../session/composer";
@@ -46,10 +46,7 @@ export function useStartModel(project: string | undefined): { model: ModelChoice
   }, [daemon, project]);
   if (project === undefined) return { model: null, loading: false };
   const ready = listed?.project === project;
-  const ran = (rows ?? []) as (Row & { backend: string; model?: string | null; effort?: string | null })[];
-  const p = projects?.find((each) => each.id === project);
-  const own = p?.default_agent && p.default_model ? { provider: p.default_agent, model: p.default_model, effort: p.default_effort ?? null } : null;
-  const model = ready ? reconcileEffort(startModel(own ?? picks?.[project], latestOf(ran, project || null), listed.groups, false), listed.groups, () => false) : null;
+  const model = ready ? noteChatModel(project, projects, picks, rows ?? [], listed.groups) : null;
   return { model, loading: Boolean(daemon) && !ready };
 }
 
@@ -86,7 +83,7 @@ export function NoteWithChat({ owner, at = null, note, chat, active, offline, on
   const modelsLoading = Boolean(owner === HOME && (page ? page.modelsLoading : home.loading));
   const run = useCallback((args: string[]) => runNote(of, project || null, args), [of, project]);
   const projectArgs = of === HOME && project ? ["--project", project] : [];
-  const pick = of !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...projectArgs] : null;
+  const pick = of !== HOME ? [] : model ? [...modelArgs(model), ...projectArgs] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     setWanted(true);

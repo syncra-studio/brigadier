@@ -1,10 +1,23 @@
 // A session's pull requests, as the desktop's panel and the phone both name them [D143, D160, D168, D202].
 import { macWord } from "./files";
-import type { PrItem, PrReviewer, PullRequest } from "./pull-requests";
+import type { PrItem, PrReviewer, PrThread, PullRequest } from "./pull-requests";
 import { failure } from "./session/run";
 
 /** A PR's state as the host says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
 export const STATE_WORDS: Record<"open" | "draft" | "merged" | "closed", string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
+
+/** Each file's review threads, the sent reviews' then the viewer's unsent review's (which the Conversation leaves out), at
+ * their first comment's line: none for one outdated. */
+export function threadsByFile(pr: PullRequest): Map<string, { thread: PrThread; line: number | null }[]> {
+  const first = new Map(pr.comments.map((comment) => [comment.id, comment]));
+  const grouped = new Map<string, { thread: PrThread; line: number | null }[]>();
+  for (const thread of [...(pr.timeline ?? []).flatMap((item) => (item.kind === "review" ? item.threads : [])), ...(pr.drafts ?? [])]) {
+    const said = first.get(thread.comments[0] ?? "");
+    if (!thread.path || !said) continue;
+    grouped.set(thread.path, [...(grouped.get(thread.path) ?? []), { thread, line: said.line }]);
+  }
+  return grouped;
+}
 
 /** "20 s ago", "14 min ago", "3 h ago", "2 d ago", as the PR page says them. */
 export function ago(ms: number, now: number): string {

@@ -206,6 +206,14 @@ export const pullBadge = (pull: LivePull): { label: string; tone: PullTone } => 
   const { label, tone = "quiet" } = RANKS[pullRank(pull)]!;
   return { label: label ?? `#${pull.number}`, tone };
 };
+/** What a PR list's row says at its end: merged or closed, else what's most urgent as the live folders rank it, else
+ * passing checks (`passed`, drawn as a check); none when nothing does. */
+export function pullCue(row: LivePull): { label: string; tone: PullTone; passed?: boolean } | null {
+  if (row.state !== "open") return { label: row.state === "merged" ? "Merged" : "Closed", tone: "quiet" };
+  const badge = pullBadge(row);
+  if (badge.label !== `#${row.number}`) return badge;
+  return row.checks === "success" ? { label: "Checks passed", tone: "good", passed: true } : null;
+}
 /** What a closed folder still says of it: conflicts or failing checks. */
 export const inTrouble = (pull: LivePull) => pull.conflicts || pull.failed > 0;
 

@@ -18,7 +18,7 @@ import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { Dock } from "./Dock";
 import { LookingBar, useLooking } from "./Looking";
-import { deviceStateCopy, edgeOf, fitRect, type Layout, stateCanRetry, stateIsError, stateSpinning } from "./state";
+import { deviceStateCopy, edgeOf, fitRect, type Layout, stateCanRetry, stateIsError, stateSpinning, unturn } from "../../../app/shared/device-screen";
 
 export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }: { id: string; initialDevice?: string; onBack?: () => void; onClose: () => void; onOpenChat: (chat: string, title: string) => void }) {
   useSheetHold();
@@ -42,6 +42,8 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const [error, setError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [box, setBox] = useState<Layout>({ width: 0, height: 0 });
+  // The device being booted, whose watch waits for its boot; kept after a failed one, so Retry boots again.
+  const [booting, setBooting] = useState("");
 
   const deviceIdRef = useRef(deviceId);
   deviceIdRef.current = deviceId;
@@ -56,6 +58,10 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   boxRef.current = box;
   const frameRef = useRef(frameDim);
   frameRef.current = frameDim;
+  // Quarter turns the picture already has (the emulator's): each press maps through the turn shown then.
+  const rotRef = useRef(0);
+  const platformRef = useRef(platform);
+  platformRef.current = platform;
   const dragging = useRef<{ edge?: Edge; lastAt: number; multi?: { x: number; y: number }[] }>({ lastAt: 0 });
   const lastEdit = useRef("");
   const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -105,6 +111,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const { looking, lookingRef, refused, onRefused, onLooking } = useLooking(devices?.find((d) => d.id === deviceId), reload);
 
   const applyPush = useCallback((push: SimPush) => {
+    if (push.ev === "frame") rotRef.current = push.rot ?? 0;
     if (push.ev === "frame" && push.codec !== "native") {
       clearTimeout(keyframeTimer.current);
       const turns = ((push.rot ?? 0) + (push.turn ?? 0)) % 2;
@@ -175,7 +182,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   }, [id, project, relayed, pausedStream, stopWatch, applyPush]);
 
   useEffect(() => {
-    if (!deviceId || pausedStream) return stopWatch;
+    if (!deviceId || pausedStream || booting === deviceId) return stopWatch;
     void startWatch(deviceId);
     const offClosed = onClosed(() => {
       disconnected.current = true;
@@ -191,15 +198,15 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       app.remove();
       stopWatch();
     };
-  }, [deviceId, pausedStream, startWatch, stopWatch]);
+  }, [deviceId, pausedStream, booting, startWatch, stopWatch]);
 
   // Automatically reattach after a stream drop once the link comes back.
   useEffect(() => {
-    if (ready && disconnected.current && deviceId && !pausedStream && !watchRef.current) {
+    if (ready && disconnected.current && deviceId && !pausedStream && booting !== deviceId && !watchRef.current) {
       disconnected.current = false;
       void startWatch(deviceId, true);
     }
-  }, [ready, deviceId, pausedStream, startWatch]);
+  }, [ready, deviceId, pausedStream, booting, startWatch]);
 
   // Listen to incoming `sim` frames from mac.ts and feed H.264/PNG straight to native VideoToolbox SimView.
   useEffect(() => {
@@ -255,7 +262,10 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
     const x = (lx - r.x) / r.w;
     const y = (ly - r.y) / r.h;
     if (x < -0.05 || x > 1.05 || y < -0.05 || y > 1.05) return null;
-    return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+    const [u, v] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+    const [dx, dy] = unturn(u, v, rotRef.current);
+    // `x`, `y` the device's own point; `u`, `v` where it shows, which picks the edge (desktop's live.tsx press).
+    return { x: dx, y: dy, u, v };
   };
 
   const pairPts = (touches: readonly { locationX: number; locationY: number }[]) =>
@@ -282,7 +292,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
         }
         const p = toNorm(e.nativeEvent.locationX, e.nativeEvent.locationY);
         if (!p) return;
-        const edge = edgeOf(p.x, p.y);
+        const edge = platformRef.current === "ios" ? edgeOf(p.u, p.v, rotRef.current) : undefined;
         dragging.current = { edge, lastAt: Date.now() };
         sendInput({ press: { phase: "down", x: p.x, y: p.y, ...(edge ? { edge } : {}) } });
       },
@@ -317,8 +327,20 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
     void Haptics.selectionAsync();
     if (dev.id === deviceId && dev.booted && watchRef.current) { setPickerOpen(false); setPausedStream(false); return; }
     setFrameDim(null); setDeviceId(dev.id); setPlatform(dev.platform); setPickerOpen(false); setPausedStream(false);
-    if (!dev.booted) { setDevState({ kind: "booting", seconds: 0 }); void ask({ op: "sim_boot", project, device: dev.id, session: id }).then(() => mounted.current && void startWatch(dev.id, true)); }
+    if (dev.booted) setBooting(""); else boot(dev.id);
   };
+
+  // One watch, started by the effect once the boot lands; a failed boot says why, as the desktop's (live.tsx boot).
+  const boot = (dev: string) => {
+    setBooting(dev); setError(null); setDevState({ kind: "booting", seconds: 0 });
+    ask({ op: "sim_boot", project, device: dev, session: id }).then((reply) => {
+      if (!mounted.current) return;
+      if (!reply.ok) return setDevState({ kind: reply.timedOut === true ? "bootTimedOut" : "helperFailed", reason: String(reply.error ?? "") });
+      setBooting((was) => (was === dev ? "" : was));
+      void loadDevices();
+    }, () => mounted.current && setError("Not connected to your computer"));
+  };
+  const retry = () => (devState.kind === "off" || booting === deviceId ? boot(deviceId) : void startWatch(deviceId, true));
 
   const activeDevice = devices?.find((d) => d.id === deviceId);
   const title = activeDevice?.name ?? (deviceId || W.devices);
@@ -408,14 +430,14 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
                   {stateSpinning(devState) ? <ActivityIndicator color={color.foreground} /> : null}
                   <Text style={stateIsError(devState) ? st.errText : st.muted}>{deviceStateCopy(devState)}</Text>
                   {stateCanRetry(devState) ? (
-                    <DialogButton title={W.retry} variant="soft" size="sm" onPress={() => void startWatch(deviceId, true)} />
+                    <DialogButton title={W.retry} variant="soft" size="sm" onPress={retry} />
                   ) : null}
                 </View>
               ) : null}
               {error ? (
                 <View style={st.center}>
                   <Text style={st.errText}>{error}</Text>
-                  <DialogButton title={W.retry} variant="soft" size="sm" onPress={() => void startWatch(deviceId, true)} />
+                  <DialogButton title={W.retry} variant="soft" size="sm" onPress={retry} />
                 </View>
               ) : null}
             </View>
@@ -424,20 +446,10 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
           {/* Optional inline keyboard input bar for typing directly into simulator fields */}
           {keyboardOpen && !looking && !pickerOpen ? (
             <View style={st.keyBar}>
-              <TextInput
-                autoFocus
-                style={st.keyInput}
-                placeholder="Type into simulator…"
-                placeholderTextColor={color.placeholder}
-                keyboardAppearance="dark"
-                selectionColor={color.link}
-                value={typedText}
-                onChangeText={onType}
+              <TextInput autoFocus style={st.keyInput} placeholder="Type into simulator…" placeholderTextColor={color.placeholder} keyboardAppearance="dark" selectionColor={color.link}
+                value={typedText} onChangeText={onType} submitBehavior="submit" autoCorrect={false} autoCapitalize="none"
                 onKeyPress={(e) => { if (e.nativeEvent.key === "Backspace" && !lastEdit.current) sendInput({ key: { key: "Backspace", mods: [] } }); }}
                 onSubmitEditing={() => { sendInput({ key: { key: "Enter", mods: [] } }); lastEdit.current = ""; setTypedText(""); }}
-                submitBehavior="submit"
-                autoCorrect={false}
-                autoCapitalize="none"
               />
               <Pressable onPress={() => { Keyboard.dismiss(); setKeyboardOpen(false); }} style={st.doneBtn}>
                 <Text style={st.doneText}>Done</Text>

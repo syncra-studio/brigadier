@@ -3,7 +3,8 @@
  * each file's contents (D1036). Rust parses git's patches; the UI only draws them (D71).
  */
 
-import type { FileStatus } from "./files";
+import { baseName, type FileStatus } from "./files";
+import { plural, sentAt } from "./words";
 
 /** What a review compares (D1035); Last turn is the session's last turn, from rewind's captures (D1000), and a night,
  * by when it began and ended (ms), from its own two. */
@@ -82,6 +83,46 @@ export type Review = {
   /** The brief's last run; null with none this session. Absent where Rust sent no brief. */
   run?: LastRun | null;
 };
+
+/** One line of Review's brief (D1188), as facts, never verdicts: "exited 0", never "tests pass"; a `name` in backticks is code. */
+export type BriefLine = { text: string; tone: "quiet" | "warn" };
+
+/** A few names, "`a.ts`, `b.ts` and 2 more". */
+const someNames = (paths: readonly string[]) => paths.slice(0, 3).map((path) => `\`${baseName(path)}\``).join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
+
+/**
+ * The brief's warnings under its size, both apps' (D1188, D1192, D1199): the files worth a look first, the session's
+ * last test or build run, and what Last turn's or a night's diff doesn't cover.
+ */
+export function briefFacts(review: Review, now = Date.now()): BriefLine[] {
+  const lines: BriefLine[] = [];
+  const flagged = review.files.filter((file) => file.flag);
+  const gone = flagged.filter((file) => file.flag?.kind === "test" && file.flag.deleted);
+  const lost = flagged.filter((file) => file.flag?.kind === "test" && !file.flag.deleted);
+  const touched = flagged.filter((file) => file.flag?.kind !== "test");
+  if (gone.length > 0) lines.push({ text: gone.length === 1 ? "a test file was deleted" : `${gone.length} test files were deleted`, tone: "warn" });
+  if (lost.length > 0) {
+    const removed = plural(lost.reduce((sum, file) => sum + (file.flag?.removed ?? 0), 0), "line");
+    lines.push({ text: lost.length === 1 ? `a test file lost ${removed}` : `${lost.length} test files lost ${removed}`, tone: "warn" });
+  }
+  if (touched.length > 0) lines.push({ text: `touches ${someNames(touched.map((file) => file.path))}`, tone: "warn" });
+  const run = review.run;
+  if (run === null) lines.push({ text: "No test or build run in this chat", tone: "quiet" });
+  else if (run) {
+    const result = run.exit === null ? "result unreported" : `exited ${run.exit}`;
+    lines.push({ text: `last run \`${run.command}\`, ${result}, ran ${sentAt(run.at, now)} · ${run.changed ? "changed since" : "changed since: unknown"}`, tone: run.exit || run.changed ? "warn" : "quiet" });
+  }
+  if (!captured(review.scope)) return lines;
+  const turn = review.turn;
+  if (turn?.live) lines.push({ text: "The turn is still running: its start against now", tone: "quiet" });
+  if (turn?.missed) lines.push({ text: "The turn's end wasn't captured: its start against now", tone: "warn" });
+  if (review.shared) lines.push({ text: "Another chat works in this folder: its changes may be in this diff", tone: "warn" });
+  if (turn) {
+    const out = turn.excluded.length > 0 ? `${someNames(turn.excluded)} (large files or nested repos), and ` : "";
+    lines.push({ text: `Not covered: ${out}files the project ignores`, tone: "quiet" });
+  }
+  return lines;
+}
 
 export type { DiffComment } from "./chips";
 

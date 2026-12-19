@@ -1,5 +1,7 @@
 // A project's notes as both apps show them [D913 D921]: a note as `note list` gives it, its `# ` line's emoji and
 // title, its images' Markdown form (the form Rust reads too, crates/core/src/message/notes.rs), and their words.
+import type { Project, Row } from "./rows";
+import { latestOf, type ModelChoice, type ModelGroup, type ModelPicks, type ModelRow, reconcileEffort, startModel } from "./session/model";
 
 /** A note as `note list` gives it: its name as shown and whole (what a rename starts from), its `# ` line, the line under the name, and the line a search matched. */
 export type Listed = { id: string; title: string; name: string; head: string; preview: string; at: number; pinned: boolean; match: string | null };
@@ -179,3 +181,16 @@ export const NOTE_STARTERS = [
   { name: "Meeting notes", line: "Who, what, what's next", head: "🗓️ Meeting notes", body: "## Who\n\n## What we said\n\n## Next steps\n- " },
   { name: "Bug report", line: "What broke and how to see it", head: "🐛 Bug report", body: "## What happens\n\n## Steps\n1. \n\n## Expected\n" },
 ] as const;
+
+/**
+ * What a note's new chat in `project` ("" none) starts on, both apps' [D287]: the project's own model, else the last
+ * picked there (Rust's), else its last session's, else the first `groups` offers.
+ */
+export function noteChatModel(project: string, projects: readonly Project[] | null | undefined, picks: ModelPicks | null | undefined, rows: readonly Row[], groups: readonly ModelGroup[]): ModelChoice | null {
+  const p = projects?.find((each) => each.id === project);
+  const own = p?.default_agent && p.default_model ? { provider: p.default_agent, model: p.default_model, effort: p.default_effort ?? null } : null;
+  return reconcileEffort(startModel(own ?? picks?.[project], latestOf(rows as ModelRow[], project || null), groups, false), groups, () => false);
+}
+
+/** A new chat's model as `note … chat` takes it. */
+export const modelArgs = (model: ModelChoice) => ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : [])];
