@@ -8,6 +8,13 @@ import type { Uncertain } from "./uncertain";
  * the session; this copy is what brings them back at once on a switch. Home's words go the same way, under HOME_DRAFT, and its refused new chats come back into them [C65].
  */
 export const HOME_DRAFT = "@home";
+/** Words given back go above what's typed since, never over it [D363]. */
+/** Rust's most for one attached file (core::message::MAX_BYTES), and the CLI's words when a file is over it. */
+export const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
+export const TOO_LARGE = "File is too large to upload (maximum 10 MB)";
+/** Plain text this long, pasted, goes in as a "Pasted text" chip instead of as text. */
+export const PASTE_CHIP_CHARS = 800;
+export const prependParts = (back: Draft["parts"], typed: Draft["parts"]): Draft["parts"] => (isEmpty({ parts: typed, attachmentIds: [] }) ? back : [...back, "\n\n", ...typed]);
 const SAVE_MS = 400;
 /** `project`: read only, the one picked in New chat's draft of before each project had its own. */
 type Saved = Draft & { project?: string | null };

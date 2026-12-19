@@ -1,27 +1,17 @@
 // Overnight, as the desktop's sessions/overnight.ts and overnight-parts.tsx: its pill after the level pill, behind a
 // divider; on the rail in the night what it is at, with I'm back. Each act is signed (power `overnight`) and shown at
 // once once the Mac takes it, till the row has it [D30].
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import type { Overnight, Row } from "../../../app/shared/rows";
+import type { Row } from "../../../app/shared/rows";
 import { duration } from "../../../app/shared/words";
-import { type NightAct as Act, nightActs as taken, NIGHT_WORDS as N, nightShown, nightStep, putNightAct as put } from "../../../app/shared/session/composer";
+import { type NightAct as Act, NIGHT_WORDS as N, nightStep, putNightAct as put, useOvernight } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
 import { Moon } from "../../../app/ui/src/icons";
 import { newId } from "../compose/state";
 import { color, space } from "../theme";
 import { refusal } from "./powers";
-
-/** What the session's overnight is, null off: the last act taken until the row has it. */
-function useOvernight(id: string, row: Row | undefined): Overnight | null {
-  const mine = useSyncExternalStore(taken.subscribe, () => taken.get().get(id));
-  const landed = mine !== undefined && row?.overnight_op === mine.op;
-  useEffect(() => {
-    if (landed) put(id, null);
-  }, [landed, id]);
-  return nightShown(row?.overnight ?? null, mine, landed);
-}
 
 /**
  * The session's overnight (null off, or for a worker), `ask` for an act, signed with no prompt, and its refusal in the

@@ -1,6 +1,7 @@
 // The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
 // pick), for both apps [D58].
 
+import { store } from "./store";
 import { plural } from "./words";
 
 /** `on`: the diff it was made on (the Review tab, or a commit's), which alone draws it. */
@@ -105,6 +106,82 @@ export function chipWrites(run: (args: string[]) => Promise<Record<string, any>>
   };
   return { tell, written: (session: string) => chains.get(session) ?? Promise.resolve({}) };
 }
+
+/**
+ * What waits above each session's composer for the agent, as Rust keeps it (`chips <id>`), for both apps [D1019,
+ * D1174]: added here at once (a refusal takes it away again), dropped by hand, taken by a message, given back with
+ * one. `held`: the chips of a message kept here unsettled (uncertain.ts), which a read leaves to it.
+ */
+export function chipState(held: (session: string) => ReadonlySet<string>, run: (args: string[]) => Promise<Record<string, any>>) {
+  const chips = store<ReadonlyMap<string, readonly Chip[]>>(new Map());
+  const { tell, written } = chipWrites(run);
+  // Taken by a message or dropped by hand while the app runs: a read doesn't bring them back.
+  const gone = new Set<string>();
+  // Of those, the ones dropped by hand: a read that still finds one tells Rust again.
+  const dropped = new Set<string>();
+  // Added here, Rust's answer still to come: a read asked before it doesn't take it away.
+  const adding = new Set<string>();
+  // Rust's chips a read held back for a message kept here: they wait again if Rust gave it back.
+  const withheld = new Map<string, readonly Chip[]>();
+  const of = (session: string) => chips.get().get(session) ?? NO_CHIPS;
+  const put = (session: string, list: readonly Chip[]) => chips.set(new Map(chips.get()).set(session, list));
+  /** Rust's chips, with those made here it doesn't have yet told again; `also` sees the reply first (the comment being written). */
+  const load = (session: string, also?: (reply: Record<string, any>) => void) =>
+    void tell(session, []).then((reply) => {
+      if (!reply.ok) return;
+      also?.(reply);
+      const now = of(session);
+      // A tool pill saved before tools were chips in the text (kind "tool") goes.
+      const saved = reply.chips as (Chip | { kind: "tool"; id: string })[];
+      const theirs = saved.filter((chip): chip is Chip => chip.kind !== "tool");
+      const keep = held(session);
+      withheld.set(session, theirs.filter((chip) => keep.has(chip.id)));
+      put(session, [...theirs.filter((chip) => !gone.has(chip.id) && !keep.has(chip.id) && !now.some((each) => each.id === chip.id)), ...now]);
+      for (const chip of now) if (!adding.has(chip.id) && !theirs.some((each) => each.id === chip.id)) void tell(session, ["add", JSON.stringify(chip)]);
+      const stale = saved.filter((chip) => chip.kind === "tool" || dropped.has(chip.id)).map((chip) => chip.id);
+      if (stale.length > 0) void tell(session, ["drop", ...stale]);
+    });
+  const add = (session: string, chip: Chip) => {
+    adding.add(chip.id);
+    put(session, [...of(session), chip]);
+    return tell(session, ["add", JSON.stringify(chip)]).then((reply) => {
+      adding.delete(chip.id);
+      if (!reply.ok) put(session, of(session).filter((each) => each.id !== chip.id));
+      return reply;
+    });
+  };
+  const drop = (session: string, ids: readonly string[]) => {
+    for (const id of ids) {
+      gone.add(id);
+      dropped.add(id);
+    }
+    put(session, of(session).filter((chip) => !ids.includes(chip.id)));
+    void tell(session, ["drop", ...ids]);
+  };
+  /** Chips a message took leave the composer. */
+  const leave = (session: string, sent: readonly Chip[]) => {
+    for (const chip of sent) gone.add(chip.id);
+    put(session, of(session).filter((chip) => !sent.some((each) => each.id === chip.id)));
+  };
+  /** Chips waiting again, before any added since: Rust has them back already; `ids`, a given-back message's chips a read held back. */
+  const back = (session: string, given: readonly Chip[], ids: readonly string[] = []) => {
+    const again = chipsBack(given, withheld.get(session) ?? NO_CHIPS, ids);
+    if (again.length === 0) return;
+    for (const chip of again) gone.delete(chip.id);
+    put(session, [...again, ...of(session).filter((chip) => !again.some((each) => each.id === chip.id))]);
+  };
+  /**
+   * Saved now, after the writes on their way, before Rust takes a refused new chat back [C80]: each chip shown here is
+   * added again (one Rust has is no change), so a write that failed fails here. `also`: more writes with them.
+   */
+  const flush = async (session: string, also: Promise<Record<string, any>>[] = []) => {
+    await written(session);
+    const writes = [...of(session).map((chip) => tell(session, ["add", JSON.stringify(chip)])), ...also];
+    return (await Promise.all(writes)).find((reply) => reply.ok === false) ?? {};
+  };
+  return { chips, of, load, add, drop, leave, back, tell, written, flush };
+}
+const NO_CHIPS: readonly Chip[] = [];
 
 /** Chips waiting again: those given back, then those a read held back (`held`) that a given-back message names in `ids`. */
 export const chipsBack = (given: readonly Chip[], held: readonly Chip[], ids: readonly string[]): Chip[] => [

@@ -1,5 +1,6 @@
+import { useState } from "react";
 import type { Chip } from "../chips";
-import type { Draft } from "../draft";
+import { type Draft, inlineFiles, plainText } from "../draft";
 import type { Row } from "../rows";
 import { asShell, asWords } from "../shell";
 import type { Session } from "../thread";
@@ -97,6 +98,15 @@ export function inThread(session: Session | null): ReadonlySet<string | undefine
   held.set(session, ids);
   return ids;
 }
+
+/** Of `want`, the ids the thread holds now, as one key: a streaming delta never changes it, so the composer never redraws for one. */
+export const heldKey = (session: Session | null, want: readonly string[]) => {
+  if (!want.length) return "";
+  const ids = inThread(session);
+  return want.filter((qid) => ids.has(qid)).join("\n");
+};
+/** The ids `heldKey` named. */
+export const heldOf = (key: string): ReadonlySet<string | undefined> => new Set(key ? key.split("\n") : []);
 
 /** A queued row's words: the text with each mention's and command's name in place. */
 export const preview = (draft: Draft): string =>
@@ -287,3 +297,36 @@ export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], d
 
 /** A queued message's parts as the field takes it back to edit: a command with its `!`, a message's words escaped. */
 export const editedParts = (item: { shell?: string; parts?: Draft } | null | undefined, text: string): Draft["parts"] => (item?.shell ? asShell([text]) : (item?.parts?.parts ?? asWords([text])));
+
+/** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
+ * under its id, leaving the field empty puts the original back. */
+export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; /** Its files, tiles and chips. */ tiles?: readonly string[]; /** The row's stamp when it was taken. */ at?: number };
+
+/** What Rust holds as edited, as the field takes it back: its To, its `!`, its files. */
+export const pulledOf = (kept: Kept, at: number | undefined): Pulled => ({ at, qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: [...(kept.parts?.attachmentIds ?? []), ...inlineFiles(kept.parts?.parts ?? [])] });
+
+/** The field shows `kept`'s words as they are. */
+export const asIs = (parts: Draft["parts"], kept: { text: string; shell?: unknown }) => plainText(parts).replace(/^!/, kept.shell ? "" : "!") === kept.text;
+
+/** The field's message differs from `pulled`: its words, or a file added or taken away. */
+export const changedFrom = (pulled: Pulled, parts: Draft["parts"], tiles: readonly string[]) => {
+  const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
+  return !asIs(parts, pulled) || !same([...tiles, ...inlineFiles(parts)], pulled.tiles ?? []);
+};
+
+/** The queue card's rows in the order the user made, held by id until every move has settled, so Rust's order never
+ * undoes one in flight. `onMove` settles when Rust has it; its failure comes back as the card's error. */
+export function useHeldOrder<T extends { id: string }>(items: readonly T[], onMove: (id: string, to: number, shown: readonly T[]) => Promise<unknown> | void) {
+  const [held, setHeld] = useState<{ order: readonly string[]; moving: number } | null>(null);
+  const rank = new Map(held?.order.map((id, at) => [id, at]));
+  const shown = held ? [...items].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)) : items;
+  const move = (id: string, to: number) => {
+    const order = shown.filter((each) => each.id !== id).map((each) => each.id);
+    order.splice(to, 0, id);
+    setHeld((now) => ({ order, moving: (now?.moving ?? 0) + 1 }));
+    void Promise.resolve(onMove(id, to, shown))
+      .catch(() => {})
+      .finally(() => setHeld((now) => (now && now.moving > 1 ? { ...now, moving: now.moving - 1 } : null)));
+  };
+  return { shown, move };
+}

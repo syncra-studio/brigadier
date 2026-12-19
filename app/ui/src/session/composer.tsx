@@ -20,13 +20,14 @@ import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useApp
 import { SessionLevel } from "./level";
 import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
+import { prependParts } from "../../../shared/session/draft";
 import { SessionNotices, useRefusal } from "./notices";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
 import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, inThread, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, rowShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
+import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, heldKey, heldOf, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, rowShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -116,16 +117,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const canSteer = row?.steer === true;
   const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
   // Subscribe only to whether any queued/pending id has landed in the thread, so streaming tokens never re-render the composer.
-  const wantIds = useMemo(() => {
-    const all = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...onItsWay.map((each) => each.cid)];
-    return all.length ? all : null;
-  }, [ops, row?.queue?.items, onItsWay]);
-  const deliveredKey = useSyncExternalStore(source.subscribe, () => {
-    if (!wantIds) return "";
-    const ids = inThread(source.get());
-    return wantIds.filter((qid) => ids.has(qid)).join("\n");
-  });
-  const delivered = useMemo(() => (deliveredKey ? new Set<string | undefined>(deliveredKey.split("\n")) : new Set<string | undefined>()), [deliveredKey]);
+  const want = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...onItsWay.map((each) => each.cid)];
+  const deliveredKey = useSyncExternalStore(source.subscribe, () => heldKey(source.get(), want));
+  const delivered = useMemo(() => heldOf(deliveredKey), [deliveredKey]);
   const live = liveOps(ops, row, ops.length ? source.get() : null);
   useEffect(() => {
     if (live.length === ops.length) return;
@@ -272,7 +266,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const givenRef = useRef<(back: { parts: Draft["parts"]; attachmentIds: string[]; error?: string }) => Draft>(() => ({ parts: [], attachmentIds: [] }));
   givenRef.current = (back) => {
     const typed = field.current?.parts() ?? [];
-    const parts = isEmpty({ parts: typed, attachmentIds: [] }) ? back.parts : [...back.parts, "\n\n", ...typed];
+    const parts = prependParts(back.parts, typed);
     field.current?.set(parts);
     files.restore(back.attachmentIds);
     setEmpty(isEmpty({ parts, attachmentIds: back.attachmentIds }));
@@ -292,7 +286,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // A rewound message goes above what's already being typed, never over it [D363]; its files come back with it.
     const typed = above ? (field.current?.parts() ?? []) : [];
     const back = draft?.parts ?? asWords([message]);
-    field.current?.set(isEmpty({ parts: typed, attachmentIds: [] }) ? back : [...back, "\n\n", ...typed]);
+    field.current?.set(prependParts(back, typed));
     if (draft) files.restore(draft.attachmentIds);
     setEmpty(isEmpty({ parts: back, attachmentIds: draft?.attachmentIds ?? [] }));
     field.current?.focus();

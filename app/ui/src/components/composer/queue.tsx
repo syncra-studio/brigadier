@@ -15,17 +15,8 @@ import { FromPeer } from "../../peers/message";
 import { ToWorker } from "../../workers/to-chip";
 import { RailItem } from "./rail";
 
-import { preview, pushOf, type QueuedMessage } from "../../../../shared/session/queued";
+import { preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../../shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../../shared/session/composer";
-
-
-/** The list with one item moved to `to`. */
-function moved<T extends { id: string }>(items: readonly T[], id: string, to: number): T[] {
-  const rest = items.filter((each) => each.id !== id);
-  const item = items.find((each) => each.id === id);
-  if (item) rest.splice(to, 0, item);
-  return rest;
-}
 
 /**
  * The queue card on the rail: what waits for the running turn, one row each in sending order (glyph, text,
@@ -71,16 +62,7 @@ export function QueueCard({
   /** A message not added goes again under its id. */
   onAddAgain?: (id: string) => void;
 }) {
-  // The order the user made, held by id until every move has settled, so Rust's order never undoes one in flight.
-  const [held, setHeld] = useState<{ order: readonly string[]; moving: number } | null>(null);
-  const rank = new Map(held?.order.map((id, at) => [id, at]));
-  const shown = held ? items.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)) : items;
-  const move = (id: string, to: number) => {
-    setHeld((now) => ({ order: moved(shown, id, to).map((each) => each.id), moving: (now?.moving ?? 0) + 1 }));
-    void Promise.resolve(onMove(id, to, shown))
-      .catch(() => {}) // the failure comes back as `error`
-      .finally(() => setHeld((now) => (now && now.moving > 1 ? { ...now, moving: now.moving - 1 } : null)));
-  };
+  const { shown, move } = useHeldOrder(items, onMove);
   if (items.length === 0) return null;
   return (
     <RailItem label={QUEUE_WORDS.label}>

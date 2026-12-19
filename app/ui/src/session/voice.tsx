@@ -252,7 +252,7 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
         cancel={W.notNow}
         confirm={W.download}
         onConfirm={() =>
-          void call<VoiceModel>(["mods", "install", "voice"]).then(() => {
+          void call<VoiceModel>(VOICE.get).then(() => {
             setEnabled(true);
             window.dispatchEvent(new Event("brigadier:voice-changed"));
             getting();

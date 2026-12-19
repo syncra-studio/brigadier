@@ -1,12 +1,10 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { type Draft, inlineFiles, isEmpty, plainText } from "../components/composer/draft";
+import { isEmpty } from "../components/composer/draft";
 import { asShell, asWords } from "../../../shared/shell";
-import { type ComposerRow, editAsked, type Kept } from "./queued";
+import { changedFrom, type ComposerRow, editAsked, type Pulled, pulledOf } from "./queued";
 import type { ComposerFieldHandle } from "../components/composer/field";
 
-/** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
- * under its id, leaving the field empty puts the original back. */
-export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; /** Its files, tiles and chips. */ tiles?: readonly string[]; /** The row's stamp when it was taken. */ at?: number };
+export { asIs, changedFrom, type Pulled, pulledOf } from "./queued";
 
 /** Each session's message pulled back to edit, kept past its composer closing, as the phone's is. */
 const pulled = new Map<string, Pulled>();
@@ -19,17 +17,6 @@ export const pulledRef = (id: string): RefObject<Pulled | null> => ({
     else pulled.delete(id);
   },
 });
-
-export const pulledOf = (kept: Kept, at: number | undefined): Pulled => ({ at, qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: [...(kept.parts?.attachmentIds ?? []), ...inlineFiles(kept.parts?.parts ?? [])] });
-
-/** The field shows `kept`'s words as they are. */
-export const asIs = (parts: Draft["parts"], kept: { text: string; shell?: unknown }) => plainText(parts).replace(/^!/, kept.shell ? "" : "!") === kept.text;
-
-/** The field's message differs from `pulled`: its words, or a file added or taken away. */
-export const changedFrom = (pulled: Pulled, parts: Draft["parts"], tiles: readonly string[]) => {
-  const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
-  return !asIs(parts, pulled) || !same([...tiles, ...inlineFiles(parts)], pulled.tiles ?? []);
-};
 
 /** Rust holds `kept` as edited no more: put back or sent from another client. Answers `letGo`, for an Edit too, which puts
  * the one before back: the field's copy isn't that message now, so it goes if it's as it came, else it stays as a new

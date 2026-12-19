@@ -11,10 +11,10 @@ import { Glass } from "../Glass";
 import { haptic } from "../haptics";
 import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
-import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
+import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, matchedRuns, OVERNIGHT_WORDS, TOOL_LINES, WINDOWS_COMPUTER_TOOL_LINE } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, type ListedCommand, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
-import { isLinux } from "../pair/pair";
+import { isLinux, osOf } from "../pair/pair";
 export { fuzzyMatch };
 export type { Mention };
 
@@ -23,8 +23,8 @@ export type Command = { id: string; kind: CommandKind; label: string; descriptio
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
-/** Those the computer signed in to has: computer use is macOS and Windows only (not Linux). */
-export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || !isLinux());
+/** Those the computer signed in to has: computer use is macOS and Windows only (not Linux), worded for Windows there. */
+export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || !isLinux()).map((tool) => (tool.id === "computer" && osOf() === "windows" ? { ...tool, description: WINDOWS_COMPUTER_TOOL_LINE } : tool));
 
 /** The desktop's session/side.tsx NEW_SESSION and sessions/overnight.ts OVERNIGHT. */
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };
@@ -64,16 +64,9 @@ export const chipTone = (chip: { kind: string; type: string }) => (chip.kind ===
 
 /** A row's name, the letters the query matched in bold. */
 export function MatchedText({ words, query }: { words: string; query: string }) {
-  const match = query ? fuzzyMatch(words, query) : null;
-  if (!match) return <>{words}</>;
-  const hit = new Set(match.at);
-  const runs: { from: number; words: string; hit: boolean }[] = [];
-  Array.from(words).forEach((letter, index) => {
-    const last = runs[runs.length - 1];
-    if (last && last.hit === hit.has(index)) last.words += letter;
-    else runs.push({ from: index, words: letter, hit: hit.has(index) });
-  });
-  return <>{runs.map((each) => <Text key={each.from} style={each.hit && { fontWeight: fontWeight.semibold }}>{each.words}</Text>)}</>;
+  const runs = matchedRuns(words, query);
+  if (!runs) return <>{words}</>;
+  return <>{runs.map((each) => <Text key={each.from} style={each.hit && { fontWeight: fontWeight.semibold }}>{each.text}</Text>)}</>;
 }
 
 /** The panel: glass over the card, as wide as it; it scrolls past about seven rows' worth. */
