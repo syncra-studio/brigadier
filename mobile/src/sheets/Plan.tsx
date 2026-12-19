@@ -3,7 +3,7 @@
 import { Spinning } from "../Loader";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { CheckCircle, ChevronDown, ChevronRight, Dot, Spinner, X } from "../../../app/ui/src/icons";
+import { CheckCircle, ChevronDown, ChevronRight, Dot, Spinner, Warning, X } from "../../../app/ui/src/icons";
 import { lists } from "../mac/mac";
 import { color, fontWeight, space, touch } from "../theme";
 import { Card } from "./group";
@@ -16,6 +16,7 @@ const MARK: Record<string, (tone: string, working: boolean) => ReactNode> = {
   completed: (tone) => <CheckCircle width={20} height={20} color={tone} />,
   in_progress: (tone, working) => (working ? <Spinning size="small" color={tone} /> : <Spinner width={20} height={20} color={tone} />),
   cancelled: (tone) => <X width={20} height={20} color={tone} />,
+  failed: () => <Warning width={20} height={20} color={color.warning} />,
 };
 
 /** A step whole, however long: its mark on the first line, its words wrapping under themselves. */
@@ -35,8 +36,9 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
   const [earlier, setEarlier] = useState(false);
   const [shown, setShown] = useState(FINISHED);
   const finished = plan.filter((step) => step.status === "completed");
-  // The cancelled first, so the newest ten are the finished ones.
-  const ended = [...plan.filter((step) => step.status === "cancelled"), ...finished];
+  const failed = plan.filter((step) => step.status === "failed");
+  // The cancelled and failed first, so the newest ten are the finished ones.
+  const ended = [...plan.filter((step) => step.status === "cancelled"), ...failed, ...finished];
   const left = plan.filter((step) => !ENDED.has(step.status));
   const done = finished.length;
   const total = plan.filter((step) => step.status !== "cancelled").length;
@@ -47,7 +49,7 @@ export function Plan({ id, onClose }: { id: string; onClose: () => void }) {
         <Card>
           {ended.length > 0 && !over && (
             <Line icon={<CheckCircle width={20} height={20} color={color.mutedForeground} />} end={earlier ? <ChevronDown width={13} height={13} color={color.mutedForeground} /> : <ChevronRight width={13} height={13} color={color.mutedForeground} />} onPress={() => setEarlier(!earlier)}>
-              <Text style={[st.lineText, { color: color.mutedForeground }]}>{planEnded(done, ended.length)}</Text>
+              <Text style={[st.lineText, { color: color.mutedForeground }]}>{planEnded(done, ended.length, failed.length)}</Text>
             </Line>
           )}
           {(over || earlier) && ended.slice(-shown).map((step, at) => <StepRow key={`e:${step.status}:${step.text}:${at}`} step={step} working={working} />)}
