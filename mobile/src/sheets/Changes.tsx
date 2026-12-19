@@ -8,7 +8,8 @@ import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
-import { couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_WORDS } from "../../../app/shared/words";
+import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
+import { briefFacts, captured, type Review as Shared, type ReviewScope } from "../../../app/shared/review";
 import { Branch, ChevronLeft } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { forMac } from "../compose/state";
@@ -24,19 +25,15 @@ import { Update } from "./Update";
 import { Branches } from "../prs/Branches";
 import { PrFiles } from "../prs/Files";
 import type { PrRow } from "../../../app/shared/pull-requests";
-import { Segmented, Select } from "../kit";
+import { Select } from "../kit";
 
 /** What Changes compares, as the desktop's Review: a night's only when its morning opens it. */
-export type Scope = "last" | "uncommitted" | "branch" | `night:${number}-${number}`;
+export type Scope = ReviewScope;
 export type File = { path: string; from: string | null; status: string; insertions: number; deletions: number; binary?: boolean };
-type Review = { files: File[]; insertions: number; deletions: number; base?: string | null; none?: string; turn?: { before: string; after: string } };
+type Review = Omit<Shared, "files"> & { files: (File & Partial<Shared["files"][number]>)[] };
 type Hunk = { id: string; header: string };
 
-const SCOPES: Scope[] = ["last", "uncommitted", "branch"];
-/** Short enough for the switch's segments. */
-const SCOPE_LABELS = { last: "Last turn", uncommitted: "Uncommitted", branch: "Whole branch" };
-/** Last turn and a night: read between two captures. */
-const captured = (scope: Scope) => scope === "last" || scope.startsWith("night:");
+const SCOPES: Scope[] = ["last", "uncommitted", "staged", "unstaged", "branch"];
 
 /**
  * `file`: the file to open on, as the desktop's Review tab opens on one: in Last turn (or `scope`), else once in
@@ -90,12 +87,15 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
       clearTimeout(retryTimer);
     };
   }, [id, scope, reads]);
-  const label = (value: Scope) => (value.startsWith("night:") ? "Overnight" : SCOPE_LABELS[value as keyof typeof SCOPE_LABELS]);
+  const label = (value: Scope) => (value.startsWith("night:") ? "Overnight" : value === "branch" ? branchSince(review?.base ?? null) : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]);
   const open = file && review;
   const brief = review && !review.none && (
-    <View style={st.brief}>
-      <Text style={st.briefText}>{plural(review.files.length, "file")} changed</Text>
-      <Text style={st.briefText}><Counts {...review} /></Text>
+    <View style={st.facts}>
+      <View style={st.brief}>
+        <Text style={st.briefText}>{plural(review.files.length, "file")} changed</Text>
+        <Text style={st.briefText}><Counts {...review} /></Text>
+      </View>
+      {briefFacts(review as Shared).map((fact, at) => <Text key={at} style={[st.briefText, fact.tone === "warn" && { color: color.warning }]}>{fact.text.replaceAll("`", "")}</Text>)}
     </View>
   );
   return (
@@ -115,7 +115,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
             <Text style={group.backText}>All files</Text>
           </Pressable>
         ) : (
-          <Segmented label="Compare" value={scope} options={(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
+          <Select label="Compare" value={scope} options={(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
         )}
         {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
         {open ? (
@@ -270,7 +270,8 @@ const st = StyleSheet.create({
   words: { flex: 1, minWidth: 0, gap: 2 },
   path: { fontSize: 17, color: color.foreground },
   folder: { fontSize: 13, color: color.mutedForeground },
-  brief: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingHorizontal: 4, marginBottom: -8 },
+  facts: { gap: 4, paddingHorizontal: 4, marginBottom: -8 },
+  brief: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   briefText: { fontSize: 13, color: color.quietForeground },
   muted: { fontSize: 15, color: color.mutedForeground },
 });
