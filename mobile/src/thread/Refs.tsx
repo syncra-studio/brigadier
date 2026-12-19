@@ -8,7 +8,7 @@ import { useNavigation } from "@react-navigation/native";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Text } from "react-native";
 import { pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../app/shared/markdown";
-import { commandsByLabel, hitOf, lineOf, prNumber, SESSION_ID } from "../../../app/shared/refs";
+import { commandsByLabel, hitOf, lineOf, prNumber } from "../../../app/shared/refs";
 import type { Pr as PullRequest, Row as SessionRow } from "../../../app/shared/rows";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
@@ -180,7 +180,8 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
       </Text>
     );
   }
-  const row = word !== owner && SESSION_ID.test(word) ? scope.rows.get(word) : undefined;
+  // Any session the Mac lists: a worker's `w…` id too.
+  const row = word !== owner ? scope.rows.get(word) : undefined;
   if (row) {
     const title = row.title || SIDEBAR_WORDS.untitled;
     return (

@@ -434,7 +434,9 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
     const split = splitBlocks(source);
     const last = split.length - 1;
     const open = streaming && openFence(split[last]!);
-    if (streaming && !open) split[last] = settle(split[last]!);
+    // One ending on a fence's closing line is left as written, as the desktop leaves a code block.
+    const fenced = /(^|\n)[ \t>]*(`{3,}|~{3,})[ \t]*$/.test(split[last]!.trimEnd());
+    if (streaming && !open && !fenced) split[last] = settle(split[last]!);
     const definitions = definitionsOf(source);
     return { blocks: split.map((block) => withDefinitions(block, definitions)), openEnd: open ? split[last]!.replace(/[\s>]+$/, "").length : -1 };
   }, [source, streaming]);
