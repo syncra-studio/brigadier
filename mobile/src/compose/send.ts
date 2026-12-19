@@ -11,6 +11,7 @@ import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import type { Going } from "../../../app/shared/session/uncertain";
+import { currentOf } from "../../../app/shared/cards-state";
 import { answerWith, kept, keptKey, openCards, picks } from "../cards/kept";
 import { tellFocus } from "../mac/focus";
 import { lists } from "../mac/mac";
@@ -26,7 +27,7 @@ const answersGiven = (id: string) => {
   if (!card) return false;
   const key = keptKey(id, card.question);
   const now = kept.get(key);
-  return picks.has(key) || Boolean(now && (now.answers.some((given) => given != null) || now.typed.trim() || now.marked.length));
+  return picks.has(key) || Boolean(now && card.question.items.some((item, i) => currentOf(item, now, i, card.question.held) !== null));
 };
 
 /** What the composer's actions read from its render, each render's own. */

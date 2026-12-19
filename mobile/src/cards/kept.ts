@@ -47,7 +47,7 @@ export function answerWith(session: string, message: string, onStale: () => void
   const { answers, build } = now;
   // A refused Build's message is already among them: this one takes its place.
   const bare = (given: Given) => (build && typeof given === "string" ? given.replace(build, "").trim() || null : given);
-  const standing = question.items.map((item, i) => bare(i === at || answers[i] !== undefined ? currentOf(item, now, i) : null));
+  const standing = question.items.map((item, i) => bare(currentOf(item, now, i, question.held)));
   const sent = withMessage(standing, answers, at, message);
   // Kept as it went, the message in its field and what's open still open, for a refusal to bring back; taken, `sendAnswers` drops it.
   const slot = sent.findIndex((each, i) => each !== standing[i]);
