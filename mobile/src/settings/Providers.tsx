@@ -3,6 +3,7 @@
 import { askText } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
+import { usable } from "../../../app/shared/accounts-ui";
 import { activeLimits, activePlan, type Agent as AgentRow, AT_LIMIT, type AtLimit, atLimit, atLimitArgs, inUseOf, OVERVIEW_ROWS, planName, primaryLimit, type SwitchAgent, standing, stateOf, SWITCH_ASKS, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
@@ -110,7 +111,6 @@ const isMissing = (agent: AgentRow) => {
 
 export function Providers({ go }: { go: Go }) {
   const { agents, accounts, atLimit: value, error, reload: again } = useAgents();
-  const now = useSyncExternalStore(settings.subscribe, settings.get);
   const changes = useChanges();
   const { ask, failed, sheet } = changes;
   const list = agents ?? [];
@@ -118,7 +118,7 @@ export function Providers({ go }: { go: Go }) {
   const notSetUp = list.filter(isMissing);
   const signedInAgent = (each: AgentRow) => {
     const mine = accounts.find((a) => a.name === each.name);
-    if (mine?.accounts) return mine.accounts.list.some((acc) => acc.check.signed_in === true && acc.check.kept_apart !== false);
+    if (mine?.accounts) return mine.accounts.list.some(usable);
     return each.signed_in === true || (each.logins?.length ?? 0) > 0;
   };
   const others = (name?: string) => setUp.filter((each) => each.name !== name && each.enabled && signedInAgent(each)).map((each) => each.label);
@@ -127,7 +127,7 @@ export function Providers({ go }: { go: Go }) {
     <Page title="Providers" line="The coding agents Brigadier runs, the accounts you use with them, and which models do what." hero={list.length ? { art: <View style={look.marks}>{list.map((each) => <View key={each.name} style={isMissing(each) && { opacity: 0.35 }}><ProviderMark mark={each.mark} size={40} /></View>)}</View> } : {}} actions={<DialogButton title="Check again" Icon={Reload} variant="soft" size="sm" onPress={again} />}>
       {error ? <Row label={error}><DialogButton title="Try again" variant="soft" size="sm" onPress={again} /></Row> : null}
       <Section title="Fallback">
-        {!now ? <Checking /> : (
+        {agents === null ? <Checking /> : (
           <Row
             label={AT_LIMIT.label}
             line={AT_LIMIT.options[value].hint}
@@ -138,7 +138,7 @@ export function Providers({ go }: { go: Go }) {
               value={value}
               options={(["wait", "accounts", "switch"] as const).map((k) => ({ value: k, ...AT_LIMIT.options[k] }))}
               onChange={(next) => {
-                if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: atLimitArgs("switch"), confirm: "Turn on" }, again);
+                if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: atLimitArgs("switch"), confirm: "Turn on" }, again, showAtLimit("switch"));
                 ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, atLimitArgs(next)), again, showAtLimit(next));
               }}
             />

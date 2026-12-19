@@ -3,8 +3,9 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, byModel, IN_USE, inUseOf, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
-import { DotsHorizontal } from "../../../app/ui/src/icons";
+import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, byModel, hasEmail, IN_USE, inUseOf, limitsOf, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { renamed, signInLine, titleOf, usable } from "../../../app/shared/accounts-ui";
+import { DotsHorizontal, Eye, EyeOff } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
 import { forMac } from "../compose/state";
@@ -13,27 +14,15 @@ import { Row, Section, UsageText, type useChanges } from "./parts";
 import { change } from "./state";
 import { SetupBlock, SIZE } from "./Setup";
 
-/** An account's title, matching desktop: its name, else its masked email, else Default CLI login / Added account. */
-const titleOf = (account: Account) => {
-  const email = account.check.email ?? null;
-  return account.name && account.name !== email ? maskEmails(account.name) : email ? maskEmails(email) : account.id === "" ? OWN_LOGIN : "Added account";
-};
-
-function lineOf(account: Account, label: string, home?: string): string {
+/** Its row's line, as desktop's account-row says it: the email under a given name, its sign-in or plan, its source. */
+function lineOf(account: Account, label: string, show: (text: string) => string, home?: string): string {
   const c = account.check;
-  if (c.profile_unavailable) return PROFILE_UNAVAILABLE;
-  const line: string[] = [];
-  if (!c.installed) line.push(`${label} isn't installed`);
-  else {
-    if (account.name && c.email && account.name !== c.email) line.push(maskEmails(c.email));
-    if (account.sign_in?.running) line.push("Signing in…");
-    else if (c.signed_in !== true) line.push(c.error ? "Couldn't check its sign-in" : account.external ? "Sign in from your terminal" : "Not signed in");
-    else if (c.kept_apart === false) line.push(`${c.how} · this sign-in kind isn't kept apart, so it's never used`);
-    else if (c.plan) line.push(`${planName(c.plan)} plan`);
-  }
-  if ((account.id === "" || account.own_login) && titleOf(account) !== OWN_LOGIN) line.push(OWN_LOGIN);
+  const state = signInLine(account, label);
+  if (c.profile_unavailable) return state.words ?? "";
+  const line = [!state.bare && renamed(account) && c.email ? show(c.email) : null, usable(account) && c.plan ? `${planName(c.plan)} plan` : state.words];
+  if ((account.id === "" || account.own_login) && titleOf(account, show) !== OWN_LOGIN) line.push(OWN_LOGIN);
   if (account.external) line.push(accountSource(account, home));
-  return line.join(" · ");
+  return line.filter(Boolean).join(" · ");
 }
 
 export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent: Agent; mine: SwitchAgent | undefined; changes: ReturnType<typeof useChanges>; onChanged: () => void; onSignIn: () => void }) {
@@ -41,6 +30,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const { ask, failed } = changes;
   const [menu, setMenu] = useState<Account | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const kept = mine?.accounts;
   const own = (id: string, name: string, signedIn: boolean | undefined): Account => ({ id, name, check: { installed: Boolean(agent.path), signed_in: signedIn }, limited_until: null, sign_in: null });
   const rows = (kept?.list ?? (agent.logins?.length ? agent.logins.map((login) => own(`login:${login}`, login, true)) : [own("", "", agent.signed_in)])).filter((each) => each.id !== "" || each.check.signed_in === true);
@@ -72,12 +62,16 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
           const inUse = !synthetic && account.id === (nowOn(mine) ?? "");
           const full = !synthetic && !inUse && account.id === (kept?.use ?? "") && account.check.signed_in === true;
           const limited = account.limited_until !== null && now < account.limited_until;
-          const limits = account.check.signed_in === true ? activeLimits(account.check.usage, now) : [];
+          const limits = account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
+          const key = account.id || account.name;
+          const open = revealed.has(key);
+          const show = (text: string) => (open ? text : maskEmails(text));
+          const reveal = () => setRevealed((all) => { const next = new Set(all); if (!next.delete(key)) next.add(key); return next; });
           return (
             <Row
-              key={account.id || account.name}
-              label={titleOf(account)}
-              line={[lineOf(account, name, kept?.home), synthetic ? "Connected" : null, inUse && (!account.external || account.check.signed_in === true && account.check.kept_apart !== false) ? IN_USE.line(byModel(mine)) : null, full ? PICK_FULL.line(nowIn ? accountName(nowIn) : OWN_LOGIN) : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              key={key}
+              label={titleOf(account, show)}
+              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, inUse && (!account.external || usable(account)) && !account.check.profile_unavailable ? IN_USE.line(byModel(mine)) : null, full ? PICK_FULL.line(nowIn ? accountName(nowIn) : OWN_LOGIN) : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>
@@ -86,6 +80,11 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
                 </>
               }
             >
+              {hasEmail(account.name) || account.check.email ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={open ? "Hide email" : "Show email"} accessibilityState={{ selected: open }} hitSlop={12} onPress={reveal}>
+                  {open ? <EyeOff width={20} height={20} color={color.link} /> : <Eye width={20} height={20} color={color.link} />}
+                </Pressable>
+              ) : null}
               {kept ? (
                 <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(account)}, actions`} hitSlop={12} onPress={() => setMenu(account)}>
                   <DotsHorizontal width={22} height={22} color={color.link} />
@@ -118,7 +117,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
         ) : null}
       </Section>
       <MenuSheet visible={menu !== null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setNext(null))}>
-        {menu && !(menu.id === (kept?.use ?? "")) && menu.check.signed_in === true && menu.check.kept_apart !== false ? <MenuItem title="Use" onPress={() => pick(() => use(menu))} /> : null}
+        {menu && menu.id !== (kept?.use ?? "") && usable(menu) ? <MenuItem title="Use" onPress={() => pick(() => use(menu))} /> : null}
         {menu?.id && !menu.external ? <MenuItem title={menu.check.signed_in === true ? "Sign in again" : "Sign in"} onPress={() => pick(() => signIn(menu))} /> : null}
         {menu ? <MenuItem title="Rename" onPress={() => pick(() => rename(menu))} /> : null}
         {menu ? <MenuItem title={menu.external ? "Disconnect" : "Remove"} onPress={() => pick(() => remove(menu))} /> : null}
