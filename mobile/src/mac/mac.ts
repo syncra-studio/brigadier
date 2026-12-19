@@ -18,7 +18,8 @@ import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]; `picks`: what a new chat starts on, Rust's. */
-type Lists = { rows: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; picks?: ModelPicks };
+/** `indexing`: while Rust rebuilds its list, the partial rows it has so far, the sidebar's alone; `rows` stays the last whole list. */
+type Lists = { rows: Row[]; indexing?: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; picks?: ModelPicks };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
@@ -146,7 +147,7 @@ export function useSessions(pc: "all" | string) {
       return {
         pcs,
         ready: Boolean(comp?.ready),
-        rows: comp ? listedRows(pk, comp.rows) : [],
+        rows: comp ? listedRows(pk, comp.indexing ?? comp.rows) : [],
         projects: comp ? listedProjects(pk, comp.projects) : [],
         spaces: comp ? listedSpaces(pk, comp.spaces) : [],
         folders: comp ? listedFolders(pk, comp.folders) : [],
@@ -156,7 +157,7 @@ export function useSessions(pc: "all" | string) {
     return {
       pcs,
       ready: keys.some((pk) => all[pk]?.ready),
-      rows: keys.flatMap((pk) => (all[pk] ? listedRows(pk, all[pk]!.rows) : [])),
+      rows: keys.flatMap((pk) => (all[pk] ? listedRows(pk, all[pk]!.indexing ?? all[pk]!.rows) : [])),
       projects: keys.flatMap((pk) => (all[pk] ? listedProjects(pk, all[pk]!.projects) : [])),
       spaces: keys.flatMap((pk) => (all[pk] ? listedSpaces(pk, all[pk]!.spaces) : [])),
       folders: keys.flatMap((pk) => (all[pk] ? listedFolders(pk, all[pk]!.folders) : [])),
@@ -209,6 +210,8 @@ let threadRe = 0;
 let threadN: number | undefined;
 let olderRe = 0;
 let pendingThread: Thread | null = null;
+let itemAt = new Map<string, number>();
+let itemsAt: Session["items"] | null = null;
 let threadRaf: number | null = null;
 
 function flushThread() {
@@ -295,7 +298,7 @@ function subscribe(pk: string, partial = true) {
     sub.n = reply.n;
     // An older daemon sends none: the phone's own kept ones stand.
     if (reply.picks) rustPicks.set(pk, reply.picks as ModelPicks);
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: reply.usage as number | undefined, ...(reply.picks ? { picks: reply.picks as ModelPicks } : {}) });
+    putList(pk, sub, Boolean(reply.indexing), { ready: true, usage: reply.usage as number | undefined, ...(reply.picks ? { picks: reply.picks as ModelPicks } : {}) });
   });
   sub.re = re;
 }
@@ -390,7 +393,17 @@ function onFrame(pk: string, frame: Frame) {
   sub.pullPrefs = sf.pullPrefs;
   sub.n = frame.n;
   if (frame.picks) rustPicks.set(pk, frame.picks as ModelPicks);
-  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ready: true, usage: frame.usage, ...(frame.picks ? { picks: frame.picks as ModelPicks } : {}) });
+  putList(pk, sub, Boolean(frame.indexing), { ready: true, usage: frame.usage, ...(frame.picks ? { picks: frame.picks as ModelPicks } : {}) });
+}
+
+/**
+ * A list as Rust holds it now, as the desktop's putList: while it's indexing, the partial rows go to `indexing` for the
+ * sidebar only, and nothing is kept on the device, so the last whole list stays what the rest reads and what opens next.
+ */
+function putList(pk: string, sub: Sub, indexing: boolean, rest: Partial<Lists>) {
+  const rows = [...sub.rows.values()];
+  const held = { projects: [...sub.projects.values()], spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ...rest };
+  put(pk, indexing ? { ...held, indexing: rows } : { ...held, rows, indexing: undefined }, !indexing);
 }
 
 function applyThread(frame: Frame) {
@@ -405,7 +418,10 @@ function applyThread(frame: Frame) {
   if (open.status !== "ready" || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(open.id, open.session, threadMac);
   // No island here: the phone holds its newest rows. Applied before its number is taken, as the list's.
-  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null);
+  // Each item's place, kept across pushes so a streamed token costs a lookup, not a rebuild; made again when the items are another list.
+  if (itemsAt !== open.session.items) itemAt = new Map(open.session.items.map((item, at) => [item.id, at]));
+  const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null, itemAt);
+  itemsAt = session.items;
   threadN = frame.n;
   const mockups = frame.mockups ? { mockups: frame.mockups as Session["mockups"] } : {};
   const tabs = frame.tabs ? { tabs: frame.tabs as Session["tabs"] } : {};
@@ -415,4 +431,3 @@ function applyThread(frame: Frame) {
 
 /** The live rows the lists show: not closed (archived, or a delete under way or left unfinished: the Archived dock's), not a note's side chat, not a worker (those sit in their lead's thread). */
 export const shown = (row: Row) => !closed(row) && !row.noteChat && !row.worker;
-export const needsYou = (row: Row) => row.mark === "needs" || row.mark === "amber";
