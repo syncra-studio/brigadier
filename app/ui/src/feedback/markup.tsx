@@ -1,5 +1,5 @@
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { arrowHead, boxOf, finishMark, markTools, redact, type Mark, type Point, type Tool } from "../../../shared/feedback";
+import { arrowHead, boxOf, finishMark, markScale, markTools, notePill, redact, type Mark, type Point, type Tool } from "../../../shared/feedback";
 import { Button } from "../components/button";
 import { Segmented } from "../components/segmented";
 import { ArrowUpRight, Cursor, EyeOff, StickyNote, Undo, X } from "../icons";
@@ -10,7 +10,7 @@ function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, marks: Mark[]
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   const colors = getComputedStyle(document.documentElement);
   const tone = (name: string) => colors.getPropertyValue("--color-" + name).trim();
-  const scale = Math.max(1, canvas.width / 800);
+  const scale = markScale(canvas.width);
   ctx.lineWidth = 2.5 * scale;
   for (const m of marks) {
     const r = boxOf(m);
@@ -31,15 +31,13 @@ function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, marks: Mark[]
     } else if (m.tool === "Note") {
       const label = redact(m.label || "");
       ctx.font = `600 ${14 * scale}px system-ui`;
-      const w = Math.min(canvas.width, ctx.measureText(label).width + 20 * scale),
-        x = Math.min(r.x, canvas.width - w),
-        y = Math.min(r.y, canvas.height - 30 * scale);
+      const pill = notePill(r, ctx.measureText(label).width, canvas, scale);
       ctx.fillStyle = tone("mockup-pin");
       ctx.beginPath();
-      ctx.roundRect(x, y, w, 30 * scale, 6 * scale);
+      ctx.roundRect(pill.x, pill.y, pill.width, pill.height, pill.radius);
       ctx.fill();
       ctx.fillStyle = tone("primary");
-      ctx.fillText(label, x + 10 * scale, y + 20 * scale, w - 20 * scale);
+      ctx.fillText(label, pill.x + pill.pad, pill.y + pill.base, pill.width - 2 * pill.pad);
     } else {
       if (m.tool === "Point") ctx.setLineDash([6 * scale, 3 * scale]);
       ctx.strokeRect(r.x, r.y, r.width, r.height);

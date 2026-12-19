@@ -37,6 +37,32 @@ function postReport(run: Runner, draft: PublicDraft, evidence: Evidence, include
   return run(["feedback", "post", JSON.stringify({ ...draft, body: reviewed.join("\n\n"), parts: reviewed, image })]) as Promise<Posted>;
 }
 
+/** Where a note is: written, on its way (`words` say which step), asking, or done. Both apps' feedback flow. */
+export type Phase =
+  | { at: "write" }
+  | { at: "busy"; words: string }
+  | { at: "duplicate"; draft: PublicDraft }
+  | { at: "signin"; code: string; url: string }
+  | { at: "handoff"; posted: Posted; duplicate?: number | null }
+  | { at: "sent"; url: string; title: string; added: boolean }
+  | { at: "error"; why: string; withoutShot?: boolean }
+  | { at: "offline" };
+export const WRITE: Phase = { at: "write" };
+/** On its way: hiding the form doesn't stop it, and opening it again shows where it is. */
+export const going = (phase: Phase) => phase.at === "busy" || phase.at === "signin" || phase.at === "offline";
+/** The primary button's words: a likely duplicate's choice, a retry (without the screenshot when it was the trouble), else Send. */
+export const sendWords = (phase: Phase, add: boolean) =>
+  phase.at === "duplicate" ? (add ? `Add to #${phase.draft.duplicate}` : "Post as new") : phase.at === "error" ? (phase.withoutShot ? "Send without screenshot" : "Try again") : "Send";
+/** A failed send: whether leaving the screenshot out may get it through. */
+export const shotFailed = (why: string, shot: boolean) => shot && /screenshot/i.test(why);
+/** The draft to post once its duplicate is chosen: added to it, or posted as new. */
+export const chosenDraft = (draft: PublicDraft, add: boolean): PublicDraft => ({ ...draft, duplicate: add ? draft.duplicate : null });
+/** The words of a posted note. */
+export const sentPhase = (url: string, draft: PublicDraft): Phase => ({ at: "sent", url, title: draft.duplicate_title || draft.title, added: !!draft.duplicate });
+export const issueOf = (url: string) => /\/issues\/(\d+)/.exec(url)?.[1] ?? "";
+/** Where the report is: the screen, then the last Point mark's element. */
+export const whereOf = (where: string, marks: readonly Mark[]) => [where, marks.filter((m) => m.tool === "Point").at(-1)?.label].filter(Boolean).join(" › ");
+
 export function browserNotice(drafts: PublicDraft[]) {
   if (drafts.every((d) => d.duplicate)) return "Post opens the existing issue and copies your comment. Then copy the picture here.";
   if (drafts.some((d) => d.duplicate)) return "Post opens each report on GitHub and helps you paste its text and picture.";
@@ -92,6 +118,15 @@ export const markTools = ["Point", "Arrow", "Box", "Note", "Hide"] as const;
 export type Tool = (typeof markTools)[number];
 export type Point = { x: number; y: number };
 export type Mark = { tool: Tool; start: Point; end: Point; label?: string };
+/** Marks are drawn in the screenshot's pixels: on a Retina picture strokes, heads and labels grow to read as on a screen 800 wide. */
+export const markScale = (width: number) => Math.max(1, width / 800);
+/** A Note's pill: its box at `r`, kept inside the picture, as wide as its words (`textWidth`, measured or guessed). */
+export function notePill(r: Point, textWidth: number, picture: { width: number; height: number }, scale: number) {
+  const width = Math.min(picture.width, textWidth + 20 * scale);
+  const height = 30 * scale;
+  return { x: Math.min(r.x, picture.width - width), y: Math.min(r.y, picture.height - height), width, height, radius: 6 * scale, font: 14 * scale, pad: 10 * scale, base: 20 * scale };
+}
+
 export function boxOf(mark: Mark) {
   return {
     x: Math.min(mark.start.x, mark.end.x),

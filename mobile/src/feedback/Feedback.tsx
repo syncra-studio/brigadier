@@ -1,17 +1,27 @@
+// Send feedback, as the desktop's bar (feedback/{bar,state}.tsx): one field, the screen's screenshot to mark up and
+// the diagnostics going with it, then Send: a likely duplicate to add to or post apart from, GitHub's sign-in the first
+// time, and how it went, all in this sheet. Closed while it's on its way, it goes on and opens again where it is.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as Clipboard from "expo-clipboard";
-import { Image, Linking, Platform, Text, View } from "react-native";
+import { Linking, Platform, Pressable, Text, View } from "react-native";
 import type Svg from "react-native-svg";
 import type { Frame } from "../../../app/shared/client";
 import {
+  chosenDraft,
   diagnostics,
-  browserNotice,
-  handoffMessage,
   evidenceNames,
-  publish,
+  going,
+  handoffMessage,
+  issueOf,
+  type Phase,
   prepare,
-  publicSections,
+  publish,
   redact,
+  sendWords,
+  sentPhase,
+  shotFailed,
+  whereOf,
+  WRITE,
   type Evidence,
   type EvidenceName,
   type Mark,
@@ -25,14 +35,14 @@ import { signed } from "../act/act";
 import { CopyButton, DialogButton } from "../Button";
 import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
-import { Input, Switch } from "../kit";
+import { Input, Segmented, Switch } from "../kit";
 import { linkOf, macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { Sheet } from "../sheets/Sheet";
 import { color, space } from "../theme";
 import { Markup } from "./Markup";
 
-type Capture = { mac: string; session?: string; where: string; actions: string; shot: Snapshot | null; notice: string };
+type Capture = { mac: string; session?: string; where: string; actions: string; shot: Snapshot | null; notice: string; /** Closed while on its way: kept, and shown again by the next Send feedback. */ hidden?: boolean };
 const capture = store<Capture | null>(null);
 const recent: { mac: string; name: string; at: number }[] = [];
 export function recordFeedbackScreen(name: string) {
@@ -44,7 +54,9 @@ export function recordFeedbackScreen(name: string) {
 }
 let capturing = false;
 export async function openFeedback(where = "Computers", session?: string) {
-  if (capturing || capture.get()) return;
+  const now = capture.get();
+  if (now?.hidden) return capture.set({ ...now, hidden: false });
+  if (capturing || now) return;
   capturing = true;
   try {
     const mac = macNow();
@@ -81,28 +93,31 @@ export function Feedback() {
   const current = useSyncExternalStore(capture.subscribe, capture.get);
   return current ? <Desk current={current} /> : null;
 }
+
+const SENT_MS = 4000;
+/** A diagnostic in a few words: its one line, else how many lines it has. */
+const sumOf = (text: string) => {
+  const lines = text.split("\n").filter(Boolean);
+  return lines.length === 1 ? lines[0]! : `${lines.length} lines`;
+};
+
 function Desk({ current }: { current: Capture }) {
-  const { shot, mac, session } = current;
+  const { mac, session } = current;
+  const [shot, setShot] = useState(current.shot);
   const [imageReady, setImageReady] = useState(false);
-  const [title, setTitle] = useState(""),
-    [body, setBody] = useState("");
+  const [note, setNote] = useState("");
   const [marks, setMarks] = useState<Mark[]>([]),
     svg = useRef<Svg | null>(null);
   const [extras, setExtras] = useState<Evidence>({}),
     [ready, setReady] = useState(false),
     [notice, setNotice] = useState(current.notice);
-  const [browserAttachment, setBrowserAttachment] = useState(false);
+  const [left, setLeft] = useState<EvidenceName[]>([]);
+  const [shown, show] = useState<EvidenceName | null>(null);
+  const [add, setAdd] = useState(true);
+  const [phase, setPhase] = useState<Phase>(WRITE);
   const [copied, setCopied] = useState("");
-  const [screenshotNotice, setScreenshotNotice] = useState("");
-  const [drafts, setDrafts] = useState<PublicDraft[]>([]),
-    [results, setResults] = useState<Posted[]>([]),
-    [png, setPng] = useState<string | null>(null);
-  const [included, include] = useState<EvidenceName[]>([...evidenceNames]),
-    [error, fail] = useState(""),
-    [busy, working] = useState(""),
-    lock = useRef(false);
-  const attachmentWarning = included.includes("Screenshot") ? screenshotNotice : "";
-  const [code, signIn] = useState<{ code: string; url: string } | null>(null);
+  const picture = useRef<string | null>(null);
+  const stopped = useRef(false);
   const run = runner(mac);
   useEffect(() => {
     let live = true;
@@ -122,246 +137,182 @@ function Desk({ current }: { current: Capture }) {
       live = false;
     };
   }, [mac, session, current.notice]);
-  const where = [current.where, marks.filter((m) => m.tool === "Point").at(-1)?.label].filter(Boolean).join(" › ");
   const evidence: Evidence = {
     ...extras,
     "System details": [`iOS ${Platform.Version}`, extras["System details"]].filter(Boolean).join(" · "),
-    Location: where,
+    Location: whereOf(current.where, marks),
     "Recent actions": current.actions,
   };
-  const work = async (label: string, fn: () => Promise<void>) => {
-    if (lock.current) return;
-    lock.current = true;
-    working(label);
-    fail("");
-    try {
-      await fn();
-    } catch (e) {
-      haptic.error();
-      fail(redact(e instanceof Error ? e.message : String(e)));
-    } finally {
-      lock.current = false;
-      working("");
-    }
+  const names = evidenceNames.filter((name) => name !== "Screenshot" && evidence[name]);
+  const busy = going(phase);
+  const hidden = () => capture.get()?.hidden === true;
+  const close = () => capture.set(null);
+  // Asking or failed while closed: the sheet opens again to say so, the note kept.
+  const reveal = (next: Phase) => {
+    setPhase(next);
+    const now = capture.get();
+    if (now?.hidden) capture.set({ ...now, hidden: false });
   };
-  const review = () =>
-    work("Preparing public preview…", async () => {
-      let flattened: string | null = null;
-      if (shot) {
-        const view = svg.current;
-        if (!view) throw new Error("The screenshot is still loading.");
-        flattened = await new Promise<string>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error("Couldn’t prepare the screenshot. Try again.")), 10_000);
-          view.toDataURL(
-            (data) => {
-              clearTimeout(timer);
-              data ? resolve(data.replace(/\s/g, "")) : reject(new Error("Couldn’t prepare the screenshot."));
-            },
-            { width: shot.width, height: shot.height },
-          );
-        });
-      }
-      const next = await prepare(run, title, body, !!shot);
-      setScreenshotNotice(next.screenshotNotice);
-      setBrowserAttachment(next.browserAttachment);
-      setPng(flattened);
-      setDrafts(next.drafts);
+  const flatten = (view: Svg | null, of: Snapshot) =>
+    new Promise<string>((resolve, reject) => {
+      if (!view) return reject(new Error("The screenshot is still loading."));
+      const timer = setTimeout(() => reject(new Error("Couldn’t prepare the screenshot. Try again.")), 10_000);
+      view.toDataURL(
+        (data) => {
+          clearTimeout(timer);
+          data ? resolve(data.replace(/\s/g, "")) : reject(new Error("Couldn’t prepare the screenshot."));
+        },
+        { width: of.width, height: of.height },
+      );
     });
-  const handoff = results.at(-1);
-  const picture = included.includes("Screenshot") ? png : null;
   const copy = async (text?: string | null) => {
     if (text) {
       if (!(await Clipboard.setStringAsync(text))) throw new Error("Couldn’t copy the report text.");
     } else {
-      if (!picture) throw new Error("The reviewed picture is unavailable.");
-      await Clipboard.setImageAsync(picture);
+      if (!picture.current) throw new Error("The screenshot is unavailable.");
+      await Clipboard.setImageAsync(picture.current);
     }
   };
-  const copyAgain = (text?: string | null) =>
-    work("Copying…", async () => {
-      await copy(text);
-      setCopied(text ? "Text copied." : "Picture copied.");
-    });
-  const post = () =>
-    work("Posting to GitHub…", async () => {
+  /** Send: checks for the same report, asks GitHub's sign-in the first time, then posts. */
+  const send = async (withoutShot = false) => {
+    if (!note.trim() || busy) return;
+    const using = withoutShot ? null : shot;
+    if (withoutShot) setShot(null);
+    stopped.current = false;
+    try {
+      // Drawn now, while the sheet shows it: it may be closed before it posts.
+      const png = using ? await flatten(svg.current, using) : null;
+      picture.current = png;
+      let draft: PublicDraft;
+      if (phase.at === "duplicate") draft = chosenDraft(phase.draft, add);
+      else {
+        setPhase({ at: "busy", words: "Checking GitHub for the same report…" });
+        const prepared = await prepare(run, "", note, !!using);
+        draft = prepared.drafts[0]!;
+        if (using && prepared.screenshotNotice) return reveal({ at: "error", why: prepared.screenshotNotice, withoutShot: true });
+        if (draft.duplicate) return (setAdd(true), reveal({ at: "duplicate", draft }));
+      }
+      const posting: Phase = { at: "busy", words: "Posting to GitHub…" };
+      setPhase(posting);
+      let posted: Posted[] = [];
       await publish(run, {
-        drafts,
+        drafts: [draft],
         evidence,
-        included,
+        included: evidenceNames.filter((name) => !left.includes(name)),
         png,
-        posted: results,
-        onPosted: setResults,
-        onCode: signIn,
+        posted,
+        onPosted: (done) => (posted = done),
+        onCode: (code) => (code ? reveal({ at: "signin", ...code }) : setPhase(posting)),
         onBrowser: async (r) => {
-          if (r.text || picture) await copy(r.text);
+          if (r.text || png) await copy(r.text);
           // GitHub’s www redirect keeps the query and opens in the system browser even with GitHub Mobile installed.
           await Linking.openURL(r.url.replace("https://github.com/", "https://www.github.com/"));
-          setCopied("");
         },
       });
       haptic.success();
-    });
-  const done = drafts.length > 0 && results.length === drafts.length;
+      const result = posted[0]!;
+      if (result.browser) return reveal({ at: "handoff", posted: result, duplicate: draft.duplicate });
+      if (hidden()) return close();
+      const sent = sentPhase(result.url, draft);
+      setPhase(sent);
+      setTimeout(() => capture.get() === current && close(), SENT_MS);
+    } catch (e) {
+      // Sign-in cancelled: back to the note, quietly.
+      if (stopped.current) return setPhase(WRITE);
+      haptic.error();
+      const why = redact(e instanceof Error ? e.message : String(e));
+      reveal({ at: "error", why, withoutShot: shotFailed(why, !!using) });
+    }
+  };
+  const stop = () => {
+    stopped.current = true;
+    void run(["feedback", "sign-in", "cancel"]).catch(() => {});
+  };
+  const copyAgain = (text?: string | null) =>
+    void copy(text).then(
+      () => setCopied(text ? "Text copied." : "Screenshot copied."),
+      (e) => setCopied(redact(e instanceof Error ? e.message : String(e))),
+    );
   const ink = { color: color.foreground },
     muted = { color: color.mutedForeground };
+  if (current.hidden) return null;
   return (
     <Sheet
       title="Send feedback"
-      onClose={() => {
-        if (!lock.current) capture.set(null);
-      }}
+      // On its way or asking, it's kept for the next Send feedback; else closing drops it.
+      onClose={() => (busy || phase.at === "duplicate" || phase.at === "handoff" ? capture.set({ ...current, hidden: true }) : close())}
     >
       <View style={{ gap: space(3) }}>
-        {(notice && <Text style={muted}>{notice}</Text>) || null}
-        {!drafts.length ? (
+        {phase.at === "sent" ? (
           <>
-            <View pointerEvents={busy ? "none" : "auto"}>
-              {shot && (
-                <Markup
-                  shot={shot}
-                  marks={marks}
-                  svg={svg}
-                  onImageLoad={() => setImageReady(true)}
-                  add={(m) => setMarks((old) => [...old, m])}
-                  undo={() => setMarks((old) => old.slice(0, -1))}
-                />
-              )}
-            </View>
-            <Input label="Issue title" placeholder="A short title" value={title} editable={!busy} onChange={setTitle} maxLength={200} />
-            <Input label="What happened?" multiline value={body} editable={!busy} onChange={setBody} maxLength={8000} />
-            <Text style={muted}>Selected location</Text>
-            <Text style={ink}>{where}</Text>
-            {!!current.actions && (
-              <>
-                <Text style={muted}>Recent actions</Text>
-                <Text style={ink}>{current.actions}</Text>
-              </>
-            )}
-            <DialogButton
-              title="Review public issue"
-              disabled={!title.trim() || !body.trim() || !ready || (!!shot && !imageReady) || !!busy}
-              onPress={() => void review()}
-            />
-          </>
-        ) : handoff?.browser ? (
-          <>
-            <Text accessibilityRole="header" style={ink}>
-              Finish on GitHub
-            </Text>
-            <Text style={ink}>{handoffMessage(handoff, drafts[results.length - 1].duplicate, !!picture)}</Text>
-            {handoff.text && <DialogButton variant="soft" title="Copy text again" disabled={!!busy} onPress={() => void copyAgain(handoff.text)} />}
-            {picture && <DialogButton variant="soft" title={handoff.text ? "Copy picture" : "Copy again"} disabled={!!busy} onPress={() => void copyAgain()} />}
-            {!!copied && (
-              <Text accessibilityLiveRegion="polite" style={muted}>
-                {copied}
-              </Text>
-            )}
-            {done ? (
-              <DialogButton title="Done" onPress={() => capture.set(null)} />
-            ) : (
-              <DialogButton title="Open next report" disabled={!!busy} onPress={() => void post()} />
-            )}
-          </>
-        ) : done ? (
-          <>
-            <Text style={ink}>Feedback posted</Text>
-            {results.map(
-              (r, i) =>
-                !r.browser && (
-                  <View key={r.url}>
-                    <DialogButton title={drafts[i].title} variant="soft" onPress={() => void Linking.openURL(r.url)} />
-                    {!!r.warning && <Text style={muted}>{redact(r.warning)}</Text>}
-                  </View>
-                ),
-            )}
-            <DialogButton title="Done" onPress={() => capture.set(null)} />
+            <Text accessibilityRole="header" style={ink}>{`${phase.added ? "Added to" : "Sent ·"} #${issueOf(phase.url)}`}</Text>
+            <Text style={muted}>{phase.title}</Text>
+            <DialogButton title="Open" variant="soft" onPress={() => void Linking.openURL(phase.url)} />
+            <DialogButton title="Done" onPress={close} />
           </>
         ) : (
           <>
-            <Text style={muted}>syncra-studio / brigadier · Public</Text>
-            {drafts.map((d, i) => (
-              <View key={i} style={{ gap: space(2) }}>
-                <Text accessibilityRole="header" style={ink}>
-                  {d.title}
-                </Text>
-                {!!d.duplicate && <Text style={muted}>Comment on issue #{d.duplicate}</Text>}
-                <Text selectable style={ink}>
-                  {d.body}
-                </Text>
+            {(notice && <Text style={muted}>{notice}</Text>) || null}
+            <Input label="Feedback" placeholder="What happened, or what would you like?" multiline value={note} editable={!busy} maxLength={8000} onChange={(text) => (setNote(text), phase.at === "duplicate" && setPhase(WRITE))} />
+            {shot ? (
+              <View pointerEvents={busy ? "none" : "auto"} style={{ gap: space(2) }}>
+                <Markup shot={shot} marks={marks} svg={svg} onImageLoad={() => setImageReady(true)} add={(m) => setMarks((old) => [...old, m])} undo={() => setMarks((old) => old.slice(0, -1))} />
+                <DialogButton title="Remove screenshot" variant="soft" disabled={busy} onPress={() => (setShot(null), setMarks([]))} />
               </View>
-            ))}
-            {png && shot && included.includes("Screenshot") ? (
-              <Image
-                accessibilityLabel="Annotated screenshot"
-                source={{ uri: "data:image/png;base64," + png }}
-                style={{ width: "100%", aspectRatio: shot.width / shot.height }}
-              />
             ) : null}
-            {publicSections(evidence, included).map(({ name, text }) => (
+            <Text style={muted}>Everything that leaves this computer with your note. Paths, emails and keys are hidden.</Text>
+            {names.map((name) => (
               <View key={name}>
-                <Text style={muted}>{name}</Text>
-                <Text selectable style={ink}>
-                  {text}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${name}, show what's sent`} style={{ flex: 1 }} onPress={() => show(shown === name ? null : name)}>
+                    <Text style={ink}>{name}</Text>
+                    <Text style={muted} numberOfLines={1}>{sumOf(evidence[name]!)}</Text>
+                  </Pressable>
+                  <Switch label={name} on={!left.includes(name)} disabled={busy} onChange={(on) => setLeft((old) => (on ? old.filter((n) => n !== name) : [...old, name]))} />
+                </View>
+                {shown === name ? <Text selectable style={muted}>{redact(evidence[name]!)}</Text> : null}
               </View>
             ))}
-            <Text style={ink}>Include in public issue</Text>
-            {evidenceNames
-              .filter((k) => k !== "Error shown" || evidence[k])
-              .map((k) => (
-                <View key={k} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
-                  <Text style={ink}>{k}</Text>
-                  <Switch
-                    label={k}
-                    on={included.includes(k)}
-                    disabled={!!busy || !!results.length || (k === "Screenshot" ? !png : !evidence[k])}
-                    onChange={(on) => include((old) => (on ? [...old, k] : old.filter((n) => n !== k)))}
-                  />
-                </View>
-              ))}
-            {browserAttachment && included.includes("Screenshot") && <Text style={muted}>{browserNotice(drafts)}</Text>}
-            {!!attachmentWarning && (
-              <Text accessibilityRole="alert" style={muted}>
-                {attachmentWarning}
-              </Text>
+            {!ready ? <Text style={muted}>Loading diagnostics…</Text> : null}
+            {phase.at === "duplicate" && (
+              <>
+                <Text style={ink}>
+                  {"Looks like "}
+                  <Text style={{ color: color.link }} accessibilityRole="link" onPress={() => phase.draft.duplicate_url && void Linking.openURL(phase.draft.duplicate_url)}>{`#${phase.draft.duplicate}`}</Text>
+                </Text>
+                {phase.draft.duplicate_title ? <Text style={muted} numberOfLines={1}>{phase.draft.duplicate_title}</Text> : null}
+                <Segmented label="Where it goes" value={add ? "add" : "new"} onChange={(pick) => setAdd(pick === "add")} options={[{ value: "add", label: "Add yours there" }, { value: "new", label: "Post as new" }]} />
+              </>
             )}
-            {!!results.length && (
-              <Text style={muted}>
-                {results.length} of {drafts.length} posted.
-              </Text>
+            {phase.at === "signin" && (
+              <>
+                <Text style={ink}>Sign in to GitHub to post it</Text>
+                <Text style={muted}>Once on this computer. Enter the code on GitHub; your note waits here and goes by itself.</Text>
+                <Text selectable style={ink}>{phase.code}</Text>
+                <CopyButton text={phase.code} copied="Code copied" size="code" />
+                <DialogButton title="Open GitHub" onPress={() => void Linking.openURL(phase.url)} />
+                <DialogButton title="Cancel" variant="soft" onPress={stop} />
+              </>
             )}
-            <DialogButton
-              title={drafts.length > 1 ? "Post public reports" : "Post public issue"}
-              disabled={!!busy || !!attachmentWarning}
-              onPress={() => void post()}
-            />
-            <DialogButton
-              title="Edit report"
-              variant="soft"
-              disabled={!!busy || !!results.length}
-              onPress={() => {
-                setImageReady(false);
-                setDrafts([]);
-                fail("");
-              }}
-            />
+            {phase.at === "handoff" && (
+              <>
+                <Text accessibilityRole="header" style={ink}>Finish it on GitHub</Text>
+                <Text style={ink}>{handoffMessage(phase.posted, phase.duplicate, !!picture.current)}</Text>
+                {phase.posted.text ? <DialogButton variant="soft" title="Copy text" onPress={() => copyAgain(phase.posted.text)} /> : null}
+                {picture.current ? <DialogButton variant="soft" title="Copy screenshot" onPress={() => copyAgain()} /> : null}
+                {copied ? <Text accessibilityLiveRegion="polite" style={muted}>{copied}</Text> : null}
+                <DialogButton title="Done" onPress={close} />
+              </>
+            )}
+            {phase.at === "busy" ? <Text style={muted}>{`${phase.words} Close this, it keeps going.`}</Text> : null}
+            {phase.at === "error" ? <Text accessibilityRole="alert" style={{ color: color.destructive }}>{`${phase.why} Your note is kept.`}</Text> : null}
+            {phase.at === "handoff" || phase.at === "signin" ? null : (
+              <>
+                <DialogButton title={sendWords(phase, add)} busy={busy} disabled={busy || !note.trim() || (!!shot && !imageReady)} onPress={() => void send(phase.at === "error" && phase.withoutShot)} />
+                <Text style={muted}>{shot ? "Posts a public issue on GitHub, screenshot included" : "Posts a public issue on GitHub"}</Text>
+              </>
+            )}
           </>
-        )}
-        {busy ? <Text style={muted}>{busy}</Text> : !ready ? <Text style={muted}>Loading diagnostics…</Text> : null}
-        {code && (
-          <>
-            <Text selectable style={ink}>
-              {code.code}
-            </Text>
-            <CopyButton text={code.code} copied="Code copied" size="code" />
-            <DialogButton title="Open GitHub" onPress={() => void Linking.openURL(code.url)} />
-            <DialogButton title="Cancel sign-in" variant="soft" onPress={() => void run(["feedback", "sign-in", "cancel"]).catch((e) => fail(String(e)))} />
-          </>
-        )}
-        {!!error && (
-          <Text accessibilityRole="alert" style={{ color: color.destructive }}>
-            {error}
-          </Text>
         )}
       </View>
     </Sheet>
