@@ -10,7 +10,7 @@ import { prependParts } from "../../../app/shared/session/draft";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
-import type { Going } from "../../../app/shared/session/uncertain";
+import { flagOf, type Going } from "../../../app/shared/session/uncertain";
 import { currentOf } from "../../../app/shared/cards-state";
 import { answerWith, kept, keptKey, openCards, picks } from "../cards/kept";
 import { tellFocus } from "../mac/focus";
@@ -20,7 +20,7 @@ import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { modelSetSettled } from "./Model";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, tilesOf, type To, unsigned, unsure } from "./parts";
-import { type forMac, newId, type ToLost } from "./state";
+import { type forMac, newId, sides, type ToLost } from "./state";
 
 /** The open question card in `id` has answers given on it, as the desktop's `answerWith` asks: a send keeps them. */
 const answersGiven = (id: string) => {
@@ -367,13 +367,18 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const args = mac.sides.get(key) ?? sideArgs({ source: id, ...made, text: message, qid: pulled?.qid, parts: draft });
     const was = words$.current;
     setPowerError(null);
+    // Its line under the thread at once, titled once the Mac names it, as the desktop's [D30, D204].
+    const line = args[2];
+    sides.pending.set(new Map(sides.pending.get()).set(line, { source: id, id: line, cid: flagOf(args, "--cid") ?? made.cid, text: message, title: "", asking: true }));
+    void run(["title", message]).then((reply) => reply.ok && sides.put(line, { title: reply.title }));
     sign({
       args,
       then: (reply) => {
         // Only the command's own answer settles it: one lost, or stopped at the signature, keeps its ids.
         if (lostReply(reply) || unsigned(reply)) mac.sides.set(key, args);
         else mac.sides.delete(key);
-        // With `session`, Rust logged it and this thread says how it went; without, nothing was made.
+        // With `session`, Rust logged it and this thread says how it went; without, nothing was made, the field kept to send again.
+        sides.put(line, reply.ok && reply.session ? { asking: false, landed: true } : null);
         if (!reply.ok || !reply.session) return setPowerError(reply.ok ? String(reply.message ?? "Refused") : refusal(reply));
         if (pulled && editing.get()?.qid === pulled.qid) editing.set(null);
         // Only the message leaves the field: one given back above it while the sheet was open stays.

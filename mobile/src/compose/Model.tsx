@@ -15,13 +15,14 @@ import { ProviderMark } from "./KindIcons";
 import { ModelSheet } from "./ModelSheet";
 import { filled, Pill } from "./Pill";
 import type { Runner } from "../../../app/shared/session/run";
-import { forMac, newId } from "./state";
+import { forMac, modelPicks, newId } from "./state";
 import { afterTurn, effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
 import { accountChoices, accountId, effectiveAccount, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
+import { pickedLine } from "../../../app/shared/session/picks";
 
 export { modelSetSettled };
 
@@ -131,15 +132,22 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       else setError(refusal(reply));
     });
   };
+  /** Its line under the thread at once, as the desktop's [D76]. */
+  const drawPick = (to: { op: string; choice: ModelChoice; account?: string }) => {
+    const line = pickedLine({ groups, row, accounts, choice: to.choice, op: to.op, account: to.account, held: pending });
+    if (line) modelPicks.pick(id, line);
+  };
   /** Sends a pick at once: one on the chat's own agent as is, another agent or login signed with no prompt [D225]. */
   const go = (to: { op: string; choice: ModelChoice; account?: string }) => {
+    drawPick(to);
     setPending(to);
     setError(null);
     const args = setArgs(id, to.choice, to.op, to.account);
     trackSet(id, (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args)).then((reply) => {
-      if (reply.ok) return;
+      if (reply.ok) return modelPicks.settle(id, to.op);
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === to.op ? null : now));
+      if (modelPicks.picks.get().get(id)?.op === to.op) modelPicks.pick(id, null);
       setError(refusal(reply));
     }));
   };
@@ -214,7 +222,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           name={switching.account !== undefined ? loginName(switching.account, switching.choice.provider) : undefined}
           onDone={(reply) => {
             setSwitching(null);
-            if (reply?.ok) setPending(switching);
+            if (reply?.ok) (drawPick(switching), setPending(switching), modelPicks.settle(id, switching.op));
             else if (reply) setError(refusal(reply));
           }}
         />

@@ -29,7 +29,7 @@ import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, Cursor, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { Box, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
-import { BrigadierMark } from "../../../../app/ui/src/onboarding/mark";
+import { BrigadierMark } from "../../BrandMark";
 import { useStill } from "../../Loader";
 
 type Message = Extract<Item, { kind: "message" }>;

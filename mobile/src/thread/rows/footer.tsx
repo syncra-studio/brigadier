@@ -7,6 +7,8 @@ import { type Draft, plainText } from "../../../../app/shared/draft";
 import { launching, type Line as ThreadLine, markSentDrawn, pendingSetup, threadActivity } from "../../../../app/shared/lines";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
 import { sends } from "../../../../app/shared/session/sent";
+import { pickRow } from "../../../../app/shared/session/picks";
+import { sideLines } from "../../../../app/shared/session/side";
 import { liveLine, STARTING_CONVERSATION, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { flagOf } from "../../../../app/shared/session/uncertain";
 import type { Session } from "../../../../app/shared/thread";
@@ -14,13 +16,15 @@ import { statusLineOf } from "../../../../app/shared/thread-rows";
 import { datedAfter, datedWords } from "../../../../app/shared/words";
 import { CopyButton } from "../../Button";
 import { Link, OnItsWay, st as cs } from "../../compose/parts";
-import { forMac } from "../../compose/state";
+import { forMac, modelPicks, sides } from "../../compose/state";
 import { computers, lists } from "../../mac/mac";
 import { again, discard, heldIn, type Starting as StartingNow, starts, textOf } from "../../start/starting";
 import { color, space } from "../../theme";
 import { Bubble, chipsOf, PeerBubble, ThinkingLine } from "./message";
 import { Live, s } from "./parts";
 import { SetupRow } from "./setup";
+import { StartedLine } from "./moments";
+import { ChangeLine, SwitchRow } from "./notices";
 import { WorkHeader } from "./work";
 import { waitingFor } from "../../../../app/shared/session/composer";
 
@@ -119,7 +123,27 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
         <PeerBubble from={each.from} text={each.text} at={each.at} waiting />
       </View>
     )),
+    <PendingLines key="pending" id={id} session={session} />,
   ];
+}
+
+/** Sends as new and a model pick on their way, as the desktop's PendingSideLines and PendingModelLine, till Rust's rows take their place [D76, D204]. */
+function PendingLines({ id, session }: { id: string; session: Session | null }) {
+  const { shown, settled } = sideLines(useSyncExternalStore(sides.pending.subscribe, sides.pending.get), id, session);
+  useEffect(() => {
+    for (const entry of settled) sides.put(entry.id, null);
+  });
+  const pick = pickRow(useSyncExternalStore(modelPicks.picks.subscribe, modelPicks.picks.get).get(id), id, session);
+  return (
+    <>
+      {shown.map((entry) => (
+        <View key={entry.id} style={{ paddingTop: space(3) }}>
+          <StartedLine item={{ id: `side:${entry.id}`, turnId: "", kind: "started", session: entry.id, state: "starting", replay: false, text: entry.text, title: entry.title }} />
+        </View>
+      ))}
+      {pick && <View style={{ paddingTop: space(2) }}>{pick.kind === "switch" ? <SwitchRow item={pick} /> : pick.kind === "line" && <ChangeLine item={pick} />}</View>}
+    </>
+  );
 }
 
 /** Under a start's message: waiting for its computer, or why it didn't go with Try again and Discard. */

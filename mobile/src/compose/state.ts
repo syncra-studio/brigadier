@@ -11,13 +11,15 @@ import { inThread, type Pulled as Held } from "../../../app/shared/session/queue
 import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
 import { sentRows } from "../../../app/shared/session/sent-row";
+import { sideState } from "../../../app/shared/session/side";
+import { pickState } from "../../../app/shared/session/picks";
 import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
 import type { Session } from "../../../app/shared/thread";
 import { cached } from "../cache";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
 import { say } from "../lists/actions";
-import { computers } from "../mac/mac";
+import { computers, thread } from "../mac/mac";
 import { prepareImage } from "./image-prep";
 import { keepImage } from "../thread/Image";
 import { NOT_CONNECTED } from "../powers/powers";
@@ -314,3 +316,7 @@ export async function pasteClipboard(owner: string, backend: string | undefined)
     return null;
   }
 }
+
+/** Sends as new and model picks on their way: each a line under its thread till Rust's row takes its place, as the desktop's [D76, D204]. */
+export const sides = sideState();
+export const modelPicks = pickState({ subscribe: thread.subscribe, get: () => thread.get()?.session });

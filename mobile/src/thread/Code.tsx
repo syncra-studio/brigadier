@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
-import { highlight, highlightSync } from "../../../app/shared/highlight";
+import { useHighlight } from "../../../app/shared/highlight";
 import { foldedCode } from "../../../app/shared/markdown";
 import { InView } from "../sheets/Sheet";
 import { CopyButton, ToggleIconButton } from "../Button";
@@ -25,7 +25,7 @@ export function CodeBlock({ code, language, title, keep, live, line }: { code: s
   // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
   const tail = long && !open && live;
   const shown = long && !open ? foldedCode(code, FOLDED_LINES, tail) : code;
-  const { html, prefix } = useHighlight(shown, language);
+  const { html, prefix } = useHighlight(shown, language, live);
   const drawn = useMemo(() => {
     if (html === null) return shown;
     if (prefix === shown) return draw(runs(html));
@@ -67,31 +67,6 @@ export function CodeBlock({ code, language, title, keep, live, line }: { code: s
       ) : null}
     </View>
   );
-}
-
-/** The highlighter's escaped HTML for `code`, synchronous on warm grammars (zero flash) and prefix-preserving while streaming. */
-function useHighlight(code: string, language: string): { html: string | null; prefix: string } {
-  const sync = useMemo(() => (language ? highlightSync(code, language) : null), [code, language]);
-  const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
-  useEffect(() => {
-    if (!language || sync !== undefined) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      highlight(code, language).then(
-        (html) => live && setDone({ code, language, html }),
-        () => live && setDone({ code, language, html: null }),
-      );
-    }, 120);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [code, language, sync]);
-  if (typeof sync === "string") return { html: sync, prefix: code };
-  if (sync === null) return { html: null, prefix: "" };
-  if (!done || done.language !== language || !done.html) return { html: null, prefix: "" };
-  if (done.code === code || code.startsWith(done.code)) return { html: done.html, prefix: done.code };
-  return { html: null, prefix: "" };
 }
 
 /** A piece of the highlighter's HTML: text, or a span in its classes' colour. */

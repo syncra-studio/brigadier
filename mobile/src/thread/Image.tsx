@@ -10,6 +10,7 @@ import { ActivityIndicator, Alert, FlatList, Image as Native, type ImageStyle, M
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { imageWidthBucket } from "../../../app/shared/markdown";
 import { A2UI_WORDS } from "../../../app/shared/words";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass, ToastLayer } from "../Glass";
@@ -111,7 +112,7 @@ export const ThreadImage = memo(function ThreadImage({
   const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState<number | null>(null);
   useEffect(() => setBroken(false), [uri]);
-  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: shape >= 2 ? "100%" : shape > 1.01 ? space(120) : space(100) }] : style;
+  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: { full: "100%" as const, wide: space(120), narrow: space(100) }[imageWidthBucket(shape)] }] : style;
 
   if (failed || broken) {
     if (picture.sentRaster) return <Text style={[text.sm, { color: color.mutedForeground }]}>{A2UI_WORDS.unavailableImage(picture.label)}</Text>;

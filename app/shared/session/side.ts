@@ -30,6 +30,19 @@ export const sideArgs = (entry: Pick<Pending, "source" | "id" | "text" | "cid" |
 ];
 
 /**
+ * Session `source`'s lines not yet in its open thread `session`, and those settled on their source's row [D204]: in the
+ * open thread, or answered while it isn't open.
+ */
+export function sideLines(all: ReadonlyMap<string, Pending>, source: string, session: { id: string; items: readonly { id: string }[] } | null | undefined) {
+  const inThread = (entry: Pending) => session?.id === entry.source && session.items.some((item) => item.id === `side:${entry.id}`);
+  const each = [...all.values()];
+  return {
+    shown: each.filter((entry) => entry.source === source && !inThread(entry)),
+    settled: each.filter((entry) => inThread(entry) || (entry.landed && !entry.error && session?.id !== entry.source)),
+  };
+}
+
+/**
  * One Mac's sends as new and put backs [D58]. Asking again what a lost reply left unknown (`rerun`) and a start logged
  * with no result (`replay`) are each app's choice: the desktop calls them, a phone doesn't, as nothing resends by itself there.
  */
