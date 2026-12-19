@@ -8,7 +8,6 @@ import { DeleteAsk } from "../sessions/archived";
 import { matches, pressOf } from "../shortcuts";
 import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
-import { listedIn } from "../../../shared/rows";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
@@ -34,7 +33,8 @@ import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
 import type { Space as UserSpace } from "../../../shared/spaces";
-import { nextProjectTint, useWarmProjects } from "../projects/adding";
+import { useWarmProjects } from "../projects/adding";
+import { nextProjectTint, spaceSlides } from "../../../shared/sidebar";
 import { CreateSpace } from "./create-space";
 
 /*
@@ -136,16 +136,8 @@ export function AppSidebar({
   // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
   // view a run that needs you too.
   const slides = useMemo<Space[]>(() => {
-    const all = shown ?? NO_ROWS;
-    const listed = everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [] : [each.project!]));
-    const hidden = new Set(everyProject.flatMap((each) => (each.project!.out_of_sidebar ? [each.id] : [])));
-    const shows = (each: UserSpace, row: SessionRow) => listedIn("space", row, seen.within(row)) || (each.view !== "projects" && listedIn("inbox", row));
-    return (draft ? [...seen.list, draft] : seen.list).map((each) => ({
-      id: each.id,
-      space: each,
-      projects: listed.filter((project) => seen.ofProject(project) === each.id),
-      rows: all.filter((row) => !(row.project && hidden.has(row.project)) && seen.ofRow(row) === each.id && shows(each, row)),
-    }));
+    const listed = everyProject.map((each) => each.project!);
+    return spaceSlides(draft ? [...seen.list, draft] : seen.list, shown ?? NO_ROWS, listed, seen);
   }, [shown, everyProject, seen, draft]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;

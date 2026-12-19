@@ -1,24 +1,23 @@
 // Changed files, after the desktop's components/thread/file-change.tsx.
+import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { PendingApproval } from "../../../../app/shared/cards";
 import type { FileChange, Item, Progress } from "../../../../app/shared/thread";
-import { FILE_VERBS } from "../../../../app/shared/words";
-import { thread } from "../../mac/mac";
+import { diffShown, fileChangeRowWords, fileName } from "../../../../app/shared/thread-rows";
+import { lists } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 import { sheet } from "../../sheets/open";
 import { color, mono, radius, space, text } from "../../theme";
 import { Capped, Line, Opening, s, StepIcon, Words } from "./parts";
 import { Allowed } from "./tool";
 
-/** A diff past this many lines isn't drawn. */
-const MAX_DIFF_LINES = 5000;
-
-const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-/** The open thread's Changes, on `change`'s file. */
-const review = (change: FileChange) => {
-  const id = thread.get()?.id;
-  if (id) sheet.set({ id, kind: "changes", file: { path: change.path, from: change.from ?? null, status: change.change, insertions: change.added ?? 0, deletions: change.removed ?? 0 } });
-};
+/** The thread's Changes on `change`'s file; none for a chat with no project, which has no checkout to review. */
+function useReview() {
+  const { id } = useThreadSession();
+  const project = useSyncExternalStore(lists.subscribe, () => Boolean(lists.get().rows.find((row) => row.id === id)?.project));
+  if (!id || !project) return undefined;
+  return (change: FileChange) => sheet.set({ id, kind: "changes", file: { path: change.path, from: change.from ?? null, status: change.change, insertions: change.added ?? 0, deletions: change.removed ?? 0 } });
+}
 
 export function FileChangeItem({ item }: { item: Extract<Item, { kind: "fileChange" }> }) {
   return (
@@ -36,12 +35,8 @@ export function FileChangeItem({ item }: { item: Extract<Item, { kind: "fileChan
  */
 function FileChangeRow({ keep, change, progress, approval }: { keep: string; change: FileChange; progress: Progress; approval?: PendingApproval }) {
   const { added, removed } = change;
-  const live = progress === "running" || progress === "pending";
-  const name = fileName(change.path);
-  const [doing, done, waiting] = FILE_VERBS[change.change] ?? FILE_VERBS.modified; // A newer Mac's change reads as an edit.
-  const object = change.change === "renamed" && change.from ? `${fileName(change.from)} to ${name}` : name;
-  const [verb, what] =
-    progress === "pending" ? [`Waiting to ${waiting}`, object] : progress === "cancelled" ? ["Rejected", name] : [live ? doing : done, progress === "failed" ? `${object} — failed` : object];
+  const review = useReview();
+  const { live, verb, what } = fileChangeRowWords(change, progress);
   const head = (
     <>
       <StepIcon kind="edit" />
@@ -56,7 +51,7 @@ function FileChangeRow({ keep, change, progress, approval }: { keep: string; cha
     </>
   );
   // Nothing to expand: the row opens the file's diff in Changes, the desktop's Review tab [D1038].
-  if (change.diff === null) return progress === "cancelled" ? <Line>{head}<View style={s.trail}>{trail}</View></Line> : <Pressable accessibilityRole="button" accessibilityLabel={`Review ${change.path}`} onPress={() => review(change)}><Line>{head}<View style={s.trail}>{trail}</View></Line></Pressable>;
+  if (change.diff === null) return progress === "cancelled" || !review ? <Line>{head}<View style={s.trail}>{trail}</View></Line> : <Pressable accessibilityRole="button" accessibilityLabel={`${verb} ${what}`} onPress={() => review(change)}><Line>{head}<View style={s.trail}>{trail}</View></Line></Pressable>;
   return (
     <Opening keep={keep} label={`${verb} ${what}`} trail={trail} detail={<>{approval && <Allowed approval={approval} />}<DiffCard keep={keep} change={change} diff={change.diff} /></>}>
       {head}
@@ -79,14 +74,13 @@ const paint = (line: string) =>
 /** A file's diff, in the desktop's diff card: its name and counts over the lines, added green, removed red. */
 function DiffCard({ keep, change, diff: words }: { keep: string; change: FileChange; diff: string }) {
   const { added, removed } = change;
-  const diff = words.replace(/\n$/, "");
-  const count = diff ? diff.split("\n", MAX_DIFF_LINES + 1).length : 0;
-  const empty = count === 0 ? (change.change === "deleted" ? "Contents deleted" : "No changes") : count > MAX_DIFF_LINES ? "Diff too large to preview" : null;
+  const { diff, empty } = diffShown(change, words);
+  const review = useReview();
   return (
     <View style={st.card}>
       <View style={st.title}>
         {/* Its name opens the file's diff in Changes, as the desktop's in its Review tab [D1038]. */}
-        <Text accessibilityRole="button" accessibilityLabel={`Review ${change.path}`} onPress={() => review(change)} style={[text.sm, st.name]} numberOfLines={1}>{fileName(change.path)}</Text>
+        <Text accessibilityRole={review ? "button" : undefined} accessibilityLabel={`Review ${change.path}`} onPress={review && (() => review(change))} style={[text.sm, st.name]} numberOfLines={1}>{fileName(change.path)}</Text>
         {added !== null && removed !== null && <Counts added={added} removed={removed} />}
       </View>
       {empty === null ? (

@@ -1,9 +1,10 @@
 // Hosted files use the same unified diff as Changes, with the host's pending review and Viewed marks.
 import { Skeleton, Spinning } from "../Loader";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import type { CommentRange } from "../../../app/shared/chips";
-import type { PrFiles as Files } from "../../../app/shared/pull-requests";
+import { threadsByFile } from "../../../app/shared/prs";
+import type { PrFiles as Files, PullRequest } from "../../../app/shared/pull-requests";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
@@ -12,10 +13,13 @@ import { Line, st } from "../sheets/Sheet";
 import { CodeBlock } from "../thread/Code";
 import { ErrorLine } from "../thread/rows/parts";
 import { Diff } from "./Diff";
-import { Action, Field } from "./parts";
+import { ThreadCard } from "./Activity";
+import { type Act, Action, Field } from "./parts";
 
 type File = Files["files"][number];
-export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false }: { id: string; target: string; toAgent?: boolean; head?: string; tick?: number; onChanged?: () => void }) {
+type Threads = { pr: PullRequest; busy: boolean; act: Act };
+/** `threads`: the PR read, whose review threads and the viewer's pending comments show on their lines, as the desktop's. */
+export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false, threads }: { id: string; target: string; toAgent?: boolean; head?: string; tick?: number; onChanged?: () => void; threads?: Threads }) {
   const { run } = forMac();
   const [files, setFiles] = useState<Files | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -65,7 +69,7 @@ export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false
       <Action title="All files" onPress={() => setFile(null)} />
       <Text style={st.heading}>{file.path} · +{file.insertions} −{file.deletions}</Text>
       <Action title={file.viewed === "viewed" ? "Mark unviewed" : "Mark viewed"} disabled={busy} onPress={() => void viewed(file)} />
-      <HostedDiff key={`${target}:${files?.head}:${file.path}`} id={id} target={target} file={file} onChanged={onChanged} toAgent={toAgent} />
+      <HostedDiff key={`${target}:${files?.head}:${file.path}`} id={id} target={target} file={file} onChanged={onChanged} toAgent={toAgent} threads={threads} />
     </> : <>
       <Field label="Find a file" value={filter} onChange={setFilter} />
       <Card>{files?.files.filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())).map((f) => <Line key={f.path} onPress={() => setFile(f)} end={<Text style={st.muted}>{f.viewed === "viewed" ? "Viewed · " : ""}+{f.insertions} −{f.deletions}</Text>}><Text style={st.lineText}>{f.path}</Text></Line>)}</Card>
@@ -75,8 +79,23 @@ export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false
   </View>;
 }
 
-function HostedDiff({ id, target, file, onChanged, toAgent }: { id: string; target: string; toAgent: boolean; file: File; onChanged?: () => void }) {
+function HostedDiff({ id, target, file, onChanged, toAgent, threads }: { id: string; target: string; toAgent: boolean; file: File; onChanged?: () => void; threads?: Threads }) {
   const { run } = forMac();
+  // Its threads under their lines; an outdated one, whose line is gone, above the diff.
+  const { notes, above } = useMemo(() => {
+    const notes = new Map<string, ReactNode[]>();
+    const above: ReactNode[] = [];
+    if (!threads) return { notes, above };
+    const { pr, busy, act } = threads;
+    const comments = new Map(pr.comments.map((c) => [c.id, c]));
+    for (const { thread, line } of threadsByFile(pr).get(file.path) ?? []) {
+      const card = <ThreadCard key={thread.id} thread={thread} comments={comments} keep={target} now={Date.now()} busy={busy} act={act} bare />;
+      const at = `${thread.left ? "deletions" : "additions"}:${line}`;
+      if (line === null) above.push(card);
+      else notes.set(at, [...(notes.get(at) ?? []), card]);
+    }
+    return { notes, above };
+  }, [threads, file.path, target]);
   const [sides, setSides] = useState<{ before: string; after: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -93,7 +112,7 @@ function HostedDiff({ id, target, file, onChanged, toAgent }: { id: string; targ
     return null;
   };
   if (file.binary || !file.patch) return <Text style={st.muted}>{file.binary ? "Binary file" : "The host did not return a patch for this file."}</Text>;
-  if (sides) return <Diff id={id} path={file.path} {...sides} hunks={file.patch.split("\n").filter((line) => line.startsWith("@@ ")).map((header, i) => ({ id: String(i), header }))} onComment={toAgent ? undefined : comment} />;
+  if (sides) return <>{above}<Diff id={id} path={file.path} {...sides} hunks={[]} patch={file.patch} notes={notes} onComment={toAgent ? undefined : comment} /></>;
   // If the full sides cannot be read, the original host patch still shows the changed lines.
   if (error) return <><ErrorLine error={error} xs /><CodeBlock code={file.patch} language="diff" keep={`${target}:${file.path}`} live={false} /></>;
   return <Spinning words="Reading diff…" />;

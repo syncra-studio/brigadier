@@ -1,5 +1,5 @@
-//! Non-blocking worker progress notes: posted once to the lead's thread for the UI without
-//! waking the lead for an extra turn.
+//! Non-blocking worker progress notes: logged once on the lead's session without
+//! waking the lead for an extra turn or showing in the user's thread UI.
 
 use super::super::result::{self, path_of};
 use super::super::{Link, link};
@@ -58,8 +58,8 @@ fn said(data: &Path, pid: &str, wid: &str, key: &str) -> bool {
     dir.join(format!("{wid}.{key}")).exists() || path_of(data, pid, wid, &key).exists()
 }
 
-/// Posts a one-time UI-only note in the lead's thread and marks it under `noted/`, outside
-/// `results/`, without waking it.
+/// Records a one-time worker progress note on the lead's session and marks it under `noted/`,
+/// outside `results/`, without waking the lead or showing a notice in the user's thread.
 fn note_only(data: &Path, l: &Link, (wid, key): (&str, &str), text: String) -> io::Result<()> {
     if said(data, &l.parent, wid, key) {
         return Ok(());

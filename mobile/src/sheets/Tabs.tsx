@@ -7,8 +7,7 @@ import type { Draft } from "../../../app/shared/draft";
 import { ago } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
-import { Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, Grid, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
-import { Clock } from "../../../app/ui/src/landing/icons";
+import { Clock, Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, Grid, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { confirm } from "../ask";
 import { signed } from "../act/act";
@@ -18,7 +17,10 @@ import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
 import { lostRewinds } from "../rewind/Rewind";
-import { MOCKUPS_WORDS, parseMockupTarget } from "../../../app/shared/mockup";
+import { parseMockupTarget } from "../../../app/shared/mockup";
+import { isRef, kindName, TAB_NAMES, tabName } from "../../../app/shared/tabs";
+import { openPr } from "../prs/open";
+import type { Scope } from "./Changes";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { finding } from "../thread/Find";
 import { chevron, Card, group, icon } from "./group";
@@ -30,12 +32,6 @@ const ICONS: Record<string, ComponentType<IconProps>> = {
   browser: Globe, terminal: Dock, file: Document, attachment: FileDocument, pr: PullRequestOpen, review: Compare, background: Clock,
   note: StickyNote, actions: PlayCircle, mockup: Grid, mockups: Grid, device: Phone, workers: TeamGlyph as ComponentType<IconProps>, subagents: RobotHead,
 };
-const NAMES: Record<string, string> = {
-  browser: "Browser", terminal: TERMINAL_WORDS.name, file: "File", attachment: "Attachment", pr: "Pull request",
-  review: "Review", background: "Background", note: "Note", actions: "Actions", mockup: "Mockup", mockups: MOCKUPS_WORDS.name,
-  device: "Device", workers: "Workers", subagents: "Subagents",
-};
-const base = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
 /** Title and optional muted detail line for a session tab. */
 function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
@@ -49,18 +45,17 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
     const terminals = all.filter((each) => each.kind === "terminal");
     return [terminals.length > 1 ? `${TERMINAL_WORDS.name} ${terminals.indexOf(tab) + 1}` : TERMINAL_WORDS.name];
   }
-  if (tab.kind === "file" || tab.kind === "attachment") return [base(target), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
-  if (tab.kind === "pr") return [target === "list" || !target ? "Pull requests" : target.includes("#") ? target.slice(target.indexOf("/") + 1).replace("#", " #") : `#${target}`];
+  if (tab.kind === "file") return [tabName(tab), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
   if (tab.kind === "mockup") {
     const { id: mid } = parseMockupTarget(target);
-    return [thread.get()?.session?.mockups?.find((each) => each.id === mid)?.title || NAMES.mockup];
+    return [thread.get()?.session?.mockups?.find((each) => each.id === mid)?.title || TAB_NAMES.mockup];
   }
-  if (tab.kind === "device") return [target || NAMES.device, "Live device"];
-  return [NAMES[tab.kind] ?? tab.kind];
+  if (tab.kind === "device") return [target || TAB_NAMES.device, "Live device"];
+  return [tabName(tab)];
 }
 
-/** Where a tab opens on iPhone; null means desktop-only. */
-function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | null {
+/** Where a tab opens on iPhone ("ref": a PR named in full, on the PR page); null means desktop-only. */
+function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | "ref" | null {
   const target = tab.target ?? undefined;
   switch (tab.kind) {
     case "browser": return "live";
@@ -68,15 +63,21 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     case "device": return { kind: "device", device: target, tab: tab.id, fromTabs: true };
     case "file": return target ? { kind: "file", path: target, fromTabs: true } : null;
     case "note": return { kind: "notes", note: target, fromTabs: true };
-    case "review": return { kind: "changes", fromTabs: true };
+    // On the file it opened on, in the scope last picked.
+    case "review": return { kind: "changes", file: target ? { path: target, from: null, status: "", insertions: 0, deletions: 0 } : undefined, scope: (tab.scope ?? undefined) as Scope | undefined, fromTabs: true };
     case "background": return { kind: "background", fromTabs: true };
     case "mockup": return target ? { kind: "mockup", target, fromTabs: true } : null;
     case "mockups": return { kind: "mockup", target: target ?? "", fromTabs: true };
+    // `<id>/<name>`: a sent file, or a picture `brigadier show` opened, read as the desktop's attachment tab reads it.
+    case "attachment": {
+      const at = target?.indexOf("/") ?? -1;
+      return at > 0 ? { kind: "attachment", file: { id: target!.slice(0, at), name: target!.slice(at + 1), mime: "" }, fromTabs: true } : null;
+    }
     case "workers": return { kind: "workers", worker: target, fromTabs: true };
     case "subagents": return { kind: "workers", agent: target, fromTabs: true };
     case "pr": {
       const pr = lists.get().rows.find((row) => row.id === id)?.prs?.prs.find((each) => String(each.number) === target?.replace(/^.*#/, ""));
-      return pr ? { kind: "pr", pr, fromTabs: true } : { kind: "prs", fromTabs: true };
+      return pr ? { kind: "pr", pr, fromTabs: true } : isRef(target) ? "ref" : { kind: "prs", fromTabs: true };
     }
     default: return null;
   }
@@ -126,6 +127,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
       });
       return;
     }
+    if (to === "ref") return launch(() => (sheet.set(null), openPr(macNow(), tab.target!)));
     if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
     if (to.kind === "device" || to.kind === "mockup") return launch(() => sheet.set({ ...to, id }));
     inSheet(to);
@@ -190,14 +192,14 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
               <Pressable
                 key={`o-${tab.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`${NAMES[tab.kind] ?? tab.kind}: ${name}`}
+                accessibilityLabel={`${kindName(tab.kind)}: ${name}`}
                 onPress={() => pick(tab, shown)}
                 style={({ pressed }) => [styles.tile, pressed && styles.tilePressed, !supported && styles.tileMuted]}
               >
                 <View style={styles.tileTop}>
                   <View style={styles.tileBadge}>
                     <Icon width={15} height={15} color={color.foreground} />
-                    <Text style={styles.tileKind} numberOfLines={1}>{NAMES[tab.kind] ?? tab.kind}</Text>
+                    <Text style={styles.tileKind} numberOfLines={1}>{kindName(tab.kind)}</Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"

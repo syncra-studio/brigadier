@@ -139,6 +139,69 @@ export function tidy(text: string): string {
     .join("\n");
 }
 
+/** Whether a block ends inside a fence it opened: its code is still arriving. */
+export function openFence(raw: string): boolean {
+  const codeAt = fenceWalk();
+  return raw.trimEnd().split("\n").map(codeAt).at(-1) !== null;
+}
+
+/**
+ * A reply's last block while it's still written: a mark it opened and hasn't closed yet (code, bold, italics, a
+ * link's address) is closed, and a half-written image is held back, so neither ever shows raw [D520].
+ */
+export function settle(raw: string): string {
+  // Its address may be in `<>`, or hold its own brackets: `<a (1).png>`, `a(1).png`.
+  const text = raw.trimEnd().replace(/(\*\*|`)$/, "").replace(/!\[[^\]\n]*(\]$|\]\((<[^>\n]*>?|([^()\n]|\([^()\n]*(\)|$))*))?$/, "").trimEnd();
+  const odd = (mark: RegExp) => (text.match(mark)?.length ?? 0) % 2 === 1;
+  const bold = odd(/`/g) ? `${text}\`` : odd(/\*\*/g) ? `${text}**` : text;
+  // A lone `*` opening italics on the last line; one before a space is a bullet or a times sign.
+  const line = bold.slice(bold.lastIndexOf("\n") + 1).replace(/\*\*/g, "");
+  const closed = /(^|[\s(])\*(?=\S)[^*]*$/.test(line) && (line.match(/\*/g)?.length ?? 0) % 2 === 1 ? `${bold}*` : bold;
+  return /\[[^\]]*\]\([^)]*$/.test(closed) ? `${closed})` : closed;
+}
+
+/** A link reference definition, `[label]: target`, in a quote or list item too: its label (as Markdown matches it) and the definition alone. */
+const DEFINITION = /^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))*[ \t]*(\[([^\]\n]+)\]:[ \t]*\S.*)$/;
+/** Keyed as Markdown matches a reference: lower case, a run of whitespace as one space, in its brackets. */
+const labelKey = (label: string) => `[${label.toLowerCase().replace(/\s+/g, " ").trim()}]`;
+/** A text's link reference definitions outside its code, each `[label]` with its line; the first of a label wins. */
+export function definitionsOf(text: string): (readonly [label: string, line: string])[] {
+  const codeAt = fenceWalk();
+  const out = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    const hit = codeAt(line) === null ? DEFINITION.exec(line) : null;
+    if (hit && !out.has(labelKey(hit[2]!))) out.set(labelKey(hit[2]!), hit[1]!);
+  }
+  return [...out];
+}
+/** A block drawn alone, with the definitions (`[label]`, line) it names from elsewhere in its text, so `[a][1]` still links. */
+export function withDefinitions(raw: string, definitions: readonly (readonly [label: string, line: string])[]): string {
+  if (!definitions.length || openFence(raw)) return raw;
+  const named = raw.toLowerCase().replace(/\s+/g, " ");
+  const used = definitions.filter(([label]) => named.includes(label)).map(([, line]) => line);
+  return used.length ? `${raw}\n\n${used.join("\n")}` : raw;
+}
+
+/** A `pre`'s fence as both apps read it: its language (`language-x`), the words after it, and its code's text whole (a chunk still fading splits it); null when it holds no code. */
+export function fenceMeta(pre: Node | undefined): { language: string; meta: string | undefined; text: string } | null {
+  const code = pre?.children?.[0];
+  if (code?.tagName !== "code") return null;
+  const classes = Array.isArray(code.properties?.className) ? (code.properties.className as string[]) : [];
+  const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length) ?? "";
+  return { language, meta: code.data?.meta, text: textOf(code) };
+}
+
+/** A long code block's folded lines: while it streams its newest, so the writing stays in view (`tail`); settled, its first. */
+export const foldedCode = (code: string, lines: number, tail: boolean) => (tail ? code.split("\n").slice(-lines) : code.split("\n", lines)).join("\n");
+
+/** A video a reply names by its path (a device's recording). */
+export const VIDEO_FILE = /\.(mp4|mov|webm)$/i;
+/** How wide a reply's picture or video draws by its shape (width over height) [D289]: the column's whole width for one twice as wide as tall, 480 for a wide one, 400 for a square or tall one. */
+export const imageWidthBucket = (ratio: number | null): "full" | "wide" | "narrow" => {
+  const shape = ratio ?? 1;
+  return shape >= 2 ? "full" : shape > 1.01 ? "wide" : "narrow";
+};
+
 /** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` URL's `#part` and `?query` left off. */
 export function pathOf(url: string): string {
   const path = (/^file:/i.test(url) ? url.replace(/[?#].*$/s, "") : url).replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");

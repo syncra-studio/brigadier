@@ -17,9 +17,11 @@ use crate::{Spec, fold::Fold};
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
 const LEAN: Caps = [10_000, 54_000, 18_000, 6_000];
-/// A post-compaction recovery's, and its most in tokens (about 16 KB).
-const RECOVERY_CAPS: Caps = [6_000, 4_000, 4_000, 8_000];
-const RECOVERY: usize = 5_000;
+/// A post-compaction recovery's, and its most in tokens (about 18 KB).
+const RECOVERY_CAPS: Caps = [6_000, 4_000, 8_000, 8_000];
+const RECOVERY: usize = 6_000;
+/// What a recovery says when its compaction came while a turn ran, the turn going on after it.
+const MID_TURN: &str = "\nThis compaction came mid-turn, and the turn goes on. Every earlier tool output, and every image or screenshot read before it, is now a one-line receipt below and no longer in context: re-read any file or image you need before you inspect, describe or ask the user about it. Carry on with the active turn's goal, and keep every commitment made in reply to the user's last message.\n";
 /// What fitting never takes a section's cap below: the rules' and live state's core.
 const FLOORS: Caps = [2_000, 0, 0, 1_500];
 
@@ -141,12 +143,18 @@ fn put(out: &mut String, lines: &[String], mut left: usize, id: &str, p: &Past) 
 
 /// Section 2: deterministic depth-1 archive of turns spilled from Section 3, newest kept first
 /// when it overflows, with where the rest is.
-fn fact_bank(spilled: &[TurnBlock], cap: usize, range: &str) -> String {
+/// `skip`: a turn shown verbatim elsewhere.
+fn fact_bank(spilled: &[TurnBlock], skip: Option<usize>, cap: usize, range: &str) -> String {
     let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
-    let total = spilled.iter().filter(|b| b.fact.is_some()).count();
+    let all = || {
+        (spilled.iter().enumerate())
+            .filter(move |(i, _)| Some(*i) != skip)
+            .filter_map(|(_, b)| b.fact.as_deref())
+    };
+    let total = all().count();
     let mut left = cap;
-    let mut facts: Vec<&str> = (spilled.iter().rev())
-        .filter_map(|b| b.fact.as_deref())
+    let mut facts: Vec<&str> = all()
+        .rev()
         .take_while(|l| (l.len() <= left).then(|| left -= l.len()).is_some())
         .collect();
     facts.reverse();
@@ -245,7 +253,7 @@ fn render(
     let (spilled, recent) = split_history(all, hist_cap);
     let range = range(id, p);
     out += &rules(spec, p, rules_cap);
-    out += &fact_bank(spilled, bank_cap, &range);
+    out += &fact_bank(spilled, None, bank_cap, &range);
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
@@ -329,9 +337,21 @@ fn lens(out: &str) -> Caps {
     })
 }
 
+/// `text` within about `max` bytes: its start and end around a marker where it cut.
+fn ends(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.into();
+    }
+    let end = crate::handoff::tail(text, max / 2);
+    let start = head(text, max / 2);
+    let start = start.trim_end_matches('…');
+    format!("{start}\n...[middle cut; `brigadier read` has it whole]...\n{end}")
+}
+
 /// Post-compaction recovery block, for any agent: never reads any CLI's compaction summary text.
 /// It carries Tier 1 (every rule, kept line and card answer), the fact bank's newest turns, the
-/// last two turns verbatim and the live state with its file and check index; at most `RECOVERY`
+/// user's last turn and the last two turns verbatim, however many worker or session turns came
+/// since, and the live state with its file and check index; at most `RECOVERY`
 /// tokens, and half the room a fresh hand-off has, so it never fills the
 /// conversation back up to its next compaction.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
@@ -348,13 +368,31 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let room = super::room::room(spec, f, b, None, "") / 2;
     let all = blocks(spec, p);
     let n = all.len().saturating_sub(2);
+    let last_user = all.iter().rposition(|b| b.user);
     let range = range(id, p);
+    let mid = if f.turn.is_some() { MID_TURN } else { "" };
     let draw = |[rules_cap, bank_cap, hist_cap, live_cap]: Caps| {
-        let (spilled, recent) = split_history(&all[n..], hist_cap);
+        let (spilled, mut recent) = split_history(&all[n..], hist_cap);
+        let mut cut = n + spilled.len();
+        // The user's last turn, with the promises made in it, stays whole in its own share: worker
+        // reports and session messages since never push it out.
+        let pin = last_user.filter(|&u| u < cut);
+        let mut pinned = String::new();
+        if let Some(u) = pin {
+            let turn = ends(&all[u].text, hist_cap / 2);
+            let (spilled, rest) = split_history(&all[n..], hist_cap.saturating_sub(turn.len()));
+            (cut, recent) = (n + spilled.len(), rest);
+            pinned = format!("(The user's last turn and your replies in it:)\n{turn}");
+            if cut > u + 1 {
+                let (a, b) = (all[u + 1].turn, all[cut - 1].turn);
+                pinned += &format!("\n(Turns {a}–{b} since are in the Fact Bank above.)\n");
+            }
+            pinned += "\n(The newest turns:)\n";
+        }
         format!(
-            "[Brigadier, after this compaction: session {id}'s rules, the facts of its older turns, its last turns and live state; `brigadier read {id} --note` shows all of it.]\n{}{}\n=== 3. THE LAST TURNS, VERBATIM ===\n{recent}{}",
+            "[Brigadier, after this compaction: session {id}'s rules, the facts of its older turns, its last turns and live state; `brigadier read {id} --note` shows all of it.]\n{mid}{}{}\n=== 3. THE LAST TURNS, VERBATIM ===\n{pinned}{recent}{}",
             rules(spec, p, rules_cap),
-            fact_bank(&all[..n + spilled.len()], bank_cap, &range),
+            fact_bank(&all[..cut], pin, bank_cap, &range),
             live(spec, f, p, &ctx, live_cap)
         )
     };

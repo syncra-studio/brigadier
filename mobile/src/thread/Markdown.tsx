@@ -1,11 +1,11 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
-import { Children, createContext, isValidElement, memo, type ReactElement, type ReactNode, useContext, useMemo, useState } from "react";
+import { Children, createContext, Fragment, isValidElement, memo, type ReactElement, type ReactNode, useContext, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
@@ -32,6 +32,8 @@ const ChunkIndex = createContext(0);
 /** How deep a list is (a child bullet list draws circles) and the marker of the item being drawn. */
 const Depth = createContext(0);
 const Marker = createContext("");
+/** Inside a link: a tap there is the link's, so an inline code in it is the link's words, never a ref of its own. */
+const InLink = createContext(false);
 
 /**
  * A code span, markdown.css's rounded-sm box px-1.5 each side, as the desktop's [D140]. iOS fills a nested text's
@@ -49,6 +51,20 @@ function Code({ text }: { text: string }) {
       <Text style={[st.inlineCode, { color: base.color }]}>{piece}</Text>
     </View>
   ));
+}
+
+/** An inline code as its ref; inside a link the link's words; in the user's bubble, a chip typed between backticks shows as itself, as the desktop's. */
+function InlineCode({ text }: { text: string }) {
+  const { chips } = useContext(Look);
+  const inLink = useContext(InLink);
+  if (chips && /\[@\]\(chip:\d+\)/.test(text)) {
+    return text.split(/\[@\]\(chip:(\d+)\)/).map((piece, at) => {
+      const chip = at % 2 ? chips[Number(piece)] : undefined;
+      return chip ? <ChipWord key={at} chip={chip} /> : at % 2 || !piece ? null : <Fragment key={at}><Code text={piece} /></Fragment>;
+    });
+  }
+  const code = <Code text={text} />;
+  return inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
 }
 
 /** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
@@ -71,9 +87,11 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
   if (chip) return <ChipWord chip={chip} />;
   const web = /^(https?:|mailto:)/i.test(url);
   const path = web ? "" : pathOf(url);
-  if (view && IMAGE.test(path)) {
+  const video = VIDEO_FILE.test(path);
+  // A video plays in iOS's own player (QuickLook), as the desktop's plays in place.
+  if (view && (IMAGE.test(path) || video)) {
     return (
-      <Text style={st.link} accessibilityRole="link" accessibilityHint="Shows the image" onPress={() => view(path)}>
+      <Text style={st.link} accessibilityRole="link" accessibilityHint={video ? "Plays the video" : "Shows the image"} onPress={() => view(path)}>
         {children}
       </Text>
     );
@@ -272,11 +290,8 @@ const Words = ({ children }: { children?: ReactNode }) => {
 /** A fence's language, code and what it draws; past `openEnd`, the text ends inside it: it's still being written [D520]. */
 function fenceIn(pre: Node, openEnd: number) {
   const live = openEnd >= 0 && (pre.position?.end.offset ?? 0) >= openEnd;
-  const code = pre.children?.[0];
-  const classes = Array.isArray(code?.properties?.className) ? (code.properties.className as string[]) : [];
-  const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length) ?? "";
-  const text = textOf(code);
-  return { language, live, said: text.replace(/\n$/, ""), fence: fenceOf(language, code?.data?.meta, text, live) };
+  const { language, meta, text } = fenceMeta(pre) ?? { language: "", meta: undefined, text: "" };
+  return { language, live, said: text.replace(/\n$/, ""), fence: fenceOf(language, meta, text, live) };
 }
 
 /** A fence as the card it is, or a code block; its fold kept by where it starts, as the desktop's. */
@@ -332,14 +347,11 @@ const components: Components = {
     const word = (node as Node | undefined)?.properties?.dataRef;
     return word === undefined ? children : <RefWord word={word} plain={children} />;
   },
-  code: ({ node }) => {
-    const text = textOf(node as Node | undefined);
-    return <RefWord word={codeWord(text)} plain={<Code text={text} />} />;
-  },
-  // A link to a session the Mac lists is its ref, as the desktop's; a web, mail or anchor link stays a link.
+  code: ({ node }) => <InlineCode text={textOf(node as Node | undefined)} />,
+  // A link to a file or session the answer's refs know is its ref, as the desktop's; a web, mail or anchor link stays a link.
   a: ({ href, children }) => {
     const link = <Link url={href ?? ""}>{children}</Link>;
-    return !href || /^(https?:|mailto:|#|chip:)/i.test(href) ? link : <RefWord word={linkPath(href)} label={children} plain={link} />;
+    return <InLink.Provider value>{!href || /^(https?:|mailto:|#|chip:)/i.test(href) ? link : <RefWord word={linkPath(href)} label={children} plain={link} />}</InLink.Provider>;
   },
   img: ({ src, alt }) => <Link url={String(src ?? "")}>{alt || String(src ?? "").split("/").pop()}</Link>,
   strong: ({ children }) => <Text style={st.strong}>{children}</Text>,
@@ -416,13 +428,19 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
   const base: TextStyle = useMemo(() => StyleSheet.flatten([st.text, style]) ?? st.text, [style]);
   const source = useMemo(() => nestUnderItems(text), [text]);
   // Always split consistently so finishing a stream never unmounts/remounts code blocks, tables, diagrams, or inline images.
-  const blocks = useMemo(() => splitBlocks(source), [source]);
+  // A block alone can't see the link definitions in the others, so each gets the ones it names; while the reply streams,
+  // a fence still being written is left as it is (closing marks inside it would show as its text), else its last block settles.
+  const { blocks, openEnd } = useMemo(() => {
+    const split = splitBlocks(source);
+    const last = split.length - 1;
+    const open = streaming && openFence(split[last]!);
+    // One ending on a fence's closing line is left as written, as the desktop leaves a code block.
+    const fenced = /(^|\n)[ \t>]*(`{3,}|~{3,})[ \t]*$/.test(split[last]!.trimEnd());
+    if (streaming && !open && !fenced) split[last] = settle(split[last]!);
+    const definitions = definitionsOf(source);
+    return { blocks: split.map((block) => withDefinitions(block, definitions)), openEnd: open ? split[last]!.replace(/[\s>]+$/, "").length : -1 };
+  }, [source, streaming]);
   const lastBlock = blocks[blocks.length - 1] ?? "";
-  const openEnd = useMemo(() => {
-    if (!streaming) return -1;
-    const codeAt = fenceWalk();
-    return lastBlock.trimEnd().split("\n").map(codeAt).at(-1) !== null ? lastBlock.replace(/[\s>]+$/, "").length : -1;
-  }, [streaming, lastBlock]);
   const look = useMemo(() => ({ base, bubble, keep, onLink, chips }), [base, bubble, keep, onLink, chips]);
   return (
     <Look.Provider value={look}>

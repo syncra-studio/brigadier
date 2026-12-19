@@ -15,8 +15,8 @@ fn steer(r: &Value) -> bool {
     kind(r) == "message" && r["role"] == "user" && r["steer"] == true && r["origin"] != "system"
 }
 
-/// A row above the turn's work that opens it: its message, a worker's result that woke it, and
-/// the lines about the model or limit it runs on.
+/// A row above the turn's work that opens it: its message and the lines about the model or limit
+/// it runs on. A worker's result is the first step of its wake turn's work [D151], never above it.
 fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
@@ -26,7 +26,6 @@ fn opening(r: &Value) -> bool {
         ),
         "switch" | "forked" => true,
         "notice" => r["reason"] == "untrusted",
-        "team" => r["word"] != "started",
         _ => false,
     }
 }

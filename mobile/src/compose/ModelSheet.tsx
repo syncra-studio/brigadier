@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { accountName, activeLimits, countdown, isBurned, limitsOf, primaryLimit, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
-import { effortOf, favorites, isOld as old, type Model, type ModelChoice, type ModelGroup, type Quota, star } from "../../../app/shared/session/model";
+import { effortOf, favorites, type ModelChoice, type ModelGroup, type Quota, star } from "../../../app/shared/session/model";
 import { effortLabel, MODEL_WORDS, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import { haptic } from "../haptics";
@@ -12,13 +12,13 @@ import { InView, Sheet } from "../sheets/Sheet";
 import { group as g } from "../sheets/group";
 import { color, fontWeight, opacity, space, spacing, text, touch } from "../theme";
 import { ProviderMark } from "./KindIcons";
-import { fuzzyMatch, MatchedText } from "./Menus";
+import { MatchedText } from "./Menus";
+import { FAVORITES, pickerKey, type PickerRow, pickerRows } from "../../../app/shared/session/start";
 
 /** A login of an agent to switch to ("" the computer's own). */
 export type Login = { value: string; label: string; disabled?: boolean; hint?: string };
-type Row = { group: ModelGroup; model: Model };
-const FAVORITES = "favorites";
-const keyOf = ({ group, model }: Row) => `${group.provider}/${model.id}`;
+type Row = PickerRow;
+const keyOf = pickerKey;
 
 function quotaOf(group: ModelGroup, accounts: readonly SwitchAgent[] | null): Quota[] {
   const found = accounts?.find((each) => each.name === group.provider);
@@ -66,24 +66,15 @@ export function ModelSheet({ groups, value: saved, accounts, logins = () => [], 
   const [login, setLogin] = useState<{ provider: string; account: string } | null>(null);
   const value = draft ?? saved;
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
-  const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
   const inUseKey = login && login.provider !== value.provider ? null : `${value.provider}/${value.model}`;
-  const used = all.find((row) => keyOf(row) === inUseKey);
+  const used = pickerRows(groups, { tab: undefined, needle: "", stars, inUseKey, opened: [] }).used;
   const [tab, setTab] = useState(() => (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider ?? FAVORITES);
   const [opened, setOpened] = useState<readonly string[]>(() => (used?.model.legacy ? [value.provider] : []));
   const [query, setQuery] = useState("");
   const needle = query.trim();
   const group = groups.find((each) => each.provider === tab);
   const mixed = Boolean(needle) || tab === FAVORITES;
-  const rows = needle
-    ? all.map((row) => ({ row, rank: fuzzyMatch(row.model.name, needle)?.rank })).filter((each) => each.rank !== undefined).sort((a, b) => a.rank! - b.rank!).map((each) => each.row)
-    : tab === FAVORITES
-      ? all.filter((row) => stars.includes(keyOf(row)))
-      : all.filter((row) => row.group.provider === tab).sort((a, b) => Number(a.model.legacy ?? false) - Number(b.model.legacy ?? false));
-  const isOld = (row: Row) => !mixed && old(row.model, keyOf(row) === inUseKey, stars.includes(keyOf(row)));
-  const hidden = rows.filter(isOld).length;
-  const older = opened.includes(tab);
-  const shown = older ? rows : rows.filter((row) => !isOld(row));
+  const { shown, hidden, older } = pickerRows(groups, { tab, needle, stars, inUseKey, opened });
 
   const pick = ({ group, model }: Row) => {
     haptic.select();
@@ -92,7 +83,6 @@ export function ModelSheet({ groups, value: saved, accounts, logins = () => [], 
     if (tab !== FAVORITES || needle) setTab(group.provider);
     if (login && login.provider !== group.provider) setLogin(null);
     if (keyOf({ group, model }) === inUseKey) return;
-    if (group.provider === saved.provider && model.id === saved.model) return setDraft(null);
     const effort = effortOf(model, group.provider, value, false);
     setDraft({ provider: group.provider, model: model.id, effort, fast: Boolean(model.fast && value.fast) });
   };

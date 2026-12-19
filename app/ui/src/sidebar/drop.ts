@@ -22,9 +22,8 @@ import type { Folder } from "../../../shared/spaces";
  */
 
 // A drag's place, else the last send; pinned chats by their pin, which a drag sets too.
-export const placeOf = (row: SessionRow) => row.placed ?? row.sent;
-export const byLastSend = (a: SessionRow, b: SessionRow) => placeOf(b) - placeOf(a) || b.id.localeCompare(a.id);
-export const byPin = (a: SessionRow, b: SessionRow) => b.pinned! - a.pinned! || byLastSend(a, b);
+import { placeOf } from "../../../shared/sidebar";
+export { byLastSend, byPin, placeOf } from "../../../shared/sidebar";
 
 /** What a dragged folder carries: its id, let go in a level of its own list. */
 export const FOLDER_DRAG = "application/x-brigadier-folder";

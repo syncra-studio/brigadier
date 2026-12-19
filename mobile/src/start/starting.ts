@@ -151,20 +151,27 @@ export function again(id: string) {
 export function discard(id: string) {
   const now = get(id);
   if (!now || now.busy) return;
-  const { run, drafts, uncertain } = forMac(now.pk);
+  const { run, drafts, uncertain, chips, files } = forMac(now.pk);
   const { key, entry } = now;
   if (entry.offline) return (drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }), put(id, { back: true }));
   put(id, { busy: true });
-  void run(["draft", key, "drop", entry.cid]).then((reply) => {
+  const fail = (stuck: string) => (uncertain.markGoing(key, entry.cid, { stuck }), put(id, { busy: false, error: stuck }));
+  // What its composer holds is saved before Rust copies it back and deletes the session [C80]; a session not made yet has none.
+  const save = async () => {
+    if (!lists.get().rows.some((row) => row.id === id)) return true;
+    const saved = await chips.flush(id);
+    if (saved.ok === false) return (fail(`Couldn't discard it: ${failure(saved)}`), false);
+    if (!(await files.flush(id)) || !(await drafts.flushDraft(run, id))) return (fail("Couldn't discard it: the draft or its files couldn't be saved."), false);
+    return true;
+  };
+  void save().then((saved) => void (saved && run(["draft", key, "drop", entry.cid]).then((reply) => {
     put(id, { busy: false });
     if (reply.given_back || reply.went) return land(id, false, reply);
     // None to give back: one whose session is on the Mac went, settled already; one never landed comes from here.
     if (reply.ok && lists.get().rows.some((row) => row.id === id)) return (uncertain.forget(key, entry.cid), put(id, { error: undefined, delivered: true }));
     if (reply.ok) return (drafts.takeBack(run, key, { cid: entry.cid, ...entry.draft }), put(id, { back: true }));
-    const stuck = `Couldn't discard it: ${failure(reply)}`;
-    uncertain.markGoing(key, entry.cid, { stuck });
-    put(id, { error: stuck });
-  });
+    fail(`Couldn't discard it: ${failure(reply)}`);
+  })));
 }
 
 /** Its thread holds its message (a new session's only one), so the start is over. */

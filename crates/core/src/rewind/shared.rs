@@ -114,13 +114,14 @@ pub(super) fn sharer(
     live: Lives,
 ) -> Option<(&'static str, String)> {
     let now = now_ms();
-    let mine: Vec<Option<(u64, u64)>> = (turns.iter())
-        .map(|t| {
-            store
-                .load(&t.cid)
-                .and_then(|r| Some((r.before.at?, r.end.as_ref()?.at?)))
-        })
-        .collect();
+    // A steer mid-turn with no record of its own: the turn before it spans it, as plan's does.
+    let mut mine: Vec<Option<(u64, u64)>> = vec![];
+    for t in turns {
+        match store.load(&t.cid) {
+            None if !t.whole && !mine.is_empty() => {}
+            r => mine.push(r.and_then(|r| Some((r.before.at?, r.end.as_ref()?.at?)))),
+        }
+    }
     let meets = |window: Option<(u64, u64)>| {
         mine.iter().any(|m| match (m, window) {
             (Some((a0, a1)), Some((b0, b1))) => *a0 < b1 && b0 < *a1,

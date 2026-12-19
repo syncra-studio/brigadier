@@ -33,8 +33,9 @@ import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } f
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
+import { userMessageText } from "../../../../shared/thread-rows";
 
-function UserRow({ id, cid, text, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
+function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
   const session = useContext(SessionOfThread)?.id;
   const at = (file: string) => `/attachment/${session}/${file}`;
@@ -46,7 +47,7 @@ function UserRow({ id, cid, text, time, dated, files, draft, older, under }: { o
   );
   // A message asking to repair a PR says so over it, "PR fix" [D171].
   const fix = draft?.parts.some((part) => typeof part !== "string" && part.kind === "paste" && PR_FIX.test(part.preview ?? "")) && <span className="w-fit text-sm text-muted-foreground">PR fix</span>;
-  const bubble = <UserBubble keep={id} text={text} time={time} dated={dated} older={older} under={under} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} action={draft?.a2ui} />;
+  const bubble = <UserBubble keep={id} text={text} copy={copy} time={time} dated={dated} older={older} under={under} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} action={draft?.a2ui} />;
   // Reaching the message asks Rust ahead, so its rewind dialog opens whole [D480]. No box of its own.
   return cid && offer ? (
     <div className="contents" onPointerEnter={offer.look} onFocus={offer.look}>
@@ -122,7 +123,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           <>
             {/* Each side of a turn heads itself for a screen reader. */}
             <h2 className="sr-only">You said:</h2>
-            <UserRow id={item.id} cid={item.cid} text={item.draft?.shell ? "```sh\n" + item.draft.shell + "\n```" : item.text} time={item.sentAt} dated={dated} files={item.files ?? []} draft={item.draft?.shell ? null : item.draft} older={older} under={under} />
+            <UserRow id={item.id} cid={item.cid} text={userMessageText(item).shown} copy={userMessageText(item).copy} time={item.sentAt} dated={dated} files={item.files ?? []} draft={item.draft?.shell ? null : item.draft} older={older} under={under} />
           </>
         );
       }

@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
-import { actionWords, shellEnding, toolObject, type ToolFix, VERBS } from "../../../../app/shared/words";
-import { running } from "../../../../app/shared/lines";
+import { actionWords, shellEnding, type ToolFix } from "../../../../app/shared/words";
+import { toolFixTarget, toolRowWords } from "../../../../app/shared/thread-rows";
 import { readImage } from "../../../../app/shared/files";
 import { InlineImage, ReplyImages } from "../../powers/View";
 import { DialogButton } from "../../Button";
-import { thread } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 import { forMac } from "../../compose/state";
 import { settingsAsk } from "../../lists/Sessions";
 import { sheet } from "../../sheets/open";
@@ -58,24 +58,7 @@ export function ToolRow({
   steps?: ReactNode;
   description?: string;
 }) {
-  const command = kind === "run" || Boolean(line);
-  const skill = kind === "skill";
-  const object = toolObject(kind, name, input, server);
-  const said = command && description ? description : null;
-  const shown = said ?? object;
-  const colon = said ? ":" : "";
-  const live = progress === "running" || progress === "pending";
-  const [doing, done, waiting] = VERBS[kind] ?? VERBS.other; // A newer Mac's kind reads as any other tool.
-  const [verb, what] =
-    progress === "running" && server
-      ? [`${object}:`, actionWords(name)]
-      : progress === "pending"
-        ? [`Waiting to ${waiting}${colon}`, shown]
-        : progress === "cancelled"
-          ? [`Stopped${colon}`, command ? shown : `${doing.toLowerCase()} ${object}`]
-          : bare && command
-            ? [line || object, null]
-            : [`${live ? doing : done}${colon}`, progress === "failed" && !command ? `${object} — failed` : shown];
+  const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description });
   const label = what ? `${verb} ${what}` : verb;
   const head = (
     <>
@@ -164,29 +147,30 @@ function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: 
 }
 
 /**
- * A failed `brigadier skill run` or `brigadier mcp` under its row, as the desktop's session/tool-fix.tsx [D60]: its plain
- * line and one button. Accounts opens Providers, Install the agent's page, Retry asks the agent to run it again. An
- * extension's fix is on the Mac's Extensions page, which the phone has no page for, so its line stands alone.
+ * A failed `brigadier skill run`, `mcp`, `sim` or `computer` under its row, as the desktop's session/tool-fix.tsx [D60]:
+ * its plain line and one button. Accounts opens Providers; Install and Turn on the agent's own page, or Computer use;
+ * Retry asks the agent to run it again. The Simulators extension's page is the Mac's, so that line stands alone.
  */
 export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
+  const { id } = useThreadSession();
+  const target = toolFixTarget(fix);
   const go = () => {
-    const id = thread.get()?.id;
-    if (fix.fix !== "Retry") return settingsAsk.set({ at: fix.fix === "Install" && fix.agent ? { page: "agent", name: fix.agent } : { page: "providers" } });
+    if (target !== "retry") return settingsAsk.set({ at: target.page === "providers" ? (target.agent ? { page: "agent", name: target.agent } : { page: "providers" }) : { page: "computerUse" } });
     const { run, sends } = forMac();
     if (id) void sends.sendMessage(run, id, `Run \`${command}\` again.`);
   };
   return (
     <View style={[s.wrap, st.under]}>
       <ErrorLine error={fix.line} />
-      {fix.fix !== "Retry" && fix.extension ? null : <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={go} />}
+      {target !== "retry" && target.page === "simulators" ? null : <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={go} />}
     </View>
   );
 }
 
 /** A `!` command the user ran [D316]: as a command's row; its output and Stop in a sheet, where the Mac has Open in terminal. */
 export function ShellRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
+  const { id } = useThreadSession();
   const output = () => {
-    const id = thread.get()?.id;
     if (id) sheet.set({ id, kind: "shell", cmd: item.cmd, command: item.command });
   };
   return (

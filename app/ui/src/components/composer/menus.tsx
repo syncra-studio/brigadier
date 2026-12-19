@@ -12,7 +12,7 @@ import { spacingPx } from "../tooltip";
 import { CommandKindIcon, MentionKindIcon } from "./kind-icons";
 import { $putWithSpace, ChipNode } from "./chip";
 import { ToolIcon } from "./tools";
-import { commandHeading, MENU_NOTES } from "../../../../shared/session/composer";
+import { commandHeading, matchedRuns, MENU_NOTES } from "../../../../shared/session/composer";
 import { commandMatches, type CommandKind, fuzzyMatch, type Mention, type MentionGroup } from "../../../../shared/menus";
 export { fuzzyMatch };
 export type { Mention };
@@ -58,15 +58,8 @@ export type Commands = { commands: SlashCommand[] | null; onRun: (command: Slash
 
 /** A row's name in white, the letters the query matched in bold (`hit`: their class, a model chip's also bright). */
 export function MatchedText({ text, query, hit: hitClass = "font-semibold" }: { text: string; query: string; hit?: string }) {
-  const match = query ? fuzzyMatch(text, query) : null;
-  if (!match) return text;
-  const hit = new Set(match.at);
-  const runs: { from: number; text: string; hit: boolean }[] = [];
-  Array.from(text).forEach((letter, index) => {
-    const last = runs.at(-1);
-    if (last && last.hit === hit.has(index)) last.text += letter;
-    else runs.push({ from: index, text: letter, hit: hit.has(index) });
-  });
+  const runs = matchedRuns(text, query);
+  if (!runs) return text;
   return runs.map((each) => (
     <span key={each.from} className={cx(each.hit && hitClass)}>
       {each.text}

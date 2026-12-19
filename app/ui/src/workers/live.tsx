@@ -10,7 +10,6 @@ import { openBackgroundHistory } from "../panel/open";
 import { Line } from "../panel/source/rows";
 import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
-import { maskEmails } from "../../../shared/accounts";
 import { openTab } from "../shell/tab-store";
 import type { Item, Session, Turn } from "../thread/item";
 import type { Source } from "../thread/thread";
@@ -33,7 +32,7 @@ import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 ;
 import { isActiveBackground, type WorkerRow } from "../../../shared/rows";
-import { teamNamed, UNKNOWN_WORKER } from "../../../shared/workers";
+import { asWorker as toWorker, familyOf, reviewersOf, teamNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 
 /**
@@ -47,48 +46,16 @@ const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>
       ? "Running a command"
       : doingWords(step, name, input);
 
-const asWorker = (row: Row & { worker: WorkerRow }): Worker => ({
-  id: row.id,
-  name: row.title,
-  kind: row.worker.kind,
-  state: row.state,
-  word: row.worker.word,
-  startedAt: row.worker.started,
-  // When it last said anything: its last turn's end, else its row's last change (a paused one).
-  lastAt: row.worker.ended ?? row.updated,
-  heardAt: row.updated,
-  backend: row.backend,
-  model: row.worker.model,
-  brief: row.worker.brief,
-  receipt: row.worker.receipt ? maskEmails(row.worker.receipt) : row.worker.receipt,
-  review: row.worker.review ?? undefined,
-  reviewing: row.worker.reviewing ?? undefined,
-  reviews: row.worker.reviews ?? undefined,
-  asked: row.worker.asked ?? undefined,
-  why: row.worker.why ?? undefined,
-  added: row.worker.added ?? undefined,
-  removed: row.worker.removed ?? undefined,
-  repos: row.worker.repos,
-  note: row.worker.note ?? undefined,
-  // While its review runs, that is what it does [D60].
-  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : undefined,
-});
+const asWorker = (row: Row & { worker: WorkerRow }): Worker => toWorker(row, nowOf);
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
 export function useWorkers(parent: string): Worker[] {
-  const rows = useRows() ?? [];
-  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).toSorted((a, b) => a.startedAt - b.startedAt);
+  return workersOf(useRows() ?? [], parent, nowOf);
 }
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
 export function useFamily(id: string): { worker: Worker; row: Row }[] {
-  const rows = useRows() ?? [];
-  const workers = rows.filter((row): row is Row & { worker: WorkerRow } => Boolean(row.worker));
-  const under = new Set([id]);
-  // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
-  for (const parent of under) for (const row of workers) if (row.worker.parent === parent) under.add(row.id);
-  under.delete(id);
-  return workers.filter((row) => under.has(row.id)).map((row) => ({ worker: asWorker(row), row })).toSorted((a, b) => a.worker.startedAt - b.worker.startedAt);
+  return familyOf(useRows() ?? [], id).map((row) => ({ worker: asWorker(row), row }));
 }
 
 /** Workers named by id, a gone one as "a worker" that ended: how it went is gone with it. */
@@ -312,15 +279,10 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   const answered = useMemo(() => withAnswers(source), [source]);
   const shown = useSyncExternalStore(answered.subscribe, answered.get);
   const items = shown?.items ?? NO_ITEMS;
-  // Its first message is the brief, which the view shows above.
-  const brief = items.find((item) => item.kind === "message" && item.role === "user");
   const reviewers = useReviewers(worker.id);
   const by = reviewers.map((reviewer) => reviewer.id).join(" ");
-  // A review's findings are in its block, not again as the message they reached it in.
-  const rest = useMemo(() => {
-    const from = new Set(by.split(" "));
-    return items.filter((item) => item !== brief && !(item.kind === "message" && item.from && from.has(item.from)));
-  }, [items, brief, by]);
+  // Its first message is the brief, which the view shows above; a review's findings are in its block, not again as the message they reached it in.
+  const rest = useMemo(() => workerThread(items, new Set(by.split(" "))).rest, [items, by]);
   const reviews = reviewers.map((reviewer) => ({ id: reviewer.id, at: reviewer.startedAt, live: onHand(reviewer), node: <TimelineReview reviewer={reviewer} owner={owner} /> }));
   // A message on its way shows under its thread until Rust's has it, Try again if refused [D108].
   const sending = useSending(worker.id);
@@ -351,8 +313,7 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
 
 /** Worker `id`'s reviews, oldest first: Rust's `reviews` on each reviewer's row names whose it is [D48]. */
 function useReviewers(id: string): Worker[] {
-  const rows = useRows() ?? [];
-  return rows.filter((row): row is Row & { worker: WorkerRow } => row.worker?.reviews === id).map(asWorker).toSorted((a, b) => a.startedAt - b.startedAt);
+  return reviewersOf(useRows() ?? [], id).map(asWorker);
 }
 
 /** One review in its worker's timeline: the reviewer's own thread, asked again as its row changes; End review stops it. */

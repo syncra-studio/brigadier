@@ -1,5 +1,6 @@
 import { type RefObject, type SVGProps, useEffect, useId, useRef, useState } from "react";
 
+import { barBox, columnsAt, COLUMN_GAP, CORE_ENTRIES, FIRST_COLUMN_X, LAST_COLUMN_X, REST, type Spin, SPECTRUM_STOPS, spectrumShift, spinStep, STRIPES } from "../../../shared/brand-mark";
 import { PROJECT_SPECTRUM } from "../../../shared/projects";
 import { cx } from "../components/cx";
 import { easeInOut, easeOut, INTRO_BEAT, INTRO_DROP, INTRO_T, seg } from "./intro-canvas";
@@ -12,38 +13,11 @@ import { easeInOut, easeOut, INTRO_BEAT, INTRO_DROP, INTRO_T, seg } from "./intr
  * mark while the agent works [D187].
  */
 
-const COLUMN_GAP = 14.4;
-const FIRST_COLUMN_X = 27.2;
-/** Each column's thin stroke height; the core's bars stand in columns 2 to 12. */
-const STRIPES = [38.4, 108.8, 145.6, 171.2, 185.6, 198.4, 204.8, 211.2, 204.8, 198.4, 185.6, 171.2, 145.6, 108.8, 38.4];
-const CORE_BARS = [0, 0, 57.6, 97.6, 124.8, 144, 153.6, 156.8, 153.6, 144, 124.8, 97.6, 57.6, 0, 0];
-/** Columns drawn at any moment: one more than at rest, entering from the left while spinning. */
-const COLUMNS = [-1, ...STRIPES.keys()];
-
-/** Grid units per second (a column every 0.4 s), reached this many seconds in. */
-const SPIN_SPEED = 36;
-const SPIN_RAMP_S = 0.3;
-/** How hard a released spin brakes, in units per second², and the crawl it never drops below. */
-const SPIN_BRAKE = 120;
-const SPIN_CRAWL = 6;
-
 function setRect(el: SVGRectElement | null, cx: number, width: number, height: number): void {
   if (!el) return;
-  const w = Math.min(width, height);
-  if (w <= 0) {
-    el.setAttribute("width", "0");
-    el.setAttribute("height", "0");
-    return;
-  }
-  el.setAttribute("x", String(cx - w / 2));
-  el.setAttribute("y", String(128 - height / 2));
-  el.setAttribute("width", String(w));
-  el.setAttribute("height", String(height));
-  el.setAttribute("rx", String(w / 2));
+  const box = barBox(cx, width, height);
+  for (const [key, value] of Object.entries(box)) el.setAttribute(key, String(value));
 }
-
-/** Double-cycle spectrum so translating 0..-256 loops seamlessly across the 256-unit mark. */
-const SPECTRUM_STOPS = [...PROJECT_SPECTRUM, ...PROJECT_SPECTRUM, PROJECT_SPECTRUM[0]];
 
 /** Animates the SVG bars directly in the DOM on rAF (zero React re-renders), pausing when offscreen or hidden. */
 function useDirectSpin(
@@ -58,27 +32,19 @@ function useDirectSpin(
   const spinningRef = useRef(spinning);
   const visibleRef = useRef(true);
   const frame = useRef<number | null>(null);
-  const state = useRef({ at: 0, speed: 0, last: 0, elapsed: 0 });
+  const state = useRef({ ...REST, last: 0 });
 
   useEffect(() => {
     spinningRef.current = spinning;
     if (!enabled || typeof document === "undefined") return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
-    const apply = (offset: number, elapsed: number) => {
-      const t = offset / COLUMN_GAP;
-      const wave = spectrum ? Math.min(1, state.current.speed / SPIN_SPEED) : 0;
-      for (let i = 0; i < COLUMNS.length; i++) {
-        const column = COLUMNS[i]!;
-        const x = FIRST_COLUMN_X + column * COLUMN_GAP + offset;
-        const sh = ((STRIPES[column] ?? 0) * (1 - t) + (STRIPES[column + 1] ?? 0) * t) * (1 + wave * 0.22 * Math.sin(elapsed * 6.5 - i * 0.5));
-        const ch = ((CORE_BARS[column] ?? 0) * (1 - t) + (CORE_BARS[column + 1] ?? 0) * t) * (1 + wave * 0.1 * Math.sin(elapsed * 6.5 - i * 0.6 + 1.2));
-        setRect(stripeRefs.current[i] ?? null, x, 4.4, sh);
-        setRect(coreRefs.current[i] ?? null, x, 9.6, ch);
-      }
-      if (spectrum && gradRef.current) {
-        gradRef.current.setAttribute("gradientTransform", `translate(${-((elapsed * 96) % 256)} 0)`);
-      }
+    const apply = (s: Spin) => {
+      columnsAt(s, spectrum).forEach(({ x, stripe, core }, i) => {
+        setRect(stripeRefs.current[i] ?? null, x, 4.4, stripe);
+        setRect(coreRefs.current[i] ?? null, x, 9.6, core);
+      });
+      if (spectrum && gradRef.current) gradRef.current.setAttribute("gradientTransform", spectrumShift(s));
     };
 
     const step = (now: number) => {
@@ -87,18 +53,8 @@ function useDirectSpin(
       const s = state.current;
       const dt = Math.min(now - s.last, 50) / 1000;
       s.last = now;
-      s.elapsed += dt;
-      if (spinningRef.current) s.speed = Math.min(SPIN_SPEED, s.speed + (SPIN_SPEED / SPIN_RAMP_S) * dt);
-      else s.speed = Math.max(SPIN_CRAWL, Math.min(s.speed, Math.sqrt(2 * SPIN_BRAKE * (COLUMN_GAP - s.at))));
-      s.at += s.speed * dt;
-      if (!spinningRef.current && s.at >= COLUMN_GAP) {
-        s.at = 0;
-        s.speed = 0;
-        apply(0, 0);
-        return;
-      }
-      s.at %= COLUMN_GAP;
-      apply(s.at, s.elapsed);
+      if (!spinStep(s, dt, spinningRef.current)) return apply(REST);
+      apply(s);
       frame.current = requestAnimationFrame(step);
     };
 
@@ -139,10 +95,7 @@ function useDirectSpin(
 }
 
 /** A vertical bar with round ends centred on (`cx`, 128); one shorter than it is wide narrows to a dot. */
-const bar = (key: string, cx: number, width: number, height: number, fill: string, ref: (el: SVGRectElement | null) => void) => {
-  const w = Math.min(width, height);
-  return <rect key={key} ref={ref} fill={fill} x={w > 0 ? cx - w / 2 : 0} y={w > 0 ? 128 - height / 2 : 0} width={w > 0 ? w : 0} height={w > 0 ? height : 0} rx={w > 0 ? w / 2 : 0} />;
-};
+const bar = (key: string, cx: number, width: number, height: number, fill: string, ref: (el: SVGRectElement | null) => void) => <rect key={key} ref={ref} fill={fill} {...barBox(cx, width, height)} />;
 
 /**
  * The old app's small cut (small-mark.ts) for a mark drawn `size` px wide (even): under ~32 px the master's 4.4-unit
@@ -220,9 +173,9 @@ export function BrigadierMark({
         <SmallCut size={grid} />
       ) : (
         <>
-          {COLUMNS.map((column, i) => bar(`s${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 4.4, STRIPES[column] ?? 0, fill, (el) => { stripeRefs.current[i] = el; }))}
+          {columnsAt(REST, false).map(({ column, x, stripe }, i) => bar(`s${column}`, x, 4.4, stripe, fill, (el) => { stripeRefs.current[i] = el; }))}
           <circle cx={128} cy={128} r={59} fill={fill} />
-          {COLUMNS.map((column, i) => bar(`c${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 9.6, CORE_BARS[column] ?? 0, fill, (el) => { coreRefs.current[i] = el; }))}
+          {columnsAt(REST, false).map(({ column, x, core }, i) => bar(`c${column}`, x, 9.6, core, fill, (el) => { coreRefs.current[i] = el; }))}
         </>
       )}
     </svg>
@@ -231,8 +184,6 @@ export function BrigadierMark({
   return extent ? <span className={cx("inline-flex items-center justify-center", props.className)}>{mark}</span> : mark;
 }
 
-const LAST_COLUMN_X = FIRST_COLUMN_X + COLUMN_GAP * (STRIPES.length - 1);
-const CORE_ENTRIES = CORE_BARS.flatMap((height, column) => (height > 0 ? [{ column, x: FIRST_COLUMN_X + column * COLUMN_GAP, height }] : []));
 
 /**
  * The intro's Brigadier mark: its fifteen thin stripes and eleven core bars, waving on the drop

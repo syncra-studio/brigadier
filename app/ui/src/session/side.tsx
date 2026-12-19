@@ -6,7 +6,7 @@ import { StartedLine } from "../components/thread/started";
 import { holdRuns, releaseRuns, threadSource, useDaemonStatus, useRow } from "../daemon";
 import { sessionId } from "../home/start";
 import type { Item } from "../thread/item";
-import { type Pending, sideState, type Swap } from "../../../shared/session/side";
+import { type Pending, sideLines, sideState, type Swap } from "../../../shared/session/side";
 import type { Runner } from "../../../shared/session/run";
 import { daemonRun } from "./composer";
 import { newId } from "./store";
@@ -62,12 +62,11 @@ export function usePutBack(id: string, fill: (text: string, above: boolean, draf
 function useMine(source: string): Pending[] {
   const all = usePending();
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  const inThread = (entry: Pending) => session?.id === source && session.items.some((item) => item.id === `side:${entry.id}`);
-  // Settled on the source's own row [D204]: once it's in the open thread, or answered while this thread isn't open.
+  const { shown, settled } = sideLines(all, source, session);
   useEffect(() => {
-    for (const entry of all.values()) if (inThread(entry) || (entry.landed && !entry.error && session?.id !== entry.source)) put(entry.id, null);
+    for (const entry of settled) put(entry.id, null);
   });
-  return [...all.values()].filter((entry) => entry.source === source && !inThread(entry));
+  return shown;
 }
 
 export const useSidePending = (source: string): boolean => useMine(source).length > 0;

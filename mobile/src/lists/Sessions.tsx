@@ -23,18 +23,17 @@ import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
-import { color, opacity, space, spacing } from "../theme";
+import { color, opacity, space } from "../theme";
 import { actionsOf, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, type Opens, projectChoices, pruneGone } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
-import { buildSlides, buildSlideSections, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
+import { buildSlides, buildSlideSections, type Group, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
 import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
-import { ListActionBar, ListViewMenu, SpaceDock, SpaceMark, SpaceWelcomeCard } from "./SpaceMark";
+import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { standingOf } from "./standing";
-import { folderChoices, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
-import { view } from "./view";
+import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
 
 export function reconcileShowing(macs: readonly { pk: string }[]) {
   const pick = showing.get();
@@ -121,10 +120,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
   const words = asked && deleteAsk(asked.rows, asked.running);
 
-  const [folded, setFolded] = useState<string[]>(["snoozed"]);
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [dockOpen, setDockOpen] = useState(false);
-  const toggle = (key: string) => (haptic.soft(), key === "archived" ? setDockOpen(!dockOpen) : setFolded((prev) => (prev.includes(key) ? prev.filter((each) => each !== key) : [...prev, key])));
+  const liveOpen = useSyncExternalStore(openLive.subscribe, openLive.get);
 
   const navigation = useNavigation();
   const settings = useSyncExternalStore(settingsAsk.subscribe, settingsAsk.get);
@@ -192,14 +190,17 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     });
   }, [navigation]);
 
-  const v = useSyncExternalStore(view.subscribe, view.get);
   const layoutParams: LayoutParams = useMemo(() => ({
-    pc, activeKey: spaceKey, v, everyProjects: every.projects, everyRows: everyRow, rows, projects, spaces, folders: spaceFolders,
-    connectedSet, folded, expandedGroups, dockOpen, needle, hits, ready,
-  }), [pc, spaceKey, v, every.projects, everyRow, rows, projects, spaces, spaceFolders, connectedSet, folded, expandedGroups, dockOpen, needle, hits, ready]);
+    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, folders: spaceFolders,
+    connectedSet, openLive: liveOpen, expandedGroups, dockOpen, needle, hits, ready,
+  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, needle, hits, ready]);
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
-  const { projectOf, everyProject, byName, onTwo, countByProject, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
+  const { projectOf, byName, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
+  // A space gone (or another computer picked), the slide shown is the first: kept, so the next new chat goes there.
+  useEffect(() => {
+    if (currentKey && currentKey !== spaceKey) activeSpace.set(currentKey);
+  }, [currentKey, spaceKey]);
   const live = useLiveReads(currentKey, selectedSpace, front, { macs: connectedSet, rows, projects, folders: spaceFolders, pullPrefs, spaceKeyOfRow: meta.spaceKeyOfRow, spaceKeyOfProject: meta.spaceKeyOfProject });
 
   // UI-thread 120fps pager: ZERO React re-renders while swiping (drives SpaceGroundPager & SpaceDock sliding pill directly).
@@ -271,21 +272,19 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     pagerRef.current?.scrollTo({ x: idx * width, animated: true });
   }, [slides, width, lastCrossed, targetSlide]);
 
-  const viewMenu = useMemo(() => <ListViewMenu v={v} projects={everyProject} counts={countByProject} />, [v, everyProject, countByProject]);
   const ensureConnectedFocus = useCallback(() => {
     if (!connectedSet.has(macNow()) && pcs[0]) focus(pcs[0].pk);
   }, [connectedSet, pcs]);
 
   const keyExtractor = useCallback(
     (line: Line) =>
-      line.kind === "project" ? `p:${line.project.mac}:${line.project.id}`
+      line.kind === "group" ? `g:${line.slideKey}:${line.laid.key}`
       : line.kind === "folder" ? `f:${line.folder.mac}:${line.folder.id}`
       : line.kind === "row" ? line.key ?? `${line.row.mac}:${line.row.id}`
       : line.kind === "pull" ? `pr:${line.pull.at.mac}:${line.pull.at.id}:${line.pull.ref}`
       : line.kind === "more" ? `m:${line.groupKey}`
-      : line.kind === "chats-head" ? `ch:${line.spaceKey}`
       : line.kind === "divider" || line.kind === "auto" || line.kind === "quiet" ? line.key
-      : `nc:${line.space?.id ?? "inbox"}`,
+      : `nc:${line.space.mac}:${line.space.id}`,
     [],
   );
 
@@ -306,6 +305,19 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     };
   }, [projects, rows, meta]);
 
+  const projectLine = (project: ListedProject, laid: Group) => (
+    <ProjectRow
+      project={project} count={laid.rows.length} open={laid.open} rows={laid.rows}
+      computer={onTwo.has(project.name) ? (names[project.mac] ?? all[project.mac]?.name) : undefined}
+      onToggle={() => void foldProject(project, laid.open)}
+      onNew={() => onNew(project)}
+      menu={connectedSet.has(project.mac) ? [
+        ...projectChoices(project, laid.rows, project.mac, { chat: () => onNew(project), settings: () => setSettings({ at: { page: "project", id: project.id }, mac: project.mac }) }),
+        ...projectSpaceChoices(project, spaceList),
+      ] : undefined}
+    />
+  );
+
   const renderSlideList = (slideKey: string, slideSpace: ListedSpace | null) => {
     const { sections, isEmptySpace } = buildSlideSections(slideKey, meta, layoutParams, live);
     return (
@@ -323,50 +335,39 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         maxToRenderPerBatch={10}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        renderSectionHeader={({ section: { key, title, open, noFold, showView } }: { section: Section }) =>
-          title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={showView ? viewMenu : null} onToggle={() => toggle(key)} /> : null
+        renderSectionHeader={({ section: { title, open, noFold } }: { section: Section }) =>
+          title ? <SectionHeader title={title} open={open} noFold={noFold} onToggle={() => (haptic.soft(), setDockOpen(!dockOpen))} /> : null
         }
         ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
           item.kind === "newchat" ? (
             <NewChatLine
-              onNewChat={() => (ensureConnectedFocus(), item.space && focus(item.space.mac), onChat())}
-              onAddProject={item.showAddProject && item.space ? () => (ensureConnectedFocus(), focus(item.space!.mac), setAddProjectSpace(item.space)) : undefined}
+              onNewChat={() => (ensureConnectedFocus(), focus(item.space.mac), onChat())}
+              onAddProject={() => (ensureConnectedFocus(), focus(item.space.mac), setAddProjectSpace(item.space))}
             />
           ) : item.kind === "divider" ? (
             <SpaceDivider />
-          ) : item.kind === "chats-head" ? (
-            <ChatsGroupRow open={item.open} count={item.count} rows={item.rows} onToggle={() => toggle(`chats:${item.spaceKey}`)} onNew={() => (ensureConnectedFocus(), onChat())} />
-          ) : item.kind === "project" ? (
-            <ProjectRow
-              project={item.project}
-              computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined}
-              count={item.count}
-              open={item.open}
-              rows={item.rows}
-              onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)}
-              onNew={() => onNew(item.project)}
-              menu={connectedSet.has(item.project.mac) ? [
-                ...projectChoices(item.project, rows.filter((r) => shown(r) && r.project === item.project.id && r.mac === item.project.mac), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id }, mac: item.project.mac }) }),
-                ...projectSpaceChoices(item.project, spaceList),
-              ] : undefined}
-            />
+          ) : item.kind === "group" ? (
+            item.laid.project ? projectLine(item.laid.project, item.laid) : (
+              <ChatsGroupRow open={item.laid.open} count={item.laid.rows.length} rows={item.laid.rows} onToggle={() => void editSpace(item.space.mac, item.space.id, { folded: item.laid.open })} onNew={() => (ensureConnectedFocus(), focus(item.space.mac), onChat())} />
+            )
           ) : item.kind === "folder" ? (
             <FolderRow
-              name={item.folder.name}
-              open={item.open}
-              count={item.count}
-              indent={item.indent}
-              pinned={Boolean(item.folder.pinned)}
-              onToggle={() => toggle(`folder:${item.folder.mac}:${item.folder.id}`)}
+              name={item.folder.name} open={item.open} count={item.count} indent={item.indent} pinned={Boolean(item.folder.pinned)}
+              onToggle={() => (item.folder.live ? foldLive(`${item.folder.mac}:${item.folder.id}`, !item.open) : void editFolder(item.folder.mac, item.folder.id, { open: !item.open }))}
               icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
-              end={<LiveEnd from={item.from} mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
+              end={<LiveEnd mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
               menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), ...folderChoices(item.folder)] : undefined}
             />
           ) : item.kind === "auto" ? (
-            <FolderRow name={item.name} open={item.open} count={item.count} icon={liveIcon(item.live)} end={<LiveEnd mark={item.open ? null : item.mark} />} onToggle={() => toggle(item.key)} menu={item.pulls && pullsChoices(item.pulls, pullPrefs)} />
+            <FolderRow
+              name={item.name} open={item.open} count={item.count} icon={liveIcon(item.live)}
+              end={<LiveEnd mark={item.open ? null : item.mark} />}
+              onToggle={() => foldLive(item.key, !item.open)}
+              menu={connectedSet.has(item.space.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), { label: "Hide folder", icon: "EyeOff", cut: Boolean(item.pulls), run: () => void hideLive(item.space, item.live, true) }] : undefined}
+            />
           ) : item.kind === "pull" ? (
-            <PullRow pull={item.pull} from={item.from} indent={item.indent} live={connectedSet.has(item.pull.at.mac)} />
+            <PullRow pull={item.pull} indent={item.indent} live={connectedSet.has(item.pull.at.mac)} />
           ) : item.kind === "quiet" ? (
             <QuietRow words={item.words} indent={item.indent} />
           ) : item.kind === "more" ? (
@@ -377,7 +378,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
                 row={item.row}
                 indent={item.indent}
                 badged={item.badged}
-                badge={item.from && <SpaceMark space={item.from} size={spacing.iconMd} />}
                 project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined}
                 computer={Object.keys(all).length > 1 ? (names[item.row.mac] ?? all[item.row.mac]?.name) : undefined}
                 named={item.named}
@@ -408,7 +408,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     );
   };
 
-  const dockSpaces = useMemo(() => slides.slice(1).map((s) => ({ key: s.key, space: s.space!, waiting: s.waiting })), [slides]);
+  const dockSpaces = useMemo(() => slides.map((s) => ({ key: s.key, space: s.space, attention: s.attention })), [slides]);
   const primaryMac = selectedSpace?.mac ?? pcs[0]?.pk ?? paired?.macs[0]?.pk;
 
   return (
@@ -446,7 +446,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         <SpaceDock
           active={currentKey}
           progress={progress}
-          inboxWaiting={slides[0]?.waiting ?? 0}
           spaces={dockSpaces}
           onPick={goToSlide}
           onLongPressSpace={(key) => {

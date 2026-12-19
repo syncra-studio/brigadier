@@ -5,8 +5,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowCurvedLeft, Chat, Pencil, Reload, Warning } from "../../../app/ui/src/icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
-import { plural, REWIND_CANT, sentAt } from "../../../app/shared/words";
-import { previewOf, redoneWords, REWIND_WORDS as W, type RewindPreview, rewoundWords, staysWords, unreachable, why } from "../../../app/shared/session/rewind";
+import { plural, sentAt } from "../../../app/shared/words";
+import type { ComposerRow } from "../../../app/shared/session/queued";
+import { previewOf, redoneWords, rewindBlocked, rewindStays, REWIND_WORDS as W, type RewindPreview, rewoundWords, unreachable, why } from "../../../app/shared/session/rewind";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { store } from "../../../app/shared/store";
@@ -43,22 +44,31 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
   });
   // One request at a time, taps before the spinner shows included; none once it's done.
   const going = useRef(false);
+  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
+  const blocked = rewindBlocked(row);
+  // The agent works: its turn stops first, as the desktop's Edit does, unless the rewind waits anyway; the preview is
+  // read once it has ended.
+  const [stopping, setStopping] = useState(() => !!row?.running && !was && !blocked);
+  useEffect(() => {
+    if (stopping) void run(["stop", id]).then((reply) => !reply.ok && (setStopping(false), setError(why(reply))));
+  }, []);
+  const waiting = stopping && !!row?.running;
   // Moved on by a refused rewind: what it was shown may be stale, so it's read again before another try.
   const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (going.current) return;
+    if (going.current || waiting) return;
     let live = true;
     setPreview(null);
     setRestore(false);
     setAway(false);
     void run(["rewind", id, cid, "--preview"]).then((reply) => live && (reply.ok ? setPreview(previewOf(reply)) : unreachable(reply) ? setAway(true) : setError(why(reply))));
     return () => void (live = false);
-  }, [turns, tries]);
+  }, [turns, tries, waiting]);
   // The choice of a try whose answer was lost: Try again sends it under the same id, preview or none, as Rust answers
   // a rewind already done as done.
   const [lost, setLost] = useState<boolean | null>(was?.restore ?? null);
   const go = (restore: boolean) => {
-    if (going.current || (!preview && lost === null)) return;
+    if (going.current || (!preview && lost === null) || (lost === null && (row?.running || blocked))) return;
     going.current = true;
     setBusy(true);
     setError(null);
@@ -94,25 +104,23 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
     };
     return <Sheet fit title={W.confirm} description={done.words} onBack={onBack} onClose={onClose} footer={done.redo ? <DialogButton title={done.retry ? "Try again" : W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
   }
-  const { paths = [], hand = [], leftOut = [], nested = [], stale = [] } = preview ?? {};
   const chosen = lost ?? restore;
-  const big = leftOut.filter((path) => !nested.includes(path));
-  const can = paths.length > 0;
-  const cant = preview?.why === undefined ? undefined : REWIND_CANT[preview.why];
+  const { paths, can, cant, none, stays: lines } = rewindStays(preview);
   const sharer = preview?.sharer && lists.get().rows.find((row) => row.id === preview.sharer!.id)?.title;
-  const stays = staysWords({ hand, big, nested, stale }).map((line) => <Note key={line}>{line}</Note>);
+  const stays = lines.map((line) => <Note key={line}>{line}</Note>);
   const { message, goes } = after(id, cid);
   const reread = () => (setError(null), setTries((n) => n + 1));
   return (
     <Sheet
-      fit
+      pin
+      start="large"
       title={W.confirm}
       onBack={onBack}
       onClose={onClose}
       footer={
         lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} />
           : !preview && error ? <DialogButton title="Try again" size="lg" onPress={reread} />
-          : <DialogButton title={error ? "Try again" : W.confirm} Icon={away ? undefined : ArrowCurvedLeft} size="lg" busy={busy || (!preview && !error && !away)} disabled={away || !preview || preview.error !== undefined} onPress={() => go(restore)} />
+          : <DialogButton title={error ? "Try again" : W.confirm} Icon={away ? undefined : ArrowCurvedLeft} size="lg" busy={busy || (!preview && !error && !away) || (!error && !!row?.running)} disabled={away || !preview || preview.error !== undefined || !!row?.running || !!blocked} onPress={() => go(restore)} />
       }
     >
       <View style={{ gap: 8 }}>
@@ -155,7 +163,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
           </Card></View>
         </>
       )}
-      {preview && !can && !preview.sharer && preview.error === undefined && (cant || (preview.why === undefined && hand.length + leftOut.length + stale.length > 0)) && (
+      {none && (
         <View style={{ gap: space(0.5) }}>
           {cant ? <Note>{cant}</Note> : <><Note>{W.nothingBack}</Note>{stays}</>}
         </View>
@@ -163,6 +171,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
       {preview?.sharer && <Note>{W.sharer(sharer || undefined, preview.sharer.now)}</Note>}
       {(preview?.workers ?? []).length > 0 && <Note>{W.stops(preview?.workers ?? [])}</Note>}
       {(preview?.merges ?? []).length > 0 && <Note>{W.merges(preview?.merges ?? [], can && chosen, can)}</Note>}
+      {blocked && lost === null ? <Note>{blocked}</Note> : null}
       <ErrorLine error={preview?.error ?? error} xs />
     </Sheet>
   );

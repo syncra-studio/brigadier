@@ -17,7 +17,7 @@ import { appIcon } from "../browser/imports";
 import { stopComputer } from "../settings/notices";
 import type { Row } from "../daemon";
 import { type Job, jobName } from "../../../shared/rows";
-import { reviewingWords } from "../../../shared/workers";
+import { ago, pauseResumeTargets, reviewingWords, stripWords } from "../../../shared/workers";
 
 /*
  * The Workers strip above the composer, never under it [D388], as the old app's WorkersStrip, StripRow, StopWorker
@@ -45,15 +45,6 @@ function useAction() {
 
 // The old 24px controls kept the toolbar buttons' 10px corner.
 const BUTTON = "shrink-0 rounded-icon-button text-row-foreground hover:text-foreground";
-
-/** "4m ago": how long since a finished worker's CLI last said anything. */
-function ago(at: number, now: number): string {
-  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
-}
 
 /** How long a worker has been at it, ticking; once finished, how long ago it last spoke with `ago`, else nothing. */
 export function RowTime({ worker, ago: since = false, className }: { worker: Worker; ago?: boolean; className?: string }) {
@@ -312,34 +303,6 @@ function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: Backgr
   );
 }
 
-/** "2 workers working · 1 waiting · 1 review · 2 subagents working · 1 watch · 1 background command": zeros are left out. */
-function stripWords(workers: readonly Worker[], subagents: readonly Pick<Worker, "word">[] = [], background: readonly Pick<Job, "pid">[] = []): string {
-  const regular = workers.filter((worker) => !reviewer(worker));
-  const reviews = workers.filter(reviewer);
-  const stuck = subagents.filter((subagent) => subagent.word === "Waiting").length;
-  const helpers = ([[subagents.length - stuck, "working"], [stuck, "waiting"]] as const).filter(([count]) => count > 0);
-  const held = regular.filter(waiting).length;
-  const paused = regular.filter((worker) => worker.kind === "paused").length;
-  const reviewHeld = reviews.filter(waiting).length;
-  const reviewCounts = ([[reviews.length - reviewHeld, ""], [reviewHeld, "waiting"]] as const).filter(([count]) => count > 0);
-  const watches = background.filter((job) => job.pid === 0).length;
-  const commands = background.length - watches;
-  const counts = [
-    [regular.length - held - paused, "working"],
-    [held, "waiting"],
-    [paused, "paused"],
-  ] as const;
-  return [
-    ...counts
-      .filter(([count]) => count > 0)
-      .map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "worker" : "workers"} ${word}` : `${count} ${word}`)),
-    ...reviewCounts.map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "review" : "reviews"}${word ? ` ${word}` : ""}` : `${count} ${word}`)),
-    ...helpers.map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "subagent" : "subagents"} ${word}` : `${count} ${word}`)),
-    ...(watches > 0 ? [`${watches} ${watches === 1 ? "watch" : "watches"}`] : []),
-    ...(commands > 0 ? [`${commands} ${commands === 1 ? "background command" : "background commands"}`] : []),
-  ].join(" · ");
-}
-
 type StripProps = {
   workers: readonly Worker[];
   act: Act;
@@ -379,17 +342,8 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
   const [open, setOpen] = useState(initiallyOpen);
   const pause = useAction();
   const end = useAction();
-  const live = workers.filter(onHand).toSorted((a, b) => a.startedAt - b.startedAt);
-  const regular = live.filter((worker) => !reviewer(worker));
-  // A review of a worker here is in that worker's row; one of anything else keeps its own.
-  const reviewOf = new Map(live.filter((worker) => regular.some((each) => each.id === worker.reviews)).map((worker) => [worker.reviews!, worker]));
-  const reviews = live.filter((worker) => reviewer(worker) && !reviewOf.has(worker.reviews!));
-  const ordered = [...regular, ...reviews];
-  // Pause all pauses workers at work or waiting, not under review; once none is left, Resume all resumes the paused.
-  const pausable = regular.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
-  const paused = regular.filter((worker) => worker.kind === "paused").map((worker) => worker.id);
-  const resuming = pausable.length === 0;
-  const toggled = resuming ? paused : pausable;
+  // A review of a worker here is in that worker's row; Pause all pauses workers at work or waiting, not under review.
+  const { regular, reviewOf, ordered, resuming, toggled } = pauseResumeTargets(workers);
   const rows = (lone = false) => (
     <>
       {ordered.map((worker) => (

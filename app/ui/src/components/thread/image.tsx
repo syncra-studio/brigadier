@@ -4,7 +4,7 @@ import { SessionOfThread } from "../../accounts/limit";
 import { daemonRun } from "../../session/composer";
 import { urlOf } from "../../session/files";
 import type { Item } from "../../thread/item";
-import { linkPath } from "../../../../shared/markdown";
+import { imageWidthBucket, linkPath } from "../../../../shared/markdown";
 import { FileRef } from "../../thread/refs";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
@@ -17,11 +17,8 @@ import { fileManager } from "../../../../shared/files";
 type Size = { width: number; height: number };
 type Made = Extract<Item, { kind: "image" }>;
 
-/** Its widths: 400 for a square or tall image, 480 for a wide one, the column for one twice as wide as tall [D289]. */
-function widthOf(size: Size | null): string {
-  const ratio = size ? size.width / size.height : 1;
-  return ratio >= 2 ? "max-w-full" : ratio > 1.01 ? "max-w-120" : "max-w-100";
-}
+/** Its width class by its shape [D289]. */
+const widthOf = (size: Size | null) => ({ full: "max-w-full", wide: "max-w-120", narrow: "max-w-100" })[imageWidthBucket(size && size.width / size.height)];
 
 const revealIn = (owner: string, file: string) =>
   void daemonRun(["attach", owner, "reveal", file]).then((reply) => !reply.ok && showToast(String(reply.error ?? `Couldn't show the image in ${fileManager(window.brigadier?.platform)}`), { tone: "error" }));
@@ -159,7 +156,6 @@ function pictureOf(key: string, owner: string, src: string, streaming: boolean) 
 
 /** A video a reply names by its path (a device's recording): played from this Mac's own copy (`attach peek`), read once a place. */
 const videos = new Map<string, Promise<{ url: string; at?: string }>>();
-export const VIDEO_FILE = /\.(mp4|mov|webm)$/i;
 
 /**
  * A thread's video by its path, sized as its image would be, with the platform's own controls. Nothing while it's

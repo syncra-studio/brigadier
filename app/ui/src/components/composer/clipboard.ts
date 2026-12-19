@@ -2,6 +2,7 @@ import { $getLexicalContent, $insertDataTransferForRichText } from "@lexical/cli
 import { $getSelection, $isRangeSelection, type LexicalEditor } from "lexical";
 
 import { $isChipNode, ChipNode } from "./chip";
+import { MAX_ATTACH_BYTES, PASTE_CHIP_CHARS } from "../../../../shared/session/draft";
 
 /** A file added to the message: `inText`, its chip is in the text (an image, a long paste); otherwise a tile. */
 export type AttachFn = (id: string, file: File, inText: boolean) => void;
@@ -39,13 +40,9 @@ export function pasteChips(editor: LexicalEditor, event: ClipboardEvent | InputE
   return true;
 }
 
-/** Rust's most for one attached file (core::message::MAX_BYTES): a file on disk bigger than this goes in as its path. */
-const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
 /** A file too big to attach that has a path on disk (a Finder copy or drop): its path, else "". */
 export const pathInstead = (file: File) => (file.size > MAX_ATTACH_BYTES && window.brigadier?.pathForFile(file)) || "";
 
-/** Plain text this long, pasted, goes in as a "Pasted text" chip instead of as text. */
-const PASTE_CHIP_CHARS = 800;
 
 /**
  * A paste of files or of long text: an image goes in at the caret as a chip, any other file beside the text

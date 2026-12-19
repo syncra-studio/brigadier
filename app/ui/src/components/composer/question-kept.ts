@@ -1,24 +1,10 @@
 // A question card's answers kept outside it, as they stand, and what puts words in it from elsewhere.
 import { type Given, type PendingQuestion, type QuestionItem, withMessage as withWords } from "../../../../shared/cards";
 import { dropTiles, filedInto, forgetTiles, tilesOf } from "../../session/files";
-import { cardKey, forgetCards } from "./decision-parts";
-import { type Draft, isEmpty, plainText } from "./draft";
+import { asGiven, cardKey, currentOf, forgetCards, FRESH, type Kept, put, shownParts } from "../../../../shared/cards-state";
+import { type Draft, isEmpty } from "./draft";
 
-export const put = <T,>(list: readonly T[], at: number, value: T): T[] => {
-  const next = [...list];
-  next[at] = value;
-  return next;
-};
-
-/** Where the user is on a card: an answer per question (undefined still open, null skipped), the draft typed (its tiles with the files), the lit and marked answers. */
-export type Kept = {
-  page: number;
-  answers: readonly (Given | undefined)[];
-  drafts: readonly (Draft["parts"] | undefined)[];
-  lit: readonly (number | null | undefined)[];
-  marked: readonly (readonly number[] | undefined)[];
-};
-export const FRESH: Kept = { page: 0, answers: [], drafts: [], lit: [], marked: [] };
+export { asGiven, FRESH, type Kept, put, shownParts } from "../../../../shared/cards-state";
 
 // Kept by session and card id outside the card: putting it aside or a visit to Settings unmounts it, and coming back
 // finds it as it was. Dropped once answered, or by `forgetQuestions`.
@@ -30,26 +16,9 @@ export const forgetQuestions = (session: string, keep: ReadonlySet<string>) => {
 };
 export const tilesKey = (card: string, at: number) => `${card}\n${at}`;
 
-/** A field's words and files as an answer: a draft with files (or a held card's, Rust's own), else its words. */
-export const asGiven = ({ parts, attachmentIds }: Draft, held?: boolean): Given =>
-  held || attachmentIds.length > 0 || parts.some((part) => typeof part !== "string" && "attachmentId" in part) ? { parts, attachmentIds } : plainText(parts).trim();
-
-/** What a question's field opens with: a draft answer's words, or words given that aren't a pick. */
-export function shownParts(item: QuestionItem, given: Given | undefined, marks: readonly number[] | undefined): Draft["parts"] {
-  if (given && typeof given !== "string") return given.parts;
-  const pick = item.options.some((option) => option.label === given) || (item.multiSelect && marks?.map((index) => item.options[index]?.label).join(", ") === given);
-  return typeof given === "string" && !pick ? [given] : [];
-}
-
-/** A question's answer as it stands: its field with its files, else its marks, else its pick; null for none. Read
- * live, so one changed after paging back to it counts without Next. */
-export function current(session: string, key: string, item: QuestionItem, { answers, drafts, marked }: Kept, at: number, held?: boolean): Given {
-  const given = answers[at];
-  const draft = { parts: drafts[at] ?? shownParts(item, given, marked[at]), attachmentIds: tilesOf(session, tilesKey(key, at)) };
-  if (!isEmpty(draft)) return asGiven(draft, held);
-  if (marked[at]?.length) return marked[at].map((one) => item.options[one]!.label).join(", ");
-  return typeof given === "string" && !item.multiSelect && item.options.some((option) => option.label === given) ? given : null;
-}
+/** A question's answer as it stands, its field's tiles with it: the shared `currentOf`. */
+export const current = (session: string, key: string, item: QuestionItem, kept: Kept, at: number, held?: boolean): Given =>
+  currentOf(item, kept, at, held, tilesOf(session, tilesKey(key, at)));
 
 /** The round's answers as they stand, sent or not: picked, typed with its files, or marked; null for what's still open. */
 export function standing(session: string, { id, items, held }: PendingQuestion): Given[] {

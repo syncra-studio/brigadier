@@ -2,15 +2,17 @@
 // here: one-time answers straight through, lasting ones signed with no prompt.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { APPROVAL_WORDS, type Given, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { APPROVAL_WORDS, type ApprovalDecision, type Given, grantTip, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, currentOf, pickedOf, put, shownMarks, shownParts, useShown } from "../../../app/shared/cards-state";
+import { plainText } from "../../../app/shared/draft";
 import { ChevronDown, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
-import { signed } from "../act/act";
 import { DialogButton } from "../Button";
-import { answering, begin, forget, send, settle } from "../cards/answers";
-import { FRESH, type Kept, kept, keptKey, markedLabels, openCards, picks, restored, sendAnswers } from "../cards/kept";
+import { answering, forget, send } from "../cards/answers";
+import { FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers } from "../cards/kept";
 import { haptic } from "../haptics";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
+import { sheet } from "../sheets/open";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { CardBody, CardHeader, CardInput, CloseButton, HiddenCard, Marker, Problem, StepCounter } from "./CardParts";
 import { ThreadImage } from "./Image";
@@ -43,11 +45,9 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   }, [all, approvals, questions, workers, session, seen]);
   const shows = (owner: string, id: string) => mine(owner).get(id)?.error !== undefined || !mine(owner).has(id);
   // Its own refused cards and its workers', those of a worker since gone included.
-  const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.card.id) && (owner === session || (answer.card as Approval).parent === session)).map((answer) => answer.card));
-  const shownApprovals: Approval[] = [...approvals, ...workers, ...stale.filter((card): card is PendingApproval => !("items" in card))]
-    .filter((card) => shows((card as Approval).session ?? session, card.id))
-    // A plan its review holds, or its agent revises, has nothing to answer: what can be answered shows first [D395, D401].
-    .sort((a, b) => Number(Boolean(a.review || a.revising)) - Number(Boolean(b.review || b.revising)));
+  const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.request.id) && (owner === session || (answer.request as Approval).parent === session)).map((answer) => answer.request));
+  // A plan its review holds, or its agent revises, has nothing to answer: what can be answered shows first [D395, D401].
+  const shownApprovals: Approval[] = approvalPrioritySort([...approvals, ...workers, ...stale.filter((card): card is PendingApproval => !("items" in card))].filter((card) => shows((card as Approval).session ?? session, card.id)));
   const shownQuestions = [...questions, ...stale.filter((card): card is PendingQuestion => "items" in card)].filter((card) => shows(session, card.id));
   const approval = useShown(shownApprovals);
   const question = useShown(shownQuestions);
@@ -73,7 +73,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
     return () => void (openCards.get(session) === card && openCards.delete(session));
   });
   const items = question.card?.items.length ?? 0;
-  const itemAt = question.card ? Math.min(kept.get(keptKey(session, question.card))?.at ?? 0, items - 1) : 0;
+  const itemAt = question.card ? Math.min(kept.get(keptKey(session, question.card))?.page ?? 0, items - 1) : 0;
   const bars = [
     questionHidden ? <HiddenCard key="question" icon={QuestionMarkCircle} label={["Question", items > 1 ? `${itemAt + 1} of ${items}` : "", "Tap to answer"].filter(Boolean).join(" · ")} onPress={() => (setReviewing(false), hide(questionIds, false))} /> : null,
     approvalHidden ? <HiddenCard key="approval" icon={ICONS[approval.card!.action] ?? Key} label={["Approval needed", shownApprovals.length > 1 ? `${approval.at + 1} of ${shownApprovals.length}` : "", "Tap to review"].filter(Boolean).join(" · ")} onPress={() => (setReviewing(true), hide(approvalKeys, false))} /> : null,
@@ -106,6 +106,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
         key={approvalKey}
         approval={approval.card}
         owner={owner}
+        session={session}
         error={approvalError}
         onDismiss={approvalError && !listed.has(approval.card.id) ? () => forget(owner, approval.card!.id) : undefined}
         step={{ index: approval.at, total: shownApprovals.length, onStep: approval.show }}
@@ -113,14 +114,6 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
       />
     ) : null,
   };
-}
-
-/** The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes. */
-function useShown<T extends { id: string }>(cards: readonly T[]) {
-  const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
-  const found = cards.findIndex((each) => each.id === shown.id);
-  const at = Math.max(found >= 0 ? found : Math.min(shown.index, cards.length - 1), 0);
-  return { card: cards[at] as T | undefined, at, show: (index: number) => setShown({ id: cards[index]?.id ?? null, index }) };
 }
 
 /**
@@ -175,41 +168,36 @@ type Step = { index: number; total: number; onStep: (index: number) => void };
 const reasons = new Map<string, string>();
 
 /** Typing a refusal replaces the approval actions with Send. */
-function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { approval: Approval; owner: string; error?: string; onDismiss?: () => void; step?: Step; onHide: () => void }) {
+function ApprovalCard({ approval, owner, session, error, onDismiss, step, onHide }: { approval: Approval; owner: string; session: string; error?: string; onDismiss?: () => void; step?: Step; onHide: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const stack = fontScale >= 1.35 || width < 340;
   const shown = describe(approval);
-  const secureForm = approval.id.startsWith("browser-secret-");
+  const secureForm = parseSecureForm(approval) !== null;
   const reasonKey = `${owner}\n${approval.id}`;
   const [typed, setReason] = useState(() => reasons.get(reasonKey) ?? "");
   const setTyped = (next: string) => (reasons.set(reasonKey, next), setReason(next));
   const [local, setLocal] = useState<string | null>(null);
-  const waits = Boolean(approval.review || approval.revising);
-  const reason = typed.trim();
-  const base = ["answer", owner, approval.id];
-  const once = (args: string[]) => {
+  const waits = approvalWaiting(approval);
+  const reviewing = approval.revising ? undefined : approval.review;
+  // A secure form's secret is typed on the computer: nothing to say instead here.
+  const reason = secureForm ? "" : typed.trim();
+  // Computer use lasts for the chat, a permission request or a simulator for the turn: all are signed, as a session grant is.
+  const answer = (decision: ApprovalDecision, why?: string) => {
     setLocal(null);
-    void send(owner, approval, [...base, ...args]).then(() => {
+    const lasting = decision === "allowSession" || (decision === "allow" && ["computer", "permission", "simulator"].includes(approval.action));
+    void send(owner, { request: approval, decision, reason: why }, { lasting }).then(() => {
       // Answered: its words go; refused, they stay for the next try.
-      if (answering.get().get(owner)?.get(approval.id)?.error === undefined) reasons.delete(reasonKey);
+      if (answerOf(owner, approval.id)?.error === undefined) reasons.delete(reasonKey);
     });
   };
   const deny = () => {
     if (reason.startsWith("--")) return setLocal(FLAG);
-    once(reason ? ["deny", "--reason", reason] : ["deny"]);
+    answer("deny", reason || undefined);
   };
-  // Computer use lasts for the chat, a permission request or a simulator for the turn: all are signed, as a session grant is.
-  const lastingAllow = ["computer", "permission", "simulator"].includes(approval.action);
-  const sign = (args: string[]) => {
-    setLocal(null);
-    // Pending at once, as a one-time answer is: a second tap meanwhile isn't a second answer.
-    begin(owner, approval);
-    void signed(args).then((reply) => settle(owner, approval, reply));
-  };
-  const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const icon = ICONS[approval.action] ?? Key;
   const activeError = local ?? error;
   const hasBody = Boolean(shown.body || secureForm);
+  const grant = approval.grant ? grantTip(approval.grant) : null;
   return (
     <View style={st.card} accessibilityLabel="Approval">
       <CardHeader
@@ -227,7 +215,16 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
         title={
           <>
             <CodeSpans text={shown.title} />
-            {approval.review?.waits && !approval.revising ? " · waiting for you" : ""}
+            {reviewing ? (
+              <>
+                {" "}
+                {/* The reviewer, as the desktop's chip: it opens that worker's page. */}
+                <Text accessibilityRole="link" style={st.reviewer} onPress={() => sheet.set({ kind: "workers", id: approval.parent ?? session, worker: reviewing.by })}>
+                  {reviewing.name}
+                </Text>
+                {reviewing.waits ? " · waiting for you" : ""}
+              </>
+            ) : null}
           </>
         }
         detail={shown.detail}
@@ -242,15 +239,18 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
         ) : null}
         {waits ? null : (
           <View style={[st.actions, !reason && st.reverse]}>
-            <CardInput label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} />
+            {secureForm ? null : <CardInput label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} />}
             {reason ? (
               <DialogButton title={approval.action === "message" ? APPROVAL_WORDS.sendInstead : APPROVAL_WORDS.send} variant="default" size="card" onPress={deny} />
             ) : secureForm ? (
               <DialogButton title={shown.deny ?? APPROVAL_WORDS.deny} variant="secondary" size="card" onPress={deny} />
             ) : (
               <View style={st.buttonStack}>
-                {approval.grant ? (
-                  <DialogButton title={APPROVAL_WORDS.allowSession} variant="secondary" size="card" onPress={() => sign([...base, "allowSession"])} />
+                {grant ? (
+                  <View style={st.grant}>
+                    <DialogButton title={APPROVAL_WORDS.allowSession} variant="secondary" size="card" onPress={() => answer("allowSession")} />
+                    <Text style={st.grantTip}>{grant}</Text>
+                  </View>
                 ) : null}
                 <View style={[st.row, stack && st.stackReverse]}>
                   {!shown.noDeny ? (
@@ -259,7 +259,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
                     </View>
                   ) : null}
                   <View style={!stack && st.grow}>
-                    <DialogButton title={shown.allow ?? APPROVAL_WORDS.allowOnce} variant="default" size="card" onPress={allow} />
+                    <DialogButton title={shown.allow ?? APPROVAL_WORDS.allowOnce} variant="default" size="card" onPress={() => answer("allow")} />
                   </View>
                 </View>
               </View>
@@ -275,7 +275,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step, onHide }: { app
 /** How long a picked answer shows its checkmark before advancing, as the desktop's. */
 const COMMIT_MS = 300;
 
-/** Each question opens at its prompt, including when paging back to a saved answer. */
+/** Each question keeps its own words, marks and pick, so paging back and forth loses none of them. */
 function QuestionCard({ question, session, error, onDismiss, onHide }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void; onHide: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const stack = fontScale >= 1.3 || width < 340;
@@ -287,28 +287,33 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<(given: string) => void>(() => {});
   useEffect(() => () => void (timer.current && (clearTimeout(timer.current), picks.delete(key))), []);
+  const { items } = question;
+  const at = Math.min(state.page, items.length - 1);
   const keep = (next: Kept) => {
     kept.set(key, next);
     setState(next);
   };
-  const { items } = question;
-  const at = Math.min(state.at, items.length - 1);
   const item = items[at];
   if (!item) return null;
   const other = picked ?? item.field ?? null;
+  const given = state.answers[at];
+  const marks = shownMarks(item, given, state.marked[at]);
+  const typed = plainText(state.drafts[at] ?? shownParts(item, given, state.marked[at]));
+  const lit = typed.trim() ? -1 : pickedOf(item, given);
   const go = (answers: (Given | undefined)[]) => {
     if (timer.current) return;
     keep({ ...state, answers });
     void sendAnswers(session, question, answers);
   };
+  // The answers given so far as they stand now: one changed after paging back goes changed.
+  const givenAt = (i: number) => (state.answers[i] === undefined ? undefined : currentOf(items[i]!, state, i, question.held));
   const answer = (given: Given, picked = false) => {
     if (timer.current && !picked) return;
-    const answers = items.map((_, i) => (i === at ? given : state.answers[i]));
     // On to the first one still open, or the round goes.
-    const open = answers.findIndex((each) => each === undefined);
+    const round = answerRound(state, items.length, at, given, givenAt);
     setOther(null);
-    if (open >= 0) return keep({ ...state, at: open, answers, ...restored(items[open]!, null) });
-    go(answers);
+    if (round.open >= 0) return keep(round.kept);
+    go(round.answers);
   };
   const answered = state.answers.filter((each) => each !== undefined).length;
   // Back to any question answered so far, or on to the first one still open.
@@ -316,12 +321,12 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   const page = (to: number) => {
     if (timer.current || !reachable(to)) return;
     setOther(null);
-    keep({ ...state, at: to, ...restored(items[to]!, state.answers[to] ?? null) });
+    keep({ ...state, page: to });
   };
   const pick = (n: number) => {
     if (timer.current) return;
     haptic.select();
-    if (item.multiSelect) return keep({ ...state, marked: state.marked.includes(n) ? state.marked.filter((m) => m !== n) : [...state.marked, n].sort((a, b) => a - b) });
+    if (item.multiSelect) return keep({ ...state, marked: put(state.marked, at, marks.includes(n) ? marks.filter((m) => m !== n) : [...marks, n].sort((a, b) => a - b)) });
     if (item.options[n]!.field) return setOther(item.options[n]!.field!);
     setChosen(n);
     const label = item.options[n]!.label;
@@ -334,16 +339,16 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   };
   // The timer answers with the card as it is then, not as it was when picked.
   latest.current = (given) => answer(given, true);
-  const typed = state.typed.trim();
-  const ready = typed !== "" || state.marked.length > 0;
+  const now = currentOf(item, state, at, question.held);
+  const ready = now !== null;
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
-  const hasField = !question.held || Boolean(other || state.typed);
+  const hasField = !question.held || Boolean(other || typed);
   const trailing = (
     <>
       {items.length > 1 ? <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} /> : null}
       <CloseButton icon={ChevronDown} label={HIDE} onPress={onHide} />
-      {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} /> : null}
+      {!question.held ? <CloseButton label={items.length > 1 ? "Skip all" : QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => givenAt(i) ?? null))} /> : null}
     </>
   );
   return (
@@ -354,7 +359,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
           <View style={st.options}>
             {item.options.map((option, n) => {
               const look = optionLook(item, n);
-              const marked = n === chosen || (item.multiSelect && state.marked.includes(n));
+              const marked = chosen !== null ? n === chosen : item.multiSelect ? marks.includes(n) : n === lit;
               return (
                 <View key={`${n}:${option.label}`} style={[st.optionRow, stack && st.stack]}>
                   <Pressable
@@ -382,23 +387,25 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
         {hasField || item.multiSelect ? (
           <View style={[st.footer, (stack || !hasField) && st.stack]}>
             {hasField ? (
-              <CardInput
-                key={picked}
-                marker={pickable}
-                label={QUESTION_WORDS.answer}
-                placeholder={other ?? (pickable ? QUESTION_WORDS.answer : QUESTION_WORDS.typeHere)}
-                value={state.typed}
-                onChange={(t) => keep({ ...state, typed: t })}
-                autoFocus={picked !== null}
-                style={!stack && st.grow}
-              />
+              <View style={[st.row, !stack && st.grow]}>
+                <CardInput
+                  key={picked}
+                  marker={pickable}
+                  label={QUESTION_WORDS.answer}
+                  placeholder={other ?? (pickable ? QUESTION_WORDS.answer : QUESTION_WORDS.typeHere)}
+                  value={typed}
+                  onChange={(t) => keep({ ...state, drafts: put(state.drafts, at, t ? [t] : []) })}
+                  autoFocus={picked !== null}
+                  style={st.grow}
+                />
+              </View>
             ) : null}
             <DialogButton
               title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               variant={ready ? "default" : "secondary"}
               size="card"
               disabled={question.held && !ready}
-              onPress={() => (!question.held || ready) && answer(typed ? (question.held ? { parts: [typed], attachmentIds: [] } : typed) : markedLabels(item, state.marked))}
+              onPress={() => (!question.held || ready) && answer(now)}
             />
           </View>
         ) : null}
@@ -445,4 +452,8 @@ const st = StyleSheet.create({
   stack: { flexDirection: "column", alignItems: "stretch" },
   more: { flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(2), paddingHorizontal: space(4), paddingVertical: space(2.5), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
   moreText: { fontSize: 13, color: color.mutedForeground, flex: 1 },
+  reviewer: { color: color.link, fontWeight: fontWeight.medium },
+  grant: { gap: space(1) },
+  grantTip: { fontSize: 12, lineHeight: 16, color: color.mutedForeground },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: space(2), paddingHorizontal: space(4), paddingBottom: space(2) },
 });

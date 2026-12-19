@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 
-import { handoffMessage, type EvidenceName } from "../../../shared/feedback";
+import { going as onItsWay, handoffMessage, sendWords, type EvidenceName } from "../../../shared/feedback";
 import { openLink } from "../browser/links";
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
@@ -103,12 +103,12 @@ export function FeedbackBar() {
   const [marking, mark] = useState(false);
   const [listing, list] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const going = phase.at === "busy" || phase.at === "signin" || phase.at === "offline";
+  const going = onItsWay(phase);
   const markup = marking && !going && shot !== null;
   const names = sentNames(state).filter((name) => !state.left.includes(name));
   const primary = () =>
     phase.at === "error" && phase.withoutShot ? void sendFeedback(true) : phase.at === "write" || phase.at === "duplicate" || phase.at === "error" ? void sendFeedback() : undefined;
-  const sending = phase.at === "duplicate" ? (state.add ? `Add to #${phase.draft.duplicate}` : "Post as new") : phase.at === "error" ? (phase.withoutShot ? "Send without screenshot" : "Try again") : "Send";
+  const sending = sendWords(phase, state.add);
   return (
     <Dialog
       open={state.open}

@@ -8,7 +8,7 @@ import type { File, Scope } from "./Changes";
 
 export type Open =
   | { kind: "changes"; file?: File; scope?: Scope; fromTabs?: boolean }
-  | { kind: "file"; path: string; shut?: boolean; fromTabs?: boolean }
+  | { kind: "file"; path: string; line?: number; shut?: boolean; fromTabs?: boolean }
   | { kind: "notes"; note?: string; fromTabs?: boolean }
   | { kind: "files"; file?: string; at?: string; mac?: string; fromTabs?: boolean }
   | { kind: "background" | "plan" | "terminals" | "prs" | "sources"; fromTabs?: boolean }
@@ -23,6 +23,7 @@ export type Open =
   | { kind: "pr"; pr: Pr; fromTabs?: boolean; fromPrs?: boolean }
   | { kind: "pr-sign" | "pr-force"; power: Power; fromTabs?: boolean }
   | { kind: "mockup"; target: string; fromTabs?: boolean }
+  | { kind: "attachment"; file: { id: string; name: string; mime: string }; fromTabs?: boolean }
   | { kind: "workers"; agent?: string; worker?: string; fromTabs?: boolean }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */

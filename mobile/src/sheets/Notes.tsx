@@ -5,7 +5,8 @@ import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, splitHead, splitNoteBody, UNTITLED_NOTE, written } from "../../../app/shared/notes";
+import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, splitHead, splitNoteBody, UNTITLED_NOTE, written, modelArgs, noteChatModel } from "../../../app/shared/notes";
+import { asGroups } from "../../../app/shared/session/model";
 import { type Project } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import { Bug, Chat, Chats, ChevronDown, ChevronLeft, ChevronRight, DotsHorizontal, EditPencil, ImageSquare, ListBullets, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
@@ -13,7 +14,7 @@ import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { signed } from "../act/act";
 import { macNow } from "../link";
-import { lists } from "../mac/mac";
+import { computers, lists } from "../mac/mac";
 import { Choice } from "../settings/parts";
 import { forMac, newId } from "../compose/state";
 import { keepImage, ThreadImage } from "../thread/Image";
@@ -66,25 +67,34 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
   // All when the kept one is gone (the project removed).
   const project = saved === "" || projects.some((each) => each.id === saved) ? saved : ALL;
   // null: the computer hasn't said its projects yet.
-  const ids = !home || project === "" ? [""] : project !== ALL ? [project] : ready ? projects.map((each) => each.id) : null;
+  const ids = !home || project === "" ? [""] : project !== ALL ? [project] : ready ? [...projects.map((each) => each.id), ""] : null;
   const chat = async (note: string, name: string, had: string | null) => {
     if (onChat) return onChat(note, name, had);
     if (had) {onClose(); onOpen?.(had, name); return;}
     const computer = macNow();
     const where = open?.project ? ["--project", open.project] : [];
-    const reply = await forMac().run(["models", ...where]);
-    if (macNow() !== computer) return Alert.alert("The computer changed. Open the note again.");
-    const group = reply.groups?.find((g: {unavailable?: string; models: unknown[]}) => !g.unavailable && g.models?.length);
-    if (!group) return Alert.alert("No model is available on this computer.");
-    const result = await signed(["note", id, "chat", note, newId(), "--backend", group.provider, "--model", group.models[0].id, ...where]);
+    // As desktop's: a chat's note runs on its chat's model; Home's on the project's own, else the pick kept there,
+    // else its last chat's, else the first offered.
+    let pick: string[] = [];
+    if (home) {
+      const reply = await forMac().run(["models", ...where, "--older"]);
+      if (macNow() !== computer) return Alert.alert("The computer changed. Open the note again.");
+      const now = lists.get();
+      const model = reply.ok ? noteChatModel(open?.project ?? "", now.projects, computers.get()[computer]?.picks, now.rows, asGroups(reply.groups ?? [])) : null;
+      if (!model) return Alert.alert("No model is available on this computer.");
+      pick = modelArgs(model);
+    }
+    const result = await signed(["note", id, "chat", note, newId(), ...pick, ...where]);
     if (!result.ok) return Alert.alert(failure(result));
     onClose(); onOpen?.(String(result.chat), name);
   };
-  // In one project New note makes it there; with All projects it asks which.
+  // In one project New note makes it there; with All projects it asks which (or goes to no project when none exist).
   const into = (then: (project: string) => void) => {
     // A chat's notes are in its own scope: no project is named.
     if (!home || project !== ALL) return then(home ? project : "");
-    void picker({ title: NOTE_WORDS.newIn, options: projects.map((each) => each.name) }).then((at) => at !== null && projects[at] && then(projects[at].id));
+    if (!projects.length) return then("");
+    const choices = [...projects.map((each) => ({ id: each.id, name: each.name })), { id: "", name: "Chats without a project" }];
+    void picker({ title: NOTE_WORDS.newIn, options: choices.map((each) => each.name) }).then((at) => at !== null && choices[at] && then(choices[at].id));
   };
   const dirtyRef = useRef(false);
   const close = () => {

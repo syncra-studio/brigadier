@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
+import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
+import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../shared/session/start";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
+import { pickedLine, pickRow, pickState } from "../../../shared/session/picks";
 import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
@@ -13,7 +15,7 @@ import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
 import { threadSource } from "../daemon";
 import { useStart } from "../home/start";
-import { errorText, run, store } from "../onboarding/api";
+import { errorText, run } from "../onboarding/api";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "./set-up";
 import { useRefusal } from "./notices";
@@ -65,59 +67,21 @@ export function ModelLine({ row, className }: { row: object; className?: string 
   );
 }
 
-/** A model's pick, by session, until Rust's line for it is in [D76]: `agent` names another agent picked. */
-type Pick = { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null };
-const picks = store<ReadonlyMap<string, Pick>>(new Map());
-const pick = (id: string, line: Pick | null) => {
-  const next = new Map(picks.get());
-  if (line) next.set(id, line);
-  else next.delete(id);
-  picks.set(next);
-};
+const { picks, pick, settle } = pickState(threadSource);
 
-const settling = new Map<string, Promise<void>>();
-export const modelSetSettled = (id: string) => settling.get(id) ?? Promise.resolve();
-function trackSet(id: string, task: Promise<unknown>) {
-  const prev = settling.get(id) ?? Promise.resolve();
-  const next = prev.then(() => task).then(() => {}, () => {});
-  settling.set(id, next);
-  void next.finally(() => { if (settling.get(id) === next) settling.delete(id); });
-}
+export { modelSetSettled };
 
-export const useModelPick = (id: string) => picks.use().has(id);
-
-/**
- * A pick Rust took: its pending line goes for good once Rust's row with its op is in the thread, so a row paged out later
- * never brings it back at the bottom [D92].
- */
-function settle(id: string, op: string) {
-  const has = () => threadSource.get()?.items.some((item) => "op" in item && item.op === op) === true;
-  const done = () => {
-    stop();
-    clearTimeout(timer);
-    if (picks.get().get(id)?.op === op) pick(id, null);
-  };
-  const stop = threadSource.subscribe(() => has() && done());
-  // shortcut: a pick Rust draws no row for (no model known before it) goes after 3s; drop once `set` says whether it drew one.
-  const timer = setTimeout(done, 3000);
-  if (has()) done();
-}
+export const useModelPick = (id: string) => useSyncExternalStore(picks.subscribe, picks.get).has(id);
 
 /** The divider a model pick leaves, drawn at once where the user is until Rust's row with its op takes its place [D76, D124]. */
 export function PendingModelLine({ id }: { id: string }) {
-  const line = picks.use().get(id);
+  const line = useSyncExternalStore(picks.subscribe, picks.get).get(id);
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  if (!line || session?.id !== id || session.items.some((item) => "op" in item && item.op === line.op)) return null;
+  const item = pickRow(line, id, session);
+  if (!item) return null;
   return (
     <div className="pt-2">
-      {line.agent ? (
-        <SwitchDivider
-          change={{ id: line.op, turnId: "", kind: "switch", state: "next", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort }}
-          logo={modelLists.last()?.find((group) => group.provider === line.backend)?.mark}
-        />
-      ) : (
-        <ChangeLine item={{ id: line.op, turnId: "", kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: session.turns.some((turn) => turn.status === "running") }} />
-      )}
+      {item.kind === "switch" ? <SwitchDivider change={item} logo={modelLists.last()?.find((group) => group.provider === line?.backend)?.mark} /> : item.kind === "line" && <ChangeLine item={item} />}
     </div>
   );
 }
@@ -126,7 +90,7 @@ export function PendingModelLine({ id }: { id: string }) {
 export const askModel = new EventTarget();
 
 /** The session's model, by name, and what its CLI says of its retiring, for the rail (D487); none when it says nothing. */
-export type Retiring = { name: string; at: number | null; to: string | null };
+export type { Retiring };
 const retiring = new Map<string, Retiring>();
 const told = new EventTarget();
 export const useRetiring = (id: string): Retiring | undefined =>
@@ -223,9 +187,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const value = real ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
 
   // What the list says of the model it runs, for the rail; another of its models names the suggested one.
-  const models = groups?.find((group) => group.provider === shown?.provider)?.models;
-  const current = models?.find((model) => model.id === shown?.model);
-  const named = current?.retiring ? { name: current.name, at: current.retiring.at, to: models?.find((model) => model.id === current.retiring?.to)?.name ?? current.retiring.to } : undefined;
+  const named = retiringOf(groups, shown);
   useEffect(() => {
     const was = retiring.get(id);
     if (was?.name === named?.name && was?.at === named?.at && was?.to === named?.to) return;
@@ -236,13 +198,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
 
   const login = pending?.account !== undefined && pending.choice.provider === row?.backend ? accountId(own, pending.account) : loginOf(row, own);
   const currentLogin = accountId(own, row?.account ?? "");
-  const loginName = (account: string, provider = row?.backend ?? "") => {
-    const target = allAccounts?.find((each) => each.name === provider && each.accounts);
-    const choices = target ? accountChoices(target) : [];
-    const who = choices.find((each) => each.value === accountId(target, account))?.label ?? (provider === row?.backend ? maskEmails(row?.account_label ?? "") : "");
-    const label = groups?.find((group) => group.provider === provider)?.label ?? provider;
-    return who ? `${who} (${label})` : label;
-  };
+  const loginName = (account: string, provider?: string) => nameLogin(allAccounts, groups, row, account, provider);
   /** A model, or `account`, another login of the chat's agent or another provider; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
     // Any newer pick outdates a look still on its way.
@@ -252,17 +208,8 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     const op = newId();
     setPending({ op, choice, account: chosenAccount });
     setError(null);
-    const named = groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
-    // Its own login picked back only cancels the login picked, as a model pick back to its agent does.
-    const back = choice.provider === row?.backend && chosenAccount !== undefined && accountId(own, chosenAccount) === currentLogin;
-    const line = chosenAccount !== undefined && !back
-      ? { op, from: loginName(login), to: named, agent: loginName(chosenAccount, choice.provider), backend: choice.provider, effort: choice.effort }
-      : pickLine(groups, back && row ? { ...row, picked: null } : row, choice, op);
-    // The same model on the same login, only its effort or Fast changed: no line, and one still on its way stays.
-    const target = allAccounts?.find((each) => each.name === choice.provider && each.accounts);
-    const sameLogin = chosenAccount === undefined || accountId(target, chosenAccount) === accountId(target, pending?.account ?? picked?.account ?? row?.account ?? "");
-    const sameModel = sameLogin && real?.provider === choice.provider && real.model === choice.model;
-    if (line && !sameModel) pick(id, line);
+    const line = pickedLine({ groups, row, accounts: allAccounts, choice, op, account: chosenAccount, held: pending });
+    if (line) pick(id, line);
     trackSet(id, run(setArgs(id, choice, op, chosenAccount)).then(() => settle(id, op), (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));
@@ -323,9 +270,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
 
   useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
-  const pickedLabel = picked
-    ? (picked.to_label ? maskEmails(picked.to_label) : picked.account != null ? loginName(picked.account, picked.backend) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))
-    : null;
+  const pickedLabel = pickedName(row, groups, loginName);
   return (
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}

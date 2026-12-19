@@ -3,9 +3,8 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle } from "@expo/ui/swift-ui";
-import { accessibilityLabel, aspectRatio, frame, resizable } from "@expo/ui/swift-ui/modifiers";
 import { projectInitials } from "../../../app/shared/rows";
+import { type GLYPHS, iconOf } from "../../../app/shared/sidebar";
 import { INBOX, type Space } from "../../../app/shared/spaces";
 import {
   BarChart, Bell, Bolt, Bug, Chat, Code, ComposeEditSquare, Cursor, Desktop, Document, Folder, Globe, House, Key,
@@ -13,17 +12,15 @@ import {
 } from "../../../app/ui/src/icons";
 import { Camera, Images, Lock, MapPin, Mic } from "../../../app/ui/src/icons/browser";
 import { DialogButton } from "../Button";
-import { DeskLabel } from "../desk";
 import { Glass, ToastLayer } from "../Glass";
 import { haptic } from "../haptics";
-import type { ListedProject } from "../mac/mac";
 import { color, fontWeight, opacity, shadow, space as sp } from "../theme";
 import { archived, noted, undoArchive } from "./actions";
-import { INBOX_SPACE, spaceTintColor, useInboxLook } from "./ground";
+import { spaceTintColor } from "./ground";
 import { LogoImage, useLogo } from "./rows";
-import { setView, type View as ListView } from "./view";
 
-export const SPACE_GLYPHS: Record<string, React.ComponentType<{ width?: number; height?: number; color?: string }>> = {
+/** Our icons a space can wear, by the shared names (shared/sidebar.ts GLYPHS). */
+export const SPACE_GLYPHS: Record<(typeof GLYPHS)[number], React.ComponentType<{ width?: number; height?: number; color?: string }>> = {
   House, Star, Bolt, Lightbulb, Sparkle, Globe, MapPin, Pin,
   Code, Terminal, Tools, Bug, Nodes, Plug, Storage, Desktop,
   Chat, Bell, Document, Folder, Tag, BarChart, Images, Camera,
@@ -38,19 +35,20 @@ const SLOT_STEP = SLOT_W + SLOT_GAP;
  *  own icon is the tray (`filled` where it's the one showing); with no colour its icon stands bare, `bare` its size then. */
 export function SpaceMark({ space, size = 20, filled, bare = Math.round(size * 0.9) }: { space: Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string }; size?: number; filled?: boolean; bare?: number }) {
   const icon = space.icon;
-  const logo = useLogo(space.id !== undefined && icon?.startsWith("image:") ? { id: space.id, icon, mac: space.mac } : undefined);
+  const { kind, value } = iconOf(icon);
+  const logo = useLogo(space.id !== undefined && kind === "image" ? { id: space.id, icon, mac: space.mac } : undefined);
   if (logo) return <LogoImage logo={logo} size={size} />;
-  if (icon?.startsWith("emoji:")) {
+  if (kind === "emoji") {
     return (
       <View style={[s.badge, { width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: color.fill }]}>
-        <Text style={{ fontSize: Math.round(size * 0.78), lineHeight: size, textAlign: "center" }}>{icon.slice(6)}</Text>
+        <Text style={{ fontSize: Math.round(size * 0.78), lineHeight: size, textAlign: "center" }}>{value}</Text>
       </View>
     );
   }
   const tile = spaceTintColor(space);
   const rad = Math.round(size * 0.28);
   const inbox = space.id === INBOX.id;
-  const Glyph = (icon?.startsWith("glyph:") ? SPACE_GLYPHS[icon.slice(6)] : undefined) ?? (inbox ? (filled ? TrayFilled : Tray) : undefined);
+  const Glyph = (kind === "glyph" ? SPACE_GLYPHS[value as keyof typeof SPACE_GLYPHS] : undefined) ?? (inbox ? (filled ? TrayFilled : Tray) : undefined);
   if (Glyph && inbox && space.colour == null) return <Glyph width={bare} height={bare} color={color.foreground} />;
   if (Glyph) {
     const g = Math.round(size * 0.62);
@@ -81,16 +79,16 @@ function DockSlotIcon({ index, progress, children }: { index: number; progress: 
   return <Reanimated.View style={anim}>{children}</Reanimated.View>;
 }
 
-export type DockSpace = { key: string; space: Space; waiting: number };
+/** A space in the dock; `attention`: one of its chats needs you, failed or has news (shared attentionOf). */
+export type DockSpace = { key: string; space: Space; attention: boolean };
 
 /**
  * Floating Liquid Glass Space switcher positioned above iOS 26's bottom search bar:
- * A Reanimated active capsule glides smoothly at 120fps under Inbox + each Space icon as you swipe or tap.
+ * A Reanimated active capsule glides smoothly at 120fps under each Space icon as you swipe or tap.
  */
 export function SpaceDock({
   active,
   progress,
-  inboxWaiting,
   spaces,
   onPick,
   onLongPressSpace,
@@ -99,7 +97,6 @@ export function SpaceDock({
 }: {
   active: string;
   progress: SharedValue<number>;
-  inboxWaiting: number;
   spaces: readonly DockSpace[];
   onPick: (key: string) => void;
   onLongPressSpace?: (key: string) => void;
@@ -107,44 +104,23 @@ export function SpaceDock({
   onCompose?: () => void;
 }) {
   const strip = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const activeIdx = active === INBOX_SPACE ? 0 : spaces.findIndex((item) => item.key === active) + 1;
+  const activeIdx = spaces.findIndex((item) => item.key === active);
   useEffect(() => {
     if (activeIdx >= 0) strip.current?.scrollTo({ x: Math.max(0, activeIdx * SLOT_STEP - 60), animated: true });
   }, [activeIdx]);
 
-  const maxIdx = spaces.length;
+  const maxIdx = spaces.length - 1;
   const indicatorStyle = useAnimatedStyle(() => {
     const clamped = Math.max(0, Math.min(maxIdx, progress.value));
     return { transform: [{ translateX: clamped * SLOT_STEP }] };
   });
 
-  const onInbox = active === INBOX_SPACE;
-  const inbox = useInboxLook();
   return (
     <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.wrap}>
       <View pointerEvents="box-none" style={s.row}>
         <Glass style={s.pill}>
           <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
             <Reanimated.View pointerEvents="none" style={[s.activePill, indicatorStyle]} />
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityLabel={inbox.name}
-              accessibilityState={{ selected: onInbox }}
-              onPress={() => {
-                if (!onInbox) haptic.select();
-                onPick(INBOX_SPACE);
-              }}
-              style={({ pressed }) => [s.slot, pressed && s.slotPressed]}
-            >
-              <DockSlotIcon index={0} progress={progress}>
-                <SpaceMark space={inbox} filled={onInbox} />
-              </DockSlotIcon>
-              {!onInbox && inboxWaiting > 0 ? (
-                <View style={s.countBadge}>
-                  <Text style={s.countText}>{inboxWaiting > 9 ? "9+" : inboxWaiting}</Text>
-                </View>
-              ) : null}
-            </Pressable>
             {spaces.map((item, idx) => {
               const selected = active === item.key;
               return (
@@ -165,10 +141,10 @@ export function SpaceDock({
                   delayLongPress={320}
                   style={({ pressed }) => [s.slot, pressed && s.slotPressed]}
                 >
-                  <DockSlotIcon index={idx + 1} progress={progress}>
+                  <DockSlotIcon index={idx} progress={progress}>
                     <SpaceMark space={item.space} size={20} />
                   </DockSlotIcon>
-                  {!selected && item.waiting > 0 ? <View style={s.dot} /> : null}
+                  {!selected && item.attention ? <View style={s.dot} /> : null}
                 </Pressable>
               );
             })}
@@ -211,32 +187,6 @@ export function SpaceWelcomeCard({ space, onNewChat, onAddProject }: { space: Sp
         <DialogButton title="Add project" variant="soft" size="sm" onPress={onAddProject} />
       </View>
     </View>
-  );
-}
-
-export function ListViewMenu({ v, projects, counts }: { v: ListView; projects: readonly ListedProject[]; counts: ReadonlyMap<string, number> }) {
-  return (
-    <Host matchContents>
-      <Menu label={<UIImage assetName="Desk/SettingsSlider" size={13} color={color.faintForeground} modifiers={[resizable(), aspectRatio({ contentMode: "fit" }), frame({ width: 13, height: 13 })]} />} modifiers={[accessibilityLabel("View")]}>
-        <UISection title="Organize">
-          <Toggle label="By projects" isOn={v.grouping === "projects"} onIsOnChange={() => (haptic.select(), setView({ grouping: "projects" }))} />
-          <Toggle label="By chats" isOn={v.grouping === "sessions"} onIsOnChange={() => (haptic.select(), setView({ grouping: "sessions" }))} />
-        </UISection>
-        <UISection title="Sort by">
-          <Toggle label="Your last message" isOn={v.sort === "sent"} onIsOnChange={() => (haptic.select(), setView({ sort: "sent" }))} />
-          <Toggle label="Last activity" isOn={v.sort === "updated"} onIsOnChange={() => (haptic.select(), setView({ sort: "updated" }))} />
-        </UISection>
-        <Menu label={<DeskLabel title="Show" icon="Eye" />}>
-          {projects.map((p) => {
-            const key = `${p.mac}:${p.id}`;
-            const on = !v.hidden.includes(key);
-            return <Toggle key={key} label={`${p.name} · ${counts.get(key) ?? 0}`} isOn={on} onIsOnChange={() => (haptic.select(), setView({ hidden: on ? [...v.hidden, key] : v.hidden.filter((each) => each !== key) }))} />;
-          })}
-          <Toggle label={`Chats without a project · ${counts.get("__none__") ?? 0}`} isOn={!v.hideChats} onIsOnChange={() => (haptic.select(), setView({ hideChats: !v.hideChats }))} />
-          {v.hidden.length || v.hideChats ? <UIButton label="Show all" onPress={() => (haptic.select(), setView({ hidden: [], hideChats: false }))} /> : null}
-        </Menu>
-      </Menu>
-    </Host>
   );
 }
 
@@ -289,8 +239,6 @@ const s = StyleSheet.create({
   slot: { width: SLOT_W, height: 36, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   slotPressed: { opacity: 0.72 },
   dot: { position: "absolute", top: 5, right: 6, width: 6, height: 6, borderRadius: 3, backgroundColor: color.link },
-  countBadge: { position: "absolute", top: 3, right: 3, minWidth: 15, height: 15, borderRadius: 8, paddingHorizontal: 3, backgroundColor: color.link, alignItems: "center", justifyContent: "center" },
-  countText: { fontSize: 9, fontWeight: fontWeight.semibold, color: color.primaryFg },
   compose: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   composePressed: { opacity: 0.75 },
   welcome: { alignItems: "center", justifyContent: "center", paddingTop: 96, paddingHorizontal: 28, gap: 14 },

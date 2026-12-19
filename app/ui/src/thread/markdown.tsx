@@ -4,9 +4,9 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { marked, type TokensList } from "marked";
 
-import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, nestUnderItems, type Node, remarkRefs, textOf } from "../../../shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, fenceMeta, fenceOf, nestUnderItems, type Node, openFence, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../shared/markdown";
 import { SessionOfThread } from "../accounts/limit";
-import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming, VIDEO_FILE } from "../components/thread/image";
+import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming } from "../components/thread/image";
 import { Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
 import { Diagram } from "./diagram";
@@ -42,13 +42,6 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
       ),
     [tokens],
   );
-  const withDefinitions = (raw: string) => {
-    if (!definitions.length) return raw;
-    // marked keys them lower-cased with runs of whitespace as one space.
-    const named = raw.toLowerCase().replace(/\s+/g, " ");
-    const used = definitions.filter(([label]) => named.includes(label)).map(([, line]) => line);
-    return used.length ? `${raw}\n\n${used.join("\n")}` : raw;
-  };
   // Each heading gets GitHub's id, counted over the whole text, not one block; a nested text (a draft) counts its own.
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -86,7 +79,7 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
           // A fence still being written is left as it is: closing marks inside it would show as its text.
           const open = n === tail && openFence(token.raw);
           const raw = n === tail && !open ? settle(token.raw) : token.raw;
-          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw)} keep={`${keep}:${n}`} chip={chip} open={open} chunks={mine} />;
+          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw, definitions)} keep={`${keep}:${n}`} chip={chip} open={open} chunks={mine} />;
         })}
       </div>
     </Streaming>
@@ -213,27 +206,6 @@ function Img({ src, keep, ...image }: { src?: string; alt?: string; title?: stri
   return <ImageWords src={src} alt={image.alt} onOpen={local && files ? () => files.open(local) : undefined} />;
 }
 
-/**
- * A reply's last block while it's still written: a mark it opened and hasn't closed yet (code, bold, italics, a
- * link's address) is closed, and a half-written image is held back, so neither ever shows raw [D520].
- */
-function settle(raw: string) {
-  // Its address may be in `<>`, or hold its own brackets: `<a (1).png>`, `a(1).png`.
-  const text = raw.trimEnd().replace(/(\*\*|`)$/, "").replace(/!\[[^\]\n]*(\]$|\]\((<[^>\n]*>?|([^()\n]|\([^()\n]*(\)|$))*))?$/, "").trimEnd();
-  const odd = (mark: RegExp) => (text.match(mark)?.length ?? 0) % 2 === 1;
-  const bold = odd(/`/g) ? `${text}\`` : odd(/\*\*/g) ? `${text}**` : text;
-  // A lone `*` opening italics on the last line; one before a space is a bullet or a times sign.
-  const line = bold.slice(bold.lastIndexOf("\n") + 1).replace(/\*\*/g, "");
-  const closed = /(^|[\s(])\*(?=\S)[^*]*$/.test(line) && (line.match(/\*/g)?.length ?? 0) % 2 === 1 ? `${bold}*` : bold;
-  return /\[[^\]]*\]\([^)]*$/.test(closed) ? `${closed})` : closed;
-}
-
-/** Whether a block ends inside a fence it opened: its code is still arriving. */
-function openFence(raw: string): boolean {
-  const codeAt = fenceWalk();
-  return raw.trimEnd().split("\n").map(codeAt).at(-1) !== null;
-}
-
 // A `file:` address is kept for an image and for a link, which draws as the file's ref (Anchor), never as a place to go.
 const imageFiles = (url: string, key: string) => ((key === "src" || key === "href") && /^file:/i.test(url) ? url : defaultUrlTransform(url));
 const keepChips = (url: string, key: string) => (url.startsWith("chip:") ? url : imageFiles(url, key));
@@ -351,17 +323,14 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
       ),
   }),
   pre: ({ node, children }) => {
-    const code = (node as Node | undefined)?.children?.[0];
-    if (code?.tagName !== "code") return <pre>{children}</pre>;
-    const classes = Array.isArray(code.properties?.className) ? (code.properties.className as string[]) : [];
-    const language = classes.find((name) => name.startsWith("language-"))?.slice("language-".length) ?? "";
-    // Its text whole, as a chunk still fading wraps some of it in a span (the phone's fenceIn reads it so too).
-    const text = textOf(code);
+    const read = fenceMeta(node as Node | undefined);
+    if (!read) return <pre>{children}</pre>;
+    const { language, meta, text } = read;
     // Keyed by where the code starts, so two code blocks in one list keep their own fold.
-    const at = `${keep}:${code.position?.start.offset ?? 0}`;
+    const at = `${keep}:${(node as Node).children![0]!.position?.start.offset ?? 0}`;
     // Still being written: no copy of half its text, and a card's JSON isn't shown raw while it arrives [D520].
     const live = openEnd.current >= 0 && (node?.position?.end.offset ?? 0) >= openEnd.current;
-    const fence = fenceOf(language, code.data?.meta, text, live);
+    const fence = fenceOf(language, meta, text, live);
     const said = text.replace(/\n$/, "");
     // Something to post, as it will look: its markdown drawn in the draft, copied as written [D446].
     if (fence.kind === "preview") {

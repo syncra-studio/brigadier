@@ -22,6 +22,7 @@ import { type Account, type SwitchAgent, accountChats, readAccounts, refreshProv
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, activeLimits, primaryLimit } from "./usage";
 import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, atLimit, SWITCH_ASKS, accountName, activePlan, inUseOf, visibleAccounts } from "../../../shared/accounts";
+import { usable } from "../../../shared/accounts-ui";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
@@ -83,7 +84,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
     .filter((each) => {
       if (!each.path || each.enabled === false) return false;
       const acc = accounts.agents?.find((item) => item.name === each.name);
-      return each.signed_in === true || visibleAccounts(acc).some((row) => row.check.signed_in === true && row.check.kept_apart !== false);
+      return each.signed_in === true || visibleAccounts(acc).some(usable);
     })
     .map((each) => each.label);
 

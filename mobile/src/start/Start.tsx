@@ -29,7 +29,7 @@ import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
 import { ProjectBadge } from "../lists/rows";
 import { Glass, useUnderSheet } from "../Glass";
 import { haptic } from "../haptics";
-import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
+import { BrigadierMark } from "../BrandMark";
 import { ProviderMark } from "../compose/KindIcons";
 import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from "../../../app/shared/session/composer";
 import { PlusButton, PlusSheet } from "../compose/Plus";
@@ -45,12 +45,12 @@ import { Field, Link, type Named, named, partsOf, st as cs, Tile } from "../comp
 import { type Command, Commands, Mentions, OVERNIGHT, useCommands, useMenu, usePlaced } from "../compose/Menus";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
-import { canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
+import { type Attachment, canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
 import { computers, lists, showProject } from "../mac/mac";
-import { activeSpace, INBOX_SPACE, pageTint } from "../lists/ground";
-import { findSpaceFor } from "../lists/layout";
 import { color, fontWeight, opacity, space, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
+import { scratch, useTint } from "./tint";
+import { AttachmentSheet } from "../thread/Attachment";
 import { again, begin, discard, starts, textOf } from "./starting";
 import { ModelSheet } from "../compose/ModelSheet";
 import { Switch, TopFade } from "../kit";
@@ -66,11 +66,11 @@ const filesOf = (draft: Pick<Draft, "parts" | "attachmentIds"> | undefined): Fil
 /** `onProject`: another project picked on the page, or none (a chat of its own), as the desktop's project pill [D47]. */
 export function Start({ project, folder, name, onStarted, onProject, paired, onConnect }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void; onProject: (picked: { id: string; name: string } | null) => void; paired: { macs: Mac[]; status: Record<string, Status> }; onConnect: (mac: Mac) => void }) {
   const { run, drafts, unsaved, uncertain, files: fileStore, models } = forMac();
-  // Home's files are the device's for every project, kept under bare `@home` as the desktop's [D50].
+  // Home's files are kept under bare `@home` as the desktop's [D50]; its tiles are this project's draft's.
   const home = useSyncExternalStore(fileStore.owners.subscribe, () => fileStore.of(HOME_DRAFT));
   const readyNow = () => fileStore.of(HOME_DRAFT).tiles.filter((each) => fileStore.of(HOME_DRAFT).all.get(each)?.state === "ready");
   const key = project ? `${HOME_DRAFT}:${project}` : HOME_DRAFT;
-  const place = project ? ["--project", project] : folder ? ["--cwd", folder] : ["--scratch"];
+  const place = project ? ["--project", project] : folder ? ["--cwd", folder] : scratch();
   const { at, ride } = useHeldKeyboard(useLift());
   // Under the see-through header, as the thread's: the hero keeps below it.
   const top = useSafeAreaInsets().top;
@@ -122,10 +122,19 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const keep = (entry: (typeof held)[number]) => begin(macNow(), key, { project, folder, name }, entry, false);
 
   useEffect(() => {
+    fileStore.sent(HOME_DRAFT);
     fileStore.restore(HOME_DRAFT, files$.current.ids);
     fileStore.load(HOME_DRAFT);
-    void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && ((named$.current = saved.parts.filter(named)), put(plainText(saved.parts), filesOf(saved))));
+    void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && ((named$.current = saved.parts.filter(named)), put(plainText(saved.parts), filesOf(saved)), fileStore.restore(HOME_DRAFT, saved.attachmentIds)));
   }, []);
+  // A tile ready or taken away is kept with the draft, once Rust's draft is in; not on mount, before its tiles are listed.
+  const ready = home.tiles.filter((each) => home.all.get(each)?.state === "ready").join();
+  const shownReady = useRef(ready);
+  useEffect(() => {
+    if (shownReady.current === ready) return;
+    shownReady.current = ready;
+    if (drafts.draftOf(key) && !submitted.current) drafts.keepDraft(run, key, draftNow());
+  }, [ready]);
   // A read or save refused while away goes now, as the session composer does.
   useEffect(() => {
     if (connected && unsaved.delete(key)) drafts.resyncDraft(run, key);
@@ -209,6 +218,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const [overnight, setOvernight] = useState(false);
   // The + sheet: attachments, then the level and Overnight, kept on this page and sent with the start [D50 D76].
   const [plusOpen, setPlusOpen] = useState(false);
+  const [viewing, setViewing] = useState<Attachment | null>(null);
   const [greeting] = useState(() => HOME_WORDS.greeting(new Date().getHours()));
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
@@ -286,7 +296,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   // Why Start waits, in the desktop's words for its Send.
   const uploading = home.tiles.some((each) => home.all.get(each)?.state !== "ready" && home.all.get(each)?.state !== "failed");
   // With no connection a chat starts from what the phone holds: a project's new or existing worktree needs the computer's branches.
-  const waits = !connected && project && !isFolderProject && workIn !== "local" ? COMPOSER_WORDS.reconnecting : localHolder ? `${localHolder.title || "Another chat"} works in the local checkout.` : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && !isFolderProject && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
+  const images = model?.images === false && home.tiles.some((each) => home.all.get(each)?.state === "ready" && home.all.get(each)!.mime.startsWith("image/"));
+  const waits = !connected && project && !isFolderProject && workIn !== "local" ? COMPOSER_WORDS.reconnecting : localHolder ? `${localHolder.title || "Another chat"} works in the local checkout.` : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : images ? COMPOSER_WORDS.noImages : project && !isFolderProject && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
   const off = blank || !choice || waits !== undefined;
   const inside = others.find((each) => each.path === worktree);
   const branch = workIn === "local" ? (switching ?? repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
@@ -331,19 +342,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   const under = useUnderSheet();
-  const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
-  const bg = useSyncExternalStore(computers.subscribe, () => {
-    const pk = macNow();
-    if (project) return pageTint(findSpaceFor(pk, project, null));
-    if (spaceKey !== INBOX_SPACE) {
-      const at = spaceKey.indexOf(":");
-      if (at > 0) {
-        const sp = computers.get()[spaceKey.slice(0, at)]?.spaces.find((s) => s.id === spaceKey.slice(at + 1));
-        if (sp) return pageTint(sp);
-      }
-    }
-    return pageTint(findSpaceFor(pk, null, null));
-  });
+  const bg = useTint(project);
   const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
@@ -354,7 +353,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       <Pressable style={{ flex: 1, paddingTop: head }} onPress={Keyboard.dismiss} accessible={false} onLayout={({ nativeEvent: { layout } }) => (room.value = layout.height)}>
         <Reanimated.View style={[st.hero, rise]}>
           <View style={st.heroBody} onLayout={({ nativeEvent: { layout } }) => (tall.value = layout.height)}>
-            <BrigadierMark className="size-16 text-foreground" />
+            <BrigadierMark size={space(16)} />
             <Text style={st.heroText}>{greeting}</Text>
           </View>
         </Reanimated.View>
@@ -435,7 +434,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             <View style={cs.tiles}>
               {home.tiles.map((each) => {
                 const file = home.all.get(each);
-                return <Tile key={each} owner={HOME_DRAFT} file={file ?? { id: each, name: "Loading…", mime: "", state: "uploading" }} onOpen={() => {}} onRemove={() => fileStore.remove(HOME_DRAFT, each)} />;
+                return <Tile key={each} owner={HOME_DRAFT} file={file ?? { id: each, name: "Loading…", mime: "", state: "uploading" }} onOpen={() => setViewing(file ?? null)} onRemove={() => fileStore.remove(HOME_DRAFT, each)} />;
               })}
             </View>
           ) : null}
@@ -465,11 +464,11 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         </Glass>
         {plusOpen ? (
           <PlusSheet
-            onClose={() => setPlusOpen(false)}
+            onClose={() => (setPlusOpen(false), levelOf.cancel())}
             onPhotos={photos}
             onPhoto={(picked) => add([picked])}
             onFiles={documents}
-            onPaste={() => void pasteClipboard(HOME_DRAFT, choice?.provider).then((text) => text && put(words$.current + text))}
+            onPaste={() => void pasteClipboard(HOME_DRAFT, choice?.provider).then((text) => text && typed(words$.current + text))}
             level={agent && levels.length > 0 ? levelOf : null}
             night={{ on: overnight, disabled: !connected, toggle: () => setOvernight(!overnight) }}
             listed={commands}
@@ -478,6 +477,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             onChat={(chat) => insert({ kind: "mention", id: chat.id, type: "chat", label: chat.label })}
           />
         ) : null}
+        {viewing ? <AttachmentSheet owner={HOME_DRAFT} file={viewing} onClose={() => setViewing(null)} /> : null}
         {modelOpen && groups ? <ModelSheet groups={groups} value={choice ?? { provider: agent?.provider ?? "", model: "", effort: null }} accounts={accounts} logins={logins} on={on} onLogin={login} onPick={pickChoice} onClose={() => setModelOpen(false)} /> : null}
       </SafeAreaView>
       </Reanimated.View>

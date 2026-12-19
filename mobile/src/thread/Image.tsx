@@ -10,11 +10,13 @@ import { ActivityIndicator, Alert, FlatList, Image as Native, type ImageStyle, M
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { imageWidthBucket } from "../../../app/shared/markdown";
 import { A2UI_WORDS } from "../../../app/shared/words";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
-import { lists, thread } from "../mac/mac";
+import { lists } from "../mac/mac";
+import { useThreadSession } from "./session-context";
 import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { asFile, forgetImage, imageBase64, imageUri, keepImage, peekImageUri } from "./image-cache";
@@ -63,7 +65,7 @@ export type Picture = { owner?: string | null; attachment: string; mime?: string
 
 /** Loads a picture from the disk cache or Mac, tracking loading/failed states and supporting tap-to-retry. */
 function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: Picture) {
-  const open = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const open = useThreadSession().id || undefined;
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;
   const key = `${macNow()}\n${from ?? ""}\n${attachment}\n${rev}\n${sentRaster}`;
@@ -110,7 +112,7 @@ export const ThreadImage = memo(function ThreadImage({
   const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState<number | null>(null);
   useEffect(() => setBroken(false), [uri]);
-  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: shape >= 2 ? "100%" : shape > 1.01 ? space(120) : space(100) }] : style;
+  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: { full: "100%" as const, wide: space(120), narrow: space(100) }[imageWidthBucket(shape)] }] : style;
 
   if (failed || broken) {
     if (picture.sentRaster) return <Text style={[text.sm, { color: color.mutedForeground }]}>{A2UI_WORDS.unavailableImage(picture.label)}</Text>;

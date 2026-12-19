@@ -2,20 +2,14 @@
 // in sending order (its glyph, its words and ⋯ with Steer, Edit, Move up and Move down in place of the drag, and Delete),
 // the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
 import { choose } from "../ask";
-import { type ComponentType, useState } from "react";
+import type { ComponentType } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal } from "../../../app/ui/src/icons";
-import type { Draft } from "../../../app/shared/draft";
-import { preview, pushOf, type QueuedMessage } from "../../../app/shared/session/queued";
+import { preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
 import { haptic } from "../haptics";
 import { color, radius, opacity, mono, touch } from "../theme";
 import { FadeIn } from "./motion";
-
-
-/** A message with files, or a file or folder mention (a Mac path the phone may not send): not pulled back to edit here. */
-const hasFiles = (draft: Draft) =>
-  draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && (part.kind === "image" || part.kind === "paste" || (part.kind === "mention" && (part.type === "file" || part.type === "folder"))));
 
 export function QueueCard({ items, running, paused, resuming, steer, now, canEdit, error, onResume, onBackground, onSteer, onRemove, onEdit, onAddAgain, onToSession, onMove, pulled }: {
   items: readonly QueuedMessage[];
@@ -46,18 +40,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
   /** A message pulled back to edit that isn't this phone's: Put back returns it to its place. */
   pulled?: { text: string; onPutBack: () => void } | null;
 }) {
-  // The order the user made, held by id until every move has settled, so Rust's order never undoes one in flight.
-  const [held, setHeld] = useState<{ order: readonly string[]; moving: number } | null>(null);
-  const rank = new Map(held?.order.map((id, at) => [id, at]));
-  const shown = held ? [...items].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)) : items;
-  const move = (id: string, to: number) => {
-    const order = shown.filter((each) => each.id !== id).map((each) => each.id);
-    order.splice(to, 0, id);
-    setHeld((now) => ({ order, moving: (now?.moving ?? 0) + 1 }));
-    void onMove(id, to, shown)
-      .catch(() => {}) // the failure comes back as `error`
-      .finally(() => setHeld((now) => (now && now.moving > 1 ? { ...now, moving: now.moving - 1 } : null)));
-  };
+  const { shown, move } = useHeldOrder(items, onMove);
   const { height } = useWindowDimensions();
   if (items.length === 0 && running.length === 0 && !pulled) return null;
   return (
@@ -92,7 +75,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const lost = unadded || item.state === "uncertain";
           const push = pushOf(item, steer, now, lost);
           const movable = items.length > 1 && !local && !lost && !item.fixed && !item.widget && item.state !== "delivered";
-          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.shell && !item.to && !hasFiles(item.draft));
+          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note);
           // The row is its words and ⋯ [mobile-fixes D31]: what it waits on and every action are in the menu.
           const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another chat"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
           const more = () => {
@@ -125,7 +108,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
                     <Text style={st.faded}>{files}</Text>
                   )}
                 </Text>
-                <Icon accessibilityLabel={note ? `${QUEUE_WORDS.actions}: ${note}` : QUEUE_WORDS.actions} onPress={more}>
+                <Icon accessibilityLabel={[QUEUE_WORDS.actions, words || files, note].filter(Boolean).join(": ")} onPress={more}>
                   <DotsHorizontal width={17} height={17} color={color.mutedForeground} />
                 </Icon>
               </View>

@@ -1,7 +1,7 @@
 import { useState, type RefObject } from "react";
 import { View, Text, type GestureResponderEvent } from "react-native";
-import Svg, { Image as Raster, Polyline, Rect, Text as Label } from "react-native-svg";
-import { arrowHead, boxOf, finishMark, markTools, redact, type Mark, type Point, type Snapshot, type Tool } from "../../../app/shared/feedback";
+import Svg, { G, Image as Raster, Polyline, Rect, Text as Label } from "react-native-svg";
+import { arrowHead, boxOf, finishMark, markScale, markTools, notePill, redact, type Mark, type Point, type Snapshot, type Tool } from "../../../app/shared/feedback";
 import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { color, space } from "../theme";
@@ -26,6 +26,8 @@ export function Markup({
     [note, setNote] = useState(""),
     [width, setWidth] = useState(1);
   const scale = shot.width / width;
+  // As the desktop's paint: strokes and labels in the picture's pixels, grown on a Retina screenshot.
+  const ink = markScale(shot.width);
   const point = (e: GestureResponderEvent) => ({
     x: Math.min(shot.width, Math.max(0, e.nativeEvent.locationX * scale)),
     y: Math.min(shot.height, Math.max(0, e.nativeEvent.locationY * scale)),
@@ -65,29 +67,28 @@ export function Markup({
           <Raster onLoad={onImageLoad} href={{ uri: shot.image }} width={shot.width} height={shot.height} />
           {(draft ? [...marks, draft] : marks).map((m, i) => {
             const r = boxOf(m);
-            if (m.tool === "Note")
+            if (m.tool === "Note") {
+              const label = m.label ?? "";
+              // No text measuring in an SVG: about 0.6 of a 600-weight font size per letter.
+              const pill = notePill(r, label.length * 14 * ink * 0.6, shot, ink);
               return (
-                <Label
-                  key={i}
-                  x={Math.min(r.x, shot.width - 90)}
-                  y={Math.max(18, r.y)}
-                  fontSize={16}
-                  fill={color.link}
-                  stroke={color.background}
-                  strokeWidth={0.4}
-                >
-                  {m.label}
-                </Label>
+                <G key={i}>
+                  <Rect x={pill.x} y={pill.y} width={pill.width} height={pill.height} rx={pill.radius} fill={color.mockupPin} />
+                  <Label x={pill.x + pill.pad} y={pill.y + pill.base} fontSize={pill.font} fontWeight="600" fill={color.primary}>
+                    {label}
+                  </Label>
+                </G>
               );
+            }
             if (m.tool === "Arrow") {
-              const [a, b] = arrowHead(m, 12);
+              const [a, b] = arrowHead(m, 12 * ink);
               return (
                 <Polyline
                   key={i}
                   points={[m.start, m.end, a, m.end, b].map((p) => p.x + "," + p.y).join(" ")}
                   fill="none"
                   stroke={color.link}
-                  strokeWidth={2.5}
+                  strokeWidth={2.5 * ink}
                 />
               );
             }
@@ -97,8 +98,8 @@ export function Markup({
                 {...r}
                 fill={m.tool === "Hide" ? color.background : "none"}
                 stroke={m.tool === "Hide" ? color.background : color.link}
-                strokeWidth={2.5}
-                strokeDasharray={m.tool === "Point" ? "6 3" : undefined}
+                strokeWidth={2.5 * ink}
+                strokeDasharray={m.tool === "Point" ? `${6 * ink} ${3 * ink}` : undefined}
               />
             );
           })}

@@ -1,25 +1,18 @@
 // A turn's work header, after the desktop's components/thread/work.tsx.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { shutKey, workKey } from "../../../../app/shared/lines";
 import { workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
-import { lists, thread } from "../../mac/mac";
+import { useSecond } from "../../../../app/shared/thread-rows";
+import { lists } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 import { color } from "../../theme";
 import { Chevron, s } from "./parts";
 
-/** Now, each second while `live`, as the desktop's useSecond. */
-export function useSecond(live: boolean) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [live]);
-  return live ? now : Date.now();
-}
+export { useSecond };
 
 /**
  * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start [D128], with what it
@@ -29,7 +22,7 @@ export function useSecond(live: boolean) {
 export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id ?? "");
+  const owner = useThreadSession().id;
   // Narrow derived summary: skips re-renders on unrelated list updates.
   const stats = useSyncExternalStore(lists.subscribe, () => {
     if (!live || !owner) return "0:0:0";

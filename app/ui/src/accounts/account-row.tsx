@@ -10,7 +10,8 @@ import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff } from "../icons
 import type { Account } from "./api";
 import { ROW_LINE, ROW_TITLE, hasEmail, maskEmails, planName } from "./parts";
 import { LimitLine, TightestUsage, activeLimits, primaryLimit, resetsWords } from "./usage";
-import { type AtLimit, accountSource, IN_USE, OWN_LOGIN, PICK_FULL, PROFILE_UNAVAILABLE, usesQuota } from "../../../shared/accounts";
+import { type AtLimit, accountSource, IN_USE, OWN_LOGIN, PICK_FULL, usesQuota } from "../../../shared/accounts";
+import { renamed, signInLine, titleOf, usable as canUse } from "../../../shared/accounts-ui";
 
 /** One account row, strictly using Brigadier kit components: explicit source, manual pick / auto-switch / limit state, and general vs scoped usage. */
 export function AccountRow({
@@ -65,7 +66,7 @@ export function AccountRow({
   const c = account.check;
   const own = account.id === "";
   const signedIn = c.signed_in === true;
-  const usable = signedIn && c.kept_apart !== false && !c.profile_unavailable;
+  const usable = canUse(account);
   const badge =
     inUse && usable ? (
       <Badge variant="success" title={inUse} className="shrink-0">
@@ -84,8 +85,7 @@ export function AccountRow({
   const show = (text: string) => (revealed ? text : maskEmails(text));
   const email = c.email ?? null;
   const given = account.name;
-  const renamed = given !== "" && given !== email;
-  const title = renamed ? show(given) : email ? show(email) : own ? OWN_LOGIN : "Added account";
+  const title = titleOf(account, show);
   const sourceLabel = oneHomeLogin ? null : title === OWN_LOGIN ? (home ? `~/${home}` : null) : accountSource(account, home);
   const eye = (hasEmail(given) || Boolean(email)) && (
     <Button
@@ -111,21 +111,15 @@ export function AccountRow({
   const shown = opens && open;
 
   const line: ReactNode[] = [];
-  if (c.profile_unavailable) line.push(PROFILE_UNAVAILABLE);
-  else if (!c.installed) line.push(`${label} isn't installed`);
-  else {
-    if (renamed && email)
-      line.push(
-        <span key="email" className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate">{show(email)}</span>
-          {eye}
-        </span>,
-      );
-    if (account.sign_in?.running) line.push("Signing in…");
-    else if (!signedIn) line.push(c.error ? "Couldn't check sign-in" : account.external ? "Sign in from your terminal" : "Not signed in");
-    else if (c.kept_apart === false) line.push(`${c.how} · sign-in kind isn't kept apart`);
-    else if (c.how) line.push(c.how);
-  }
+  const state = signInLine(account, label);
+  if (!state.bare && renamed(account) && email)
+    line.push(
+      <span key="email" className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate">{show(email)}</span>
+        {eye}
+      </span>,
+    );
+  if (state.words) line.push(state.words);
   if (fullLine) line.push(fullLine);
   else if (inUseLine) line.push(inUseLine);
   else if (limited && account.limited_until) {
@@ -190,7 +184,7 @@ export function AccountRow({
           ) : (
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className={cx(ROW_TITLE, "truncate")}>{title}</span>
-              {!(renamed && email) && eye}
+              {!(renamed(account) && email) && eye}
               {signedIn && c.plan && <Badge variant="secondary" className="text-2xs font-normal">{planName(c.plan)}</Badge>}
               {sourceLabel && <Badge variant="outline" className="text-2xs font-normal text-muted-foreground">{sourceLabel}</Badge>}
             </span>

@@ -13,7 +13,10 @@ such as your dev server's) in a browser tab of your session, one already on that
 file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
 `review` opens the Review diff, at a scope (last-turn, uncommitted, unstaged, staged, branch) and a
 file if given (`review:staged:src/a.rs`); `terminal` brings up a terminal tab, the newest or <id>;
-`tab:<id>` a tab already open (a file named review or terminal: give it as ./review). --behind
+`tab:<id>` a tab already open (a file named review or terminal: give it as ./review). A picture
+(png, jpg, gif, webp, svg…) or a video (mp4, mov, webm) outside your checkout, in your session's or
+its workers' own folders (tmp, browser, simulator or computer shots), opens in a tab of its own, up
+to 10 MB; any other file outside your checkout isn't shown, and no tab opens. --behind
 opens it without changing what's in front; a worker's always opens behind. --keep makes a page
 your agent tab shows the user's, so it stays open after your turn. Your session not on screen, it
 opens there, never taking the user from where they are. Alone, `brigadier show` lists your
@@ -46,21 +49,22 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
             "Only a file of your checkout (path[:line]) or an http(s) address can be shown, not {what:?}. To show an .html file rendered, serve it and show its address."
         ));
     }
-    // A video plays in the reply itself, from anywhere on disk, git or not; a picture outside the
-    // checkout shows there from this session's or its workers' own folders (a screenshot in tmp).
+    // A picture or a video outside the checkout opens in a tab of its own from this session's or
+    // its workers' own folders (a screenshot in tmp); never `ok` without a tab.
     let file = Path::new(path);
-    let in_reply = |what: &str, alt: &str, does: &str| {
-        let line = crate::sim::shown(alt, path);
-        json!({"ok": true, "text": format!("{what} isn't shown in a tab: put {line} in your reply and it {does} there.")})
-    };
+    let ours =
+        || file.is_absolute() && brigadier_core::session::artifact_root(data, me, file).is_some();
     if !web && file.is_absolute() && crate::attach::video(file) {
-        return in_reply("A video", "Video", "plays");
+        if ours() {
+            return attachment(data, me, path, behind);
+        }
+        let line = crate::sim::shown("Video", path);
+        return refuse(format!(
+            "No tab was opened: {path} isn't in your session's or its workers' folders. Copy it into your session's tmp folder and show it again, or put {line} in your final reply, which plays it once your turn ends (never while a question card is open)."
+        ));
     }
-    let picture = || {
-        file.is_absolute()
-            && (brigadier_core::message::is_image(file) || crate::attach::svg(file))
-            && brigadier_core::session::artifact_root(data, me, file).is_some()
-    };
+    let picture =
+        || (brigadier_core::message::is_image(file) || crate::attach::svg(file)) && ours();
     let tab = format!("t-{}", crate::control::new_cid());
     let mut args: Vec<String> = if web {
         ["tabs", me, "open", &tab, "browser", what]
@@ -84,9 +88,7 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
             }
         }) {
             Ok(file) => file,
-            Err(_) if picture() => {
-                return in_reply("A picture outside your checkout", "Picture", "shows");
-            }
+            Err(_) if picture() => return attachment(data, me, path, behind),
             Err(e) => return refuse(e.to_string()),
         };
         ["tabs", me, "file", &tab, &file, line, "keep"]
@@ -108,6 +110,34 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
     match run(data, &args).and_then(|state| if web { kept(state) } else { Ok(state) }) {
         Ok(_) => shown(me, what, behind),
         Err(e) => refuse(e.to_string()),
+    }
+}
+
+/// A picture or video at `path`, copied under the session's `viewed/` and opened in an attachment
+/// tab, one already on that copy reused; refused, with no tab, when it can't be.
+fn attachment(data: &Path, me: &str, path: &str, behind: bool) -> Value {
+    let no =
+        |why: &str| json!({"ok": false, "error": format!("No tab was opened for {path}: {why}")});
+    let view = ["attach", me, "view", path].map(String::from);
+    let copy = match crate::attach::run(data, &view, None) {
+        Ok(c) if c["ok"] == true => c,
+        Ok(c) => return no(c["error"].as_str().unwrap_or("it can't be shown.")),
+        Err(e) => return no(&e.to_string()),
+    };
+    let id = copy["id"].as_str().unwrap_or("");
+    let name = (Path::new(path).file_name())
+        .map_or(String::new(), |n| n.to_string_lossy().replace('/', "_"));
+    let tab = format!("t-{}", crate::control::new_cid());
+    let target = format!("{id}/{name}");
+    let mut args: Vec<String> = ["tabs", me, "open", &tab, "attachment", &target]
+        .map(String::from)
+        .into();
+    if behind {
+        args.push("--behind".into());
+    }
+    match run(data, &args) {
+        Ok(_) => shown(me, path, behind),
+        Err(e) => no(&e.to_string()),
     }
 }
 

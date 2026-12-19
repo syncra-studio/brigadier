@@ -133,3 +133,21 @@ export function peerExchange(item: PeerItem, ref: PeerRef): Exchange {
     waitingOn: item.waited === undefined ? [ref] : [],
   };
 }
+
+/**
+ * How a sender's `peer` row reads, for both apps: one the hop or rate limit held (`stopped`, with Send anyway), a plain
+ * send ("Messaged Docs"), or a `--wait` send's exchange; `why` it didn't go, where it didn't.
+ */
+export function peerRowState(item: PeerItem, to: PeerRef):
+  | { kind: "stopped"; words: string }
+  | { kind: "send"; state: SessionSendState; why?: string }
+  | { kind: "exchange"; exchange: Exchange; why?: string } {
+  if (item.state === "stopped") return { kind: "stopped", words: item.why === "rate" ? RATE_STOPPED : HOPS_STOPPED };
+  if (!item.wait || item.state === "refused") {
+    const state = item.state === "dropped" ? "refused" : item.state;
+    return { kind: "send", state, why: item.why ?? (state === "uncertain" ? UNSURE : undefined) };
+  }
+  const exchange = peerExchange(item, to);
+  const reasons = exchange.sends.flatMap((send) => (send.state.type === "refused" || send.state.type === "dropped" ? [send.state.reason] : []));
+  return { kind: "exchange", exchange, why: reasons.length > 0 ? reasons.join("\n") : undefined };
+}

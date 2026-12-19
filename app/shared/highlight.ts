@@ -1,5 +1,6 @@
 // A code block's colours for both apps: highlight.js's classes, each app drawing them in the theme's syntax colours.
 import type { HLJSApi, LanguageFn } from "highlight.js";
+import { useEffect, useMemo, useState } from "react";
 
 // Loaded on the first code block, so the app starts without it.
 let ready: Promise<HLJSApi> | undefined;
@@ -54,4 +55,31 @@ export async function highlight(code: string, language: string): Promise<string 
   hljs = await (ready ??= import("highlight.js/lib/core").then((module) => module.default));
   if (!hljs.getLanguage(name)) hljs.registerLanguage(name, (await load()).default);
   return keep(`${name}\n${code}`, hljs.highlight(code, { language: name, ignoreIllegals: true }).value);
+}
+
+/**
+ * A code block's highlighted HTML and the part of `code` it covers (`prefix`): at once when its grammar is loaded and
+ * the block is settled or short; otherwise a moment after it stops changing, the last colours kept over the
+ * settled start of a block still streaming.
+ */
+export function useHighlight(code: string, language: string, live: boolean): { html: string | null; prefix: string } {
+  const sync = useMemo(() => (!language ? null : !live || code.length <= 4000 ? highlightSync(code, language) : undefined), [code, language, live]);
+  const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
+  useEffect(() => {
+    if (sync !== undefined) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      highlight(code, language).then(
+        (html) => active && setDone({ code, language, html }),
+        () => active && setDone({ code, language, html: null }),
+      );
+    }, live ? 120 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [code, language, live, sync]);
+  if (sync !== undefined) return { html: sync, prefix: sync === null ? "" : code };
+  if (done?.html && done.language === language && code.startsWith(done.code)) return { html: done.html, prefix: done.code };
+  return { html: null, prefix: "" };
 }

@@ -5,8 +5,7 @@ import { WorkingLine } from "../components/thread/work";
 import { DrawBoundary } from "../components/thread/error-state";
 import { ParentName } from "../components/thread/cards";
 import { PARENT } from "../../../shared/cards";
-import { retryWords } from "../../../shared/rows";
-import { STATUS_LINES } from "../../../shared/session/turn";
+import { statusLineOf } from "../../../shared/thread-rows";
 import { openThread, type Row, useDaemonStatus, useRow, useThread } from "../daemon";
 import { StartingBubble, StartingLine, StartingSetup } from "../home/home";
 import { useStart } from "../home/start";
@@ -52,7 +51,7 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
   const arriving = useArriving(id, answeringSource);
   const picking = useModelPick(id);
   // The agent's own retry, stall or safety hold, in its words' place (D487).
-  const status = row?.state === "retrying" ? { words: retryWords(row.reason), live: true } : STATUS_LINES[row?.state ?? ""];
+  const status = statusLineOf(row);
   const line = status && <WorkingLine state={status.live ? "live" : "stalled"}>{status.words}</WorkingLine>;
   // Started from Home and not made yet: "not found" means "not yet" [D30].
   const starting = useStart(id);

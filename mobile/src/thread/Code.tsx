@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
-import { highlight, highlightSync } from "../../../app/shared/highlight";
+import { useHighlight } from "../../../app/shared/highlight";
+import { foldedCode } from "../../../app/shared/markdown";
+import { InView } from "../sheets/Sheet";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, fontWeight, mono, space, spacing, syntax } from "../theme";
 import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
@@ -10,23 +12,33 @@ import { RowIcon, useKept } from "./rows/parts";
 /**
  * A reply's code block, as the desktop's thread/code.tsx draws it: its language (or `title`, the words after it, by
  * its kind's icon) and Copy over the code, coloured once it settles, folded when long; `keep` keeps the fold.
- * `live`: still being written, so no copy of half its text. Code wraps when asked, prose always.
+ * `live`: still being written, so no copy of half its text, and folded it shows its last lines as they come. Code
+ * wraps when asked, prose always. `line`: a file opened at that line (from 1): unfolded, its lines whole, the line
+ * marked and its sheet scrolled to it.
  */
-export function CodeBlock({ code, language, title, keep, live }: { code: string; language: string; title?: string; keep: string; live: boolean }) {
-  const [open, setOpen] = useKept(keep);
+export function CodeBlock({ code, language, title, keep, live, line }: { code: string; language: string; title?: string; keep: string; live: boolean; line?: number }) {
+  const [open, setOpen] = useKept(line ? `${keep}:${line}` : keep, !!line);
   const [wrap, setWrap] = useKept(`${keep}:wrap`);
   const prose = isProse(language);
   const count = code.split("\n").length;
   const long = count > LONG_LINES;
-  const shown = long && !open ? code.split("\n", FOLDED_LINES).join("\n") : code;
-  const { html, prefix } = useHighlight(shown, language);
+  // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
+  const tail = long && !open && live;
+  const shown = long && !open ? foldedCode(code, FOLDED_LINES, tail) : code;
+  const { html, prefix } = useHighlight(shown, language, live);
   const drawn = useMemo(() => {
     if (html === null) return shown;
     if (prefix === shown) return draw(runs(html));
     if (shown.startsWith(prefix)) return [...draw(runs(html)), shown.slice(prefix.length)];
     return shown;
   }, [html, prefix, shown]);
-  const body = <Text style={st.code} selectable>{drawn}</Text>;
+  const at = line && line <= count && open ? line : 0;
+  const body = (
+    <>
+      {at ? <View pointerEvents="none" style={[st.mark, { top: (at - 1) * LINE_HEIGHT }]}><InView>{null}</InView></View> : null}
+      <Text style={st.code} selectable>{drawn}</Text>
+    </>
+  );
   const icon = (title && FENCE_ICONS[language]) || Code;
   return (
     <View style={st.card}>
@@ -35,7 +47,7 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
         <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{title ?? languageName(language)}</Text>
         {long ? <Text style={st.lines}>{linesWords(count)}</Text> : null}
         <View style={[st.end, st.buttons]}>
-          {!prose ? (
+          {!prose && !at ? (
             <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="code" onPress={() => setWrap(!wrap)}>
               <RowIcon icon={ArrowCurvedLeft} tint={wrap ? color.foreground : color.chatForeground} />
             </ToggleIconButton>
@@ -44,42 +56,17 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
         </View>
       </View>
       <View>
-        {prose || wrap ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
-        {long && !open ? <View pointerEvents="none" style={st.fade} /> : null}
+        {(prose || wrap) && !at ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
+        {long && !open ? <View pointerEvents="none" style={[st.fade, tail && st.fadeTop]} /> : null}
       </View>
       {long ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={st.fold}>
           <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
-          <Text style={st.foldWords}>{foldWords(open, count)}</Text>
+          <Text style={st.foldWords}>{foldWords(open, count, tail)}</Text>
         </Pressable>
       ) : null}
     </View>
   );
-}
-
-/** The highlighter's escaped HTML for `code`, synchronous on warm grammars (zero flash) and prefix-preserving while streaming. */
-function useHighlight(code: string, language: string): { html: string | null; prefix: string } {
-  const sync = useMemo(() => (language ? highlightSync(code, language) : null), [code, language]);
-  const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
-  useEffect(() => {
-    if (!language || sync !== undefined) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      highlight(code, language).then(
-        (html) => live && setDone({ code, language, html }),
-        () => live && setDone({ code, language, html: null }),
-      );
-    }, 120);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [code, language, sync]);
-  if (typeof sync === "string") return { html: sync, prefix: code };
-  if (sync === null) return { html: null, prefix: "" };
-  if (!done || done.language !== language || !done.html) return { html: null, prefix: "" };
-  if (done.code === code || code.startsWith(done.code)) return { html: done.html, prefix: done.code };
-  return { html: null, prefix: "" };
 }
 
 /** A piece of the highlighter's HTML: text, or a span in its classes' colour. */
@@ -109,6 +96,7 @@ function runs(html: string): Run[] {
 }
 const draw = (list: Run[]): ReactNode[] => list.map((run, at) => (typeof run === "string" ? run : <Text key={at} style={run.style}>{draw(run.runs)}</Text>));
 
+const LINE_HEIGHT = 20;
 const st = StyleSheet.create({
   card: { overflow: "hidden", borderRadius: 14, backgroundColor: color.codeCard },
   head: { flexDirection: "row", alignItems: "center", height: 44, gap: space(2), paddingStart: space(4), paddingEnd: space(1) },
@@ -116,9 +104,11 @@ const st = StyleSheet.create({
   lines: { fontSize: 13, color: color.mutedForeground },
   end: { marginStart: "auto" },
   buttons: { flexDirection: "row", alignItems: "center" },
-  pre: { paddingHorizontal: space(4), paddingBottom: space(3) },
-  code: { fontSize: 13, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
+  pre: { minWidth: "100%", paddingHorizontal: space(4), paddingBottom: space(3) },
+  code: { fontSize: 13, lineHeight: LINE_HEIGHT, fontFamily: mono, color: color.chatForeground },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.codeCard}, transparent)` },
+  fadeTop: { top: 0, bottom: undefined, experimental_backgroundImage: `linear-gradient(to bottom, ${color.codeCard}, transparent)` },
+  mark: { position: "absolute", start: 0, end: 0, height: LINE_HEIGHT, backgroundColor: color.fillHover },
   fold: { flexDirection: "row", alignItems: "center", height: spacing.controlMd, gap: space(1.5), paddingHorizontal: space(3), borderTopWidth: 1, borderTopColor: color.divider },
   foldWords: { fontSize: 13, color: color.mutedForeground },
 });

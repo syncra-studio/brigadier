@@ -1,7 +1,6 @@
 import { type Key, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
-import type { Draft } from "../components/composer/draft";
 import { type Notice, Notices } from "../components/composer/rail";
 import { openThread, type Row, useDaemonStatus, useRow, useRows, useThread } from "../daemon";
 import type { Item, SetupStep, Turn } from "../thread/item";
@@ -22,6 +21,7 @@ import { useGitNotice } from "../panel/notice";
 import { leavePlace } from "../sidebar/in-place";
 import { DISK_FULL } from "../../../shared/session/run";
 import { QUIT_WORDS } from "../../../shared/rows";
+import { type Retrying, retryState } from "../../../shared/thread-rows";
 
 type Failed = Extract<Item, { reason: "failed" }>;
 
@@ -60,7 +60,7 @@ function TryAgain({ id }: { id: string }) {
 function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed["why"]; cause: Failed["cause"]; state: string | undefined }) {
   const at = useContext(SessionOfThread);
   const session = useSyncExternalStore(answeringSource.subscribe, answeringSource.get);
-  const retrying = retries.use().get(at?.id ?? "");
+  const retrying = useRetrying(at?.id);
   if (why === "ended-for-safety") return <ErrorAction onClick={() => (leavePlace(), (window.location.hash = "#"))}>Start a new one</ErrorAction>;
   // The last turn a passing failure ended carries on where it was cut, its work kept, never rewound [D339].
   const last = session?.items.findLast((item) => item.kind === "notice" && "why" in item);
@@ -160,28 +160,8 @@ function retiringNotice({ name, at, to }: Retiring): Notice {
   };
 }
 
-// shortcut: pending retries survive navigation and reconnects; use durable commands when renderer-restart recovery is added.
-type Retrying = { turn: string; text: string; draft?: Draft | null; origin?: string; op: string; asking: boolean; unknown?: boolean; error?: string };
-const retries = store<ReadonlyMap<string, Retrying>>(new Map());
-function keepRetry(id: string, entry: Retrying | null) {
-  const next = new Map(retries.get());
-  if (entry) next.set(id, entry);
-  else next.delete(id);
-  retries.set(next);
-}
-function rewindRetry(run: Runner, id: string, entry: Retrying) {
-  if (retries.get().get(id)?.asking) return;
-  keepRetry(id, { ...entry, asking: true, unknown: false, error: undefined });
-  void run(["rewind", id, entry.turn, "--op", entry.op]).then(async (back) => {
-    if (retries.get().get(id)?.op !== entry.op) return;
-    if (!back.ok) {
-      keepRetry(id, { ...entry, asking: false, unknown: back.error === "disconnected", error: String(back.message ?? back.error ?? "Refused") });
-      return;
-    }
-    await sendMessage(run, id, entry.text, entry.turn, entry.draft, entry.origin);
-    keepRetry(id, null);
-  }, () => keepRetry(id, { ...entry, asking: false, unknown: true }));
-}
+const { retries, keep: keepRetry, rewindRetry: rewind, useRetrying } = retryState();
+const rewindRetry = (run: Runner, id: string, entry: Retrying) => rewind(run, sendMessage, id, entry);
 
 /** The composer's own refusals (a send, a Stop, a model or permission pick) by `‹session› ‹what›`: said on the strip, never
  * inside the composer, where they broke its row [D83]. ✕ clears its control's error, so the next refusal shows again. */
@@ -240,7 +220,7 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
   const retiring = useRetiring(id);
   const notices: Notice[] = retiring ? [retiringNotice(retiring)] : [];
   // A retry under way (FailedActions) and its refusal; one left unconfirmed by a dropped link goes on once it's back.
-  const retrying = retries.use().get(id);
+  const retrying = useRetrying(id);
   useEffect(() => {
     const entry = retries.get().get(id);
     if (!offline && entry?.unknown && !entry.asking) rewindRetry(run, id, entry);

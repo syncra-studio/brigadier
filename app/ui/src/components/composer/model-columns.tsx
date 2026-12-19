@@ -12,15 +12,15 @@ import { itemBase } from "../menu";
 import { RowAction } from "../row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { EffortMenu } from "./effort-menu";
-import { fuzzyMatch, MatchedText } from "./menus";
-import { type Model, type ModelGroup, type PickerProps, ProviderMark } from "./model-picker";
-import { effortOf, favorites, isOld as old, type Quota, star } from "../../../../shared/session/model";
+import { MatchedText } from "./menus";
+import { type ModelGroup, type PickerProps, ProviderMark } from "./model-picker";
+import { effortOf, favorites, type Quota, star } from "../../../../shared/session/model";
+import { FAVORITES, pickerKey, type PickerRow, pickerRows } from "../../../../shared/session/start";
 import { agentUsed, MODEL_WORDS, noMatch, notSetUp, showOlder } from "../../../../shared/session/composer";
 import { SwitchAgentDialog } from "./switch-agent";
 
-type Row = { group: ModelGroup; model: Model };
-const keyOf = ({ group, model }: Row) => `${group.provider}/${model.id}`;
-const FAVORITES = "favorites";
+type Row = PickerRow;
+const keyOf = pickerKey;
 /** The tab last browsed, in any of these menus, kept across launches. */
 const TAB = "model-tab";
 /** The cursor on the account row under the models. */
@@ -31,9 +31,8 @@ type ColumnsProps = PickerProps & { close: () => void };
 /** The menu's state: the agent browsed, the search, the row under the keyboard, picks. */
 function useColumns({ groups, value, onChange, close, asksSwitch = true }: ColumnsProps) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
-  const all: Row[] = groups.flatMap((each) => (each.unavailable ? [] : each.models.map((model) => ({ group: each, model }))));
   const inUseKey = `${value.provider}/${value.model}`;
-  const used = all.find((row) => keyOf(row) === inUseKey) ?? null;
+  const used = pickerRows(groups, { tab: undefined, needle: "", stars, inUseKey, opened: [] }).used;
   // It opens on the tab last browsed, else the chat's agent, its model marked [D134]; a value no agent lists (Add model's nothing yet) browses the first agent.
   const [tab, setTab] = useState(() => {
     const last = localStorage.getItem(TAB);
@@ -49,17 +48,9 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   const id = useId();
   const group = groups.find((each) => each.provider === tab) ?? null;
   const needle = query.trim();
-  const rows = needle
-    ? all.map((row) => ({ row, rank: fuzzyMatch(row.model.name, needle)?.rank })).filter((each) => each.rank !== undefined).toSorted((a, b) => a.rank! - b.rank!).map((each) => each.row)
-    : tab === FAVORITES
-      ? all.filter((row) => stars.includes(keyOf(row)))
-      : all.filter((row) => row.group.provider === tab).toSorted((a, b) => Number(a.model.legacy ?? false) - Number(b.model.legacy ?? false));
-  const isOld = (row: Row) => !needle && tab !== FAVORITES && old(row.model, keyOf(row) === inUseKey, stars.includes(keyOf(row)));
-  const hidden = rows.filter(isOld).length;
+  const { shown, hidden, older } = pickerRows(groups, { tab, needle, stars, inUseKey, opened });
   // Each agent's fold opens on its own, as the old app's did.
-  const older = Boolean(tab && opened.includes(tab));
   const setOlder = (open: boolean) => setOpened((now) => (open ? [...now, tab!] : now.filter((each) => each !== tab)));
-  const shown = older ? rows : rows.filter((row) => !isOld(row));
   const found = shown.findIndex((row) => keyOf(row) === cursor);
   const onFoot = cursor === FOOT;
   const at = onFoot ? -1 : found < 0 && shown.length ? 0 : found;

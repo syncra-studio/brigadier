@@ -14,7 +14,12 @@ import type { Named } from "./parts";
 import { askModel } from "./Model";
 
 export function useOwn(id: string, on: boolean, openPlus: () => void) {
-  const navigation = useNavigation<{ canGoBack: () => boolean; goBack: () => void; navigate: (screen: "start", params: { name: string }) => void }>();
+  const navigation = useNavigation<{ canGoBack: () => boolean; goBack: () => void; navigate: (screen: "start", params: { project?: string; name: string }) => void }>();
+  /** /new starts in this chat's project, as the desktop's New chat in the space's; the space showing stays. */
+  const fresh = () => {
+    const project = lists.get().rows.find((each) => each.id === id)?.project ?? undefined;
+    navigation.navigate("start", { project, name: (project && lists.get().projects.find((each) => each.id === project)?.name) || "" });
+  };
   const runs: Record<OwnCommand, () => void> = {
     model: () => askModel.set(askModel.get() + 1),
     effort: () => askModel.set(askModel.get() + 1),
@@ -39,14 +44,14 @@ export function useOwn(id: string, on: boolean, openPlus: () => void) {
     const own = on ? ownTyped(parts) : null;
     if (!own) return false;
     setField(own.rest ? [own.rest] : []);
-    if (own.name === "new") navigation.navigate("start", { name: "" });
+    if (own.name === "new") fresh();
     else runs[own.name]();
     return true;
   };
-  /** A listed command typed whole at the message's start goes as its chip (`typedChip`), never dead text. */
-  const chip = (words: string, commands: Command[], named: { current: Named[] }) => {
+  /** The field's chips with a listed command typed whole at the message's start as its chip (`typedChip`), never dead text. */
+  const chip = (words: string, commands: Command[], named: Named[]): Named[] => {
     const found = typedChip(words, commands);
-    if (found && !named.current.some((each) => each.label === found.label)) named.current = [...named.current, found];
+    return found && !named.some((each) => each.label === found.label) ? [...named, found] : named;
   };
   return { rows, pick, typed, chip };
 }

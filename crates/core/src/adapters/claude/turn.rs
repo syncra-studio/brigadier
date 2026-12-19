@@ -81,7 +81,17 @@ pub fn result(v: &Value) -> Vec<Event> {
         } else if refused {
             Event::Failed("blocked", text)
         } else {
-            classify(&said).unwrap_or(Event::Failed("", text))
+            // The errors only name a cause; the words shown stay the clean text.
+            classify(&text)
+                .or_else(|| {
+                    classify(&said).map(|e| match e {
+                        Event::Failed(why, _) => Event::Failed(why, text.clone()),
+                        Event::Limited(_, resets) => Event::Limited(text.clone(), resets),
+                        Event::SignIn(_) => Event::SignIn(text.clone()),
+                        other => other,
+                    })
+                })
+                .unwrap_or(Event::Failed("", text))
         });
     }
     if !failed && v["result"] == "" {

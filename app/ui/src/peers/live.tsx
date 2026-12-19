@@ -1,4 +1,4 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { useRow, useThread } from "../daemon";
 import { run } from "../onboarding/api";
@@ -9,7 +9,7 @@ import type { Item } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { PeerMessageBlock } from "./message";
 import { HopStopRow, PeerOpen, PeerSentRow, SessionSentRow } from "./rows";
-import { type PeerRef, peerExchange, peerOf, RATE_STOPPED, UNKNOWN_SESSION, UNSURE } from "./words";
+import { type PeerRef, peerOf, peerRowState, UNKNOWN_SESSION } from "./words";
 
 /*
  * 4.2's peer rows on Rust's thread items [D2034, D3014]: the sender's `peer` row, folded by Rust from its notes, and
@@ -31,30 +31,28 @@ function usePeer(session: string | null): PeerRef | null {
 
 const Opens = ({ children }: { children: ReactNode }) => <PeerOpen.Provider value={open}>{children}</PeerOpen.Provider>;
 
+/** A message the hop or rate limit held: Send anyway, once; refused, why, and it can be tried again. */
+function HopStop({ mid, words }: { mid: string; words: string }) {
+  const session = useThread()?.id ?? "";
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const send = () => {
+    if (state.busy || !session) return;
+    setState({ busy: true });
+    // Taken, it stays busy till Rust's row moves on.
+    run(["peers", session, "send", mid]).catch((error: Error) => setState({ busy: false, error: error.message || "Refused" }));
+  };
+  return <HopStopRow words={words} busy={state.busy || !session} error={state.error} onSend={send} />;
+}
+
 /** A message this session's agent sent another: "Messaged Docs: …", its wait, or the stop row and Send anyway. */
 export function PeerRow({ item }: { item: PeerItem }) {
-  const session = useThread()?.id ?? "";
   const to = usePeer(item.to);
-  if (item.state === "stopped") {
-    const words = item.why === "rate" ? RATE_STOPPED : undefined;
-    return <HopStopRow words={words} onSend={() => void run(["peers", session, "send", item.mid])} />;
-  }
-  if (!item.wait || item.state === "refused") {
-    const state = item.state === "dropped" ? "refused" : item.state;
-    return (
-      <Opens>
-        <SessionSentRow keep={item.id} to={to} state={state} text={item.text} refused={item.why ?? (state === "uncertain" ? UNSURE : undefined)} />
-      </Opens>
-    );
-  }
   const ref = to ?? { session: item.to, title: UNKNOWN_SESSION, gone: true };
+  const row = peerRowState(item, ref);
+  if (row.kind === "stopped") return <HopStop mid={item.mid} words={row.words} />;
   return (
     <Opens>
-      <PeerSentRow
-        keep={item.id}
-        text={item.text}
-        exchange={peerExchange(item, ref)}
-      />
+      {row.kind === "send" ? <SessionSentRow keep={item.id} to={to} state={row.state} text={item.text} refused={row.why} /> : <PeerSentRow keep={item.id} text={item.text} exchange={row.exchange} />}
     </Opens>
   );
 }

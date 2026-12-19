@@ -95,7 +95,7 @@ const REPLIES: [string, Record<string, any>][] = [
   ["models --project p1", { ok: true, groups: [{ provider: "claude", label: "Claude Code", short: "Claude", mark: null, unavailable: null, models: [{ id: "opus", name: "Opus 5.5", efforts: ["low", "medium", "high"], default_effort: "high", fast: null, legacy: false }, { id: "sonnet", name: "Sonnet 5.5", efforts: [], default_effort: null, fast: null, legacy: false }] }] }],
   ["projects branches p1", { ok: true, repo: { current: "main", branches: ["fix/login-redirect", "main", "release/1.4"], worktrees: [] } }],
   ["source s1 status", { ok: true, git: { head: { branch: "brigadier/fix-the-failing-login-test" } } }],
-  ["source s1 review last", { ok: true, review: { scope: "last", files: [FILE, { ...FILE, path: "src/auth/login.ts", insertions: 1, deletions: 1 }], insertions: 4, deletions: 3, turn: { before: "a1", after: "b2" } } }],
+  ["source s1 review last", { ok: true, review: { scope: "last", files: [FILE, { ...FILE, path: "src/auth/login.ts", insertions: 1, deletions: 1 }], insertions: 4, deletions: 3, turn: { before: "a1", after: "b2", excluded: [] } } }],
   ["source s1 review-file", { ok: true, contents: { before: BEFORE, after: AFTER, hunks: [{ id: "h1", header: "@@ -3,4 +3,5 @@" }] } }],
   ["source s1 files", { ok: true, list: { files: ["README.md", "package.json", "docs/login-flow.png", "src/app.tsx", "src/auth/login.ts", "src/auth/login.test.ts", "src/auth/session.ts", "src/settings/theme.ts"], truncated: false, ignored: [], marks: { files: {}, folders: {} } } }],
   ["source s1 find", { ok: true, found: ["src/auth/login.ts", "src/auth/login.test.ts"] }],

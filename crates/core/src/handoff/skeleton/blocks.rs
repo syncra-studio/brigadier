@@ -14,6 +14,10 @@ const REPORT: usize = 1_200;
 const LONG_FACT: usize = 5_000;
 /// History's verbatim ceilings per message: user or peer, assistant, worker report.
 const VERBATIM: (usize, usize, usize) = (8_000, 4_000, 3_000);
+/// Picture endings a step's line may name: its receipt keeps the path whole.
+const IMAGES: [&str; 9] = [
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".heic", ".tiff",
+];
 
 fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -85,8 +89,18 @@ fn receipt(spec: &Spec, e: &Entry) -> String {
             return format!("- changed {}{out} [ref: {id}#{}]\n", files.join(", "), e.at);
         }
         _ => {
-            let what = head(first, 80);
-            return format!("- {} {what}{changed}{out} [ref: {id}#{}]\n", e.who, e.at);
+            let low = first.to_lowercase();
+            let (what, seen) = match IMAGES.iter().any(|x| low.contains(x)) {
+                true => (
+                    head(first, 400),
+                    " [an image: out of context now, re-read it to see it]",
+                ),
+                false => (head(first, 80), ""),
+            };
+            return format!(
+                "- {} {what}{changed}{out}{seen} [ref: {id}#{}]\n",
+                e.who, e.at
+            );
         }
     };
     format!(
@@ -121,6 +135,8 @@ pub(super) struct TurnBlock {
     pub(super) turn: usize,
     pub(super) text: String,
     pub(super) fact: Option<String>,
+    /// Opened by the user's own message, not a worker's report or another session's.
+    pub(super) user: bool,
 }
 
 /// One turn's facts as they come: what opened it, and the assistant's lines with how many of them
@@ -179,19 +195,25 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             .max(1)
     };
     let (mut out, mut turn, mut on, mut lane) = (vec![], 0, 0, "");
-    let (mut cur, mut facts) = (String::new(), Facts::default());
-    let flush = |out: &mut Vec<TurnBlock>, turn: usize, cur: &mut String, facts: Facts| {
+    let (mut cur, mut facts, mut user) = (String::new(), Facts::default(), false);
+    let flush = |out: &mut Vec<TurnBlock>, turn, cur: &mut String, facts: Facts, user| {
         if !cur.is_empty() {
             let fact = facts.line(id, turn);
             let text = std::mem::take(cur);
-            out.push(TurnBlock { turn, text, fact });
+            out.push(TurnBlock {
+                turn,
+                text,
+                fact,
+                user,
+            });
         }
     };
     for e in p.entries.iter().filter(|e| e.from != "summary") {
         if matches!(e.from, "user" | "peer" | "worker") || turn == 0 {
-            flush(&mut out, turn, &mut cur, std::mem::take(&mut facts));
+            flush(&mut out, turn, &mut cur, std::mem::take(&mut facts), user);
             turn += 1;
             lane = "";
+            user = e.from == "user";
         }
         let k = stretch(&e.at);
         if k != on {
@@ -235,6 +257,6 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             _ => receipt(spec, e),
         };
     }
-    flush(&mut out, turn, &mut cur, facts);
+    flush(&mut out, turn, &mut cur, facts, user);
     out
 }

@@ -6,7 +6,8 @@ import type { Item } from "../../../../app/shared/thread";
 import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamNamed, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
-import { lists, thread } from "../../mac/mac";
+import { lists } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 import { sheet } from "../../sheets/open";
 import { actOn } from "../../workers/act";
 import { color, radius, space, text } from "../../theme";
@@ -73,8 +74,8 @@ function BatchRow({ keep, workers, endRows = false, onOpen }: { keep: string; wo
 
 /** A batch of the agent CLI's own subagents [D78, D115]: each opens in the session's Workers sheet. */
 export function SubagentRow({ items }: { items: readonly Agent[] }) {
+  const { id } = useThreadSession();
   const open = (worker: Worker) => {
-    const id = thread.get()?.id;
     if (id) sheet.set({ kind: "workers", id, agent: worker.id });
   };
   return <BatchRow keep={items[0]!.id} workers={items.map(subagentOf)} onOpen={open} />;
@@ -82,8 +83,8 @@ export function SubagentRow({ items }: { items: readonly Agent[] }) {
 
 /** Opens a worker's thread in the Workers sheet [mobile-fixes D7]; one gone opens nothing. */
 function useOpenWorker() {
+  const { id } = useThreadSession();
   return (worker: Worker) => {
-    const id = thread.get()?.id;
     if (id && lists.get().rows.some((row) => row.id === worker.id)) sheet.set({ kind: "workers", id, worker: worker.id });
   };
 }
@@ -92,7 +93,7 @@ function useOpenWorker() {
 function StillRow({ workers }: { workers: readonly Worker[] }) {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const owner = useThreadSession().id;
   const stop = () => {
     if (!owner || stopping) return;
     setStopping(true);

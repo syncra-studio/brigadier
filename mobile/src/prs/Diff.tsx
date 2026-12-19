@@ -1,5 +1,5 @@
 // Unified diff renderer shared by the phone's local Changes and hosted PR files.
-import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CommentRange, newComment } from "../../../app/shared/chips";
 import { failure } from "../../../app/shared/session/run";
@@ -14,7 +14,8 @@ type Side = "additions" | "deletions";
 
 /** The engine's unified look: numbered lines, a changed one tinted with a bar at its start, and the unchanged lines
  * between hunks as "N unmodified lines", as its line-info separators. Under a line, its comments and the box. */
-export function Diff({ id, path, before, after, hunks, patch, onComment }: { id: string; path: string; before: string; after: string; hunks: Hunk[]; patch?: string; onComment?: (range: CommentRange, text: string) => Promise<string | null> }) {
+/** `notes`: what else shows under a line, by `side:line`, as a hosted PR's review threads. */
+export function Diff({ id, path, before, after, hunks, patch, notes, onComment }: { id: string; path: string; before: string; after: string; hunks: Hunk[]; patch?: string; notes?: Map<string, ReactNode[]>; onComment?: (range: CommentRange, text: string) => Promise<string | null> }) {
   const { chips } = forMac();
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
   const comments = (onComment ? [] : waiting).flatMap((chip) => (chip.kind === "comment" && chip.on === "review" && chip.comment.path === path ? [chip.comment] : []));
@@ -140,6 +141,7 @@ export function Diff({ id, path, before, after, hunks, patch, onComment }: { id:
                 <Text style={[st.code, st.content]}>{each.line}</Text>
               </Pressable>
               {lineComments?.map((comment) => <CommentNote key={comment.id} comment={comment} onRemove={() => chips.drop(id, [comment.id])} />)}
+              {notes?.get(`${side}:${each.number}`)}
               {box && box.side === side && high === each.number ? (
                 <CommentBox key={`${low}-${high}`} start={low} end={high} initial={kept?.path === path ? kept.text : ""} onText={(text) => !onComment && box && chips.writing.set(id, { path, range: box, text })} onCancel={() => setBox(null)} onSubmit={submit} />
               ) : null}

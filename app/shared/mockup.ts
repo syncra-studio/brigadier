@@ -59,6 +59,12 @@ export function buildOptionMessage(mockup: Mockup, option: MockupOption): string
   return `Build ${label} from "${mockup.title}" into the app.${ref}`;
 }
 
+/** The attachment's id in an option's picture URL, `/attachment/<session>/<id>`; null for any other. */
+export function attachmentId(url: string | null | undefined): string | null {
+  const parts = (url?.split("?")[0] ?? "").split("/").filter(Boolean);
+  return parts[0] === "attachment" && parts[2] ? parts[2] : null;
+}
+
 /** Option count label ("1 option", "3 options"). */
 export function optionCount(n: number): string {
   return n === 1 ? "1 option" : `${n} options`;

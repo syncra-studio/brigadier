@@ -3,7 +3,8 @@ import { accountId, type Agent, effectiveAccount, hasRoom, providerHasRoom, type
 import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
-import { asGroups, choiceOf, type ModelChoice, type ModelGroup, type ModelRow, pickArgs, reconcileEffort, samePick, startModel } from "../../../app/shared/session/model";
+import { asGroups, type ModelChoice, type ModelGroup, type ModelRow, pickArgs, samePick } from "../../../app/shared/session/model";
+import { pickedOn, startChoice } from "../../../app/shared/session/start";
 import type { Runner } from "../../../app/shared/session/run";
 import { cached } from "../cache";
 import { forMac } from "../compose/state";
@@ -91,22 +92,13 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   }, [connected, key, run]);
   const groups = listed?.key === key ? listed.groups : (listed?.groups ?? null);
   const fresh = listed?.key === key && listed.fresh;
-  const lastChoice = last ? choiceOf(last) : null;
   // A saved pick is a wish, not a lock: one gone or out of room falls back to another agent, as on the desktop.
-  const fromSaved = !keepsLocal && saved ? saved : null;
-  const preferred = picked?.provider ?? override?.provider ?? (fromSaved ? undefined : defaultAgent);
-  const sameGroups = preferred ? groups?.filter((each) => each.provider === preferred) : groups;
-  // The project's own model and effort, till one is picked here; one no longer listed falls back as before.
-  const own = !picked && !override && defaultAgent && project?.default_model ? { provider: defaultAgent, model: project.default_model, effort: project.default_effort ?? null } : null;
-  const wish = own ?? (fromSaved && (!preferred || fromSaved.provider === preferred) ? fromSaved : null);
-  const started = picked
-    ? picked
-    : startModel(wish, preferred && lastChoice?.provider !== preferred ? undefined : last, sameGroups, fresh, undefined, availableProvider);
+  const sameLogin = (provider: string, each: string | null | undefined) => (each == null ? each : accountId(accounts.find((agent) => agent.name === provider), each));
+  const { preferred, model: choice, agent, badPick } = startChoice({
+    groups, freshOf: () => fresh, pinned: picked, saved: keepsLocal ? null : saved, project, last, sameLogin, available: availableProvider, chosen: override?.provider,
+    accountFor: (provider) => (override?.provider === provider ? (override.account ?? "") : provider === defaultAgent ? defaultAccount : undefined),
+  });
   const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);
-  // An effort the model doesn't have takes its nearest, as the desktop's, once the list is fresh: the Mac refuses it.
-  const listedModel = started ? found(started) : undefined;
-  const choice = reconcileEffort(started, groups, () => fresh);
-  const agent = groups?.find((each) => each.provider === (choice?.provider ?? preferred));
   const account = choice?.provider === override?.provider ? override?.account ?? undefined
     : choice?.provider === defaultAgent ? defaultAccount : undefined;
   const model = choice ? found(choice) : undefined;
@@ -119,7 +111,6 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     : agent?.provider === defaultAgent && defaultAccount !== undefined ? defaultAccount
     : (agent ? healthyFor(agent.provider) ?? agent.account : undefined);
   const label = agentOptions.find((each) => each.provider === agent?.provider && each.account === (actual ?? null))?.label;
-  const badPick = Boolean(picked && fresh && (!agent || agent.unavailable || !listedModel));
   const blocked = (groups && preferred && !choice) || badPick
     ? "Choose an available agent and account to start this chat." : undefined;
   /** A model, a level or Fast from the sheet; another agent's drops the login picked for the last. */
@@ -130,7 +121,10 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   /** An agent's logins to start on, named without the agent; "" the computer's own. */
   const logins = (provider: string) => agentOptions.filter((each) => each.provider === provider).map((each) => ({ value: each.account ?? "", label: each.label.split(" · ").slice(1).join(" · ") || each.label, hint: each.hint }));
   const login = (provider: string, account: string, next?: ModelChoice) => {
-    setPicked(next ?? null);
+    // Held as a pick, so the model shown stays while the new login's models load; one it doesn't offer gives way.
+    const hold = next ?? (choice?.provider === provider ? choice : null);
+    if (hold && !pickedOn.has(hold)) pickedOn.set(hold, groups?.find((group) => group.provider === provider)?.account);
+    setPicked(hold);
     setOverride({ provider, account: agentOptions.find((each) => each.provider === provider && (each.account ?? "") === account)?.account ?? null });
   };
   const on = (provider: string) => {

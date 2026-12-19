@@ -457,7 +457,10 @@ pub fn base_env(spec: &crate::Spec, exe: &Path, keys: &[String]) -> Vec<(String,
         Some((k, v))
     }));
     if let Some((var, home)) = &spec.account {
-        env.push((var.clone(), home.display().to_string()));
+        env.retain(|(k, _)| k != var);
+        if !super::files::is_default_home(var, home) {
+            env.push((var.clone(), home.display().to_string()));
+        }
     }
     env.extend(agent.into_iter().flat_map(|(_, vars)| vars));
     env.extend(build::env(&crate::data_dir()));

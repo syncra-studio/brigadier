@@ -1,6 +1,7 @@
 import { createContext, type FC, type ReactNode, useContext } from "react";
 
 import { cx } from "../components/cx";
+import { ErrorLine } from "../components/error-line";
 import { ROW } from "../components/thread/activity-row";
 import { Chat, Clock } from "../icons";
 import { Markdown } from "../thread/markdown";
@@ -100,15 +101,18 @@ export const SessionSentRow: FC<{ keep?: string; to: PeerRef | null; state: Sess
 );
 
 /** A message the 9th hop of a chain between sessions would have sent: held, and only the user lets it through [D2034]. */
-export const HopStopRow: FC<{ onSend: () => void; words?: string }> = ({ onSend, words = HOPS_STOPPED }) => (
-  <div data-slot="orchestrator-step" data-kind="message" data-state="hops" className={ROW}>
-    <Chat aria-hidden className="size-4 shrink-0" />
-    <span className="min-w-0 truncate">
-      {words}
-      <span aria-hidden className="text-row-object"> · </span>
-      <button type="button" onClick={onSend} className="cursor-pointer rounded-control text-strip-foreground hover:text-foreground focus-visible:focus-ring">
-        Send anyway
-      </button>
-    </span>
+export const HopStopRow: FC<{ onSend: () => void; words?: string; busy?: boolean; error?: string }> = ({ onSend, words = HOPS_STOPPED, busy = false, error }) => (
+  <div>
+    <div data-slot="orchestrator-step" data-kind="message" data-state="hops" className={ROW}>
+      <Chat aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 truncate">
+        {words}
+        <span aria-hidden className="text-row-object"> · </span>
+        <button type="button" onClick={onSend} disabled={busy} className="cursor-pointer rounded-control text-strip-foreground hover:text-foreground focus-visible:focus-ring disabled:cursor-default disabled:opacity-50">
+          Send anyway
+        </button>
+      </span>
+    </div>
+    <ErrorLine error={error} />
   </div>
 );

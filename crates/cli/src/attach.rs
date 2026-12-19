@@ -84,13 +84,17 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             core::write_atomic(&file, &bytes)?;
             Ok(json!({"ok": true, "id": id}))
         }
-        // One opened in its tab, as the Files viewer reads a file, the draft's or a sent one [D2104].
+        // One opened in its tab, as the Files viewer reads a file: the draft's, a sent one, or a
+        // picture `brigadier show` copied under `viewed/` [D2104].
         "read" => {
             let id = arg(args, 3)?;
             check_id(id)?;
-            let sent_dir = (owner != HOME_DRAFT).then(|| sent(&core::session_dir(data, owner)));
-            let found = (file_in(&folder, id).map(|f| (f, folder.clone(), false)))
-                .or_else(|| sent_dir.and_then(|d| file_in(&d, id).map(|f| (f, d, true))));
+            let dir = (owner != HOME_DRAFT).then(|| core::session_dir(data, owner));
+            let kept = dir.iter().flat_map(|d| [sent(d), d.join("viewed")]);
+            let found = (file_in(&folder, id).map(|f| (f, folder.clone(), false))).or_else(|| {
+                kept.into_iter()
+                    .find_map(|d| Some((file_in(&d, id)?, d, true)))
+            });
             let Some((file, root, is_sent)) = found else {
                 return Ok(json!({"ok": true, "file": {"gone": true}}));
             };
@@ -154,13 +158,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             let (peek, hover) = (verb != "view", verb == "hover");
             let id = format!(
                 "{}{:016x}",
-                if hover {
-                    'h'
-                } else if peek {
-                    'p'
-                } else {
-                    'v'
-                },
+                ["v", "p", "h"][usize::from(peek) + usize::from(hover)],
                 {
                     use std::hash::{Hash, Hasher};
                     let mut h = std::collections::hash_map::DefaultHasher::new();

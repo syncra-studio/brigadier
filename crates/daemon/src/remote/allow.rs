@@ -9,7 +9,7 @@ use super::paths::has_files;
 use super::send::{ADOPT, QUEUE_ADD, SEND, send_flags};
 use serde_json::{Map, Value, json};
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Component, Path};
 
 pub(super) const REFUSED: &str = "Not from the phone";
 /// The most of a phone's `focus_set`, as JSON: a few short lines' worth (`message/context.rs`).
@@ -476,9 +476,16 @@ fn run(
             cx.visible(a(1)?)?;
             match (a(2)?, n) {
                 ("history", 3) => {}
-                ("stop", 5) => {
-                    number(a(3)?)?;
-                    number(a(4)?)?;
+                // A test copy's data folder, as its row gives it: absolute, no `..`, and only the
+                // session's own processes on it ever go (`sessions/jobs.rs`).
+                ("stop", 5 | 7) => {
+                    let copy = args.get(6).map_or(Path::new("/"), Path::new);
+                    let up = copy.components().any(|c| c == Component::ParentDir);
+                    let bad = n == 7 && a(5)? != "--copy" || !copy.is_absolute() || up;
+                    number(a(3)?).and(number(a(4)?))?;
+                    (!bad && !a(n - 1)?.contains(char::is_control))
+                        .then_some(())
+                        .ok_or(REFUSED)?;
                 }
                 _ => return Err(REFUSED),
             }

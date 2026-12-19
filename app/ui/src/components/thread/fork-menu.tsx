@@ -15,24 +15,7 @@ import {
   MenuRow,
 } from "../menu";
 import { forkFiles, FORK_WORDS } from "../../../../shared/words";
-
-/**
- * What Rust's one check offers on an answer [D1068]; the UI writes the words. `worktree`: the new worktree
- * row's files, as they were (`snapshot`), today's (`none`), as they were from today's base (`gone`), or today's from
- * the fork's own copy where its source is gone (`sourceGone`, D1079); null in a chat with no project, which forks
- * its conversation only. `fingerprint` goes back with the fork, which refuses
- * if the answer changed meanwhile (proposed). A folder chat's fork copies each repo it claimed, said per repo in
- * `repos`, and reads `repos` where they aren't all as they were [D3105].
- */
-export type ForkOffer = {
-  worktree: "snapshot" | "none" | "gone" | "sourceGone" | "repos" | null;
-  repos?: { name: string; files: "snapshot" | "none" | "gone" | "later" }[];
-  /** The one destination rule's place, where a fork with another agent goes (proposed). */
-  default: "worktree" | "chat";
-  /** The agent the answer's conversation is on, which forks natively; null from an inherited copy [D1081]. */
-  agent: string | null;
-  fingerprint: string;
-};
+import { forkAnother, type ForkOffer } from "../../../../shared/session/fork";
 
 /** Where a pick sends the fork; `to`, another agent, model, effort or speed, goes by the one destination rule (proposed). */
 type ForkPick = { where: "worktree" | "chat" } | { to: ModelChoice };
@@ -115,7 +98,7 @@ export function ForkMenu({
   const anchor = useRef<HTMLSpanElement>(null);
   const tooltip = "Fork chat from here";
   // Read and no agent set up: no row that opens empty.
-  const another = !agents || agents.some((group) => !group.unavailable && group.models.length > 0);
+  const another = forkAnother(agents);
   const close = (cancelled: boolean) => {
     const held = picked.current;
     hold(null);

@@ -3,17 +3,16 @@ import type { ReactNode } from "react";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
 import { AddStrip } from "../projects/next-space";
-import type { Project, Shown } from "../projects/projects";
-import { needsYou } from "../../../shared/rows";
-import { byLastSend, type DropZone } from "./drop";
-import { FolderItem, type FolderEntry, nest, pluck, visible } from "./folders";
+import type { Project } from "../projects/projects";
+import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned } from "../../../shared/sidebar";
+import type { DropZone } from "./drop";
+import { FolderItem } from "./folders";
 import { ScheduledFolder, SessionPullsFolder } from "./live";
-import { Groups, type Laid, LaidGroup, layGroup, NewChatRow } from "./groups";
+import { Groups, LaidGroup, NewChatRow } from "./groups";
 import { nameOf, PinsLine, SectionLabel, type Space } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import { newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
-import type { Folder } from "../../../shared/spaces";
 
 /*
  * One slide of the sidebar's track, a space's: New chat, its pinned (chats, whole projects and folders) over the Pins
@@ -21,52 +20,11 @@ import type { Folder } from "../../../shared/spaces";
  * needs you, works and is quiet, or the Projects view with Chats and each project a group. Snoozed stands at the foot.
  */
 
-/** One of a space's pinned, by its pin's order (`key`, high first). */
-export type Pinned = { id: string; key: number } & ({ row: SessionRow } | { group: Laid } | { folder: FolderEntry });
-export type Lay = { pinned: Pinned[]; sections: [string, SessionRow[]][]; folders: FolderEntry[]; groups: Laid[]; order: SessionRow[]; snoozed: SessionRow[] };
+export type Pinned = SharedPinned<SessionRow, Project>;
+export type Lay = SharedLay<SessionRow, Project>;
 
-/** A folder of a space's slide: one tied to a project out of the sidebar stays out with it. */
-const ownedBy = (slide: Space, folder: Folder) => folder.space === slide.id && (!folder.project || Boolean(slide.projects?.some((project) => project.id === folder.project)));
-
-/** A slide's sorted parts and its keyboard order, top to bottom as drawn. */
-export function lay(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
-  const sorted = each.rows.toSorted(byLastSend);
-  // In the Projects view a waiting run stays in the Scheduled folder, unless that's hidden or it's in a folder of its own.
-  const inScheduled = (row: SessionRow) => each.space?.view === "projects" && row.schedule && !seen.within(row) && !each.space.hidden_live?.includes("runs");
-  const unpinned = sorted.filter((row) => !row.pinned && !inScheduled(row));
-  // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
-  const snoozed = unpinned.filter((row) => row.snoozed).toSorted((a, b) => a.snoozed! - b.snoozed!);
-  const rest = unpinned.filter((row) => !row.snoozed);
-  // Every folder stands at the space's top, a pinned one, however deep, among the pinned; what's below has the chats in
-  // none.
-  const own = seen.folders.filter((folder) => ownedBy(each, folder));
-  const pinnedFolders: FolderEntry[] = [];
-  const top = pluck(nest(rest, own, seen.within), pinnedFolders);
-  const folders = top.flatMap((entry) => (entry.row ? [] : [entry]));
-  const outside = top.flatMap((entry) => (entry.row ? [entry.row] : []));
-  const group = (key: string, project: Project | null, open: boolean) => layGroup(key, project, outside.filter((row) => row.project === (project?.id ?? null)), open, active, more);
-  const projects = (each.projects ?? []).map((project) => group(project.id, project, !seen.folded(project)));
-  const pinned: Pinned[] = [
-    ...sorted.filter((row) => row.pinned).map((row) => ({ id: row.id, key: row.pinned!, row })),
-    ...projects.filter((laid) => laid.project!.pinned).map((laid) => ({ id: laid.key, key: laid.project!.pinned!, group: laid })),
-    ...pinnedFolders.map((folder) => ({ id: folder.folder.id, key: folder.folder.pinned!, folder })),
-  ].sort((a, b) => b.key - a.key);
-  const first = pinned.flatMap((item) => ("row" in item ? [item.row] : "group" in item ? item.group.shown : visible([item.folder], active)));
-  const loose = group(`chats:${each.id}`, null, !each.space?.folded);
-  let groups = [...(loose.rows.length > 0 ? [loose] : []), ...projects.filter((laid) => !laid.project!.pinned)];
-  let sections: [string, SessionRow[]][] = [];
-  if (each.space?.view !== "projects") {
-    // A project still being added shows what it's doing; the chats of the others go by where they stand.
-    groups = groups.filter((laid) => (laid.project as Shown | null)?.pending);
-    const listed = outside.filter((row) => !projects.some((laid) => laid.project!.pinned && laid.key === row.project));
-    sections = [
-      ["Needs you", listed.filter(needsYou)],
-      ["Working", listed.filter((row) => row.mark === "working")],
-      ["Quiet", listed.filter((row) => !needsYou(row) && row.mark !== "working")],
-    ];
-  }
-  return { sections, snoozed, pinned, folders, groups, order: [...first, ...visible(folders, active), ...sections.flatMap(([, rows]) => rows), ...groups.flatMap((laid) => laid.shown), ...snoozed] };
-}
+/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts). */
+export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => layOut(each, active, more, seen);
 
 export function Slide({ each, laid, here, slides, active, loading, row, zone }: {
   each: Space;

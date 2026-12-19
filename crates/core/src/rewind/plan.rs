@@ -41,12 +41,6 @@ pub(super) fn plan(
     merged: &Merged,
 ) -> Result<Files, &'static str> {
     let unread = |_| "unreadable";
-    let shots: Option<Vec<(Shot, Shot)>> = (turns.iter())
-        .map(|t| {
-            let r = store.load(&t.cid)?;
-            Some((r.before, r.end?))
-        })
-        .collect();
     // No snapshot is ever taken of a folder outside git: said as such [D384].
     let missing = || {
         if store.is_repo() {
@@ -55,7 +49,19 @@ pub(super) fn plan(
             "not_git"
         }
     };
-    let shots = shots.filter(|s| !s.is_empty()).ok_or_else(missing)?;
+    // Each turn's index with its edges. A steer mid-turn has none of its own: the turn before
+    // it spans it, to its end.
+    let mut shots: Vec<(usize, Shot, Shot)> = vec![];
+    for (idx, t) in turns.iter().enumerate() {
+        match store.load(&t.cid) {
+            Some(r) => shots.push((idx, r.before, r.end.ok_or_else(missing)?)),
+            None if !t.whole && !shots.is_empty() => continue,
+            None => return Err(missing()),
+        }
+    }
+    if shots.is_empty() {
+        return Err(missing());
+    }
     let pre = store.capture().map_err(unread)?;
     // Between the turns, where what changed is the user's: how each path was then last left.
     let (mut agent, mut theirs) = (BTreeSet::new(), BTreeMap::new());
@@ -72,11 +78,12 @@ pub(super) fn plan(
             .and_then(|c| turns.iter().position(|t| t.cid == *c));
         from.is_some_and(|k| k <= i)
     };
-    for (i, (before, end)) in shots.iter().enumerate() {
+    for (i, (_, before, end)) in shots.iter().enumerate() {
         agent.extend(store.diff(before, end).map_err(unread)?);
-        let next = shots.get(i + 1).map_or(&pre, |s| &s.0);
+        let next = shots.get(i + 1).map_or(&pre, |s| &s.1);
+        let upto = (shots.get(i + 1)).map_or(turns.len() - 1, |s| s.0.saturating_sub(1));
         let mut gap = store.diff(end, next).map_err(unread)?;
-        gap.retain(|p| !worker(p, i));
+        gap.retain(|p| !worker(p, upto));
         // On a disk that takes two letter cases for one, the later is the file's.
         let later: BTreeSet<String> = (gap.iter().filter(|_| folds)).map(lower).collect();
         theirs.retain(|p, _| !later.contains(&lower(p)));
@@ -84,7 +91,7 @@ pub(super) fn plan(
         between.push((gap, next));
         bits.extend(store.modes_differ(before, end).map_err(unread)?);
         let modes = store.modes_differ(end, next).map_err(unread)?;
-        since.extend(modes.into_iter().filter(|p| !worker(p, i)));
+        since.extend(modes.into_iter().filter(|p| !worker(p, upto)));
         made.extend(store.dirs_made(end, next).map_err(unread)?);
     }
     agent.extend(merged.keys().cloned());
@@ -92,14 +99,14 @@ pub(super) fn plan(
     let alone = bits.difference(&agent).filter(|p| since.contains(*p));
     gaps.extend(alone.cloned());
     agent.extend(bits);
-    let all = shots.iter().flat_map(|(b, e)| [b, e]).chain([&pre]);
+    let all = shots.iter().flat_map(|(_, b, e)| [b, e]).chain([&pre]);
     let out: BTreeSet<String> = all.flat_map(|s| s.out.keys().cloned()).collect();
     // One the agent took away since goes back as the user left it.
     let gone = (theirs.iter())
         .filter(|(p, _)| agent.contains(*p) && !out.contains(*p) && store.absent(p))
         .map(|(p, shot)| (p, *shot))
         .collect();
-    let (target, put) = store.with(&shots[0].0, &gone).map_err(unread)?;
+    let (target, put) = store.with(&shots[0].1, &gone).map_err(unread)?;
     let mut moved = store.diff(&target, &pre).map_err(unread)?;
     moved.extend(store.modes_differ(&target, &pre).map_err(unread)?);
     let mut hand: BTreeSet<String> = agent.intersection(&gaps).cloned().collect();

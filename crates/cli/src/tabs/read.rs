@@ -10,7 +10,7 @@ use std::path::Path;
 pub fn phone(data: &Path, id: &str) -> Value {
     let tabs = read(&file(data, id));
     let shown = |t: &Tab| t.kind != NEW;
-    let row = |t: &Tab| json!({"id": t.id, "kind": t.kind, "target": t.target, "driver": t.driver});
+    let row = |t: &Tab| json!({"id": t.id, "kind": t.kind, "target": t.target, "driver": t.driver, "scope": t.scope});
     let open: Vec<Value> = tabs.tabs.iter().filter(|t| shown(t)).map(row).collect();
     let closed: Vec<Value> = (tabs.closed.iter().rev())
         .filter(|c| shown(&c.tab) && !tabs.exists(&c.tab.id))

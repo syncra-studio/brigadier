@@ -1,21 +1,12 @@
-import { diagnostics, evidenceNames, prepare, publish, redact, type Evidence, type EvidenceName, type Mark, type Posted, type PublicDraft } from "../../../shared/feedback";
+import { chosenDraft, diagnostics, evidenceNames, going, issueOf, type Phase, prepare, publish, redact, sentPhase, shotFailed, whereOf, WRITE, type Evidence, type EvidenceName, type Mark, type Posted, type PublicDraft } from "../../../shared/feedback";
+
+export { issueOf, type Phase };
 import { openLink } from "../browser/links";
 import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
 import { closeSettings, toApp } from "../settings/shell";
 import { pngOf } from "./markup";
 import { locationNow, snapshot, type Action, type Snapshot } from "./snapshot";
-
-/** Where a note is: written, on its way (`words` say which step), asking, or done. */
-export type Phase =
-  | { at: "write" }
-  | { at: "busy"; words: string }
-  | { at: "duplicate"; draft: PublicDraft }
-  | { at: "signin"; code: string; url: string }
-  | { at: "handoff"; posted: Posted; duplicate?: number | null }
-  | { at: "sent"; url: string; title: string; added: boolean }
-  | { at: "error"; why: string; withoutShot?: boolean }
-  | { at: "offline" };
 
 type Feedback = {
   open: boolean;
@@ -33,11 +24,8 @@ type Feedback = {
   add: boolean;
   phase: Phase;
 };
-const WRITE: Phase = { at: "write" };
 export const feedback = store<Feedback>({ open: false, note: "", shot: null, marks: [], where: "", actions: [], evidence: {}, loading: false, left: [], add: true, phase: WRITE });
 const patch = (next: Partial<Feedback>) => feedback.set({ ...feedback.get(), ...next });
-/** On its way: hiding the bar doesn't stop it, and opening it again shows where it is. */
-const going = (phase: Phase) => phase.at === "busy" || phase.at === "signin" || phase.at === "offline";
 const SENT_MS = 4000;
 const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -73,8 +61,7 @@ export const hideFeedback = () => patch({ open: false });
 
 /** Everything that goes with the note, by name, as it will be posted. */
 export function evidenceOf(state: Feedback): Evidence {
-  const where = [state.where, state.marks.filter((m) => m.tool === "Point").at(-1)?.label].filter(Boolean).join(" › ");
-  return { ...state.evidence, Location: where, "Recent actions": state.actions.map((a) => timeOf(a.at) + "  " + a.name).join("\n") };
+  return { ...state.evidence, Location: whereOf(state.where, state.marks), "Recent actions": state.actions.map((a) => timeOf(a.at) + "  " + a.name).join("\n") };
 }
 export const sentNames = (state: Feedback) => evidenceNames.filter((name) => name !== "Screenshot" && evidenceOf(state)[name]);
 
@@ -89,7 +76,7 @@ export async function sendFeedback(withoutShot = false) {
   stopped = false;
   try {
     let draft: PublicDraft;
-    if (state.phase.at === "duplicate") draft = { ...state.phase.draft, duplicate: state.add ? state.phase.draft.duplicate : null };
+    if (state.phase.at === "duplicate") draft = chosenDraft(state.phase.draft, state.add);
     else {
       patch({ phase: { at: "busy", words: "Checking GitHub for the same report…" } });
       const prepared = await prepare(run, "", state.note, !!shot);
@@ -122,14 +109,14 @@ export async function sendFeedback(withoutShot = false) {
     if (stopped) return patch({ phase: WRITE });
     if (!navigator.onLine) return waitOnline();
     const why = redact(errorText(cause));
-    patch({ phase: { at: "error", why, withoutShot: !!shot && /screenshot/i.test(why) } });
+    patch({ phase: { at: "error", why, withoutShot: shotFailed(why, !!shot) } });
     if (!feedback.get().open) showToast("Your feedback didn't send. Your note is kept.", { tone: "error", report: false, actions: [{ label: "Open", run: () => void openFeedback() }] });
   }
 }
 
 /** Posted: the bar says so in one line and closes by itself; hidden, a toast says it. */
 function sent(url: string, draft: PublicDraft) {
-  const phase: Phase = { at: "sent", url, title: draft.duplicate_title || draft.title, added: !!draft.duplicate };
+  const phase = sentPhase(url, draft);
   if (!feedback.get().open) {
     showToast(`Feedback sent · #${issueOf(url)}`, { tone: "success", actions: [{ label: "Open", run: () => openLink(url) }] });
     return done();
@@ -139,7 +126,6 @@ function sent(url: string, draft: PublicDraft) {
 }
 /** Done with this note: the next one starts empty. */
 export const done = () => patch({ open: false, note: "", shot: null, marks: [], left: [], phase: WRITE });
-export const issueOf = (url: string) => /\/issues\/(\d+)/.exec(url)?.[1] ?? "";
 
 /** Offline: the note waits, and goes once the computer is back online. */
 function waitOnline() {

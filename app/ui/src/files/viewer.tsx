@@ -17,7 +17,7 @@ import "../thread/markdown.css";
 import { CodeLines } from "./code-lines";
 import { baseName, dirName } from "./tree";
 import type { FileRead } from "./types";
-import { fileManager } from "../../../shared/files";
+import { fileManager, PICTURE } from "../../../shared/files";
 
 /** A PDF in Chromium's own viewer [D146]: by `url` (an attachment's), or a checkout's read as its images are, again on each read. */
 function PdfFrame({ url, target, path, file }: { url?: string; target: Target | null; path: string; file: unknown }) {
@@ -43,6 +43,26 @@ function PdfFrame({ url, target, path, file }: { url?: string; target: Target | 
   }, [url, from, path, file]);
   if (error) return <ErrorLine size="sm" error={error} className="p-4" />;
   return src ? <iframe src={src} title={baseName(path)} className="min-h-0 w-full flex-1 border-0" /> : <div aria-busy className="flex-1" />;
+}
+
+/** A picture centred in the tab: by `url` (an attachment's), or a checkout's read as a `data:` URL, again on each read. */
+function Picture({ url, target, path, file }: { url?: string; target: Target | null; path: string; file: unknown }) {
+  const [src, setSrc] = useState<string | null | undefined>(url);
+  const from = target && JSON.stringify(target);
+  useEffect(() => {
+    if (url) return setSrc(url);
+    let live = true;
+    void imageUrl(target, path).then((made) => live && setSrc(made));
+    return () => {
+      live = false;
+    };
+  }, [url, from, path, file]);
+  if (src === null) return <ErrorLine size="sm" error="Couldn't show this image." className="p-4" />;
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
+      {src ? <img src={src} alt={baseName(path)} className="max-h-full max-w-full object-contain" /> : <div aria-busy className="flex-1" />}
+    </div>
+  );
 }
 
 /**
@@ -92,6 +112,7 @@ export function FileViewer({
   onReveal,
   pdf,
   video,
+  image,
 }: {
   /** Whose checkout the file is in, so its relative links and images are its; left out for a file that isn't a checkout's. */
   owner?: string;
@@ -109,6 +130,8 @@ export function FileViewer({
   pdf?: string;
   /** A video attachment's own address, played inline instead of "Binary file not shown". */
   video?: string;
+  /** A picture attachment's own address; a checkout's picture is read to show. */
+  image?: string;
 }) {
   const file = read.state === "read" ? read.file : null;
   // A read that answers within a moment shows with no skeleton before it, as VS Code's does [D1310].
@@ -167,6 +190,8 @@ export function FileViewer({
       ) : /\.pdf$/i.test(path) && (pdf || target) ? (
         // By its name, as a PDF needn't hold a NUL for the binary test.
         <PdfFrame url={pdf} target={target} path={path} file={file} />
+      ) : PICTURE.test(path) && (image || target) ? (
+        <Picture url={image} target={target} path={path} file={file} />
       ) : video ? (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
           <video src={video} controls playsInline className="max-h-full max-w-full rounded-control" />

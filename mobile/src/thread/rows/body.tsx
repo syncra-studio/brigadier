@@ -1,17 +1,23 @@
 // One item's row by its kind, after the desktop's components/thread/body.tsx and thread/rows.tsx; with the group
 // line and a skill's steps, which draw rows in turn.
 import { useSyncExternalStore } from "react";
-import { View } from "react-native";
-import { liveLine } from "../../../../app/shared/session/turn";
-import { lists, thread } from "../../mac/mac";
-import type { Item, StepKind, Turn } from "../../../../app/shared/thread";
+import { Text, View } from "react-native";
+import { liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
+import { lists } from "../../mac/mac";
+import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, running, type StepLine } from "../../../../app/shared/lines";
+import { groupRowMeta, handoffStatusWords } from "../../../../app/shared/thread-rows";
+import { DialogButton } from "../../Button";
+import { sheet } from "../../sheets/open";
+import { StateDot } from "../../StateDot";
+import { color } from "../../theme";
+import { useThreadSession } from "../session-context";
 import { ApprovalRow, QuestionRow } from "./asks";
 import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
 import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { groupWords, ORDER, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Line, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
@@ -26,7 +32,7 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
     case "group":
       return null;
     case "message":
-      if (item.origin === "peer" && item.from) return <PeerBubble item={item} />;
+      if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
       if (item.role === "user") return <UserBubble item={item} under={under} />;
       return <AssistantMessage item={item} final={actions && item.final === true} />;
     case "reasoning":
@@ -69,20 +75,42 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
       return <ForkedLine item={item} />;
     case "image":
       return <ImageRow item={item} />;
-    case "browser_handoff": {
-      const state = item.status === "waiting" ? "waiting" : item.status === "handed_back" ? "handed back" : item.status === "closed" ? "tab closed" : "ended";
-      const label = [item.site, item.reason].filter(Boolean).join(" · ") || "Browser handoff";
-      return (
-        <Line>
-          <StepIcon icon={Globe} />
-          <Words verb={label} object={`· ${state}`} live={item.status === "waiting"} />
-        </Line>
-      );
-    }
+    case "browser_handoff":
+      return <HandoffRow item={item} />;
     default:
       // `unknown`, and any kind newer than this app: the event as it came.
       return <UnknownRow keep={item.id} raw={"raw" in item ? item.raw : item} />;
   }
+}
+
+type Handoff = Extract<Item, { kind: "browser_handoff" }>;
+const TONE = { needs: color.warning, ready: color.success, off: color.quietForeground };
+
+/**
+ * An agent's browser tab handed to the user, as the desktop's HandoffRow: the site, why, and its state, with Open tab
+ * while it waits; the user's note as they handed it back under it, on the rule under the globe.
+ */
+function HandoffRow({ item }: { item: Handoff }) {
+  const { id, session } = useThreadSession();
+  const { words, tone } = handoffStatusWords(item.status);
+  const label = [item.site, item.reason].filter(Boolean).join(" · ") || "Browser handoff";
+  const open = item.status === "waiting" && id && session?.tabs?.open.some((tab) => tab.id === item.tab);
+  return (
+    <View>
+      <Line>
+        <StepIcon icon={Globe} />
+        <View style={[s.with, s.shrink]}>
+          <Text style={[s.row, s.shrink]} numberOfLines={1}>{label}</Text>
+          <View style={s.with}>
+            <StateDot tone={tone} />
+            <Text style={[s.row, { color: TONE[tone] }]}>{words}</Text>
+          </View>
+        </View>
+        {open ? <DialogButton title="Open tab →" variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "screen", tab: item.tab })} /> : null}
+      </Line>
+      {item.status === "handed_back" && item.note ? <Text style={[s.small, s.note]}>Note: “{item.note}”</Text> : null}
+    </View>
+  );
 }
 
 /** An event the app can't draw yet, as the desktop's UnknownRow: opening to the event as it came. */
@@ -100,17 +128,16 @@ function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
  * expandable) while the live step, thought, or working word draws under it [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
+  const going = turn?.status === "running" && !turn.quiet;
   // Thinking only while Rust says the agent works, never under an open question [D170].
-  const thinks = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === thread.get()?.id)?.state)) === "thinking";
-  const going = (turn?.status === "running" || turn?.held === true) && thinks;
-  const now = live?.kind === "reasoning" ? thinks && <ThinkingLine heading={live.heading} turn={turn?.id} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going ? <ThinkingLine turn={turn?.id} /> : null;
+  const { id } = useThreadSession();
+  const line = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.state));
+  const said = (heading?: string | null) => (line === "starting" ? <Text style={s.row}>{STILL_STARTING}</Text> : <ThinkingLine heading={heading} turn={turn?.id} />);
+  const now = live?.kind === "reasoning" ? line && said(live.heading) : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line ? said() : null;
   const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
   const summary = ended.length > 0 && (!now || ended.some((member) => member.kind !== "reasoning"));
   if (!now && !summary) return null;
-  const words = groupWords(ended);
-  const kinds = ended.map((m): StepKind | null => (m.kind === "fileChange" ? "edit" : m.kind === "childAgent" ? "agent" : m.kind === "tool" ? (m.step ?? "other") : null));
-  const kind = ORDER.find((k) => kinds.includes(k));
-  const mcp = kind === "other" && ended.every((m) => m.kind !== "tool" || Boolean(m.server));
+  const { words, kind, mcp } = groupRowMeta(ended);
   return (
     <View>
       {summary && (

@@ -43,6 +43,7 @@ function TimeSeparator({ at }: { at: number }) {
 export function UserBubble({
   keep,
   text,
+  copy = text,
   time,
   failed,
   signIn,
@@ -63,6 +64,8 @@ export function UserBubble({
   /** Keeps its fold while it scrolls out of view. */
   keep: string;
   text: string;
+  /** What Copy puts on the clipboard, when not `text`: a `!` command as typed [D316]. */
+  copy?: string;
   /** When it was sent (ms). */
   time?: number;
   /** Why it wasn't sent. */
@@ -205,7 +208,7 @@ export function UserBubble({
           ) : (
             time !== undefined && <span className="pe-1.5 text-xs tabular-nums">{sentAt(time)}</span>
           )}
-          <CopyButton text={text} tooltip="Copy message" copiedDuration={1500} size="icon-answer" />
+          <CopyButton text={copy} tooltip="Copy message" copiedDuration={1500} size="icon-answer" />
           {/* Editing goes back to this message, its words in the composer again: our rewind [D86]. */}
           {rewind && (
             <TooltipIconButton tooltip={rewind.blocked ?? "Edit message"} size="icon-answer" disabled={rewind.blocked !== undefined} onClick={rewind.open}>

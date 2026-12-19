@@ -4,6 +4,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { ErrorAction, ErrorState } from "../components/thread/error-state";
 import { openSettings } from "../settings/shell";
 import type { ToolFix } from "../../../shared/words";
+import { toolFixTarget } from "../../../shared/thread-rows";
 import { daemonRun } from "./composer";
 import { sendMessage } from "./sent";
 
@@ -14,15 +15,12 @@ import { sendMessage } from "./sent";
  */
 export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
   const at = useContext(SessionOfThread);
+  const target = toolFixTarget(fix);
   const go =
-    fix.fix === "Accounts"
-      ? () => openSettings("providers")
-      : fix.fix !== "Retry"
-        ? fix.extension
-          ? () => openSettings(fix.extension === "sim" ? "simulators" : "computerUse")
-          : () => openSettings("providers", undefined, fix.agent ?? undefined)
-        : at && !at.offline
-          ? () => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`)
-          : null;
+    target !== "retry"
+      ? () => openSettings(target.page, undefined, target.page === "providers" ? target.agent : undefined)
+      : at && !at.offline
+        ? () => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`)
+        : null;
   return <ErrorState summary={fix.line} action={go && <ErrorAction onClick={go}>{fix.fix}</ErrorAction>} />;
 }

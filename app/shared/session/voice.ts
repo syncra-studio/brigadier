@@ -6,7 +6,10 @@ export type VoiceModel = { ok: true; state: "missing" | "downloading" | "ready" 
 /** `voice transcribe`'s answer: "" when it heard nothing; `missing` when the model isn't on the computer yet. */
 export type Heard = { ok: true; text: string } | { ok: false; error: string; missing?: boolean };
 
-/** The `run` args of each voice request. A clip goes as base64: a 16 kHz wav from the desktop, an m4a from the phone. */
+/**
+ * The `run` args of each voice request. A clip goes as base64: a 16 kHz wav from the desktop, an m4a from the phone.
+ * `get` installs the voice extension and fetches its model, as Extensions' install does, and is what the phone may ask.
+ */
 export const VOICE = {
   status: ["voice", "status"],
   get: ["voice", "get"],
@@ -39,4 +42,5 @@ export const VOICE_WORDS = {
   denied: "Brigadier can't use the microphone",
   openSettings: "Open Settings",
   offline: "Voice needs your computer. The keyboard's mic still works.",
+  off: "Voice is turned off on your computer. Turn it on in Extensions.",
 } as const;

@@ -3,8 +3,8 @@ import { useMemo } from "react";
 import { showToast } from "../components/toast";
 import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
 import { run, store } from "../onboarding/api";
-import { nextProjectTint } from "../projects/adding";
 import { setSpaceHere, spaceHere } from "./here";
+import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
 import { dismissal, dismissArgs, type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type PullFilter, type PullFolderPrefs, type Space } from "../../../shared/spaces";
 
@@ -82,22 +82,13 @@ export function useSpaces(): Spaces {
       Object.assign(folded, each.folded);
       Object.assign(within, each.within);
     }
-    const ids = new Set(list.map((each) => each.id));
-    const settle = (id: string | undefined) => {
-      const to = id && (moved[id] ?? id);
-      return to && ids.has(to) ? to : list[0]!.id;
-    };
-    const byId = new Map(projects?.map((each) => [each.id, each]));
-    const ofProject = (project: Project) => settle(at[project.id] ?? project.space);
+    const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
       folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
       pullPrefs: pulls,
       ofProject,
-      ofRow: (row) => {
-        const project = row.project ? byId.get(row.project) : undefined;
-        return project ? ofProject(project) : settle(at[row.id] ?? row.space);
-      },
+      ofRow,
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
@@ -172,8 +163,7 @@ export function spaceStep(list: Space[], id: string | null, by: -1 | 1): (() => 
 
 /** Its projects and chats go to the space before it, the first one's to the next. */
 export function deleteSpace(id: string, list: Space[]) {
-  const at = list.findIndex((each) => each.id === id);
-  const to = list[at === 0 ? 1 : at - 1]?.id;
+  const to = deleteTarget(list, id)?.id;
   if (!to) return;
   void change(["space", "delete", id], { spaces: (all) => all.filter((each) => each.id !== id), moved: { [id]: to } }, "Couldn't delete the space");
 }

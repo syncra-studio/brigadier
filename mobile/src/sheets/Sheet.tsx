@@ -278,7 +278,7 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
       {fit ? (
         // Taller than the screen (a small phone, Larger Text), it scrolls under the bar, not past both edges [D169 D177].
         <Wide>
-          <ScrollView style={{ maxHeight: height - top - 24 }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+          <ScrollView style={{ maxHeight: Math.round((height - top) * 0.78) }} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
             <SafeAreaView edges={["bottom"]} style={[st.card, hero && st.cardHero]}>{body}</SafeAreaView>
           </ScrollView>
         </Wide>

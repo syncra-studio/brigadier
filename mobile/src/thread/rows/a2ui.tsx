@@ -5,14 +5,17 @@ import { A2UI_WORDS } from "../../../../app/shared/words";
 import type { Item } from "../../../../app/shared/thread";
 import { forMac } from "../../compose/state";
 import { macNow } from "../../link";
-import { lists, thread } from "../../mac/mac";
+import { lists } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
 import { refusal } from "../../powers/powers";
 import { space } from "../../theme";
 import { A2uiSurface } from "../a2ui/Surface";
 import { ErrorLine } from "./parts";
 
 export function A2uiRow({ item, session, mac }: { item: Extract<Item, { kind: "a2ui" }>; session?: string; mac?: string }) {
-  const live = useSyncExternalStore(thread.subscribe, () => thread.get()?.id === session && thread.get()?.status === "ready");
+  const open = useThreadSession();
+  // Live only in its own loaded thread.
+  const live = open.id === session && open.session !== null;
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready && lists.get().mac === mac);
   const readOnly = item.inherited === true || !mac || !ready || !live;
   const sending = useRef(false);
@@ -21,7 +24,7 @@ export function A2uiRow({ item, session, mac }: { item: Extract<Item, { kind: "a
   const { surfaceId } = item;
   const draftKey = JSON.stringify([mac, session, item.id, surfaceId]);
   const submit = async (action: A2uiAction) => {
-    if (!session || !mac || readOnly || sending.current || macNow() !== mac || thread.get()?.id !== session) return;
+    if (!session || !mac || readOnly || sending.current || macNow() !== mac || open.id !== session) return;
     sending.current = true;
     setPending(true);
     setError(null);

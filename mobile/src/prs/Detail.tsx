@@ -9,8 +9,7 @@ import type { PrCheck, PrReviewer, PullRequest } from "../../../app/shared/pull-
 import { ago, CHECK_WORDS, lasted, MERGE_METHODS, prActions, prArgs, prRefused, REVIEW_DECISIONS, REVIEW_WORDS, reviewerActions, STATE_WORDS } from "../../../app/shared/prs";
 import { wholeSha } from "../../../app/shared/live-folders";
 import { failure } from "../../../app/shared/session/run";
-import { ArrowRight, CheckCircle, DotsHorizontal, Minus, PR_LOOK, Spinner } from "../../../app/ui/src/icons";
-import { Clock, XCircle } from "../../../app/ui/src/landing/icons";
+import { ArrowRight, CheckCircle, Clock, DotsHorizontal, Minus, PR_LOOK, Spinner, XCircle } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
@@ -47,7 +46,8 @@ function Five({ children }: { children: ReactNode[] }) {
   </>;
 }
 
-export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string; target: string; onDetached?: () => void; onUrl: (url: string) => void; onAsk: (pr: PullRequest) => void }) {
+/** `onRead`: each fresh read, which a list's row takes; `onWritten`: a write the host took. */
+export function PrDetail({ id, target, onUrl, onAsk, onDetached, onRead, onWritten }: { id: string; target: string; onDetached?: () => void; onUrl: (url: string) => void; onAsk: (pr: PullRequest) => void; onRead?: (pr: PullRequest) => void; onWritten?: () => void }) {
   const { run } = forMac();
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +74,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
       if (!r.ok || !r.pr) return setError(failure(r));
       setPr(r.pr);
       setError(r.pr.problem ?? null);
+      if (!r.pr.problem) onRead?.(r.pr);
     } finally {
       if (at === reads.current) inFlightRef.current = false;
     }
@@ -105,6 +106,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     setBusy(false);
     if (!r.ok) { haptic.error(); setRefused(prRefused(r)); return false; }
     haptic.success();
+    onWritten?.();
     await read();
     return true;
   };
@@ -219,7 +221,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
       onChange={setTab}
     />
     {tab === "code" ? (
-      <PrFiles id={id} target={target} head={pr.head} onChanged={() => void read()} />
+      <PrFiles id={id} target={target} head={pr.head} onChanged={() => void read()} threads={{ pr, busy: off, act }} />
     ) : (
       <>
         <Text style={group.heading}>{pr.checks.length ? `Checks · ${failed.length ? `${failed.length} failing` : running ? `${running} running` : "Passed"}` : "No checks reported"}</Text>

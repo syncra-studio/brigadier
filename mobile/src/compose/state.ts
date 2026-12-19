@@ -3,20 +3,23 @@
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
-import { chipsBack, chipWrites, type CommentRange, type Chip as PanelChip } from "../../../app/shared/chips";
+import { chipState, type CommentRange } from "../../../app/shared/chips";
 import { type Draft, isEmpty, swapWords } from "../../../app/shared/draft";
-import { draftState, HOME_DRAFT } from "../../../app/shared/session/draft";
+import { draftState, HOME_DRAFT, MAX_ATTACH_BYTES, PASTE_CHIP_CHARS, TOO_LARGE } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
-import { inThread } from "../../../app/shared/session/queued";
+import { inThread, type Pulled as Held } from "../../../app/shared/session/queued";
 import type { Runner } from "../../../app/shared/session/run";
 import { sendState } from "../../../app/shared/session/sent";
 import { sentRows } from "../../../app/shared/session/sent-row";
+import { sideState } from "../../../app/shared/session/side";
+import { pickState } from "../../../app/shared/session/picks";
 import { type Going, uncertainState } from "../../../app/shared/session/uncertain";
 import { store } from "../../../app/shared/store";
 import type { Session } from "../../../app/shared/thread";
 import { cached } from "../cache";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
-import { computers } from "../mac/mac";
+import { say } from "../lists/actions";
+import { computers, thread } from "../mac/mac";
 import { prepareImage } from "./image-prep";
 import { keepImage } from "../thread/Image";
 import { NOT_CONNECTED } from "../powers/powers";
@@ -60,70 +63,15 @@ const askOn = (pk: string): Runner => (args) =>
     }
   });
 
-const NONE: readonly PanelChip[] = [];
-
 /**
- * What waits above a session's composer for the agent (the diff comments, a Fix or Resolve with agent), as Rust keeps
- * it (`chips <id>`), as the desktop's panel/chips.ts: a comment made on the Review tab added, one dropped by hand, all
- * sent with the next message, which goes after the writes so far (`written`). The comment being written stays here.
+ * What waits above a session's composer for the agent (the diff comments, a Fix or Resolve with agent), as the
+ * desktop's panel/chips.ts; the comment box open on a session's Review tab is kept here while the app runs: Rust's own
+ * slot is the Mac's.
  */
-function chipState(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
-  const chips = store<ReadonlyMap<string, readonly PanelChip[]>>(new Map());
-  const { tell, written } = chipWrites(run);
-  // Taken by a message here or dropped by hand: a read doesn't bring them back.
-  const gone = new Set<string>();
-  // Of those, the ones dropped by hand: a read that still finds one tells Rust again, as the desktop's.
-  const dropped = new Set<string>();
-  // Added here, Rust's answer still to come: a read asked before it doesn't take it away.
-  const adding = new Set<string>();
-  // Rust's chips a read held back for a message kept here: they wait again if Rust gave it back.
-  const withheld = new Map<string, readonly PanelChip[]>();
-  const of = (id: string) => chips.get().get(id) ?? NONE;
-  const put = (id: string, list: readonly PanelChip[]) => chips.set(new Map(chips.get()).set(id, list));
-  function load(id: string) {
-    void tell(id, []).then((reply) => {
-      if (!reply.ok) return;
-      // A tool pill saved before tools were chips in the text goes, as the desktop's.
-      const theirs = (reply.chips as { kind: string }[]).filter((chip): chip is PanelChip => chip.kind !== "tool");
-      const held = uncertain.heldChips(id);
-      withheld.set(id, theirs.filter((chip) => held.has(chip.id)));
-      const mine = of(id).filter((chip) => adding.has(chip.id) && !theirs.some((each) => each.id === chip.id));
-      put(id, [...theirs.filter((chip) => !gone.has(chip.id) && !held.has(chip.id)), ...mine]);
-      const stale = theirs.filter((chip) => dropped.has(chip.id)).map((chip) => chip.id);
-      if (stale.length > 0) void tell(id, ["drop", ...stale]);
-    });
-  }
-  const leave = (id: string, sent: readonly PanelChip[]) => {
-    for (const chip of sent) gone.add(chip.id);
-    put(id, of(id).filter((chip) => !sent.some((each) => each.id === chip.id)));
-  };
-  /** Shows `chip` at once; a refusal takes it away again, its reply for the box to say why. */
-  const add = (id: string, chip: PanelChip) => {
-    adding.add(chip.id);
-    put(id, [...of(id), chip]);
-    return tell(id, ["add", JSON.stringify(chip)]).then((reply) => {
-      adding.delete(chip.id);
-      if (!reply.ok) put(id, of(id).filter((each) => each.id !== chip.id));
-      return reply;
-    });
-  };
-  const drop = (id: string, ids: readonly string[]) => {
-    for (const each of ids) {
-      gone.add(each);
-      dropped.add(each);
-    }
-    put(id, of(id).filter((chip) => !ids.includes(chip.id)));
-    void tell(id, ["drop", ...ids]);
-  };
-  uncertain.onChipsBack((id, given, ids = []) => {
-    const back = chipsBack(given, withheld.get(id) ?? NONE, ids);
-    if (back.length === 0) return;
-    for (const chip of back) gone.delete(chip.id);
-    put(id, [...back, ...of(id).filter((chip) => !back.some((each) => each.id === chip.id))]);
-  });
-  /** The comment box open on a session's Review tab, kept while the app runs: Rust's own slot is the Mac's. */
-  const writing = new Map<string, { path: string; range: CommentRange; text: string }>();
-  return { chips, of, load, leave, add, drop, written, writing };
+function chipsOf(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
+  const state = chipState(uncertain.heldChips, run, false);
+  uncertain.onChipsBack(state.back);
+  return { ...state, writing: new Map<string, { path: string; range: CommentRange; text: string }>() };
 }
 
 /** A file of the composer's: stored by Rust under its session's folder, settled by its id, failed with why [D127, D487]. */
@@ -132,11 +80,7 @@ type Files = { all: ReadonlyMap<string, Attachment>; tiles: readonly string[] };
 const NO_FILES: Files = { all: new Map(), tiles: [] };
 /** A file picked on this phone, as a copy in the app's cache. */
 export type Picked = { uri: string; name: string; mime?: string | null; size?: number | null };
-/** Rust's `MAX_BYTES` (crates/core/src/message.rs), in the CLI's words when a file is over it. */
-const MAX_BYTES = 10 * 1024 * 1024;
-const TOO_LARGE = "File is too large to upload (maximum 10 MB)";
-/** The desktop's PASTE_CHIP_CHARS (components/composer/clipboard.ts): pasted text this long goes as a file, not into the field. */
-export const PASTE_CHIP_CHARS = 800;
+export { PASTE_CHIP_CHARS };
 /** What iOS's paste control gives: an image as a data URL's base64, or text. */
 export type Pasted = { type: "image"; data: string } | { type: "text"; text: string };
 
@@ -203,7 +147,7 @@ function fileState(run: Runner) {
         const upName = prepped.name.replace(/\//g, "_").replace(/^[.-]+/, "") || name;
         const upMime = prepped.mime || mime;
         if (isImg && prepped.uri !== picked.uri) keepImage(owner, id, prepped.uri);
-        if ((prepped.size ?? uploadFile.size) > MAX_BYTES) return fail(TOO_LARGE);
+        if ((prepped.size ?? uploadFile.size) > MAX_ATTACH_BYTES) return fail(TOO_LARGE);
         const data = await uploadFile.base64();
         // Taken out while it was read.
         if (!of(owner).tiles.includes(id)) return;
@@ -266,7 +210,13 @@ function fileState(run: Runner) {
   };
   /** The tiles leave with a message (`ids`: only those it took): its files are the session's now. */
   const sent = (owner: string, ids?: readonly string[]) => change(owner, (files) => ({ ...files, tiles: ids ? files.tiles.filter((each) => !ids.includes(each)) : [] }));
-  return { owners, of, load, attach, paste, remove, restore, sent };
+  /** Once its tiles' stores are in, none failed: saved before Rust takes a refused new chat back [C80]. */
+  const flush = async (owner: string) => {
+    const ids = of(owner).tiles;
+    await Promise.allSettled(ids.map((id) => stores.get(id)));
+    return ids.every((id) => of(owner).all.get(id)?.state !== "failed");
+  };
+  return { owners, of, load, attach, paste, remove, restore, sent, flush };
 }
 
 function macState(pk: string) {
@@ -293,9 +243,9 @@ function macState(pk: string) {
   }
   const drafts = draftState(uncertain);
   const moving = sentRows(uncertain.goingOf);
-  const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: (cid, queued) => queued || moving.dropped(cid) });
+  const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: (cid, queued) => queued || moving.dropped(cid), told: say });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
-  const edits = new Map<string, { qid: string; slot: number; text: string }>();
+  const edits = new Map<string, Held>();
   /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */
   const shells = new Map<string, string>();
   /** Each /new whose reply was lost, by session and message: confirmed again, it's the same signed command, so one session is made. */
@@ -311,7 +261,7 @@ function macState(pk: string) {
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
     },
   };
-  return { run, unsaved, uncertain, drafts, sends, moving, chips: chipState(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
+  return { run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();
@@ -366,3 +316,7 @@ export async function pasteClipboard(owner: string, backend: string | undefined)
     return null;
   }
 }
+
+/** Sends as new and model picks on their way: each a line under its thread till Rust's row takes its place, as the desktop's [D76, D204]. */
+export const sides = sideState();
+export const modelPicks = pickState({ subscribe: thread.subscribe, get: () => thread.get()?.session });

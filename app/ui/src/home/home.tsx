@@ -25,7 +25,8 @@ import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
-import { choiceOf, latestOf, listedAs, type ModelRow, reconcileEffort, samePick, startModel } from "../../../shared/session/model";
+import { latestOf, type ModelRow, samePick } from "../../../shared/session/model";
+import { pickedOn, startChoice } from "../../../shared/session/start";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
@@ -59,10 +60,6 @@ export type OwnDraft = {
 /** What a row tells of the model its session last ran on (1q's fold). */
 type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | "picked">;
 
-/** Each model's name by "agent/id", as lists came: finds a pick under the id another login lists the same model by. */
-const seenNames = new Map<string, string>();
-/** The login each pick was made on, as its list named it: one another login doesn't offer gives way to its start model. */
-const pickedOn = new WeakMap<ModelChoice, string | null | undefined>();
 
 /**
  * Home's draft on Rust's data [D161], a project's or Chats'. The model: the project's own, else the last picked there (Rust's), else the project's last
@@ -132,7 +129,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     setProject(project, pick.change, ["--work-in", pick.arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
   };
   const groups = listed?.key === listKey ? listed.groups : null;
-  groups?.forEach((group) => group.models.forEach((each) => seenNames.set(`${group.provider}/${each.id}`, each.name)));
   // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.
   const freshOf = (provider: string | undefined) => listed?.key === listKey && provider !== undefined
     && (listed.fresh.includes(provider) || !listed.groups.some((each) => each.provider === provider));
@@ -188,7 +184,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   }, [missing, daemon, listKey]);
 
   const last = latestOf(ran, id ?? null);
-  const lastChoice = last ? choiceOf(last as ModelRow) : null;
   const accountFor = (provider: string) => {
     const raw = project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
     if (raw === undefined || !allowAccountSwitch) return raw;
@@ -204,29 +199,11 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const savedPick = keepsLocal ? undefined : picks?.[id ?? ""];
   // One clicked in this draft stays as clicked while Rust still keeps it, past auto-switching, as a pinned one does.
   const pinned = keepsLocal || samePick(draft.pickedModel, savedPick) ? draft.pickedModel ?? null : null;
-  const pinnedGroup = groups?.find((each) => each.provider === pinned?.provider);
-  const asListed = listedAs(pinned, groups, seenNames);
-  // A pick made on another login (switched here, or routed) that this one doesn't offer, even by name, gives way to its start model; one picked on this login stays and says so.
-  const gone = Boolean(pinned && pickedOn.has(pinned) && normAccount(pinned.provider, pickedOn.get(pinned)) !== normAccount(pinned.provider, pinnedGroup?.account) && freshOf(pinned.provider)
-    && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
-  const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
   const availableProvider = allowAgentSwitch && accounts?.length ? (provider: string) => providerHasRoom(accounts.find((each) => each.name === provider), now) : undefined;
-  const wish = picked ?? savedPick ?? null;
-  const projectDefault = wish || (availableProvider && project?.default_agent && !availableProvider(project.default_agent)) ? undefined : project?.default_agent;
-  const preferred = projectDefault ?? wish?.provider ?? lastChoice?.provider;
-  const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
-  const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
-  // The project's own model and effort, until one is picked here; one no longer listed falls back as before.
-  const own: ModelChoice | null = projectDefault && project?.default_model ? { provider: projectDefault, model: project.default_model, effort: project.default_effort ?? null } : null;
-  const candidate = own ?? (!fixed || wish?.provider === preferred ? wish : null);
-  // Only every offered agent's own check can disprove a fallback; an explicit pick stays until changed [D129].
-  const fresh = Boolean(offered?.length && offered.every((each) => freshOf(each.provider)));
-  const selected = picked
-    ? picked
-    : startModel(candidate, !fixed || lastChoice?.provider === preferred ? last : undefined, offered, fresh, seenNames, availableProvider)
-      ?? (fixed ? candidate : null);
-  const listedModel = groups?.find((group) => group.provider === selected?.provider)?.models.find((model) => model.id === selected?.model);
-  const model = reconcileEffort(selected, groups, freshOf);
+  const { preferred, projectDefault, candidate, fresh, offered, model, listedModel, badPick } = startChoice({
+    groups, freshOf, pinned, saved: savedPick, project: project ?? undefined, last: last as Ran | undefined, available: availableProvider, sameLogin: normAccount,
+    accountFor: (provider) => draft.accounts?.[provider] ?? accountFor(provider),
+  });
   const inBar = useContext(InBar);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);
@@ -277,7 +254,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     };
   };
   const verify = showAccount || projectDefault != null;
-  const badPick = Boolean(picked && freshOf(picked.provider) && (!agent || agent.unavailable || !listedModel));
   const accountBlocked = verify && !freshOf(provider) ? listError ?? "Checking the selected agent and account…"
     : (verify && (!agent || agent.unavailable || !listedModel)) || badPick
       ? agent?.error ?? "Choose an available agent and account to start this chat."

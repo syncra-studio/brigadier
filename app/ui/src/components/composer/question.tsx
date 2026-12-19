@@ -11,6 +11,7 @@ import type { Runner } from "../../session/composer";
 import { dropTiles, useComposerFiles } from "../../session/files";
 import { type Draft, isEmpty } from "./draft";
 import { asGiven, current, FRESH, focusing, forgetCard, type Kept, keptCards, put, redraws, shownParts, tilesKey } from "./question-kept";
+import { answered as answerRound, pickedOf, shownMarks } from "../../../../shared/cards-state";
 import { type Given, optionLook, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
 import { type ComposerFieldHandle, ComposerField } from "./field";
 
@@ -98,12 +99,11 @@ export function QuestionCard({
   const answer = (now: Given) => {
     // Its tiles stay with a draft, for paging back or a refusal, and go as its words do with any other answer.
     if (now === null || typeof now === "string") dropTiles(tilesKey(key, at));
-    const next = items.map((_, index) => (index === at ? now : given(index)));
-    const open = next.findIndex((each) => each === undefined);
-    keep((now) => ({ answers: next, drafts: put(now.drafts, at, undefined), ...(open >= 0 && { page: open }) }));
-    if (open < 0) send(next.map((each) => each ?? null));
+    const next = answerRound(keptCards.get(key) ?? FRESH, items.length, at, now, given);
+    keep(() => next.kept);
+    if (next.open < 0) send(next.answers.map((each) => each ?? null));
   };
-  const picked = item.options.findIndex((option) => option.label === answers[at]);
+  const picked = pickedOf(item, answers[at]);
   const marks = marked[at];
   return (
     <QuestionPage
@@ -115,7 +115,7 @@ export function QuestionCard({
       item={item}
       held={question.held === true}
       kept={lit[at] ?? (picked >= 0 ? picked : null)}
-      marked={item.multiSelect ? (marks ?? []) : undefined}
+      marked={item.multiSelect ? shownMarks(item, answers[at], marks) : undefined}
       initial={drafts[at] ?? shownParts(item, answers[at], marks)}
       files={{ owner: session, draft: tilesKey(key, at), ...files }}
       aside={
@@ -385,12 +385,14 @@ function QuestionPage({
             ))}
           </div>
         )}
-        {(!held || other) && (
+        {/* A held multi-select keeps its button, with no field, to send what's marked. */}
+        {(!held || other || multiple) && (
           <ActionFreeText
-            marker={pickable}
+            marker={pickable && (!held || Boolean(other))}
             highlighted={pickable && highlight === -1}
+            className={held && !other ? "justify-end" : undefined}
             field={
-              <div className="min-w-0 flex-1" onFocus={() => setHighlight(-1)}>
+              (!held || other) && <div className="min-w-0 flex-1" onFocus={() => setHighlight(-1)}>
                 {files.tilesRow}
                 <ComposerField
                   ref={field}

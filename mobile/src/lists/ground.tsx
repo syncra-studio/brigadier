@@ -4,8 +4,8 @@ import { useId, useMemo, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { hueOf } from "../../../app/shared/rows";
 import { store } from "../../../app/shared/store";
+import { tintOf } from "../../../app/shared/sidebar";
 import { INBOX, type Space } from "../../../app/shared/spaces";
 import { computers, type ListedSpace, showing } from "../mac/mac";
 import { color } from "../theme";
@@ -51,13 +51,24 @@ export const TAG_COLORS: readonly string[] = Object.keys(color)
   .filter((name) => name.startsWith("tile") && name !== "tileInk")
   .map((name) => color[name]!);
 
-/** A Space's place in TAG_COLORS: its picked colour, else its name's, as the desktop's tintOf. */
-export const tintOf = (space: Pick<Space, "name" | "colour">) => space.colour ?? hueOf(space.name, TAG_COLORS.length);
+/** A Space's place in TAG_COLORS: its picked colour, else its name's (shared/sidebar.ts). */
+export { tintOf };
 
-/** A Space's colour. */
+/** A Space's colour: its tile's. */
 export function spaceTintColor(space: Pick<Space, "name" | "colour">): string {
   return TAG_COLORS[tintOf(space)] ?? TAG_COLORS[0]!;
 }
+
+/** theme.css's [data-tint="own"]: a hue of its own at the tiles' calm lightness (0.8) and chroma (0.13). */
+function ownHue(hue: number): string {
+  const [a, b] = [0.13 * Math.cos((hue * Math.PI) / 180), 0.13 * Math.sin((hue * Math.PI) / 180)];
+  const [l, m, s] = [0.8 + 0.3963377774 * a + 0.2158037573 * b, 0.8 - 0.1055613458 * a - 0.0638541728 * b, 0.8 - 0.0894841775 * a - 1.291485548 * b].map((x) => x ** 3) as [number, number, number];
+  const lit = (x: number) => 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+  return toHex(lit(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), lit(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), lit(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s));
+}
+
+/** The colour a space tints with, theme.css's --tint-shade: its own hue or its tile, mixed into black by its depth, up to half. */
+const shadeOf = (space: NonNullable<Tinted>) => shadeHex(space.hue != null ? ownHue(space.hue) : spaceTintColor(space), 100 - 0.5 * (space.depth ?? 0));
 
 function parseColor(input: string): [number, number, number] {
   const rgb = /rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/.exec(input);
@@ -91,10 +102,10 @@ function shadeHex(hex: string, pct: number): string {
   return toHex(r * t, g * t, b * t);
 }
 
-type Tinted = Pick<Space, "name" | "colour" | "intensity"> | null | undefined;
+type Tinted = Pick<Space, "name" | "colour" | "intensity"> & Partial<Pick<Space, "hue" | "depth">> | null | undefined;
 
 /** The desktop's --tint: graphite with none (the Inbox till it has a colour), else the space's colour eased into the ground, 45% of it at full intensity. */
-const groundTint = (space: Tinted) => (space ? mixHex(spaceTintColor(space), color.ground, 0.45 * (space.intensity ?? 100)) : color.groundGraphite);
+const groundTint = (space: Tinted) => (space ? mixHex(shadeOf(space), color.ground, 0.45 * (space.intensity ?? 100)) : color.groundGraphite);
 
 /** frame-ground's gradient, top to foot, and where each colour falls. */
 export function groundStops(space: Tinted) {
@@ -152,7 +163,7 @@ export function SpaceGroundPager({ slides, progress }: { slides: readonly (Liste
 }
 
 /** Resolves the active Space (the Inbox: its look, or null with no colour) from `activeSpace` + `computers` with narrow subscriptions. */
-export function useActiveSpace(): Pick<Space, "name" | "colour" | "intensity"> | null {
+export function useActiveSpace(): Tinted {
   const key = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const inbox = useInboxLook();
   const found = useSyncExternalStore(computers.subscribe, () => {

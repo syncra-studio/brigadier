@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import { copyWords, FOLDED_LINES, wrapWords, foldWords, isProse, languageName, LONG_LINES, linesWords } from "../../../shared/code";
 import { CopyButton } from "../components/copy-button";
@@ -6,7 +6,8 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code } from "../icons";
 import { useFindSearching } from "./find-text";
-import { highlight, highlightSync } from "../../../shared/highlight";
+import { useHighlight } from "../../../shared/highlight";
+import { foldedCode } from "../../../shared/markdown";
 import { useKept } from "./kept";
 import "./code.css";
 
@@ -61,8 +62,9 @@ export function CodeBlock({
   const folded = long && !open && !searched;
   // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
   const tail = folded && live;
-  const shown = !folded ? code : tail ? code.split("\n").slice(-FOLDED_LINES).join("\n") : code.split("\n", FOLDED_LINES).join("\n");
-  const html = useHighlight(shown, language, live);
+  const shown = folded ? foldedCode(code, FOLDED_LINES, tail) : code;
+  const lit = useHighlight(shown, language, live);
+  const html = lit.prefix === shown ? lit.html : null;
   // A plain-text block, like a draft to copy, wraps instead of scrolling sideways [D248]; code wraps when asked [D525].
   const prose = isProse(language);
   const [wrap, setWrap] = useKept(`${keep}:wrap`);
@@ -110,33 +112,4 @@ export function CodeBlock({
       )}
     </div>
   );
-}
-
-/** The highlighter's escaped HTML for `code`: instant when cached/loaded (and short while live), async otherwise. */
-function useHighlight(code: string, language: string, live: boolean): string | null {
-  const immediate = !live || code.length <= 4000 ? highlightSync(code, language) : undefined;
-  const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
-  useEffect(() => {
-    if (!language || immediate !== undefined) return;
-    let active = true;
-    const run = () => {
-      void highlight(code, language).then(
-        (html) => active && setDone({ code, language, html }),
-        () => active && setDone({ code, language, html: null }),
-      );
-    };
-    if (!live) {
-      run();
-      return () => {
-        active = false;
-      };
-    }
-    const timer = window.setTimeout(run, 120);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [code, language, live, immediate]);
-  if (immediate !== undefined) return immediate;
-  return done?.code === code && done.language === language ? done.html : null;
 }

@@ -55,12 +55,12 @@ const opens = (item: Item | undefined) => item?.kind === "message" && item.role 
 /** A step or a reply: where the work of a turn with no input starts. */
 const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "childAgent", "approval", "question", "team", "team_step", "team_still"].includes(item.kind) || (item.kind === "message" && item.role === "assistant");
 
-/** A running turn's rows from `at` did real work: a step, or a reply another followed; never thinking, an empty group, a lone or `kept` reply or a worker's end alone. */
+/** A running turn's rows from `at` did real work: a step, a worker row, or a reply another followed; never thinking, an empty group, or a lone or `kept` reply. */
 const worked = (items: readonly Item[], at: number, turnId: string, kept: readonly number[] = []) => {
   let said = 0;
   for (const item of items.slice(at)) {
     if (item.turnId !== turnId || item.hidden) continue;
-    if (["tool", "fileChange", "childAgent", "approval", "compaction", "peer", "team_step", "team_still"].includes(item.kind) || (item.kind === "team" && item.word === "started")) return true;
+    if (["tool", "fileChange", "childAgent", "approval", "compaction", "peer", "team", "team_step", "team_still"].includes(item.kind)) return true;
     if (item.kind === "message" && item.role === "assistant" && !kept.includes(item.n!) && ++said > 1) return true;
   }
   return false;

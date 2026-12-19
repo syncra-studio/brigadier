@@ -12,10 +12,10 @@ import { haptic } from "../haptics";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
 import { usePhoneFocus } from "../mac/focus";
-import { computers, lists, older, openThread, rememberThreadPlace, thread, threadMacNow, threadPlace } from "../mac/mac";
+import { computers, latest, newer, older, openThread, rememberThreadPlace, thread, threadMacNow, threadPlace } from "../mac/mac";
 import { pageTint } from "../lists/ground";
 import { findSpaceFor } from "../lists/layout";
-import { macNow, request, shownStream } from "../link";
+import { macNow } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
@@ -26,7 +26,10 @@ import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
 import { cameUnder, type Line, lineMaker, openedWith, threadSetup, withSetup } from "../../../app/shared/lines";
-import { FindBar, findGoTo, finding } from "./Find";
+import { FindBar, findGoTo, finding, findRows } from "./Find";
+import { useSeen } from "./seen";
+import { SessionOfThread } from "./session-context";
+import { asStopped, stopping } from "../../../app/shared/session/stopping";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
 import { useStarting } from "../start/starting";
@@ -45,7 +48,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const held = useRef<typeof now>(null);
   if (now?.id === id && threadMacNow() === pk) held.current = now;
   const open = held.current;
-  useSeen(open?.status === "missing" ? undefined : open?.id);
+  useSeen(open?.status === "missing" ? undefined : open?.id, pk);
   const pad = useSharedValue(pads.get(key) ?? 84);
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
   const measured = useCallback((height: number) => {
@@ -55,7 +58,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
-  const session = open?.session ?? null;
+  // A Stop on its way shows its turn stopped at once, as the desktop's [D30, D693].
+  useSyncExternalStore(stopping.subscribe, stopping.get);
+  const session = asStopped(id, open?.session ?? null);
+  const ctx = useMemo(() => ({ id, mac: pk, session }), [id, pk, session]);
   // Keep the push edgeless. Adding the sides makes the native stack reapply all edges to a late list.
   const loaded = !!session;
   useLayoutEffect(() => {
@@ -77,85 +83,53 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const again = retry && <DialogButton title="Try again" variant="soft" onPress={retry} />;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
-    <View style={[styles.fill, { backgroundColor: bg }]}>
-      {/* Its rows as last seen stay under the reason they're no longer live. */}
-      {session && problem && (
-        <View style={[styles.banner, { paddingTop: head }]}>
-          <Text style={styles.muted}>{problem}</Text>
-          {again}
-        </View>
-      )}
-      {session ? (
-        <Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} />
-      ) : status === "loading" ? (
-        <View style={[styles.fill, { paddingTop: head }]}>
-          {start ? null : <Skeleton words="Opening chat" />}
-          <Reanimated.View style={[styles.float, styles.content, over]}><SentBubbles id={id} session={null} onSent={() => {}} /></Reanimated.View>
-        </View>
-      ) : (
-        <Centered>
-          <Trouble title={problem!}>{retry && <DialogButton title="Try again" size="lg" onPress={retry} />}</Trouble>
-        </Centered>
-      )}
-      {problem ? null : <TopFade top={top} head={head} bg={bg} />}
-      {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
-      {status !== "missing" && (
-        <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
-          {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
-          {find && session && <FindBar id={id} session={session} />}
-          <View style={find ? { display: "none" } : undefined}>
-            <DrawBoundary summary="The composer couldn’t be shown">
-              <Composer key={key} id={id} onHeight={find ? undefined : measured} />
-            </DrawBoundary>
+    <SessionOfThread.Provider value={ctx}>
+      <View style={[styles.fill, { backgroundColor: bg }]}>
+        {/* Its rows as last seen stay under the reason they're no longer live. */}
+        {session && problem && (
+          <View style={[styles.banner, { paddingTop: head }]}>
+            <Text style={styles.muted}>{problem}</Text>
+            {again}
           </View>
-        </Sticky>
-      )}
-      {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
-      <DrawBoundary summary="This sheet couldn’t be shown">
-        <Sheets
-          id={id}
-          onOpen={(to, title) => {
-            openThread(to, pk);
-            navigation.push("thread", { id: to, title, mac: pk });
-          }}
-        />
-      </DrawBoundary>
-    </View>
+        )}
+        {session ? (
+          <Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} />
+        ) : status === "loading" ? (
+          <View style={[styles.fill, { paddingTop: head }]}>
+            {start ? null : <Skeleton words="Opening chat" />}
+            <Reanimated.View style={[styles.float, styles.content, over]}><SentBubbles id={id} session={null} onSent={() => {}} /></Reanimated.View>
+          </View>
+        ) : (
+          <Centered>
+            <Trouble title={problem!}>{retry && <DialogButton title="Try again" size="lg" onPress={retry} />}</Trouble>
+          </Centered>
+        )}
+        {problem ? null : <TopFade top={top} head={head} bg={bg} />}
+        {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
+        {status !== "missing" && (
+          <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
+            {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
+            {find && session && <FindBar id={id} />}
+            <View style={find ? { display: "none" } : undefined}>
+              <DrawBoundary summary="The composer couldn’t be shown">
+                <Composer key={key} id={id} onHeight={find ? undefined : measured} />
+              </DrawBoundary>
+            </View>
+          </Sticky>
+        )}
+        {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
+        <DrawBoundary summary="This sheet couldn’t be shown">
+          <Sheets
+            id={id}
+            onOpen={(to, title) => {
+              openThread(to, pk);
+              navigation.push("thread", { id: to, title, mac: pk });
+            }}
+          />
+        </DrawBoundary>
+      </View>
+    </SessionOfThread.Provider>
   );
-}
-
-/**
- * The open session is read up to the end its row shows, as the desktop's sidebar/seen.ts: on opening it, on each
- * later end while it stays open, and again once signed in after a lost stream. That clears its dot here and on the Mac.
- */
-function useSeen(id: string | undefined) {
-  const finished = useSyncExternalStore(lists.subscribe, () => {
-    const row = id ? lists.get().rows.find((each) => each.id === id) : undefined;
-    // A mockup's news is seen in its tab on the Mac, as the desktop's sidebar/seen.ts [mockup-rebuild D7].
-    return row ? (row.finished ?? 0) : -1;
-  });
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
-  useEffect(() => {
-    if (id && finished >= 0 && conn >= 0) seen(id, finished);
-  }, [id, finished, conn]);
-}
-
-/** Per chat: the `seen` on its way, and the latest end asked for meanwhile, so an older one never lands last. */
-const seenGoing = new Map<string, number | null>();
-function seen(id: string, finished: number) {
-  if (seenGoing.has(id)) return void seenGoing.set(id, finished);
-  seenGoing.set(id, null);
-  try {
-    request({ op: "run", args: ["seen", id, String(finished)] }, (reply) => {
-      const next = seenGoing.get(id);
-      seenGoing.delete(id);
-      // The stream ended: nothing more on it; the hook sends again once signed in.
-      if (reply.error !== "closed" && next != null && next !== finished) seen(id, next);
-    });
-  } catch {
-    // Not connected: sent again once signed in.
-    seenGoing.delete(id);
-  }
 }
 
 /**
@@ -285,6 +259,12 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     startAt(at - 5);
   }, [lines, startAt]);
   const leave = useCallback(() => void (follow.current = atEnd.current = false), []);
+  useEffect(() => findRows.set(new Map(findRows.get()).set(session.id, { session, lines, top: () => first.current?.id })), [session, lines]);
+  useEffect(() => () => {
+    const next = new Map(findRows.get());
+    next.delete(session.id);
+    findRows.set(next);
+  }, [session.id]);
   useFindGoTo(session.id, lines, hidden, reach, list, setOpened, leave);
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
@@ -301,7 +281,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     setAway(false);
     // From far up, the list holds only the newest page again, instead of drawing its way down through the ones between;
     // `place` takes it to their end once laid out.
-    const { lines, hidden } = current.current;
+    const { lines, hidden, session } = current.current;
+    // From an island find went to: the newest rows again.
+    if (session.after != null) return latest();
     if (lines.length - hidden > PAGE * 2) return setStart(lines[lines.length - PAGE]!.id);
     list.current?.scrollToOffset({ offset: end(), animated: true });
   }, []);
@@ -370,7 +352,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
           const left = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height + inset.current;
           // Initial inset changes also emit scroll events. Only a drag, Find or a focused field leaves the newest row.
           if (!placed || follow.current) return;
-          atEnd.current = left < 40;
+          // An island's end isn't the newest: the rows after it load in place.
+          atEnd.current = session.after == null && left < 40;
           setAway(left > AWAY);
         }}
         // The list taller or shorter keeps the newest row in sight (the keyboard insets it instead).
@@ -388,11 +371,13 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         }}
         onStartReached={scrolled ? earlier : undefined}
         onStartReachedThreshold={0.5}
+        // Under an island find went to: the rows after it, a page at a time.
+        onEndReached={session.after != null ? newer : undefined}
         ListHeaderComponent={<><View style={styles.fill} onLayout={onRoom} />{loading}</>}
         ListHeaderComponentStyle={styles.grow}
         ListFooterComponent={newestRows}
       /></Reveal>
-      {away && (
+      {(away || session.after != null) && (
         <Sticky style={styles.jump}>
           {/* Just over the composer, as it grows. */}
           <Reanimated.View style={jumpAt}>

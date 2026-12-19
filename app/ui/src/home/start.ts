@@ -17,6 +17,7 @@ import { newId } from "../session/store";
 import { begun } from "../../../shared/rows";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
+import { forkArgs } from "../../../shared/session/fork";
 import { flushChips } from "../panel/chips";
 import { carryHome, CHAT, dropTabs, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
 import { prName, reviewChats, showPr } from "../pull-requests/route";
@@ -385,9 +386,7 @@ function reviewStarted(id: string, ref: string): () => void {
 /** Forks session `source` at answer `at` and opens the fork at once, pending, under the title Rust gives it [D30, D1063]. */
 export function startFork(source: string, project: string | null, at: string, where: string, fingerprint: string, title: string, to?: ModelChoice): void {
   const id = sessionId();
-  const args = ["fork", source, id, "--at", at, "--where", where, "--fingerprint", fingerprint];
-  // Another agent or model goes on from there [D1081].
-  if (to) args.push("--to", to.provider, "--model", to.model, ...(to.effort ? ["--effort", to.effort] : []), ...(to.fast ? ["--fast"] : []));
+  const args = forkArgs(source, id, at, where, fingerprint, to);
   const entry: Starting = { id, cid: at, project, text: "", title, args, sent: Date.now(), asking: true, fork: { source, where } };
   add(entry);
   holdRuns(id);

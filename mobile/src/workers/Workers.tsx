@@ -1,101 +1,102 @@
-// A session's team as the desktop's Workers and Subagents tabs and strip (workers/{list,strip,subagents,live}.tsx)
-// [D80, D3010, D3041]: its own workers, at work first, each opening its thread here (read only, live), with
-// Pause or Resume and End; Pause all and End all while two or more are on hand; then its agent CLI's own subagents, each
-// opening its steps and answer here.
+// A session's team as the desktop's Workers and Subagents tabs and strip (workers/{list,strip,subagents,live,view}.tsx)
+// [D80, D3010, D3041]: its own workers, at work first, each opening its thread here (read only, live) under its brief,
+// with Pause or Resume and End, a review's End review, its details and a field to message it; Pause all and End all
+// while two or more are on hand; then its agent CLI's own subagents, each opening its steps and answer here.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Row as ListRow, WorkerRow } from "../../../app/shared/rows";
+import type { Item, Session } from "../../../app/shared/thread";
 import { failure } from "../../../app/shared/session/run";
-import type { Item } from "../../../app/shared/thread";
-import { duration } from "../../../app/shared/words";
-import { finished, onHand, reviewer, subagentOf } from "../../../app/shared/workers";
+import { duration, hhmm } from "../../../app/shared/words";
+import { ago, asWorker, familyOf, finished, onHand, pauseResumeTargets, reviewer, reviewerModel, reviewersOf, reviewTime, reviewWork, subagentItems, subagentOf, type Worker, workersOf, workerThread } from "../../../app/shared/workers";
 import { PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
-import { lineMaker } from "../../../app/shared/lines";
+import { type Line as RowLine, lineMaker } from "../../../app/shared/lines";
 import { DialogButton } from "../Button";
 import { actOn, type How } from "./act";
 import { lists, openThread, thread } from "../mac/mac";
-import { macNow } from "../link";
+import { ask, macNow } from "../link";
+import { forMac, newId } from "../compose/state";
 import { Card, group } from "../sheets/group";
 import { Line, Sheet, st } from "../sheets/Sheet";
 import { color, radius, space, touch } from "../theme";
+import { CardInput } from "../thread/CardParts";
 import { Row } from "../thread/Row";
+import { SessionOfThread } from "../thread/session-context";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
+export type { Worker } from "../../../app/shared/workers";
+export { waiting } from "../../../app/shared/workers";
 type Agent = Extract<Item, { kind: "childAgent" }>;
-export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; review?: string | null; reviewing?: boolean };
 
-const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
-  id: row.id,
-  name: row.title,
-  kind: row.worker.kind,
-  word: row.worker.word,
-  startedAt: row.worker.started,
-  lastAt: row.worker.ended ?? row.updated,
-  review: row.worker.review,
-  reviewing: row.worker.reviewing,
-});
+const useRows = () => useSyncExternalStore(lists.subscribe, () => lists.get().rows);
 
-/** Session `parent`'s own workers, newest first, as the desktop's tab lists them. */
+/** Session `parent`'s own workers, its reviewers too, newest first, as the desktop's tab lists them. */
 export function useWorkers(parent: string): Worker[] {
-  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  return useMemo(() => rows.filter((row): row is ListRow & { worker: WorkerRow } => row.worker?.parent === parent && !reviewer(row.worker)).map(asWorker).sort((a, b) => b.startedAt - a.startedAt), [rows, parent]);
+  const rows = useRows();
+  return useMemo(() => workersOf(rows, parent).reverse(), [rows, parent]);
+}
+
+/** The workers under a session, theirs too: a chip or row opens any of them here [D81]. */
+function useFamily(id: string): Worker[] {
+  const rows = useRows();
+  return useMemo(() => familyOf(rows, id).map((row) => asWorker(row)), [rows, id]);
+}
+
+/** Worker `id`'s reviews, oldest first [D48]. */
+function useReviewers(id: string): Worker[] {
+  const rows = useRows();
+  return useMemo(() => reviewersOf(rows, id).map((row) => asWorker(row)), [rows, id]);
 }
 
 /** The open thread's subagents, newest first (only the rows it holds, as the desktop's). */
 function useAgents(owner: string): Agent[] {
   const items = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === owner ? thread.get()?.session?.items : undefined));
-  return useMemo(() => (items ?? []).filter((item): item is Agent => item.kind === "childAgent" && !item.hidden).reverse(), [items]);
+  return useMemo(() => subagentItems(items).reverse(), [items]);
 }
 
-/** "4m ago": how long since a finished worker last said anything. */
-function ago(at: number, now: number) {
-  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
-}
-
-export const waiting = (worker: Worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
-
-export function Workers({ id, agent: first, worker: peek, onClose }: { id: string; /** A subagent to open at once. */ agent?: string; /** A worker to open at once. */ worker?: string; onClose: () => void }) {
-  const workers = useWorkers(id);
-  const agents = useAgents(id);
-  const [agent, setAgent] = useState(first);
-  const [open, setOpen] = useState(peek);
+/** Each worker's action at once, one call each where Rust takes one (pause, resume); `key` marks what's under way. */
+function useAct(lead: string) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const shown = agents.find((each) => each.id === agent);
-  if (shown) return <Subagent item={shown} onBack={() => setAgent(undefined)} onClose={onClose} />;
-  /** Each id's action at once, one call each where Rust takes one (pause, resume); `key` marks what's under way. */
   const act = (how: How, ids: readonly string[], key: string) => {
     setBusy((was) => new Set(was).add(key));
     setError(null);
-    const calls = how === "stop" ? [actOn(id, how, ids)] : ids.map((each) => actOn(id, how, [each]));
+    const calls = how === "stop" ? [actOn(lead, how, ids)] : ids.map((each) => actOn(lead, how, [each]));
     void Promise.all(calls).then((replies) => {
       setBusy((was) => new Set([...was].filter((each) => each !== key)));
       const refused = replies.find((reply) => !reply.ok);
       if (refused) setError(failure(refused));
     });
   };
-  const opened = workers.find((worker) => worker.id === open);
-  if (opened) return <WorkerPage lead={id} worker={opened} busy={busy.has(opened.id)} error={error} onAct={(how) => act(how, [opened.id], opened.id)} onBack={() => setOpen(undefined)} onClose={onClose} />;
-  const active = workers.filter((worker) => !finished(worker));
+  return { busy, error, act };
+}
+
+export function Workers({ id, agent: first, worker: peek, onClose }: { id: string; /** A subagent to open at once. */ agent?: string; /** A worker to open at once. */ worker?: string; onClose: () => void }) {
+  const all = useWorkers(id);
+  const family = useFamily(id);
+  const agents = useAgents(id);
+  const [agent, setAgent] = useState(first);
+  const [open, setOpen] = useState(peek);
+  const { busy, error, act } = useAct(id);
+  const shown = agents.find((each) => each.id === agent);
+  if (shown) return <Subagent item={shown} onBack={() => setAgent(undefined)} onClose={onClose} />;
+  const opened = family.find((worker) => worker.id === open);
+  if (opened) return <WorkerPage lead={id} worker={opened} onBack={() => setOpen(undefined)} onClose={onClose} />;
+  const workers = all.filter((worker) => !reviewer(worker));
+  // A review on hand sits in its worker's line, End review its only control; Pause all leaves a worker under review be.
+  const { regular, reviewOf, ordered, resuming, toggled } = pauseResumeTargets(all);
+  // A review whose worker isn't on hand stands on its own line, with End review.
+  const active = [...workers.filter((worker) => !finished(worker)), ...ordered.filter(reviewer)];
   const done = workers.filter(finished);
-  const live = workers.filter(onHand);
-  const pausable = live.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit").map((worker) => worker.id);
-  const resuming = pausable.length === 0;
-  const toggled = resuming ? live.filter((worker) => worker.kind === "paused").map((worker) => worker.id) : pausable;
-  const held = active.filter(waiting).length;
-  const line = (worker: Worker) => <WorkerLine key={worker.id} worker={worker} busy={busy.has(worker.id)} onOpen={() => setOpen(worker.id)} onAct={(how) => act(how, [worker.id], worker.id)} />;
+  const held = active.filter((worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded").length;
+  const line = (worker: Worker) => <WorkerLine key={worker.id} worker={worker} review={reviewOf.get(worker.id)} busy={busy.has(worker.id)} onOpen={() => setOpen(worker.id)} onAct={(how, target) => act(how, [target], worker.id)} />;
   return (
     <Sheet title="Workers" onClose={onClose}>
-      {live.length > 1 && (
+      {regular.length > 1 && (
         <View style={styles.all}>
           {toggled.length > 0 && <Act label={resuming ? "Resume all" : "Pause all"} icon={resuming ? PlayCircle : PauseCircle} busy={busy.has("all-pause")} onPress={() => act(resuming ? "resume" : "pause", toggled, "all-pause")} />}
-          <Act label="End all" icon={X} busy={busy.has("all-stop")} onPress={() => act("stop", live.map((worker) => worker.id), "all-stop")} />
+          <Act label="End all" icon={X} busy={busy.has("all-stop")} onPress={() => act("stop", regular.map((worker) => worker.id), "all-stop")} />
         </View>
       )}
       <ErrorLine error={error} />
@@ -104,29 +105,27 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
       {done.length > 0 && <Text style={group.heading}>{`Done · ${done.length}`}</Text>}
       {done.length > 0 && <Card>{done.map(line)}</Card>}
       {agents.length > 0 && <Text style={group.heading}>{`Subagents · ${agents.length}`}</Text>}
-      {agents.length > 0 && (
-        <Card>
-          {agents.map((item) => {
-            const each = subagentOf(item);
-            return <WorkerLine key={item.id} worker={{ ...each, lastAt: each.lastAt }} onOpen={() => setAgent(item.id)} />;
-          })}
-        </Card>
-      )}
+      {agents.length > 0 && <Card>{agents.map((item) => <WorkerLine key={item.id} worker={subagentOf(item)} onOpen={() => setAgent(item.id)} />)}</Card>}
     </Sheet>
   );
 }
 
-/** A worker on one line: its glyph, name and time; Pause or Resume and End while on hand. `compact` fits the slim strip above the composer [desktop workers/strip.tsx]. */
-export function WorkerLine({ worker, busy = false, compact = false, onOpen, onAct }: { worker: Worker; busy?: boolean; compact?: boolean; onOpen?: () => void; onAct?: (how: How) => void }) {
+/**
+ * A worker on one line: its glyph, name and time, ticking; Pause or Resume and End while on hand, a reviewer only its
+ * End review, a worker under `review` only the review's End. `compact` fits the slim strip above the composer [desktop workers/strip.tsx].
+ */
+export function WorkerLine({ worker, review, busy = false, compact = false, onOpen, onAct }: { worker: Worker; review?: Worker; busy?: boolean; compact?: boolean; onOpen?: () => void; onAct?: (how: How, id: string) => void }) {
   const done = finished(worker);
-  const tick = useSecond(!done);
+  const tick = useSecond(!done || worker.lastAt !== undefined);
   const time = done ? (worker.lastAt ? ago(worker.lastAt, tick) : null) : duration(tick - worker.startedAt);
   const paused = worker.kind === "paused";
   const glyphSize = compact ? 17 : 20;
-  const controls = onAct && onHand(worker) && (
+  const ends = review ?? worker;
+  const isReview = reviewer(ends);
+  const controls = onAct && onHand(ends) && (
     <View style={[styles.controls, compact && styles.compactControls]}>
-      {worker.kind !== "limit" && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct(paused ? "resume" : "pause")} />}
-      <Icon label={`End ${worker.name}`} icon={X} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct("stop")} />
+      {!isReview && worker.kind !== "limit" && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct(paused ? "resume" : "pause", worker.id)} />}
+      <Icon label={isReview ? "End review" : `End ${worker.name}`} icon={X} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct("stop", ends.id)} />
     </View>
   );
   if (compact) {
@@ -134,7 +133,7 @@ export function WorkerLine({ worker, busy = false, compact = false, onOpen, onAc
       <View style={styles.compactWrap}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${worker.name}, ${worker.word}`} onPress={onOpen} style={({ pressed }) => [styles.compactMain, pressed && { opacity: 0.7 }]}>
           <WorkerGlyph id={worker.id} className="size-4" />
-          <Text style={styles.compactName} numberOfLines={1}>{worker.name}</Text>
+          <Text style={styles.compactName} numberOfLines={1}>{review || worker.reviewing ? (worker.review ?? worker.name) : worker.name}</Text>
           {time ? <Text style={styles.compactTime}>{time}</Text> : null}
         </Pressable>
         {controls || null}
@@ -148,7 +147,7 @@ export function WorkerLine({ worker, busy = false, compact = false, onOpen, onAc
         {time ? <Text style={styles.time}>{time}</Text> : null}
       </View>
       {/* While its review or fix pass runs, that in the list; the result is on its page [D63, D64]. */}
-      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : null}
+      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : worker.note ? <Text style={st.muted} numberOfLines={1}>{worker.note}</Text> : null}
     </Line>
   );
 }
@@ -173,27 +172,151 @@ const Act = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconT
 );
 
 /**
- * A worker's own thread, read only and live, under its time, Pause and End; ‹ back to the list [mobile-fixes D7 D8].
- * The computer follows one thread per phone: this one while it's open, the lead's again once it's gone.
+ * A worker's own thread, read only and live, as the desktop's WorkerView: its line, its brief, what routing picked, its
+ * reviews in place with End review, its rows without what the reviews already show, and a field to message it
+ * [D293]; its name opens its details. ‹ back to the list [mobile-fixes D7 D8]. The computer follows one thread per
+ * phone: this one while it's open, the lead's again once it's gone.
  */
-function WorkerPage({ lead, worker, busy, error, onAct, onBack, onClose }: { lead: string; worker: Worker; busy: boolean; error: string | null; onAct: (how: How) => void; onBack: () => void; onClose: () => void }) {
+function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: Worker; onBack: () => void; onClose: () => void }) {
   useEffect(() => (openThread(worker.id), () => openThread(lead)), [worker.id, lead]);
   const now = useSyncExternalStore(thread.subscribe, thread.get);
   const session = now?.id === worker.id ? now.session : null;
+  const { busy, error, act } = useAct(lead);
+  const [details, setDetails] = useState(false);
+  const reviewers = useReviewers(worker.id);
+  const review = reviewers.find(onHand);
+  const items = useMemo(() => (session ? workerThread(session.items, new Set(reviewers.map((each) => each.id))).rest : []), [session?.items, reviewers]);
+  const { lines, toggle } = useLines(items, session);
+  // Its rows are the worker's own: what they do goes to it, not the lead.
+  const ctx = useMemo(() => ({ id: worker.id, mac: macNow(), session }), [worker.id, session]);
+  // Each review before the first row of a turn begun after it, else after its last.
+  const place = reviewers.map((each) => {
+    const at = lines.findIndex((line) => "turn" in line && (line.turn?.startedAt ?? 0) > each.startedAt);
+    return at < 0 ? lines.length : at;
+  });
+  const reviewsAt = (index: number) => reviewers.map((each, k) => place[k] === index && <ReviewBlock key={each.id} reviewer={each} busy={busy.has(each.id)} onEnd={() => act("stop", [each.id], each.id)} />);
+  return (
+    <Sheet title={worker.name} follow onBack={details ? () => setDetails(false) : onBack} onClose={onClose} footer={details ? undefined : <WorkerMessage id={worker.id} name={worker.name} />}>
+      <Card><WorkerLine worker={worker} review={review} busy={busy.has(worker.id)} onOpen={() => setDetails(!details)} onAct={(how, target) => act(how, [target], worker.id)} /></Card>
+      <ErrorLine error={error} />
+      {details ? (
+        <WorkerDetails worker={worker} />
+      ) : (
+        <>
+          {worker.brief ? <WorkerBrief text={worker.brief} /> : null}
+          {worker.receipt ? <Text style={st.muted}>{worker.receipt}</Text> : null}
+          {!session ? (
+            <Text style={st.muted}>Opening…</Text>
+          ) : (
+            <SessionOfThread.Provider value={ctx}>
+              <View>
+                {lines.map((line, index) => [reviewsAt(index), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
+                {reviewsAt(lines.length)}
+                {lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}
+              </View>
+            </SessionOfThread.Provider>
+          )}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** A thread's rows as the sheet draws them, each group opening on its own. shortcut: the rows the phone holds (the newest page). */
+function useLines(items: readonly Item[], session: Pick<Session, "turns" | "work"> | null) {
   const make = useMemo(lineMaker, []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map((session?.turns ?? []).map((turn) => [turn.id, turn])), [session?.turns]);
   const work = useMemo(() => new Map((session?.work ?? []).map((each) => [each.turnId, each])), [session?.work]);
-  // shortcut: the rows the phone holds (the newest page), no older pages; page back as the thread does if workers' threads grow long.
-  const lines = session ? make(session.items, turns, work, opened) : [];
+  const lines: RowLine[] = make(items as Item[], turns, work, opened);
   const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
+  return { lines, toggle };
+}
+
+/** The brief, as the thread's first bubble: three lines, then Show brief for the rest. */
+function WorkerBrief({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 200 || text.split("\n").length > 3;
   return (
-    <Sheet title={worker.name} follow onBack={onBack} onClose={onClose}>
-      <Card><WorkerLine worker={worker} busy={busy} onAct={onAct} /></Card>
-      {worker.review && <Text style={st.muted}>{worker.review}</Text>}
+    <View style={styles.brief}>
+      <Text style={st.lineText} numberOfLines={open ? undefined : 3} selectable>{text}</Text>
+      {long ? <Text accessibilityRole="button" style={styles.more} onPress={() => setOpen(!open)}>{open ? "Show less" : "Show brief"}</Text> : null}
+    </View>
+  );
+}
+
+/** Its details, as the desktop's: its state, why this model, its review, and the instructions it was started with. */
+function WorkerDetails({ worker }: { worker: Worker }) {
+  const part = (title: string, lines: (string | undefined | false)[]) =>
+    lines.some(Boolean) ? (
+      <View style={styles.part}>
+        <Text style={group.heading}>{title}</Text>
+        {lines.filter(Boolean).map((each, at) => <Text key={at} style={at === 0 ? st.lineText : st.muted} selectable>{each}</Text>)}
+      </View>
+    ) : null;
+  return (
+    <>
+      {part("Status", [worker.word, worker.startedAt > 0 && `Started ${hhmm(worker.startedAt)}`])}
+      {worker.model ? part("Why this model", [worker.model, worker.receipt, worker.why, worker.asked]) : null}
+      {part("Review", [worker.review])}
+      {part("Instructions", [worker.brief])}
+    </>
+  );
+}
+
+/** A review in its worker's thread: "Review by ‹model› · Reviewing for 1m 2s" and End review while it runs; under it its own rows. */
+function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolean; onEnd: () => void }) {
+  const [session, setSession] = useState<Session | null>(null);
+  useEffect(() => {
+    let live = true;
+    void ask({ op: "peek", session: reviewer.id }).then((reply) => live && reply.ok && setSession(reply.session)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [reviewer.id, reviewer.heardAt]);
+  const work = useMemo(() => reviewWork(session?.items ?? []), [session?.items]);
+  const { lines, toggle } = useLines(work, session);
+  const ctx = useMemo(() => ({ id: reviewer.id, mac: macNow(), session }), [reviewer.id, session]);
+  const live = onHand(reviewer);
+  const now = useSecond(live);
+  return (
+    <View style={styles.review} accessibilityLabel={`Review by ${reviewerModel(reviewer)}`}>
+      <View style={styles.top}>
+        <WorkerGlyph id={reviewer.id} className="size-4" />
+        <Text style={[styles.reviewWords, styles.shrink]} numberOfLines={1}>{`Review by ${reviewerModel(reviewer)} · ${reviewTime(reviewer, now)}`}</Text>
+        {live ? <DialogButton title="End review" Icon={X} variant="ghost" size="inline" disabled={busy} onPress={onEnd} /> : null}
+      </View>
+      <SessionOfThread.Provider value={ctx}>
+        {lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={reviewer.id} mac={macNow()} />)}
+      </SessionOfThread.Provider>
+    </View>
+  );
+}
+
+/** A message to the worker straight from its page, as the desktop's composer under it [D293]; refused, the words stay. */
+function WorkerMessage({ id, name }: { id: string; name: string }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = () => {
+    const words = text.trim();
+    if (!words || sending) return;
+    setSending(true);
+    setError(null);
+    void forMac().run(["send", id, words, "--cid", newId()]).then((reply) => {
+      setSending(false);
+      if (!reply.ok) return setError(failure(reply));
+      setText("");
+    });
+  };
+  return (
+    <View style={styles.message}>
       <ErrorLine error={error} />
-      {!session ? <Text style={st.muted}>Opening…</Text> : lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />)}</View>}
-    </Sheet>
+      <View style={styles.top}>
+        <CardInput label={`Message ${name}`} placeholder={`Message ${name}`} value={text} onChange={setText} marker={false} style={styles.shrink} />
+        <DialogButton title="Send" size="card" disabled={!text.trim()} busy={sending} onPress={send} />
+      </View>
+    </View>
   );
 }
 
@@ -229,6 +352,12 @@ const styles = StyleSheet.create({
   compactName: { flex: 1, flexShrink: 1, fontSize: 14, color: color.foreground },
   compactTime: { fontSize: 12.5, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   top: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  brief: { alignSelf: "flex-end", maxWidth: "100%", gap: space(1), borderRadius: radius.thread, backgroundColor: color.muted, paddingHorizontal: space(3), paddingVertical: space(2) },
+  more: { fontSize: 13, color: color.mutedForeground },
+  part: { gap: space(1) },
+  review: { gap: space(1), paddingVertical: space(2) },
+  reviewWords: { fontSize: 14, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  message: { gap: space(1) },
   shrink: { flexShrink: 1, flex: 1 },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
 });

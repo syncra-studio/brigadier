@@ -1,17 +1,18 @@
 // The sessions list's rows (Sessions.tsx): projects, sessions and their shared styles.
-import { memo, type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
-import { hueOf, isApproval, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
+import { type Project, projectInitials, resetAhead, type Row, statusWords } from "../../../app/shared/rows";
+import { effectiveMark, iconOf, liveTurnOf, markGlyph, RESET_POLL_MS, rolledMark, tintOf } from "../../../app/shared/sidebar";
 import { closed } from "../../../app/shared/session/actions";
 import { snoozedWords } from "../../../app/shared/snooze";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, HandRaised, Pin, Plus, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
-import { computers, type Listed } from "../mac/mac";
+import { computers, type Listed, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
@@ -83,10 +84,9 @@ export const ProjectBadge = memo(function ProjectBadge({ project }: { project: P
   const logo = useLogo(project);
   if (!project) return <Chat className="size-icon-md" />;
   if (logo) return <LogoImage logo={logo} />;
-  const at = project.icon?.indexOf(":") ?? -1;
-  const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
+  const { kind, value } = iconOf(project.icon);
   if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
-  const hue = TILES[project.colour ?? hueOf(project.name, TILES.length)] ?? TILES[0];
+  const hue = TILES[tintOf(project)] ?? TILES[0];
   return (
     <View style={[st.badge, { backgroundColor: hue }]}>
       <Text style={{ ...text.badge, color: color.tileInk }}>{projectInitials(project.name)}</Text>
@@ -124,16 +124,36 @@ export function SidebarMark({ mark: given, label, row }: { mark?: Row["mark"] | 
 
 /** What waits on you, as the desktop's glyphOf: a usage limit a grey clock, a failure a red exclamation, an approval a yellow raised hand, a question a yellow question mark. */
 function glyphOf(mark: Row["mark"], row: Pick<Row, "state"> & { reason?: unknown }) {
-  if (row.state === "limited") return <SidebarClock className="size-icon-md text-muted-foreground" />;
+  const glyph = markGlyph(mark, row);
+  if (glyph === "limit") return <SidebarClock className="size-icon-md text-muted-foreground" />;
   // Turned over, its ring's i reads as an exclamation.
-  if (mark === "amber") return <View style={{ transform: [{ rotate: "180deg" }] }}><SidebarError className="size-icon-md text-destructive" /></View>;
-  return isApproval(row) ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
+  if (glyph === "failed") return <View style={{ transform: [{ rotate: "180deg" }] }}><SidebarError className="size-icon-md text-destructive" /></View>;
+  return glyph === "approval" ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
 }
 
 /** A closed folder's or group's one mark, the desktop's Rolled (sidebar/folders.tsx): the first of its chats that needs you, failed, runs or is new. */
 export function Rolled({ rows }: { rows: Row[] }) {
-  const top = (["needs", "amber", "working", "unread"] as const).map((mark) => rows.find((each) => each.mark === mark)).find(Boolean);
-  return top ? <SidebarMark mark={top.mark} label={`${rows.length} hidden`} row={top} /> : null;
+  const rolled = rolledMark(rows, null);
+  return rolled ? <SidebarMark mark={rolled.top.mark} label={`${rolled.hidden} hidden`} row={rolled.top} /> : null;
+}
+
+/**
+ * The mark a row draws, the desktop's useMark: Rust's, and for the chat open on this phone what its thread already shows
+ * (shared effectiveMark). Waiting on a usage limit, it draws again till the reset has passed: a poll, as timers sleep.
+ */
+function useMark(row: Listed): Row["mark"] {
+  const live = useSyncExternalStore(thread.subscribe, () => {
+    const open = thread.get();
+    return open?.id === row.id && threadMacNow() === row.mac ? liveTurnOf(open.session) : "";
+  });
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const ahead = resetAhead(row.resets);
+  useEffect(() => {
+    if (!ahead) return;
+    const timer = setInterval(redraw, RESET_POLL_MS);
+    return () => clearInterval(timer);
+  }, [ahead]);
+  return effectiveMark(row, { live, sending: false, answered: false, inFront: false });
 }
 
 /** A project's row, the desktop's ProjectRow: its badge, its name, folded its chats' one mark (`Rolled`), and its New session; held, the desktop's project menu. */
@@ -185,9 +205,10 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
   const title = row.title || SIDEBAR_WORDS.untitled;
-  const staleWorking = mac === undefined && row.mark === "working";
-  const mark = staleWorking ? null : row.mark;
-  const words = staleWorking ? undefined : statusWords(row);
+  const marked = useMark(row);
+  const staleWorking = mac === undefined && marked === "working";
+  const mark = staleWorking ? null : marked;
+  const words = staleWorking ? undefined : statusWords({ ...row, mark: marked });
   const line = (
     <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, typeof indent === "number" ? (indent > 0 && { paddingLeft: space(2) + indent * space(6) }) : (indent && st.indent), pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}

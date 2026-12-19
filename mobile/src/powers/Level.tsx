@@ -2,11 +2,10 @@
 // sheet [D76]: its icon and label, orange on Full access; its list asking how the agent's actions should be approved, each level with
 // its icon and line and a check on the one in use, Ask alone where the folder isn't trusted. Each change is signed with
 // no prompt (power `level`); Full access asks first, in the desktop's confirm words.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type PermissionLevel as Level } from "../../../app/shared/session/composer";
 import { modelScope } from "../../../app/shared/session/model";
-import type { Frame } from "../../../app/shared/client";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { Check, Code, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal } from "../../../app/ui/src/icons";
@@ -42,6 +41,8 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
   const [pending, setPending] = useState<{ op: string; level: Level } | null>(null);
   const [asking, setAsking] = useState<{ op: string; level: Level } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The newest pick's op: an older one's late reply is dropped.
+  const latest = useRef<string | null>(null);
   if (pending && row?.level_op === pending.op) setPending(null);
   const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.backend, row?.model, models.of(modelScope(id, row)));
   const held = chosen ? chosen.held : row?.held === true;
@@ -49,29 +50,38 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
   const shown = LEVELS.find((each) => each.level === value)!;
   const offered = LEVELS.filter((each) => levels.includes(each.level));
   const tone = value === "full" ? color.fullAccess : color.mutedForeground;
-  const took = (asked: { op: string; level: Level }, reply: Frame) => {
-    if (reply.ok) chosen ? chosen.set(asked.level) : setPending(asked);
-    else setError(refusal(reply));
+  /** Shows a pick at once; only the newest pick's refusal undoes it, with the Mac's words [D30, D40]. */
+  const send = (asked: { op: string; level: Level }) => {
+    latest.current = asked.op;
+    setPending(asked);
+    void signed(["level", id, asked.level, "--op", asked.op]).then((reply) => {
+      if (reply.ok || latest.current !== asked.op) return;
+      setPending(null);
+      setError(refusal(reply));
+    });
   };
   const pick = (level: Level) => {
     if (level === value && !row?.level_refused) return;
     setError(null);
     const asked = { op: newId(), level };
     if (level === "full") setAsking(asked);
-    else if (chosen) took(asked, { ok: true });
-    else void signed(["level", id, level, "--op", asked.op]).then((reply) => took(asked, reply));
+    else if (chosen) chosen.set(level);
+    else send(asked);
   };
   const confirm = asking ? (
     <Confirm
       {...FULL_ACCESS}
-      args={chosen ? [] : ["level", id, asking.level, "--op", asking.op]}
+      args={[]}
       onDone={(reply) => {
         setAsking(null);
-        if (reply) took(asking, reply);
+        // Confirmed: a new chat's pick is kept; a session's is shown at once and sent.
+        if (reply?.ok) chosen ? chosen.set(asking.level) : send(asking);
       }}
     />
   ) : null;
-  return { levels, held, value, shown, offered, tone, pick, confirm, error: error ?? row?.level_refused ?? null };
+  /** Its sheet closed: the Full access ask goes with it. */
+  const cancel = () => setAsking(null);
+  return { levels, held, value, shown, offered, tone, pick, confirm, cancel, error: error ?? row?.level_refused ?? null };
 }
 
 /** The levels as iOS's grouped list under the desktop's question, a check on the one in use; `onPick` after a pick. */

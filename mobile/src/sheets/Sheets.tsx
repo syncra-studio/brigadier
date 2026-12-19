@@ -7,13 +7,12 @@ import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
 import { failure } from "../../../app/shared/session/run";
-import { Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { Clock, Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { forcePushWords } from "../../../app/shared/update";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
-import { Clock } from "../../../app/ui/src/landing/icons";
 import { Fork } from "../fork/Fork";
 import { thread } from "../mac/mac";
 import { macNow } from "../link";
@@ -35,6 +34,7 @@ import { Workers } from "../workers/Workers";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { finding } from "../thread/Find";
+import { AttachmentSheet } from "../thread/Attachment";
 import { TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
@@ -121,7 +121,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "changes":
       return inTabs(open.fromTabs, <Changes id={id} file={open.file} scope={open.scope} onClose={close} />);
     case "file":
-      return inTabs(open.fromTabs, <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />);
+      return inTabs(open.fromTabs, <FileSheet key={`${open.path}:${open.line ?? ""}`} id={id} path={open.path} line={open.line} shut={open.shut} onClose={close} />);
     case "notes":
       // A note's chat it has opens at once; a new one starts an agent, signed with no prompt.
       return inTabs(
@@ -226,6 +226,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Servers id={id} onClose={close} />;
     case "workers":
       return <SheetFlow key={open.fromTabs ? "tabs" : "workers"} onBack={open.fromTabs ? backToTabs : undefined}><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
+    case "attachment":
+      return inTabs(open.fromTabs, <AttachmentSheet owner={id} file={open.file} onClose={close} />);
     case "mockup":
       return <Mockup target={open.target} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
     case "menu":
