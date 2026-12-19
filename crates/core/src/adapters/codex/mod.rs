@@ -94,8 +94,7 @@ impl Adapter for Codex {
         Some(include_str!("codex.svg"))
     }
 
-    /// The device code sign-in: no callback to this computer's browser, so it works whatever opens
-    /// the page.
+    /// The device code sign-in: no callback to this computer's browser, so any browser works.
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
         Some(("Sign in", &["login", "--device-auth"]))
     }
@@ -184,6 +183,7 @@ impl Adapter for Codex {
             sign_out: &["logout"],
             kinds: &["ChatGPT account", "API key"],
             trust: Some(trust::TRUST),
+            apps: Some("tools like Video Understanding from your ChatGPT account"),
         })
     }
 

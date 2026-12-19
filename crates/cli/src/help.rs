@@ -49,7 +49,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier a2ui action <session> <surfaceId> '<json>' [--cid C]
        brigadier index [--cold] | transcript <id> | thread <id> | title <text> [--parts P] [--session <id>]
        brigadier awake [off|work|always|lid|lid-setup|lid-seen AT] | storage [build|worktrees|temp|history|browser|programs | free build|left ID]
-       brigadier settings [KEY VALUE | chat-layout bubbles|stacked | agent NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]
+       brigadier settings [KEY VALUE | chat-layout bubbles|stacked | agent NAME on|off | apps NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]
        brigadier models [--session S | --project P | --cwd D] [--fresh] [--all] | set <session> --agent B --model M [--effort E] [--fast] --op OP
        brigadier routing [--json | set <json> | results | resume <wid> | answer <wid> <request> <choice>]
        brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal|through <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]
