@@ -190,6 +190,22 @@ export function setArgs(id: string, choice: ModelChoice, op: string, account?: s
   return args;
 }
 
+/** The session's model, by name, and what its CLI says of its retiring (D487). */
+export type Retiring = { name: string; at: number | null; to: string | null };
+/** What the list says of the model `choice` runs, another of its models naming the suggested one; none when it says nothing. */
+export function retiringOf(groups: readonly ModelGroup[] | null | undefined, choice: ModelChoice | null): Retiring | undefined {
+  const models = groups?.find((group) => group.provider === choice?.provider)?.models;
+  const current = models?.find((model) => model.id === choice?.model);
+  if (!current?.retiring) return undefined;
+  const to = current.retiring.to;
+  return { name: current.name, at: current.retiring.at, to: models?.find((model) => model.id === to)?.name ?? to };
+}
+/** "A retires on 12 Dec." with what it suggests, never a move it hasn't said it makes [D74]. */
+export function retiringWords({ name, at, to }: Retiring): string {
+  const when = at === null ? `${name} is being retired.` : at > Date.now() ? `${name} retires on ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.` : `${name} was retired.`;
+  return to ? `${when} ${to} is suggested instead.` : `${when} Pick another model to keep going.`;
+}
+
 /** The login a chat's next message goes on, by id ("" the computer's, or its merged `own_login` row in `agent`): one picked, else its own [D226]. */
 export const loginOf = (row: ModelRow | undefined, agent?: SwitchAgent): string =>
   accountId(agent, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : (row?.account ?? ""));

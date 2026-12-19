@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
+import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
+import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../shared/session/start";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
 import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
@@ -75,14 +76,7 @@ const pick = (id: string, line: Pick | null) => {
   picks.set(next);
 };
 
-const settling = new Map<string, Promise<void>>();
-export const modelSetSettled = (id: string) => settling.get(id) ?? Promise.resolve();
-function trackSet(id: string, task: Promise<unknown>) {
-  const prev = settling.get(id) ?? Promise.resolve();
-  const next = prev.then(() => task).then(() => {}, () => {});
-  settling.set(id, next);
-  void next.finally(() => { if (settling.get(id) === next) settling.delete(id); });
-}
+export { modelSetSettled };
 
 export const useModelPick = (id: string) => picks.use().has(id);
 
@@ -126,7 +120,7 @@ export function PendingModelLine({ id }: { id: string }) {
 export const askModel = new EventTarget();
 
 /** The session's model, by name, and what its CLI says of its retiring, for the rail (D487); none when it says nothing. */
-export type Retiring = { name: string; at: number | null; to: string | null };
+export type { Retiring };
 const retiring = new Map<string, Retiring>();
 const told = new EventTarget();
 export const useRetiring = (id: string): Retiring | undefined =>
@@ -223,9 +217,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const value = real ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
 
   // What the list says of the model it runs, for the rail; another of its models names the suggested one.
-  const models = groups?.find((group) => group.provider === shown?.provider)?.models;
-  const current = models?.find((model) => model.id === shown?.model);
-  const named = current?.retiring ? { name: current.name, at: current.retiring.at, to: models?.find((model) => model.id === current.retiring?.to)?.name ?? current.retiring.to } : undefined;
+  const named = retiringOf(groups, shown);
   useEffect(() => {
     const was = retiring.get(id);
     if (was?.name === named?.name && was?.at === named?.at && was?.to === named?.to) return;
@@ -236,13 +228,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
 
   const login = pending?.account !== undefined && pending.choice.provider === row?.backend ? accountId(own, pending.account) : loginOf(row, own);
   const currentLogin = accountId(own, row?.account ?? "");
-  const loginName = (account: string, provider = row?.backend ?? "") => {
-    const target = allAccounts?.find((each) => each.name === provider && each.accounts);
-    const choices = target ? accountChoices(target) : [];
-    const who = choices.find((each) => each.value === accountId(target, account))?.label ?? (provider === row?.backend ? maskEmails(row?.account_label ?? "") : "");
-    const label = groups?.find((group) => group.provider === provider)?.label ?? provider;
-    return who ? `${who} (${label})` : label;
-  };
+  const loginName = (account: string, provider?: string) => nameLogin(allAccounts, groups, row, account, provider);
   /** A model, or `account`, another login of the chat's agent or another provider; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
     // Any newer pick outdates a look still on its way.
@@ -323,9 +309,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
 
   useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
-  const pickedLabel = picked
-    ? (picked.to_label ? maskEmails(picked.to_label) : picked.account != null ? loginName(picked.account, picked.backend) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))
-    : null;
+  const pickedLabel = pickedName(row, groups, loginName);
   return (
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}

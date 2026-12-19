@@ -7,7 +7,7 @@ import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warnin
 import { XCircle } from "../../../app/ui/src/landing/icons";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
-import { type ComposerRow, type Kept, showing } from "../../../app/shared/session/queued";
+import { type ComposerRow, type Kept, type Pulled as Held, showing } from "../../../app/shared/session/queued";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
 import { macNow } from "../link";
 import NativeLink from "../../modules/link";
@@ -19,7 +19,7 @@ import { ThreadImage } from "../thread/Image";
 import { type Attachment, forMac, type ToLost } from "./state";
 
 export type { ComposerRow, Op, Sub } from "../../../app/shared/session/queued";
-export type Pulled = { qid: string; slot: number; text: string; /** A `!` command. */ shell?: boolean } | null;
+export type Pulled = Held | null;
 
 /** A chip in the text, which shows there as its label. */
 export type Named = Extract<Chip, { label: string }>;
@@ -27,16 +27,19 @@ export const named = (part: Draft["parts"][number]): part is Named => typeof par
 /** A draft's files: its tiles, and its image and paste chips as tiles too, since the field shows no chip without a label. */
 export const tilesOf = (draft: Draft) => [...new Set([...draft.attachmentIds, ...draft.parts.flatMap((part) => (typeof part !== "string" && "attachmentId" in part ? [part.attachmentId] : []))])];
 
-/** The field's text as a draft's parts: each chip still whole in it is a chip again, the rest words. */
+/** The field's text as a draft's parts: each chip still whole in it is a chip again, the rest words. The longest labels
+ * first, so `@a` never takes its place inside `@ab`; a label twice is two chips, each at its own place. */
 export function partsOf(words: string, chips: readonly Named[]): Draft["parts"] {
   const found: { chip: Named; at: number }[] = [];
-  for (const chip of chips) {
+  for (const chip of [...chips].sort((a, b) => b.label.length - a.label.length)) {
     const n = chip.label.length;
+    const free: number[] = [];
     for (let at = words.indexOf(chip.label); n > 0 && at >= 0; at = words.indexOf(chip.label, at + 1)) {
-      if (found.some((each) => at < each.at + each.chip.label.length && each.at < at + n)) continue;
-      found.push({ chip, at });
-      break;
+      if (!found.some((each) => at < each.at + each.chip.label.length && each.at < at + n)) free.push(at);
     }
+    // Where it stands as a whole word before any place it starts a longer one.
+    const at = free.find((each) => !/\w/.test(words[each + n] ?? "")) ?? free[0];
+    if (at !== undefined) found.push({ chip, at });
   }
   found.sort((a, b) => a.at - b.at);
   const parts: Draft["parts"] = [];

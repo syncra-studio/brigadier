@@ -1,11 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { dropSent } from "../a2ui/use-surface";
 import type { Draft } from "../draft";
 import type { Overnight } from "../rows";
 import { store } from "../store";
 import type { ModelRow } from "./model";
 import { type Connections, gainsLoses } from "../words";
-import { commandGroup } from "../menus";
+import { commandGroup, fuzzyMatch } from "../menus";
 
 // The composer's words, and the small formatting that picks them, for both apps [D58, D103]; each app draws them.
 
@@ -254,9 +254,33 @@ export function nightShown(now: Overnight | null, mine: Taken | undefined, lande
   return { ...now, state: "asking" };
 }
 
+/** What the session's overnight is, null off: the user's last act until the row has it. */
+export function useOvernight(id: string, row: { overnight?: Overnight | null; overnight_op?: string | null } | undefined): Overnight | null {
+  const mine = useSyncExternalStore(nightActs.subscribe, () => nightActs.get().get(id));
+  const landed = mine !== undefined && row?.overnight_op === mine.op;
+  useEffect(() => {
+    if (landed) putNightAct(id, null);
+  }, [landed, id]);
+  return nightShown(row?.overnight ?? null, mine, landed);
+}
+
 /** The field's words while Overnight is on; `asked`: its turn's questions are there already, waiting or answered. */
 export const nightPlaceholder = (now: Overnight | null, busy: boolean, asked: boolean) =>
   now === null ? undefined : now.state === "night" ? "Working while you’re away" : now.state === "asking" && busy && !asked ? "It asks its last questions next" : "Anything else before you go?";
 
 /** The night strip's step after its time, its agent's own work aside. */
 export const nightStep = ({ step }: Overnight) => (step === "try" ? " · trying it out" : step === "fix" ? " · fixing what that found" : "");
+
+/** A menu row's name in runs, those of the letters the query matched marked `hit`, for both apps' MatchedText; null, no match. */
+export function matchedRuns(text: string, query: string): { from: number; text: string; hit: boolean }[] | null {
+  const match = query ? fuzzyMatch(text, query) : null;
+  if (!match) return null;
+  const hit = new Set(match.at);
+  const runs: { from: number; text: string; hit: boolean }[] = [];
+  Array.from(text).forEach((letter, index) => {
+    const last = runs.at(-1);
+    if (last && last.hit === hit.has(index)) last.text += letter;
+    else runs.push({ from: index, text: letter, hit: hit.has(index) });
+  });
+  return runs;
+}

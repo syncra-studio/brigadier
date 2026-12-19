@@ -7,7 +7,7 @@ import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingP
 import { File } from "expo-file-system";
 import type { Runner } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
-import { type Recording, VOICE, VOICE_WORDS as W } from "../../../app/shared/session/voice";
+import { type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
 import Link from "../../modules/link";
 import { confirm } from "../ask";
 
@@ -51,10 +51,13 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
   const native = useRef(false);
   const heardText = useRef("");
   const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // On-device dictation's 5-minute limit, as a recording's (Mic.tsx): it finishes there.
+  const limit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const speechSub = useRef<{ remove: () => void } | null>(null);
   const live = useRef(true);
 
   const clearSpeech = () => {
+    clearTimeout(limit.current);
     if (finishTimer.current) {
       clearTimeout(finishTimer.current);
       finishTimer.current = null;
@@ -247,6 +250,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
         setOnDevice(true);
         setMode("recording");
         tap();
+        limit.current = setTimeout(() => void finish(), VOICE_LIMIT_MS);
         return;
       }
       clearSpeech();
@@ -258,6 +262,8 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     }
     const model = await run([...VOICE.status]);
     if (!live.current || !opening.current) return;
+    // Installed and turned off on the computer: the desktop's mic is gone then; here it says so.
+    if (model.ok && model.installed && model.on === false) return void ((opening.current = false), setNotice({ text: W.off }));
     if (model.ok && model.state === "ready") return void record();
     opening.current = false;
     if (!model.ok) return fail(model);
