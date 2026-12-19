@@ -74,7 +74,8 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
                     t.cid.as_deref() == Some(cid) && t.delivered.is_none() && !(t.mid && reads)
                 })
         });
-        if started.elapsed() > wait && !answering {
+        // However slow its start, an agent that never answers can't hold the sender for good.
+        if started.elapsed() > wait && !answering || started.elapsed() > ANSWER_WAIT {
             break ("logged", "the agent didn't confirm it".into(), Value::Null);
         }
         thread::sleep(Duration::from_millis(50));
@@ -86,3 +87,5 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
 
 /// How long an agent may take to confirm an input or new setup (proposed).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(10);
+/// The longest an answering agent may take to confirm one (proposed).
+const ANSWER_WAIT: Duration = Duration::from_secs(300);

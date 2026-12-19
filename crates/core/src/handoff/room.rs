@@ -21,6 +21,19 @@ pub(super) fn room(spec: &Spec, f: &Fold, to: &str, model: Option<&str>, pending
     room.saturating_sub(tokens(pending))
 }
 
+/// The window of the fresh conversation on `to` (on `model` where one was picked), in tokens: as the
+/// fold last read it on the same agent and model, else its list's; 200k when neither says.
+pub(super) fn window(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> u64 {
+    let same = to == crate::rebirth::backend(spec, f) && model.is_none();
+    let read = (f.context.as_ref()).and_then(|c| c["window"].as_u64());
+    let model = model
+        .map(String::from)
+        .or(crate::as_run(spec, f, to, None).model);
+    (read.filter(|_| same))
+        .or_else(|| crate::rebirth::window(spec, to, model.as_deref()?))
+        .unwrap_or(200_000)
+}
+
 /// The newest overhead each folder measured for `backend`'s CLI, across the data folder's sessions
 /// (a home the design left open: `agents/<backend>.overhead.json`).
 fn store(spec: &Spec, backend: &str) -> std::path::PathBuf {

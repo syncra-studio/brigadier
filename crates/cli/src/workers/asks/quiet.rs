@@ -90,7 +90,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
     };
     let state = core::fold::status(&f, &live)["state"].clone();
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
-    let coming = |r: &result::Res| matches!(r.state.as_str(), "written" | "sent");
+    let coming = |r: &result::Res| matches!(r.state.as_str(), "written" | "sent" | "sending");
     let held = !CALM.contains(&state.as_str().unwrap_or(""))
         || !f.turn.is_none()
         || f.pending.wakes()

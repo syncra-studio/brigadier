@@ -66,7 +66,7 @@ fn sent(
     let origin = if renew { "system" } else { origin };
     // The hand-off sent alone ahead of a native command (below) [D210].
     let ahead = renew && cid.starts_with("ho-");
-    let (led, night) = lead::led(spec, origin, &msg.agent);
+    let (led, night) = lead::led(spec, f, origin, &msg.agent);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, or a worker's result, uses their
     // pick; a message into a running turn stays with it, the pick waiting for the next [D90, D76;
@@ -282,8 +282,10 @@ fn sent(
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else {
-        (None, text.to_string())
+        (None, recover::recalled(spec, f, origin, text, command))
     };
+    // Its recovery went in, noted given once delivered; never a pick's, rebirth's or hand-off's.
+    let recovering = change.is_none() && !picking && !reborn && !handoff && sent != text;
     // Settings › Routing's rules hold at every launch: a model one bars is refused, an effort above
     // a cap runs at the cap; a turn already running goes on [D376, D388 Q9 Q10, D392 P9].
     let mut run = match run.ruled(&b) {
@@ -324,6 +326,12 @@ fn sent(
     if running && f.child.as_ref().is_some_and(|c| c.backend != b) {
         return json!({"ok": false, "result": "refused", "error": "another backend's process is running; stop it first"});
     }
+    let delivered = move |reply: Value| {
+        if recovering && reply["ok"] == true {
+            recover::given(spec, f, origin, text, command);
+        }
+        reply
+    };
     let refolded;
     let mut f = f;
     // An agent that doesn't queue takes a message mid-turn only as a steer.
@@ -383,7 +391,7 @@ fn sent(
                 ..run.clone()
             };
             crate::summary::mark(&mut run, origin);
-            bytes += &a.encode(&run, text);
+            bytes += &a.encode(&run, &sent);
             req["bytes"] = bytes.into();
             if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
                 req["spawn"] = spawn.into();
@@ -392,7 +400,7 @@ fn sent(
             let reply = call(req).unwrap_or_else(unanswered);
             // "sent", to an agent that acks: its caller waits for the reply once it holds no lock.
             if reply["error"] != "no_child" {
-                return reply;
+                return delivered(reply);
             }
         }
     } else if running {
@@ -459,7 +467,7 @@ fn sent(
     }
     // "sent", as an input's: its caller waits for the agent's reply once it holds no lock, so a
     // Stop never waits behind a slow start [D66].
-    reply
+    delivered(reply)
 }
 
 /// A turn's first snapshot, taken beside the launch.
@@ -467,9 +475,7 @@ struct Snap(Option<thread::JoinHandle<()>>);
 
 impl Snap {
     fn join(&mut self) {
-        if let Some(h) = self.0.take() {
-            let _ = h.join();
-        }
+        self.0.take().map(|h| h.join());
     }
 }
 
@@ -489,9 +495,6 @@ pub(crate) fn unanswered(e: std::io::Error) -> Value {
 /// by itself, so it never retunes.
 fn unheld(given: &Value) -> Value {
     let mut given = given.clone();
-    if let Some(o) = given.as_object_mut() {
-        o.remove("held");
-        o.remove("lead");
-    }
+    (given.as_object_mut()).map(|o| (o.remove("held"), o.remove("lead")));
     given
 }

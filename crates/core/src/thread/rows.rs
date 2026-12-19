@@ -33,7 +33,6 @@ impl Thread {
             return;
         };
         let ms = ts.saturating_sub(o.started);
-        o.quiet &= self.cutting.is_none();
         let row = super::changes::stop_row(reason, ms, o);
         self.kept_row(row);
     }
@@ -62,7 +61,9 @@ impl Thread {
         match kind {
             "note" if super::a2ui::noted(item) => self.a2ui_note(item),
             "text" | "text_delta" => self.said(item, kind, ts),
-            "unanswered" => self.open.iter_mut().for_each(|o| o.answer = None),
+            "unanswered" => self.open.iter_mut().for_each(|o| {
+                o.answer = o.answer.filter(|_| o.quiet);
+            }),
             "reasoning" => self.thought_done(str_of("text")),
             "reasoning_delta" => self.thought_delta(&str_of("text")),
             "output_delta" => self.output_delta(&turn, &str_of("id"), &str_of("text")),
@@ -128,9 +129,7 @@ impl Thread {
                 let Some(at) = self.row_of(&turn, &str_of("id")) else {
                     return;
                 };
-                if self.children.remove(&str_of("id")).is_some() {
-                    self.helper_ended(at, item["at"].as_u64().unwrap_or(ts));
-                }
+                let child = self.children.remove(&str_of("id")).is_some();
                 let stopped = self.stopping() || self.items[at]["progress"] == "cancelled";
                 let progress = match item["ok"] == true {
                     true => "done",
@@ -165,6 +164,9 @@ impl Thread {
                 }
                 row["progress"] = progress.into();
                 self.step_changed(at);
+                if child {
+                    self.helper_ended(at, ended);
+                }
             }
             "question" => {
                 self.break_group();
@@ -281,7 +283,7 @@ impl Thread {
             "denied" => match self.open.as_mut() {
                 // None judged it: its agent's own check gave no verdict, and its turn says so [D455].
                 Some(o) if item["unchecked"] == true => self.turns[o.at]["unchecked"] = true.into(),
-                Some(o) => o.denied += 1,
+                Some(o) => o.denials.push(self.items.len()),
                 None => {}
             },
             // A failed turn: one row at its end, Rust's reason and the CLI's own words; the UI writes the rest and offers Retry [D487, D54].

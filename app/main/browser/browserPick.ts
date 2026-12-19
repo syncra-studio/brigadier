@@ -20,6 +20,10 @@ type Send = (method: string, params?: object) => Promise<any>;
 
 /** The tabs picking now, each with what ends it. */
 const picking = new Map<number, () => void>();
+/** Each picking tab's style sheets as the debugger named them, for where a picked element's rules come from. */
+const sheets = new Map<number, Map<string, { sourceURL: string; startLine: number; startColumn: number }>>();
+/** Each picking tab's elements Design mode changed and hasn't added yet, each as it was: its style attribute and words. */
+const designed = new Map<number, Map<number, { css: string | null; text: string | null }>>();
 
 const send = (guest: WebContents): Send => (method, params) => guest.debugger.sendCommand(method, params);
 
@@ -31,15 +35,25 @@ export async function pickOn(guest: WebContents): Promise<void> {
   if (devToolsOpen(guest)) throw new Error("devtools_open");
   const protocol = guest.debugger;
   if (!protocol.isAttached()) protocol.attach("1.3");
+  const known = new Map<string, { sourceURL: string; startLine: number; startColumn: number }>();
+  const onMessage = (_event: unknown, method: string, params: any) => {
+    if (method === "CSS.styleSheetAdded") known.set(params.header.styleSheetId, params.header);
+  };
   const finish = () => {
     if (!picking.has(guest.id)) return;
     picking.delete(guest.id);
+    sheets.delete(guest.id);
+    designed.delete(guest.id);
     protocol.removeListener("detach", onDetach);
+    protocol.removeListener("message", onMessage);
     if (!guest.isDestroyed() && protocol.isAttached()) protocol.detach();
   };
   const onDetach = () => finish();
   picking.set(guest.id, finish);
+  sheets.set(guest.id, known);
+  designed.set(guest.id, new Map());
   protocol.on("detach", onDetach);
+  protocol.on("message", onMessage);
   guest.once("destroyed", finish);
   try {
     await send(guest)("DOM.enable");
@@ -47,9 +61,16 @@ export async function pickOn(guest: WebContents): Promise<void> {
     finish();
     throw error;
   }
+  // Only for where a pick's styles come from: a page whose sheets can't be read still picks.
+  await send(guest)("CSS.enable").catch(() => {});
 }
 
-export const pickOff = (guest: WebContents) => picking.get(guest.id)?.();
+/** Ends picking, first putting back what Design mode changed and the user didn't add, while the debugger still can. */
+export async function pickOff(guest: WebContents): Promise<void> {
+  const nodes = [...(designed.get(guest.id)?.keys() ?? [])];
+  await Promise.all(nodes.map((node) => design(guest, node, 1, {}, undefined, "restore").catch(() => {})));
+  picking.get(guest.id)?.();
+}
 
 function own(guest: WebContents): Send {
   if (!picking.has(guest.id) || !guest.debugger.isAttached()) throw new Error("Picking ended on this page.");
@@ -74,6 +95,15 @@ function cdpAttr(attrs: readonly string[], name: string): string | null {
   return null;
 }
 
+/** Node `backendNodeId`'s border box on screen, in the page's pixels (`scale`: its zoom times its device's fit). */
+async function boxOf(call: Send, backendNodeId: number, scale: number): Promise<Box> {
+  const { model } = await call("DOM.getBoxModel", { backendNodeId });
+  const quad: number[] = model.border;
+  const xs = [quad[0], quad[2], quad[4], quad[6]];
+  const ys = [quad[1], quad[3], quad[5], quad[7]];
+  return { x: Math.min(...xs) * scale, y: Math.min(...ys) * scale, width: (Math.max(...xs) - Math.min(...xs)) * scale, height: (Math.max(...ys) - Math.min(...ys)) * scale };
+}
+
 /** The element under point `x`, `y`: its node, a short name and its box on screen, and the page's scroll. */
 export async function spotAt(guest: WebContents, x: number, y: number, deviceScale = 1) {
   const call = own(guest);
@@ -82,16 +112,9 @@ export async function spotAt(guest: WebContents, x: number, y: number, deviceSca
   const scroll = await scrolled(call);
   const found = await call("DOM.getNodeForLocation", { x: Math.round(x / scale + scroll.x), y: Math.round(y / scale + scroll.y), ignorePointerEventsNone: true }).catch(() => null);
   if (!found?.backendNodeId) return null;
-  const looked = await Promise.all([
-    call("DOM.getBoxModel", { backendNodeId: found.backendNodeId }),
-    call("DOM.describeNode", { backendNodeId: found.backendNodeId }),
-  ]).catch(() => null);
+  const looked = await Promise.all([boxOf(call, found.backendNodeId, scale), call("DOM.describeNode", { backendNodeId: found.backendNodeId })]).catch(() => null);
   if (!looked) return null;
-  const [{ model }, { node }] = looked;
-  const quad: number[] = model.border;
-  const xs = [quad[0], quad[2], quad[4], quad[6]];
-  const ys = [quad[1], quad[3], quad[5], quad[7]];
-  const box = { x: Math.min(...xs) * scale, y: Math.min(...ys) * scale, width: (Math.max(...xs) - Math.min(...xs)) * scale, height: (Math.max(...ys) - Math.min(...ys)) * scale };
+  const [box, { node }] = looked;
   const attrs: string[] = node.attributes ?? [];
   const rawId = cdpAttr(attrs, "id");
   const rawClass = cdpAttr(attrs, "class");
@@ -110,7 +133,110 @@ export async function describe(guest: WebContents, backendNodeId: number, call: 
   return sweptAndScrubbed(guest, () => result.value);
 }
 
-export const describePicked = (guest: WebContents, node: number) => describe(guest, node, own(guest));
+/** The element a node is, or holds it: what a pick's page-side reads and edits run on. */
+const ELEMENT = "const el = this.nodeType === 1 ? this : this.nodeType === 9 ? this.documentElement : this.parentElement; if (!el) return null;";
+
+/** A pick's place in its page: its role, a short path, the viewport, the page's theme, text around it, and its story. */
+const CONTEXT = `function () { ${ELEMENT}
+  const cut = (text, most) => { const t = String(text || "").replace(/\\s+/g, " ").trim(); return t.length > most ? t.slice(0, most - 1) + "…" : t; };
+  const implicit = { a: el.hasAttribute("href") ? "link" : "", button: "button", nav: "navigation", main: "main", header: "banner", footer: "contentinfo", aside: "complementary", img: "img", ul: "list", ol: "list", li: "listitem", textarea: "textbox", select: "combobox", form: "form", table: "table", dialog: "dialog", h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading" };
+  const kind = (el.getAttribute("type") || "text").toLowerCase();
+  const input = el.localName === "input" ? ({ checkbox: "checkbox", radio: "radio", range: "slider", button: "button", submit: "button", reset: "button", search: "searchbox" })[kind] || "textbox" : "";
+  const role = el.getAttribute("role") || input || implicit[el.localName] || null;
+  const parts = [];
+  for (let at = el; at && at.nodeType === 1 && at.localName !== "html"; at = at.parentElement) {
+    const cls = typeof at.className === "string" ? at.className.trim().split(/\\s+/).filter(Boolean)[0] : "";
+    parts.unshift(at.localName + (at.id ? "#" + at.id : cls ? "." + cls : ""));
+  }
+  const path = (parts.length > 8 ? ["…", ...parts.slice(-8)] : parts).join(" > ");
+  const bg = [document.body, document.documentElement].map((e) => e && getComputedStyle(e).backgroundColor).find((c) => c && c.startsWith("rgb") && !/, 0\\)$/.test(c));
+  const rgb = bg ? bg.match(/[\\d.]+/g).map(Number) : null;
+  const scheme = getComputedStyle(document.documentElement).colorScheme || "";
+  const dark = rgb ? 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] < 128 : /^dark/.test(scheme) || (!/light/.test(scheme) && matchMedia("(prefers-color-scheme: dark)").matches);
+  const field = ["input", "textarea", "select"].includes(el.localName) || el.isContentEditable;
+  const picked = getSelection();
+  const selected = picked && !picked.isCollapsed && el.contains(picked.anchorNode) ? cut(picked.toString(), 200) : "";
+  const own = cut(el.innerText || el.textContent, 400);
+  let nearby = "";
+  for (let at = el.parentElement; at && !nearby && at.localName !== "body"; at = at.parentElement) { const t = cut(at.innerText, 200); if (t && t !== own) nearby = t; }
+  const story = location.pathname.endsWith("/iframe.html") ? new URLSearchParams(location.search).get("id") : null;
+  return { role, path, viewport: { width: innerWidth, height: innerHeight }, theme: dark ? "dark" : "light", selected: field ? "" : selected, nearby: field ? "" : nearby, story };
+}`;
+
+/** The most author rules a pick names, the cascade's winners first. */
+const RULES_MOST = 6;
+
+/** The page's own CSS rules that match a node, each with its sheet and where in it, from the debugger. */
+async function rulesOf(guest: WebContents, call: Send, backendNodeId: number) {
+  await call("DOM.getDocument", { depth: 0 });
+  const { nodeIds } = await call("DOM.pushNodesByBackendIdsToFrontend", { backendNodeIds: [backendNodeId] });
+  const { matchedCSSRules = [] } = await call("CSS.getMatchedStylesForNode", { nodeId: nodeIds[0] });
+  const known = sheets.get(guest.id);
+  const rules: { selector: string; source: string | null }[] = [];
+  for (const { rule: { origin, selectorList, styleSheetId, style: declared }, matchingSelectors } of [...matchedCSSRules].reverse()) {
+    if (origin !== "regular" || rules.length >= RULES_MOST) continue;
+    const selector = (matchingSelectors as number[]).map((at) => selectorList.selectors[at]?.text).filter(Boolean).join(", ") || selectorList.text;
+    const sheet = styleSheetId ? known?.get(styleSheetId) : undefined;
+    const range = declared?.range;
+    const line = range ? (sheet?.startLine ?? 0) + range.startLine + 1 : null;
+    const column = range ? (range.startLine === 0 ? (sheet?.startColumn ?? 0) : 0) + range.startColumn + 1 : null;
+    const file = sheet?.sourceURL ? sheet.sourceURL.replace(/[?#].*$/, "") : "the page's own inline sheet";
+    rules.push({ selector, source: line === null ? null : `${file}:${line}:${column}` });
+  }
+  return rules;
+}
+
+/** A picked node as describe reads it, with where it sits in its page and the page's own rules that style it. */
+export async function describePicked(guest: WebContents, node: number) {
+  const call = own(guest);
+  const [described, context, rules] = await Promise.all([
+    describe(guest, node, call) as Promise<Record<string, unknown>>,
+    call("DOM.resolveNode", { backendNodeId: node }).then(({ object }) => call("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: CONTEXT, returnByValue: true })).then((ran) => ran.result?.value ?? {}, () => ({})),
+    rulesOf(guest, call, node).catch(() => []),
+  ]);
+  return sweptAndScrubbed(guest, () => ({ ...described, ...context, rules }));
+}
+
+/** The style properties Design mode edits, as the page names them. */
+const DESIGNED = ["font-size", "font-weight", "color", "padding", "margin", "gap", "border-radius", "background-color", "width", "height"];
+
+/**
+ * Design mode's live edit of node `node`: back to how it was, then all of the edit so far, `styles` set inline on it and
+ * `text` as its words if it holds only words; then what it is now: its computed styles, its words, and its box. `end`:
+ * "restore" puts it back for good, "keep" leaves the edit on the page, added to the chat.
+ */
+export async function design(guest: WebContents, node: number, deviceScale = 1, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") {
+  if (end === "keep") return void designed.get(guest.id)?.delete(node);
+  if (end === "restore" && !picking.has(guest.id)) return;
+  const call = own(guest);
+  const edits = designed.get(guest.id);
+  const was = edits?.get(node) ?? null;
+  const { object } = await call("DOM.resolveNode", { backendNodeId: node });
+  const functionDeclaration = `function (styles, text, names, was) { ${ELEMENT}
+    const leaf = el.children.length === 0 && !["input", "textarea", "select"].includes(el.localName) && !el.isContentEditable;
+    const before = { css: el.getAttribute("style"), text: leaf ? el.textContent : null };
+    if (was) {
+      was.css === null ? el.removeAttribute("style") : el.setAttribute("style", was.css);
+      if (leaf && was.text !== null) el.textContent = was.text;
+    }
+    // Style declarations support shorthands (padding, margin, gap, border-radius) and drop half-typed invalid values.
+    const base = (was ? was.css : before.css)?.trim();
+    const extra = Object.entries(styles).filter(([k, v]) => names.includes(k) && v && !/[;{}]/.test(v)).map(([k, v]) => k + ": " + v).join("; ");
+    if (extra) el.setAttribute("style", base ? base.replace(/;?\\s*$/, "; ") + extra : extra);
+    if (leaf && typeof text === "string") el.textContent = text;
+    const computed = getComputedStyle(el);
+    return { before, computed: Object.fromEntries(names.map((n) => [n, computed.getPropertyValue(n)])), text: leaf ? el.textContent : null };
+  }`;
+  const args = [{ value: styles }, { value: text ?? null }, { value: DESIGNED }, { value: was }];
+  const { result, exceptionDetails } = await call("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, arguments: args, returnByValue: true });
+  if (exceptionDetails) throw new Error(exceptionDetails.text);
+  if (!result.value) throw new Error("Nothing pickable here.");
+  const { before, ...now } = result.value;
+  if (end === "restore") edits?.delete(node);
+  else if (!edits?.has(node) && (Object.keys(styles).length > 0 || typeof text === "string")) edits?.set(node, before);
+  const box = await boxOf(call, node, guest.getZoomFactor() * (deviceScale || 1));
+  return sweptAndScrubbed(guest, () => ({ ...now, box }));
+}
 
 /** A picture of part `box` of what shows, as PNG, password fields painted out. */
 export async function crop(guest: WebContents, box: Box, deviceScale = 1): Promise<Uint8Array> {

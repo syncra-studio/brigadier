@@ -18,9 +18,15 @@ const LINES: usize = 30;
 /// `wait` takes them), nor while a question card is open: that answer comes first (proposed).
 pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     let dir = core::session_dir(data, pid);
+    // Nor into one stopping, a quiet one or a compaction: it would be lost or hidden there.
     let open = |f: &core::fold::Fold| {
-        (f.turn.as_ref()).is_some_and(|t| t.question.is_none() && t.asks.is_empty())
-            && !crate::workers::holding(data, pid)
+        (f.turn.as_ref()).is_some_and(|t| {
+            t.question.is_none()
+                && t.asks.is_empty()
+                && !t.stopping
+                && !t.quiet
+                && t.origin != "compact"
+        }) && !crate::workers::holding(data, pid)
     };
     let f = core::fold(&dir, true)?.fold;
     if !open(&f) {
@@ -46,6 +52,9 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
             return Ok(());
         }
         if !f.cids.contains_key(&r.id) {
+            // Marked before it goes, so no other pass sends it while it's on its way.
+            r.state = "sending".into();
+            write_json(&path, &r)?;
             let origin = format!("result:{}", said(data, pid, &r));
             let mut notes = String::new();
             told::with(data, pid, &r.id, &mut notes);
@@ -59,9 +68,11 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
                 &origin,
                 "next",
             );
-            // Its turn ended meanwhile: it goes between turns, as before.
-            if !reply.is_ok_and(|v| v["ok"] == true) {
-                return Ok(());
+            // Its turn ended meanwhile: it goes between turns, as before, unless it's in.
+            let logged = || core::fold(&dir, true).is_ok_and(|f| f.fold.cids.contains_key(&r.id));
+            if !reply.is_ok_and(|v| v["ok"] == true) && !logged() {
+                r.state = "written".into();
+                return write_json(&path, &r);
             }
         }
         r.state = "sent".into();
@@ -90,16 +101,22 @@ fn short(r: &Res) -> String {
 }
 
 /// One a Stop cancelled before its CLI read it waits again, under a new id: the host takes each id
-/// once [D75 T2].
+/// once [D75 T2]. The id is its try's number, so two passes over one refusal mint the same id and
+/// the parent's log takes it once; one already logged is sent.
 pub(super) fn unread(f: &core::fold::Fold, r: &mut Res) -> bool {
     let refused = f.replies.get(&r.id);
     if !refused.is_some_and(|x| x["error"].is_string() && x["how"].is_null()) {
         return false;
     }
-    let base = r.id.split(".s").next().unwrap_or(&r.id).to_string();
-    (r.id, r.state) = (
-        format!("{base}.s{}", brigadier_frames::log::now_ms()),
-        "written".into(),
-    );
+    let (base, n) = match r.id.rsplit_once(".s") {
+        Some((b, n)) if n.parse::<u64>().is_ok() => (b, n.parse::<u64>().unwrap_or(0)),
+        _ => (r.id.as_str(), 0),
+    };
+    r.id = format!("{base}.s{}", n.saturating_add(1));
+    r.state = match f.cids.contains_key(&r.id) {
+        true => "sent",
+        false => "written",
+    }
+    .into();
     true
 }

@@ -22,8 +22,7 @@ fn git_lines(dir: &str, args: &[&str], most: usize) -> Vec<String> {
     shown
 }
 
-/// Where HEAD forked from `base` or from its upstream, whichever is nearer: a stale local base
-/// doesn't count others' merged work as the worker's.
+/// Where HEAD forked from `base` or its upstream, whichever is nearer: a stale local base doesn't count others' merged work.
 fn fork(dir: &str, base: &str) -> String {
     let ahead = |c: &String| git(dir, &["rev-list", "--count", &format!("{c}..HEAD")]);
     [base.to_string(), format!("{base}@{{u}}")]
@@ -439,6 +438,7 @@ pub(in crate::workers) fn write_as(
     }
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
+    let lock = crate::queue::hold(&dir)?; // as every change to its link, so none is lost
     if let Some(mut l) = read_json::<Link>(&link_path) {
         // With no commits of its own, nothing of its own waits to land: "Finished", not "not merged" [O18 N2].
         let landed = landed || commits == 0;
@@ -447,6 +447,7 @@ pub(in crate::workers) fn write_as(
             "cut": how == "failed" && cut && error.is_none()});
         crate::routing::real(&dir, &mut l.ran);
         write_json(&link_path, &l)?;
+        drop(lock);
         // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].
         if spec.is_some() && !direct {
             let end = json!({"event": "outcome", "phase": "end", "how": how, "commits": commits, "at": res.at, "temporary": why.is_some(), "reason": why, "cause": cause});
@@ -469,8 +470,7 @@ pub(in crate::workers) fn write_as(
     Ok(())
 }
 
-/// A turn the user started, told in at most 1 KB: how it ended, its merge, its last message cut
-/// to what's left, and the `read` pointer [D303].
+/// A turn the user started, told in at most 1 KB: how it ended, its merge, its last message cut to what's left, its `read` [D303].
 fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<String>) -> String {
     let merge = match merge.split_once('=') {
         Some(("merged", base)) => format!("Merged into {base}: yes, {commits} commits.\n"),

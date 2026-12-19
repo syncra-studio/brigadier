@@ -41,7 +41,10 @@ impl Fold {
         // One that failed or said something is ours, its receipt lost or late.
         let acking = |c: &String| self.acking.contains_key(c);
         let ok = item["ok"].as_bool().unwrap_or(true);
-        let notice = |t: &Turn| ok && !t.stopping && !t.said && t.delivered.is_none();
+        // Never a /compact of ours: it may end saying nothing.
+        let notice = |t: &Turn| {
+            ok && !t.stopping && !t.said && t.delivered.is_none() && t.origin != "compact"
+        };
         if (self.turn.as_ref()).is_some_and(|t| notice(t) && t.cid.as_ref().is_some_and(acking)) {
             return;
         }

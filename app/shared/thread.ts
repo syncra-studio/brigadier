@@ -83,6 +83,10 @@ export type Turn = {
   heardAt?: number;
   /** Its parent's turn handling a worker's ask: hidden whole, it shows nothing running [D119]. */
   quiet?: boolean;
+  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null till it has work. */
+  workStart?: number | null;
+  /** Live: it has a row its header can shut away. */
+  liveFoldable?: boolean;
 };
 
 /** What a step of work did, provider-neutral. */
@@ -94,7 +98,13 @@ export type StepKind = "read" | "edit" | "list" | "search" | "run" | "web" | "ag
  * `kept`: rows in it that stay visible, its questions with the user's answers [D99].
  * It folds exactly one turn. A background job still running after the turn ends is its own status, not part of it.
  */
-export type Work = { turnId: string; ms: number; folded: [number, number]; kept?: number[]; /** Its approvals the user or a rule turned down. */ denied?: number };
+export type Work = { turnId: string; ms: number; folded: [number, number]; kept?: number[]; /** Its approvals the user or a rule turned down. */ denied?: number; kind?: FoldKind; /** Its folds, a steer splitting one in two. */ folds?: WorkFold[] };
+
+/** What a fold's header says: "Worked for", "Continued for" (after a steer), "Stopped after", "Failed after". */
+export type FoldKind = "work" | "continued" | "stopped" | "failed";
+
+/** One fold of a turn's work; `openWhenLatest`: opened while its turn is the newest (a stop or a failure). */
+export type WorkFold = { id: string; kind: FoldKind; ms: number; waitedMs?: number; folded: [number, number]; kept?: number[]; denied?: number; openWhenLatest?: boolean };
 
 /** How far an action has got. */
 export type Progress = "pending" | "running" | "done" | "failed" | "cancelled";

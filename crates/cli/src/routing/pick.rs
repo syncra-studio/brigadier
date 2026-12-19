@@ -205,7 +205,7 @@ pub(crate) fn resolve(
             m,
             model.is_some(),
             review.is_some(),
-            e["effort"].as_str(),
+            (e["effort"].as_str(), job_id.as_deref()),
             effort.as_deref(),
             flags(super::REVIEW_EFFORT).as_deref(),
         )?;
@@ -432,7 +432,7 @@ pub(crate) fn next(
             m,
             false,
             false,
-            e["effort"].as_str(),
+            (e["effort"].as_str(), job_id.as_deref()),
             asked_effort.as_deref(),
             None,
         ) else {

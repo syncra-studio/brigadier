@@ -107,6 +107,11 @@ pub fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
 /// worker with no result record is back when `entries` hold its result.
 pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)> {
     let (records, results) = (records(dir), results(dir));
+    // Its ends only: a question it asked, or a note only the user saw, never ends it.
+    let ends: Vec<(String, Value)> = (results.iter())
+        .filter(|(_, r)| r["state"] != "noted" && r["how"] != "asks")
+        .cloned()
+        .collect();
     let switch = |r: &Value| r["review"]["switch"] == true;
     (records.iter())
         .filter_map(|r| {
@@ -114,10 +119,9 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
             // Its newest record, written before its delivery, says it ended, unless it's a question
             // it asked and waits on (O50).
             // shortcut: a worker told again after a result reads as done.
-            let back = match newest(&results, wid) {
-                Some((_, r)) => r["how"] != "asks",
-                None => entries.iter().any(|e| e.from == "worker" && e.who == wid),
-            };
+            let back = newest(&ends, wid).is_some()
+                || newest(&results, wid).is_none()
+                    && entries.iter().any(|e| e.from == "worker" && e.who == wid);
             // The newest: one that failed or met its limit is followed by the next one tried.
             let by = (records.iter())
                 .filter(|x| switch(x) && x["review"]["of"] == wid)
@@ -149,6 +153,30 @@ pub fn workers(dir: &Path, entries: &[Entry]) -> Vec<(String, String, Standing)>
             ))
         })
         .collect()
+}
+
+/// Where the compactions whose recovery went in are noted, in the session's folder.
+const RECALLED: &str = "recalled.json";
+
+/// How many of this conversation's compactions had their recovery put back, by its CLI's own hook
+/// or Brigadier's next turn; none for another conversation's, or since a rewind, which may have
+/// dropped it. A hook runs at its compaction's end, which the fold may not have read yet: one
+/// ahead counts, more is stale.
+pub(crate) fn recalled(spec: &Spec, f: &fold::Fold) -> u64 {
+    let v: Value = (std::fs::read(spec.dir.join(RECALLED)).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let same = v["generation"] == f.generation && v["rewinds"] == f.rewinds.len();
+    let n = (v["done"].as_u64()).filter(|_| same);
+    n.filter(|&n| n <= f.cycle.done + 1).unwrap_or(0)
+}
+
+/// Notes the newest compaction's recovery as given: the one the fold read, or the one ending now.
+pub(crate) fn recall_given(spec: &Spec, f: &fold::Fold) {
+    let n = recalled(spec, f).max(f.cycle.done.saturating_sub(1)) + 1;
+    let v = serde_json::json!({"generation": f.generation, "rewinds": f.rewinds.len(), "done": n});
+    // A lost write only gives the recovery once more.
+    let _ = crate::write_atomic(&spec.dir.join(RECALLED), v.to_string().as_bytes());
 }
 
 /// The user's `!` commands still running, by their marks: the line and its terminal.

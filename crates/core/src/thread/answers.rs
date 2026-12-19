@@ -2,7 +2,7 @@
 
 use super::{Open, Thread};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -48,7 +48,6 @@ impl Thread {
         if let Some(o) = self.open.as_mut().filter(|_| user) {
             o.answers.asked.get_or_insert(n);
             o.answers.followed |= row["cid"] != o.id.as_str();
-            o.wake = false;
         }
         let spoke = matches!(row["kind"].as_str(), Some("question" | "mockup"))
             || row["kind"] == "message" && row["role"] == "assistant";
@@ -61,7 +60,7 @@ impl Thread {
     /// wake carries it on, so its words stay out of a later "Worked for".
     pub(super) fn spoke(&mut self) {
         match self.open.as_mut() {
-            Some(o) => o.spoke |= !o.quiet,
+            Some(o) => o.spoke |= o.own_words(),
             None => self.ended.iter_mut().for_each(|o| o.spoke = true),
         }
     }
@@ -75,30 +74,13 @@ impl Thread {
             return;
         };
         let holds = self.helpers(id) > 0;
-        if let Some((o, work)) = (self.held.get_mut(id)).filter(|(o, _)| holds && !o.cut()) {
+        if let Some((o, _)) = (self.held.get_mut(id)).filter(|(o, _)| holds && !o.cut()) {
             o.answers.followed = true;
             // Kept to carry on from, as the held one is.
             if let Some(ended) = self.ended.as_mut().filter(|e| e.id == o.id) {
                 ended.answers.followed = true;
             }
-            if let (Some(answer), false) = (o.answer, work.is_null()) {
-                work["kept"] = o.kept_till(answer).into();
-            }
-        }
-    }
-
-    /// A running or held block's rows its fold would leave out, on its turn as they change: shut by
-    /// the user, it hides only its work, as once it folds [D63].
-    pub(super) fn show_kept(&mut self) {
-        let blocks = self.open.iter().chain(self.held.values().map(|(o, _)| o));
-        let lists: Vec<_> = blocks
-            .map(|o| (o.at, json!(o.kept_till(u64::MAX))))
-            .collect();
-        for (at, kept) in lists {
-            if self.turns[at]["kept"] != kept {
-                self.turns[at]["kept"] = kept;
-                self.changed_turns.insert(at);
-            }
+            self.dirty_proj = true;
         }
     }
 }

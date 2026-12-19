@@ -36,7 +36,8 @@ pub fn refresh() -> Login {
         vars: vars.collect(),
     };
     super::build::append_toolchains(&mut login.path);
-    *LOGIN.lock().unwrap() = Some((login.clone(), std::time::Instant::now()));
+    *LOGIN.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((login.clone(), std::time::Instant::now()));
     login
 }
 

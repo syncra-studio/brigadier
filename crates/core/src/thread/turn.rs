@@ -94,22 +94,25 @@ impl Thread {
             from: self.items.len(),
             started: ts,
             input: false,
-            first: None,
             answer: None,
             group: None,
             groups: 0,
             asked: None,
             wait: None,
             waited: 0,
+            waits: vec![],
+            idle: vec![],
             kept: vec![],
             answers: Default::default(),
-            denied: 0,
+            denials: vec![],
             stop: (None, false),
             stop_from: None,
             quiet: t.quiet,
+            quiet_at: self.items.len(),
+            internal: matches!(t.origin.as_str(), "summary" | "compact"),
+            quiet_hidden: Default::default(),
             joins: None,
             after: None,
-            wake: !t.quiet && (t.origin == "agent" || t.origin.starts_with("result:")),
             spoke: false,
         });
     }
@@ -158,6 +161,10 @@ impl Thread {
                         }
                     }
                     row["streaming"] = false.into();
+                    // Said on the way (Codex's commentary): never its turn's answer, it folds.
+                    if item["commentary"] == true {
+                        row["commentary"] = true.into();
+                    }
                     self.streaming = None;
                     if let Some(o) = self
                         .open
@@ -178,20 +185,20 @@ impl Thread {
         if kind.is_empty() || (kind == "text" && s(item, &["text"]).trim().is_empty()) {
             return;
         }
-        // A reply the agent follows with another, nothing run between, stays shown: never folded.
-        if item["commentary"] != true {
-            self.retain_reply(false, self.items.len());
-        }
         self.break_group();
         let streaming = kind == "text_delta";
-        let at = self.add(
-            json!({"kind": "message", "role": "assistant", "text": item["text"],
-            "streaming": streaming, "sentAt": ts}),
-        );
+        let mut row = json!({"kind": "message", "role": "assistant", "text": item["text"],
+            "streaming": streaming, "sentAt": ts});
+        if item["commentary"] == true {
+            row["commentary"] = true.into();
+        }
+        let at = self.add(row);
         self.streaming = streaming.then_some(at);
         // The turn's answer is its last text, unless its CLI marks that text as said on the way
-        // (Codex's commentary) or its turn as having none (Claude's empty result) [D6].
-        if let Some(o) = self.open.as_mut().filter(|_| item["commentary"] != true) {
+        // (Codex's commentary) or its turn as having none (Claude's empty result) [D6]. A quiet
+        // wake's hidden text never takes the answer from the block's real reply [D329].
+        let words = |o: &&mut Open| item["commentary"] != true && o.own_words();
+        if let Some(o) = self.open.as_mut().filter(words) {
             o.answer = Some(at as u64 + 1);
         }
     }
@@ -205,23 +212,23 @@ impl Thread {
         // after they ended: the agent woke for them, and carries that block on [D106, D118, D151].
         // So does the input that carries on a turn Brigadier cut [D108, D124]. Only a wake
         // rejoins a held turn; any new user or peer turn settles held turns first.
+        let hides = |t: &Value| t["summary"] == true || t["quiet"] == true;
         let last = (self.held.values().map(|(o, _)| o.at).max())
-            .filter(|&at| self.turns[at + 1..].iter().all(|t| t["summary"] == true))
+            .filter(|&at| self.turns[at + 1..].iter().all(hides))
             .and_then(|at| self.turns[at]["id"].as_str().map(String::from));
         let cut = (last.as_ref())
             .and_then(|id| self.held.get(id))
             .is_some_and(|(o, _)| o.cut());
-        // Only wakes (subagent/worker/system wake or a Brigadier cut carry-on) rejoin a held turn.
-        // A new idle user or peer message settles any held turn first and opens its own clean
-        // workblock so at most one workblock is ever live and earlier replies stay visible.
+        // Only wakes (subagent/worker/system wake or a Brigadier cut carry-on) rejoin a held turn;
+        // a user or peer message settles it first. A worker's quiet ask leaves it be, its wakes too.
+        let asks = t.origin.starts_with("result:asks:");
         let wakes = (matches!(t.origin.as_str(), "agent" | "system")
-            || t.origin.starts_with("result:"))
+            || t.origin.starts_with("result:") && !asks)
             && (t.switch.is_null() || (cut && t.origin == "system"));
         // Resume after the user's Stop is a block of its own under the stopped one, which stays as it
         // ended, as the next message after a stop is in any CLI [D693]. The agent waking on its own,
         // for a command it left running that ended after its block folded, carries that block on: no
         // new block without the user's words [D117, D179].
-        let resume = t.origin == "system" && t.text == crate::send::RESUME;
         // Brigadier's resume once the network is back, or after a death nobody chose: its own
         // block, the failed or interrupted row saying it carried on [D339, D58].
         let died = t.origin == "system" && t.text == crate::send::DIED;
@@ -232,13 +239,14 @@ impl Thread {
             self.items[at]["resumed"] = true.into();
             self.changed_items.insert(at);
         }
-        let resume = resume || reconnect;
+        let resume = reconnect || t.origin == "system" && t.text == crate::send::RESUME;
         // An older Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
         let back = t.origin == "system" && crate::rules::sent_back(&t.text);
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
         let carried = self.cids.contains(&t.id);
-        let resumed = (self.ended.take()).filter(|o| self.resumes(o, t, back, carried));
+        let free = |o: &Open| !(o.quiet && wakes && last.is_some());
+        let resumed = (self.ended.take()).filter(|o| free(o) && self.resumes(o, t, back, carried));
         let resuming = resumed.is_some();
         let held = last
             .filter(|_| wakes && !resuming)
@@ -249,6 +257,9 @@ impl Thread {
                 let block = o.id.clone();
                 o.backend.clone_from(&t.backend);
                 // A worker's ask its parent answers stays out of the block it carries on [D329].
+                if t.quiet && !o.quiet {
+                    o.quiet_at = self.items.len();
+                }
                 o.quiet = t.quiet;
                 self.turns[o.at]["backend"] = t.backend.clone().into();
                 if resuming {
@@ -261,7 +272,7 @@ impl Thread {
                 self.starts.push((t.id.clone(), block, from, true));
             }
             None => {
-                self.settle_held_all();
+                (!asks).then(|| self.settle_held_all());
                 self.new_turn(t, ts);
                 let start = (t.id.clone(), t.id.clone(), self.items.len(), false);
                 self.starts.push(start);
@@ -479,9 +490,11 @@ impl Thread {
             .saturating_sub(at("startedAt"))
             .saturating_sub(at("waitedMs"));
         // Nothing of the turn's own folds: the empty span after its input.
-        self.work.push(
+        let fold = json!({"id": format!("work:{}", turn.as_str().unwrap_or("")), "kind": "work",
+            "ms": ms, "folded": [n + 1, n], "kept": []});
+        self.put_work(
             json!({"turnId": turn, "ms": ms, "folded": [n + 1, n], "kept": [],
-            "denied": t["denied"]}),
+            "denied": t["denied"], "kind": "work", "folds": [fold]}),
         );
     }
 }

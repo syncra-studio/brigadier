@@ -66,6 +66,8 @@ pub fn found(
         "tool",
         "error",
         "brigadier",
+        "output",
+        "answer",
     ];
     if from.as_deref().is_some_and(|f| !senders.contains(&f)) {
         return json!({"ok": false, "error": format!("--from takes one of {}.", senders.join(", "))});

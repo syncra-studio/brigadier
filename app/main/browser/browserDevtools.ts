@@ -10,7 +10,7 @@ import { BrowserWindow, webContents, WebContentsView, type IpcMainInvokeEvent, t
 
 import { handleFromApp } from "./appPage";
 import { beforeDevTools, devToolsEnded, devToolsOpen } from "./browserAgent";
-import { crop, describePicked, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
+import { crop, describePicked, design, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
 
 /** The session of DevTools' front ends, in memory: it isn't a profile and holds nothing of one. */
 const FRONT_PARTITION = "brigadier-devtools";
@@ -52,16 +52,17 @@ async function openDevTools(sender: WebContents, guest: WebContents, bounds: Bou
   view.webContents.on("will-navigate", (event) => {
     if (!event.url.startsWith("devtools:")) event.preventDefault();
   });
-  // DevTools takes the debugger: Pick ends, and the app hears it as its next ask fails.
-  pickOff(guest);
   const entry = { view, window };
   fronts.set(guest.id, entry);
   guest.once("destroyed", () => dropFront(guest.id));
   view.webContents.once("destroyed", () => devToolsEnded(guest));
   placeFront(guest.id, bounds);
   window.contentView.addChildView(view);
+  // DevTools takes the debugger: Pick ends first, Design's edits put back and the debugger let go; the app hears it
+  // as its next ask fails.
+  await pickOff(guest);
   await beforeDevTools(guest);
-  // If guest was destroyed or DevTools was closed while awaiting beforeDevTools, clean up instead of attaching.
+  // If guest was destroyed or DevTools was closed while awaiting, clean up instead of attaching.
   if (guest.isDestroyed() || view.webContents.isDestroyed() || fronts.get(guest.id) !== entry) {
     if (fronts.get(guest.id) === entry) dropFront(guest.id);
     return;
@@ -138,6 +139,9 @@ type Args = {
   node?: number;
   whole?: boolean;
   copy?: boolean;
+  styles?: Record<string, string>;
+  text?: string;
+  end?: "restore" | "keep";
 };
 
 export function installBrowserDevtools(): void {
@@ -162,12 +166,13 @@ export function installBrowserDevtools(): void {
         if (devToolsOpen(guest) || fronts.has(guest.id)) throw new Error("devtools_open");
         return pickOn(guest);
       case "pickOff":
-        pickOff(guest);
-        return null;
+        return pickOff(guest).then(() => null);
       case "spot":
         return spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
       case "describe":
         return describePicked(guest, args.node ?? 0);
+      case "design":
+        return design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text, args.end);
       case "scroll":
         return scrollOf(guest);
       case "wheel":

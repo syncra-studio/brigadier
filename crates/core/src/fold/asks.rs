@@ -280,6 +280,14 @@ impl Fold {
                     self.claims.insert(cid.into(), id.into());
                     self.closed.insert(id.into(), "uncertain".into());
                 }
+                // The user's own answer, or one a lead passed on, shows the quiet turn [D119].
+                if let Some(t) = self
+                    .turn
+                    .as_mut()
+                    .filter(|_| c["by"].is_null() || c["by"] == "relayed")
+                {
+                    t.quiet = false;
+                }
                 self.unhold();
                 true
             }
@@ -316,7 +324,9 @@ impl Fold {
                 if let Some(t) = t.filter(|_| joins) {
                     // The results that went with it join it too [D48].
                     t.took |= item["took"] == true;
-                    t.quiet &= item["origin"] != "user";
+                    // Only another worker's ask keeps a quiet turn quiet [D119].
+                    t.quiet &=
+                        (item["origin"].as_str()).is_some_and(|o| o.starts_with("result:asks:"));
                     t.joined.push(cid.into());
                 }
                 // The user's steer is a message they sent: its row's place is this one's, as a turn's.

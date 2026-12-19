@@ -2,8 +2,6 @@
 //! adapter's lines on stdin (each one HTTP request to its V2 API) and prints the server's events
 //! for that session as lines, with the result of each request that names an id [D222].
 
-mod child;
-
 use super::grants::{allow, grant, granted, inside, skipping};
 use super::http::Server;
 use serde_json::{Value, json};
@@ -11,10 +9,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::process::{self, Child};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use std::{mem, thread};
+use std::{mem, thread, time::Duration};
 
 mod catch_up;
+mod child;
 mod inbox;
 mod veto;
 use catch_up::catch_up;
@@ -280,10 +278,11 @@ fn listen(
     child: &Mutex<Child>,
     ready: std::sync::mpsc::Sender<()>,
 ) {
-    let mut first = true;
+    let (mut first, mut wait) = (true, 300);
     loop {
         let result = server.events(|v| {
             if v["type"] == "server.connected" {
+                wait = 300; // a stream that held: its retries start over
                 if !mem::take(&mut first) {
                     catch_up(server, state);
                 }
@@ -296,7 +295,8 @@ fn listen(
             eprintln!("OpenCode's server ended ({status}); last stream error: {result:?}");
             process::exit(status.code().unwrap_or(1));
         }
-        thread::sleep(Duration::from_millis(300));
+        thread::sleep(Duration::from_millis(wait));
+        wait = (wait * 2).min(10_000); // a server that keeps refusing isn't asked 3 times a second
     }
 }
 

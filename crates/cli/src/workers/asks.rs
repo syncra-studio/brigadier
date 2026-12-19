@@ -5,8 +5,10 @@
 //! the message; the user sees no card, and the worker's thread shows the ask and the answer.
 
 mod left;
+mod notes;
 mod quiet;
 pub(crate) use left::{bring_back, ready as built_goes, unbuilt, worktree};
+pub(crate) use notes::told_review_long;
 
 use super::result::{Res, open, path_of};
 use super::write_json;
@@ -61,7 +63,7 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     if !row["worker"].is_null() {
         user_waits(data, id, row["worker"]["kind"] == "needsYou");
         left::pass(data, id, row);
-        milestones(data, id, row);
+        notes::milestones(data, id, row);
     } else {
         quiet::pass(data, id, row);
     }
@@ -113,7 +115,7 @@ fn told_user(data: &Path, l: &super::Link, wid: &str) -> io::Result<()> {
     };
     let turn = f.turn.as_ref().map_or("", |t| t.id.as_str());
     match for_user(data, &l.parent, wid) {
-        Some(text) => write(data, l, wid, (id, id), text, turn),
+        Some(text) => write(data, l, wid, (id, id, W), text, turn),
         None => Ok(()),
     }
 }
@@ -127,7 +129,7 @@ pub(crate) fn asked(data: &Path, wid: &str) -> io::Result<()> {
     let turn = f.turn.as_ref().map_or("", |t| t.id.as_str());
     // One at a time, the one `answer` settles, so the parent's reply is for the ask it read.
     match waiting(data, wid, None, false) {
-        Some((id, r)) => write(data, &l, wid, (&id, &id), said(&l.title, wid, &r), turn),
+        Some((id, r)) => write(data, &l, wid, (&id, &id, W), said(&l.title, wid, &r), turn),
         None => Ok(()),
     }
 }
@@ -145,7 +147,7 @@ pub(crate) fn tell_lead(data: &Path, wid: &str, mid: &str, text: &str) -> io::Re
         l.title
     );
     // It names no ask, so it never goes stale (`fresh`).
-    write(data, &l, wid, (mid, ""), text, &turn)
+    write(data, &l, wid, (mid, "", W), text, &turn)
 }
 
 /// Lead `me`'s words to worker `wid`, as the user's (`user`) only once the user's own words reached
@@ -186,7 +188,7 @@ pub(crate) fn told_held(data: &Path, wid: &str, id: &str, why: &str) -> io::Resu
         "Worker {} ({wid}) is held: {why}. Only the user settles it, on its card; go on with your work, its result comes to you when it runs.",
         l.title
     );
-    write(data, &l, wid, (id, id), text, "")
+    write(data, &l, wid, (id, id, W), text, "")
 }
 
 /// Tells worker `wid`'s parent once when a review stays in the same state with nothing running so
@@ -211,56 +213,16 @@ pub(crate) fn told_review_stuck(
         "Worker {} ({wid}) has been stuck in review ({state}{who}) for {mins} min with nothing running; its result has not been delivered. Inspect with `brigadier read {wid}` or stop it with `brigadier stop {wid}`.",
         l.title
     );
-    write(data, &l, wid, (id, ""), text, "")
+    write(data, &l, wid, (id, "", W), text, "")
 }
 
-/// Worker `wid`'s lead is told once as it passes 25, 60 and 120 min at work, and 2 compactions in
-/// one conversation, with where it stands; nothing stops it.
-fn milestones(data: &Path, wid: &str, row: &Value) {
-    let Some(l) = link(data, wid).filter(|l| row["running"] == true && l.review["of"].is_null())
-    else {
-        return;
-    };
-    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else {
-        return;
-    };
-    let mins = super::result::active(&f) / 60_000;
-    let (key, what) = match [120, 60, 25].into_iter().find(|m| mins >= *m) {
-        Some(m) if !path_of(data, &l.parent, wid, &format!("at{m}m")).exists() => {
-            (format!("at{m}m"), format!("has worked {m} min"))
-        }
-        _ if f.cycle.done >= 2 => (
-            format!("compacted{}", f.convs.len()),
-            format!("compacted {} times in one conversation", f.cycle.done),
-        ),
-        _ => return,
-    };
-    let now = super::result::now(data, wid).unwrap_or_default();
-    let text = format!(
-        "Worker {} ({wid}) {what}: {now}. It goes on; `brigadier read {wid}` shows what it does. Go on with what you were doing.",
-        l.title
-    );
-    let _ = write(data, &l, wid, (&key, ""), text, "");
-}
-
-/// Tells worker `wid`'s lead once by `key` that its review runs long: `text`.
-pub(crate) fn told_review_long(data: &Path, wid: &str, key: &str, text: &str) -> io::Result<()> {
-    let Some(l) = link(data, wid) else {
-        return Ok(());
-    };
-    let text = format!(
-        "Worker {} ({wid}) is {text}. It goes on; go on with what you were doing.",
-        l.title
-    );
-    write(data, &l, wid, (key, ""), text, "")
-}
-
-/// One ask's record in the parent's results, once: its file's id and the ask it names.
-fn write(
+/// One ask's record in the parent's results, once: its file's id, the ask it names and its state:
+/// only a "written" one goes to the parent; a "noted" one only marks it said.
+pub(super) fn write(
     data: &Path,
     l: &super::Link,
     wid: &str,
-    (id, ask): (&str, &str),
+    (id, ask, state): (&str, &str, &str),
     text: String,
     turn: &str,
 ) -> io::Result<()> {
@@ -275,7 +237,7 @@ fn write(
         how: "asks".into(),
         text,
         at: log::now_ms(),
-        state: "written".into(),
+        state: state.into(),
         ended: false,
         hop: crate::peers::hop_of(data, wid, turn),
         merge: String::new(),
@@ -285,9 +247,14 @@ fn write(
     };
     core::mkdir_in(data, &l.parent, "results")?;
     write_json(&path, &res)?;
-    open(data, &l.parent);
+    if state == "written" {
+        open(data, &l.parent);
+    }
     Ok(())
 }
+
+/// A result for the parent to read.
+const W: &str = "written";
 
 /// Where a lead's answer is refused, the way on, never the user's settings [D69].
 const ALONE: &str = "Run that command alone, not chained; if it's still refused, tell the user so, never to change their permission settings.";

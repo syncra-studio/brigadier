@@ -30,7 +30,6 @@ use text::{fill, head, tail};
 
 /// Each section's most, in characters (about four to a token), in reading order [w31].
 const WORK: usize = 2_000;
-const PLAN: usize = 2_000;
 const FILES: usize = 3_000;
 
 /// An answer's reference, text and giver, and where it stands among the records.
@@ -61,6 +60,8 @@ struct Past {
     end: u64,
     /// Each answer's time, by its reference.
     answered: std::collections::HashMap<String, u64>,
+    /// Each answer's card, its questions with their options, by the answer's reference.
+    asked: std::collections::HashMap<String, String>,
 }
 
 /// `tails`: a step's output also shows its end, not only its size and reference [D485].
@@ -81,9 +82,11 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     let mut steps = std::collections::HashMap::<String, usize>::new();
     // In a summary turn; a compaction's agent and model, from the newest input with a setup.
     let (mut summary, mut on) = (false, String::new());
+    let mut cards = std::collections::HashMap::new();
     // A fork's inherited copy first, under its `i<line>` references, then its own log.
     archive::each(dir, |item, at| {
         let fresh = &item["switch"];
+        cards.extend(archive::card(item));
         if item["kind"] == "input" {
             let both =
                 [&item["backend"], &item["setup"]["model"]].map(|v| v.as_str().unwrap_or(""));
@@ -139,6 +142,8 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
                     let by = c["by"].as_str().unwrap_or("").to_string();
                     given.insert(cid("cid"), (at.clone(), text, by, item["ack"] == true));
                     p.answered.insert(at.clone(), ts);
+                    let card = cards.get(c["request"].as_str().unwrap_or("")).cloned();
+                    p.asked.insert(at.clone(), card.unwrap_or_default());
                     records::took(&mut p.turns, &mut waiting, running, &at);
                 }
             }
@@ -169,13 +174,15 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             _ if let Some(how) = records::ended(item, &agent).filter(|_| running) => {
                 records::end(&mut p.turns, &mut running, how)
             }
-            // A step's output stays in the log: the hand-off gives its size, end and reference.
+            // A step's output stays in the log: the hand-off gives its size, end and reference,
+            // the step's own reference that `tool_done` frame, which opens the output whole.
             Some("tool_done") if item["ok"] != false => {
                 let o = item["output"].as_str().unwrap_or("").trim_end();
                 let step = (item["id"].as_str())
                     .and_then(|id| steps.get(id))
                     .and_then(|&i| p.entries.get_mut(i));
                 if let Some(e) = step.filter(|e| e.from == "tool" && !o.is_empty()) {
+                    e.at = at.clone();
                     let end = tail(o, 300);
                     let whole = end.len() == o.len();
                     let end = end.replace('\n', "\n    ");
@@ -220,7 +227,10 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         if let (Some(idx), Some(e)) = (merge, entry.as_ref().filter(|e| e.from == "tool")) {
             let prev = &mut p.entries[idx];
             if item["kind"] == "tool" {
-                prev.at = e.at.clone();
+                // Once done, its reference stays the `tool_done` frame, which opens its output.
+                if prev.out.is_empty() {
+                    prev.at = e.at.clone();
+                }
                 if !e.who.is_empty() {
                     prev.who = e.who.clone();
                 }
@@ -280,6 +290,16 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
+    // Given once per compaction, once built: Brigadier's next turn doesn't give it again [send::recover].
+    let r = recovered(spec, f)?;
+    if !r.is_empty() {
+        open::recall_given(spec, f);
+    }
+    Ok(r)
+}
+
+/// `recall`'s words, without noting them given.
+pub(crate) fn recovered(spec: &Spec, f: &Fold) -> io::Result<String> {
     if skeleton::on() {
         let p = past(spec, false)?;
         return Ok(skeleton::recovery(spec, f, &p));
@@ -345,7 +365,8 @@ pub fn build(
             ahead,
             was: was.as_deref(),
         };
-        return Ok(skeleton::packet(spec, f, &p, &ctx, room));
+        let window = room::window(spec, f, to, model);
+        return Ok(skeleton::packet(spec, f, &p, &ctx, room, window));
     }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {
@@ -432,7 +453,7 @@ pub fn build(
         out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
     }
 
-    out += &todo(f, &p);
+    out += &skeleton::todo(f, &p);
 
     // The last exchange, after the last message (the conversation has it), cut from its start.
     let exchange: String = p.entries[at..]
@@ -474,24 +495,4 @@ pub fn build(
     let room = room::room(spec, f, to, model, pending);
     let words = |max| note::words(spec, &p, max);
     Ok(note::fit(out, (summary_at, words_at), room, words, summary))
-}
-
-/// The agent's own last to-do list, as it wrote it, or nothing.
-fn todo(f: &Fold, p: &Past) -> String {
-    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
-    else {
-        return String::new();
-    };
-    let plan = steps.iter().map(|s| {
-        format!(
-            "- [{}] {}\n",
-            s["status"].as_str().unwrap_or(""),
-            s["text"].as_str().unwrap_or("")
-        )
-    });
-    let when = pointers::written(p);
-    format!(
-        "\n## Your own last to-do list, as you wrote it{when}\n{}",
-        fill(plan, PLAN, "they're in the archive")
-    )
 }

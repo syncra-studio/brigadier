@@ -16,7 +16,7 @@ impl Thread {
         // A repeat Brigadier answers itself never shows: its step runs on as if never asked [D391].
         if to == Some("brigadier") {
             self.items[at]["to"] = "brigadier".into();
-            self.items[at]["hidden"] = true.into();
+            self.hide(at);
             return self.resume_group();
         }
         self.approval_tool(at, None);
@@ -35,22 +35,13 @@ impl Thread {
             r.remove("to");
         }
         self.changed_items.insert(at);
-        let question = self.items[at]["kind"] == "question";
-        if question {
-            self.retain_reply(true, at);
-        }
         let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
         // Or the turn held for the subagent that asks: it waits on the user as a running one [D128].
         let held = self.held.get_mut(&turn).map(|(o, _)| o);
-        if let Some(o) = self.open.as_mut().or(held) {
-            if question {
-                o.kept.push(at as u64 + 1);
-            }
-            if o.wait.is_none() {
-                o.wait = Some(ts);
-                self.turns[o.at]["waitingSince"] = ts.into();
-                self.changed_turns.insert(o.at);
-            }
+        if let Some(o) = self.open.as_mut().or(held).filter(|o| o.wait.is_none()) {
+            o.wait = Some(ts);
+            self.turns[o.at]["waitingSince"] = ts.into();
+            self.changed_turns.insert(o.at);
         }
     }
 
@@ -155,6 +146,7 @@ impl Thread {
         for o in self.open.iter_mut().chain(held) {
             if let Some(since) = o.wait.take() {
                 o.waited += ts.saturating_sub(since);
+                o.waits.push((since, ts));
                 let turn = &mut self.turns[o.at];
                 turn["waitingSince"] = Value::Null;
                 turn["waitedMs"] = o.waited.into();
@@ -377,14 +369,17 @@ impl Thread {
         let inside = self.items[at]["to"] != "parent" && self.items[tool]["kind"] != "childAgent";
         if let (Some(_), true) = (allowed, inside) {
             self.items[tool]["approval"] = self.items[at]["request"].clone();
-            self.items[at]["hidden"] = true.into();
+            self.hide(at);
             self.changed_items.insert(at);
             self.resume_group();
         } else if allowed.is_some() && tool < at {
             self.break_group();
             return self.move_down(tool);
         }
-        self.items[tool]["hidden"] = allowed.is_none().into();
+        match allowed {
+            None => self.hide(tool),
+            Some(_) => self.items[tool]["hidden"] = false.into(),
+        }
         self.step_changed(tool);
     }
 
@@ -400,7 +395,7 @@ impl Thread {
         });
         if let Some(a) = ask {
             row["approval"] = self.items[a]["request"].clone();
-            self.items[a]["hidden"] = true.into();
+            self.hide(a);
             self.changed_items.insert(a);
             self.resume_group();
         }

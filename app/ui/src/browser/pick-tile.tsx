@@ -1,5 +1,5 @@
 import { Tile, TileRemove } from "../components/composer/attachments";
-import type { PagePick } from "../../../shared/chips";
+import { type PagePick, pickChipLabel } from "../../../shared/chips";
 
 /**
  * A page pick waiting above the composer: its crop numbered as its pin on the page, its note, and its short name. Its
@@ -17,7 +17,7 @@ export function PickTile({ pick, number, url, error, onRemove }: { pick: PagePic
           <span className="absolute -start-1 -top-1 flex size-4 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-primary shadow-mockup-pin">{number}</span>
         </span>
       }
-      title={pick.note || <span className="text-muted-foreground">No note</span>}
+      title={pick.note || <span className="text-muted-foreground">{pickChipLabel(pick)}</span>}
       detail={error ?? <span className="font-mono">{pick.label}</span>}
       remove={<TileRemove label={`Remove pick ${number}`} onClick={onRemove} />}
     />

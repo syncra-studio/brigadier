@@ -443,6 +443,7 @@ fn on_device(
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;
+            brigadier_core::images::fit(Path::new(&file));
             Ok(act::saved(&file))
         }
         "logs" => act::logs(u, w),

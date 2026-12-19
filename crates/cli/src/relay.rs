@@ -2,6 +2,7 @@
 //! a naked worker's only way to them: the user's own skills, read only from each agent's own
 //! folders, and past sessions.
 
+mod context;
 pub mod instructions;
 pub(crate) mod mockup;
 mod show;
@@ -66,18 +67,8 @@ so) is called through a short child of its agent: slower, and what it prints is 
             &[],
             &[],
         ),
-        "show" => (
-            "brigadier show [<file>[:<line>] | <url>] [--json]
-
-Shows the user a file of your checkout in the file viewer, at its line, or a web page (http or https,
-such as your dev server's) in a browser tab of your session, one already on that page reused. A
-file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
-A worker's tab opens behind; the user sees it in your session's tabs. Alone, `brigadier show` lists
-your session's tabs (files at their line, pages, terminals, previews, the device view) and says which
-one is in front; it changes nothing.",
-            &[],
-            &[],
-        ),
+        "show" => (show::HELP, &[], &["--behind", "--keep"]),
+        "context" => (context::HELP, &[], &[]),
         "repo" => (
             "brigadier repo <name> [--json]
 
@@ -205,7 +196,14 @@ pub fn run(
             value,
             rows,
         )),
-        "show" => Some(show::show(data, me, arg.unwrap_or(""))),
+        "show" => Some(show::show(
+            data,
+            me,
+            arg.unwrap_or(""),
+            value("--behind").is_some(),
+            value("--keep").is_some(),
+        )),
+        "context" => Some(context::run(data, me)),
         "repo" => Some(
             core::load(data, me)
                 .and_then(|spec| core::folder::claim(&spec, arg.unwrap_or("")))

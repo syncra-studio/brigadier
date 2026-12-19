@@ -29,8 +29,8 @@ use store::{fold_into, load, open_db, reset};
 
 /// Bumped with any change to the tables. Together with the normaliser's version it decides
 /// whether `index.db` is still ours, or is rebuilt from the logs.
-/// 9: indexed `text_ids` rowid map (O(session_rows) deletes instead of full FTS scans) and `sessions(archived)` index.
-const SCHEMA: i64 = 9;
+/// 10: keeps, card prompts, tool outputs, answers and pasted attachments in search (9: `text_ids`).
+const SCHEMA: i64 = 10;
 /// Longer than the watchdog's TERM, wait, KILL, wait (2 s), so it always goes first.
 const SWEEP_AFTER_MS: u64 = 3_000;
 /// A pass with sessions never folded returns after this much work, so their rows show as they come.

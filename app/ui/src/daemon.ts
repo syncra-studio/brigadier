@@ -8,7 +8,7 @@ import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
-import { pruneTabs } from "./shell/tab-store";
+import { pruneTabs, syncTabs } from "./shell/tab-store";
 import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
@@ -52,8 +52,7 @@ let newerLater = false;
 // The older page's answer, for whoever asked.
 let olderDone: ((result: Paged) => void)[] = [];
 const threadListeners = new Set<() => void>();
-// The sessions last left, as Rust last sent them: one opened again paints at once, and its snapshot then replaces the
-// rows by id [D30].
+// The sessions last left, as Rust last sent them: one opened again paints at once, its snapshot then replacing rows by id [D30].
 const KEPT_THREADS = 10;
 const left = new Map<string, Session>();
 
@@ -253,6 +252,7 @@ function applyThread(frame: Record<string, any>): void {
   if (frame.n !== threadN + 1) return watch(reachOf(session));
   threadN = frame.n;
   if (frame.mockups) setMockups(thread.id, frame.mockups);
+  if (frame.tabs) syncTabs(thread.id);
   setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
 }
 

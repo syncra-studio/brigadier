@@ -8,48 +8,19 @@ use std::collections::BTreeSet;
 
 impl Thread {
     /// A turn's end: its work folds now, or, while in-process CLI subagents it started run on, it
-    /// stays one open block. Independent background workers live in their own sessions and strip so
-    /// the lead's workblock settles cleanly; rows for still-running workers/subagents stay out of
-    /// the fold so live work remains visible in place.
-    pub(super) fn end_work(&mut self, mut o: Open, mut work: Value, ts: u64) {
-        self.ended = Some(o.clone());
+    /// stays one open block. Independent background workers live in their own sessions, so the
+    /// lead's block settles cleanly; a subagent still running stays out of the fold till it ends.
+    pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
         let helpers = self.helpers(&o.id);
-        self.keep_outliving(&mut o, &mut work);
         // A summary turn is never held.
         if helpers > 0 && self.turns[o.at]["summary"] != true {
             self.turns[o.at]["helpers"] = helpers.into();
             self.turns[o.at]["held"] = true.into();
-            self.final_answer(&o, false);
-            self.held.insert(o.id.clone(), (o, work));
-        } else if !work.is_null() {
-            self.push_work(work, ts.saturating_sub(o.started).saturating_sub(o.waited));
-        }
-    }
-
-    /// Live in-process CLI subagents (`childAgent`, which have no composer strip) stay out of a
-    /// settled turn's fold while still running, then fold back in once they finish. Independent
-    /// workers live in the composer's strip, so their `team` rows fold cleanly with the workblock.
-    fn keep_outliving(&self, o: &mut Open, work: &mut Value) {
-        let mut added = false;
-        for at in o.from..self.items.len() {
-            let live_child =
-                self.items[at]["kind"] == "childAgent" && self.children.values().any(|&c| c == at);
-            let n = at as u64 + 1;
-            if live_child && !o.kept.contains(&n) {
-                o.kept.push(n);
-                added = true;
-            }
-        }
-        if added
-            && let (Some(first), Some(answer)) = (o.first, o.answer)
-            && !work.is_null()
-        {
-            let kept = o.kept_till(answer);
-            if first + (kept.len() as u64) < answer {
-                work["kept"] = kept.into();
-            } else {
-                *work = Value::Null;
-            }
+            self.ended = Some(o.clone());
+            self.held.insert(o.id.clone(), (o, Value::Null));
+        } else {
+            self.project(&mut o, Some((status, ts)));
+            self.ended = Some(o);
         }
     }
 
@@ -108,16 +79,26 @@ impl Thread {
     pub(super) fn helper_ended(&mut self, row: usize, ts: u64) {
         let turn = self.items[row]["turnId"].as_str().unwrap_or("").to_string();
         let n = row as u64 + 1;
-        if let Some((i, w)) = self
-            .work
-            .iter_mut()
-            .enumerate()
-            .find(|(_, w)| w["turnId"] == turn)
-            && let Some(kept) = w["kept"].as_array_mut()
-        {
-            let before = kept.len();
-            kept.retain(|v| v.as_u64() != Some(n));
-            if kept.len() != before {
+        // Ended, it folds with the work around it.
+        if let Some(i) = self.work.iter().position(|w| w["turnId"] == turn.as_str()) {
+            let w = &mut self.work[i];
+            let folds = w["folds"].as_array_mut().into_iter().flatten();
+            let mut lists: Vec<&mut Vec<Value>> =
+                (folds.filter_map(|f| f["kept"].as_array_mut())).collect();
+            let before: usize = lists.iter().map(|k| k.len()).sum();
+            lists
+                .iter_mut()
+                .for_each(|k| k.retain(|v| v.as_u64() != Some(n)));
+            let after: usize = lists.iter().map(|k| k.len()).sum();
+            if let Some(kept) = w["kept"].as_array_mut() {
+                kept.retain(|v| v.as_u64() != Some(n));
+            }
+            // One still running when its block settled sat outside its folds: the nearest takes it.
+            let shows = |g: &u64| {
+                let r = &self.items[*g as usize - 1];
+                r["hidden"] != true && r["turnId"] == turn.as_str()
+            };
+            if take_in(&mut self.work[i], n, shows) || after != before {
                 self.sent_work = self.sent_work.min(i);
             }
         }
@@ -168,15 +149,15 @@ impl Thread {
     }
 
     fn settle_one(&mut self, id: &str) {
-        let Some((mut o, mut work)) = self.held.remove(id) else {
+        let Some((mut o, _)) = self.held.remove(id) else {
             return;
         };
-        self.keep_outliving(&mut o, &mut work);
         let ended = self.turns[o.at]["endedAt"].as_u64().unwrap_or(o.started);
         self.turns[o.at]["held"] = Value::Null;
         // Its subagent's ask still waited: the wait ends with it.
         if let Some(since) = o.wait.take() {
             o.waited += ended.saturating_sub(since);
+            o.waits.push((since, ended));
             self.turns[o.at]["waitingSince"] = Value::Null;
             self.turns[o.at]["waitedMs"] = o.waited.into();
         }
@@ -185,27 +166,18 @@ impl Thread {
             self.turns[o.at]["status"] = "cancelled".into();
         }
         self.changed_turns.insert(o.at);
-        self.final_answer(&o, true);
-        if !work.is_null() {
-            self.push_work(
-                work,
-                ended.saturating_sub(o.started).saturating_sub(o.waited),
-            );
-        }
+        let status = self.turns[o.at]["status"]
+            .as_str()
+            .unwrap_or("done")
+            .to_string();
+        self.project(&mut o, Some((&status, ended)));
     }
 
     /// A Brigadier cut, held open for its carry-on: one block, its answer an update in it [D108,
     /// D124]. A reply it cut mid-way, only its divider or thinking (its group too) after it, stays
     /// out of the fold with the carry-on that finishes it: one reply under "Worked for" [D118].
     pub(super) fn hold_cut(&mut self, mut o: Open) {
-        self.final_answer(&o, false);
-        let mid = |n: u64| {
-            let row = &self.items[n as usize - 1];
-            o.kept.contains(&n)
-                || row["hidden"] == true
-                || matches!(row["kind"].as_str(), Some("reasoning" | "compaction"))
-                || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
-        };
+        let mid = |n: u64| o.kept.contains(&n) || passes(&self.items[n as usize - 1]);
         if let Some(answer) = (o.answer).filter(|&a| (a + 1..=self.items.len() as u64).all(mid)) {
             o.kept.push(answer);
         }
@@ -214,26 +186,13 @@ impl Thread {
         self.held.insert(o.id.clone(), (o, Value::Null));
     }
 
-    fn final_answer(&mut self, o: &Open, last: bool) {
-        if let Some(answer) = o.answer {
-            self.items[answer as usize - 1]["final"] = last.into();
-            self.changed_items.insert(answer as usize - 1);
-        }
-    }
-
     /// The turn the agent woke for, on its own or at Brigadier's word, carries on the one its
     /// subagents held: one block, counting from that turn's start, folding above the new answer;
     /// the earlier answer becomes part of its work [D106].
     pub(super) fn rejoin(&mut self, mut o: Open) {
         // A reply a Stop or a cut left mid-way, nothing after it but lines and thinking, is
         // finished by the carry-on's text in the same row: one reply [D124, D154].
-        let mid = |n: u64| {
-            let row = &self.items[n as usize - 1];
-            o.kept.contains(&n)
-                || row["hidden"] == true
-                || matches!(row["kind"].as_str(), Some("reasoning" | "compaction"))
-                || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
-        };
+        let mid = |n: u64| o.kept.contains(&n) || passes(&self.items[n as usize - 1]);
         // Not a model picked mid-turn: its carry-on starts under the divider, where it was picked [D124, D362].
         let cut = (o.cut() && !self.fold.switched)
             || matches!(o.stop.0.as_deref(), Some("user" | "lead"));
@@ -252,14 +211,10 @@ impl Thread {
         // Its "You stopped" line would sit under the one reply, its pause a wait in its header.
         for at in o.joins.as_ref().map_or(self.items.len(), |j| j.0 as usize)..self.items.len() {
             if self.items[at]["reason"] == "stopped" {
-                self.items[at]["hidden"] = true.into();
+                self.hide(at);
                 self.changed_items.insert(at);
             }
         }
-        // Otherwise it marks where the Stop fell, folding with the steps around it [D170].
-        let items = &self.items;
-        o.kept
-            .retain(|&n| items[n as usize - 1]["reason"] != "stopped");
         // A Stop of the turn that carries it on draws its own line.
         o.stop = (None, false);
         let turn = &mut self.turns[o.at];
@@ -267,7 +222,6 @@ impl Thread {
         turn["endedAt"] = Value::Null;
         turn["held"] = Value::Null;
         self.changed_turns.insert(o.at);
-        self.final_answer(&o, false);
         // The view keeps the work it has until this turn's new work replaces it by turn id.
         if let Some(i) = self.work.iter().position(|w| w["turnId"] == o.id.as_str()) {
             self.work.remove(i);
@@ -324,6 +278,54 @@ impl Thread {
             self.changed_turns.insert(at);
         }
     }
+}
+
+/// Takes row `n` into the fold of `work` nearest it, when it sat outside them all; the rows between,
+/// that `shows`, stay out of that fold as they showed. Whether it moved.
+fn take_in(work: &mut Value, n: u64, shows: impl Fn(&u64) -> bool) -> bool {
+    let span = |f: &Value| Some((f["folded"][0].as_u64()?, f["folded"][1].as_u64()?));
+    let Some(folds) = work["folds"].as_array_mut() else {
+        return false;
+    };
+    if (folds.iter().filter_map(span)).any(|(a, b)| (a..=b).contains(&n)) {
+        return false;
+    }
+    let near = (folds.iter_mut().filter_map(|f| span(f).map(|s| (f, s))))
+        .min_by_key(|(_, (a, b))| a.abs_diff(n).min(b.abs_diff(n)));
+    let Some((f, (a, b))) = near else {
+        return false;
+    };
+    let gap: Vec<Value> = (if n < a { n + 1..a } else { b + 1..n })
+        .filter(shows)
+        .map(Value::from)
+        .collect();
+    f["folded"] = json!([a.min(n), b.max(n)]);
+    keep(&mut f["kept"], &gap);
+    keep(&mut work["kept"], &gap);
+    if let Some((lo, hi)) = span(work) {
+        work["folded"] = json!([lo.min(n), hi.max(n)]);
+    }
+    true
+}
+
+fn keep(kept: &mut Value, gap: &[Value]) {
+    if let Some(k) = kept.as_array_mut() {
+        k.extend_from_slice(gap);
+        k.sort_by_key(Value::as_u64);
+        k.dedup();
+    }
+}
+
+/// A row a cut reply's carry-on may pass over to finish it: Brigadier's own lines, notices and
+/// cards, thinking, what nobody sees. Never the user's words, a question, an approval or a mockup:
+/// text after those is a reply of its own.
+fn passes(row: &Value) -> bool {
+    row["hidden"] == true
+        || matches!(
+            row["kind"].as_str(),
+            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui")
+        )
+        || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
 }
 
 /// The subagent row's steps, made on its first.

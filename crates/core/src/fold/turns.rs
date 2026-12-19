@@ -212,6 +212,7 @@ impl Turn {
             "question",
             "approval",
             "plan",
+            "compaction",
         ];
         self.said |= what.contains(&kind);
     }

@@ -1,5 +1,5 @@
 // The words rows say, written from what Rust sent, for both apps [D58]: formatting only, no drawing.
-import type { FileChange, Item, Progress, SetupStep, StepKind, Turn, Work } from "./thread";
+import type { FileChange, FoldKind, Item, Progress, SetupStep, StepKind, Turn, Work, WorkFold } from "./thread";
 import type { Reset, Row } from "./rows";
 import { maskEmails } from "./accounts";
 import { effortLabel } from "./session/composer";
@@ -250,25 +250,23 @@ export function groupWords(steps: readonly Item[]): string {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-const ENDED: Record<Turn["status"], string> = {
-  running: "Working for",
-  done: "Worked for",
-  // A failure is said once, by its row at the turn's end [D54]; your Stop by its own line under the turn [D2099].
-  failed: "Worked for",
-  cancelled: "Worked for",
-};
+const ENDED: Record<FoldKind, string> = { work: "Worked for", continued: "Continued for", stopped: "Stopped after", failed: "Failed after" };
 
-/** "Working for 12s" while the turn runs (from `now`), "Worked for 3m 4s" once it's done. */
-function workWords(turn: Turn, work: Work | undefined, now: number): string {
+/** What a settled turn's header says when Rust named no fold kind: by how it ended. */
+export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (turn.status === "failed" ? "failed" : turn.status === "cancelled" ? "stopped" : "work");
+
+/** "Working for 12s" while the turn runs (from `now`), then its fold's: "Worked for 3m 4s", "Stopped after 45s". */
+function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkFold): string {
   // One clock from the turn's start that never resets [D128]; like Rust's `Work.ms`, its waits on the user don't count, so it stands still through one.
   const end = turn.status === "running" || turn.held ? now : (turn.endedAt ?? now);
-  const ms = work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
+  const ms = fold?.ms ?? work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
   // Answered, it still waits on what it started, counting on [D114]; WorkHeader says on what.
   if (turn.held) return `Working for ${duration(ms)}`;
   if (turn.status === "running" && ms < 1000) return "Working";
+  const kind = fold?.kind ?? foldKind(turn, work);
   // The actions turned down in it, beside the time (D487).
-  const denied = turn.denied ?? work?.denied;
-  return `${ENDED[turn.status]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked ? " · safety check unavailable" : ""}`;
+  const denied = fold ? fold.denied : (turn.denied ?? work?.denied);
+  return `${turn.status === "running" ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
 }
 
 /** Held this long with no word from what holds it, its header says so; no Stop, no limit [D552]. */
@@ -282,13 +280,14 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * "· 1 worker paused") [D67, D550, D553], "· waiting for you" [D551] or "· waited for 1m 2s", and "· no activity for
  * 30 min" once held that long with no word from any of them (`heard`: the latest word) [D552].
  */
-export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number): string {
+export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number, fold?: WorkFold): string {
   const live = turn.status === "running" || Boolean(turn.held);
   const subagents = turn.helpers ?? 0;
   const running = [workers && count(workers, "worker"), subagents && count(subagents, "subagent")].filter(Boolean).join(" · ");
-  const { waitingSince, waitedMs } = turn;
+  const { waitingSince } = turn;
+  const waitedMs = fold ? fold.waitedMs : turn.waitedMs;
   return (
-    workWords(turn, work, now) +
+    workWords(turn, work, now, fold) +
     (live && running ? ` · ${running} running` : "") +
     (live && paused ? ` · ${count(paused, "worker")} paused` : "") +
     (live && waitingSince != null ? " · waiting for you" : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +

@@ -8,6 +8,7 @@ pub use screen::screen;
 mod asks;
 mod audit;
 mod cards;
+pub(crate) mod context;
 mod flight;
 mod handoff;
 mod keys;
@@ -31,11 +32,9 @@ use flight::Flying;
 pub use flight::unless_acting;
 pub(crate) use text::HELP;
 
-/// How long the app may take over a call: the page loads before and after it and its wait for the
-/// control (hands.ts), at most.
+/// The most the app may take over a call: the page's loads around it and its wait for the control.
 const CALL_WAIT: Duration = Duration::from_secs(50);
-/// How long a call on a tab the user took over waits for their Continue before the agent hears
-/// it is still paused.
+/// How long a call on a tab the user took over waits for their Continue before it hears so.
 const PAUSE_WAIT: Duration = Duration::from_secs(50);
 
 /// A call the app hasn't answered yet: the connection it went to, and who waits.
@@ -223,7 +222,7 @@ fn call(owner: &str, driver: &str, label: &str, op: &Value, here: &dyn Fn() -> b
 }
 
 /// The session whose tabs an agent works in: a worker's are its thread's.
-fn owner(data: &Path, me: &str) -> String {
+pub(super) fn owner(data: &Path, me: &str) -> String {
     crate::workers::link(data, me).map_or(me.to_string(), |l| l.parent)
 }
 
@@ -243,6 +242,9 @@ pub(crate) fn check(url: &str, viewport: &str) -> Value {
 
 /// An agent's `brigadier browser …` for session `me`; `here` is false once the caller has gone.
 pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
+    if let Some(reply) = context::handle(data, me, args, here) {
+        return reply;
+    }
     let Some(_flying) = Flying::start(me) else {
         return refuse("Your session's agent is being closed; nothing was done.");
     };

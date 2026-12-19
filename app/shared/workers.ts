@@ -17,6 +17,22 @@ export const onHand = (worker: { kind: WorkerStateKind }) => worker.kind === "pa
 /** A reviewer: no row and no count in a worker list; its line is under the worker it reviews [D48]. */
 export const reviewer = (worker: { reviews?: string | null }) => Boolean(worker.reviews);
 
+/**
+ * A turn header's word on a session's workers: how many are at work, how many paused, and when one at work was last
+ * heard from, by its row's `updated` (a warm worker's `ended` is its last run's). Reviewers aren't counted [D48].
+ */
+export function workHeaderStats(rows: readonly { updated?: number; worker?: { parent: string; kind: WorkerStateKind; reviews?: string | null } | null }[], parent: string) {
+  let [activeCount, pausedCount, lastHeard] = [0, 0, 0];
+  for (const { worker, updated } of rows) {
+    if (!worker || worker.parent !== parent || reviewer(worker)) continue;
+    if (worker.kind === "paused") pausedCount++;
+    if (finished(worker)) continue;
+    activeCount++;
+    lastHeard = Math.max(lastHeard, updated ?? 0);
+  }
+  return { activeCount, pausedCount, lastHeard };
+}
+
 /** A reviewer's model as its review names it: "GPT-6.3 Astra", without its effort. */
 export const reviewerModel = (worker: { model?: string }) => worker.model?.split(" · ")[0] || "another model";
 

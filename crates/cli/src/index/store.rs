@@ -144,8 +144,14 @@ pub(super) fn fold_into(
             let sent = [core::message::sent(dir)];
             title = crate::title::of(text, &item["parts"], &sent);
         }
+        // What it pasted goes into search with it, as a read shows it.
         if let Some(entry) = entry.filter(|_| stored.is_ok()) {
-            stored = insert(&mut q, &mut q_map, id, row(entry));
+            stored = insert(
+                &mut q,
+                &mut q_map,
+                id,
+                row(core::archive::pasted(dir, entry)),
+            );
         }
     });
     stored?;

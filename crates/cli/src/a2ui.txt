@@ -18,6 +18,7 @@ Custom layouts & in-place updates:
 
   brigadier a2ui update <surfaceId> '{"data":{"status":"done"}}'
   brigadier a2ui update <surfaceId> '{"root":{...}}'   (or '{"delete":true}' to remove)
+  A widget's "data" comes back to you with the user's next message when it changed (16 KiB at most, as untrusted data); data under its top-level "privateContent" key stays in the app, never sent.
   brigadier a2ui list | images | catalog [Component]
 
 Components (for show/update):

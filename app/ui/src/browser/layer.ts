@@ -67,7 +67,7 @@ export type BrowserBounds = { x: number; y: number; width: number; height: numbe
 type BrowserFound = { found: boolean; current: number; total: number };
 /** What a tab's page tells its tab. */
 type BrowserEvent =
-  | { type: "load"; url: string; loading: boolean }
+  | { type: "load"; url: string; loading: boolean; start?: boolean }
   | { type: "history"; canGoBack: boolean; canGoForward: boolean }
   | { type: "title"; title: string }
   | { type: "favicon"; url: string; dataUrl: string }
@@ -257,9 +257,9 @@ function listen(page: Page): void {
     canGoBack: page.ready && element.canGoBack(),
     canGoForward: page.ready && element.canGoForward(),
   });
-  const loadChanged = () => { emit({ type: "load", url: page.url, loading: page.loading }); history(); };
+  const loadChanged = (start?: boolean) => { emit({ type: "load", url: page.url, loading: page.loading, ...(start && { start }) }); history(); };
   // A load drops a find in flight, with no answer from the old document: the bar looks again when it stops.
-  on("did-start-loading", () => { answerFind(page, NOT_FOUND); page.loading = true; loadChanged(); });
+  on("did-start-loading", () => { answerFind(page, NOT_FOUND); page.loading = true; loadChanged(true); });
   on("did-stop-loading", () => { page.loading = false; loadChanged(); });
   on<{ url: string }>("did-navigate", ({ url }) => { page.url = url; page.generation += 1; loadChanged(); });
   on<{ url: string; isMainFrame: boolean }>("did-navigate-in-page", ({ url, isMainFrame }) => {
@@ -284,9 +284,9 @@ function listen(page: Page): void {
     // -3 is an aborted load, which a newer navigation or the Stop button causes.
     if (isMainFrame && errorCode !== -3) emit({ type: /^https?:/.test(validatedURL) ? "failed" : "blocked", url: validatedURL });
   });
-  // The page's own errors (level 3): a mockup's frame tells its worker [flow 18].
-  on<{ level: number; message: string; sourceId: string; line: number }>("console-message", ({ level, message, sourceId, line }) => {
-    if (level === 3) emit({ type: "console", message: `${message} (${sourceId}:${line})` });
+  // The page's own errors: a mockup's frame tells its worker [flow 18]. Electron's level was 3, now "error"; line, lineNumber.
+  on<{ level: number | string; message: string; sourceId: string; line?: number; lineNumber?: number }>("console-message", ({ level, message, sourceId, line, lineNumber }) => {
+    if (level === 3 || level === "error") emit({ type: "console", message: `${message} (${sourceId}:${line ?? lineNumber})` });
   });
   on("close", () => emit({ type: "closed" }));
   on("render-process-gone", () => {

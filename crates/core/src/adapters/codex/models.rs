@@ -400,7 +400,7 @@ fn info(m: &Value) -> ModelInfo {
         draws: None,
         fast: fast(m).map(|t| t["description"].as_str().unwrap_or("").into()),
         legacy: !m["upgrade"].is_null(),
-        window: None,
+        window: m["contextWindow"].as_u64().or(m["context_window"].as_u64()),
         cost: None,
         default: m["isDefault"] == true,
         // Its upgrade info: a move it advises, with a retirement time where it has one [D487].

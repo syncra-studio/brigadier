@@ -15,6 +15,7 @@ import { lineMaker } from "../../../app/shared/lines";
 import { DialogButton } from "../Button";
 import { actOn, type How } from "./act";
 import { lists, openThread, thread } from "../mac/mac";
+import { macNow } from "../link";
 import { Card, group } from "../sheets/group";
 import { Line, Sheet, st } from "../sheets/Sheet";
 import { color, radius, space, touch } from "../theme";
@@ -191,7 +192,7 @@ function WorkerPage({ lead, worker, busy, error, onAct, onBack, onClose }: { lea
       <Card><WorkerLine worker={worker} busy={busy} onAct={onAct} /></Card>
       {worker.review && <Text style={st.muted}>{worker.review}</Text>}
       <ErrorLine error={error} />
-      {!session ? <Text style={st.muted}>Opening…</Text> : lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}</View>}
+      {!session ? <Text style={st.muted}>Opening…</Text> : lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />)}</View>}
     </Sheet>
   );
 }

@@ -175,21 +175,21 @@ pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
     let now = Instant::now();
     for id in looked {
         if !core::session_dir(data, id).join(CLOSING).exists() {
-            if let Some(b) = BACKOFF.lock().unwrap().as_mut() {
+            if let Some(b) = BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                 b.remove(id);
             }
             continue;
         }
         let ready = BACKOFF
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .and_then(|b| b.get(id))
             .is_none_or(|(_, next)| now >= *next);
         if ready
             && RUNNING
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .get_or_insert_with(HashSet::new)
                 .insert(id.clone())
         {
@@ -204,7 +204,7 @@ pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
                     }
                 };
                 if failed {
-                    let mut b = BACKOFF.lock().unwrap();
+                    let mut b = BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
                     let entry = b
                         .get_or_insert_with(std::collections::HashMap::new)
                         .entry(id.clone())
@@ -218,10 +218,14 @@ pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
                         _ => 300,
                     };
                     entry.1 = Instant::now() + Duration::from_secs(secs);
-                } else if let Some(b) = BACKOFF.lock().unwrap().as_mut() {
+                } else if let Some(b) = BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     b.remove(&id);
                 }
-                RUNNING.lock().unwrap().as_mut().map(|r| r.remove(&id));
+                RUNNING
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_mut()
+                    .map(|r| r.remove(&id));
             });
         }
     }

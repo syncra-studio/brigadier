@@ -400,7 +400,9 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 }
             }
         }
+        // Stored at once, so a restart mid-loop never sends one again.
         job::mark_sent(&mut job, to);
+        job::store(data, &job);
     }
     job::store(data, &job);
     found_result(data, &f, find, kept, why.as_deref());

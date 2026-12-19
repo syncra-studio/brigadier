@@ -126,6 +126,9 @@ const read = () => {
   return (snapshot = { views: cur.views, loaded: cur.loaded, session });
 };
 
+/** A session's device views now, outside React: what the focus tells its agent. */
+export const viewsOf = (owner: string): Views => slotOf(own(owner)).views;
+
 export function useViews(): { views: Views; loaded: boolean; session: string } {
   return useSyncExternalStore(subscribe, read);
 }

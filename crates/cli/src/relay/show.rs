@@ -1,18 +1,37 @@
-//! `brigadier show <file[:line]|url>`: an agent shows the user a file or a page in its own
-//! session's tabs [D506, D519].
+//! `brigadier show <file[:line]|url|review…|terminal…|tab:id>`: an agent shows the user a file, a
+//! page or one of its session's panels in its own session's tabs [D506, D519].
 
 use crate::tabs::{run, target::relative};
 use brigadier_core::git;
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub(super) const HELP: &str = "brigadier show [<file>[:<line>] | <url> | review[:<scope>][:<file>] | terminal[:<id>] | tab:<id>] [--behind] [--keep] [--json]
+
+Shows the user a file of your checkout in the file viewer, at its line, or a web page (http or https,
+such as your dev server's) in a browser tab of your session, one already on that page reused. A
+file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
+`review` opens the Review diff, at a scope (last-turn, uncommitted, unstaged, staged, branch) and a
+file if given (`review:staged:src/a.rs`); `terminal` brings up a terminal tab, the newest or <id>;
+`tab:<id>` a tab already open (a file named review or terminal: give it as ./review). --behind
+opens it without changing what's in front; a worker's always opens behind. --keep makes a page
+your agent tab shows the user's, so it stays open after your turn. Your session not on screen, it
+opens there, never taking the user from where they are. Alone, `brigadier show` lists your
+session's tabs (files at their line, pages, terminals, previews, the device view) and says which
+one is in front; it changes nothing.";
+
 /// A web page opens in a browser tab, one already on that page reused; a file of the checkout in
 /// the viewer at its line, as a file chip opens it [D251]. A worker's tab opens behind: only the
 /// thread brings a tab to the front [D519]. Any other address, `file://` too, is refused.
-pub fn show(data: &Path, me: &str, what: &str) -> Value {
+/// `--behind` keeps what's in front as it is; `--keep` makes a page the user's, open past the turn.
+pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Value {
     let refuse = |message: String| json!({"ok": false, "error": message});
     if what.is_empty() {
         return tabs(data, me).unwrap_or_else(|e| refuse(e.to_string()));
+    }
+    let behind = behind || crate::workers::link(data, me).is_some();
+    if let Some(shown) = panel(data, me, what, behind) {
+        return shown.unwrap_or_else(|e| refuse(e.to_string()));
     }
     let web = ["http://", "https://"].iter().any(|s| {
         what.get(..s.len())
@@ -74,17 +93,141 @@ pub fn show(data: &Path, me: &str, what: &str) -> Value {
             .map(String::from)
             .into()
     };
-    let behind = crate::workers::link(data, me).is_some();
     if behind {
         args.push("--behind".into());
     }
-    match run(data, &args) {
-        Ok(_) if behind => {
-            json!({"ok": true, "text": format!("Opened {what} in a tab behind; the user sees it when they look at your session.")})
-        }
-        Ok(_) => json!({"ok": true, "text": format!("Showing {what} to the user.")}),
+    let kept = |state: Value| match (state["tabs"].as_array().into_iter().flatten())
+        .find(|t| t["kind"] == "browser" && t["target"] == what && !t["driver"].is_null())
+    {
+        Some(t) if keep => run(
+            data,
+            &["tabs", me, "user", t["id"].as_str().unwrap_or("")].map(String::from),
+        ),
+        _ => Ok(state),
+    };
+    match run(data, &args).and_then(|state| if web { kept(state) } else { Ok(state) }) {
+        Ok(_) => shown(me, what, behind),
         Err(e) => refuse(e.to_string()),
     }
+}
+
+/// What the agent hears once its tab opened: in front of the user, or waiting in its session.
+fn shown(me: &str, what: &str, behind: bool) -> Value {
+    let text = match (behind, crate::browser::on_screen(me)) {
+        (true, _) => format!(
+            "Opened {what} in a tab behind; the user sees it when they look at your session."
+        ),
+        (false, true) => format!("Showing {what} to the user."),
+        (false, false) => format!(
+            "Opened {what} in front in your session; the user sees it when they open your chat."
+        ),
+    };
+    json!({"ok": true, "text": text})
+}
+
+/// The Review diff's scopes, `last-turn` the agent's name for `last`.
+const SCOPES: [&str; 6] = [
+    "last",
+    "last-turn",
+    "uncommitted",
+    "staged",
+    "unstaged",
+    "branch",
+];
+
+/// `review[:<scope>][:<file>]`, `terminal[:<id>]` or `tab:<id>`, a panel of the session's; None for
+/// a file or a page.
+fn panel(data: &Path, me: &str, what: &str, behind: bool) -> Option<std::io::Result<Value>> {
+    let (head, rest) = what.split_once(':').unwrap_or((what, ""));
+    if !matches!(head, "review" | "terminal") && (head != "tab" || rest.is_empty()) {
+        return None;
+    }
+    let no = |m: String| Err(std::io::Error::other(m));
+    let go = |mut args: Vec<String>| {
+        if behind {
+            args.push("--behind".into());
+        }
+        run(data, &args)
+    };
+    let state = || run(data, &["tabs".into(), me.into()]);
+    let of = |state: &Value, kind: &str| -> Vec<String> {
+        (state["tabs"].as_array().into_iter().flatten())
+            .filter(|t| t["kind"] == kind)
+            .filter_map(|t| t["id"].as_str().map(String::from))
+            .collect()
+    };
+    Some((|| match head {
+        "review" => {
+            let (scope, file) = match rest.split_once(':') {
+                Some((s, f)) if SCOPES.contains(&s) => (Some(s), f),
+                Some((s, _)) => {
+                    return no(format!(
+                        "No Review scope {s:?}: give one of {}, or a file alone (a file named with a colon: ./name).",
+                        SCOPES[1..].join(", ")
+                    ));
+                }
+                None if SCOPES.contains(&rest) => (Some(rest), ""),
+                None => (None, rest),
+            };
+            // A file as the checkout names it, an absolute one too.
+            let file = match file.trim_start_matches("./") {
+                "" => String::new(),
+                f => relative(data, me, f.into())?,
+            };
+            let tab = format!("t-{}", crate::control::new_cid());
+            let mut args: Vec<String> = ["tabs", me, "open", &tab, "review"]
+                .map(String::from)
+                .into();
+            if !file.is_empty() {
+                args.push(file.clone());
+            }
+            let opened = go(args)?;
+            let scope = scope.map(|s| if s == "last-turn" { "last" } else { s });
+            // Its new tab, or the Review tab already on that file that it reused.
+            let file = file.as_str();
+            let id = (opened["tabs"].as_array().into_iter().flatten())
+                .filter(|t| t["kind"] == "review")
+                .filter(|t| {
+                    t["id"] == tab.as_str()
+                        || (t["target"].as_str())
+                            .map_or(file.is_empty(), |t| !file.is_empty() && t.ends_with(file))
+                })
+                .find_map(|t| t["id"].as_str().map(String::from));
+            if let (Some(scope), Some(id)) = (scope, id) {
+                run(data, &["tabs", me, "scope", &id, scope].map(String::from))?;
+            }
+            Ok(shown(me, "the Review diff", behind))
+        }
+        "terminal" => {
+            let terms = of(&state()?, "terminal");
+            let id = match rest {
+                "" => terms.last().cloned(),
+                id => terms.iter().find(|t| *t == id).cloned(),
+            };
+            let Some(id) = id else {
+                let what = if rest.is_empty() {
+                    "No terminal".into()
+                } else {
+                    format!("No terminal {rest}")
+                };
+                return no(format!(
+                    "{what} is open here: `brigadier terminal list` lists them, `brigadier terminal open` opens one."
+                ));
+            };
+            go(["tabs", me, "select", &id].map(String::from).into())?;
+            Ok(shown(me, &format!("terminal {id}"), behind))
+        }
+        _ => {
+            let open = (state()?["tabs"].as_array().into_iter().flatten()).any(|t| t["id"] == rest);
+            if !open {
+                return no(format!(
+                    "No tab {rest} in your session: `brigadier show` lists them."
+                ));
+            }
+            go(["tabs", me, "select", rest].map(String::from).into())?;
+            Ok(shown(me, &format!("tab {rest}"), behind))
+        }
+    })())
 }
 
 /// `show` alone: this session's tabs, read only, the one in front marked; never another

@@ -6,6 +6,7 @@
 mod again;
 pub mod answers;
 mod chips;
+pub mod context;
 pub mod notes;
 pub use again::again;
 

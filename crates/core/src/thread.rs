@@ -21,6 +21,7 @@ mod page;
 mod pairs;
 mod peer;
 mod pick;
+mod project;
 mod rows;
 mod saved;
 mod steer;
@@ -47,8 +48,7 @@ struct Open {
     started: u64,
     /// It began with an input, so a "Worked for" header can sit under it.
     input: bool,
-    /// `n` of its first item after the input, and of its latest assistant text.
-    first: Option<u64>,
+    /// `n` of its latest assistant text.
     answer: Option<u64>,
     /// The group row taking steps, by index; how many groups the turn has had.
     group: Option<usize>,
@@ -57,27 +57,39 @@ struct Open {
     asked: Option<usize>,
     wait: Option<u64>,
     waited: u64,
-    /// `n` of its question rows: they stay out of its work fold, like the user's own messages [D99].
+    /// Its waits on the user, each from and till: a fold counts only its own.
+    #[serde(default)]
+    waits: Vec<(u64, u64)>,
+    /// The idle gaps its clock skipped between wakes, each from and till.
+    #[serde(default)]
+    idle: Vec<(u64, u64)>,
+    /// `n` of rows pinned out of its work fold beyond what their kind keeps: a cut's reply [D124].
     kept: Vec<u64>,
     /// The user's own messages it took and their answers, which stay out of that fold too [D57].
     #[serde(default)]
     answers: answers::Answers,
-    /// Actions the CLI's own rule or reviewer turned down in it, with nobody asked [D487].
-    denied: usize,
+    /// Actions the CLI's own rule or reviewer turned down in it, with nobody asked, by where [D487].
+    #[serde(default)]
+    denials: Vec<usize>,
     /// Who stopped it ("user", "pause", "rebirth", "lead" [C76]), and whether its line is drawn.
     #[serde(default)]
     stop: (Option<String>, bool),
     stop_from: Option<String>, // a lead's stop: the session its line names (serde: None if missing)
-    /// Its parent's turn woken by a worker's ask: its rows are hidden, the user never sees it [D119].
+    /// Its parent's turn woken by a worker's ask: its rows from `quiet_at` hide, unless one is the
+    /// user's to see [D119]; a summary or compaction turn (`internal`) always does. The rows only
+    /// quietness hid, by index.
     #[serde(default)]
     quiet: bool,
+    #[serde(default)]
+    quiet_at: usize,
+    #[serde(default)]
+    internal: bool,
+    #[serde(default)]
+    quiet_hidden: BTreeSet<usize>,
     /// The reply its stop cut mid-way, by `n`, with its text as cut, and the carry-on's text so far.
     joins: Option<(u64, String, String)>,
     /// The reply row's text through its `show_draft` card, that the words being written follow.
     after: Option<String>,
-    /// A worker's result or the agent's own wake opened it, no message since: the next wake carries it on.
-    #[serde(default)]
-    wake: bool,
     /// It replied, asked or showed a mockup: a worker's result no longer carries it on.
     #[serde(default)]
     spoke: bool,
@@ -87,6 +99,12 @@ impl Open {
     /// Brigadier stopped it, for a rebirth or a model picked mid-turn, to carry it on [D108, D124].
     fn cut(&self) -> bool {
         self.stop.0.as_deref() == Some("rebirth")
+    }
+
+    /// Its words count as its own: not quiet, or quiet whole, where they show if anything the
+    /// user should see un-quiets it. Only a wake's quiet part inside a block never does [D329].
+    fn own_words(&self) -> bool {
+        !self.quiet || self.quiet_at <= self.from
     }
 }
 
@@ -140,6 +158,9 @@ pub struct Thread {
     changed_turns: BTreeSet<usize>,
     #[serde(skip)]
     sent_work: usize,
+    /// A row came or changed shape since the open and held blocks were last projected.
+    #[serde(skip)]
+    dirty_proj: bool,
     /// The switch row of a limit no switch has taken yet, by index.
     limit_row: Option<usize>,
     /// The switch row of another agent picked, until the message that goes to it [D76].
@@ -228,6 +249,8 @@ impl Thread {
             }
         }
         self.switch_shown(kind);
+        // Streamed text never changes a turn's shape, so it never projects it again.
+        self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
         self.fold.push(item);
         if kind == "note" && item["event"] == "rewound" {
             self.settle_held(true); // no block is held past a rewind
@@ -318,7 +341,7 @@ impl Thread {
             self.close_turn(&outcome, ts);
             self.open_turn(&t, ts);
         }
-        self.show_kept();
+        self.project_live();
     }
 
     /// Ends the open turn. Every outcome the status fold knows maps to one of the view's [D64].
@@ -366,7 +389,7 @@ impl Thread {
         let denied = (self.items.range(o.from..self.items.len()))
             .filter(|r| r["kind"] == "approval" && r["decision"] == "denied")
             .count()
-            + o.denied;
+            + o.denials.len();
         // One Brigadier cut runs on, one open block, for the input that carries it on [D124].
         let cut = o.cut() && self.helpers(&o.id) == 0;
         let turn = &mut self.turns[o.at];
@@ -374,24 +397,11 @@ impl Thread {
         turn["endedAt"] = ts.into();
         turn["denied"] = denied.into();
         self.changed_turns.insert(o.at);
-        if let Some(answer) = o.answer {
-            let at = answer as usize - 1;
-            self.items[at]["final"] = true.into();
-            self.changed_items.insert(at);
-        }
         o.answered(status == "done");
-        // "Worked for" folds a done turn's real work up to its answer, and leaves its waits out [D77].
-        // Its questions, with the user's answers, stay visible inside it [D99].
-        let work = match (status == "done", o.input, o.first, o.answer) {
-            (true, true, Some(first), Some(answer)) => {
-                self.worked(&o.id, first, answer - 1, o.kept_till(answer), denied)
-            }
-            _ => Value::Null,
-        };
         if cut {
             self.hold_cut(o);
         } else {
-            self.end_work(o, work, ts);
+            self.end_work(o, status, ts);
         }
     }
 
@@ -416,12 +426,16 @@ impl Thread {
     }
 
     fn end_children(&mut self, progress: &str, ts: u64) {
-        for (_, at) in std::mem::take(&mut self.children) {
-            self.helper_ended(at, ts);
+        // All end before any block they held settles, so none folds with one still running.
+        let ended: Vec<usize> = std::mem::take(&mut self.children).into_values().collect();
+        for &at in &ended {
             self.items[at]["progress"] = progress.into();
             self.items[at]["endedAt"] = ts.into();
             subagents::settle(&mut self.items[at], progress);
             self.changed_items.insert(at);
+        }
+        for at in ended {
+            self.helper_ended(at, ts);
         }
     }
 
@@ -453,9 +467,7 @@ impl Thread {
         if let Some(cid) = row["cid"].as_str().filter(|_| row["kind"] == "message") {
             self.cids.insert(cid.into());
         }
-        if let Some(o) = self.open.as_mut().filter(|o| o.input && o.first.is_none()) {
-            o.first = Some(n);
-        }
+        self.dirty_proj = true;
         self.asked(&row, n);
         self.mockup_mark(&row, n);
         self.mark_row(&mut row);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { cameUnder, lastHeld, lineMaker, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import { cameUnder, lastHeld, lineMaker, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
@@ -116,7 +116,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     lastDated.current = { items: now, dated };
     return dated;
   }, [items]);
-  const threadRows = useMemo(() => (items ? lines(items, turns, work, open) : []), [lines, items, turns, work, open]);
+  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
   const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
   const setup = useMemo(() => threadSetup(session?.setup, items, turnList?.at(-1), cli), [session?.setup, items, turnList, cli]);
@@ -253,7 +253,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
 
   // Find in the conversation: it reads the scroller, opens folds and scrolls only through these.
   const scroller = useCallback(() => follow.el, [follow]);
-  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => new Set([...was, ...ids])), []);
+  // A stopped or failed turn's work the user shut while it's the latest opens too.
+  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => openedWith(was, ids, drawnData.current)), []);
   const toIndex = useCallback((index: number) => (follow.away(), list.current?.scrollToIndex(index, { align: "start" })), [follow]);
   const leaveEnd = useCallback(() => follow.away(), [follow]);
 

@@ -56,7 +56,22 @@ export type PickedElement = {
   source?: string | null;
   rect: { x: number; y: number; width: number; height: number };
   styles: Record<string, string>;
+  /** Where it sits (main's describePicked): its ARIA role, a short path to it, the viewport, the page's theme. */
+  role?: string | null;
+  path?: string;
+  viewport?: { width: number; height: number };
+  theme?: "light" | "dark";
+  /** Words the user had selected in it, and the nearest words around it. */
+  selected?: string;
+  nearby?: string;
+  /** Its Storybook story, on a story's iframe. */
+  story?: string | null;
+  /** The page's own CSS rules that style it, the cascade's winners first: each one's selector and `file:line:column`. */
+  rules?: { selector: string; source: string | null }[];
 };
+
+/** Pick's two ways: a note on an element or a box, or a live edit of an element's look and words. */
+export type PickMode = "comment" | "design";
 
 type DevDock = "right" | "bottom";
 
@@ -67,6 +82,7 @@ type TabDev = {
   share: number;
   /** Pick is on (pick.ts). */
   picking: boolean;
+  mode: PickMode;
   /** Main's picker is on: until then, as the agent lets go, the layer neither covers the page nor asks it anything. */
   pickReady: boolean;
   device: DeviceSize | null;
@@ -74,7 +90,7 @@ type TabDev = {
   deviceScale: number;
 };
 
-const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, pickReady: false, device: null, deviceScale: 1 };
+const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, mode: "comment", pickReady: false, device: null, deviceScale: 1 };
 
 const tabs = store<Record<string, TabDev>>({});
 
@@ -118,15 +134,24 @@ export function hiddenDeviceBounds(device: DeviceSize): { scale: number; bounds:
 /** A picked element as the agent reads it in a message: what it is and where, never a value. */
 export function elementText(picked: PickedElement): string {
   const attrs = Object.entries(picked.attrs).map(([name, value]) => `${name}="${value}"`).join(" ");
+  const { rect, viewport } = picked;
+  const at = `(${[rect.x, rect.y, rect.width, rect.height].map(Math.round).join(", ")})`;
   const rows = [
     `The element I picked on ${picked.url}:`,
+    picked.role ? `- role: ${picked.role}` : "",
     `- selector: ${picked.selector}`,
+    picked.path ? `- DOM path: ${picked.path}` : "",
     `- element: <${picked.tag}${attrs ? ` ${attrs}` : ""}>`,
     picked.password ? "- a password field" : "",
     picked.component || picked.source ? `- component: ${[picked.component, picked.source].filter(Boolean).join(" · ")}` : "",
+    picked.story ? `- Storybook story: ${picked.story}` : "",
     picked.text ? `- text: ${picked.text}` : "",
-    `- size: ${Math.round(picked.rect.width)}×${Math.round(picked.rect.height)}`,
+    picked.selected ? `- selected text: ${picked.selected}` : "",
+    picked.nearby ? `- nearby text: ${picked.nearby}` : "",
+    viewport ? `- box: ${at} in a ${viewport.width}×${viewport.height} viewport, CSS pixels` : `- size: ${Math.round(rect.width)}×${Math.round(rect.height)}`,
+    picked.theme ? `- page theme: ${picked.theme}` : "",
     `- styles: ${Object.entries(picked.styles).map(([name, value]) => `${name}: ${value}`).join("; ")}`,
+    picked.rules?.length ? `- styled by:\n${picked.rules.map((rule) => `  - ${rule.selector}${rule.source ? ` (${rule.source})` : ""}`).join("\n")}` : "",
   ];
   return rows.filter(Boolean).join("\n");
 }

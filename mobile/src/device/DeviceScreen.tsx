@@ -12,6 +12,7 @@ import Link, { SimView } from "../../modules/link";
 import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
 import { ask, holdStream, onClosed, request, send, way } from "../link";
+import { deviceShown } from "../mac/focus";
 import { lists, simHandlers } from "../mac/mac";
 import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, touch } from "../theme";
@@ -44,6 +45,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
 
   const deviceIdRef = useRef(deviceId);
   deviceIdRef.current = deviceId;
+  useEffect(() => (deviceShown(id, deviceId), () => deviceShown(id, "")), [id, deviceId]);
   const watchRef = useRef("");
   const watchGen = useRef(0);
   const mounted = useRef(true);

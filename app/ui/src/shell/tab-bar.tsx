@@ -22,6 +22,7 @@ import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab,
 import { SLIDE } from "./tab-group";
 import { tabsBlocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
+import { useFocus } from "./focus";
 
 // The titlebar row: across the window's top from its start edge, everything on its middle
 // line, its last button 8 from the window's end [D43 D44 D48 D823 D40].
@@ -174,6 +175,7 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   const now = useMemo(() => stripOf(all), [all]);
   const { tabs, active } = now;
   useTabsFromRust(owner);
+  useFocus(owner);
   const archived = Boolean(row?.archived);
   useTabKeys(owner, archived);
   const strip = useRef<HTMLDivElement>(null);

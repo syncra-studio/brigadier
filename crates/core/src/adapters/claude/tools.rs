@@ -126,6 +126,11 @@ pub fn streamed(v: &Value) -> Vec<Event> {
             calls.remove(&at);
             vec![]
         }
+        // A new message: what a cut one left of its session's calls is gone with it.
+        ("message_start", _) => {
+            calls.retain(|(session, _), _| *session != at.0);
+            vec![]
+        }
         _ => vec![],
     }
 }

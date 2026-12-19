@@ -18,6 +18,9 @@ const MAX_BYTES: usize = 120 * 1024;
 const MAX_ACTION: usize = 8 * 1024;
 const MAX_MESSAGES: usize = 128;
 const MAX_COMPONENTS: usize = 128;
+/// The most of one widget's `modelContent` its agent is told, and of all of a chat's.
+const MODEL_BYTES: usize = 16 * 1024;
+pub const MODEL_TOTAL: usize = 128 * 1024;
 
 pub fn enabled(data: &Path) -> bool {
     std::fs::read(data.join("settings.json"))
@@ -360,6 +363,16 @@ pub(crate) fn change<'a>(
         "This widget has reached its update limit.",
     )?;
     Ok(surface)
+}
+
+/// A widget's `modelContent`, what its agent is told of it: its data model less the UI-only
+/// `privateContent`, as compact JSON with its surface; None once deleted, empty or over 16 KiB.
+pub fn model_content(messages: &[Value]) -> Option<(String, String)> {
+    let surface = messages.first().and_then(operation)?.1["surfaceId"].as_str()?;
+    let mut model = surface::Surface::read(messages)?.model;
+    model.as_object_mut()?.remove("privateContent");
+    let json = model.to_string();
+    (json != "{}" && json.len() <= MODEL_BYTES).then(|| (surface.to_string(), json))
 }
 
 /// A canonical action envelope with the event’s resolved context.

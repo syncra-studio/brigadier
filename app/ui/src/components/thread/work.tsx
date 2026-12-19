@@ -1,6 +1,6 @@
-import { useThread } from "../../daemon";
+import { useRows, useThread } from "../../daemon";
 import { Lightbulb, Mcp } from "../../icons";
-import type { Item, StepKind, Turn, Work } from "../../thread/item";
+import type { Item, StepKind, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
 import { groupWords, ORDER, useSecond } from "../../thread/words";
 import { workHeaderWords } from "../../../../shared/words";
@@ -8,8 +8,7 @@ import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
-import { finished, reviewer } from "../../workers/chip";
-import { useWorkers } from "../../workers/live";
+import { workHeaderStats } from "../../../../shared/workers";
 
 const RULE = "flex w-fit max-w-full items-center";
 // One line at any width: a ticking label that wraps would change the row's height every second.
@@ -22,14 +21,12 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
  * word from any of them, "· no activity for 30 min" [D552]. Then "Worked for 3m 4s ›" (with "· waited for 1m 2s" when
  * it waited), which opens and shuts the turn's folded work; while it runs, a click shuts its work away till it ends [D93].
  */
-export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: Work | undefined; open: boolean | null; onToggle: (id: string) => void }) {
+export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  const all = useWorkers(useThread()?.id ?? "").filter((worker) => !reviewer(worker));
-  const workers = all.filter((worker) => !finished(worker));
-  const paused = all.filter((worker) => worker.kind === "paused").length;
-  const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, ...workers.map((worker) => worker.heardAt ?? 0));
-  const label = workHeaderWords(turn, work, now, workers.length, paused, heard);
+  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useRows() ?? [], useThread()?.id ?? "");
+  const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
+  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
   if (open === null) {
     return (
       <p className={RULE}>
@@ -41,7 +38,7 @@ export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: W
     <button
       type="button"
       aria-expanded={open}
-      onClick={() => onToggle(live ? shutKey(turn.id) : workKey(turn.id))}
+      onClick={() => onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id))))}
       className={cx(RULE, "group cursor-pointer gap-1 rounded-control text-start focus-visible:focus-ring")}
     >
       <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>
