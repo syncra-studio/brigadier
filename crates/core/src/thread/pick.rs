@@ -188,6 +188,20 @@ impl Thread {
         }
         self.changed_items.insert(at);
     }
+
+    /// A sign-in's notice, once a turn: Claude says it as an API error and again as the result.
+    pub(super) fn sign_in_row(&mut self, turn: &str, item: &Value) {
+        let plugin = item["server"].as_str().map(crate::library::key);
+        let same = |r: &Value| {
+            r["kind"] == "notice"
+                && r["reason"] == "sign-in"
+                && r["turnId"] == turn
+                && r["plugin"] == json!(plugin)
+        };
+        if !self.items.iter().next_back().is_some_and(same) {
+            self.kept_row(json!({"kind": "notice", "reason": "sign-in", "text": item["message"], "plugin": plugin}));
+        }
+    }
 }
 
 /// The agent by its logo and the login a switch names, from its side's label, "login (Agent)" or

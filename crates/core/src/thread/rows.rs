@@ -319,7 +319,7 @@ impl Thread {
             }
             // The agent's own sign-in, or a library server's (its key) a session's proxy found ended [D381, wave4 D2043].
             k @ ("sign_in" | "note") if k == "sign_in" || item["event"] == "sign_in" => {
-                self.kept_row(json!({"kind": "notice", "reason": "sign-in", "text": item["message"], "plugin": item["server"].as_str().map(crate::library::key)}));
+                self.sign_in_row(&turn, item);
             }
             // Compacting inside a renewal (its summary turn): that divider is the seam [D112].
             "compaction" if self.cutting.is_some() => {}

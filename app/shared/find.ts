@@ -74,8 +74,9 @@ export function words(item: Item): string {
   return out;
 }
 
-/** "2 / 7 results", "1 / 1 result", "3 / 250+ results", "0 results". */
-export function findLabel(active: number, count: number, more: boolean): string {
+/** "2 / 7 results", "1 / 1 result", "3 / 250+ results", "0 results"; `compact`, as a phone's: "2/7", "3/250+", "0". */
+export function findLabel(active: number, count: number, more: boolean, compact = false): string {
+  if (compact) return count === 0 ? "0" : more ? `${active + 1}/${MAX_RESULTS}+` : `${active + 1}/${count}`;
   if (count === 0) return "0 results";
   if (more) return `${active + 1} / ${MAX_RESULTS}+ results`;
   return `${active + 1} / ${count} ${count === 1 ? "result" : "results"}`;

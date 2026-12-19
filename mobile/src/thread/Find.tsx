@@ -140,7 +140,7 @@ export function FindBar({ id }: { id: string }) {
     else goTo((index + by + count) % count, at, true);
   };
   const count = countOf(found);
-  const label = needle ? findLabel(Math.max(0, active), count, found.more) : null;
+  const label = needle ? findLabel(Math.max(0, active), count, found.more, true) : null;
   const note = olderState === "searching" ? "Searching older…" : olderState === "failed" ? "Older not searched" : loading !== null ? "Loading…" : null;
   const none = count === 0;
   return (
@@ -168,10 +168,10 @@ export function FindBar({ id }: { id: string }) {
             {note ? ` · ${note}` : ""}
           </Text>
         )}
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous result" disabled={none} onPress={() => step(-1)} style={st.icon}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous result" disabled={none} onPress={() => step(-1)} hitSlop={4} style={st.icon}>
           <ChevronLeft width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next result" disabled={none} onPress={() => step(1)} style={st.icon}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next result" disabled={none} onPress={() => step(1)} hitSlop={4} style={st.icon}>
           <ChevronRight width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>
       </Glass>
@@ -184,9 +184,9 @@ export function FindBar({ id }: { id: string }) {
 
 const st = StyleSheet.create({
   wrap: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingTop: space(2), paddingBottom: space(2) },
-  bar: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1.5), minHeight: touch, borderRadius: 999, paddingStart: space(3.5), paddingEnd: space(1), overflow: "hidden" },
+  bar: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1), minHeight: touch, borderRadius: 999, paddingStart: space(3), paddingEnd: space(1), overflow: "hidden" },
   field: { flex: 1, minWidth: 0 },
-  done: { minHeight: touch, borderRadius: 999, paddingHorizontal: space(2), justifyContent: "center", overflow: "hidden" },
+  done: { minHeight: touch, borderRadius: 999, paddingHorizontal: space(1), justifyContent: "center", overflow: "hidden" },
   count: { flexShrink: 0, maxWidth: "38%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
-  icon: { width: 32, height: touch, alignItems: "center", justifyContent: "center" },
+  icon: { width: 28, height: touch, alignItems: "center", justifyContent: "center" },
 });

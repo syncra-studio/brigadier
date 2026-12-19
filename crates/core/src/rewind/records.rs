@@ -65,13 +65,35 @@ impl Store {
         let (Some(id), Some(ts)) = (last["id"].as_str(), last["ts"].as_u64()) else {
             return None;
         };
-        let mut record = self.load(id).filter(|r| r.end.is_none())?;
-        if at.saturating_sub(ts) <= GRACE_MS
+        let (owner, mut record) = match self.load(id) {
+            Some(r) => (id, r),
+            None => self.carried(f, id)?,
+        };
+        if record.end.is_none()
+            && at.saturating_sub(ts) <= GRACE_MS
             && let Ok(end) = self.capture()
         {
             record.end = Some(end.clone());
-            let _ = self.save(id, &record);
+            let _ = self.save(owner, &record);
             return Some(end);
+        }
+        None
+    }
+
+    /// The record a steer mid-turn carried on: the turn it interrupted holds the snapshot, and
+    /// its end is this one's. Never past a fork, another generation or a whole turn with none.
+    fn carried<'a>(&self, f: &'a Fold, id: &str) -> Option<(&'a str, Record)> {
+        let tail = f.boundaries.last().filter(|b| b.cid == id && !b.whole)?;
+        for b in f.boundaries.iter().rev().skip(1) {
+            if b.generation != tail.generation || b.origin == "fork" {
+                break;
+            }
+            if let Some(r) = self.load(&b.cid) {
+                return Some((b.cid.as_str(), r));
+            }
+            if b.whole {
+                break;
+            }
         }
         None
     }
