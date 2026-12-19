@@ -55,6 +55,8 @@ type Scope = {
   readyNow: () => string[];
   tilesNow: () => readonly string[];
   partsNow: () => Draft["parts"];
+  /** The field as Send takes it: a listed command typed whole as its chip. */
+  sentParts: () => Draft["parts"];
   /** Words as the field's parts, its escaped `!` kept. */
   fieldParts: (words: string) => Draft["parts"];
   setField: (parts: Draft["parts"], save?: boolean) => void;
@@ -69,7 +71,13 @@ type Scope = {
   setStopping: Dispatch<SetStateAction<boolean>>;
 };
 
-export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping }: Scope) {
+/** A worker's To by its id, named as the list has it. */
+export const toOf = (worker: string | undefined): To | null => {
+  const row = worker ? lists.get().rows.find((each) => each.id === worker) : undefined;
+  return worker ? { id: worker, name: row ? row.title || "New chat" : "a worker" } : null;
+};
+
+export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping }: Scope) {
   const { run, drafts, sends: sending, chips: waitingChips, files: fileStore } = mac;
   /** `old`: the form a Mac before 0.1.4 takes, which refuses this one from the phone; sent in its place in line, or
    * nothing (null) once it no longer applies. */
@@ -185,15 +193,14 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (before) letGo(before.qid);
     editing.set(pulledOf(kept, rowShown(id)?.touched));
     // One for a worker comes back with its To, and its files with it, as the desktop's [D3050].
-    const worker = kept.to && lists.get().rows.find((each) => each.id === kept.to);
-    if (kept.to) setTo({ id: kept.to, name: worker ? worker.title || "New chat" : "a worker" });
+    if (kept.to) setTo(toOf(kept.to));
     const [typed, parts] = [partsNow(), editedParts(kept, kept.text)];
     setField(prependParts(parts, typed));
     fileStore.restore(id, tilesOf(kept.parts ?? EMPTY_DRAFT));
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
   const submit = (other: boolean, chosen?: "now" | "queue"): void => {
-    const parts = partsNow();
+    const parts = sentParts();
     tellFocus(id);
     // A page pick's picture is in the Mac's own draft, which a message from here can't carry: the pick waits for the Mac.
     const sent = waitingChips.of(id).filter((chip) => chip.kind !== "pick");

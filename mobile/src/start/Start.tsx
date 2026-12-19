@@ -127,9 +127,14 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     fileStore.load(HOME_DRAFT);
     void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && ((named$.current = saved.parts.filter(named)), put(plainText(saved.parts), filesOf(saved)), fileStore.restore(HOME_DRAFT, saved.attachmentIds)));
   }, []);
-  // A tile ready or taken away is kept with the draft, once Rust's draft is in.
+  // A tile ready or taken away is kept with the draft, once Rust's draft is in; not on mount, before its tiles are listed.
   const ready = home.tiles.filter((each) => home.all.get(each)?.state === "ready").join();
-  useEffect(() => void (drafts.draftOf(key) && !submitted.current && drafts.keepDraft(run, key, draftNow())), [ready]);
+  const shownReady = useRef(ready);
+  useEffect(() => {
+    if (shownReady.current === ready) return;
+    shownReady.current = ready;
+    if (drafts.draftOf(key) && !submitted.current) drafts.keepDraft(run, key, draftNow());
+  }, [ready]);
   // A read or save refused while away goes now, as the session composer does.
   useEffect(() => {
     if (connected && unsaved.delete(key)) drafts.resyncDraft(run, key);

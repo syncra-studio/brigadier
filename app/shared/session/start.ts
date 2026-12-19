@@ -58,6 +58,8 @@ export type StartIn<G extends ModelGroup = ModelGroup> = {
   sameLogin: (provider: string, account: string | null | undefined) => string | null | undefined;
   /** With agent switching, whether an agent has room left. */
   available?: (provider: string) => boolean;
+  /** An agent picked here by its login, no model yet: it starts on that agent. */
+  chosen?: string;
 };
 
 /**
@@ -66,7 +68,7 @@ export type StartIn<G extends ModelGroup = ModelGroup> = {
  * one doesn't offer, even by name, gives way to its start model. An agent fixed (the project's, or a login picked)
  * offers only its own models.
  */
-export function startChoice<G extends ModelGroup>({ groups, freshOf, pinned, saved, project, last, accountFor, sameLogin, available }: StartIn<G>) {
+export function startChoice<G extends ModelGroup>({ groups, freshOf, pinned, saved, project, last, accountFor, sameLogin, available, chosen }: StartIn<G>) {
   noteNames(groups);
   const lastChoice = last ? choiceOf(last as ModelRow) : null;
   const pinnedGroup = groups?.find((each) => each.provider === pinned?.provider);
@@ -75,8 +77,8 @@ export function startChoice<G extends ModelGroup>({ groups, freshOf, pinned, sav
     && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
   const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
   const wish = picked ?? saved ?? null;
-  const projectDefault = wish || (available && project?.default_agent && !available(project.default_agent)) ? undefined : (project?.default_agent ?? undefined);
-  const preferred = projectDefault ?? wish?.provider ?? lastChoice?.provider;
+  const projectDefault = wish || chosen || (available && project?.default_agent && !available(project.default_agent)) ? undefined : (project?.default_agent ?? undefined);
+  const preferred = picked?.provider ?? chosen ?? projectDefault ?? wish?.provider ?? lastChoice?.provider;
   const fixed = projectDefault != null || (preferred !== undefined && accountFor(preferred) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
   // The project's own model and effort, until one is picked here; one no longer listed falls back as before.
