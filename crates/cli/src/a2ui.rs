@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 use std::{fs, io};
 
-const HELP: &str = include_str!("a2ui.txt");
+pub const HELP: &str = include_str!("a2ui.txt");
 
 /// Resolve `-` (stdin) or `--file <path>` in the caller's shell before sending to the daemon.
 pub fn resolve_input(mut args: Vec<String>) -> Vec<String> {
