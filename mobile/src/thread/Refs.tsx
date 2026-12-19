@@ -7,8 +7,8 @@
 import { useNavigation } from "@react-navigation/native";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Text } from "react-native";
-import { openLink } from "../browser/links";
-import { LINE, pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../app/shared/markdown";
+import { pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../app/shared/markdown";
+import { commandsByLabel, hitOf, lineOf, prNumber, SESSION_ID } from "../../../app/shared/refs";
 import type { Pr as PullRequest, Row as SessionRow } from "../../../app/shared/rows";
 import { SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, File, Folder, PR_LOOK } from "../../../app/ui/src/icons";
@@ -18,10 +18,11 @@ import { COMMAND_TONES } from "../compose/KindIcons";
 import { type Command, listedOf } from "../compose/Menus";
 import { canned } from "../compose/state";
 import { ask } from "../link";
-import { lists, openThread, thread } from "../mac/mac";
+import { lists, openThread } from "../mac/mac";
 import { sheet } from "../sheets/open";
 import { color, colorOf } from "../theme";
 import { RowIcon } from "./rows/parts";
+import { useThreadSession } from "./session-context";
 import { ViewImage } from "./view-image";
 
 /** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
@@ -44,7 +45,7 @@ const doneAsked = new Map<string, Set<string>>();
 
 /** An answer's files and folders, resolved live as it streams and refreshed once whole, as the desktop's AnswerRefs. */
 export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
-  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const owner = useThreadSession().id || undefined;
   const { ready, rows, projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const listed = useSyncExternalStore(listedOf.subscribe, () => (owner ? listedOf.get().get(owner) : undefined));
   const found = useSyncExternalStore(subscribePaths, () => pathsSeen<Hit>(owner));
@@ -133,14 +134,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
     for (const pr of row.prs?.prs ?? []) if (counts.get(pr.number) === 1) out.set(pr.number, pr);
     return out;
   }, [owner, rowMap, projects]);
-  const cmdMap = useMemo(() => {
-    const out = new Map<string, Command>();
-    for (const cmd of listed ?? []) {
-      out.set(cmd.label, cmd);
-      if (cmd.label.startsWith("/")) out.set(cmd.label.slice(1), cmd);
-    }
-    return out;
-  }, [listed]);
+  const cmdMap = useMemo(() => commandsByLabel(listed), [listed]);
   const scope = useMemo<RefScopeValue>(
     () => ({ owner, found: sampleFound ?? found, commands: cmdMap, rows: rowMap, prs: prMap, openSession }),
     [owner, sampleFound, found, cmdMap, rowMap, prMap, openSession],
@@ -156,28 +150,28 @@ const FileRef = ({ word, open }: { word: ReactNode; open?: () => void }) => (
   </Text>
 );
 
-function renderRef(
-  word: string,
-  label: ReactNode | undefined,
-  plain: ReactNode,
-  owner: string | undefined,
-  pr: PullRequest | null,
-  command: Command | undefined,
-  row: SessionRow | null,
-  hit: Hit | undefined,
-  view: ((path: string) => void) | null,
-  openSession: (id: string, title: string) => void,
-) {
-  if (!owner) return plain;
-  if (pr) {
+/**
+ * A word remarkRefs marked, a whole inline code or a link's target (`label` its words): its ref when the answer's
+ * session knows it, else `plain`; outside an answer (the user's bubble, a thought, a PR's text) always `plain`, as the desktop's.
+ */
+export function RefWord({ word, label, plain }: { word: string; label?: ReactNode; plain: ReactNode }) {
+  const scope = useContext(RefScope);
+  const view = useContext(ViewImage);
+  const owner = scope?.owner;
+  if (!scope || !owner) return plain;
+  const number = prNumber(word);
+  if (number !== null) {
+    const pr = scope.prs.get(number);
+    if (!pr) return plain;
     const { Icon, tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
-    const url = pr.url;
+    // In its sheet, as the desktop opens its tab.
     return (
-      <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={url ? () => openLink(url, owner) : undefined}>
+      <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={() => sheet.set({ id: owner, kind: "pr", pr })}>
         <RowIcon icon={Icon} tint={colorOf(tint.replace("text-", ""))} />#{pr.number}
       </Text>
     );
   }
+  const command = scope.commands.get(word);
   if (command) {
     return (
       <Text style={{ color: COMMAND_TONES[command.kind] }}>
@@ -186,8 +180,20 @@ function renderRef(
       </Text>
     );
   }
-  const browse = hit?.folder ? () => sheet.set(hit.outside ? { kind: "files", id: owner, mac: hit.at ?? hit.path } : { kind: "files", id: owner, at: hit.path.replace(/\/+$/, "") }) : undefined;
-  if (hit?.folder && !hit.outside) {
+  const row = word !== owner && SESSION_ID.test(word) ? scope.rows.get(word) : undefined;
+  if (row) {
+    const title = row.title || SIDEBAR_WORDS.untitled;
+    return (
+      <Text style={{ color: color.link }} accessibilityRole="link" onPress={() => scope.openSession(row.id, title)}>
+        {row.worker ? <WorkerGlyph id={row.id} className="size-icon-sm" /> : <RowIcon icon={Chat} tint={color.link} />}
+        {title}
+      </Text>
+    );
+  }
+  const hit = hitOf(scope.found, word);
+  if (!hit) return plain;
+  const browse = () => sheet.set(hit.outside ? { kind: "files", id: owner, mac: hit.at ?? hit.path } : { kind: "files", id: owner, at: hit.path.replace(/\/+$/, "") });
+  if (hit.folder && !hit.outside) {
     return (
       <Text style={{ color: color.link }} accessibilityRole="link" onPress={browse}>
         <RowIcon icon={Folder} />
@@ -195,58 +201,8 @@ function renderRef(
       </Text>
     );
   }
-  if (hit) {
-    const copy = view && (() => view(hit.path));
-    const open = hit.folder ? browse : hit.opens && !hit.image && !hit.outside ? () => sheet.set({ kind: "file", id: owner, path: hit.path }) : copy;
-    return <FileRef word={label ?? word} open={open ?? undefined} />;
-  }
-  if (!row) return plain;
-  const title = row.title || SIDEBAR_WORDS.untitled;
-  return (
-    <Text style={{ color: color.link }} accessibilityRole="link" onPress={() => openSession(row.id, title)}>
-      {row.worker ? <WorkerGlyph id={row.id} className="size-icon-sm" /> : <RowIcon icon={Chat} tint={color.link} />}
-      {title}
-    </Text>
-  );
-}
-
-/** Fallback for Markdown rendered outside AnswerRefs (e.g. user bubbles, PR descriptions). */
-function StandaloneRefWord({ word, label, plain }: { word: string; label?: ReactNode; plain: ReactNode }) {
-  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
-  const isPr = /^#\d+$/.test(word);
-  const pr = useSyncExternalStore(lists.subscribe, () => {
-    if (!owner || !isPr) return null;
-    const { rows, projects } = lists.get();
-    const row = rows.find((each) => each.id === owner);
-    if (projects.find((project) => project.id === row?.project)?.kind === "folder") return null;
-    const hits = row?.prs?.prs.filter((each) => each.number === Number(word.slice(1))) ?? [];
-    return hits.length === 1 ? hits[0]! : null;
-  });
-  const row = useSyncExternalStore(lists.subscribe, () => {
-    if (!owner || isPr || word === owner) return null;
-    return lists.get().rows.find((each) => each.id === word) ?? null;
-  });
-  const listed = useSyncExternalStore(listedOf.subscribe, () => (owner ? listedOf.get().get(owner) : undefined));
-  const view = useContext(ViewImage);
-  const navigation = useNavigation<{ push: (screen: "thread", params: { id: string; title: string }) => void }>();
-  const command = listed?.find((each) => each.label === word || each.label === `/${word}`);
-  return renderRef(word, label, plain, owner, isPr ? pr : null, command, row, undefined, view, (id, title) => {
-    openThread(id);
-    navigation.push("thread", { id, title });
-  });
-}
-
-/** `label`: a link's words, where it is one. Uses lifted AnswerRefs context when available to avoid per-span store subscriptions. */
-export function RefWord({ word, label, plain }: { word: string; label?: ReactNode; plain: ReactNode }) {
-  const scope = useContext(RefScope);
-  const view = useContext(ViewImage);
-  if (!scope) return <StandaloneRefWord word={word} label={label} plain={plain} />;
-  const { owner, found, commands, rows, prs, openSession } = scope;
-  if (!owner) return plain;
-  const isPr = /^#\d+$/.test(word);
-  const pr = isPr ? (prs.get(Number(word.slice(1))) ?? null) : null;
-  const command = isPr ? undefined : commands.get(word);
-  const row = !isPr && word !== owner ? (rows.get(word) ?? null) : null;
-  const hit = row || isPr ? undefined : found[word.replace(LINE, "")];
-  return renderRef(word, label, plain, owner, pr, command, row, hit, view, openSession);
+  const copy = view && (() => view(hit.at ?? hit.path));
+  const line = lineOf(word);
+  const open = hit.folder ? browse : hit.opens && !hit.image && !hit.outside ? () => sheet.set({ kind: "file", id: owner, path: hit.path, line }) : copy;
+  return <FileRef word={label ?? word} open={open ?? undefined} />;
 }
