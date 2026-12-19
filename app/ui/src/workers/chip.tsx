@@ -4,7 +4,7 @@ import { cx } from "../components/cx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import type { WorkerStateKind } from "../../../shared/rows";
-import { UNKNOWN_WORKER } from "../../../shared/workers";
+import { UNKNOWN_WORKER, type Worker } from "../../../shared/workers";
 
 /*
  * A worker named anywhere in the conversation, as the old app's WorkerChip, WorkerName and Glyphs: its chip (glyph
@@ -14,49 +14,9 @@ import { UNKNOWN_WORKER } from "../../../shared/workers";
 
 export type { WorkerStateKind } from "../../../shared/rows";
 
-/** One worker as the UI draws it. `word` is its state in a word or two ("Needs you", "Limit until 15:10"). */
-export type Worker = {
-  id: string;
-  name: string;
-  kind: WorkerStateKind;
-  word: string;
-  /** Rust's state for its session: its live line goes by it [D170]. */
-  state?: string;
-  /** What it does right now while it works ("Running pnpm build", "Thinking…"), else its state word. */
-  now?: string;
-  startedAt: number;
-  /** When its CLI last said anything, for a finished one's "4m ago". */
-  lastAt?: number;
-  /** When its log last changed: a held block's quiet clock starts again [D552]. */
-  heardAt?: number;
-  added?: number;
-  removed?: number;
-  /** The provider adapter's id ("claude", "codex", ...), for its mark in the Agents header. */
-  backend?: string;
-  model?: string;
-  brief?: string;
-  /** What routing picked for it [D3018]. */
-  receipt?: string;
-  /** What its review does now, or did, or why it didn't run. */
-  review?: string;
-  /** Its review runs: its line is the row's one line [D60]. */
-  reviewing?: boolean;
-  /** A reviewer: the worker it reviews [D48]. */
-  reviews?: string;
-  /** What its parent asked for, where that isn't what ran [D2037]. */
-  asked?: string;
-  /** Why it runs on that, in a line [D2037]. */
-  why?: string;
-  /** A folder chat's worker: the repos it claimed [D494]. */
-  repos?: string[];
-  /** Rust's line under its name in the list, finished or not [D384]. */
-  note?: string;
-};
+export type { Worker } from "../../../shared/workers";
 
-export { finished, lowerFirst, onHand, reviewer } from "../../../shared/workers";
-
-/** Whether it waits rather than works: for the user, a limit to reset, or the message that continues it. */
-export const waiting = (worker: Worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
+export { finished, lowerFirst, onHand, reviewer, waiting } from "../../../shared/workers";
 
 /** Opens a worker in its tab: `null` for the list [D81]. */
 export const WorkersPanel = createContext<{ open: (id: string | null) => void }>({ open: () => {} });

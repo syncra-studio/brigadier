@@ -24,7 +24,7 @@ import { duration, hhmm, useSecond } from "../thread/words";
 import { useProviderMark } from "../session/model";
 import { AgentKindTag, finished, onHand, waiting, type Worker } from "./chip";
 import { liveLine } from "../../../shared/session/turn";
-import { reviewerModel } from "../../../shared/workers";
+import { reviewerModel, reviewTime, reviewWork } from "../../../shared/workers";
 
 /*
  * One worker in its tab, as the old app's WorkerDetail, WorkerThread and WorkerBrief [D3013] under a
@@ -316,20 +316,18 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
  */
 export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; onEnd: () => void }) {
   // Its brief is the review's ask, not its work.
-  const work = useMemo(() => items.filter((item) => !(item.kind === "message" && item.role === "user")), [items]);
+  const work = useMemo(() => reviewWork(items), [items]);
   const { rows, toggle } = useShown(work, turns);
   const live = onHand(reviewer);
   const now = useSecond(live);
-  const took = duration((live ? now : (reviewer.lastAt ?? now)) - reviewer.startedAt);
   const model = reviewerModel(reviewer);
-  const done = reviewer.kind === "done" || reviewer.kind === "merged" || reviewer.kind === "doneNotMerged";
   return (
     <section data-slot="worker-review" data-state={live ? "running" : reviewer.kind} aria-label={`Review by ${model}`} className="flex min-w-0 flex-col">
       <div className="flex min-h-6 min-w-0 items-center gap-2 text-sm text-row-foreground">
         <WorkerGlyph id={reviewer.id} className="size-4 shrink-0" />
         <span className={cx("min-w-0 truncate", live && "shimmer")}>Review by {model}</span>
         <span aria-hidden className="text-row-object">·</span>
-        <span className="min-w-0 flex-1 truncate text-faint-foreground tabular-nums">{live ? `Reviewing for ${took}` : done ? `Took ${took}` : `${reviewer.word} after ${took}`}</span>
+        <span className="min-w-0 flex-1 truncate text-faint-foreground tabular-nums">{reviewTime(reviewer, now)}</span>
         {live && (
           <Button size="xs" variant="ghost" data-slot="worker-review-end" onClick={onEnd} className="text-row-foreground hover:text-foreground">
             <X />

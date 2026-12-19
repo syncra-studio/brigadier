@@ -1,13 +1,15 @@
 // Two of the composer rail's items, after the desktop's: Live work (workers/strip.tsx) and the session's notices
 // (session/notices.tsx, components/composer/rail.tsx's NoticeRow) [D104].
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
-import type { SetupStep } from "../../../app/shared/thread";
-import { onHand } from "../../../app/shared/workers";
+import type { Item, SetupStep } from "../../../app/shared/thread";
+import { jobName } from "../../../app/shared/rows";
+import { liveBackground, onHand, pauseResumeTargets, stripWords, subagentItems, subagentOf } from "../../../app/shared/workers";
 import { ChevronRight, ExclamationMarkCircle, Info, Warning, X } from "../../../app/ui/src/icons";
+import { Terminal } from "../../../app/ui/src/icons/thread";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
-import { thread } from "../mac/mac";
+import { lists, thread } from "../mac/mac";
 import { macNow, quiet, quietOn } from "../link";
 import { store } from "../../../app/shared/store";
 import { sheet } from "../sheets/open";
@@ -17,31 +19,36 @@ import { Link } from "./parts";
 import type { Mac } from "../../modules/link";
 import { type Status, useStanding } from "../macs/Macs";
 import { actOn, type How } from "../workers/act";
-import { useWorkers, waiting, type Worker, WorkerLine } from "../workers/Workers";
+import { useWorkers, type Worker, WorkerLine } from "../workers/Workers";
 
-/** Session `id`'s workers at work or waiting, oldest first, as the strip lists them; none, no strip. */
-export const useLiveWork = (id: string) => useWorkers(id).filter(onHand).reverse();
+type Agent = Extract<Item, { kind: "childAgent" }>;
+type Job = ReturnType<typeof liveBackground>[number];
+/** One thing at work in the strip: a worker or review, a running subagent, a background command or watch. */
+export type Live = { kind: "worker"; worker: Worker } | { kind: "subagent"; agent: Agent } | { kind: "background"; job: Job };
 
-// shortcut: a copy of the desktop's stripWords (workers/strip.tsx); move it to app/shared/workers.ts with the next main merge.
-/** "2 workers working · 1 waiting · 1 paused": the first count names them, zeros are left out. */
-function stripWords(workers: readonly Worker[]): string {
-  const held = workers.filter(waiting).length;
-  const paused = workers.filter((worker) => worker.kind === "paused").length;
-  const counts = [[workers.length - held - paused, "working"], [held, "waiting"], [paused, "paused"]] as const;
-  return counts
-    .filter(([count]) => count > 0)
-    .map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "worker" : "workers"} ${word}` : `${count} ${word}`))
-    .join(" · ");
+/** Session `id`'s live work, as the desktop's strip: its workers and reviews on hand, its running subagents, its and their background jobs; none, no strip. */
+export function useLiveWork(id: string): Live[] {
+  const workers = useWorkers(id);
+  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  const items = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.items : undefined));
+  return useMemo(
+    () => [
+      ...workers.filter(onHand).map((worker) => ({ kind: "worker" as const, worker })),
+      ...subagentItems(items, true).map((agent) => ({ kind: "subagent" as const, agent })),
+      ...liveBackground(rows, id).map((job) => ({ kind: "background" as const, job })),
+    ],
+    [workers, items, rows, id],
+  );
 }
 
 /**
- * Live work, as the desktop's strip: a lone worker is its own row, with Pause or Resume and End; more are counted on
- * one line. A tap opens the Workers sheet, the phone's Workers tab, with Pause all and End all.
+ * Live work, as the desktop's strip: a lone worker, review, subagent or background job is its own row (a worker with
+ * Pause or Resume and End, under review only End review); more are counted on one line. A tap opens the Workers
+ * sheet, the phone's Workers tab, with Pause all and End all, or Background for jobs alone.
  */
-export function LiveWork({ id, workers }: { id: string; workers: readonly Worker[] }) {
+export function LiveWork({ id, workers: live }: { id: string; workers: readonly Live[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const open = () => sheet.set({ id, kind: "workers" });
   const act = (how: How, ids: readonly string[]) => {
     setBusy(true);
     setError(null);
@@ -50,17 +57,32 @@ export function LiveWork({ id, workers }: { id: string; workers: readonly Worker
       if (!reply.ok) setError(failure(reply));
     });
   };
-  const lone = workers.length === 1 ? workers[0]! : null;
+  const { ordered, reviewOf } = pauseResumeTargets(live.flatMap((each) => (each.kind === "worker" ? [each.worker] : [])));
+  const agents = live.flatMap((each) => (each.kind === "subagent" ? [each.agent] : []));
+  const jobs = live.flatMap((each) => (each.kind === "background" ? [each.job] : []));
+  const count = ordered.length + agents.length + jobs.length;
+  const words = stripWords(ordered, agents.map(subagentOf), jobs);
+  const worker = ordered[0];
+  const agent = agents[0];
+  const job = jobs[0];
+  const background = () => sheet.set({ id, kind: "background" });
+  const row = (label: string, glyph: React.ReactNode, onPress: () => void) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}, show`} onPress={onPress} style={({ pressed }) => [st.workersRow, pressed && { opacity: 0.7 }]}>
+      {glyph}
+      <Text style={st.workersWords} numberOfLines={1}>{label}</Text>
+      <ChevronRight width={14} height={14} color={color.mutedForeground} />
+    </Pressable>
+  );
   return (
     <View accessibilityLabel="Live work">
-      {lone ? (
-        <WorkerLine compact worker={lone} busy={busy} onOpen={open} onAct={(how) => act(how, [lone.id])} />
+      {count === 1 && worker ? (
+        <WorkerLine compact worker={worker} review={reviewOf.get(worker.id)} busy={busy} onOpen={() => sheet.set({ id, kind: "workers", worker: worker.id })} onAct={(how, target) => act(how, [target])} />
+      ) : count === 1 && agent ? (
+        <WorkerLine compact worker={subagentOf(agent)} onOpen={() => sheet.set({ id, kind: "workers", agent: agent.id })} />
+      ) : count === 1 && job ? (
+        row(jobName(job) || (job.pid === 0 ? "Watching in background" : "Running in background"), <Terminal width={16} height={16} color={color.mutedForeground} />, background)
       ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${stripWords(workers)}, show them`} onPress={open} style={({ pressed }) => [st.workersRow, pressed && { opacity: 0.7 }]}>
-          <TeamGlyph className="size-4" />
-          <Text style={st.workersWords} numberOfLines={1}>{stripWords(workers)}</Text>
-          <ChevronRight width={14} height={14} color={color.mutedForeground} />
-        </Pressable>
+        row(words, <TeamGlyph className="size-4" />, ordered.length + agents.length > 0 ? () => sheet.set({ id, kind: "workers" }) : background)
       )}
       {error ? <View style={st.error}><ErrorLine error={error} /></View> : null}
     </View>

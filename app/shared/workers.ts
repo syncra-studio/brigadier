@@ -1,7 +1,8 @@
 // The words a session's workers and subagents read in, for both apps [D58].
+import { maskEmails } from "./accounts";
 import type { Item, Progress } from "./thread";
-import type { WorkerStateKind } from "./rows";
-import { actionWords, toolObject, VERBS } from "./words";
+import { isActiveBackground, type Job, type Row, type WorkerRow, type WorkerStateKind } from "./rows";
+import { actionWords, duration, toolObject, VERBS } from "./words";
 
 /** A worker as a sentence names it: its name, and its state's kind and word ("Needs you"). */
 type Named = { name: string; kind: WorkerStateKind; word: string };
@@ -167,4 +168,187 @@ export function subagentOf(item: Extract<Item, { kind: "childAgent" }>) {
   const held = item.progress === "running" && liveStep(item.log)?.progress === "pending";
   const [kind, word] = SUBAGENT_STATES[held ? "pending" : item.progress];
   return { id: item.id, name: item.title?.split(/\s+/).filter(Boolean).slice(0, 3).join(" ") || "A subagent", brief: item.title || undefined, kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined, now: lastStep(item.log) };
+}
+
+/** One worker as both apps draw it. `word` is its state in a word or two ("Needs you", "Limit until 15:10"). */
+export type Worker = {
+  id: string;
+  name: string;
+  kind: WorkerStateKind;
+  word: string;
+  /** Rust's state for its session: its live line goes by it [D170]. */
+  state?: string;
+  /** What it does right now while it works ("Running pnpm build", "Thinking…"), else its state word. */
+  now?: string;
+  startedAt: number;
+  /** When its CLI last said anything, for a finished one's "4m ago". */
+  lastAt?: number;
+  /** When its log last changed: a held block's quiet clock starts again [D552]. */
+  heardAt?: number;
+  added?: number;
+  removed?: number;
+  /** The provider adapter's id, for its mark in the Agents header. */
+  backend?: string;
+  model?: string;
+  brief?: string;
+  /** What routing picked for it [D3018]. */
+  receipt?: string;
+  /** What its review does now, or did, or why it didn't run. */
+  review?: string;
+  /** Its review runs: its line is the row's one line [D60]. */
+  reviewing?: boolean;
+  /** A reviewer: the worker it reviews [D48]. */
+  reviews?: string;
+  /** What its parent asked for, where that isn't what ran [D2037]. */
+  asked?: string;
+  /** Why it runs on that, in a line [D2037]. */
+  why?: string;
+  /** A folder chat's worker: the repos it claimed [D494]. */
+  repos?: string[];
+  /** Rust's line under its name in the list, finished or not [D384]. */
+  note?: string;
+};
+
+type WorkerListRow = Pick<Row, "id" | "title" | "state" | "updated" | "backend"> & { worker: WorkerRow };
+
+/** A worker's list row as a worker; `nowOf`, its newest call in words, where the app has them. */
+export const asWorker = (row: WorkerListRow, nowOf?: (now: NonNullable<WorkerRow["now"]>) => string): Worker => ({
+  id: row.id,
+  name: row.title,
+  kind: row.worker.kind,
+  state: row.state,
+  word: row.worker.word,
+  startedAt: row.worker.started,
+  // When it last said anything: its last turn's end, else its row's last change (a paused one).
+  lastAt: row.worker.ended ?? row.updated,
+  heardAt: row.updated,
+  backend: row.backend,
+  model: row.worker.model,
+  brief: row.worker.brief,
+  receipt: row.worker.receipt ? maskEmails(row.worker.receipt) : row.worker.receipt,
+  review: row.worker.review ?? undefined,
+  reviewing: row.worker.reviewing ?? undefined,
+  reviews: row.worker.reviews ?? undefined,
+  asked: row.worker.asked ?? undefined,
+  why: row.worker.why ?? undefined,
+  added: row.worker.added ?? undefined,
+  removed: row.worker.removed ?? undefined,
+  repos: row.worker.repos,
+  note: row.worker.note ?? undefined,
+  // While its review runs, that is what it does [D60].
+  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now && nowOf ? nowOf(row.worker.now) : undefined,
+});
+
+const isWorker = <R extends { worker?: WorkerRow | null }>(row: R): row is R & { worker: WorkerRow } => Boolean(row.worker);
+
+/** Session `parent`'s own workers, reviewers included, oldest first. */
+export const workersOf = (rows: readonly (Omit<WorkerListRow, "worker"> & { worker?: WorkerRow | null })[], parent: string, nowOf?: (now: NonNullable<WorkerRow["now"]>) => string) =>
+  rows.filter(isWorker).filter((row) => row.worker.parent === parent).map((row) => asWorker(row, nowOf)).toSorted((a, b) => a.startedAt - b.startedAt);
+
+/** The workers under a session, theirs too, oldest first, each with its row. */
+export function familyOf<R extends { id: string; worker?: WorkerRow | null }>(rows: readonly R[], id: string): (R & { worker: WorkerRow })[] {
+  const workers = rows.filter(isWorker);
+  const under = new Set([id]);
+  // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
+  for (const parent of under) for (const row of workers) if (row.worker.parent === parent) under.add(row.id);
+  under.delete(id);
+  return workers.filter((row) => under.has(row.id)).toSorted((a, b) => a.worker.started - b.worker.started);
+}
+
+/** Worker `id`'s reviewers, oldest first: Rust's `reviews` on each reviewer's row names whose it is [D48]. */
+export const reviewersOf = <R extends { worker?: WorkerRow | null }>(rows: readonly R[], id: string) =>
+  rows.filter(isWorker).filter((row) => row.worker.reviews === id).toSorted((a, b) => a.worker.started - b.worker.started);
+
+/** Whether it waits rather than works: for the user, a limit to reset, or the message that continues it. */
+export const waiting = (worker: { kind: WorkerStateKind }) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";
+
+/** "4m ago": how long since a finished worker's CLI last said anything. */
+export function ago(at: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+type StripWorker = { id: string; kind: WorkerStateKind; reviews?: string; startedAt: number };
+
+/**
+ * The strip's workers and its Pause all: those on hand, oldest first, a review of one of them in that worker's row
+ * (`reviewOf`) and no Pause for it; Pause all pauses those at work or waiting, else Resume all resumes the paused.
+ */
+export function pauseResumeTargets<W extends StripWorker>(workers: readonly W[]) {
+  const live = workers.filter(onHand).toSorted((a, b) => a.startedAt - b.startedAt);
+  const regular = live.filter((worker) => !reviewer(worker));
+  const reviewOf = new Map(live.filter((worker) => regular.some((each) => each.id === worker.reviews)).map((worker) => [worker.reviews!, worker]));
+  const reviews = live.filter((worker) => reviewer(worker) && !reviewOf.has(worker.reviews!));
+  const pausable = regular.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
+  const paused = regular.filter((worker) => worker.kind === "paused").map((worker) => worker.id);
+  const resuming = pausable.length === 0;
+  return { regular, reviewOf, ordered: [...regular, ...reviews], resuming, toggled: resuming ? paused : pausable };
+}
+
+/** "2 workers working · 1 waiting · 1 review · 2 subagents working · 1 watch · 1 background command": zeros are left out. */
+export function stripWords(workers: readonly { kind: WorkerStateKind; reviews?: string }[], subagents: readonly { word: string }[] = [], background: readonly Pick<Job, "pid">[] = []): string {
+  const regular = workers.filter((worker) => !reviewer(worker));
+  const reviews = workers.filter(reviewer);
+  const stuck = subagents.filter((subagent) => subagent.word === "Waiting").length;
+  const helpers = ([[subagents.length - stuck, "working"], [stuck, "waiting"]] as const).filter(([count]) => count > 0);
+  const held = regular.filter(waiting).length;
+  const paused = regular.filter((worker) => worker.kind === "paused").length;
+  const reviewHeld = reviews.filter(waiting).length;
+  const reviewCounts = ([[reviews.length - reviewHeld, ""], [reviewHeld, "waiting"]] as const).filter(([count]) => count > 0);
+  const watches = background.filter((job) => job.pid === 0).length;
+  const commands = background.length - watches;
+  const counts = [
+    [regular.length - held - paused, "working"],
+    [held, "waiting"],
+    [paused, "paused"],
+  ] as const;
+  return [
+    ...counts.filter(([count]) => count > 0).map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "worker" : "workers"} ${word}` : `${count} ${word}`)),
+    ...reviewCounts.map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "review" : "reviews"}${word ? ` ${word}` : ""}` : `${count} ${word}`)),
+    ...helpers.map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "subagent" : "subagents"} ${word}` : `${count} ${word}`)),
+    ...(watches > 0 ? [`${watches} ${watches === 1 ? "watch" : "watches"}`] : []),
+    ...(commands > 0 ? [`${commands} ${commands === 1 ? "background command" : "background commands"}`] : []),
+  ].join(" · ");
+}
+
+type Agent = Extract<Item, { kind: "childAgent" }>;
+/** A thread's subagent rows (not a moved one's old row); `live`, only those still running, oldest first. */
+export const subagentItems = (items: readonly Item[] | undefined, live = false): Agent[] =>
+  (items ?? []).filter((item): item is Agent => item.kind === "childAgent" && !item.hidden && (!live || item.progress === "pending" || item.progress === "running"));
+
+/** A row's CLI watches as jobs with no process of their own. */
+export const watchesOf = (row: Pick<Row, "watches"> | undefined): Job[] =>
+  (row?.watches ?? []).map(({ started, ...watch }) => ({ ...watch, ...(started === null ? {} : { started }), pid: 0, start_us: 0, ports: [], apps: [] }));
+
+/** A session's live background: its own commands and watches, then those of its workers on hand, theirs too. */
+export function liveBackground<R extends Pick<Row, "id" | "background" | "watches"> & { worker?: WorkerRow | null }>(rows: readonly R[], id: string) {
+  const jobs = (row: R | undefined) => [...(row?.background ?? []).filter(isActiveBackground), ...watchesOf(row)];
+  return [
+    ...jobs(rows.find((row) => row.id === id)).map((job) => ({ ...job, session: id, owner: null })),
+    ...familyOf(rows, id)
+      .filter((row) => onHand(row.worker))
+      .flatMap((row) => jobs(row).map((job) => ({ ...job, session: row.id, owner: row }))),
+  ];
+}
+
+/**
+ * A worker's thread as its view draws it: its brief, the first message it was sent, shown on its own; the rest
+ * without the messages its reviewers' findings reached it in, which are in their review blocks.
+ */
+export function workerThread(items: readonly Item[], reviewers: ReadonlySet<string>) {
+  const brief = items.find((item) => item.kind === "message" && item.role === "user");
+  return { brief, rest: items.filter((item) => item !== brief && !(item.kind === "message" && item.from && reviewers.has(item.from))) };
+}
+
+/** A review's own rows: its brief is the review's ask, not its work. */
+export const reviewWork = (items: readonly Item[]) => items.filter((item) => !(item.kind === "message" && item.role === "user"));
+
+/** A review's line after its model: "Reviewing for 1m 2s" while it runs, then "Took 3m", or "Stopped after 3m". */
+export function reviewTime(reviewer: Pick<Worker, "kind" | "word" | "startedAt" | "lastAt">, now: number): string {
+  const live = onHand(reviewer);
+  const took = duration((live ? now : (reviewer.lastAt ?? now)) - reviewer.startedAt);
+  return live ? `Reviewing for ${took}` : FINISHED_KINDS.has(reviewer.kind) ? `Took ${took}` : `${reviewer.word} after ${took}`;
 }
