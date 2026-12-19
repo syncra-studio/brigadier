@@ -46,21 +46,24 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
   const going = useRef(false);
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
   const blocked = rewindBlocked(row);
-  // The agent works: its turn stops first, as the desktop's Edit does; the preview is read again as it ends.
+  // The agent works: its turn stops first, as the desktop's Edit does, unless the rewind waits anyway; the preview is
+  // read once it has ended.
+  const [stopping, setStopping] = useState(() => !!row?.running && !was && !blocked);
   useEffect(() => {
-    if (row?.running && !was) void run(["stop", id]).then((reply) => !reply.ok && setError(why(reply)));
+    if (stopping) void run(["stop", id]).then((reply) => !reply.ok && (setStopping(false), setError(why(reply))));
   }, []);
+  const waiting = stopping && !!row?.running;
   // Moved on by a refused rewind: what it was shown may be stale, so it's read again before another try.
   const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (going.current) return;
+    if (going.current || waiting) return;
     let live = true;
     setPreview(null);
     setRestore(false);
     setAway(false);
     void run(["rewind", id, cid, "--preview"]).then((reply) => live && (reply.ok ? setPreview(previewOf(reply)) : unreachable(reply) ? setAway(true) : setError(why(reply))));
     return () => void (live = false);
-  }, [turns, tries]);
+  }, [turns, tries, waiting]);
   // The choice of a try whose answer was lost: Try again sends it under the same id, preview or none, as Rust answers
   // a rewind already done as done.
   const [lost, setLost] = useState<boolean | null>(was?.restore ?? null);

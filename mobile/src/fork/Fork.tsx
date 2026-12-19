@@ -64,9 +64,6 @@ export function Fork({ id, at, onForked, onClose }: { id: string; at?: string; o
     }
     void go(offer.default, choice);
   };
-  if (picking && agents) {
-    return <ModelSheet groups={agents} value={choiceOf(row) ?? { provider: current, model: "", effort: null }} accounts={null} onPick={(choice) => void another(choice)} onClose={() => setPicking(false)} />;
-  }
   const end = (place: string) => (going === place ? <Spinning /> : undefined);
   return (
     <Sheet fit title="Fork chat from here" onClose={onClose}>
@@ -85,6 +82,8 @@ export function Fork({ id, at, onForked, onClose }: { id: string; at?: string; o
         <Spinning words="Checking this answer" />
       )}
       <ErrorLine error={error} xs />
+      {/* Over this sheet, which stays, as a confirm is (Sheet's asks.Host): its pick goes once it has gone. */}
+      {picking && agents ? <ModelSheet groups={agents} value={choiceOf(row) ?? { provider: current, model: "", effort: null }} accounts={null} onPick={(choice) => void another(choice)} onClose={() => setPicking(false)} /> : null}
     </Sheet>
   );
 }
