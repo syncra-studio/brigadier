@@ -56,7 +56,7 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
 }
 
 /** Where a tab opens on iPhone ("ref": a PR named in full, on the PR page); null means desktop-only. */
-function destination(id: string, tab: SessionTab & { scope?: string | null }): Open | "live" | "terminal" | "ref" | null {
+function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | "ref" | null {
   const target = tab.target ?? undefined;
   switch (tab.kind) {
     case "browser": return "live";
@@ -123,7 +123,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
       });
       return;
     }
-    if (to === "ref") return launch(() => openPr(macNow(), tab.target!));
+    if (to === "ref") return launch(() => (sheet.set(null), openPr(macNow(), tab.target!)));
     if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
     if (to.kind === "device" || to.kind === "mockup") return launch(() => sheet.set({ ...to, id }));
     inSheet(to);
