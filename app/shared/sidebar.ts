@@ -30,7 +30,7 @@ export function nest<R extends SideRow>(rows: R[], folders: Folder[], within: (r
     [
       ...folders.filter((each) => at(each.parent) === parent).map((folder): Entry<R> => {
         const entries = level(folder.id);
-        return { folder, entries, rows: deep(entries).toSorted(byLastSend) };
+        return { folder, entries, rows: deep(entries).sort(byLastSend) };
       }),
       ...rows.filter((row) => at(within(row)) === parent).map((row): Entry<R> => ({ row })),
     ].sort((a, b) => keyOf(b) - keyOf(a));
@@ -42,7 +42,7 @@ export function pluck<R extends SideRow>(entries: Entry<R>[], out: FolderEntry<R
   return entries.flatMap((each): Entry<R>[] => {
     if (!each.folder) return [each];
     const inner = pluck(each.entries, out);
-    const kept = { ...each, entries: inner, rows: deep(inner).toSorted(byLastSend) };
+    const kept = { ...each, entries: inner, rows: deep(inner).sort(byLastSend) };
     if (!each.folder.pinned) return [kept];
     out.push(kept);
     return [];
@@ -94,12 +94,12 @@ const ownedBy = <R, P extends SideProject>(slide: Slide<R, P>, folder: Folder) =
  * the Projects view with Chats and each project a group), Snoozed at the foot.
  */
 export function lay<R extends SideRow, P extends SideProject>(each: Slide<R, P>, active: string | null, more: readonly string[], seen: Seen<R, P>): Lay<R, P> {
-  const sorted = each.rows.toSorted(byLastSend);
+  const sorted = [...each.rows].sort(byLastSend);
   // In the Projects view a waiting run stays in the Scheduled folder, unless that's hidden or it's in a folder of its own.
   const inScheduled = (row: R) => each.space?.view === "projects" && row.schedule && !seen.within(row) && !each.space.hidden_live?.includes("runs");
   const unpinned = sorted.filter((row) => !row.pinned && !inScheduled(row));
   // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
-  const snoozed = unpinned.filter((row) => row.snoozed).toSorted((a, b) => a.snoozed! - b.snoozed!);
+  const snoozed = unpinned.filter((row) => row.snoozed).sort((a, b) => a.snoozed! - b.snoozed!);
   const rest = unpinned.filter((row) => !row.snoozed);
   // Every folder stands at the space's top, a pinned one, however deep, among the pinned; what's below has the chats in none.
   const own = seen.folders.filter((folder) => ownedBy(each, folder));
