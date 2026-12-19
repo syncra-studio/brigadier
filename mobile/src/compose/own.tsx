@@ -48,11 +48,10 @@ export function useOwn(id: string, on: boolean, openPlus: () => void) {
     else runs[own.name]();
     return true;
   };
-  /** A listed command typed whole at the message's start goes as its chip (`typedChip`), never dead text. The caller
-   * puts the chips back as they were if the send didn't take the field. */
-  const chip = (words: string, commands: Command[], named: { current: Named[] }) => {
+  /** The field's chips with a listed command typed whole at the message's start as its chip (`typedChip`), never dead text. */
+  const chip = (words: string, commands: Command[], named: Named[]): Named[] => {
     const found = typedChip(words, commands);
-    if (found && !named.current.some((each) => each.label === found.label)) named.current = [...named.current, found];
+    return found && !named.some((each) => each.label === found.label) ? [...named, found] : named;
   };
   return { rows, pick, typed, chip };
 }

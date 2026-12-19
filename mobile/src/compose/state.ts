@@ -67,7 +67,7 @@ const askOn = (pk: string): Runner => (args) =>
  * slot is the Mac's.
  */
 function chipsOf(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
-  const state = chipState(uncertain.heldChips, run);
+  const state = chipState(uncertain.heldChips, run, false);
   uncertain.onChipsBack(state.back);
   return { ...state, writing: new Map<string, { path: string; range: CommentRange; text: string }>() };
 }

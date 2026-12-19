@@ -95,7 +95,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   // A saved pick is a wish, not a lock: one gone or out of room falls back to another agent, as on the desktop.
   const sameLogin = (provider: string, each: string | null | undefined) => (each == null ? each : accountId(accounts.find((agent) => agent.name === provider), each));
   const { preferred, model: choice, agent, badPick } = startChoice({
-    groups, freshOf: () => fresh, pinned: picked, saved: keepsLocal ? null : saved, project, last, sameLogin, available: availableProvider,
+    groups, freshOf: () => fresh, pinned: picked, saved: keepsLocal ? null : saved, project, last, sameLogin, available: availableProvider, chosen: override?.provider,
     accountFor: (provider) => (override?.provider === provider ? (override.account ?? "") : provider === defaultAgent ? defaultAccount : undefined),
   });
   const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);

@@ -110,9 +110,10 @@ export function chipWrites(run: (args: string[]) => Promise<Record<string, any>>
 /**
  * What waits above each session's composer for the agent, as Rust keeps it (`chips <id>`), for both apps [D1019,
  * D1174]: added here at once (a refusal takes it away again), dropped by hand, taken by a message, given back with
- * one. `held`: the chips of a message kept here unsettled (uncertain.ts), which a read leaves to it.
+ * one. `held`: the chips of a message kept here unsettled (uncertain.ts), which a read leaves to it. `resync`: chips
+ * shown here that Rust lacks are told again (the desktop's); else (the phone's) a read keeps only those still being added.
  */
-export function chipState(held: (session: string) => ReadonlySet<string>, run: (args: string[]) => Promise<Record<string, any>>) {
+export function chipState(held: (session: string) => ReadonlySet<string>, run: (args: string[]) => Promise<Record<string, any>>, resync = true) {
   const chips = store<ReadonlyMap<string, readonly Chip[]>>(new Map());
   const { tell, written } = chipWrites(run);
   // Taken by a message or dropped by hand while the app runs: a read doesn't bring them back.
@@ -136,8 +137,9 @@ export function chipState(held: (session: string) => ReadonlySet<string>, run: (
       const theirs = saved.filter((chip): chip is Chip => chip.kind !== "tool");
       const keep = held(session);
       withheld.set(session, theirs.filter((chip) => keep.has(chip.id)));
-      put(session, [...theirs.filter((chip) => !gone.has(chip.id) && !keep.has(chip.id) && !now.some((each) => each.id === chip.id)), ...now]);
-      for (const chip of now) if (!adding.has(chip.id) && !theirs.some((each) => each.id === chip.id)) void tell(session, ["add", JSON.stringify(chip)]);
+      const mine = resync ? now : now.filter((chip) => adding.has(chip.id));
+      put(session, [...theirs.filter((chip) => !gone.has(chip.id) && !keep.has(chip.id) && !mine.some((each) => each.id === chip.id)), ...mine]);
+      if (resync) for (const chip of now) if (!adding.has(chip.id) && !theirs.some((each) => each.id === chip.id)) void tell(session, ["add", JSON.stringify(chip)]);
       const stale = saved.filter((chip) => chip.kind === "tool" || dropped.has(chip.id)).map((chip) => chip.id);
       if (stale.length > 0) void tell(session, ["drop", ...stale]);
     });
@@ -172,11 +174,12 @@ export function chipState(held: (session: string) => ReadonlySet<string>, run: (
   };
   /**
    * Saved now, after the writes on their way, before Rust takes a refused new chat back [C80]: each chip shown here is
-   * added again (one Rust has is no change), so a write that failed fails here. `also`: more writes with them.
+   * added again (one Rust has is no change), so a write that failed fails here; without `resync`, only the writes on
+   * their way (a refused one took its chip away). `also`: more writes with them.
    */
   const flush = async (session: string, also: Promise<Record<string, any>>[] = []) => {
     await written(session);
-    const writes = [...of(session).map((chip) => tell(session, ["add", JSON.stringify(chip)])), ...also];
+    const writes = [...(resync ? of(session).map((chip) => tell(session, ["add", JSON.stringify(chip)])) : []), ...also];
     return (await Promise.all(writes)).find((reply) => reply.ok === false) ?? {};
   };
   return { chips, of, load, add, drop, leave, back, tell, written, flush };

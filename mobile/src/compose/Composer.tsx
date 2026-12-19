@@ -33,7 +33,7 @@ import { QueueCard } from "./Queue";
 import { RailCard, useRail } from "./Rail";
 import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
 import { spliceAt, useMic } from "./Mic";
-import { sendActions } from "./send";
+import { sendActions, toOf } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
@@ -83,7 +83,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const words$ = useRef(words);
   const cursor = useRef(words.length);
   const { menu, setMenu, opened, setOpened, look: menuAt, splice } = useMenu(words$);
-  const [to, setTo] = useState<To | null>(null);
+  // A reopened edit's To comes back with it, as the desktop's [D3050].
+  const [to, setTo] = useState<To | null>(() => toOf(edits.get(id)?.to));
   const [toSending, setToSending] = useState(false);
   const toLost = useSyncExternalStore(mac.lostTo.store.subscribe, () => mac.lostTo.of(id));
   useEffect(() => {
@@ -93,8 +94,10 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const toWorker = to && { id: to.id, name: toRow?.title || to.name };
   const toGone = to !== null && !toRow;
   const worker = Boolean(row?.worker);
-  const fieldParts = (w: string) => (escaped$.current ? ["", ...partsOf(w, named$.current)] : partsOf(w, named$.current));
+  const fieldParts = (w: string, chips = named$.current) => (escaped$.current ? ["", ...partsOf(w, chips)] : partsOf(w, chips));
   const partsNow = () => fieldParts(words$.current);
+  /** What Send takes: the field, a listed command typed whole as its chip, the field's own chips untouched. */
+  const sentParts = () => fieldParts(words$.current, own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$.current));
   const shell = !worker && !toWorker && shellLine(fieldParts(words)) !== null;
   const empty = isEmpty({ parts: shell ? [words.slice(1)] : fieldParts(words), attachmentIds: fileTiles.filter((each) => files.all.get(each)?.state !== "failed") });
   const keep = (parts: Draft["parts"]) => drafts.keepDraft(run, id, { parts, attachmentIds: [...tilesNow()] });
@@ -224,18 +227,13 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.backend, target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
-  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
+  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
   const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions(scope);
   const submit = (other: boolean) => {
     const reached = sendOn(connected);
     // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
     if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
-    const before = named$.current;
-    own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$);
-    const chipped = named$.current;
     (reached === connected ? submitAs : sendActions({ ...scope, connected: false }).submit)(other);
-    // Not sent (held, refused, or waiting on the Mac), the field's chips are as they were.
-    if (named$.current === chipped) named$.current = before;
   };
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
