@@ -12,9 +12,8 @@ const REPLY: usize = 2_000;
 const REASONING: usize = 800;
 const REPORT: usize = 1_200;
 const LONG_FACT: usize = 5_000;
-/// History's verbatim ceilings per message, (user or peer, assistant, worker report): lean, and on
-/// a large window.
-const VERBATIM: [(usize, usize, usize); 2] = [(8_000, 4_000, 3_000), (24_000, 12_000, 8_000)];
+/// History's verbatim ceilings per message: user or peer, assistant, worker report.
+const VERBATIM: (usize, usize, usize) = (8_000, 4_000, 3_000);
 
 fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -167,10 +166,10 @@ impl Facts {
 
 /// Renders the conversation as per-turn blocks, capturing each turn's opening message (the user's,
 /// another session's or a worker's report), the assistant's reasoning and final reply for depth-1
-/// overflow. `big`: a large window, whose history keeps longer messages whole.
-pub(super) fn blocks(spec: &Spec, p: &Past, big: bool) -> Vec<TurnBlock> {
+/// overflow.
+pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
     let id = spec.id.as_str();
-    let (user_max, agent_max, worker_max) = VERBATIM[usize::from(big)];
+    let (user_max, agent_max, worker_max) = VERBATIM;
     let starts = super::super::pointers::conversations(p);
     let stretch = |at: &str| {
         starts

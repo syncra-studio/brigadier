@@ -253,7 +253,7 @@ pub trait Adapter: Sync {
         false
     }
     /// Compactions before rebirth: 0 under skeleton renewal (mid-turn auto-compaction stays on as
-    /// a safety net, renewing only past the line again: `rebirth::step`), or 2 in legacy note mode.
+    /// a safety net whose one compaction renews at once: `rebirth::step`), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
         if crate::handoff::skeleton::on() { 0 } else { 2 }
     }

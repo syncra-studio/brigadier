@@ -365,8 +365,7 @@ pub fn build(
             ahead,
             was: was.as_deref(),
         };
-        let window = room::window(spec, f, to, model);
-        return Ok(skeleton::packet(spec, f, &p, &ctx, room, window));
+        return Ok(skeleton::packet(spec, f, &p, &ctx, room));
     }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {

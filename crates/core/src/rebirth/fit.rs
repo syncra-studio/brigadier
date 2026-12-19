@@ -8,11 +8,8 @@ use serde_json::Value;
 /// A model's window and the price cliff its adapter declares, each where known: the lines' inputs.
 pub type Fit = (Option<u64>, Option<u64>);
 
-/// A window this large holds a heavy turn longer before renewing pays (bench/quota ceiling sweep).
-pub(super) const LARGE: u64 = 500_000;
-
 /// The line a conversation is compacted or reborn at, after a turn ends: 120k tokens (or 60% of a
-/// smaller window), 450k on a large one, for skeleton renewal; 200k / 70% for the legacy note;
+/// smaller window) for skeleton renewal; 200k / 70% for the legacy note;
 /// never past 85% of a price cliff. `BRIGADIER_REBIRTH_AT` overrides it for drills.
 pub fn threshold((window, cliff): Fit) -> u64 {
     let at = std::env::var("BRIGADIER_REBIRTH_AT").ok();
@@ -23,7 +20,6 @@ pub fn threshold((window, cliff): Fit) -> u64 {
         _ if !crate::handoff::skeleton::on() => {
             window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
         }
-        Some(LARGE..) => 450_000,
         w => w.map_or(120_000, |w| (w / 10 * 6).min(120_000)),
     };
     cliff.map_or(t, |c| t.min(c * 85 / 100))
@@ -35,17 +31,12 @@ pub fn ceiling(window: Option<u64>) -> u64 {
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
-/// past the line: the line plus 45k, 150k on a large window (never above 85% of the window), for
+/// past the line: the line plus 45k (never above 85% of the window), for
 /// skeleton renewal, or 1.2 × line (never above 90%) for legacy mode; always under 95% of a price cliff.
 pub fn ceiling_at(fit: Fit) -> u64 {
     let (t, (window, cliff)) = (threshold(fit), fit);
-    let grow = if window >= Some(LARGE) {
-        150_000
-    } else {
-        45_000
-    };
     let (c, most) = match crate::handoff::skeleton::on() {
-        true => ((t + grow).max(t / 5 * 6), window.map(|w| w / 20 * 17)),
+        true => ((t + 45_000).max(t / 5 * 6), window.map(|w| w / 20 * 17)),
         false => (t / 5 * 6, window.map(|w| w / 10 * 9)),
     };
     let caps = most.into_iter().chain(cliff.map(|c| c / 20 * 19));
@@ -53,16 +44,14 @@ pub fn ceiling_at(fit: Fit) -> u64 {
 }
 
 /// The ceiling a launch of `spec` on `b` gets, by its model's (or the list's default's) window and
-/// cliff: the window its CLI last reported for that model, else its list's, else a large one, as
-/// each CLI caps its own compaction at its model's real window.
+/// cliff: the window its CLI last reported for that model, else its list's, as each CLI caps its
+/// own compaction at its model's real window; none known, the line plus 45k.
 pub fn net(spec: &Spec, b: &str) -> u64 {
     let model = adapters::get(b).and_then(|a| a.runs(spec));
     let row = listed(spec, b, model.as_deref()).unwrap_or_default();
     let m = model.as_deref().or(row["id"].as_str()).unwrap_or_default();
-    let w = seen(spec, b)
-        .or(row["window"].as_u64())
-        .unwrap_or(1_000_000);
-    ceiling_at((Some(w), adapters::cliff(b, m)))
+    let w = seen(spec, b).or(row["window"].as_u64());
+    ceiling_at((w, adapters::cliff(b, m)))
 }
 
 /// The window the session's CLI last reported, while its child runs the model `spec` launches on `b`.
@@ -74,7 +63,7 @@ fn seen(spec: &Spec, b: &str) -> Option<u64> {
 }
 
 /// Base lull ceiling when skeleton lull renewal is active, else None: 85k (or 45% of a smaller
-/// window), 350k on a large one, never past 65% of a price cliff.
+/// window), never past 65% of a price cliff.
 pub(super) fn lull_base((w, cliff): Fit) -> Option<u64> {
     if !crate::handoff::skeleton::on() {
         return None;
@@ -87,10 +76,7 @@ pub(super) fn lull_base((w, cliff): Fit) -> Option<u64> {
     if std::env::var_os("BRIGADIER_REBIRTH_AT").is_some() {
         return None;
     }
-    let base = match w {
-        Some(LARGE..) => 350_000,
-        w => w.map_or(85_000, |w| (w * 45 / 100).min(85_000)),
-    };
+    let base = w.map_or(85_000, |w| (w * 45 / 100).min(85_000));
     Some(cliff.map_or(base, |c| base.min(c * 65 / 100)))
 }
 
