@@ -14,31 +14,16 @@ use super::text::head;
 use super::{Past, note, records};
 use crate::{Spec, fold::Fold};
 
-/// Section budgets in characters, (rules, fact bank, history, live): lean on windows up to 200k,
-/// generous from 500k (a 1M window), in proportion between.
+/// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
 const LEAN: Caps = [10_000, 54_000, 18_000, 6_000];
-const WIDE: Caps = [24_000, 120_000, 64_000, 16_000];
-/// A post-compaction recovery's, and its most in tokens (about 18 KB lean, 54 KB wide).
-const RECOVERY_LEAN: Caps = [6_000, 4_000, 8_000, 8_000];
-const RECOVERY_WIDE: Caps = [16_000, 16_000, 20_000, 10_000];
-const RECOVERY: (usize, usize) = (6_000, 18_000);
+/// A post-compaction recovery's, and its most in tokens (about 18 KB).
+const RECOVERY_CAPS: Caps = [6_000, 4_000, 8_000, 8_000];
+const RECOVERY: usize = 6_000;
 /// What a recovery says when its compaction came while a turn ran, the turn going on after it.
 const MID_TURN: &str = "\nThis compaction came mid-turn, and the turn goes on. Every earlier tool output, and every image or screenshot read before it, is now a one-line receipt below and no longer in context: re-read any file or image you need before you inspect, describe or ask the user about it. Carry on with the active turn's goal, and keep every commitment made in reply to the user's last message.\n";
 /// What fitting never takes a section's cap below: the rules' and live state's core.
 const FLOORS: Caps = [2_000, 0, 0, 1_500];
-/// The window from which history keeps long messages whole.
-const LARGE: u64 = 500_000;
-
-/// `lean` on a window up to 200k, `wide` from 500k, in proportion between.
-fn scale(lean: usize, wide: usize, window: u64) -> usize {
-    let w = (window.clamp(200_000, LARGE) - 200_000) as usize;
-    lean + wide.saturating_sub(lean) * w / 300_000
-}
-
-fn caps(lean: Caps, wide: Caps, window: u64) -> Caps {
-    std::array::from_fn(|i| scale(lean[i], wide[i], window))
-}
 
 /// Skeleton renewal is the default; `BRIGADIER_LEGACY_NOTE=1` opts back into the old summary note.
 pub fn on() -> bool {
@@ -286,14 +271,7 @@ fn render(
 
 /// The full renewal/switch/fork packet for a fresh conversation on a `window`-token model, strictly
 /// fitted to `room` tokens.
-pub(super) fn packet(
-    spec: &Spec,
-    f: &Fold,
-    p: &Past,
-    ctx: &Context<'_>,
-    room: usize,
-    window: u64,
-) -> String {
+pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: usize) -> String {
     let id = spec.id.as_str();
     let minimal = || {
         let tail = if !ctx.pending.is_empty() && !ctx.ahead {
@@ -310,9 +288,8 @@ pub(super) fn packet(
     if room == 0 {
         return minimal();
     }
-    let all = blocks(spec, p, window >= LARGE);
-    let caps = caps(LEAN, WIDE, window);
-    fit(room, caps, |caps| render(spec, f, p, &all, ctx, caps)).unwrap_or_else(minimal)
+    let all = blocks(spec, p);
+    fit(room, LEAN, |caps| render(spec, f, p, &all, ctx, caps)).unwrap_or_else(minimal)
 }
 
 /// What `draw` renders within `room` tokens: history and the fact bank give way first, in
@@ -375,7 +352,7 @@ fn ends(text: &str, max: usize) -> String {
 /// It carries Tier 1 (every rule, kept line and card answer), the fact bank's newest turns, the
 /// user's last turn and the last two turns verbatim, however many worker or session turns came
 /// since, and the live state with its file and check index; at most `RECOVERY`
-/// tokens, scaled to the window, and half the room a fresh hand-off has, so it never fills the
+/// tokens, and half the room a fresh hand-off has, so it never fills the
 /// conversation back up to its next compaction.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let id = spec.id.as_str();
@@ -388,9 +365,8 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
         was: None,
     };
     let b = crate::rebirth::backend(spec, f);
-    let window = super::room::window(spec, f, b, None);
     let room = super::room::room(spec, f, b, None, "") / 2;
-    let all = blocks(spec, p, window >= LARGE);
+    let all = blocks(spec, p);
     let n = all.len().saturating_sub(2);
     let last_user = all.iter().rposition(|b| b.user);
     let range = range(id, p);
@@ -420,9 +396,7 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
             live(spec, f, p, &ctx, live_cap)
         )
     };
-    let most = scale(RECOVERY.0, RECOVERY.1, window);
-    let caps = caps(RECOVERY_LEAN, RECOVERY_WIDE, window);
-    fit(room.min(most), caps, draw).unwrap_or_else(|| {
+    fit(room.min(RECOVERY), RECOVERY_CAPS, draw).unwrap_or_else(|| {
         format!("[Brigadier, after this compaction: `brigadier read {id} --note` shows session {id}'s rules, conversation and live state.]")
     })
 }

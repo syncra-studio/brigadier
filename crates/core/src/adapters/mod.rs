@@ -253,7 +253,7 @@ pub trait Adapter: Sync {
         false
     }
     /// Compactions before rebirth: 0 under skeleton renewal (mid-turn auto-compaction stays on as
-    /// a safety net, renewing only past the line again: `rebirth::step`), or 2 in legacy note mode.
+    /// a safety net whose one compaction renews at once: `rebirth::step`), or 2 in legacy note mode.
     fn compactions(&self) -> u64 {
         if crate::handoff::skeleton::on() { 0 } else { 2 }
     }
@@ -457,16 +457,6 @@ pub fn drive(agent: &str, input: &Value) -> Option<Value> {
     match agent {
         "claude" => claude::hooks::drive(input),
         "codex" => codex::rules::drive(input),
-        _ => None,
-    }
-}
-
-/// The prompt size past which `agent`'s provider bills a whole request of `model` at a higher
-/// rate, as its adapter declares: Brigadier's lines and its CLI's compaction stay under it.
-pub fn cliff(agent: &str, model: &str) -> Option<u64> {
-    match agent {
-        "claude" => claude::models::cliff(model),
-        "codex" => codex::models::cliff(model),
         _ => None,
     }
 }

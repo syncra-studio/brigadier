@@ -126,7 +126,7 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 /// Every launch's own env: its compaction past the ceiling only, as Brigadier's cycle comes first
 /// [D7, D31]: Claude Code compacts (or clears old tool results) at its window less its output
 /// reserve (20k at most) and 13k, so the window is the ceiling plus those (100k at least, its own
-/// floor), held under its model's own: its model's window and price cliff set it [D65 Q13]. No `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: it only lowers that. Its to-do tool on every
+/// floor), held under its model's own: its model's window sets it [D65 Q13]. No `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: it only lowers that. Its to-do tool on every
 /// model, as TodoWrite's whole list (tools-reference) [D104, D116]; its auto memory as the switch
 /// says, `0` even over `autoMemoryEnabled: false` [D2049].
 /// shortcut: the 20k and 13k are Claude Code 2.1.336's (`rVr`, `wKe`); recheck if it fires off C.

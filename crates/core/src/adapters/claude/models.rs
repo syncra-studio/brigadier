@@ -25,11 +25,6 @@ pub const SEEDS: &[super::super::Seed] = &[
     ("review", "opus", None, 30),
 ];
 
-/// Haiku 5.5 bills every token of a request at 5× once its prompt passes 100k (price list).
-pub fn cliff(model: &str) -> Option<u64> {
-    (model == "haiku" || model.starts_with("claude-haiku-5-5")).then_some(100_000)
-}
-
 /// Its models, usage and plan; none where its list can't be read.
 pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
     listed(spec, exe, cwd).unwrap_or_default()

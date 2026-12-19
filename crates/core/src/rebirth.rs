@@ -10,8 +10,8 @@ mod fit;
 
 use crate::fold::Fold;
 use crate::{Spec, adapters, as_run};
-pub use fit::{Fit, ceiling, ceiling_at, line, line_to, net, room_line, threshold, window};
-use fit::{LARGE, fit_to, lull_base};
+pub use fit::{ceiling, line, line_to, net, room_line, threshold, window};
+use fit::{lull_base, window_to};
 use serde_json::{Value, json};
 
 /// Whether agents get their CLI's to-do tool, whose list the hand-off carries [D104, D116];
@@ -28,19 +28,16 @@ fn idle_renew_ms() -> u64 {
 }
 
 /// Soft ceiling for lull renewal, raised after a renewal to keep headroom up to the hard line: the
-/// least it grows first, so CLI overhead or a fuller packet never renews again and again, is 60k,
-/// 80k on a large window, 35% of a price cliff.
+/// least it grows first, so CLI overhead or a fuller packet never renews again and again, is 60k.
 fn lull_line(spec: &Spec, f: &Fold) -> Option<u64> {
-    let fit = fit_to(spec, f, backend(spec, f), None);
+    let w = window_to(spec, f, backend(spec, f), None);
     let c = f.context.clone().unwrap_or_default();
-    let base = lull_base(fit)?;
-    let grow = if fit.0 >= Some(LARGE) { 80_000 } else { 60_000 };
-    let grow = fit.1.map_or(grow, |c| grow.min(c * 35 / 100));
+    let base = lull_base(w)?;
     let floor = c["sent"]
         .as_u64()
         .and_then(|_| c["start"].as_u64())
         .filter(|&s| s > 0)
-        .map_or(base, |s| s.saturating_add(grow).min(threshold(fit)));
+        .map_or(base, |s| s.saturating_add(60_000).min(threshold(w)));
     Some(base.max(floor))
 }
 
@@ -63,8 +60,7 @@ fn at_lull(spec: &Spec, f: &Fold) -> bool {
 }
 
 /// True when the session has sat idle long enough for prompt cache expiry (`>= 55 min` default)
-/// with context already at or above the idle renewal floor: 52% of its line, at most 60k or half
-/// the line, so a large window's isn't renewed at a small one's.
+/// with context already at or above the idle renewal floor: 52% of its line, at most 60k.
 fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     if !crate::handoff::skeleton::on()
         || began_past(spec, f)
@@ -75,7 +71,7 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
         return false;
     }
     let line = line(spec, f);
-    let (ms, floor) = (idle_renew_ms(), (line * 52 / 100).min(60_000.max(line / 2)));
+    let (ms, floor) = (idle_renew_ms(), (line * 52 / 100).min(60_000));
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
     let idle = brigadier_frames::log::now_ms().saturating_sub(last_ts);
@@ -106,10 +102,9 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
     // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
-    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0), one emergency mid-turn CLI
-    // compaction that left under 40% of the line goes on, its cache kept; a second renews, so
-    // lossy compactions never stack.
-    let spent = c.done > most && !(most == 0 && c.done == 1 && c.after.is_some());
+    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0), any emergency mid-turn CLI
+    // compaction renews on the next turn so lossy compactions never stack.
+    let spent = c.done > most;
     if c.early.is_some() || c.asked.is_some() || little || spent {
         return Some("rebirth");
     }
