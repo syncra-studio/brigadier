@@ -40,7 +40,8 @@ export function FindBar({ id }: { id: string }) {
   const [before, after] = [rows?.session.before ?? null, rows?.session.after ?? null];
   const unloaded = before !== null || after !== null;
   // Asked again once the rows change after an answer that couldn't come (a reconnect's snapshot, say).
-  const retry = olderState === "failed" ? rows?.session.items : null;
+  const [retry, setRetry] = useState(0);
+  useEffect(() => void (olderState === "failed" && setRetry((n) => n + 1)), [rows?.session.items]);
   // Rust counts every row's, so its answer stays whole while the rows held move (a page, an island): the bar counts its own.
   useEffect(() => {
     if (!needle || !unloaded) return (setOlder(null), setOlderState(null));
