@@ -34,6 +34,7 @@ import { Workers } from "../workers/Workers";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { finding } from "../thread/Find";
+import { AttachmentSheet } from "../thread/Attachment";
 import { TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
@@ -225,6 +226,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Servers id={id} onClose={close} />;
     case "workers":
       return <SheetFlow key={open.fromTabs ? "tabs" : "workers"} onBack={open.fromTabs ? backToTabs : undefined}><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
+    case "attachment":
+      return inTabs(open.fromTabs, <AttachmentSheet owner={id} file={open.file} onClose={close} />);
     case "mockup":
       return <Mockup target={open.target} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
     case "menu":

@@ -5,12 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "../../modules/link";
 import { ActivityIndicator, Share, StyleSheet, Text } from "react-native";
+import { IMAGE_FILE } from "../../../app/shared/files";
 import { baseName, kindOf } from "../../../app/shared/session/composer";
 import { DialogButton } from "../Button";
 import { Sheet } from "../sheets/Sheet";
-import { color, space } from "../theme";
+import { color, radius, space } from "../theme";
 import { CodeBlock } from "./Code";
-import { asFile, imageUri } from "./Image";
+import { asFile, imageUri, ThreadImage } from "./Image";
 
 /** How much text is shown, so a long log doesn't stall the sheet. */
 const MOST = 256 << 10;
@@ -20,12 +21,15 @@ type Read = { text: string; cut: boolean } | { uri: string } | { error: string }
 /** The sheet of sent or attached file `id` of `owner`'s (the open thread's session, or this phone's own unsent one). */
 export function AttachmentSheet({ owner, file, onClose }: { owner: string; file: { id: string; name: string; mime: string }; onClose: () => void }) {
   const [read, setRead] = useState<Read>(null);
+  // A picture shows in the sheet itself; one a tab opened comes by its name alone, read as the thread reads one.
+  const picture = IMAGE_FILE.test(file.name) || (file.mime.startsWith("image/") && !file.mime.includes("svg"));
+  const mime = file.mime || (picture ? "image/png" : "application/octet-stream");
   useEffect(() => {
     let live = true;
     void (async (): Promise<Read> => {
-      const uri = await imageUri(owner, file.id, file.mime || "application/octet-stream");
+      const uri = await imageUri(owner, file.id, mime);
       if (!uri) return { error: "Couldn't read this file from your computer." };
-      if (file.mime === "application/pdf" || file.mime.startsWith("image/")) return { uri };
+      if (mime === "application/pdf" || mime.startsWith("image/")) return { uri };
       let text = "";
       await asFile(uri, async (f) => void (text = await f.text()), `read-${Date.now()}`);
       // A NUL among its first bytes: not text.
@@ -40,7 +44,7 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
   const preview = (uri: string) => asFile(uri, (f) => Link.preview!(f.uri), name).catch(() => undefined);
   const shown = useRef(false);
   useEffect(() => {
-    if (!read || !("uri" in read) || !Link.preview || file.mime.startsWith("image/") || shown.current) return;
+    if (!read || !("uri" in read) || !Link.preview || mime.startsWith("image/") || shown.current) return;
     shown.current = true;
     void preview(read.uri);
   }, [read]);
@@ -58,6 +62,7 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
         </>
       ) : (
         <>
+          {picture ? <ThreadImage owner={owner} attachment={file.id} mime={mime} label={name} style={st.image} fit whole /> : null}
           {Link.preview ? <DialogButton title="Open" onPress={() => void preview(read.uri)} /> : null}
           <DialogButton title="Share…" variant="secondary" onPress={() => void asFile(read.uri, (f) => Share.share({ url: f.uri }), name).catch(() => undefined)} />
         </>
@@ -68,5 +73,6 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
 
 const st = StyleSheet.create({
   error: { fontSize: 15, color: color.destructive },
+  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.thread },
   note: { fontSize: 13, color: color.mutedForeground, paddingTop: space(2) },
 });

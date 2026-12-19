@@ -68,6 +68,11 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     case "background": return { kind: "background", fromTabs: true };
     case "mockup": return target ? { kind: "mockup", target, fromTabs: true } : null;
     case "mockups": return { kind: "mockup", target: target ?? "", fromTabs: true };
+    // `<id>/<name>`: a sent file, or a picture `brigadier show` opened, read as the desktop's attachment tab reads it.
+    case "attachment": {
+      const at = target?.indexOf("/") ?? -1;
+      return at > 0 ? { kind: "attachment", file: { id: target!.slice(0, at), name: target!.slice(at + 1), mime: "" }, fromTabs: true } : null;
+    }
     case "workers": return { kind: "workers", worker: target, fromTabs: true };
     case "subagents": return { kind: "workers", agent: target, fromTabs: true };
     case "pr": {

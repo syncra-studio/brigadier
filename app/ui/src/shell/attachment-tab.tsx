@@ -6,6 +6,7 @@ import type { FileRead } from "../files/types";
 import { daemonRun } from "../session/composer";
 import { urlOf } from "../session/files";
 import { PASTE_LABEL } from "../../../shared/chips";
+import { PICTURE } from "../../../shared/files";
 export { PASTE_LABEL, PR_FIX } from "../../../shared/chips";
 
 /** How long typing rests before an edit is kept, as the old app's. */
@@ -46,6 +47,7 @@ export function AttachmentTab({ owner, id, label, active }: { owner: string; id:
       active={active}
       pdf={/\.pdf$/i.test(label) ? urlOf(owner, id) : undefined}
       video={/\.(mp4|mov|webm)$/i.test(label) ? urlOf(owner, id) : undefined}
+      image={PICTURE.test(label) ? urlOf(owner, id) : undefined}
     />
   );
 }
