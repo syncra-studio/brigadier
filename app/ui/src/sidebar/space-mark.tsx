@@ -3,16 +3,18 @@ import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { cx } from "../components/cx";
 import { BarChart, Bell, Bolt, Bug, Chat, Code, Cursor, Desktop, Document, Folder, Globe, House, type IconProps, Key, Lightbulb, Moon, Nodes, Phone, Pin, Plug, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools } from "../icons";
 import { Camera, Images, Lock, MapPin, Mic } from "../icons/browser";
-import { ProjectBadge, TAGS, tintOf } from "./row";
+import { ProjectBadge, TAGS } from "./row";
+import { GLYPHS as GLYPH_NAMES, iconOf, tintOf } from "../../../shared/sidebar";
 import type { Space } from "../../../shared/spaces";
 
-/** Our own icons a space can wear (`glyph:<name>`), eight to a row. */
-export const GLYPHS: Record<string, ComponentType<IconProps>> = {
+const ICONS: Record<(typeof GLYPH_NAMES)[number], ComponentType<IconProps>> = {
   House, Star, Bolt, Lightbulb, Sparkle, Globe, MapPin, Pin,
   Code, Terminal, Tools, Bug, Nodes, Plug, Storage, Desktop,
   Chat, Bell, Document, Folder, Tag, BarChart, Images, Camera,
   Mic, Phone, Key, Lock, Cursor, Sun, Moon, Stack,
 };
+/** Our own icons a space can wear (`glyph:<name>`), eight to a row, in shared/sidebar.ts's order. */
+export const GLYPHS: Record<string, ComponentType<IconProps>> = Object.fromEntries(GLYPH_NAMES.map((name) => [name, ICONS[name]]));
 
 /** An image picked but not yet copied in by Rust (`image:<its full path>`), shown from the file itself till then. */
 export const picked = new Map<string, string>();
@@ -52,8 +54,7 @@ const BADGE = "shrink-0 overflow-hidden rounded-badge";
 export function SpaceMark({ space, size = "size-4 text-badge", glyph = "size-3/4" }: { space: Pick<Space, "id" | "name" | "icon" | "colour">; size?: string; glyph?: string }) {
   const [broken, setBroken] = useState<string>();
   const icon = space.icon === broken ? null : space.icon;
-  const at = icon?.indexOf(":") ?? -1;
-  const [kind, value] = icon && at > 0 ? [icon.slice(0, at), icon.slice(at + 1)] : [];
+  const { kind, value } = iconOf(icon);
   const tint = TAGS[spaceTint(space)];
   if (kind === "image" && value) {
     const src = value.includes("/") || value.includes("\\") ? picked.get(value) : `/space-icon/${encodeURIComponent(space.id)}/${encodeURIComponent(value)}`;

@@ -14,7 +14,7 @@ import { useMark } from "../session/turn";
 import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
-import { isApproval } from "../../../shared/rows";
+import { markGlyph, tintOf as sharedTint } from "../../../shared/sidebar";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 import { useProjectLogo } from "../daemon";
 import { Clock } from "../icons/source";
@@ -66,9 +66,7 @@ export function RowMark({ mark, label, row }: { mark: Mark; label: string; row?:
 export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-tile-violet", "bg-tile-sky", "bg-tile-tangerine", "bg-tile-lime", "bg-tile-pink", "bg-tile-periwinkle", "bg-tile-rose"];
 
 /** A project's colour, its place in `TAGS`: the one picked in its settings, else its name's (the window's tint, frame-ground). */
-export function tintOf(project: { name: string; colour?: number | null }): number {
-  return project.colour ?? hueOf(project.name, TAGS.length);
-}
+export const tintOf = sharedTint;
 
 // Every badge's one square and corners, initials or logo, so none is wider than another [D62].
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
@@ -138,10 +136,11 @@ export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; r
  * yellow raised hand, a failure a red exclamation, a usage limit a grey clock. Red is a failure's only.
  */
 function glyphOf(mark: Mark, row?: SessionRow) {
-  if (row?.state === "limited") return <SidebarClock className="size-icon-md text-muted-foreground" />;
+  const glyph = row ? markGlyph(mark, row) : mark === "amber" ? "failed" : "question";
+  if (glyph === "limit") return <SidebarClock className="size-icon-md text-muted-foreground" />;
   // Turned over, its ring's i reads as an exclamation.
-  if (mark === "amber") return <SidebarError className="size-icon-md rotate-180 text-destructive" />;
-  return row && isApproval(row) ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
+  if (glyph === "failed") return <SidebarError className="size-icon-md rotate-180 text-destructive" />;
+  return glyph === "approval" ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
 }
 
 const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
