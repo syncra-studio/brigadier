@@ -120,7 +120,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "changes":
       return inTabs(open.fromTabs, <Changes id={id} file={open.file} scope={open.scope} onClose={close} />);
     case "file":
-      return inTabs(open.fromTabs, <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />);
+      return inTabs(open.fromTabs, <FileSheet key={`${open.path}:${open.line ?? ""}`} id={id} path={open.path} line={open.line} shut={open.shut} onClose={close} />);
     case "notes":
       // A note's chat it has opens at once; a new one starts an agent, signed with no prompt.
       return inTabs(

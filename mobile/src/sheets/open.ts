@@ -8,7 +8,7 @@ import type { File, Scope } from "./Changes";
 
 export type Open =
   | { kind: "changes"; file?: File; scope?: Scope; fromTabs?: boolean }
-  | { kind: "file"; path: string; shut?: boolean; fromTabs?: boolean }
+  | { kind: "file"; path: string; line?: number; shut?: boolean; fromTabs?: boolean }
   | { kind: "notes"; note?: string; fromTabs?: boolean }
   | { kind: "files"; file?: string; at?: string; mac?: string; fromTabs?: boolean }
   | { kind: "background" | "plan" | "terminals" | "prs" | "sources"; fromTabs?: boolean }

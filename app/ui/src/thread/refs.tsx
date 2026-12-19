@@ -21,13 +21,13 @@ import { menuSurface } from "../components/menu";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { urlOf } from "../session/files";
-import { LINE, pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../shared/markdown";
+import { pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../shared/markdown";
+import { commandsByLabel, hitOf, lineOf, prNumber, SESSION_ID } from "../../../shared/refs";
 
 // Each read of an image's copy gets its own address: the copy's may hold a newer picture.
 let peeks = 0;
 type Hit = { path: string; at: string; folder: boolean; image: boolean; outside?: boolean };
 const RefsContext = createContext<((word: string, label?: ReactNode, plain?: ReactNode) => ReactNode) | null>(null);
-const SESSION_ID = /^s(?:-[a-z0-9]+){2}$/;
 const PATH_BATCH = 200;
 const askedFor = new Map<string, Set<string>>();
 const queuedFor = new Map<string, Set<string>>();
@@ -71,7 +71,7 @@ function SessionRef({ id, plain, chip }: { id: string; plain: ReactNode; chip: (
  * A file link's click, the same in a lead's thread and a worker's [D290]: an image, wherever it is, in the viewer;
  * any other file or folder outside the checkout in Finder; one in it in a preview tab.
  */
-function openHit(owner: string, hit: Hit, line?: string) {
+function openHit(owner: string, hit: Hit, line?: number) {
   const failed = (reply: Record<string, any>) => !reply.ok && showToast(String(reply.error ?? `Couldn't open ${hit.path}`), { tone: "error" });
   const reveal = () => void daemonRun(["attach", owner, "reveal", hit.at]).then(failed);
   if (hit.image) {
@@ -84,7 +84,7 @@ function openHit(owner: string, hit: Hit, line?: string) {
     }, reveal);
   }
   if (hit.outside) return reveal();
-  openFile(owner, hit.path, { line: line ? Number(line) : undefined, preview: true });
+  openFile(owner, hit.path, { line, preview: true });
 }
 
 /**
@@ -130,11 +130,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
   const value = useMemo(() => {
     if (!owner) return null;
     const commands = new Map((listed ?? []).map((command) => [command.id, command]));
-    const byLabel = new Map<string, NonNullable<typeof listed>[number]>();
-    for (const each of listed ?? []) {
-      byLabel.set(each.label, each);
-      if (each.label.startsWith("/")) byLabel.set(each.label.slice(1), each);
-    }
+    const byLabel = commandsByLabel(listed);
     const open = (kind: OpenKind, id: string, name?: string) => openChip(owner, kind, id, commands.get(id), daemonRun, name);
     const chip = (each: Chip) => (
       <ChipContext value={{ onOpen: open, commands }}>
@@ -142,17 +138,16 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       </ChipContext>
     );
     return (word: string, label?: ReactNode, plain?: ReactNode): ReactNode => {
-      if (/^#\d+$/.test(word)) {
-        const hits = prs?.filter((pr) => pr.number === Number(word.slice(1))) ?? [];
+      const number = prNumber(word);
+      if (number !== null) {
+        const hits = prs?.filter((pr) => pr.number === number) ?? [];
         return hits.length === 1 ? <PrRef owner={owner} pr={hits[0]!} /> : null;
       }
       const command = byLabel.get(word);
       if (command) return chip({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
       if (word !== owner && SESSION_ID.test(word)) return <SessionRef id={word} plain={plain} chip={chip} />;
-      const line = LINE.exec(word)?.[1]?.split(":")[1];
-      // Its own entries only: `constructor` isn't a file.
-      const asked = word.replace(LINE, "");
-      const hit = Object.hasOwn(found, asked) ? found[asked] : undefined;
+      const line = lineOf(word);
+      const hit = hitOf(found, word);
       if (hit?.folder && !hit.outside) return chip({ kind: "mention", id: hit.path, type: "folder", label: hit.path });
       const file = hit && <FileRef word={label ?? word} open={() => openHit(owner, hit, line)} />;
       if (hit?.image) return <ImageHoverCard owner={owner} at={hit.at}>{file as ReactElement}</ImageHoverCard>;

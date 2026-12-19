@@ -7,6 +7,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code } from "../icons";
 import { useFindSearching } from "./find-text";
 import { highlight, highlightSync } from "../../../shared/highlight";
+import { foldedCode } from "../../../shared/markdown";
 import { useKept } from "./kept";
 import "./code.css";
 
@@ -61,7 +62,7 @@ export function CodeBlock({
   const folded = long && !open && !searched;
   // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
   const tail = folded && live;
-  const shown = !folded ? code : tail ? code.split("\n").slice(-FOLDED_LINES).join("\n") : code.split("\n", FOLDED_LINES).join("\n");
+  const shown = folded ? foldedCode(code, FOLDED_LINES, tail) : code;
   const html = useHighlight(shown, language, live);
   // A plain-text block, like a draft to copy, wraps instead of scrolling sideways [D248]; code wraps when asked [D525].
   const prose = isProse(language);

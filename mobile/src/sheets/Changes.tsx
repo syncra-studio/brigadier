@@ -215,11 +215,11 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
   );
 }
 
-/** A file an answer names, read whole (FileBody) in a sheet of its own. */
-export function FileSheet({ id, path, shut, onClose }: { id: string; path: string; shut?: boolean; onClose: () => void }) {
+/** A file an answer names, read whole (FileBody) in a sheet of its own, at `line` where the answer names one. */
+export function FileSheet({ id, path, line, shut, onClose }: { id: string; path: string; line?: number; shut?: boolean; onClose: () => void }) {
   return (
     <Sheet title={baseName(path)} description={path} onClose={onClose}>
-      <FileBody id={id} path={path} shut={shut} />
+      <FileBody id={id} path={path} line={line} shut={shut} />
     </Sheet>
   );
 }
@@ -227,7 +227,7 @@ export function FileSheet({ id, path, shut, onClose }: { id: string; path: strin
 /** A checkout file read only as the Mac has it now: an image as its viewer shows it (`attach … view`, its copy in the
  * session's `viewed/`), any other its uncommitted side, whole, in the reply's code block. One `review-file` wouldn't
  * read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
-export function FileBody({ id, path, shut }: { id: string; path: string; shut?: boolean }) {
+export function FileBody({ id, path, line, shut }: { id: string; path: string; line?: number; shut?: boolean }) {
   const { run } = forMac();
   const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: `This file opens only on the computer.` } : null);
   useEffect(() => {
@@ -252,7 +252,7 @@ export function FileBody({ id, path, shut }: { id: string; path: string; shut?: 
   return got?.image ? (
     <ThreadImage owner={id} attachment={got.image} label={path} style={st.image} whole />
   ) : raw !== undefined ? (
-    <CodeBlock code={tooLarge ? `${raw.slice(0, 256 * 1024)}\n… (truncated at 256 KB)` : raw} language={tooLarge ? "" : name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} />
+    <CodeBlock code={tooLarge ? `${raw.slice(0, 256 * 1024)}\n… (truncated at 256 KB)` : raw} language={tooLarge ? "" : name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} line={line} />
   ) : got ? (
     <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
   ) : (
