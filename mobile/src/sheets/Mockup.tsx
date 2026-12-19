@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
+  attachmentId,
   type Mockup as MockupRecord,
   type MockupOption,
   optionPicture,
@@ -21,14 +22,6 @@ import { Round, ThreadImage } from "../thread/Image";
 import { sendBuild } from "../thread/rows/moments";
 import { sheet } from "./open";
 import { useSheetHold } from "./Sheet";
-
-function attachmentId(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const clean = url.split("?")[0] ?? "";
-  const parts = clean.split("/").filter(Boolean);
-  // `/attachment/<session>/<id>`
-  return parts[0] === "attachment" && parts[2] ? parts[2] : null;
-}
 
 export function Mockup({ target, onBack, onClose }: { target: string; onBack?: () => void; onClose: () => void }) {
   useSheetHold();
