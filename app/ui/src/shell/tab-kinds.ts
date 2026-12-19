@@ -3,8 +3,7 @@ import type { ComponentType } from "react";
 import { Compare, Dock, Document, FileDocument, Globe, Grid, ImageSquare, PlayCircle, StickyNote } from "../icons";
 import { TeamGlyph } from "../icons/worker-glyphs";
 import { Clock, PullRequestOpen } from "../landing/icons";
-import { TERMINAL_WORDS } from "../../../shared/terminal";
-import { MOCKUPS_WORDS } from "../../../shared/mockup";
+import { TAB_NAMES } from "../../../shared/tabs";
 import { HOME_DRAFT } from "../session/draft";
 
 /** What a tab is, kept apart from the store that keeps them (tab-store.ts). */
@@ -12,21 +11,21 @@ export const CHAT = "chat";
 export const HOME = HOME_DRAFT;
 /** Each kind's name and icon, shared by the tab bar and the page under it: a new kind adds one line. */
 export const TAB_KINDS = {
-  new: { name: "New tab", icon: Globe },
-  terminal: { name: TERMINAL_WORDS.name, icon: Dock },
-  file: { name: "File", icon: Document },
-  pr: { name: "Pull request", icon: PullRequestOpen },
-  review: { name: "Review", icon: Compare },
-  attachment: { name: "Attachment", icon: FileDocument },
-  background: { name: "Background history", icon: Clock },
-  note: { name: "Note", icon: StickyNote },
-  actions: { name: "Actions", icon: PlayCircle },
-  browser: { name: "Browser", icon: Globe },
-  mockup: { name: "Mockup", icon: ImageSquare },
-  mockups: { name: MOCKUPS_WORDS.name, icon: Grid },
+  new: { name: TAB_NAMES.new, icon: Globe },
+  terminal: { name: TAB_NAMES.terminal, icon: Dock },
+  file: { name: TAB_NAMES.file, icon: Document },
+  pr: { name: TAB_NAMES.pr, icon: PullRequestOpen },
+  review: { name: TAB_NAMES.review, icon: Compare },
+  attachment: { name: TAB_NAMES.attachment, icon: FileDocument },
+  background: { name: TAB_NAMES.background, icon: Clock },
+  note: { name: TAB_NAMES.note, icon: StickyNote },
+  actions: { name: TAB_NAMES.actions, icon: PlayCircle },
+  browser: { name: TAB_NAMES.browser, icon: Globe },
+  mockup: { name: TAB_NAMES.mockup, icon: ImageSquare },
+  mockups: { name: TAB_NAMES.mockups, icon: Grid },
   // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
-  workers: { name: "Agents", icon: TeamGlyph },
-  subagents: { name: "Agents", icon: TeamGlyph },
+  workers: { name: TAB_NAMES.workers, icon: TeamGlyph },
+  subagents: { name: TAB_NAMES.subagents, icon: TeamGlyph },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**
@@ -36,8 +35,7 @@ export type TabKind = keyof typeof TAB_KINDS;
 export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };
 /** The tab group a browser tab is in: its agent's own [D793]. */
 export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
-/** A PR named in full, the same from any project. */
-export const isRef = (target?: string) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.test(target ?? "");
+export { isRef } from "../../../shared/tabs";
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
 export type TabGroup = { color: string; folded?: boolean };
 export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
