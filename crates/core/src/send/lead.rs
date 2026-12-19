@@ -41,7 +41,7 @@ pub(super) fn led(
 
 /// A slash command, not a path: its first word is `/name`, with no `/` after the first.
 fn command(text: &str) -> bool {
-    let word = text.trim_start().split_whitespace().next().unwrap_or("");
+    let word = text.split_whitespace().next().unwrap_or("");
     word.strip_prefix('/')
         .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }

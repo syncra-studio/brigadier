@@ -204,9 +204,11 @@ pub(crate) fn told_review_stuck(
     let Some(l) = link(data, wid) else {
         return Ok(());
     };
-    let who = (!by.is_empty())
-        .then(|| format!(" by {by}"))
-        .unwrap_or_default();
+    let who = if by.is_empty() {
+        String::new()
+    } else {
+        format!(" by {by}")
+    };
     let text = format!(
         "Worker {} ({wid}) has been stuck in review ({state}{who}) for {mins} min with nothing running; its result has not been delivered. Inspect with `brigadier read {wid}` or stop it with `brigadier stop {wid}`.",
         l.title
