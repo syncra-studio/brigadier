@@ -112,7 +112,8 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
   const reread = () => (setError(null), setTries((n) => n + 1));
   return (
     <Sheet
-      fit
+      pin
+      start="large"
       title={W.confirm}
       onBack={onBack}
       onClose={onClose}

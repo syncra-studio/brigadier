@@ -51,7 +51,7 @@ function FileChangeRow({ keep, change, progress, approval }: { keep: string; cha
     </>
   );
   // Nothing to expand: the row opens the file's diff in Changes, the desktop's Review tab [D1038].
-  if (change.diff === null) return progress === "cancelled" || !review ? <Line>{head}<View style={s.trail}>{trail}</View></Line> : <Pressable accessibilityRole="button" accessibilityLabel={`Review ${change.path}`} onPress={() => review(change)}><Line>{head}<View style={s.trail}>{trail}</View></Line></Pressable>;
+  if (change.diff === null) return progress === "cancelled" || !review ? <Line>{head}<View style={s.trail}>{trail}</View></Line> : <Pressable accessibilityRole="button" accessibilityLabel={`${verb} ${what}`} onPress={() => review(change)}><Line>{head}<View style={s.trail}>{trail}</View></Line></Pressable>;
   return (
     <Opening keep={keep} label={`${verb} ${what}`} trail={trail} detail={<>{approval && <Allowed approval={approval} />}<DiffCard keep={keep} change={change} diff={change.diff} /></>}>
       {head}

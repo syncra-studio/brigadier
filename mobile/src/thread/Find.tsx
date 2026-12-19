@@ -176,7 +176,9 @@ export function FindBar({ id }: { id: string }) {
           <ChevronRight width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>
       </Glass>
-      <DialogButton title="Done" variant="link-blue" size="lg" onPress={() => finding.set(null)} />
+      <Glass style={st.done}>
+        <DialogButton title="Done" variant="link-blue" size="lg" onPress={() => finding.set(null)} />
+      </Glass>
     </SafeAreaView>
   );
 }
@@ -185,6 +187,7 @@ const st = StyleSheet.create({
   wrap: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingTop: space(2), paddingBottom: space(2) },
   bar: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1.5), minHeight: touch, borderRadius: 999, paddingStart: space(3.5), paddingEnd: space(1), overflow: "hidden" },
   field: { flex: 1, minWidth: 0 },
-  count: { flexShrink: 0, maxWidth: "45%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
-  icon: { width: 36, height: touch, alignItems: "center", justifyContent: "center" },
+  done: { minHeight: touch, borderRadius: 999, paddingHorizontal: space(2), justifyContent: "center", overflow: "hidden" },
+  count: { flexShrink: 0, maxWidth: "38%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  icon: { width: 32, height: touch, alignItems: "center", justifyContent: "center" },
 });

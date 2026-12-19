@@ -108,7 +108,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
                     <Text style={st.faded}>{files}</Text>
                   )}
                 </Text>
-                <Icon accessibilityLabel={note ? `${QUEUE_WORDS.actions}: ${note}` : QUEUE_WORDS.actions} onPress={more}>
+                <Icon accessibilityLabel={[QUEUE_WORDS.actions, words || files, note].filter(Boolean).join(": ")} onPress={more}>
                   <DotsHorizontal width={17} height={17} color={color.mutedForeground} />
                 </Icon>
               </View>

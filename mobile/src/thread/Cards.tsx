@@ -348,7 +348,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
     <>
       {items.length > 1 ? <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} /> : null}
       <CloseButton icon={ChevronDown} label={HIDE} onPress={onHide} />
-      {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => givenAt(i) ?? null))} /> : null}
+      {!question.held ? <CloseButton label={items.length > 1 ? "Skip all" : QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => givenAt(i) ?? null))} /> : null}
     </>
   );
   return (

@@ -96,7 +96,7 @@ const someNames = (paths: readonly string[]) => paths.slice(0, 3).map((path) => 
  */
 export function briefFacts(review: Review, now = Date.now()): BriefLine[] {
   const lines: BriefLine[] = [];
-  const flagged = review.files.filter((file) => file.flag);
+  const flagged = (review.files ?? []).filter((file) => file.flag);
   const gone = flagged.filter((file) => file.flag?.kind === "test" && file.flag.deleted);
   const lost = flagged.filter((file) => file.flag?.kind === "test" && !file.flag.deleted);
   const touched = flagged.filter((file) => file.flag?.kind !== "test");
@@ -118,7 +118,8 @@ export function briefFacts(review: Review, now = Date.now()): BriefLine[] {
   if (turn?.missed) lines.push({ text: "The turn's end wasn't captured: its start against now", tone: "warn" });
   if (review.shared) lines.push({ text: "Another chat works in this folder: its changes may be in this diff", tone: "warn" });
   if (turn) {
-    const out = turn.excluded.length > 0 ? `${someNames(turn.excluded)} (large files or nested repos), and ` : "";
+    const excluded = turn.excluded ?? [];
+    const out = excluded.length > 0 ? `${someNames(excluded)} (large files or nested repos), and ` : "";
     lines.push({ text: `Not covered: ${out}files the project ignores`, tone: "quiet" });
   }
   return lines;
