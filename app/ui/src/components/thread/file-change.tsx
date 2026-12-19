@@ -7,14 +7,7 @@ import { cx } from "../cx";
 import type { PendingApproval } from "../composer/approval";
 import { OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 import { Allowed } from "./tool";
-import { FILE_VERBS } from "../../../../shared/words";
-;
-
-
-/** A diff past this many lines isn't drawn. */
-const MAX_DIFF_LINES = 5000;
-
-const fileName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+import { diffShown, fileChangeRowWords, fileName } from "../../../../shared/thread-rows";
 
 /**
  * One changed file: "Edited blocks.ts", then its counts (+7 −2, green and red) and a red dot for a
@@ -23,20 +16,11 @@ const fileName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), pa
 export function FileChangeRow({ keep, change, progress, approval }: { keep: string; change: FileChange; progress: Progress; approval?: PendingApproval }) {
   const { added, removed } = change;
   const session = useReviewSession();
-  const running = progress === "running" || progress === "pending";
-  const name = fileName(change.path);
-  const [doing, done, waiting] = FILE_VERBS[change.change] ?? FILE_VERBS.modified;
-  const object = change.change === "renamed" && change.from ? `${fileName(change.from)} to ${name}` : name;
+  const { live: running, verb, what, shimmer } = fileChangeRowWords(change, progress);
   const head = (
     <>
       <StepIcon kind="edit" />
-      {progress === "pending" ? (
-        <Words verb={`Waiting to ${waiting}`} object={object} />
-      ) : progress === "cancelled" ? (
-        <Words verb="Rejected" object={name} />
-      ) : (
-        <Words verb={running ? doing : done} object={progress === "failed" ? `${object} — failed` : object} live={progress === "running"} />
-      )}
+      <Words verb={verb} object={what} live={shimmer} />
     </>
   );
   if (running) return <div className={ROW}>{head}</div>;
@@ -100,8 +84,7 @@ function Counts({ added, removed, quiet = false }: { added: number; removed: num
  */
 function DiffCard({ keep, change, diff: text }: { keep: string; change: FileChange; diff: string }) {
   const { added, removed } = change;
-  const diff = text.replace(/\n$/, "");
-  const count = diff ? diff.split("\n", MAX_DIFF_LINES + 1).length : 0;
+  const { diff, count, empty } = diffShown(change, text);
   const session = useReviewSession();
   // Its name opens the file's diff in the Review tab [D1038].
   const title = (
@@ -112,7 +95,6 @@ function DiffCard({ keep, change, diff: text }: { keep: string; change: FileChan
       {added !== null && removed !== null && <Counts added={added} removed={removed} />}
     </>
   );
-  const empty = count === 0 ? (change.change === "deleted" ? "Contents deleted" : "No changes") : count > MAX_DIFF_LINES ? "Diff too large to preview" : null;
   if (empty === null) return <CodeBlock code={diff} language="diff" keep={`${keep}:diff`} title={title} look="diff" />;
   return (
     <div className="mt-1 flex min-w-0 flex-col overflow-clip rounded-shell border border-border">

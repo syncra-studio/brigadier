@@ -6,31 +6,43 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
 import { answerWith, openCards } from "../../cards/kept";
 import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
-import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
+import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, type PeerRef, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, leftWords, MORNING_WORDS, morningTally } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
-import { lists, thread } from "../../mac/mac";
+import { lists } from "../../mac/mac";
+import { useThreadSession } from "../session-context";
+import { AnswerRefs } from "../Refs";
 import { sheet } from "../../sheets/open";
-import { DialogButton } from "../../Button";
+import { CopyButton, DialogButton } from "../../Button";
 import { forMac, newId, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { BranchAlt, Chat, Check, Clock, Grid, ImageSquare, Moon, Shuffle, Sun } from "../../../../app/ui/src/icons";
 import { AssistantMessage } from "./message";
-import { Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, Toggle, useKept } from "./parts";
+import { Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, Toggle, useKept, useOpenSession } from "./parts";
 
 const rowsNow = () => lists.get().rows;
 const useRows = () => useSyncExternalStore(lists.subscribe, rowsNow);
 
 /**
  * A session this one's message started [D204, D206]: "Starting a new session", then "Started a new session from
- * main · Add a retry · Working", or "Couldn’t start the session · …". Open and Put back are the Mac's.
+ * main · Add a retry · Working · Open", or "Couldn’t start the session · …" with Put back, which gives the message
+ * back to the composer. A start with no result isn't asked again from here: that command is signed on the phone.
  */
 export function StartedLine({ item }: { item: Extract<Item, { kind: "started" }> }) {
   const row = useRows().find((each) => each.id === item.session);
-  if (item.state === "failed") return <ErrorLine error={startFailed(item.title ?? "", startError(item))} />;
+  const { id } = useThreadSession();
+  const open = useOpenSession();
+  if (item.state === "failed") {
+    return (
+      <View style={s.wrap}>
+        <ErrorLine error={startFailed(item.title ?? "", startError(item))} />
+        {id && item.text ? <DialogButton title="Put back" variant="link-blue" size="inline" onPress={() => wordsInto.set({ id, put: item.text! })} /> : null}
+      </View>
+    );
+  }
   const title = row?.title || item.title || "";
   const words = startedWords(item.state === "starting", item.base);
   // A deleted session shows no status [D204].
@@ -39,7 +51,7 @@ export function StartedLine({ item }: { item: Extract<Item, { kind: "started" }>
   const line = title ? `${words} · ${title}` : words;
   if (item.state === "starting") return <Divider live>{line}</Divider>;
   return (
-    <Divider>
+    <Divider after={status ? <DialogButton title="Open" variant="link-blue" size="inline" onPress={() => open(item.session, title)} /> : undefined}>
       {line}
       {status && (
         <>
@@ -54,12 +66,13 @@ export function StartedLine({ item }: { item: Extract<Item, { kind: "started" }>
 /** The quiet line where a fork starts: "Forked from ‹source› · works in a new worktree"; a gone source reads "another session" [D48]. */
 export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }) {
   const source = useRows().find((each) => each.id === item.source);
+  const open = useOpenSession();
   return (
     <View>
       <Line>
         <View style={s.glyph}><RowIcon icon={BranchAlt} /></View>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
-          {FORKED_FROM} {source ? <Text style={{ color: color.foreground }}>{source.title}</Text> : forkedSource(item.where === null)}
+          {FORKED_FROM} {source ? <Text accessibilityRole="link" style={{ color: color.foreground }} onPress={() => open(source.id, source.title)}>{source.title}</Text> : forkedSource(item.where === null)}
           {forkedAfter(item.where, item.summary)}
         </Text>
       </Line>
@@ -81,13 +94,10 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
     );
   }
   if (!item.attachment || !item.name) return <Text style={[text.sm, { color: color.mutedForeground }]}>{IMAGE_WORDS.missing}</Text>;
-  return <ThreadImage attachment={item.attachment} label={item.prompt ?? "Image"} style={st.picture} />;
+  // At its own shape once loaded, as the desktop's: 400 wide for a square or tall one, 480 wide, the column twice as wide.
+  return <ThreadImage attachment={item.attachment} label={item.prompt ?? "Image"} fit whole style={st.picture} />;
 }
 
-const openMockup = (target: string) => {
-  const id = thread.get()?.id;
-  if (id) sheet.set({ id, kind: "mockup", target });
-};
 
 function attachmentId(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -112,6 +122,8 @@ export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): 
 }
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
+  const owner = useThreadSession().id;
+  const openMockup = (target: string) => owner && sheet.set({ id: owner, kind: "mockup", target });
   const mockup = item.mockup;
   if (!mockup) {
     if (!item.text) return null;
@@ -122,7 +134,6 @@ export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> })
       </Line>
     );
   }
-  const owner = thread.get()?.id;
   const build = (key: string) => {
     const opt = mockup.items.find((each) => each.key === key);
     if (owner && opt) sendBuild(owner, mockup, opt);
@@ -189,7 +200,7 @@ const Quiet = ({ children }: { children: string }) => <Text style={[text.label, 
 
 /** What the open session's composer holds, for what the morning has put there; and putting words in or taking them out. */
 function useComposerWords() {
-  const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const { id } = useThreadSession();
   const { drafts } = forMac();
   const draft = useSyncExternalStore(drafts.onDraft, () => (id ? drafts.draftOf(id) : undefined));
   const typed = draft ? plainText(draft.parts) : "";
@@ -197,9 +208,8 @@ function useComposerWords() {
   return { holds, flip: (words: string) => id && wordsInto.set(holds(words) ? { id, take: words } : { id, put: words }) };
 }
 
-/** The open thread's Changes on the night `item` reports. */
-const reviewNight = (item: Report) => {
-  const id = thread.get()?.id;
+/** The thread's Changes on the night `item` reports. */
+const reviewNight = (id: string, item: Report) => {
   if (id) sheet.set({ id, kind: "changes", scope: `night:${item.at - item.ms}-${item.at}` });
 };
 
@@ -211,6 +221,7 @@ function Morning({ item }: { item: Report }) {
   const [open, setOpen] = useKept(`${item.id}:more`);
   // What's changed is what the composer holds now: edited, sent or cleared, it's no longer.
   const { holds, flip } = useComposerWords();
+  const { id } = useThreadSession();
   const left = leftWords(item);
   const tally = morningTally(item);
   const seen = item.pictures ?? [];
@@ -232,7 +243,7 @@ function Morning({ item }: { item: Report }) {
       {left ? <AssistantMessage item={{ id: `${item.id}:left`, turnId: item.turnId, text: left }} final={false} /> : null}
       <View style={st.acts}>
         {item.url ? <DialogButton title={MORNING_WORDS.tryIt} size="sm" onPress={() => openLink(item.url!)} /> : null}
-        <DialogButton title={MORNING_WORDS.review} variant="soft" size="sm" onPress={() => reviewNight(item)} />
+        <DialogButton title={MORNING_WORDS.review} variant="soft" size="sm" onPress={() => reviewNight(id, item)} />
         {tally ? (
           <Toggle open={open} label={tally} onPress={() => setOpen(!open)}>
             <Text style={s.small}>{tally}</Text>
@@ -270,7 +281,7 @@ type Peer = Extract<Item, { kind: "peer" }>;
 
 /** A message a chain's 9th hop or the rate limit held [D2034]: only the user lets it through, Send anyway. */
 function HopStop({ item }: { item: Peer }) {
-  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const owner = useThreadSession().id;
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const send = () => {
     if (!owner) return;
@@ -289,13 +300,20 @@ function HopStop({ item }: { item: Peer }) {
   );
 }
 
+/** A session a row names, as the desktop's PeerLink: a tap opens it; a deleted one is only its name. */
+function PeerName({ peer, open }: { peer: PeerRef; open: (id: string, title: string) => void }) {
+  if (peer.gone) return <Text style={s.object}>{peer.title}</Text>;
+  return <Text accessibilityRole="link" accessibilityHint={`Opens ${peer.title}`} style={s.object} onPress={() => open(peer.session, peer.title)}>{peer.title}</Text>;
+}
+
 /**
  * A message this session's agent sent another [D2034, D3014]: "Messaged Docs: …", or with a wait "Sent message to
- * Docs, waited for its reply", opening to the whole message; one the hop or rate limit held, with Send anyway. Opening a
- * session by its name is the Mac's.
+ * Docs, waited for its reply", opening to the whole message with Copy; one the hop or rate limit held, with Send
+ * anyway. Each session it names opens on a tap.
  */
 export function PeerRow({ item }: { item: Peer }) {
   const to = peerOf(item.to, useRows());
+  const open = useOpenSession();
   if (item.state === "stopped") return <HopStop item={item} />;
   let head: ReactNode;
   let why: string | undefined;
@@ -308,7 +326,7 @@ export function PeerRow({ item }: { item: Peer }) {
         <Glyph><RowIcon icon={Chat} /></Glyph>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
           <Text style={state === "sending" ? { color: color.liveText } : undefined}>{sessionSendWords(state)}</Text>
-          <Text style={s.object}>{to.title}</Text>
+          <PeerName peer={to} open={open} />
           {sent ? ": " : null}
           {sent ? <Text style={s.object}>{item.text.split("\n", 1)[0]}</Text> : null}
         </Text>
@@ -324,7 +342,7 @@ export function PeerRow({ item }: { item: Peer }) {
       <>
         <Glyph><RowIcon icon={icon} /></Glyph>
         <Text style={[s.row, s.shrink]} numberOfLines={1}>
-          {parts.map((part, at) => (typeof part === "string" ? <Text key={at} style={status === "inProgress" ? { color: color.liveText } : undefined}>{part}</Text> : <Text key={at} style={s.object}>{part.title}</Text>))}
+          {parts.map((part, at) => (typeof part === "string" ? <Text key={at} style={status === "inProgress" ? { color: color.liveText } : undefined}>{part}</Text> : <PeerName key={at} peer={part} open={open} />))}
         </Text>
       </>
     );
@@ -334,7 +352,20 @@ export function PeerRow({ item }: { item: Peer }) {
   if (!item.text) return <View><Line>{head}</Line>{reason}</View>;
   return (
     <View>
-      <Opening keep={item.id} label={item.text.split("\n", 1)[0]!} detail={<Markdown text={item.text} keep={item.id} style={{ ...text.sm, color: color.rowForeground }} />}>
+      <Opening
+        keep={item.id}
+        label={item.text.split("\n", 1)[0]!}
+        detail={
+          <View style={{ gap: space(1) }}>
+            <AnswerRefs text={item.text} done>
+              <Markdown text={item.text} keep={item.id} style={{ ...text.sm, color: color.rowForeground }} />
+            </AnswerRefs>
+            <View style={{ alignItems: "flex-start" }}>
+              <CopyButton text={item.text} copied="Message copied" size="xs" tint={color.mutedForeground} />
+            </View>
+          </View>
+        }
+      >
         {head}
       </Opening>
       {reason}

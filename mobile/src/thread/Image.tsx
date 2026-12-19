@@ -14,7 +14,8 @@ import { A2UI_WORDS } from "../../../app/shared/words";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
-import { lists, thread } from "../mac/mac";
+import { lists } from "../mac/mac";
+import { useThreadSession } from "./session-context";
 import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { asFile, forgetImage, imageBase64, imageUri, keepImage, peekImageUri } from "./image-cache";
@@ -63,7 +64,7 @@ export type Picture = { owner?: string | null; attachment: string; mime?: string
 
 /** Loads a picture from the disk cache or Mac, tracking loading/failed states and supporting tap-to-retry. */
 function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: Picture) {
-  const open = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const open = useThreadSession().id || undefined;
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;
   const key = `${macNow()}\n${from ?? ""}\n${attachment}\n${rev}\n${sentRaster}`;
