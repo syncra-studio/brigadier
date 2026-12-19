@@ -57,6 +57,16 @@ export function showProject(pk: string, id: string, change: Partial<Project>) {
   return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof Project]])));
 }
 
+/** Space or folder `id` of computer `pk` shows `change` at once, till the next spaces push says; returns the undo [D98]. */
+export function showSpaces(pk: string, kind: "spaces" | "folders", id: string, change: Partial<Space & Folder>) {
+  const of = () => (computers.get()[pk]?.[kind] ?? []) as (Space | Folder)[];
+  const was = of().find((each) => each.id === id);
+  const set = (to: object) => put(pk, { [kind]: of().map((each) => (each.id === id ? { ...each, ...to } : each)) });
+  if (!was) return () => {};
+  set(change);
+  return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof typeof was]])));
+}
+
 /** Each computer's picks as its list last sent them. */
 const rustPicks = new Map<string, ModelPicks>();
 /** A pick of computer `pk` (`key`: a project id, "" none) shown at once, till its list sends its own; `pick` undefined: back to the list's. */

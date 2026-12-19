@@ -3,6 +3,7 @@
 // the spaces and folders (spaces.ts); these only lay out what it sends. Pure: each app draws the result its own way.
 import { hasBackground, hueOf, listedIn, needsYou, type Mark, type Project, type Row } from "./rows";
 import type { Folder, Space } from "./spaces";
+import type { Session } from "./thread";
 
 /** A chat as far as the sidebar's layout goes. */
 export type SideRow = Pick<Row, "id" | "project" | "sent" | "mark" | "schedule"> & Partial<Pick<Row, "placed" | "pinned" | "snoozed" | "within" | "space">>;
@@ -221,6 +222,14 @@ export function markGlyph(mark: Mark, row: Pick<Row, "state"> & { reason?: unkno
 
 /** The open chat's thread as it stands, ahead of its row: a card waiting, its turn running or ended, or nothing known. */
 export type LiveTurn = "" | "card" | "running" | "ended";
+
+/** `session`'s turn as its thread shows it: a card waiting, its last turn running (or held open) or ended, nothing for an island. */
+export function liveTurnOf(session: Pick<Session, "after" | "turns" | "approvals" | "questions"> | null | undefined): LiveTurn {
+  if (!session || session.after != null) return "";
+  if ((session.approvals ?? []).some((each) => !each.review && !each.revising) || (session.questions ?? []).some((each) => !each.held)) return "card";
+  const turn = session.turns.at(-1);
+  return turn && !turn.quiet ? (turn.status === "running" || turn.held ? "running" : "ended") : "";
+}
 type Marked = Pick<Row, "mark" | "state" | "running" | "holding" | "workersBusy" | "background" | "watches" | "workerBg">;
 
 /**
