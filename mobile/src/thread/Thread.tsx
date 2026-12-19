@@ -352,7 +352,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
           const left = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height + inset.current;
           // Initial inset changes also emit scroll events. Only a drag, Find or a focused field leaves the newest row.
           if (!placed || follow.current) return;
-          atEnd.current = left < 40;
+          // An island's end isn't the newest: the rows after it load in place.
+          atEnd.current = session.after == null && left < 40;
           setAway(left > AWAY);
         }}
         // The list taller or shorter keeps the newest row in sight (the keyboard insets it instead).
@@ -376,7 +377,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         ListHeaderComponentStyle={styles.grow}
         ListFooterComponent={newestRows}
       /></Reveal>
-      {away && (
+      {(away || session.after != null) && (
         <Sticky style={styles.jump}>
           {/* Just over the composer, as it grows. */}
           <Reanimated.View style={jumpAt}>

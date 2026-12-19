@@ -6,6 +6,7 @@ import { AppState } from "react-native";
 import { linkOf } from "../link";
 import { actionsOf } from "../lists/actions";
 import { computers } from "../mac/mac";
+import { sheet } from "../sheets/open";
 import { useUnderSheet } from "../sheets/Sheet";
 
 const onApp = (listener: () => void) => {
@@ -14,7 +15,7 @@ const onApp = (listener: () => void) => {
 };
 
 /**
- * Only while it is looked at: the app in front, its screen not under another pushed over it nor a sheet. One the
+ * Only while it is looked at: the app in front, its screen not under another pushed over it nor a sheet or a full-screen one. One the
  * user marked unread while here stays so till it's opened again, as the desktop's `keptUnread`.
  */
 export function useSeen(id: string | undefined, pk: string) {
@@ -24,7 +25,8 @@ export function useSeen(id: string | undefined, pk: string) {
   const unread = useSyncExternalStore(computers.subscribe, () => row()?.mark === "unread");
   const conn = useSyncExternalStore(computers.subscribe, () => (computers.get()[pk]?.ready ? linkOf(pk).shownNow() : -1));
   const active = useSyncExternalStore(onApp, () => AppState.currentState === "active");
-  const looked = useIsFocused() && !useUnderSheet() && active;
+  const covered = useSyncExternalStore(sheet.subscribe, () => sheet.get() !== null);
+  const looked = useIsFocused() && !useUnderSheet() && !covered && active;
   // Read at `finished` while here: unread again at the same end is the user's own mark.
   const kept = useRef<{ id?: string; read?: number; unread: boolean }>({ unread: false });
   useEffect(() => {
