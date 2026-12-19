@@ -25,7 +25,10 @@ impl Thread {
     /// for web pages, its words the app's [D2032].
     pub(super) fn account_note(&mut self, item: &Value) {
         // Worker milestone and long-review notes stay logged under the hood without cluttering the user's thread.
-        if item["id"].as_str().is_some_and(|k| k.starts_with("worker:")) {
+        if item["id"]
+            .as_str()
+            .is_some_and(|k| k.starts_with("worker:"))
+        {
             return;
         }
         let row = match item["id"].as_str() {
