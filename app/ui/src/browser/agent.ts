@@ -80,14 +80,8 @@ async function endTurn({ owner, driver }: Call, begun: Map<string, number>): Pro
   await tabsRead(owner);
   if (stale()) return;
   const mine = browserTabs(owner).filter((tab) => tab.driver === driver || !tab.driver);
-  await Promise.all(mine.map((tab) => {
-    const stop = askedOf(tab.id);
-    if (owner !== driver && stop?.driver === driver) {
-      closeAskedTab(owner, tab.id, stop.used === true || tab.given === true);
-      return;
-    }
-    return agentDrive(tab.id, false, false, stale).catch(holdChangeFailed);
-  }));
+  // A tab waiting for the user's Done outlives the turn, a worker's too: Done wakes its agent there (pause.ts).
+  await Promise.all(mine.map((tab) => agentDrive(tab.id, false, false, stale).catch(holdChangeFailed)));
   const cleanable = mine.filter((tab) => tab.driver === driver && !tab.given).map((tab) => tab.id);
   if (!stale()) {
     unseenOf(driver).forEach(closeUnseen);
