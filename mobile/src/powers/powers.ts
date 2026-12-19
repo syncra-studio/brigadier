@@ -22,7 +22,8 @@ export const refusal = (reply: Record<string, any>) =>
         : failure(reply);
 
 /** A power's command and what to do with the Mac's reply, signed with no prompt [phone-polish D20]. */
-export type Signing = { args: string[]; then: (reply: Frame) => void };
+/** `start`: what goes with it once it's sent, never for a tap it drops. */
+export type Signing = { args: string[]; start?: () => void; then: (reply: Frame) => void };
 
 /** A `!` command through the session's queue: at once between turns, else in its turn; only ever with these flags. */
 /** With `slot`, an edited command: it goes only while the Mac holds it (`--edited`), never run a second time. */

@@ -120,9 +120,10 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const [stopAsked, setStopping] = useState(false);
   // One power at a time, as its sheet was: a second tap before the Mac answers isn't a second command.
   const signing = useRef(false);
-  const sign = ({ args, then }: Signing) => {
+  const sign = ({ args, start, then }: Signing) => {
     if (signing.current) return;
     signing.current = true;
+    start?.();
     void signed(args).then((reply) => {
       signing.current = false;
       then(reply);

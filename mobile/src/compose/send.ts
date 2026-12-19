@@ -369,10 +369,12 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     setPowerError(null);
     // Its line under the thread at once, titled once the Mac names it, as the desktop's [D30, D204].
     const line = args[2];
-    sides.pending.set(new Map(sides.pending.get()).set(line, { source: id, id: line, cid: flagOf(args, "--cid") ?? made.cid, text: message, title: "", asking: true }));
-    void run(["title", message]).then((reply) => reply.ok && sides.put(line, { title: reply.title }));
     sign({
       args,
+      start: () => {
+        sides.pending.set(new Map(sides.pending.get()).set(line, { source: id, id: line, cid: flagOf(args, "--cid") ?? made.cid, text: message, title: "", asking: true }));
+        void run(["title", message]).then((reply) => reply.ok && sides.put(line, { title: reply.title }));
+      },
       then: (reply) => {
         // Only the command's own answer settles it: one lost, or stopped at the signature, keeps its ids.
         if (lostReply(reply) || unsigned(reply)) mac.sides.set(key, args);
