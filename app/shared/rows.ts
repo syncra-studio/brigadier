@@ -178,6 +178,9 @@ export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string };
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
+/** The CLI's words that stop session `session`'s job: a `!` command by its id, else its process, a test copy with its data. */
+export const stopArgs = (session: string, job: Job): string[] =>
+  job.command ? ["shell", session, "stop", job.command] : ["jobs", session, "stop", String(job.pid), String(job.start_us), ...(job.copy ? ["--copy", job.copy] : [])];
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 /** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
 export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>

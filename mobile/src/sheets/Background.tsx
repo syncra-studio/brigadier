@@ -5,7 +5,8 @@ import { Skeleton } from "../Loader";
 import { Timeline } from "../kit";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { BACKGROUND_WORDS, isActiveBackground, isQuietService, type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
+import { BACKGROUND_WORDS, isActiveBackground, isQuietService, type Job, jobName, jobPorts, startedAt, stopArgs } from "../../../app/shared/rows";
+import { onHand } from "../../../app/shared/workers";
 import { failure } from "../../../app/shared/session/run";
 import { Eye, StopCircle, Terminal } from "../../../app/ui/src/icons";
 import { duration, hhmm, ranWords, RUN_OUTCOME } from "../../../app/shared/words";
@@ -18,16 +19,27 @@ import { ShellOutput } from "./Shell";
 import { Card, chevron, group, icon } from "./group";
 import { Line, Sheet, st } from "./Sheet";
 
+/** A job of the session or of one of its workers (`owner`, null for the session's own); `left`: its worker finished. */
+type Proc = Job & { session: string; owner: string | null; left: boolean };
+
 /** One run as `jobs <id> history` gives it; `owner`: the worker that left it. */
 type Run = { owner?: string; label: string; startedAt: number; endedAt: number | null; status: keyof typeof RUN_OUTCOME };
 
 export function Background({ id, onClose }: { id: string; onClose: () => void }) {
   const { run } = forMac();
-  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id));
-  const jobs = row?.background ?? [];
+  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+  const row = rows.find((each) => each.id === id);
   const watches = row?.watches ?? [];
-  const activeJobs = jobs.filter(isActiveBackground);
-  const quietJobs = jobs.filter(isQuietService);
+  // As desktop's card: the session's jobs and its workers' (theirs in turn too); a finished worker's are left over.
+  const jobs = useMemo(() => {
+    const under = new Set([id]);
+    for (const parent of under) for (const each of rows) if (each.worker?.parent === parent) under.add(each.id);
+    return rows.filter((each) => under.has(each.id)).flatMap((each): Proc[] =>
+      (each.background ?? []).map((job) => ({ ...job, session: each.id, owner: each.worker ? each.title : null, left: Boolean(each.worker && !onHand(each.worker)) })));
+  }, [rows, id]);
+  const activeJobs = jobs.filter((job) => !job.left && isActiveBackground(job));
+  const quietJobs = jobs.filter((job) => !job.left && isQuietService(job));
+  const leftover = jobs.filter((job) => job.left);
   // Narrow selector so streaming assistant text deltas never re-render the Background sheet.
   const shellsKey = useSyncExternalStore(thread.subscribe, () => {
     const items = thread.get()?.id === id ? thread.get()?.session?.items : undefined;
@@ -43,7 +55,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   // A command's output opens over this sheet, which stays under it.
   const [output, setOutput] = useState<{ cmd: string; command: string } | null>(null);
-  const key = (job: Job) => `${job.pid}.${job.start_us}`;
+  const key = (job: Proc) => `${job.session}.${job.pid}.${job.start_us}`;
   const now = jobs.map(key).join(" ");
   const tick = useSecond(jobs.length > 0 || watches.length > 0 || (history ?? []).some((each) => each.status === "running"));
   // Read again as its jobs start and end.
@@ -58,15 +70,15 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
       live = false;
     };
   }, [id, now]);
-  const stop = (job: Job) => {
+  const stop = (job: Proc) => {
     setStopping((was) => new Set(was).add(key(job)));
-    void run(["jobs", id, "stop", String(job.pid), String(job.start_us)]).then((reply) => {
+    void run(stopArgs(job.session, job)).then((reply) => {
       if (reply.ok) return;
       setStopping((was) => new Set([...was].filter((each) => each !== key(job))));
       setError(failure(reply));
     });
   };
-  const renderJob = (job: Job) => (
+  const renderJob = (job: Proc) => (
     <Line
       key={key(job)}
       icon={icon(Terminal)}
@@ -81,7 +93,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
     >
       <Text style={st.lineText} numberOfLines={2}>
         {jobName(job)}
-        {job.ports.length > 0 ? <Text style={{ color: color.mutedForeground }}> · {jobPorts(job).join(", ")}</Text> : null}
+        {job.ports.length > 0 || job.owner ? <Text style={{ color: color.mutedForeground }}> · {[...jobPorts(job), job.owner].filter(Boolean).join(", ")}</Text> : null}
       </Text>
     </Line>
   );
@@ -111,6 +123,17 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
         <>
           <Text style={group.heading}>{BACKGROUND_WORDS.services}</Text>
           <Card>{quietJobs.map(renderJob)}</Card>
+        </>
+      )}
+      {leftover.length > 0 && (
+        <>
+          <Text style={group.heading}>{leftover.length} left by finished workers</Text>
+          <Card>
+            {leftover.map(renderJob)}
+            <Line onPress={() => leftover.filter((job) => !stopping.has(key(job))).forEach(stop)} label="Stop all left by finished workers">
+              <Text style={[st.lineText, { color: color.link }]}>Stop all</Text>
+            </Line>
+          </Card>
         </>
       )}
       <ErrorLine error={error} />
