@@ -36,6 +36,15 @@ pub fn own_file(home: &str, default: &str, file: &str) -> PathBuf {
     }
 }
 
+/// Whether `(var, home)` is that CLI's built-in default home: passing the var explicitly can
+/// change how a CLI keys its credentials, so omitting it keeps the default login.
+pub(super) fn is_default_home(var: &str, home: &Path) -> bool {
+    all()
+        .into_iter()
+        .filter_map(|a| a.accounts())
+        .any(|x| x.var == var && home == home_path(x.home))
+}
+
 /// `dir` and each folder above it up to its repo's root, where every CLI looks for a project's
 /// commands and skills; `dir` alone outside a repo.
 pub fn up_to_repo(dir: &Path) -> impl Iterator<Item = &Path> {
