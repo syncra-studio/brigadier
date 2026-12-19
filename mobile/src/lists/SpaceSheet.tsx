@@ -39,7 +39,7 @@ function LookEditor({
   onChange,
 }: {
   space: Pick<Space, "name" | "icon" | "colour" | "intensity"> & { id?: string; mac?: string };
-  onChange: (patch: Partial<Pick<Space, "icon" | "colour" | "intensity">>) => void;
+  onChange: (patch: Partial<Pick<Space, "icon" | "colour" | "intensity" | "hue" | "depth">>) => void;
 }) {
   const kind = space.icon?.startsWith("glyph:") ? "icons" : "emoji";
   const [tab, setTab] = useState<LookTab>(kind);
@@ -92,7 +92,7 @@ function LookEditor({
         {TAG_COLORS.map((swatch, idx) => {
           const on = idx === activeColour;
           return (
-            <Pressable key={swatch} accessibilityRole="button" accessibilityLabel={PROJECT_ICONS.colours[idx] ?? `Colour ${idx + 1}`} accessibilityState={{ selected: on }} onPress={() => (haptic.select(), onChange({ colour: idx }))} style={[st.swatchOuter, on && st.swatchOuterOn]}>
+            <Pressable key={swatch} accessibilityRole="button" accessibilityLabel={PROJECT_ICONS.colours[idx] ?? `Colour ${idx + 1}`} accessibilityState={{ selected: on }} onPress={() => (haptic.select(), onChange({ colour: idx, hue: null, depth: null }))} style={[st.swatchOuter, on && st.swatchOuterOn]}>
               <View style={[st.swatch, { backgroundColor: swatch }]} />
             </Pressable>
           );

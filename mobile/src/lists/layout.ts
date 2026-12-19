@@ -37,6 +37,7 @@ export type LayoutParams = {
   everyRows: Listed[];
   rows: Listed[];
   projects: ListedProject[];
+  everyProjects: ListedProject[];
   spaces: ListedSpace[];
   folders: ListedFolder[];
   connectedSet: ReadonlySet<string>;
@@ -55,8 +56,8 @@ const FALLBACK_SPACE = (mac: string): ListedSpace => ({ id: "main", name: "Defau
 const listed = (row: Listed) => shown(row) && !deleting(row);
 const within = (row: Listed) => row.within ?? null;
 
-export function buildSlides({ pc, activeKey, rows, projects, spaces }: Pick<LayoutParams, "pc" | "activeKey" | "rows" | "projects" | "spaces">) {
-  const projectOf = new Map(projects.map((p) => [`${p.mac}:${p.id}`, p]));
+export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spaces }: Pick<LayoutParams, "pc" | "activeKey" | "rows" | "projects" | "everyProjects" | "spaces">) {
+  const projectOf = new Map(everyProjects.map((p) => [`${p.mac}:${p.id}`, p]));
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
   const onTwo = new Set(byName.filter((p, i) => byName.some((o, j) => i !== j && o.name === p.name && o.mac !== p.mac)).map((p) => p.name));
 
@@ -135,9 +136,6 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const more = expandedGroups.flatMap((key) => (key.startsWith(`${slideKey}|`) ? [key.slice(slideKey.length + 1)] : []));
   const laid = lay(slide, null, more, { folders: own, within, folded: (project) => Boolean(project.folded) });
 
-  const isEmptySpace = ready && slide.rows.length === 0 && !slide.projects?.length && !own.some((f) => f.space === space.id);
-  if (isEmptySpace) return { sections, isEmptySpace: true };
-
   const row = (each: Listed, indent: number, badged: boolean, key?: string): Line => ({ kind: "row", key, row: each, indent, badged });
   const pullLines = (key: string, at: PullsAt[], indent: number): Line[] => {
     const { pulls, stale, read } = live.pulls(at);
@@ -179,12 +177,16 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
     ];
   };
 
+  const auto = autoLines();
+  const archived = archivedOf(rows.filter((r) => r.mac === mac && !deleting(r) && !r.worker && !r.noteChat && meta.spaceKeyOfRow(r) === slideKey));
+  if (ready && slide.rows.length === 0 && !slide.projects?.length && !own.some((f) => f.space === space.id) && !auto.length && !archived.length) return { sections, isEmptySpace: true };
+
   const pinned = laid.pinned.flatMap((item): Line[] => ("row" in item ? [row(item.row, 0, true)] : "group" in item ? groupLines(item.group) : folderLines(item.folder, 0)));
   const top: Line[] = [
     ...(ready && connectedSet.has(mac) ? [{ kind: "newchat" as const, space }] : []),
     ...pinned,
     ...(pinned.length ? [{ kind: "divider" as const, key: `div:${slideKey}` }] : []),
-    ...autoLines(),
+    ...auto,
     ...laid.folders.flatMap((entry) => folderLines(entry, 0)),
   ];
   if (top.length) sections.push({ key: `top:${slideKey}`, title: "", open: true, noFold: true, data: top });
@@ -194,7 +196,6 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const groups = laid.groups.flatMap(groupLines);
   if (groups.length) sections.push({ key: `groups:${slideKey}`, title: "", open: true, noFold: true, data: groups });
   if (laid.snoozed.length) sections.push({ key: `snoozed:${slideKey}`, title: SECTIONS.snoozed, open: true, noFold: true, data: laid.snoozed.map((each) => row(each, 0, true)) });
-  const archived = archivedOf(rows.filter((r) => r.mac === mac && !deleting(r) && !r.worker && !r.noteChat && meta.spaceKeyOfRow(r) === slideKey));
   if (archived.length) sections.push({ key: "archived", title: `Archived  ${archived.length}`, open: dockOpen, data: dockOpen ? archived.map((each) => ({ ...row(each, 0, true), dim: true })) : [] });
   return { sections, isEmptySpace: false };
 }

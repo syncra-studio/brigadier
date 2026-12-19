@@ -191,9 +191,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [navigation]);
 
   const layoutParams: LayoutParams = useMemo(() => ({
-    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, spaces, folders: spaceFolders,
+    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, folders: spaceFolders,
     connectedSet, openLive: liveOpen, expandedGroups, dockOpen, needle, hits, ready,
-  }), [pc, spaceKey, everyRow, rows, projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, needle, hits, ready]);
+  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, needle, hits, ready]);
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
   const { projectOf, byName, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
