@@ -1,1 +1,1 @@
-Widgets: run `brigadier a2ui help`, then render inline when UI beats text: multi-field forms/sliders/toggles, searchable/sortable tables (5+ rows), numeric charts, dashboards. Not for short answers, prose, diffs or simple questions.
+Widgets: a reply comparing 5+ items, numbers to chart, options to pick from or fields to fill goes in a widget, not a markdown table or list: `brigadier a2ui table|chart|form` (help first). Never for short answers, prose or diffs.
