@@ -1,15 +1,13 @@
 // Mobile Space & Folder mutations matching desktop app/ui/src/sidebar/spaces.ts.
 import { failure } from "../../../app/shared/session/run";
-import { type FolderSpot, newFolderId, newSpaceId, type Space } from "../../../app/shared/spaces";
+import { type FolderSpot, type Live, newFolderId, newSpaceId, type Space } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { askText } from "../ask";
 import { forMac } from "../compose/state";
 import { haptic } from "../haptics";
-import { signed } from "../act/act";
-import { focus } from "../link";
-import type { Listed, ListedFolder, ListedProject, ListedSpace } from "../mac/mac";
+import { type Listed, type ListedFolder, type ListedProject, type ListedSpace, showProject, showSpaces } from "../mac/mac";
 import { type Choice, say } from "./actions";
-import { activeSpace, INBOX_SPACE } from "./ground";
+import { activeSpace } from "./ground";
 
 export type SpaceSheetReq =
   | { mode: "menu"; space: ListedSpace }
@@ -33,7 +31,7 @@ export async function sendSpaceCmd(mac: string, args: string[], failLabel: strin
 
 export async function addSpace(mac: string, space: Omit<Space, "id"> & { id?: string }, projects: string[] = []): Promise<string | null> {
   const id = space.id ?? newSpaceId();
-  const payload: Space = { id, name: space.name.trim() || "Space", icon: space.icon ?? null, colour: space.colour ?? null, intensity: space.intensity ?? null };
+  const payload: Space = { ...space, id, name: space.name.trim() || "Space" };
   haptic.light();
   const ok = await sendSpaceCmd(mac, ["space", "add", JSON.stringify(payload), ...projects], "Couldn't create space");
   if (!ok) return null;
@@ -41,17 +39,34 @@ export async function addSpace(mac: string, space: Omit<Space, "id"> & { id?: st
   return id;
 }
 
-export async function editSpace(mac: string, id: string, patch: Partial<Pick<Space, "name" | "icon" | "colour" | "intensity" | "folded">>): Promise<boolean> {
+/** Shown at once; refused, put back. */
+const shownTill = (undo: () => void, sent: Promise<boolean>) => sent.then((ok) => (ok || undo(), ok));
+
+export async function editSpace(mac: string, id: string, patch: Partial<Omit<Space, "id">>): Promise<boolean> {
   haptic.select();
-  return sendSpaceCmd(mac, ["space", "edit", id, JSON.stringify(patch)], "Couldn't update space");
+  return shownTill(showSpaces(mac, "spaces", id, patch), sendSpaceCmd(mac, ["space", "edit", id, JSON.stringify(patch)], "Couldn't update space"));
 }
+
+/** A project's group closed (`on`) or open, in every window. */
+export function foldProject(project: ListedProject, on: boolean) {
+  haptic.soft();
+  return shownTill(showProject(project.mac, project.id, { folded: on }), sendSpaceCmd(project.mac, ["space", "fold", project.id, on ? "on" : "off"], `Couldn't ${on ? "close" : "open"} ${project.name}`));
+}
+
+/** The live folders open on this phone: a kept one by `mac:id`, one that shows by itself by `live:kind:slide`. Each starts folded. */
+export const openLive = store<string[]>([]);
+export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
+
+/** Hides a live folder that shows by itself in `space`, or shows it again. */
+export const hideLive = (space: ListedSpace, kind: Live["kind"], hidden: boolean) =>
+  editSpace(space.mac, space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
 
 export async function orderSpaces(mac: string, ids: string[]): Promise<boolean> {
   haptic.select();
   return sendSpaceCmd(mac, ["space", "order", ...ids], "Couldn't reorder spaces");
 }
 
-export async function deleteSpace(mac: string, id: string, fallbackKey = INBOX_SPACE): Promise<boolean> {
+export async function deleteSpace(mac: string, id: string, fallbackKey: string): Promise<boolean> {
   haptic.warning();
   const ok = await sendSpaceCmd(mac, ["space", "delete", id], "Couldn't delete space");
   if (ok && activeSpace.get() === `${mac}:${id}`) activeSpace.set(fallbackKey);
@@ -76,7 +91,7 @@ export async function addFolder(mac: string, name: string, spot: FolderSpot, cha
 
 export async function editFolder(mac: string, id: string, patch: { name?: string; open?: boolean; pinned?: number | null }): Promise<boolean> {
   haptic.select();
-  return sendSpaceCmd(mac, ["folder", "edit", id, JSON.stringify(patch)], "Couldn't update folder");
+  return shownTill(showSpaces(mac, "folders", id, patch), sendSpaceCmd(mac, ["folder", "edit", id, JSON.stringify(patch)], "Couldn't update folder"));
 }
 
 export async function deleteFolder(mac: string, id: string): Promise<boolean> {
@@ -89,25 +104,7 @@ export async function putChatInFolder(mac: string, chatId: string, folderId: str
   return sendSpaceCmd(mac, ["folder", "put", folderId ?? "--out", chatId], "Couldn't move chat");
 }
 
-export async function toggleProjectPin(project: ListedProject): Promise<boolean> {
-  haptic.select();
-  focus(project.mac);
-  const args = project.pinned ? ["projects", "pin", project.id, "--off"] : ["projects", "pin", project.id];
-  const reply = await signed(args);
-  if (!reply || !reply.ok) {
-    if (reply) say(`Couldn't ${project.pinned ? "unpin" : "pin"} project: ${failure(reply)}`);
-    return false;
-  }
-  return true;
-}
-
-export function nextSpaceColour(spaces: readonly Space[]): number {
-  const used = new Set(spaces.map((s) => s.colour).filter((c): c is number => typeof c === "number"));
-  for (let i = 0; i < 10; i++) if (!used.has(i)) return i;
-  return spaces.length % 10;
-}
-
-/** Space & folder choices added to a Project row's long-press menu (desktop sidebar/project-row.tsx + space-menu.tsx). */
+/** Space & folder choices added to a Project row's long-press menu (desktop sidebar/project-row.tsx + space-menu.tsx); its Pin is projectChoices'. */
 export function projectSpaceChoices(project: ListedProject, spaces: readonly ListedSpace[]): Choice[] {
   const sameMac = spaces.filter((s) => s.mac === project.mac);
   const currentId = project.space ?? sameMac[0]?.id;
@@ -117,7 +114,6 @@ export function projectSpaceChoices(project: ListedProject, spaces: readonly Lis
     { label: "New space", icon: "Plus", cut: others.length > 0, run: () => spaceSheetAsk.set({ mode: "create", mac: project.mac, initialProjects: [project.id] }) },
   ];
   return [
-    { label: project.pinned ? "Unpin project" : "Pin project", icon: project.pinned ? "Unpin" : "Pin", run: () => void toggleProjectPin(project) },
     { label: "New folder", icon: "FolderPlus", run: () => void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(project.mac, name, { space: currentId ?? "main", project: project.id, parent: null, place: Date.now() })) },
     { label: "Move to space", icon: "ArrowUpRight", run: () => {}, sub: moveSub },
   ];

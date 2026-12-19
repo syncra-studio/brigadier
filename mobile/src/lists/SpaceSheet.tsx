@@ -1,11 +1,13 @@
 // Mobile-friendly Space management sheets matching desktop space-menu.tsx, space-look.tsx & create-space.tsx:
-// Space Options (Add project, New folder, Rename, Change icon & colour, Reorder, Delete), Look Editor, and Create Space.
+// Space Options (New chat, New folder, Add project, Inbox or Projects view, Rename, Change icon & colour, Reorder, Delete),
+// Look Editor, and Create Space.
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PROJECT_ICONS } from "../../../app/shared/projects";
+import { deleteSpaceWords, deleteTarget, nextProjectTint } from "../../../app/shared/sidebar";
 import type { Space } from "../../../app/shared/spaces";
 import {
-  Check, ChevronLeft, ChevronRight, ComposeEditSquare, Folder, FolderPlus, Pencil, Sparkles, Trash,
+  Check, ChevronLeft, ChevronRight, ComposeEditSquare, Folder, FolderPlus, Folders, Pencil, Sparkles, Trash, Tray,
 } from "../../../app/ui/src/icons";
 import { askText } from "../ask";
 import { DialogButton } from "../Button";
@@ -17,7 +19,13 @@ import { color, fontWeight, space as sp, touch } from "../theme";
 import { TAG_COLORS, tintOf } from "./ground";
 import { ProjectBadge } from "./rows";
 import { SPACE_GLYPHS, SpaceMark } from "./SpaceMark";
-import { addFolder, addSpace, deleteSpace, editSpace, nextSpaceColour, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
+import { addFolder, addSpace, deleteSpace, editSpace, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
+
+/** A space's two views, as the desktop's space menu has them. */
+const VIEWS = [
+  ["inbox", "Inbox view", Tray],
+  ["projects", "Projects view", Folders],
+] as const;
 
 const LOOK_TABS = [
   { value: "emoji", label: "Emoji" },
@@ -121,9 +129,11 @@ export function SpaceSheet({
   const [innerMode, setInnerMode] = useState<"menu" | "look" | null>(null);
   const [draftName, setDraftName] = useState("");
   const [draftIcon, setDraftIcon] = useState<string | null>(null);
-  const [draftColour, setDraftColour] = useState<number>(() => nextSpaceColour(spaces));
+  // Unpicked, a new space's colour is the first its computer's spaces don't use, as they are when it opens.
+  const [draftColour, setDraftColour] = useState<number | null>(null);
   const [draftIntensity, setDraftIntensity] = useState<number | null>(null);
-  const [pickedProjects, setPickedProjects] = useState<string[]>([]);
+  // Untouched, the projects it was asked to take in; once one is tapped, what's ticked.
+  const [pickedProjects, setPickedProjects] = useState<string[] | null>(null);
 
   if (!req) return null;
 
@@ -131,23 +141,26 @@ export function SpaceSheet({
     setInnerMode(null);
     setDraftName("");
     setDraftIcon(null);
+    setDraftColour(null);
     setDraftIntensity(null);
-    setPickedProjects([]);
+    setPickedProjects(null);
     onClose();
   };
 
   // --- CREATE SPACE ---
   if (req.mode === "create") {
     const macProjects = projects.filter((p) => p.mac === req.mac).sort((a, b) => a.name.localeCompare(b.name));
-    const initSet = new Set([...(req.initialProjects ?? []), ...pickedProjects]);
+    const chosen = pickedProjects ?? req.initialProjects ?? [];
+    const initSet = new Set(chosen);
     const toggleProj = (id: string) => {
       haptic.select();
-      setPickedProjects((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+      setPickedProjects(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
     };
+    const colour = draftColour ?? nextProjectTint(spaces.filter((s) => s.mac === req.mac));
     const draft: Pick<Space, "name" | "icon" | "colour" | "intensity"> = {
       name: draftName || "New space",
       icon: draftIcon,
-      colour: draftColour,
+      colour,
       intensity: draftIntensity,
     };
     const create = async () => {
@@ -155,7 +168,7 @@ export function SpaceSheet({
       if (!name) return;
       const ids = [...initSet];
       close();
-      await addSpace(req.mac, { name, icon: draftIcon, colour: draftColour, intensity: draftIntensity }, ids);
+      await addSpace(req.mac, { name, icon: draftIcon, colour, intensity: draftIntensity }, ids);
     };
     return (
       <Sheet title="New space" onClose={close} pin footer={
@@ -207,14 +220,13 @@ export function SpaceSheet({
   };
 
   const confirmDelete = () => {
-    const to = sameMacSpaces[idx === 0 ? 1 : idx - 1];
+    const to = deleteTarget(sameMacSpaces, live.id);
     if (!to) return;
     const { projects: pc, chats: cc } = counts(live);
-    const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-    const body = pc + cc === 0 ? "It holds nothing." : `Its ${[pc && plural(pc, "project"), cc && plural(cc, "chat")].filter(Boolean).join(" and ")} move to ${to.name}.`;
-    Alert.alert(`Delete ${live.name}?`, body, [
+    const words = deleteSpaceWords(live.name, pc, cc, to.name);
+    Alert.alert(words.title, words.description, [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete space", style: "destructive", onPress: () => (close(), void deleteSpace(live.mac, live.id, `${to.mac}:${to.id}`)) },
+      { text: words.confirm, style: "destructive", onPress: () => (close(), void deleteSpace(live.mac, live.id, `${to.mac}:${to.id}`)) },
     ]);
   };
 
@@ -237,6 +249,19 @@ export function SpaceSheet({
               <FolderPlus width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>Add a project…</Text>
             </Pressable>
+          </Card>
+
+          <Card>
+            {VIEWS.map(([id, label, Icon]) => {
+              const on = (live.view ?? "inbox") === id;
+              return (
+                <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => (close(), on || void editSpace(live.mac, live.id, { view: id }))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+                  <Icon width={18} height={18} color={color.foreground} />
+                  <Text style={st.rowText}>{label}</Text>
+                  {on ? <Check width={16} height={16} color={color.link} /> : null}
+                </Pressable>
+              );
+            })}
           </Card>
 
           <Card>

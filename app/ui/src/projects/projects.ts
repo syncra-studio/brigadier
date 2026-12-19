@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { showToast } from "../components/toast";
 import { type Project, useDaemonProjects } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
+import { baseName } from "../../../shared/files";
 import { newProjectId } from "../../../shared/rows";
 
 export type { Project };
@@ -21,7 +22,7 @@ export function holdProject(id: string, project?: Shown): void {
   overlay.set(next);
 }
 
-export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+export { baseName };
 
 // This window's Removes in flight, by id: their projects leave at once [D30].
 const leaving = store<ReadonlySet<string>>(new Set());

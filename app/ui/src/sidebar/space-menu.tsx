@@ -17,6 +17,7 @@ import { activeSpace, spaceProject } from "./active";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
 import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
+import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
 import type { Space } from "../../../shared/spaces";
 
 /*
@@ -124,18 +125,17 @@ export function SpaceContextMenu({ space, only, onNewSpace, render, children }: 
 export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects: number; chats: number } }) {
   const id = deleting.use();
   const { list } = useSpaces();
-  const at = list.findIndex((each) => each.id === id);
-  const space = list[at];
-  const to = list[at === 0 ? 1 : at - 1];
+  const space = list.find((each) => each.id === id);
+  const to = id ? deleteTarget(list, id) : undefined;
   const { projects, chats } = id ? counts(id) : { projects: 0, chats: 0 };
-  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const words = deleteSpaceWords(space?.name ?? "", projects, chats, to?.name ?? "");
   return (
     <ConfirmDialog
       open={Boolean(space && to)}
       onOpenChange={(open) => !open && deleting.set(null)}
-      title={space && to ? `Delete ${space.name}?` : null}
-      description={projects + chats === 0 ? "It holds nothing." : `Its ${[projects && plural(projects, "project"), chats && plural(chats, "chat")].filter(Boolean).join(" and ")} move to ${to?.name}.`}
-      confirm="Delete space"
+      title={space && to ? words.title : null}
+      description={words.description}
+      confirm={words.confirm}
       destructive
       onConfirm={() => {
         deleting.set(null);

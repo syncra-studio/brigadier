@@ -37,6 +37,7 @@ export type Project = { id: string; name: string; folder: string; icon?: string 
 ;
 export { hueOf, projectInitials, statusWords } from "../../../shared/rows";
 import { resetAhead, statusWords } from "../../../shared/rows";
+import { RESET_POLL_MS } from "../../../shared/sidebar";
 
 /** statusWords for a row left on screen: it draws again until the limit's reset time has passed [D379]. */
 export function useStatusWords(row: SessionRow): string | null {
@@ -45,7 +46,7 @@ export function useStatusWords(row: SessionRow): string | null {
   useEffect(() => {
     if (!ahead) return;
     // A poll, not one timeout to the reset: timers don't run while the Mac sleeps.
-    const timer = setInterval(redraw, 10_000);
+    const timer = setInterval(redraw, RESET_POLL_MS);
     return () => clearInterval(timer);
   }, [ahead]);
   return statusWords(row);

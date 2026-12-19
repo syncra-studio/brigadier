@@ -19,6 +19,7 @@ import { Level, type LevelProps, Rolled } from "./folders";
 import { HIDE_ON_HOVER, PinAction, ProjectBadge, stepIn } from "./row";
 import { editSpace, foldProject } from "./spaces";
 import type { SessionRow } from "./words";
+import { type Laid as SharedLaid, layGroup } from "../../../shared/sidebar";
 
 /*
  * A space's New chat and, in its Projects view, its chats under its folders: Chats (the
@@ -26,19 +27,12 @@ import type { SessionRow } from "./words";
  * where some are left out; closed, only the open chat and what's hidden rolled into one mark), every group's rows a step in.
  */
 
-/** How many of a group's chats show before "N more". */
-const FIRST = 5;
 /** The groups whose "N more" was opened, in this window. */
 export const expanded = store<string[]>([]);
 
 /** A group: a project's, or (`project` null) the space's Chats; `key` its own, as "N more" and FLIP know it. */
-export type Laid = { key: string; project: Project | null; rows: SessionRow[]; shown: SessionRow[]; more: number; open: boolean };
-
-/** A group's chats showing: open, the first five (and the open one) unless "N more" was pressed; closed, the open chat only. */
-export function layGroup(key: string, project: Project | null, rows: SessionRow[], open: boolean, active: string | null, more: string[]): Laid {
-  const shown = rows.filter((each, at) => each.id === active || (open && (at < FIRST || more.includes(key))));
-  return { key, project, rows, open, shown, more: open ? rows.length - shown.length : 0 };
-}
+export type Laid = SharedLaid<SessionRow, Project>;
+export { layGroup };
 
 /** Pointed at, a group's chevron: down open, right closed. */
 export function Chevron({ open }: { open: boolean }) {

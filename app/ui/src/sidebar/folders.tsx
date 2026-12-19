@@ -13,12 +13,13 @@ import { ChatCompose, DotsHorizontal, FolderOpen, FolderPlus, Pencil, Pin, Searc
 import { store } from "../onboarding/api";
 import { Count, Drawer, LiveIcon, useLive } from "./live";
 import { FolderShape, LivePeek, usePeek } from "./live-parts";
-import { byLastSend, type DropZone, FOLDER_DRAG, heldFolder, litFolder, placeOf } from "./drop";
+import { type DropZone, FOLDER_DRAG, heldFolder, litFolder } from "./drop";
 import { PinMenuItem } from "./pin-menu";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, openFolder, putInFolder, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 import type { Folder } from "../../../shared/spaces";
+import { type Entry as SharedEntry, type FolderEntry as SharedFolderEntry, nest, pluck, rolledMark, visible as shownOf } from "../../../shared/sidebar";
 
 /*
  * Folders of chats, at the top of their space or in one another, as Arc's: open, their chats a step in; closed, only the open chat shows and
@@ -27,52 +28,19 @@ import type { Folder } from "../../../shared/spaces";
  */
 
 /** A list's chat, or a folder with what's in it (`rows`: every chat inside, however deep). */
-export type Entry = { row: SessionRow; folder?: undefined } | { folder: Folder; entries: Entry[]; rows: SessionRow[]; row?: undefined };
-
-const keyOf = (entry: Entry) => (entry.row ? placeOf(entry.row) : entry.folder.place);
-const deep = (entries: Entry[]): SessionRow[] => entries.flatMap((each) => (each.row ? [each.row] : each.rows));
-
-/** A space's `rows` in its `folders`, nested, each level newest first; at the top, the folders and the rows in none. */
-export function nest(rows: SessionRow[], folders: Folder[], within: (row: SessionRow) => string | null): Entry[] {
-  const ids = new Set(folders.map((each) => each.id));
-  const at = (id: string | null) => (id && ids.has(id) ? id : null);
-  const level = (parent: string | null): Entry[] =>
-    [
-      ...folders.filter((each) => at(each.parent) === parent).map((folder): Entry => {
-        const entries = level(folder.id);
-        return { folder, entries, rows: deep(entries).toSorted(byLastSend) };
-      }),
-      ...rows.filter((row) => at(within(row)) === parent).map((row): Entry => ({ row })),
-    ].sort((a, b) => keyOf(b) - keyOf(a));
-  return level(null);
-}
-
-export type FolderEntry = Extract<Entry, { folder: Folder }>;
-
-/** `entries` without their pinned folders, however deep: those go to `out`, for the pinned section. */
-export function pluck(entries: Entry[], out: FolderEntry[]): Entry[] {
-  return entries.flatMap((each): Entry[] => {
-    if (each.row) return [each];
-    const inner = pluck(each.entries, out);
-    const kept = { ...each, entries: inner, rows: deep(inner).toSorted(byLastSend) };
-    if (!each.folder.pinned) return [kept];
-    out.push(kept);
-    return [];
-  });
-}
+export type Entry = SharedEntry<SessionRow>;
+export type FolderEntry = SharedFolderEntry<SessionRow>;
+export { nest, pluck };
 
 /** Pins a folder at `at` (its order among the pinned, high first), or with null unpins it. */
 export const pinFolder = (folder: Folder, at: number | null) => editFolder(folder.id, { pinned: at });
 
-/** The chats showing, top to bottom: an open folder's, and of a closed one only the open chat. */
-export const visible = (entries: Entry[], active: string | null): SessionRow[] =>
-  entries.flatMap((each) => (each.row ? [each.row] : each.folder.open ? visible(each.entries, active) : each.rows.filter((row) => row.id === active)));
+export const visible = (entries: Entry[], active: string | null): SessionRow[] => shownOf(entries, active);
 
 /** What's hidden in a closed folder or group, rolled into one mark: what waits on you first, else a spinner. */
 export function Rolled({ rows, active }: { rows: SessionRow[]; active: string | null }) {
-  const hidden = rows.filter((each) => each.id !== active);
-  const top = ["needs", "amber", "working", "unread"].map((mark) => hidden.find((each) => each.mark === mark)).find(Boolean);
-  return top ? <SidebarMark mark={top.mark} label={`${hidden.length} hidden`} row={top} /> : null;
+  const rolled = rolledMark(rows, active);
+  return rolled ? <SidebarMark mark={rolled.top.mark} label={`${rolled.hidden} hidden`} row={rolled.top} /> : null;
 }
 
 export type LevelProps = {

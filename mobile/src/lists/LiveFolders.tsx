@@ -16,9 +16,7 @@ import type { Listed, ListedFolder, ListedProject, ListedSpace } from "../mac/ma
 import { goPrChat, openPr } from "../prs/open";
 import { color, colorOf, space as sp } from "../theme";
 import type { Choice } from "./actions";
-import { INBOX_SPACE } from "./ground";
 import { Held, Rolled, st } from "./rows";
-import { SpaceMark } from "./SpaceMark";
 import { sendSpaceCmd } from "./spaces";
 
 /** Where a folder's filter and dismissed are kept: its computer, and its own id or its space's ("all": the Inbox's). */
@@ -111,8 +109,9 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
     return { reads, queryOf };
   }, [rev, rows, projects, folders, pullPrefs, spaceKeyOfRow, spaceKeyOfProject]);
 
-  const kept = folders.filter((each) => each.live?.kind === "pulls" && (slide === INBOX_SPACE ? each.pinned : `${each.mac}:${each.space}` === slide)).map(keptAt);
-  const showing = [...reads.auto(autoAt(slideSpace, [...macs])), ...kept].filter((at) => macs.has(at.mac));
+  const kept = folders.filter((each) => each.live?.kind === "pulls" && `${each.mac}:${each.space}` === slide).map(keptAt);
+  const auto = slideSpace?.hidden_live?.includes("pulls") ? [] : reads.auto(autoAt(slideSpace, [...macs]));
+  const showing = [...auto, ...kept].filter((at) => macs.has(at.mac));
   const looks = JSON.stringify(showing.flatMap((at) => ((query) => (query ? [[at.mac, query]] : []))(queryOf(at))));
   useEffect(() => {
     if (!front) return;
@@ -151,8 +150,8 @@ export function pullsChoices(ats: PullsAt[], pullPrefs: Lists["pullPrefs"]): Cho
 
 const TONES: Record<PullTone, string> = { bad: color.destructive!, warn: color.warning!, good: color.success!, quiet: color.faintForeground! };
 
-/** A pull request: its state, title, space in the Inbox, and what's most urgent about it; a tap opens it, held, what can be done. */
-export const PullRow = memo(function PullRow({ pull, from, indent, live }: { pull: ListedPull; from?: ListedSpace; indent: number; live: boolean }) {
+/** A pull request: its state, title, and what's most urgent about it; a tap opens it, held, what can be done. */
+export const PullRow = memo(function PullRow({ pull, indent, live }: { pull: ListedPull; indent: number; live: boolean }) {
   const look = PR_LOOK[pull.draft ? "draft" : "open"];
   const badge = pullBadge(pull);
   const { at: { mac }, chat } = pull;
@@ -163,10 +162,9 @@ export const PullRow = memo(function PullRow({ pull, from, indent, live }: { pul
   ];
   return (
     <Held menu={live ? menu : undefined}>
-      <Pressable accessibilityRole="button" accessibilityLabel={[pull.title, badge.label, from?.name].filter(Boolean).join(", ")} disabled={!live} onPress={() => (haptic.soft(), openPr(mac, pull.ref))} style={({ pressed }) => [st.row, { paddingLeft: sp(2) + indent * sp(6) }, pressed && st.pressed]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={[pull.title, badge.label].join(", ")} disabled={!live} onPress={() => (haptic.soft(), openPr(mac, pull.ref))} style={({ pressed }) => [st.row, { paddingLeft: sp(2) + indent * sp(6) }, pressed && st.pressed]}>
         <look.Icon width={17} height={17} color={colorOf(look.tint.replace("text-", ""))} />
         <Text style={[st.chatTitle, { flex: 1, minWidth: 0 }]} numberOfLines={1}>{pull.title}</Text>
-        {from ? <SpaceMark space={from} size={16} /> : null}
         {badge.label === "Running" ? <Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin> : null}
         <Text style={[st.count, { color: TONES[badge.tone] }]}>{badge.label}</Text>
       </Pressable>
@@ -188,12 +186,11 @@ export type LiveMark = "trouble" | "needs" | "working" | null;
 export const troubled = (pulls: ListedPull[]): LiveMark => (pulls.some(inTrouble) ? "trouble" : null);
 
 /**
- * In the Inbox a kept folder's space, and closed, what's most pressing in it, as the desktop's: its pull requests'
- * trouble (TroubleMark), its schedules' stand (StandMark), else its chats' one mark (`Rolled`).
+ * Closed, what's most pressing in a folder, as the desktop's: its pull requests' trouble (TroubleMark), its schedules'
+ * stand (StandMark), else its chats' one mark (`Rolled`).
  */
-export const LiveEnd = ({ from, mark, rows }: { from?: ListedSpace; mark?: LiveMark; rows?: Listed[] }) => (
+export const LiveEnd = ({ mark, rows }: { mark?: LiveMark; rows?: Listed[] }) => (
   <>
-    {from ? <SpaceMark space={from} size={16} /> : null}
     {mark === "trouble" ? (
       <View accessible accessibilityRole="image" accessibilityLabel="Conflicts or failing checks"><Warning className="size-icon-sm text-warning" /></View>
     ) : mark === "needs" ? (
