@@ -24,6 +24,10 @@ impl Thread {
     /// Computer use's first action in the user's own browser: Brigadier's browser is the better place
     /// for web pages, its words the app's [D2032].
     pub(super) fn account_note(&mut self, item: &Value) {
+        // Worker milestone and long-review notes stay logged under the hood without cluttering the user's thread.
+        if item["id"].as_str().is_some_and(|k| k.starts_with("worker:")) {
+            return;
+        }
         let row = match item["id"].as_str() {
             Some("other_browser") => json!({"kind": "notice", "reason": "other-browser"}),
             Some("other_sim") => json!({"kind": "notice", "reason": "other-sim"}),
