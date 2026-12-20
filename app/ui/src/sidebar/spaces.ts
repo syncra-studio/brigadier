@@ -146,7 +146,7 @@ export function saveSpace(kept: Space) {
   if (!edited?.name.trim()) return;
   editedSpace.set(null);
   const next = { ...edited, name: edited.name.trim() };
-  const part = Object.fromEntries((["name", "icon", "colour", "intensity", "hue", "depth", "mode", "github_account", "browser_profile"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
+  const part = Object.fromEntries((["name", "icon", "colour", "intensity", "hue", "depth", "github_account", "browser_profile"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
   if (Object.keys(part).length > 0) void editSpace(kept.id, part);
 }
 
