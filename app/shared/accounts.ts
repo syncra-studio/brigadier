@@ -307,26 +307,20 @@ export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly 
   return entries.sort((a, b) => rank(b) - rank(a));
 }
 
-/**
- * The words for the default account, the one the user chose (`use`), and the one new chats really start on (`nowOn`)
- * while the default is full: `full` on the default's row, `here` on the other's.
- */
+/** The default account's words, the one the user chose (`use`); while it's full, `full` on its row, `here` on `nowOn`'s. */
 export const DEFAULT = {
   aside: "New chats start on your default account",
   badge: "Default",
   title: (scoped: boolean) => (scoped ? "New chats start on this account. A model with a limit of its own can start on another." : "New chats start on this account"),
-  make: "Make default",
-  makeTitle: "Start new chats on this account",
+  make: "Make default", makeTitle: "Start new chats on this account",
   full: (resets: string, to: string) => `Full, ${resets.charAt(0).toLowerCase()}${resets.slice(1)} · new chats start on ${to} until then`,
   here: (from: string) => `New chats start here until ${from} resets`,
 };
 
 /** When a full account has room again, from what Rust keeps of it: its limit mark, else its latest full general window's reset; null while it has room. */
 export function fullUntil(account: Account | undefined, now = Date.now()): number | null {
-  if (!account || !isBurned(account, now)) return null;
-  if (account.limited_until !== null && now < account.limited_until) return account.limited_until;
-  const resets = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped && limit.used >= 100 && limit.resets !== null).map((limit) => limit.resets!);
-  return resets.length ? Math.max(...resets) : null;
+  if (account?.limited_until && now < account.limited_until) return account.limited_until;
+  return activeLimits(limitsOf(account), now).reduce<number | null>((last, limit) => (!limit.scoped && limit.used >= 100 && limit.resets !== null && limit.resets > (last ?? 0) ? limit.resets : last), null);
 }
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";
