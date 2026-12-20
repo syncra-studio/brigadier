@@ -95,29 +95,33 @@ pub(super) fn glab_paginated(host: &str, path: &str, secs: u64) -> Result<Vec<Va
     Ok(items)
 }
 
-/// Cached GitLab viewer username for `host` (10-minute TTL).
 pub(super) fn viewer(host: &str) -> Option<String> {
+    verified_viewer(host).ok()
+}
+
+/// A switch in glab invalidates the previous viewer even before the cache expires.
+pub(super) fn verified_viewer(host: &str) -> Result<String, String> {
     let key = host.to_ascii_lowercase();
-    let now = Instant::now();
-    if let Some((login, at)) = VIEWERS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned()
-        && now.saturating_duration_since(at) < VIEWER_TTL
+    let configured = super::accounts::logins(&super::accounts::GLAB, &key);
+    if let Some((login, at)) = VIEWERS.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
+        && at.elapsed() < VIEWER_TTL
+        && configured
+            .first()
+            .is_some_and(|active| active.eq_ignore_ascii_case(login))
     {
-        return Some(login);
+        return Ok(login.clone());
     }
-    let user = glab_json(host, "GET", "user", None, GH_SECS).ok()?;
+    let user = glab_json(host, "GET", "user", None, GH_SECS)?;
     let login = user["username"]
         .as_str()
-        .filter(|s| !s.is_empty())?
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Couldn't verify the signed-in GitLab user on {host}."))?
         .to_string();
     VIEWERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, (login.clone(), now));
-    Some(login)
+        .insert(key, (login.clone(), Instant::now()));
+    Ok(login)
 }
 
 pub(super) fn gl_draft(mr: &Value) -> bool {

@@ -5,7 +5,8 @@ mod page;
 use self::page::{CursorState, QueryPlan, StreamPlan, execute_plans, parse_cursor};
 use super::cache;
 use super::gitlab::{
-    gl_draft, gl_merge_state, gl_state, gl_view_state, glab_api, glab_json, no_glab, viewer,
+    gl_draft, gl_merge_state, gl_state, gl_view_state, glab_api, glab_json, no_glab,
+    verified_viewer,
 };
 use super::query::{self, RepoFilter, Role, State};
 use super::view::{kept_view, parse_gitattributes};
@@ -170,15 +171,6 @@ fn build_gl_query_params(q: &query::SearchQuery, scope: &ScopeFilter, page: usiz
     parts.join("&")
 }
 
-fn live_viewer(host: &str) -> Result<String, String> {
-    let user = glab_json(host, "GET", "user", None, GH_SECS)?;
-    user["username"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .ok_or_else(|| format!("Couldn't verify the signed-in GitLab user on {host}."))
-}
-
 fn plan_streams(
     q: &query::SearchQuery,
     targets: &[(String, String)],
@@ -253,7 +245,7 @@ pub(super) fn search_repos(
     let needs_viewer = parsed
         .iter()
         .any(|q| matches!(q.role, Role::ReviewRequested | Role::Involves));
-    let active_viewer = if needs_viewer { viewer(host) } else { None };
+    let active_viewer = needs_viewer.then(|| verified_viewer(host)).transpose()?;
 
     let mut plans = Vec::with_capacity(parsed.len());
     for q in &parsed {
@@ -307,22 +299,13 @@ pub(super) fn search_account(
     } else if cache::find_cli("glab").is_none() {
         Err(no_glab())
     } else {
-        match viewer(host) {
-            Some(active) if login.is_empty() || active.eq_ignore_ascii_case(login) => Ok(active),
-            Some(_) => match live_viewer(host) {
-                Ok(active) if active.eq_ignore_ascii_case(login) => Ok(active),
-                Ok(active) => Err(format!(
-                    "GitLab account @{login} on {host} isn't signed in (glab is active as @{active})."
-                )),
-                Err(why) => Err(why),
-            },
-            None if !login.is_empty() => Err(format!(
-                "Couldn't verify the signed-in GitLab account @{login} on {host}."
-            )),
-            None => Err(format!(
-                "Couldn't verify the signed-in GitLab user on {host}."
-            )),
-        }
+        verified_viewer(host).and_then(|active| {
+            if login.is_empty() || active.eq_ignore_ascii_case(login) {
+                Ok(active)
+            } else {
+                Err(format!("GitLab account @{login} on {host} isn't signed in (glab is active as @{active})."))
+            }
+        })
     };
 
     let mut plans = Vec::with_capacity(parsed.len());
