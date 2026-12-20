@@ -207,6 +207,15 @@ export type Worker = {
   repos?: string[];
   /** Rust's line under its name in the list, finished or not [D384]. */
   note?: string;
+  /** Its branch and merge as Rust's row has them. */
+  branch?: string;
+  base?: string;
+  commits?: number;
+  dirty?: number;
+  merge?: WorkerRow["merge"];
+  mergeNote?: string;
+  files?: string[];
+  overlaps?: WorkerRow["overlaps"];
 };
 
 type WorkerListRow = Pick<Row, "id" | "title" | "state" | "updated" | "backend"> & { worker: WorkerRow };
@@ -243,6 +252,14 @@ export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   removed: row.worker.removed ?? undefined,
   repos: row.worker.repos,
   note: row.worker.note ?? undefined,
+  branch: row.worker.branch ?? undefined,
+  base: row.worker.base ?? undefined,
+  commits: row.worker.commits ?? undefined,
+  dirty: row.worker.dirty ?? undefined,
+  merge: row.worker.merge,
+  mergeNote: row.worker.mergeNote ?? undefined,
+  files: row.worker.files,
+  overlaps: row.worker.overlaps,
   // While its review runs, that is what it does [D60].
   now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : undefined,
 });

@@ -1,8 +1,9 @@
-import { type ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ParentName } from "../components/thread/cards";
 import { ask, type Row, sideSource, useDaemonStatus, useRow, useThread, view } from "../daemon";
 import { useFamilyRows, useRowsOf } from "../daemon-hooks";
+import { sideNow } from "../thread/side";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { type BackgroundProcess, useBackgroundStop, watchesOf } from "../panel/background";
 import { CardSection } from "../panel/card";
@@ -56,7 +57,7 @@ function useNamed(ids: readonly string[]): Worker[] {
 }
 
 /** The user's End, Pause and Resume: Rust does each and logs "You ended …", "Paused …" or "Resumed …" in the parent [D3011, D3041]. */
-const act = (parent: string) => (how: "stop" | "pause" | "resume", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
+const act = (parent: string) => (how: "stop" | "pause" | "resume" | "land" | "retry" | "reset", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
 
 /** The user's Stop them: as End, its failure a toast. */
 const stop = (parent: string, ids: readonly string[]) =>
@@ -233,7 +234,8 @@ const NO_TURNS: Turn[] = [];
 
 /**
  * Session `id`'s thread as a source: followed live beside the open thread while `follow` (one such at a time), else
- * Rust's snapshot read once for each `at`, its kept rows meanwhile.
+ * Rust's snapshot read for each `at`, and while `at` again as its row changes, at most every 1.5s; its kept rows
+ * meanwhile. One followed while another holds the side (a second review, a note's chat) reads so too.
  */
 function useLive(id: string, follow: boolean, at?: unknown): Source {
   const read = useMemo(() => {
@@ -248,15 +250,23 @@ function useLive(id: string, follow: boolean, at?: unknown): Source {
       },
     } satisfies Source & { set(next: Session): void };
   }, [id]);
+  const tick = useRow(at ? id : undefined)?.updated;
+  const last = useRef({ at: 0, asked: 0 });
   useEffect(() => {
-    if (follow) return;
-    let live = true;
-    ask({ op: "peek", session: id }, (reply) => live && reply.ok && read.set(reply.session));
-    return () => {
-      live = false;
-    };
-  }, [id, follow, at, read]);
-  return useMemo(() => (follow ? sideSource(id) : read), [id, follow, read]);
+    const timer = setTimeout(() => {
+      if (follow && sideNow() === id) return;
+      const asked = ++last.current.asked;
+      last.current.at = performance.now();
+      ask({ op: "peek", session: id }, (reply) => asked === last.current.asked && reply.ok && read.set(reply.session));
+    }, Math.max(0, last.current.at + 1500 - performance.now()));
+    return () => clearTimeout(timer);
+  }, [id, follow, at, tick, read]);
+  return useMemo(() => {
+    if (!follow) return read;
+    const followed = sideSource(id);
+    // While another holds the side, the rows read here are the newer.
+    return { ...followed, subscribe: (listener) => ((off, offRead) => () => (off(), offRead()))(followed.subscribe(listener), read.subscribe(listener)), get: () => (sideNow() === id ? followed.get() : read.get()) } satisfies Source;
+  }, [id, follow, read]);
 }
 
 /**
@@ -272,7 +282,7 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   const reviewers = useReviewers(worker.id);
   // One thread streams beside the open one: its newest review's while one runs, which is what it waits on.
   const reviewing = reviewers.findLast(onHand)?.id;
-  const source = useLive(worker.id, reviewing === undefined);
+  const source = useLive(worker.id, reviewing === undefined, onHand(worker));
   const [details, setDetails] = useState(false);
   // Its asks answered here show answered at once, till its next peek has them [D305].
   const answered = useMemo(() => withAnswers(source), [source]);

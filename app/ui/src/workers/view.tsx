@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Virtualizer } from "virtua";
 
 import { cx } from "../components/cx";
@@ -249,13 +249,14 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
     const at = rows.findIndex((line) => (line.turn?.startedAt ?? 0) > review.at);
     return at < 0 ? rows.length : at;
   });
-  const reviewsAt = (index: number) => reviews.map((review, k) => place[k] === index && <Fragment key={review.id}>{review.node}</Fragment>);
   const working = worker.kind === "working";
   // Its history folded once it's over, as it was when its rows first came: one that ends while watched keeps its rows
   // where they are, so nothing moves into the fold or jumps.
   const [fold, setFold] = useState<number | null>(null);
   if (fold === null && rows.length > 0) setFold(working || worker.kind === "stopped" ? 0 : Math.max(0, rows.length - 3));
   const folded = open ? 0 : (fold ?? 0);
+  // One placed in the fold shows over its first open row: a fold never hides a review.
+  const reviewsAt = (index: number) => reviews.map((review, k) => (place[k] === index || (index === folded && place[k] < folded)) && <Fragment key={review.id}>{review.node}</Fragment>);
   const count = rows.slice(0, fold ?? 0).reduce((sum, line) => sum + (line.type === "group" ? line.item.steps.reduce((n, step) => n + step.n, 0) : 1), 0);
   const data = useMemo(() => [HEAD, ...rows.slice(folded)], [rows, folded]);
 
@@ -267,6 +268,13 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
     if (element && pinned.current) element.scrollTop = element.scrollHeight;
   };
   useLayoutEffect(follow, [rows]);
+  // A trailing review streams below the list: its growth is followed too.
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new ResizeObserver(follow);
+    if (content.current) observer.observe(content.current);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
       ref={scroll}
@@ -277,7 +285,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
         pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < px("--spacing-row");
       }}
     >
-      <div className="mx-auto max-w-reading min-w-0">
+      <div ref={content} className="mx-auto max-w-reading min-w-0">
         <Virtualizer scrollRef={scroll} data={data} itemSize={54} onResize={follow}>
           {(line, index) =>
             line === HEAD ? (

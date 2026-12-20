@@ -7,7 +7,7 @@ import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource } from "../daemon";
-import { useFamilyRows } from "../daemon-hooks";
+import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
@@ -150,9 +150,11 @@ function useWorkerAsks(owner: string): Asked {
   const asking = useMemo(() => familyOf(family, owner).filter((row) => row.worker.kind === "needsYou" || row.worker.kind === "limit"), [family, owner]);
   const key = asking.map((row) => `${row.id}:${row.updated}`).join(" ");
   const [found, setFound] = useState<ReadonlyMap<string, Asked>>(new Map());
-  // Each worker's row as last asked: an unchanged one isn't asked again.
+  // Each worker's row as last asked: an unchanged one isn't asked again; a failed peek, or a reconnect, asks again.
   const asked = useRef(new Map<string, number>());
+  const online = useOnline();
   useEffect(() => {
+    if (!online) return void asked.current.clear();
     const now = new Set(asking.map((row) => row.id));
     for (const id of asked.current.keys()) if (!now.has(id)) asked.current.delete(id);
     setFound((was) => ([...was.keys()].every((id) => now.has(id)) ? was : new Map([...was].filter(([id]) => now.has(id)))));
@@ -163,13 +165,15 @@ function useWorkerAsks(owner: string): Asked {
       ask({ op: "peek", session: row.id }, (reply) => {
         // A newer ask is on its way, or the worker no longer waits.
         if (asked.current.get(row.id) !== row.updated) return;
-        const session: Pick<Session, "approvals" | "questions"> | null = reply.ok ? reply.session : null;
+        // What it showed stays till a peek reads it again.
+        if (!reply.ok) return void asked.current.delete(row.id);
+        const session: Pick<Session, "approvals" | "questions"> | null = reply.session;
         const approvals = (session?.approvals ?? []).map((each) => ({ ...each, ...tag }));
         const questions = (session?.questions ?? []).map((each) => ({ ...each, ...tag, title: each.title ? `${each.title} · ${row.title}` : row.title }));
         setFound((was) => new Map(was).set(row.id, { approvals, questions }));
       });
     }
-  }, [key]);
+  }, [key, online]);
   return useMemo(() => (found.size === 0 ? NONE_ASKED : { approvals: [...found.values()].flatMap((each) => each.approvals), questions: [...found.values()].flatMap((each) => each.questions) }), [found]);
 }
 
@@ -187,6 +191,7 @@ export function useDecisions(id: string, source: Source) {
   const raw = (source as { raw?: () => Session | null }).raw?.() ?? threadSource.get();
   const fromWorkers = useWorkerAsks(id);
   const asked = useMemo(() => [...fromWorkers.approvals, ...fromWorkers.questions], [fromWorkers]);
+  const workersAsked = useRef(new Set<string>());
   // A worker's card answered goes at once; refused, it comes back with its error.
   const open = (each: { id: string }) => mine?.get(each.id)?.error !== undefined || !mine?.has(each.id);
   useEffect(() => {
@@ -199,6 +204,10 @@ export function useDecisions(id: string, source: Source) {
     const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...asked].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
     forgetReasons(id, keep);
     forgetQuestions(id, keep);
+    // A worker's question's draft is kept under the worker, as its card has it.
+    const workers = new Set(asked.map((each) => each.session));
+    for (const worker of new Set([...workersAsked.current, ...workers])) forgetQuestions(worker, keep);
+    workersAsked.current = workers;
   }, [raw, mine, asked, id]);
   // Refused, and nothing waits on it any more (the turn ended, it was answered elsewhere): stale.
   const stale = staleAnswers(mine, new Set([...(session?.approvals ?? []), ...(session?.questions ?? []), ...asked].map((each) => each.id)));
