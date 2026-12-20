@@ -894,13 +894,9 @@
       color-mix(in srgb, var(--tint) 4%, var(--color-ground)) 80%
     );
   }
-  /* Swiping Back and Forward: a grey disc and dark arrow, as Chromium's in light. */
-  & .swipe-round {
-    background: var(--color-muted);
-    color: var(--color-foreground);
-    &[data-armed] {
-      background: color-mix(in srgb, var(--color-foreground) 18%, var(--color-muted));
-    }
+  /* Swiping Back and Forward: past where a lift goes, its glass whitens. */
+  & .swipe-round[data-armed] {
+    background-color: color-mix(in srgb, var(--color-popover) 40%, var(--color-material));
   }
 }
 
@@ -2761,13 +2757,20 @@
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
 }
-/* Swiping Back and Forward's half disc, Chromium's as Arc ships it (history_overlay_controller.mm) [D3110]: a black disc
-   140 across at the chat's edge, halfway down, in by up to half its width as --swipe goes 0 to 1, its black 25% to 65%
-   with it; armed, 75% and 10 taller. Clipped at the chat's edge; no shadow, no easing while the fingers lead; let go,
-   gone or not, it fades in 0.4 s where it is. */
+/* Swiping Back and Forward's arrow [D3110]: a round of the menus' glass, halfway down the chat's edge. It comes in from past
+   the edge (cut there) as --swipe goes 0 to 1, to rest 14 in, following the fingers with no easing; pulled past 1 it gives
+   less and less. Armed (a lift goes) it springs from 72 to 82 across with its arrow at full strength. Let go or turned off,
+   gone or not, it shrinks, blurs and fades away where it is. */
 @utility swipe-round {
   --swipe: attr(data-swipe type(<number>), 0);
-  --disc: 140px;
+  --disc: 72px;
+  --rest: 14px;
+  /* How far its outer edge is in from the chat's. */
+  --in: calc((var(--disc) + var(--rest)) * (min(var(--swipe), 1) + 1 - 1 / (max(var(--swipe) - 1, 0) * 0.15 + 1)) - var(--disc));
+  /* A spring, damping 0.7 and response 0.18 s, and the ease its arrow and glass change by. */
+  --spring: 280ms linear(0, 0.052, 0.174, 0.327, 0.486, 0.632, 0.757, 0.857, 0.932, 0.984, 1.018, 1.037, 1.045, 1.046, 1.042, 1.035, 1.028, 1.021, 1.014, 1.009, 1.005, 1.002, 1);
+  --change: 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --away: 200ms ease-in;
   position: fixed;
   z-index: 50;
   top: attr(data-y type(<length>), 50%);
@@ -2776,33 +2779,63 @@
   place-items: center;
   width: var(--disc);
   height: var(--disc);
-  padding-inline-start: calc(var(--disc) / 2);
+  border: 1px solid var(--color-popover-edge);
   border-radius: 50%;
-  background: rgb(0 0 0 / clamp(0.25, var(--swipe), 0.65));
-  color: #fff;
+  background-color: var(--color-material);
+  backdrop-filter: blur(var(--blur-material)) saturate(165%);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--color-foreground);
   pointer-events: none;
-  translate: calc(var(--disc) * (var(--swipe) / 2 - 1)) -50%;
-  clip-path: inset(0 0 0 calc(var(--disc) * (1 - var(--swipe) / 2)));
+  translate: var(--in) -50%;
+  clip-path: inset(-3rem -3rem -3rem calc(-1 * var(--in)));
+  transition:
+    width var(--spring),
+    height var(--spring),
+    background-color var(--change);
   &[data-side="back"] .swipe-forward,
   &[data-side="forward"] .swipe-back {
     display: none;
   }
   &[data-side="forward"] {
-    padding-inline: 0 calc(var(--disc) / 2);
-    translate: calc(var(--disc) * var(--swipe) / -2) -50%;
-    clip-path: inset(0 calc(var(--disc) * (1 - var(--swipe) / 2)) 0 0);
-  }
-  &[data-armed] {
-    height: calc(var(--disc) + 10px);
-    background: rgb(0 0 0 / 0.75);
+    translate: calc(-100% - var(--in)) -50%;
+    clip-path: inset(-3rem calc(-1 * var(--in)) -3rem -3rem);
   }
   & svg {
-    width: var(--spacing-icon-lg);
-    height: var(--spacing-icon-lg);
+    width: 28px;
+    height: 28px;
+    opacity: 0.5;
+    stroke: currentColor;
+    stroke-width: 1px;
+    transition:
+      width var(--spring),
+      height var(--spring),
+      opacity var(--change);
+  }
+  &[data-armed] {
+    --disc: 82px;
+    & svg {
+      width: 34px;
+      height: 34px;
+      opacity: 1;
+    }
   }
   &[data-gone] {
+    scale: 0.01;
     opacity: 0;
-    transition: opacity 400ms ease-in-out;
+    filter: blur(10px);
+    transition:
+      width var(--spring),
+      height var(--spring),
+      background-color var(--change),
+      scale var(--away),
+      opacity var(--away),
+      filter var(--away);
+  }
+  /* Between swipes, and as one starts. */
+  &[data-swipe="0"],
+  &[data-swipe="0"] svg {
+    visibility: hidden;
+    transition: none;
   }
 }
 

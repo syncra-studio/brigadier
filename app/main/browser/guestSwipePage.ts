@@ -5,25 +5,34 @@ import { ipcRenderer } from "electron";
 // A swipe's fingers may rest this long; any other scroll is over once its events stop.
 const RESTS_MS = 10_000;
 const OVER_MS = 500;
+// titlebar.tsx's rule: a swipe from this far sideways and at most this steep, off once this much more up or down than across.
+const STARTS_PT = 4;
+const STARTS_STEEP = 1.5;
+const OFF_STEEP = 2;
 
-/** Whether something under the pointer, the page itself too, scrolls sideways towards `dx`'s side (titlebar.tsx's rule). */
+/** Whether something under the pointer, the page itself too, scrolls sideways towards `dx`'s side (titlebar.tsx's rule), or
+ * the page keeps a sideways scroll's end to itself there (overscroll-behavior-x). */
 // shortcut: an iframe can't see whether the page around it scrolls sideways; ask each frame up if that matters.
 function scrollsSideways(from: EventTarget | null, dx: number): boolean {
   let at = from instanceof Element ? from : null;
   while (at) {
-    const { overflowX } = getComputedStyle(at);
+    const { overflowX, overscrollBehaviorX } = getComputedStyle(at);
     const scrolls = overflowX === "auto" || overflowX === "scroll" || (at === document.scrollingElement && overflowX !== "hidden" && overflowX !== "clip");
     if (scrolls && (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1)) return true;
+    if ((scrolls || at === document.body) && overscrollBehaviorX !== "auto") return true;
     const root = at.getRootNode();
     at = at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
   return false;
 }
 
-/** Whether this scroll is a swipe, decided at its first event; "lifted" for its momentum, null between scrolls. */
-let ours: boolean | "lifted" | null = null;
+/** Whether this scroll is a swipe, "maybe" until it has gone far enough to tell; "lifted" for its momentum, null between scrolls. */
+let ours: boolean | "maybe" | "lifted" | null = null;
 let dx = 0;
+let dy = 0;
 let events = 0;
+/** The way last looked at for something that scrolls there, then the swipe's own, kept to its end. */
+let way = 0;
 let last = 0;
 
 const tallied = (event: WheelEvent) => {
@@ -32,15 +41,26 @@ const tallied = (event: WheelEvent) => {
   last = event.timeStamp;
   const first = ours === null;
   if (first) {
-    ours = Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.defaultPrevented && !scrollsSideways(event.target, event.deltaX);
-    dx = events = 0;
+    ours = "maybe";
+    dx = dy = events = way = 0;
   }
-  if (ours === true) {
+  if (ours === "maybe" || ours === true) {
     dx += event.deltaX;
+    dy += event.deltaY;
     events += 1;
   }
+  if (ours === "maybe") {
+    const side = Math.sign(dx);
+    if (event.defaultPrevented || (side !== 0 && side !== way && scrollsSideways(event.target, dx))) ours = false;
+    else if (Math.abs(dx) >= STARTS_PT && Math.abs(dy) <= Math.abs(dx) * STARTS_STEEP) ours = true;
+    way = side;
+  }
   // The first says which frame has the scroll, a swipe or not, so main can tell it when it's over.
-  if (ours === true || first) ipcRenderer.send("brigadier:guest-swipe", dx, events);
+  if (first && ours !== true) ipcRenderer.send("brigadier:guest-swipe", 0, 0);
+  if (ours !== true) return;
+  // Turned vertical, or back past its start: 0, so nothing shows and the lift goes nowhere.
+  if (Math.abs(dy) > Math.abs(dx) * OFF_STEEP) ours = false;
+  ipcRenderer.send("brigadier:guest-swipe", ours && Math.sign(dx) === way ? dx : 0, events);
 };
 // Each event moves the tally behind the page's own window listeners, so one that takes the scroll has already said so.
 addEventListener("wheel", () => {

@@ -6,7 +6,7 @@ import { useDaemon } from "../daemon";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
-import { ArrowLeft, ArrowRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
 import { draftKey, newChat, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { showProject } from "../projects/store";
@@ -97,12 +97,14 @@ const MENUS = '[role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)
 export const blocked = (but = "[data-page]") => document.querySelector(`[role="dialog"]:not(${but}), ${MENUS}`) !== null;
 export const tabsBlocked = () => document.querySelector(`[role="dialog"], ${MENUS}`) !== null;
 
-// Swiping Back and Forward is Chromium's, as Arc ships it (chrome_render_widget_host_view_mac_history_swiper.mm,
-// history_overlay_controller.mm) [D3110]: this much sideways travel goes, on lift; this much vertical turns it off.
-const HISTORY_SWIPE_PT = 200;
-const isVertical = (dx: number, dy: number) => Math.abs(dy) > Math.abs(dx) * 1.5 && Math.abs(dy) > 30;
-// Its disc fades out this long, gone or not.
-const FADE_MS = 400;
+// Swiping Back and Forward [D3110]: this much sideways travel goes, on lift; short of it, or back under it, nothing does.
+const HISTORY_SWIPE_PT = 75;
+// A swipe from this far sideways and at most this steep, off once this much more up or down than across.
+const SWIPE_STARTS_PT = 4;
+const STARTS_STEEP = 1.5;
+const OFF_STEEP = 2;
+// Its arrow shrinks away this long, gone or not (swipe-round's data-gone).
+const GONE_MS = 200;
 const PHASE_BEGAN = 1;
 const PHASE_CHANGED = 4;
 const PHASE_ENDED = 8;
@@ -179,7 +181,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     lastPress = twin ? null : { from, side, at: performance.now() };
     if (!twin) step(side);
   };
-  // Swiping's half disc at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
+  // Swiping's arrow at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
   // The listeners below are added once, so a lift is never missed; they read the latest render here.
   const latest = useRef({ step, press, toggleSidebar, up, forward, tabless, leaves, toSession, leave });
@@ -197,28 +199,29 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       el.removeAttribute("data-armed");
       el.dataset.swipe = "0";
     };
-    // At the left edge of what's swiped for Back, its right for Forward, halfway down it.
+    // From the left edge of what's swiped for Back, its right for Forward, halfway down it; measured once, as it starts. A
+    // tap says it would go now; none as it goes back under.
     const show = (side: -1 | 1, progress: number, over: Element) => {
       const name = side < 0 ? "back" : "forward";
       if (!shown || el.dataset.side !== name) {
         const pane = over.getBoundingClientRect();
-        clearTimeout(rest);
-        delete el.dataset.gone;
+        hide();
         el.dataset.side = name;
         el.dataset.x = `${side < 0 ? pane.left : pane.right}px`;
         el.dataset.y = `${pane.top + pane.height / 2}px`;
         shown = true;
       }
+      if (progress >= 1 && !el.hasAttribute("data-armed")) window.brigadier?.haptic("level");
       el.toggleAttribute("data-armed", progress >= 1);
-      el.dataset.swipe = String(Math.min(progress, 1));
+      el.dataset.swipe = String(progress);
     };
-    // Let go, gone or not: it fades where it is.
+    // Let go or turned off, gone or not: it shrinks away where it is.
     const release = () => {
       if (!shown) return;
       shown = false;
       el.dataset.gone = "";
       clearTimeout(rest);
-      rest = setTimeout(hide, FADE_MS);
+      rest = setTimeout(hide, GONE_MS);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const delta = matches(event, "back") ? -1 : matches(event, "forward") ? 1 : 0;
@@ -250,32 +253,35 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       if (command === "browser-forward") press("app", 1);
     });
     // Back with the fingers moving right, Forward moving left, as in browsers: the app's own step over the chat, or over a
-    // tab's page that page's history. The disc shows only where there's somewhere to go [D3110 D926 D927].
+    // tab's page that page's history. The arrow shows only where there's somewhere to go [D3110 D926 D927].
     type Walk = { can: (side: -1 | 1) => boolean; go: (side: -1 | 1) => void };
     const app: Walk = { can: (side) => (side < 0 ? latest.current.up : latest.current.forward) !== null, go: step };
-    // As Chromium: only a fresh trackpad gesture over the chat, not the sidebar, a mouse or a flick's coasting; mostly
-    // sideways at its first move, where nothing under it scrolls that way, else it's left alone to its end.
-    let swipe: { at: Element; over: Element; dx: number; dy: number; side: -1 | 1 | 0; off: boolean } | null = null;
+    // Only a fresh trackpad gesture over the chat, not the sidebar, a mouse or a flick's coasting, with macOS's swiping between
+    // pages on. `side` is set once it's a swipe, and kept; `way` is the one last looked at for something that scrolls there,
+    // which has the gesture to its end.
+    let swipe: { at: Element; over: Element; dx: number; dy: number; way: -1 | 1 | 0; side: -1 | 1 | 0; off: boolean } | null = null;
     const progress = (now: NonNullable<typeof swipe>) => (now.side < 0 ? now.dx : -now.dx) / HISTORY_SWIPE_PT;
-    const offWheel = window.brigadier?.onScrollWheel?.(({ phase, momentumPhase, dx, dy, x, y }) => {
+    const offWheel = window.brigadier?.onScrollWheel?.(({ phase, momentumPhase, dx, dy, x, y, pages }) => {
       if (momentumPhase !== 0) return;
       if (phase & PHASE_BEGAN) {
         if (swipe?.side) release();
         const top = document.elementFromPoint(x, y);
         const over = top?.closest(SWIPED);
-        swipe = top && over && !top.closest("webview, .brigadier-agent-frame, .session-tab-list") && !blocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, side: 0, off: false } : null;
+        swipe = pages && top && over && !top.closest("webview, .brigadier-agent-frame, .session-tab-list") && !blocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, way: 0, side: 0, off: false } : null;
       }
       if (!swipe || swipe.off) return;
       if (phase & (PHASE_BEGAN | PHASE_CHANGED)) {
         swipe.dx += dx;
         swipe.dy += dy;
         if (!swipe.side) {
-          if (swipe.dx === 0 && swipe.dy === 0) return;
-          const side = swipe.dx > 0 ? -1 : 1;
-          if (Math.abs(swipe.dx) <= Math.abs(swipe.dy) || scrollsSideways(swipe.at, -swipe.dx) || !app.can(side)) return void (swipe.off = true);
-          swipe.side = side;
+          if (swipe.dx === 0) return;
+          const way = swipe.dx > 0 ? -1 : 1;
+          if (way !== swipe.way && scrollsSideways(swipe.at, way)) return void (swipe.off = true);
+          swipe.way = way;
+          if (Math.abs(swipe.dx) < SWIPE_STARTS_PT || Math.abs(swipe.dy) > Math.abs(swipe.dx) * STARTS_STEEP || !app.can(way)) return;
+          swipe.side = way;
         }
-        if (isVertical(swipe.dx, swipe.dy)) {
+        if (Math.abs(swipe.dy) > Math.abs(swipe.dx) * OFF_STEEP) {
           swipe.off = true;
           return release();
         }
@@ -286,19 +292,19 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         const ended = swipe;
         swipe = null;
         if (!ended.side) return;
-        if (phase & PHASE_ENDED && progress(ended) >= 1 && app.can(ended.side)) app.go(ended.side);
+        if (progress(ended) >= 1 && app.can(ended.side)) app.go(ended.side);
         release();
       }
     });
-    // While the disc follows the fingers the chat doesn't scroll under them.
+    // While the arrow follows the fingers, or is about to, the chat doesn't scroll under them.
     const onWheel = (event: WheelEvent) => {
-      if (swipe?.side && !swipe.off) event.preventDefault();
+      if (swipe && !swipe.off && (swipe.side || (swipe.way && Math.abs(event.deltaY) <= Math.abs(event.deltaX) * STARTS_STEEP))) event.preventDefault();
     };
     const offPage = window.brigadierShell?.onPageSwipe(({ from, dx, events, end }) => {
       const page = guestPage(from);
       const side = dx < 0 ? -1 : 1;
       // A mouse's notch is one wheel event, its own scroll, never a swipe.
-      const can = page !== undefined && events > 1 && (side < 0 ? page.canGoBack() : page.canGoForward());
+      const can = page !== undefined && dx !== 0 && events > 1 && (side < 0 ? page.canGoBack() : page.canGoForward());
       if (!end) return void (can ? show(side, Math.abs(dx) / HISTORY_SWIPE_PT, page) : release());
       if (page && can && Math.abs(dx) >= HISTORY_SWIPE_PT) (side < 0 ? page.goBack() : page.goForward());
       release();
@@ -324,8 +330,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       {/* Outside #root, which is cut away over a tab's page (browser/hole.ts), and over a page's sheet. */}
       {createPortal(
         <div ref={arrow} aria-hidden className="swipe-round z-60!" data-side="back">
-          <ArrowLeft className="swipe-back" />
-          <ArrowRight className="swipe-forward" />
+          <ChevronLeft className="swipe-back" />
+          <ChevronRight className="swipe-forward" />
         </div>,
         document.body,
       )}

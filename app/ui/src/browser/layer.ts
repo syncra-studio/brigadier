@@ -34,7 +34,7 @@ declare global {
       onGuestEscape(listener: (details: { from: number }) => void): void;
       onGuestAction?(listener: (details: { from: number; action: "inspect" | "pick" }) => void): void;
       onGuestKey(listener: () => void): void;
-      /** A swipe over a tab's page so far, and at its end (main's browser/guestSwipe.ts) [D3110]. */
+      /** A swipe over a tab's page so far, 0 once it's off or back where it began, and at its end (main's browser/guestSwipe.ts) [D3110]. */
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
       onGuestShortcut(listener: (key: string) => void): void;
       answerPermission(request: number, answer: "once" | "visiting" | "never" | "dismiss"): Promise<void>;
