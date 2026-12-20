@@ -3,7 +3,6 @@
 use super::ask;
 use brigadier_core::board;
 use brigadier_core::{self as core};
-use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -58,10 +57,6 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
                     .map_err(|e| io::Error::other(format!("Bad JSON: {e}")))?,
                 None => json!({}),
             };
-            if verb == "fill" && board::read(&dir).is_none() {
-                let b = ask::new_board(session, "", "", 0, now_ms());
-                board::start(&dir, &b).map_err(io::Error::other)?;
-            }
             ask::run(data, session, verb, &v)
         }
     }

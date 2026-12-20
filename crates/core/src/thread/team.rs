@@ -6,9 +6,6 @@
 use super::Thread;
 use serde_json::{Value, json};
 
-mod mockup;
-pub use mockup::MockupMark;
-
 impl Thread {
     /// A worker's row, its own and never a step under a group's header, folds with its turn's
     /// work as a subagent's does [D115, D118].

@@ -75,6 +75,18 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     .filter(|l| *l <= 2)
                     .ok_or("level is 0, 1 or 2.")? as u8;
                 b.level = level;
+                // A redraw from the start, for each direction a designer still draws.
+                let live: Vec<String> = (b.frames.iter())
+                    .filter(|f| f.kind == "direction" && talk::live_on(b, &f.id).is_some())
+                    .map(|f| f.id.clone())
+                    .collect();
+                for f in b.frames.iter_mut().filter(|f| live.contains(&f.id)) {
+                    (f.state, f.step, f.drawn, f.of, f.level) =
+                        ("drawing".into(), None, 0, None, level);
+                }
+                if b.phase == "designed" && !live.is_empty() {
+                    b.phase = "designing".into();
+                }
                 tell.push((talk::designers(b), talk::level(level)));
                 b.say("you", vec![Part::Words(talk::level_line(level).into())], at);
             }
@@ -161,7 +173,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "ship" => {
                 (b.phase, b.ended_at) = ("shipped".into(), Some(at));
             }
-            "fill" => super::dev::fill(b, at),
             _ => return Err(format!("Unknown mockup verb: {verb}")),
         }
         // A steer starts its agent's turn, or joins the one it's in.

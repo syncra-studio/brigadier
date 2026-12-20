@@ -1,11 +1,11 @@
-//! The allowlist's rows for a session's pull requests and its mockup, as the desktop's panel sends
+//! The allowlist's rows for a session's pull requests and its Mockups board, as the desktop's panel sends
 //! them (`app/ui/src/panel/create-pr.tsx`, `card-prs.tsx`, `mockup/live.tsx`; remote design §4.1,
 //! B8) [beat-competitors D51, phone D42, D72]. Reads name a PR by its full address, including
 //! the inbox's (`@`). Git and host writes are signed over the exact argv and logged in Activity.
 //! Create PR keeps its repository, base and head guards, with the phone's words sent as-is.
-//! Mockup reads and writes have their own rules below.
+//! The phone reads a Mockups board; it changes nothing on one yet.
 
-use super::allow::{Ctx, Fail, Flags, REFUSED, plain, words};
+use super::allow::{Ctx, Fail, Flags, REFUSED, words};
 use super::fresh::{self, Need};
 
 /// A PR named whole, as attach and detach take it: `<host>/<slug>#n` (including multi-segment paths).
@@ -81,19 +81,6 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
     match (a(0)?, a(2).unwrap_or(""), n) {
         ("mockup", "", 2) => Ok(None),
-        ("mockup", "page" | "alive", 5) if !page => {
-            plain(a(3)?)?;
-            plain(a(4)?)?;
-            Ok(None)
-        }
-        // Build's message, as shipped phones send it; newer ones add `--no-answer` when its card went stale.
-        ("mockup", "send", 6 | 7)
-            if !page && a(4)? == "--cid" && (n == 6 || a(6)? == "--no-answer") =>
-        {
-            words(a(3)?)?;
-            plain(a(5)?)?;
-            Ok(None)
-        }
         ("host", "base", 3) if !page => Ok(None),
         ("host", "search", _) if !page => review(args).map(|_| None),
         ("host", "compare", 5) if !page => {

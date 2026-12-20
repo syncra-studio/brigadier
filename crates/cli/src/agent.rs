@@ -238,12 +238,11 @@ pub fn run(
             .id
             .and_then(|c| crate::mods::exec::help_for(data, me, c));
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| {
-            let extra = crate::mods::exec::help_footer(data, me);
-            if extra.is_empty() {
-                HELP.to_string()
-            } else {
-                format!("{HELP}{extra}")
-            }
+            // The board's line only while Mockups is on.
+            let on =
+                |l: &&str| crate::mods::mockups_on(data) || !l.starts_with("  brigadier mockup ");
+            let help: String = HELP.split_inclusive('\n').filter(on).collect();
+            help + &crate::mods::exec::help_footer(data, me)
         });
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
