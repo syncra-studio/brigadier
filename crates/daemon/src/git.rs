@@ -23,6 +23,8 @@ struct Sub {
     re: Value,
     /// The session or project it asked for, which its pushes name.
     name: String,
+    /// True for a session or folder-chat claim (`<id>@<repo>`), false for a project.
+    is_session: bool,
     out: Sender<String>,
     /// Its snapshot waits for the watcher's first read.
     waiting: bool,
@@ -101,14 +103,27 @@ fn deliver(seen: &Mutex<Seen>, read: io::Result<Status>) -> bool {
         seen.last.as_ref().and_then(|old| status.delta(old))
     };
     seen.failed = false;
-    // A push (its upstream set, or fewer commits ahead of it) or another branch: its PRs are read now [D200].
+    // A push (upstream set, fewer commits ahead, or synced HEAD move such as amend+force-push)
+    // or another branch: its session PRs are read now [D200].
     if let Some(old) = &seen.last
         && (old.head["branch"] != status.head["branch"]
             || old.head["upstream"] != status.head["upstream"]
-            || status.head["ahead"].as_u64() < old.head["ahead"].as_u64())
+            || status.head["ahead"].as_u64() < old.head["ahead"].as_u64()
+            || (status.head["upstream"].is_string()
+                && old.head["head"].is_string()
+                && old.head["head"] != status.head["head"]
+                && status.head["ahead"].as_u64() == Some(0)
+                && status.head["behind"].as_u64() == Some(0)))
     {
-        let names: Vec<&str> = seen.subs.iter().map(|sub| sub.name.as_str()).collect();
-        super::prs::shown(&names);
+        let names: Vec<&str> = seen
+            .subs
+            .iter()
+            .filter(|sub| sub.is_session)
+            .map(|sub| sub.name.as_str())
+            .collect();
+        if !names.is_empty() {
+            super::prs::shown(&names);
+        }
     }
     seen.n += delta.is_some() as u64;
     let (n, snapshot) = (seen.n, status.json());
@@ -150,9 +165,9 @@ pub(super) fn subscribe(
             return;
         }
     };
-    // Its card is opening: the PRs it keeps show now, read again after [D200].
-    if !matches!(target, Target::Project(_)) {
-        super::prs::shown(&[name]);
+    let is_session = !matches!(target, Target::Project(_));
+    if gitting.load(Ordering::SeqCst) != mine {
+        return;
     }
     let checkout = git::checkout(data, &target);
     let base = git::base_of(data, &target);
@@ -166,6 +181,10 @@ pub(super) fn subscribe(
         Err(e) => {
             drop(all);
             drop_async(left);
+            // Folder chats have no checkout of their own, yet still list touched PRs [D200].
+            if is_session && gitting.load(Ordering::SeqCst) == mine {
+                super::prs::shown(&[name]);
+            }
             let error = match e.kind() {
                 io::ErrorKind::NotFound => "not_found".to_string(),
                 _ => e.to_string(),
@@ -178,6 +197,7 @@ pub(super) fn subscribe(
         conn,
         re,
         name: name.into(),
+        is_session,
         out: out.clone(),
         waiting: true,
     });
@@ -225,6 +245,10 @@ pub(super) fn subscribe(
     }
     drop(all);
     drop_async(left);
+    // Its card is opening: the PRs it keeps show now, read again after [D200].
+    if is_session && gitting.load(Ordering::SeqCst) == mine {
+        super::prs::shown(&[name]);
+    }
 }
 
 /// The connection closed, or its watch was asked to end. Drops watchers off-thread.
@@ -273,13 +297,19 @@ pub(super) fn auto_fetch(data: PathBuf) {
         let never = std::sync::atomic::AtomicBool::new(false);
         let mut last: Option<std::time::Instant> = None;
         loop {
-            match rx.recv_timeout(FETCH_EVERY) {
+            let focused = match rx.recv_timeout(FETCH_EVERY) {
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 Ok(()) if last.is_some_and(|at| at.elapsed() < FETCH_GAP) => continue,
-                _ => {}
+                Ok(()) => true,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            };
+            // Skip periodic background fetches while idle/disconnected with no watched checkout.
+            if !focused && lock(&WATCHED).is_empty() {
+                continue;
             }
-            last = Some(std::time::Instant::now());
             git::sync::fetch_published(&data, &never);
+            while rx.try_recv().is_ok() {}
+            last = Some(std::time::Instant::now());
             for w in lock(&WATCHED).values() {
                 w.watch.poke();
             }
@@ -293,12 +323,14 @@ pub(super) fn refresh(conn: u64) {
         let _ = focus.send(());
     }
     for w in lock(&WATCHED).values() {
-        let name = (lock(&w.seen).subs.iter())
+        let found = (lock(&w.seen).subs.iter())
             .find(|sub| sub.conn == conn)
-            .map(|sub| sub.name.clone());
-        if let Some(name) = name {
-            // Its PRs too [D200].
-            super::prs::shown(&[&name]);
+            .map(|sub| (sub.name.clone(), sub.is_session));
+        if let Some((name, is_session)) = found {
+            // Its PRs too [D200] (sessions only, never project IDs).
+            if is_session {
+                super::prs::shown(&[&name]);
+            }
             w.watch.poke();
         }
     }
@@ -307,10 +339,27 @@ pub(super) fn refresh(conn: u64) {
 /// A turn began or ended in these sessions: the checkouts they work in are read again, whoever
 /// watches them [D48].
 pub(super) fn turned(data: &Path, sessions: &[&str]) {
-    let folders: Vec<PathBuf> = (sessions.iter())
-        .filter_map(|id| git::folder(data, &Target::Session(id)).ok())
-        .filter_map(|folder| brigadier_frames::canonical(folder).ok())
-        .collect();
+    if sessions.is_empty() || lock(&WATCHED).is_empty() {
+        return;
+    }
+    fn push_folder(data: &Path, target: &Target, folders: &mut Vec<PathBuf>) {
+        if let Ok(folder) = git::folder(data, target)
+            && let Ok(canon) = brigadier_frames::canonical(folder)
+        {
+            folders.push(canon);
+        }
+    }
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for id in sessions.iter().copied().filter(|id| !id.is_empty()) {
+        let target = Target::session(id);
+        push_folder(data, &target, &mut folders);
+        if matches!(target, Target::Session(_)) {
+            for (name, _) in brigadier_core::folder::claims(&brigadier_core::session_dir(data, id))
+            {
+                push_folder(data, &Target::Repo(id, &name), &mut folders);
+            }
+        }
+    }
     if folders.is_empty() {
         return;
     }
