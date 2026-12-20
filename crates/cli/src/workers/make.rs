@@ -115,7 +115,7 @@ pub(crate) fn ours(
         .or(review.as_ref().map(|r| r.title.clone()))
         .map_or_else(String::new, |t| core::title::worker(&t));
     let mut asked = json!({"job": flags("--job"), "agent": flags("--agent"), "model": flags("--model"),
-        "effort": flags("--effort")});
+        "effort": flags("--effort"), "board": flags("board")});
     if let Some(mut s) = skill {
         // No worktree, but its caller's project still scopes its library [D62].
         s["project"] = parent.project.clone().into();

@@ -83,7 +83,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A line its row shows under its name, finished or not.
         "note": dir.join(super::rewound::MARK).exists().then_some("Cut off by a rewind"), "model": model.join(" · "),
         "receipt": crate::routing::receipt(ran).unwrap_or_else(|| format!("Ran on {}", model.join(" · "))),
-        "asked": crate::routing::asked(&l.asked, ran), "connector": l.asked["skill"]["connector"].is_string(), "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
+        "asked": crate::routing::asked(&l.asked, ran), "connector": l.asked["skill"]["connector"].is_string(), "board": l.asked["board"], "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
         // A folder chat's worker: the repos it claimed, for its row [D494].
         "repos": core::folder::claims(dir).into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "now": if kind == "working" { f.calls.last() } else { None },

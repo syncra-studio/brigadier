@@ -12,7 +12,9 @@ use std::path::Path;
 
 /// One element from the app's JSON.
 fn el(v: &Value) -> Option<El> {
-    serde_json::from_value(v.clone()).ok().filter(|e: &El| !e.frame.is_empty())
+    serde_json::from_value(v.clone())
+        .ok()
+        .filter(|e: &El| !e.frame.is_empty())
 }
 
 fn parts(v: &Value) -> Vec<Part> {
@@ -25,11 +27,17 @@ fn parts(v: &Value) -> Vec<Part> {
 }
 
 fn num(v: &Value, k: &str) -> Result<f64, String> {
-    v[k].as_f64().filter(|n| n.is_finite()).ok_or_else(|| format!("{k} must be a number."))
+    v[k].as_f64()
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| format!("{k} must be a number."))
 }
 
 fn frame_of(v: &Value) -> Result<String, String> {
-    v["frame"].as_str().filter(|f| !f.is_empty()).map(String::from).ok_or_else(|| "Name a frame.".into())
+    v["frame"]
+        .as_str()
+        .filter(|f| !f.is_empty())
+        .map(String::from)
+        .ok_or_else(|| "Name a frame.".into())
 }
 
 /// What a verb does once the board is saved, beyond its steers.
@@ -38,6 +46,7 @@ enum Then {
     Lead(String),
     Build(String, Vec<String>),
     Stop(Vec<String>),
+    Retry(String),
 }
 
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
@@ -61,7 +70,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 b.say("you", said, at);
             }
             "level" => {
-                let level = v["level"].as_u64().filter(|l| *l <= 2).ok_or("level is 0, 1 or 2.")? as u8;
+                let level = v["level"]
+                    .as_u64()
+                    .filter(|l| *l <= 2)
+                    .ok_or("level is 0, 1 or 2.")? as u8;
                 b.level = level;
                 tell.push((talk::designers(b), talk::level(level)));
                 b.say("you", vec![Part::Words(talk::level_line(level).into())], at);
@@ -69,7 +81,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "pin" => {
                 let frame = frame_of(v)?;
                 b.frame(&frame).ok_or_else(gone)?;
-                let text = v["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or("A comment needs words.")?;
+                let text = v["text"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .ok_or("A comment needs words.")?;
                 let pin = Pin {
                     n: b.next_pin(),
                     frame: frame.clone(),
@@ -83,7 +99,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if let Some(a) = talk::live_on(b, &frame) {
                     tell.push((vec![a], talk::comment(&pin)));
                 }
-                b.say("you", vec![Part::Words(format!("Comment {}: {text}", pin.n))], at);
+                b.say(
+                    "you",
+                    vec![Part::Words(format!("Comment {}: {text}", pin.n))],
+                    at,
+                );
                 b.pins.push(pin);
             }
             "build" => {
@@ -92,8 +112,12 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
             "fix" | "keep" => {
                 let n = v["n"].as_u64().ok_or("n must be a finding's number.")? as u32;
-                let builder = (b.agents.iter().rev()).find(|a| a.role == "builder").map(|a| a.id.clone());
-                let pin = (b.pins.iter_mut()).find(|p| p.n == n && p.kind == "finding").ok_or("No such finding.")?;
+                let builder = (b.agents.iter().rev())
+                    .find(|a| a.role == "builder")
+                    .map(|a| a.id.clone());
+                let pin = (b.pins.iter_mut())
+                    .find(|p| p.n == n && p.kind == "finding")
+                    .ok_or("No such finding.")?;
                 if verb == "keep" {
                     pin.state = "kept".into();
                 } else {
@@ -113,12 +137,19 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     return Err("Only a direction is drawn again.".into());
                 }
                 (f.state, f.step, f.drawn, f.of, f.at) = ("drawing".into(), None, 0, None, at);
-                if let Some(a) = talk::live_on(b, &frame) {
-                    tell.push((vec![a], talk::retry()));
+                if b.phase == "designed" {
+                    b.phase = "designing".into();
+                }
+                match talk::live_on(b, &frame) {
+                    Some(a) => tell.push((vec![a], talk::retry())),
+                    None => return Ok(Then::Retry(frame)),
                 }
             }
             "stop" => {
-                let live: Vec<String> = (b.agents.iter()).filter(|a| a.state == "working" || a.state == "idle").map(|a| a.id.clone()).collect();
+                let live: Vec<String> = (b.agents.iter())
+                    .filter(|a| a.state == "working" || a.state == "idle")
+                    .map(|a| a.id.clone())
+                    .collect();
                 for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
                     (a.state, a.line) = ("stopped".into(), "Stopped".into());
                 }
@@ -133,10 +164,16 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "fill" => super::dev::fill(b, at),
             _ => return Err(format!("Unknown mockup verb: {verb}")),
         }
+        // A steer starts its agent's turn, or joins the one it's in.
+        for id in tell.iter().flat_map(|(to, _)| to) {
+            if let Some(a) = b.agent_mut(id) {
+                (a.state, a.line) = ("working".into(), "Reading your message".into());
+            }
+        }
         Ok(Then::Nothing)
     })
     .map_err(io::Error::other)?;
-    let (b, then) = changed;
+    let (mut b, then) = changed;
     for (to, words) in tell {
         talk::steer(data, &to, &words);
     }
@@ -147,6 +184,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         }
         Then::Lead(line) => talk::lead(data, session, &line),
         Then::Stop(live) => talk::stop(data, session, &live),
+        Then::Retry(frame) => {
+            super::designers::retry(data, session, &b, &frame);
+            b = board::read(&dir).unwrap_or(b);
+        }
         Then::Nothing => {}
     }
     Ok(json!({"ok": true, "board": b}))

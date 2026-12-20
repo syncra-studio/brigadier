@@ -1,0 +1,437 @@
+//! `brigadier mockup …` as the agents run it: the lead's start and stop, the designers' section,
+//! page, look, done and resolve.
+
+use super::{designers, files, gate, setup};
+use crate::agent::refuse;
+use crate::workers;
+use brigadier_core::board::{self, Board, Part};
+use brigadier_core::{self as core};
+use brigadier_frames::log::now_ms;
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Flags that take a value.
+const VALUES: [&str; 6] = ["--title", "--direction", "--level", "--of", "--el", "--dir"];
+const NAME_MAX: usize = 60;
+
+struct Args<'a> {
+    words: Vec<&'a str>,
+    values: Vec<(&'a str, &'a str)>,
+}
+
+impl Args<'_> {
+    fn value(&self, k: &str) -> Option<&str> {
+        self.values
+            .iter()
+            .rev()
+            .find(|(f, _)| *f == k)
+            .map(|(_, v)| *v)
+    }
+
+    fn all(&self, k: &str) -> Vec<&str> {
+        self.values
+            .iter()
+            .filter(|(f, _)| *f == k)
+            .map(|(_, v)| *v)
+            .collect()
+    }
+}
+
+fn parse(args: &[String]) -> Result<Args<'_>, String> {
+    let mut out = Args {
+        words: vec![],
+        values: vec![],
+    };
+    let mut rest = args.iter().skip(1).map(String::as_str);
+    while let Some(a) = rest.next() {
+        if VALUES.contains(&a) {
+            out.values
+                .push((a, rest.next().ok_or_else(|| format!("{a} needs a value."))?));
+        } else if a == "--json" {
+        } else if a.starts_with("--") {
+            return Err(format!(
+                "`{a}` isn't an option of `brigadier mockup`. `brigadier mockup --help` shows its options."
+            ));
+        } else {
+            out.words.push(a);
+        }
+    }
+    Ok(out)
+}
+
+fn said(text: String) -> Value {
+    json!({"ok": true, "text": text})
+}
+
+/// The session whose board it is: a worker's parent's, else its own.
+fn owner_of(data: &Path, me: &str) -> String {
+    workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent)
+}
+
+pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
+    if !crate::mods::mockups_on(data) {
+        return refuse(super::OFF);
+    }
+    let a = match parse(args) {
+        Ok(a) => a,
+        Err(e) => return refuse(&e),
+    };
+    let owner = owner_of(data, me);
+    let dir = core::session_dir(data, &owner);
+    let verb = a.words.first().copied().unwrap_or("list");
+    let rest = a.words.get(1).copied();
+    let done = match verb {
+        "list" => board::read(&dir)
+            .map(|b| b.listing())
+            .ok_or_else(|| "This chat has no Mockups board.".into()),
+        "start" if me == owner => start(data, &owner, rest, &a),
+        "stop" if me == owner => super::ask::run(data, &owner, "stop", &json!({}))
+            .map(|_| "Stopped the board's agents.".into())
+            .map_err(|e| e.to_string()),
+        "start" | "stop" => Err("Only the chat the board is on starts or stops it.".into()),
+        "setup" => match core::load(data, me) {
+            Ok(spec) => return setup::run(&spec.dir, Path::new(&spec.cwd), a.value("--dir")),
+            Err(_) => Err("Could not load your session.".into()),
+        },
+        "section" => section(&dir, me, rest, a.value("--of")),
+        "page" => page(data, &owner, me, rest),
+        "look" => look(&dir, me, rest),
+        "done" => finish(data, &owner, me),
+        "resolve" => resolve(&dir, me, rest, a.words.get(2).copied()),
+        other => Err(format!(
+            "No `brigadier mockup {other}`. `brigadier mockup --help` lists them."
+        )),
+    };
+    match done {
+        Ok(text) => said(text),
+        Err(e) => refuse(&e),
+    }
+}
+
+/// The caller's agent and frame on the board.
+fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
+    (b.agent(me))
+        .map(|a| (a.role.clone(), a.frame.clone()))
+        .ok_or_else(|| "You aren't an agent on the Mockups board.".into())
+}
+
+/// Changes the board for its agent `me`: its role, its frame and the board.
+fn as_agent<T>(
+    dir: &Path,
+    me: &str,
+    change: impl FnOnce(&mut Board, &str, &str) -> Result<T, String>,
+) -> Result<T, String> {
+    board::update(dir, |b| {
+        let (role, frame) = mine(b, me)?;
+        change(b, &role, &frame)
+    })
+    .map(|(_, t)| t)
+}
+
+fn start(data: &Path, owner: &str, brief: Option<&str>, a: &Args) -> Result<String, String> {
+    let brief = brief.map(str::trim).filter(|b| !b.is_empty()).ok_or("Pass the brief: `brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"…`.")?;
+    let title = a
+        .value("--title")
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or("Pass --title \"<screen>\": what the board is for.")?;
+    if title.chars().count() > NAME_MAX {
+        return Err("--title is 60 characters or fewer.".into());
+    }
+    let level = match a.value("--level") {
+        None => 0,
+        Some(l) => l
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|l| *l <= 2)
+            .ok_or("--level is 0, 1 or 2.")?,
+    };
+    let mut directions: Vec<(String, Option<String>)> = Vec::new();
+    for raw in a.all("--direction") {
+        let (name, why) = raw
+            .split_once('|')
+            .map_or((raw.trim(), ""), |(n, w)| (n.trim(), w.trim()));
+        if name.is_empty() || name.chars().count() > NAME_MAX {
+            return Err(format!(
+                "Invalid --direction {raw:?}. Use \"<name>|<why>\", the name 60 characters or fewer."
+            ));
+        }
+        directions.push((name.into(), (!why.is_empty()).then(|| why.into())));
+    }
+    if directions.is_empty() {
+        directions.push((title.into(), None));
+    }
+    if directions.len() > 4 {
+        return Err("At most 4 directions.".into());
+    }
+    let dir = core::session_dir(data, owner);
+    if board::read(&dir).is_some_and(|b| {
+        b.agents
+            .iter()
+            .any(|a| matches!(a.state.as_str(), "working" | "idle"))
+            && b.phase != "shipped"
+    }) {
+        return Err("A Mockups board is running in this chat: `brigadier mockup stop` stops its agents, then start again.".into());
+    }
+    let at = now_ms();
+    let mut b = super::ask::new_board(owner, title, brief, level, at);
+    let frames: Vec<String> = (directions.iter())
+        .map(|(name, why)| b.add_direction(name, why.clone(), at))
+        .collect();
+    board::start(&dir, &b)?;
+    // Behind the chat, from the first second.
+    let tab = format!("t-{}", crate::control::new_cid());
+    let _ = crate::tabs::run(
+        data,
+        &["tabs", owner, "open", &tab, "mockups", "--behind"].map(String::from),
+    );
+    let mut lines = Vec::new();
+    for (fid, (name, _)) in frames.iter().zip(&directions) {
+        b = board::read(&dir).unwrap_or(b);
+        match designers::start(data, owner, &b, fid) {
+            Ok(wid) => lines.push(format!("- {fid} · {name}: designer {wid}")),
+            Err(e) => {
+                let _ = board::update(&dir, |b| {
+                    if let Some(f) = b.frame_mut(fid) {
+                        (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
+                    }
+                    Ok(())
+                });
+                lines.push(format!("- {fid} · {name}: its designer didn't start: {e}"));
+            }
+        }
+    }
+    Ok(format!(
+        "Started the Mockups board \"{title}\" in a tab beside the user's chat:\n{}\nThe designers are the board's, not your workers: their results don't come to you, and the user talks to them there. When the user picks a direction to build, you get the build as their message. End your turn.",
+        lines.join("\n")
+    ))
+}
+
+fn section(dir: &Path, me: &str, name: Option<&str>, of: Option<&str>) -> Result<String, String> {
+    let name = name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .ok_or("Name the section: `brigadier mockup section \"<section>\" --of <n>`.")?;
+    let of = match of {
+        None => None,
+        Some(n) => Some(
+            n.trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or("--of is how many sections in all.")?,
+        ),
+    };
+    as_agent(dir, me, |b, _, frame| {
+        let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
+        let drawn = if f.step.is_some() {
+            f.drawn + 1
+        } else {
+            f.drawn
+        };
+        (f.step, f.drawn, f.state) = (Some(name.into()), drawn, "drawing".into());
+        f.of = of.or(f.of).map(|n| n.max(drawn + 1));
+        if let Some(a) = b.agent_mut(me) {
+            (a.state, a.line) = ("working".into(), format!("Drawing {name}"));
+        }
+        Ok(format!("Drawing {name} on the board."))
+    })
+}
+
+/// The page a designer draws: a localhost address, or an .html file copied into its frame's folder.
+fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String, String> {
+    let src = src
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("Pass the page: `brigadier mockup page <localhost address or .html file>`.")?;
+    let dir = core::session_dir(data, owner);
+    let b = board::read(&dir).ok_or("This chat has no Mockups board.")?;
+    let (_, frame) = mine(&b, me)?;
+    let at = now_ms();
+    let (url, path) = if gate::loopback(src) {
+        (src.to_string(), None)
+    } else if src.contains("://") {
+        return Err(format!("{src} isn't a localhost page."));
+    } else {
+        let spec = core::load(data, me).map_err(|_| "Could not load your session.")?;
+        let page = PathBuf::from(&spec.cwd).join(src);
+        let html = page
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        if !html || !page.is_file() {
+            return Err(format!("No .html file at {}.", page.display()));
+        }
+        if b.level < 2
+            && let Some(app) = setup::app(&spec.dir, Path::new(&spec.cwd))
+        {
+            return Err(gate::standalone(&app));
+        }
+        let to = board::dir(&dir).join(&frame);
+        (fs::create_dir_all(&to).and_then(|_| fs::copy(&page, to.join("page.html"))))
+            .and_then(|_| files::copy_assets(&page, &to))
+            .map_err(|e| format!("Could not copy {}: {e}", page.display()))?;
+        (
+            format!("mockup://{owner}/{frame}/page?{at}"),
+            Some(to.join("page.html").to_string_lossy().into_owned()),
+        )
+    };
+    as_agent(&dir, me, |b, _, frame| {
+        let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
+        (f.url, f.path, f.at) = (url.clone(), path.clone(), at);
+        if f.state != "ready" {
+            f.state = "drawing".into();
+        }
+        if let Some(a) = b.agent_mut(me) {
+            (a.state, a.line) = ("working".into(), "Page is up".into());
+        }
+        Ok(format!(
+            "Your page shows in frame {frame}. Announce each section as you draw it, then `brigadier mockup done`."
+        ))
+    })
+}
+
+/// A frame's picture, or a localhost page's, as the user sees it: its file, to read.
+fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
+    let b = board::read(dir).ok_or("This chat has no Mockups board.")?;
+    let (_, own) = mine(&b, me)?;
+    let built = || {
+        b.frames
+            .iter()
+            .rev()
+            .find(|f| f.kind == "built")
+            .map(|f| f.id.clone())
+    };
+    let fid = match what.map(str::trim) {
+        None | Some("") => Some(own),
+        Some("built") => Some(built().ok_or("Nothing is built yet.")?),
+        Some(u) if gate::loopback(u) => None,
+        Some(id) => Some(
+            b.frame(id)
+                .map(|f| f.id.clone())
+                .ok_or_else(|| format!("No frame {id}: `brigadier mockup list` has them."))?,
+        ),
+    };
+    let (url, mobile, name) = match &fid {
+        Some(id) => {
+            let f = b.frame(id).ok_or("That frame is gone.")?;
+            (f.url.clone(), f.w < 600.0, f.id.clone())
+        }
+        None => (what.unwrap_or("").trim().to_string(), false, "page".into()),
+    };
+    if url.is_empty() {
+        return Err("That frame has no page yet.".into());
+    }
+    let (png, warnings) =
+        gate::capture(&url, mobile).map_err(|e| format!("{url} couldn't be seen: {e}"))?;
+    let to = board::dir(dir).join("looks");
+    let file = to.join(format!("{name}.png"));
+    fs::create_dir_all(&to)
+        .and_then(|_| core::write_atomic(&file, &png))
+        .map_err(|e| format!("Could not save its picture: {e}"))?;
+    if let Some(id) = &fid {
+        let _ = board::update(dir, |b| {
+            if let Some(f) = b.frame_mut(id) {
+                f.looked_at = Some(now_ms());
+            }
+            if let Some(a) = b.agent_mut(me) {
+                a.line = format!("Looking at {id}");
+            }
+            Ok(())
+        });
+    }
+    let warn = if warnings.is_empty() {
+        String::new()
+    } else {
+        format!(" Its console: {}", warnings.join("; "))
+    };
+    Ok(format!("Its picture: {}. Read it.{warn}", file.display()))
+}
+
+/// The render gate: the designer's page drew, and its picture is kept for the phone and the build.
+fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
+    let dir = core::session_dir(data, owner);
+    let b = board::read(&dir).ok_or("This chat has no Mockups board.")?;
+    let (_, frame) = mine(&b, me)?;
+    let f = b.frame(&frame).ok_or("Your frame is gone.")?;
+    if f.url.is_empty() {
+        return Err(
+            "Show your page first: `brigadier mockup page <localhost address or .html file>`."
+                .into(),
+        );
+    }
+    let refused = |e: String| {
+        let line = format!("Page refused: {}", e.trim_end_matches(['.', ' ']));
+        let _ = board::update(&dir, |b| {
+            if let Some(a) = b.agent_mut(me) {
+                a.line = line.clone();
+            }
+            Ok(())
+        });
+        format!(
+            "{} ({}) was refused: {e}. Fix it and run `brigadier mockup done` again.",
+            f.name, f.url
+        )
+    };
+    let (png, warnings) = gate::capture(&f.url, f.w < 600.0).map_err(refused)?;
+    let at = now_ms();
+    let att = format!("board-{frame}");
+    let to = dir.join("attachments").join(&att);
+    fs::create_dir_all(&to)
+        .and_then(|_| core::write_atomic(&to.join(format!("{frame}.png")), &png))
+        .map_err(|e| format!("Could not save its picture: {e}"))?;
+    let shot = format!("/attachment/{owner}/{att}?v={at}");
+    as_agent(&dir, me, |b, _, frame| {
+        let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
+        (f.state, f.shot, f.step) = ("ready".into(), Some(shot.clone()), None);
+        f.drawn = f.of.unwrap_or(f.drawn.max(1));
+        if let Some(a) = b.agent_mut(me) {
+            a.line = "Ready".into();
+        }
+        super::designed(b);
+        Ok(())
+    })?;
+    let warn = if warnings.is_empty() {
+        String::new()
+    } else {
+        format!(" Its console: {}", warnings.join("; "))
+    };
+    Ok(format!(
+        "Frame {frame} is ready on the board. Its picture: {}.{warn}",
+        to.join(format!("{frame}.png")).display()
+    ))
+}
+
+fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<String, String> {
+    let n: u32 = n
+        .and_then(|n| n.trim().trim_start_matches('#').parse().ok())
+        .ok_or("Pass the pin's number: `brigadier mockup resolve <n> \"<what you changed>\"`.")?;
+    let what = what
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .ok_or("Say what you changed.")?;
+    as_agent(dir, me, |b, _, _| {
+        let pin = b
+            .pins
+            .iter_mut()
+            .find(|p| p.n == n)
+            .ok_or_else(|| format!("No pin {n}."))?;
+        pin.state = "done".into();
+        let kind = if pin.kind == "finding" {
+            "Finding"
+        } else {
+            "Comment"
+        };
+        b.say(
+            me,
+            vec![Part::Words(format!("{kind} {n}: {what}"))],
+            now_ms(),
+        );
+        if let Some(a) = b.agent_mut(me) {
+            a.line = format!("Resolved {} {n}", kind.to_lowercase());
+        }
+        super::build::reviewed(b);
+        Ok(format!("{kind} {n} is marked done on the board."))
+    })
+}
