@@ -114,12 +114,22 @@ impl Pr {
         };
         match repo.kind {
             Kind::GitLab => {
-                return super::gitlab_write::create(repo, c, head, &base, committed, pushed);
+                return super::gitlab_write::create(repo, c, head, &base, committed, pushed)
+                    .inspect(|v| {
+                        if v["existing"] != true {
+                            super::search::note_write(&self.data);
+                        }
+                    });
             }
             Kind::Bitbucket => {
                 return super::bitbucket_write::create(
                     self, repo, c, head, &base, committed, pushed,
-                );
+                )
+                .inspect(|v| {
+                    if v["existing"] != true {
+                        super::search::note_write(&self.data);
+                    }
+                });
             }
             Kind::GitHub => {}
             _ => return err("Pull requests aren't supported on this host."),
@@ -150,6 +160,9 @@ impl Pr {
             return err(failed(&out));
         };
         let number = (url.rsplit('/').next()).and_then(|n| n.parse::<u64>().ok());
+        if !existing {
+            super::search::note_write(&self.data);
+        }
         Ok(
             json!({"url": url, "number": number, "ref": number.map(|n| format!("{at}#{n}")),
             "existing": existing, "committed": committed, "pushed": pushed}),

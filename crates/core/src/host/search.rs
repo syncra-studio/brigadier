@@ -2,13 +2,12 @@
 //! a page of 30 at a time with Load more, each query's last read kept in
 //! `pr/search.json` in the session's folder so the tab paints it at once [D207].
 
-use super::cache::auth_issue;
-use super::prs::mark;
-use super::query::{merge, search_row};
+mod coord;
+
+use super::query::merge;
 use super::sources::{ResolvedSource, resolve_search};
-use super::view::{keep, read_kept};
+use super::view::read_kept;
 use super::{Gh, Kind, Pr, Repo, accounts, err, gh, graphql};
-use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
@@ -41,6 +40,11 @@ pub fn kept_search(dir: &Path, query: &str) -> Value {
         .find(|q| q["query"] == query)
         .cloned()
         .unwrap_or(Value::Null)
+}
+
+/// Records a completed PR mutation so later searches don't coalesce onto pre-write reads.
+pub(super) fn note_write(data: &Path) {
+    coord::note_write(data);
 }
 
 /// Apply background limits only to sources this folder would read.
@@ -88,79 +92,33 @@ impl Pr {
             host: String::new(),
             path: String::new(),
         };
-        // The one account's host, when only one is read: its errors don't name it.
-        let mut only = String::new();
-        let (read, home) = match self.repo.as_ref().filter(|r| r.supports_prs()) {
-            _ if self.id == super::REVIEW => {
-                (self.search_accounts(queries, after, &mut only), page)
-            }
-            Some(repo) if self.scope.len() > 1 => {
-                (self.search_hosts(repo, queries, after), repo.at(""))
-            }
-            Some(repo) => (self.search_hosts(repo, queries, after), repo.clone()),
-            None => {
-                return err("Only GitHub, GitLab, and Bitbucket pull requests can be searched.");
-            }
-        };
-        let one = self.one();
-        let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let reader = self.account.as_deref().filter(|_| self.id == super::REVIEW);
-        let keys: Vec<String> = queries.iter().map(|q| kept_key(q, reader)).collect();
-        let mut found: Vec<Value> = (keys.iter().enumerate())
-            .map(|(i, query)| {
-                let was = kept_search(&self.dir, query);
-                match &read {
-                    Ok((data, partial)) => {
-                        let list = &data[format!("l{i}")];
-                        if !list.is_object() {
-                            let why = data[format!("e{i}")]
-                                .as_str()
-                                .or(partial.as_deref())
-                                .unwrap_or("The search failed.");
-                            if was.is_null() {
-                                return json!({"query": query, "okAt": null, "error": why, "prs": [], "next": null});
-                            }
-                            let mut next = was;
-                            next["error"] = why.into();
-                            return next;
-                        }
-                        let page = (list["nodes"].as_array().into_iter().flatten())
-                            .filter(|p| p["number"].is_u64())
-                            .map(|p| mark(search_row(p), &home));
-                        // A next page joins what's kept; a first page starts it again.
-                        let prs: Vec<Value> = match after {
-                            Some(_) => (was["prs"].as_array().into_iter().flatten().cloned())
-                                .chain(page)
-                                .collect(),
-                            None => page.collect(),
-                        };
-                        let info = &list["pageInfo"];
-                        let next = (info["hasNextPage"] == true).then(|| info["endCursor"].clone());
-                        json!({"query": query, "okAt": now_ms(), "error": partial, "prs": prs, "next": next})
-                    }
-                    Err(why) if was.is_null() => {
-                        json!({"query": query, "okAt": null, "error": why, "prs": [], "next": null})
-                    }
-                    // The rows already read stay, with why the next didn't come.
-                    Err(why) => {
-                        let mut next = was;
-                        next["error"] = why.clone().into();
-                        next
-                    }
-                }
-            })
-            .collect();
-        for read in &mut found {
-            let host = if only.is_empty() { &home.host } else { &only };
-            read["authIssue"] = auth_issue(host, &read["error"]);
+        if self.id == super::REVIEW {
+            let target = coord::Target {
+                review: true,
+                home: &page,
+                scope: &[],
+            };
+            return coord::run(self, &target, queries, after, |batch, only| {
+                self.search_accounts(batch, after, only)
+            });
         }
-        let all = read_kept(path(&self.dir));
-        let older = (all["queries"].as_array().into_iter().flatten())
-            .filter(|q| !keys.iter().any(|n| q["query"] == *n))
-            .cloned();
-        let kept: Vec<Value> = found.iter().cloned().chain(older).take(KEPT).collect();
-        keep(&path(&self.dir), &json!({"queries": kept}));
-        Ok(found)
+        let Some(repo) = self.repo.as_ref().filter(|r| r.supports_prs()) else {
+            return err("Only GitHub, GitLab, and Bitbucket pull requests can be searched.");
+        };
+        let home = if self.scope.len() > 1 {
+            repo.at("")
+        } else {
+            repo.clone()
+        };
+        let scope = coord::scope_keys(self, repo);
+        let target = coord::Target {
+            review: false,
+            home: &home,
+            scope: &scope,
+        };
+        coord::run(self, &target, queries, after, |batch, _| {
+            self.search_hosts(repo, batch, after)
+        })
     }
 
     /// Single-server search, dispatched by host kind [D631, D792, D1030].
