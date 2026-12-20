@@ -9,7 +9,7 @@ import type { Agent } from "../onboarding/api";
 import { AccountRow } from "./account-row";
 import { type Account, type SwitchAgent, addAccount, addLogin, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn, useNow } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, useFailed } from "./parts";
-import { ADD_LOGIN, type AtLimit, accountName, byModel, IN_USE, inUseOf, nowOn, PICK_FULL } from "../../../shared/accounts";
+import { ADD_LOGIN, type AtLimit, accountName, byModel, DEFAULT, fullUntil, inUseOf, nowOn, resetsWords } from "../../../shared/accounts";
 
 /** Fast poll while waiting for a sign-in link/code, then steady poll while waiting on the browser. */
 const FAST_POLL_MS = 500;
@@ -17,8 +17,8 @@ const STEADY_POLL_MS = 1500;
 
 /**
  * One agent's accounts on its page, inside a SettingsCard using only Brigadier kit components:
- * explicit source badges (Default CLI, Managed, Linked folder), clear manual Picked vs In use / auto-switch
- * states, general vs model-specific usage breakdown, OpenCode Go + Built-in/Local rows, and fast Sign in / Add / Import.
+ * explicit source badges (Default CLI, Managed, Linked folder), the default account and, while it's full, the one new chats
+ * start on meanwhile, general vs model-specific usage breakdown, OpenCode Go + Built-in/Local rows, and fast Sign in / Add / Import.
  */
 export function AccountRows({
   agent,
@@ -154,6 +154,9 @@ export function AccountRows({
   const pickedId = accounts?.accounts?.use;
   const nowIn = inUseOf(accounts);
   const scoped = byModel(accounts);
+  const chosen = list?.find((each) => each.id === pickedId);
+  // The default is full and new chats start on another meanwhile: both rows say so, from Rust's `use` and `now`.
+  const fullTill = chosen && nowIn && nowIn.id !== chosen.id ? fullUntil(chosen, now) : null;
   const defaultOpenKey = (() => {
     const active = rows.find((each) => each.id === activeId);
     if (active) return active.id || active.name;
@@ -206,10 +209,14 @@ export function AccountRows({
           {rows.map((each) => {
             const rowKey = each.id || each.name;
             const isOneHomeLogin = oneHome && each.id.startsWith("login:");
-            const isInUse = Boolean(list) && each.id === activeId;
-            const isPicked = Boolean(list) && each.id === pickedId;
-            const fullText = isPicked && !isInUse && nowIn ? PICK_FULL.line(accountName(nowIn)) : undefined;
-            const fullTitle = isPicked && !isInUse && nowIn ? PICK_FULL.title(accountName(nowIn)) : undefined;
+            const isChosen = Boolean(list) && each.id === pickedId;
+            const note = fullTill === null || !chosen || !nowIn
+              ? undefined
+              : isChosen
+                ? DEFAULT.full(resetsWords(fullTill, now), accountName(nowIn))
+                : each.id === nowIn.id
+                  ? DEFAULT.here(accountName(chosen))
+                  : undefined;
             return (
               <AccountRow
                 key={rowKey}
@@ -223,11 +230,9 @@ export function AccountRows({
                 now={now}
                 online={online}
                 busy={signing !== null || agentBusy}
-                inUse={isInUse ? IN_USE.title(scoped) : undefined}
-                inUseLine={isInUse && scoped ? IN_USE.line(true) : undefined}
-                picked={isPicked}
-                full={fullTitle}
-                fullLine={fullText}
+                chosen={isChosen}
+                scoped={scoped}
+                note={note}
                 error={failed[rowKey]}
                 revealed={revealed.has(rowKey)}
                 onReveal={() =>
