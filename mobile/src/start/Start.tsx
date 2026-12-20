@@ -13,7 +13,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useHeldKeyboard } from "../sheets/Sheet";
+import { useHeldKeyboard } from "../sheets/hold";
 import Reanimated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useLift } from "../thread/Thread";
 import { type Chip, type Draft, EMPTY_DRAFT, payload, plainText } from "../../../app/shared/draft";

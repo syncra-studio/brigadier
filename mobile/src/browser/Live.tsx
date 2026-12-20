@@ -21,7 +21,7 @@ import { Glass } from "../Glass";
 import { linkOf, macNow, onClosed } from "../link";
 import { lists, screenAudioHandlers, thread } from "../mac/mac";
 import { refusal } from "../powers/powers";
-import { useSheetHold } from "../sheets/Sheet";
+import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { Round } from "../thread/Image";
 import { type Mode, Pad, type PadHandle } from "./Trackpad";

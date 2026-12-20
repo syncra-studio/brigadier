@@ -14,7 +14,7 @@ import { Glass } from "../Glass";
 import { ask, holdStream, onClosed, request, send, way } from "../link";
 import { deviceShown } from "../mac/focus";
 import { lists, simHandlers } from "../mac/mac";
-import { useSheetHold } from "../sheets/Sheet";
+import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { Dock } from "./Dock";
 import { LookingBar, useLooking } from "./Looking";

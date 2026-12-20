@@ -19,7 +19,7 @@ import { macNow } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
-import { sheetHeld, useHeldKeyboard } from "../sheets/Sheet";
+import { sheetHeld, useHeldKeyboard } from "../sheets/hold";
 import { Sheets } from "../sheets/Sheets";
 import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
