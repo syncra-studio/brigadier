@@ -27,9 +27,24 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
         .collect()
 }
 
+/// Direction `frame` drawn again for a change while the board designs: its frame drawing from now,
+/// till `done` or its designer's turn ends. False: no direction open to change.
+fn redraw(b: &mut Board, frame: &str) -> bool {
+    let open = matches!(b.phase.as_str(), "designing" | "designed");
+    let Some(f) = (b.frame_mut(frame)).filter(|f| open && f.kind == "direction") else {
+        return false;
+    };
+    if f.state != "drawing" {
+        (f.state, f.step) = ("drawing".into(), None);
+    }
+    b.phase = "designing".into();
+    true
+}
+
 /// A message sent to `session` that names elements on its board goes at once to the live agents of
-/// their frames, under their own ids of its `cid`, so a retry of it never reaches them twice. Its
-/// `parts` then say who has it, which the lead reads with it.
+/// their frames, under their own ids of its `cid`, so a retry of it never reaches them twice; a
+/// direction whose designer is gone gets a new one with it. Its `parts` then say who has it, which
+/// the lead reads with it.
 pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let frames: Vec<&str> = (parts["parts"].as_array().into_iter().flatten())
         .filter(|p| p["kind"] == "element")
@@ -42,21 +57,35 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let dir = core::session_dir(data, session);
     let mut to: Vec<String> = Vec::new();
     let mut told: Vec<Value> = Vec::new();
+    let mut fresh: Vec<String> = Vec::new();
     let heard = board::update(&dir, |b| {
         for frame in frames {
-            // The lead itself, when it builds, hears it as its own message.
-            let again = told.iter().any(|t| t["frame"] == frame);
-            let Some(wid) = live_on(b, frame).filter(|a| a != session && !again) else {
+            if told.iter().any(|t| t["frame"] == frame) {
                 continue;
-            };
-            let Some(a) = b.agent_mut(&wid) else {
-                continue;
-            };
-            told.push(json!({"name": a.name, "frame": frame}));
-            // Tried again, one that has it starts no turn: its state stays.
-            if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
-                (a.state, a.line) = ("working".into(), "Reading your message".into());
-                to.push(wid);
+            }
+            let name = b.frame(frame).map(|f| f.name.clone());
+            match live_on(b, frame) {
+                // The lead itself, when it builds, hears it as its own message.
+                Some(wid) if wid == session => continue,
+                Some(wid) => {
+                    // Tried again, one that has it starts no turn: its state stays.
+                    if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
+                        redraw(b, frame);
+                        to.push(wid.clone());
+                    }
+                    let Some(a) = b.agent_mut(&wid) else {
+                        continue;
+                    };
+                    if to.contains(&wid) {
+                        (a.state, a.line) = ("working".into(), "Reading your message".into());
+                    }
+                    told.push(json!({"name": a.name, "frame": frame}));
+                }
+                None if redraw(b, frame) => {
+                    told.push(json!({"name": name, "frame": frame}));
+                    fresh.push(frame.into());
+                }
+                None => {}
             }
         }
         Ok(())
@@ -64,7 +93,11 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     if heard.is_err() {
         return;
     }
-    steer_as(data, &to, &said(&parts["parts"]), Some(cid));
+    let words = said(&parts["parts"]);
+    steer_as(data, Some(session), &to, &words, Some(cid));
+    for frame in &fresh {
+        super::designers::again(data, session, frame, &words);
+    }
     parts["board"] = told.into();
 }
 
@@ -84,39 +117,49 @@ fn said(parts: &Value) -> String {
         words.push_str(&piece);
     }
     format!(
-        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change what they ask in your page now. If it only asks something, the lead answers it: leave your page as it is.)"
+        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change your page for it now, then `brigadier mockup done`. A question that suggests a change, like \"why not…?\" or \"could it…?\", is that change: make it. Only a question that asks nothing of your page is the lead's to answer: then end your turn, your page as it is.)"
     )
 }
 
 /// The lead's `tell <frame|all> "<words>"`: to that frame's live agent, or every live designer.
 pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
-    let (_, (ids, names)) = board::update(&dir, |b| {
-        let ids = match to {
+    let words = format!(
+        "From the lead, for the user: {words}\n(Change your page for it now, then `brigadier mockup done`.)"
+    );
+    let (_, (ids, names, fresh)) = board::update(&dir, |b| {
+        let ids: Vec<String> = match to {
             "all" => designers(b),
             frame => (live_on(b, frame).into_iter())
                 .filter(|a| a != owner)
                 .collect(),
         };
+        // A direction whose designer is gone: a new one starts on its page with the change.
+        if ids.is_empty() && to != "all" && redraw(b, to) {
+            let name = b.frame(to).map_or(to.to_string(), |f| f.name.clone());
+            return Ok((ids, vec![name], Some(to.to_string())));
+        }
         if ids.is_empty() {
             return Err(format!(
                 "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
             ));
         }
         let mut names = Vec::new();
+        let mut frames = Vec::new();
         for a in b.agents.iter_mut().filter(|a| ids.contains(&a.id)) {
             (a.state, a.line) = ("working".into(), "Reading your message".into());
             names.push(a.name.clone());
+            frames.push(a.frame.clone());
         }
-        Ok((ids, names))
+        for frame in frames {
+            redraw(b, &frame);
+        }
+        Ok((ids, names, None))
     })?;
-    steer(
-        data,
-        &ids,
-        &format!(
-            "From the lead, for the user: {words}\n(Change your page for it now.)"
-        ),
-    );
+    steer_as(data, Some(owner), &ids, &words, None);
+    if let Some(frame) = fresh {
+        super::designers::again(data, owner, &frame, &words);
+    }
     Ok(format!(
         "Told {}. They change their page now, and the board shows it.",
         names.join(", ")
@@ -168,22 +211,35 @@ pub(super) fn fix(pin: &Pin) -> String {
 
 /// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn.
 pub(super) fn steer(data: &Path, to: &[String], words: &str) {
-    steer_as(data, to, words, None);
+    steer_as(data, None, to, words, None);
 }
 
-/// The same, each under its own id of the message `cid` it came from.
-fn steer_as(data: &Path, to: &[String], words: &str, cid: Option<&str>) {
+/// The same, each under its own id of the message `cid` it came from. A designer on `owner`'s
+/// board that can't be reached is replaced by a new one with `words`, never left silent.
+fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &str, cid: Option<&str>) {
     for wid in to {
         let (data, wid, words) = (data.to_path_buf(), wid.clone(), words.to_string());
+        let owner = owner.map(String::from);
         let cid = cid.map(|c| under(c, &wid));
         std::thread::spawn(move || {
             let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
             args.extend(cid.into_iter().flat_map(|c| ["--cid".into(), c]));
             if let Err(e) = crate::send::message(&data, &args, false) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
+                if let Some(owner) = owner {
+                    super::designers::unheard(&data, &owner, &wid, &words);
+                }
             }
         });
     }
+}
+
+/// What a designer started again on a drawn page reads after its brief: the change its last one
+/// never made.
+pub(super) fn redo(change: &str) -> String {
+    format!(
+        "\n\nYour page is drawn already, by a designer before you: keep it and skip steps 2 to 4 (if it isn't there, draw it from step 1 with this in it). Make this change in it now, then `brigadier mockup done`:\n{change}"
+    )
 }
 
 /// Agent `wid`'s own id of the message `cid`.

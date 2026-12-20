@@ -39,7 +39,7 @@ pub(super) fn add(data: &Path, owner: &str, raw: Option<&str>) -> Result<String,
         Ok(b.add_direction(&name, why, now_ms()))
     })?;
     live::open(data, owner);
-    if let Err(e) = designers::start(data, owner, &b, &frame) {
+    if let Err(e) = designers::start(data, owner, &b, &frame, None) {
         designers::unstarted(data, owner, &frame, &e);
         return Err(format!("{frame} · {name}: its designer didn't start: {e}"));
     }
@@ -130,7 +130,7 @@ pub(super) fn start(
     let mut lines = Vec::new();
     for (fid, (name, _)) in frames.iter().zip(&directions) {
         b = board::read(&dir).unwrap_or(b);
-        match designers::start(data, owner, &b, fid) {
+        match designers::start(data, owner, &b, fid, None) {
             Ok(wid) => lines.push(format!("- {fid} · {name}: designer {wid}")),
             Err(e) => {
                 designers::unstarted(data, owner, fid, &e);

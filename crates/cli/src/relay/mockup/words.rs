@@ -30,6 +30,7 @@ The user talks to you on the board: its chat is this chat. What they ask decides
 - A change with no such note: `tell` the one frame it is about. Use all only when the user wants every direction changed.
 - A direction more or less: `add` or `drop`.
 - A change of mind about which one to build (\"build the other one instead\"): `build <frame>`. Never build it yourself.
+Never change a direction's page yourself, even when a change seems slow or missing: `tell` its frame again and wait. Its frame shows Drawing until the change is in; a designer that's gone is started again with it.
 
 The board's designers have commands of their own, in their brief.";
 

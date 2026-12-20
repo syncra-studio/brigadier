@@ -103,8 +103,9 @@ fn tick() {
                 continue;
             };
             let f = b.frame(&a.frame);
-            // A ready page its designer changes: the line it was given.
-            let again = a.role == "designer" && f.is_some_and(|f| f.state == "ready");
+            // A drawn page its designer changes, no section announced: the line it was given.
+            let again = a.role == "designer"
+                && f.is_some_and(|f| f.state == "ready" || (f.step.is_none() && f.drawn > 0));
             let at = (since.entry(id.clone()))
                 .or_insert_with(|| (a.line.clone(), a.line.clone(), Instant::now()));
             if at.1 != a.line {

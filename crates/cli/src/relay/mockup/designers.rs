@@ -7,14 +7,21 @@ use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use std::path::Path;
 
-/// Starts the designer of direction `frame`, and puts it on the board. Err: why it didn't start.
-pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<String, String> {
+/// Starts the designer of direction `frame`, and puts it on the board; with `change`, on its page
+/// drawn already, to make that change. Err: why it didn't start.
+pub(super) fn start(
+    data: &Path,
+    owner: &str,
+    b: &Board,
+    frame: &str,
+    change: Option<&str>,
+) -> Result<String, String> {
     let f = b.frame(frame).ok_or("That frame is gone.")?;
     // With the board's own server it draws in the lead's tree: no worktree, no server to wait on.
     let shared = super::live::shared(data, owner);
     let folder =
         (shared.as_ref()).map(|s| super::live::folder(s, frame).to_string_lossy().into_owned());
-    let brief = words::designer(
+    let mut brief = words::designer(
         &b.title,
         &b.brief,
         (&f.name, f.why.as_deref()),
@@ -23,6 +30,7 @@ pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<
         folder.as_deref(),
         (f.w, f.h),
     );
+    brief += &change.map_or(String::new(), super::talk::redo);
     let title = format!("Design {}", f.name);
     let flags = |k: &str| match k {
         "--title" => Some(title.clone()),
@@ -55,8 +63,40 @@ pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<
 
 /// A direction drawn again from its brief by a new designer, its last one gone.
 pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
-    if let Err(e) = start(data, owner, b, frame) {
+    if let Err(e) = start(data, owner, b, frame, None) {
         unstarted(data, owner, frame, &e);
+    }
+}
+
+/// Direction `frame`'s designer is gone: a new one starts on its page with `change`, off the
+/// caller's thread; else its frame says why, with Retry.
+pub(super) fn again(data: &Path, owner: &str, frame: &str, change: &str) {
+    let (data, owner, frame, change) = (
+        data.to_path_buf(),
+        owner.to_string(),
+        frame.to_string(),
+        change.to_string(),
+    );
+    std::thread::spawn(move || {
+        let b = board::read(&core::session_dir(&data, &owner));
+        let started = b.ok_or("The board is gone.".to_string());
+        if let Err(e) = started.and_then(|b| start(&data, &owner, &b, &frame, Some(&change))) {
+            unstarted(&data, &owner, &frame, &e);
+        }
+    });
+}
+
+/// A designer the board couldn't reach with `change`: it leaves its frame, and a new one starts
+/// there with it.
+pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
+    let dir = core::session_dir(data, owner);
+    let gone = board::update(&dir, |b| {
+        let a = (b.agent_mut(wid)).filter(|a| a.role == "designer").ok_or("")?;
+        (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
+        Ok(a.frame.clone())
+    });
+    if let Ok((_, frame)) = gone {
+        again(data, owner, &frame, change);
     }
 }
 
@@ -97,14 +137,28 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         if role == "designer"
             && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
         {
-            // Only `done` makes it ready, its page checked.
-            f.state = if how == "stopped" {
-                "stopped"
-            } else {
-                "failed"
+            // Only `done` makes a new page ready, its page checked; a change to a whole one that
+            // ended without it leaves that page as it stands.
+            let drawn = f.drawn + u32::from(f.step.is_some());
+            let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && drawn >= of);
+            f.state = match how {
+                _ if whole => "ready",
+                "stopped" => "stopped",
+                _ => "failed",
             }
             .into();
+            if whole {
+                f.drawn = drawn;
+            }
             f.step = None;
+        }
+        // Its page ready, its row says so, not the last thing it was told.
+        if role == "designer"
+            && how == "finished"
+            && b.frame(&frame).is_some_and(|f| f.state == "ready")
+            && let Some(a) = b.agent_mut(wid)
+        {
+            a.line = "Ready".into();
         }
         if role == "reviewer" && b.phase == "reviewing" {
             super::build::reviewed(b);
