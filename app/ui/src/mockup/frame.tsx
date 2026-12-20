@@ -286,12 +286,17 @@ function Draft() {
   const draft = useView((view) => view.draft)!;
   const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const pop = usePopSide();
   const drop = () => setView(session, { draft: null });
-  const send = () => {
-    if (!text.trim()) return;
-    act(session, { verb: "pin", frame: draft.frame, x: draft.x, y: draft.y, el: draft.el, text: text.trim() });
-    drop();
+  const send = async () => {
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
+    setSending(true);
+    const { frame, x, y, el } = draft;
+    const ok = await act(session, { verb: "pin", frame, x, y, el, text: trimmed });
+    setSending(false);
+    if (ok) setView(session, (view) => (view.draft?.frame === frame && view.draft.x === x && view.draft.y === y ? { draft: null } : {}));
   };
   return (
     <Anchor x={draft.x} y={draft.y}>
@@ -304,7 +309,7 @@ function Draft() {
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              send();
+              void send();
             }
             if (e.key === "Escape") {
               e.stopPropagation();
@@ -318,7 +323,7 @@ function Draft() {
           <Button size="xs" variant="ghost" onClick={drop}>
             Cancel
           </Button>
-          <Button size="xs" disabled={!text.trim()} onClick={send}>
+          <Button size="xs" disabled={sending || !text.trim()} onClick={() => void send()}>
             Comment
           </Button>
         </div>
