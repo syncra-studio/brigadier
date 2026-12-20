@@ -96,8 +96,9 @@ pub(super) fn publish(dir: &Path, busy: usize, total: usize) {
 /// The daemon's last measure: busy cores, cores, and when.
 fn measure(dir: &Path) -> Option<(usize, usize, u64)> {
     let text = fs::read_to_string(dir.join("busy")).ok()?;
-    let mut parts = text.split_ascii_whitespace().map(|p| p.parse().ok());
-    Some((parts.next()??, parts.next()??, parts.next()??))
+    let mut parts = text.split_ascii_whitespace();
+    let mut next = || parts.next()?.parse::<u64>().ok();
+    Some((next()? as usize, next()? as usize, next()?))
 }
 
 /// `cmd`'s program after any leading `NAME=value` words.
