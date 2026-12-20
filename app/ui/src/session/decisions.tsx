@@ -153,6 +153,10 @@ function useWorkerAsks(owner: string): Asked {
   // Each worker's row as last asked: an unchanged one isn't asked again; a failed peek, or a reconnect, asks again.
   const asked = useRef(new Map<string, number>());
   const online = useOnline();
+  // A failed peek tries again shortly: a waiting worker's row doesn't change to ask it again.
+  const [retry, setRetry] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
     if (!online) return void asked.current.clear();
     const now = new Set(asking.map((row) => row.id));
@@ -166,14 +170,14 @@ function useWorkerAsks(owner: string): Asked {
         // A newer ask is on its way, or the worker no longer waits.
         if (asked.current.get(row.id) !== row.updated) return;
         // What it showed stays till a peek reads it again.
-        if (!reply.ok) return void asked.current.delete(row.id);
+        if (!reply.ok) return void (asked.current.delete(row.id), clearTimeout(timer.current), (timer.current = setTimeout(() => setRetry((n) => n + 1), 2000)));
         const session: Pick<Session, "approvals" | "questions"> | null = reply.session;
         const approvals = (session?.approvals ?? []).map((each) => ({ ...each, ...tag }));
         const questions = (session?.questions ?? []).map((each) => ({ ...each, ...tag, title: each.title ? `${each.title} · ${row.title}` : row.title }));
         setFound((was) => new Map(was).set(row.id, { approvals, questions }));
       });
     }
-  }, [key, online]);
+  }, [key, online, retry]);
   return useMemo(() => (found.size === 0 ? NONE_ASKED : { approvals: [...found.values()].flatMap((each) => each.approvals), questions: [...found.values()].flatMap((each) => each.questions) }), [found]);
 }
 

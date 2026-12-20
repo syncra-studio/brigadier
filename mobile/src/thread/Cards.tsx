@@ -132,6 +132,10 @@ function useWorkerAsks(session: string): { approvals: Approval[]; questions: Que
   const workers = useMemo(() => JSON.parse(word) as [string, number, string][], [word]);
   const [found, setFound] = useState<ReadonlyMap<string, { at: number; approvals: Approval[]; questions: Question[] }>>(new Map());
   const asked = useRef(new Map<string, number>());
+  // A failed read tries again shortly (a hushed reconnect keeps `ready`, and a waiting worker's row doesn't change).
+  const [retry, setRetry] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
     if (!ready) return void asked.current.clear();
     // A worker no longer asking, or gone, drops what was read of it: a later ask isn't shown its answered cards.
@@ -142,7 +146,7 @@ function useWorkerAsks(session: string): { approvals: Approval[]; questions: Que
       if (!at || asked.current.get(id) === at) continue;
       asked.current.set(id, at);
       // A worker whose read failed keeps the cards last read for it, and is read again.
-      const failed = () => void (asked.current.get(id) === at && asked.current.delete(id));
+      const failed = () => void (asked.current.get(id) === at && (asked.current.delete(id), clearTimeout(timer.current), (timer.current = setTimeout(() => setRetry((n) => n + 1), 2000))));
       void ask({ op: "peek", session: id })
         .then((reply) => {
           if (asked.current.get(id) !== at) return;
@@ -154,7 +158,7 @@ function useWorkerAsks(session: string): { approvals: Approval[]; questions: Que
         })
         .catch(failed);
     }
-  }, [workers, session, ready]);
+  }, [workers, session, ready, retry]);
   return useMemo(
     () => ({
       approvals: workers.flatMap(([id, at]) => (at ? (found.get(id)?.approvals ?? []) : [])),
