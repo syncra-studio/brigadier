@@ -12,7 +12,7 @@ export type PageAnswer = { gone?: true; reloading?: true; chain?: Spot[]; rects?
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
 /** Each frame's iframe is named for it, so main finds that frame's page alone. */
-export const pageName = (session: string, frame: string, play = false) => `board:${session}:${frame}${play ? ":play" : ""}`;
+export const pageName = (session: string, frame: string) => `board:${session}:${frame}`;
 
 /** Each page that drew nothing yet, by its frame's name: it stays behind the frame's last picture until it draws. */
 const blanks = new Set<string>();
