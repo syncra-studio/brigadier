@@ -59,7 +59,14 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         false => guard::device::refused(cmd, Some(&st.session_dir)),
     }
     .filter(|_| sims())
-    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten());
+    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten())
+    .or_else(|| {
+        // A worker's destructive git, or a change to a worktree not its own: ACP's kind names a
+        // file's edit, delete or move.
+        let input =
+            json!({"tool_name": tc["kind"].as_str().unwrap_or(tool), "tool_input": tc["rawInput"]});
+        guard::worker::refused(&input, cmd, Some(&st.session_dir), None)
+    });
     if let Some(why) = why {
         emit("brigadier.denied", json!({}));
         st.held.push(json!({"type": "text", "text": why}));
@@ -97,6 +104,19 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         "brigadier.approval",
         json!({"id": id, "toolCall": tc, "options": opts, "cli": cli}),
     );
+}
+
+/// A build waits, before it's judged and with the state free, while its worktree's build output
+/// copies in [D56], as every other agent's shell hook makes it.
+pub(super) fn wait_copy(state: &super::Shared, v: &Value) {
+    let raw = &v["params"]["toolCall"]["rawInput"];
+    let cmd = raw["CommandLine"].as_str().or(raw["command"].as_str());
+    if v["method"] == "session/request_permission" && cmd.is_some_and(guard::steer::builds) {
+        let dir = state.lock().unwrap().session_dir.clone();
+        if !dir.as_os_str().is_empty() {
+            crate::worktree_setup::copied(&dir, std::time::Duration::from_secs(540));
+        }
+    }
 }
 
 /// Pending approvals or `interaction_*` questions dropped on Stop: agy hears each cancelled and its

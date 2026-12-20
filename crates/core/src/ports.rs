@@ -1,6 +1,7 @@
 //! Each session's ten ports, `BRIGADIER_PORT` to +9, so parallel sessions' dev servers don't
 //! meet on one (as Conductor's CONDUCTOR_PORT): chosen once, on first need, and kept in the
-//! session's folder, so restarts, archive and restore keep it and its delete frees it.
+//! session's folder, so restarts keep it, its archive lends it to the next session and its delete
+//! frees it.
 
 use std::collections::HashSet;
 use std::fs;
@@ -47,14 +48,23 @@ pub fn of(dir: &Path) -> Option<u16> {
     if let Some(port) = kept(dir) {
         return Some(port);
     }
-    let held: HashSet<u16> = (fs::read_dir(sessions).ok()?.flatten())
-        .map(|e| e.path())
-        .filter(|p| p.join("session.json").exists())
-        .filter_map(|p| kept(&p))
-        .collect();
+    // An archived session's block is free for the next: it takes the first free one on restore.
+    let (mut held, mut parked) = (HashSet::new(), vec![]);
+    for p in fs::read_dir(sessions).ok()?.flatten().map(|e| e.path()) {
+        let Some(port) = kept(&p).filter(|_| p.join("session.json").exists()) else {
+            continue;
+        };
+        match crate::session::retired(&p).is_some() {
+            true => parked.push((port, p)),
+            false => _ = held.insert(port),
+        }
+    }
     let port = (0..BLOCKS)
         .map(|i| FIRST + i * 10)
         .find(|p| !held.contains(p) && (*p..p + 10).all(free))?;
+    for (_, p) in parked.iter().filter(|(at, _)| *at == port) {
+        let _ = fs::remove_file(p.join(FILE));
+    }
     crate::write_atomic(&dir.join(FILE), port.to_string().as_bytes()).ok()?;
     Some(port)
 }
