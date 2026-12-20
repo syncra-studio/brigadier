@@ -159,8 +159,12 @@ pub(crate) fn ours(
             .filter(|l| (!held || *l == "ask") && a.can().levels.contains(l))
             .or_else(|| models::default_level(a, held, &settings::get(data, "default_level")))
             .map(String::from);
-        // Never wider than its lead's, whatever this agent's own default is.
-        let level = core::agent::within(level, parent.level.as_deref(), a.can().levels);
+        // Never wider than its lead's, whatever this agent's own default is: a lead with none set
+        // runs at its agent's first, as its sends do.
+        let cap = (parent.level.as_deref()).or_else(|| {
+            adapters::get(&parent.backend).and_then(|l| l.can().levels.first().copied())
+        });
+        let level = core::agent::within(level, cap, a.can().levels);
         // Every review takes Brigadier's brief, whose form its findings are read in.
         let mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
         let brief = routing::brief_of(&p.ran, brief);

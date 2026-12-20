@@ -170,14 +170,14 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     };
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The computer-use guards, one place for them and the shell's check [D922, D929]; MCP tools
-    // too, for one that runs a device outside Brigadier.
+    // too, for one that runs a device outside Brigadier; a worker's edits, for its worktree guard.
     // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
     let (skill, drive) = (super::hooks::SKILL, hook("drive claude"));
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
     let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
-            {"matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*)$", "hooks": [{"type": "command", "command": drive, "timeout": 600}]},
+            {"matcher": format!("^(Bash|{}mcp__.*)$", if spec.dir.join("worker.json").exists() { "Edit|MultiEdit|Write|NotebookEdit|" } else { "" }), "hooks": [{"type": "command", "command": drive, "timeout": 600}]},
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);

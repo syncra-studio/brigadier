@@ -39,22 +39,25 @@ pub fn free(port: u16) -> bool {
 /// The session's first port: its kept one, else the first block no other session not deleted
 /// holds and none of whose ten ports is in use, kept for it. None outside a session's folder.
 pub fn of(dir: &Path) -> Option<u16> {
+    let Some(sessions) = dir.parent().filter(|p| p.ends_with("sessions")) else {
+        return kept(dir);
+    };
+    // Read under the lock too: an allocation meanwhile can't take a block as it's read.
+    let one = crate::projects::lock(sessions.parent()?, "ports.lock").ok();
     if let Some(port) = kept(dir) {
         return Some(port);
     }
-    let sessions = dir.parent().filter(|p| p.ends_with("sessions"))?;
+    let _one = one?;
     dir.join("session.json").exists().then_some(())?;
-    let _one = crate::projects::lock(sessions.parent()?, "ports.lock").ok()?;
-    if let Some(port) = kept(dir) {
-        return Some(port);
-    }
     // An archived session's block is free for the next: it takes the first free one on restore.
+    // One restoring now keeps its own.
     let (mut held, mut parked) = (HashSet::new(), vec![]);
     for p in fs::read_dir(sessions).ok()?.flatten().map(|e| e.path()) {
         let Some(port) = kept(&p).filter(|_| p.join("session.json").exists()) else {
             continue;
         };
-        match crate::session::retired(&p).is_some() {
+        let retired = crate::session::retired(&p);
+        match retired.is_some_and(|why| why != "This chat is being restored.") {
             true => parked.push((port, p)),
             false => _ = held.insert(port),
         }

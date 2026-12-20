@@ -96,6 +96,8 @@ pub(super) struct State {
     elicit: Option<(Value, String)>,
     /// Interactive permission or `interaction_*` requests waiting on the user: key -> (rid, card).
     pub(super) awaiting: HashMap<String, (Value, String)>,
+    /// Builds' permission requests waiting while the worktree's build output copies in, by key.
+    pub(super) copy_waits: HashMap<String, Value>,
     /// Held blocks ready to flush once agy finishes tearing down its answered waiter.
     pub(super) flush_held: bool,
     /// Retries used for transient `-32603` waiter races in this turn.
@@ -159,6 +161,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         out: HashMap::new(),
         elicit: None,
         awaiting: HashMap::new(),
+        copy_waits: HashMap::new(),
         flush_held: false,
         held_retries: 0,
     }));
@@ -306,8 +309,7 @@ fn call(state: &Shared, method: &str, params: Value, secs: u64) -> Result<Value,
 fn from_server(state: &Shared, v: Value) {
     if v["method"].is_string() {
         if v.get("id").is_some() {
-            perm::wait_copy(state, &v);
-            perm::handle_request(&mut state.lock().unwrap(), v);
+            perm::request(state, v);
         } else {
             updates::handle_notification(&mut state.lock().unwrap(), v);
         }
