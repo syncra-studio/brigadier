@@ -1,0 +1,96 @@
+// What the canvas reads of each frame's live page, through main (main's browser/mockupBoard.ts): the named things
+// under a point, where picked things are now, and where the page just changed.
+import type { BoardEl } from "../../../shared/mockup";
+
+/** x, y, width, height: CSS pixels from the top left of the page's window. */
+export type Rect = [number, number, number, number];
+export type Spot = { name: string; selector: string; rect: Rect };
+export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
+export type PageAnswer = { gone?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number };
+export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
+
+/** Each frame's iframe is named for it, so main finds that frame's page alone. */
+export const pageName = (session: string, frame: string, play = false) => `board:${session}:${frame}${play ? ":play" : ""}`;
+
+const ask: AskPage = (name, question) => window.brigadierShell?.mockupBoard?.(name, question).catch(() => null) ?? Promise.resolve(null);
+
+/** Where each picked thing of a frame was last seen, by selector; "" is the whole frame. */
+const seen = new Map<string, Map<string, Rect>>();
+const keyOf = (session: string, frame: string) => `${session}:${frame}`;
+export function seenRect(session: string, el: Pick<BoardEl, "frame" | "selector">): Rect | null {
+  return seen.get(keyOf(session, el.frame))?.get(el.selector) ?? null;
+}
+function remember(session: string, frame: string, spots: { selector: string; rect: Rect | null }[]) {
+  const key = keyOf(session, frame);
+  const map = seen.get(key) ?? new Map<string, Rect>();
+  for (const { selector, rect } of spots) if (rect) map.set(selector, rect);
+  seen.set(key, map);
+}
+
+/** The named things under a point of a frame's page, outermost first. One ask at a time: a newer point waits for it. */
+const asking = new Map<string, { busy: boolean; next: [number, number] | null; done: ((chain: Spot[]) => void)[] }>();
+export function chainAt(session: string, frame: string, point: [number, number], play = false): Promise<Spot[]> {
+  const name = pageName(session, frame, play);
+  const line = asking.get(name) ?? { busy: false, next: null, done: [] };
+  asking.set(name, line);
+  return new Promise((done) => {
+    line.done.push(done);
+    line.next = point;
+    if (line.busy) return;
+    const go = async () => {
+      line.busy = true;
+      while (line.next) {
+        const at = line.next;
+        const waiting = line.done.splice(0);
+        line.next = null;
+        const said = await ask(name, { at });
+        const chain = said?.chain ?? [];
+        if (!play) remember(session, frame, chain);
+        waiting.forEach((each) => each(chain));
+      }
+      line.busy = false;
+    };
+    void go();
+  });
+}
+
+/** Where these things of a frame's page are now. */
+export async function findIn(session: string, frame: string, selectors: string[]): Promise<(Rect | null)[]> {
+  const said = await ask(pageName(session, frame), { find: selectors });
+  const rects = said?.rects ?? selectors.map(() => null);
+  remember(session, frame, selectors.map((selector, index) => ({ selector, rect: rects[index] ?? null })));
+  return rects;
+}
+
+export type Watched = { changed: Spot[]; gone: boolean };
+/**
+ * Follows a frame's page while `alive` says so: each answer says where it changed since the last, and keeps the rects of
+ * the things `wanted` names fresh. A page that went away says so once a second.
+ */
+export function watchPage(session: string, frame: string, wanted: () => string[], told: (seen: Watched) => void, alive: () => boolean) {
+  const name = pageName(session, frame);
+  let page = "";
+  let seq = -1;
+  void (async () => {
+    while (alive()) {
+      const find = wanted();
+      const said = await ask(name, { watch: { page, seq, find } });
+      if (!alive()) return;
+      if (!said) {
+        await new Promise((wait) => setTimeout(wait, 1000));
+        continue;
+      }
+      if (said.gone) {
+        told({ changed: [], gone: true });
+        await new Promise((wait) => setTimeout(wait, 1000));
+        continue;
+      }
+      remember(session, frame, find.map((selector, index) => ({ selector, rect: said.rects?.[index] ?? null })));
+      // A page loaded again starts its count over: what it drew before this ask isn't news.
+      const fresh = said.page === page;
+      page = said.page ?? "";
+      seq = said.seq ?? 0;
+      told({ changed: fresh ? (said.changed ?? []) : [], gone: false });
+    }
+  })();
+}
