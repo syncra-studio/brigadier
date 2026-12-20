@@ -7,7 +7,7 @@ mod copy;
 mod pages;
 
 use brigadier_core::{self as core, agent::SESSION};
-use brigadier_frames::{procs, spawn, take_lock};
+use brigadier_frames::{procs, spawn};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+pub(crate) use copy::end_all;
 pub(crate) use pages::serves;
 use pages::url;
 
@@ -26,12 +27,12 @@ brigadier preview <name> --stop
 
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
-stops it, waits till it's gone, then starts <command>, else its last; --stop stops it; with
-neither and no command, it says how it is. Alone, it lists your previews and the ones other sessions
-run in your worktree: name, running or not, URL, owner and log; --all adds every session's running
-ones. It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
+stops it, waits till it's gone, then starts <command>, else its last, on the same data; --stop stops
+it and deletes its data; with neither and no command, it says how it is. Alone, it lists your
+previews and the ones other sessions run in your worktree: name, running or not, URL, owner and log;
+--all adds every session's running ones. It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
 $PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
-log. It stops when your task ends, and with it the daemon of its BRIGADIER_DATA.
+log. It stops when your task ends, and its BRIGADIER_DATA goes with it.
 A test copy of Brigadier stays behind your windows unless your shell sets BRIGADIER_BEHIND; --front
 shows it in front. --keychain gives it a throwaway keychain (BRIGADIER_KEYCHAIN) for its secrets.
 Stop what you started by its pid, --restart or --stop, never pkill/killall by name: that hits the
@@ -190,9 +191,13 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         } else {
             "not running"
         };
-        let _ = fs::remove_file(&path);
+        // Asked only how it is, its record stays: its task's end finds its data by it.
+        let note = match has("--stop") {
+            true => copy::dropped(dir, &data, &path),
+            false => String::new(),
+        };
         return Ok(
-            json!({"ok": true, "text": format!("{name}: {how}."), "name": name, "state": how}),
+            json!({"ok": true, "text": format!("{name}: {how}.{note}"), "name": name, "state": how}),
         );
     }
     copy::fits(&data, name)?;
@@ -431,33 +436,6 @@ fn stop(p: &Preview) -> io::Result<()> {
     }
     copy::end_daemon(&p.log.with_extension("data"));
     Ok(())
-}
-
-/// Ends the session's previews as its task ends, each one not being started or stopped now.
-pub(crate) fn end_all(dir: &Path) {
-    let at = core::background::tmp(dir).join("previews");
-    let Ok(all) = fs::read_dir(&at) else {
-        return;
-    };
-    for path in all.flatten().map(|e| e.path()) {
-        let Some(name) = (path.extension().is_some_and(|x| x == "json"))
-            .then(|| path.file_stem())
-            .flatten()
-        else {
-            continue;
-        };
-        let lock = at.join(name).with_extension("lock");
-        let Ok(Some(_held)) = take_lock(&lock) else {
-            continue;
-        };
-        if let Some(p) = read(&path)
-            && let Err(e) = stop(&p)
-        {
-            eprintln!("brigadierd: a preview of {}: {e}", dir.display());
-            continue;
-        }
-        let _ = fs::remove_file(&path);
-    }
 }
 
 fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value {

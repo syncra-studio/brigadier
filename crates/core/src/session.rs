@@ -26,8 +26,8 @@ pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;
 use hand::hand_on;
 pub use litter::{
-    FREED, built, built_in, free_finished, freeable, left, may_take, own, reuse_built, tidy,
-    unbuild, unbuilt,
+    FREED, built, built_in, copies, drop_copy, free_finished, freeable, left, may_take, own,
+    reuse_built, tidy, unbuild, unbuilt,
 };
 pub(crate) use litter::{guarded, picks, takes};
 pub use sweep::{archiving, cut, finish, sweep};
