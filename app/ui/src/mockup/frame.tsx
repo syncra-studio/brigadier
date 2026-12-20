@@ -17,9 +17,15 @@ import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop" } });
 /** Back to the canvas, at once: Back, Escape and the dark edge around the page all come here. */
 export const closePlay = (session: string) => setView(session, { play: null });
+/** Whether a frame's saved page error still has a live agent fixing it. */
+const fixing = (board: Board | null, frame: BoardFrame) =>
+  !!frame.error &&
+  board?.phase !== "shipped" &&
+  (frame.state === "drawing" ||
+    !!board?.agents.some((a) => a.frame === frame.id && a.role !== "reviewer" && (a.state === "working" || a.state === "waiting" || (a.state === "idle" && a.line === "Fixing a page error"))));
 /** Whether a frame can be played right now: drawn to its end, its page or picture there. A direction not chosen plays too. */
-export const canPlay = (_board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
-  frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id] && !frame.error;
+export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
+  frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id] && !fixing(board, frame);
 
 /** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
@@ -78,13 +84,17 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
   const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
   const dim = useBoard((board) => dimmed(board, id));
-  const broken = useView((view) => !!view.broken[id]);
+  const fixingErr = useBoard((board) => {
+    const frame = board?.frames.find((each) => each.id === id);
+    return frame ? fixing(board, frame) : false;
+  });
+  const broken = useView((view) => !!view.broken[id]) || fixingErr;
   const reload = useView((view) => view.reloads[id] ?? 0);
   const played = useView((view) => view.play?.frame === id);
   const selected = useView((view) => view.selection.some((chip) => chip.frame === id));
   if (!f) return null;
   const built = f.kind === "built";
-  const playable = f.state !== "drawing" && !!(f.url || f.shot) && !broken && !f.error;
+  const playable = f.state !== "drawing" && !!(f.url || f.shot) && !broken;
   return (
     <div
       data-frame={id}
@@ -95,7 +105,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       data-group-color={color}
       className={cx("frame-wrap", built && "frame-slide", dim && !selected && "frame-dim", played && "frame-played")}
     >
-      <FrameLabel frame={f} handOpen={handOpen} playable={playable} />
+      <FrameLabel frame={f} handOpen={handOpen} playable={playable} broken={broken} />
       <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting", handOpen && playable && "cursor-pointer")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
@@ -117,14 +127,13 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   );
 });
 
-function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handOpen: boolean; playable: boolean }) {
+function FrameLabel({ frame: f, handOpen, playable, broken }: { frame: BoardFrame; handOpen: boolean; playable: boolean; broken: boolean }) {
   const session = useSession();
   const tool = useView((view) => view.tool);
   const picked = useBoard((board) => board?.picked ?? null);
   const shipped = useBoard((board) => board?.phase === "shipped");
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
-  const broken = useView((view) => !!view.broken[f.id]) || !!f.error;
   const gone = useView((view) => !!view.gone[f.id]);
   const [waking, setWaking] = useState(false);
   const wake = async () => {
