@@ -138,6 +138,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     {
         worktrees::rename_held(&spec.dir, next)?;
     }
+    let _ = std::fs::remove_file(spec.dir.join(auto::MARK));
     core::write_atomic(&spec.dir.join("title"), name.as_bytes())?;
     drop(repo_lock);
     drop(checkout_lock);

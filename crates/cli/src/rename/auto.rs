@@ -3,7 +3,7 @@
 
 use brigadier_core::{self as core, Spec, adapters, archive, title, worktrees, writer};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::thread;
@@ -14,7 +14,10 @@ const REPLY_CHARS: usize = 400;
 const TITLE_CHARS: usize = 60;
 const FRESH_MS: u64 = 15_000;
 
-static TRIED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+/// Marker file beside `title` noting that `title` was generated, not set by hand, worker, or fork.
+pub(super) const MARK: &str = "title.auto";
+
+static TRIED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::default);
 
 /// Called by the daemon when a session's turn ends. Spawns a one-shot title generation in the
 /// background after the first finished exchange, if the session has no explicit title yet.
@@ -44,10 +47,11 @@ pub fn maybe(data: &Path, row: &Value, was: Option<&(Value, bool, Option<u64>)>,
     if dir.join("title").exists() {
         return;
     }
-    if !TRIED
+    if TRIED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id.to_string())
+        .insert(id.to_string(), finished)
+        == Some(finished)
     {
         return;
     }
@@ -62,6 +66,20 @@ pub fn gone(id: &str) {
     TRIED.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
 }
 
+/// Drops a generated title and resets tracking when a rewind drops the first turn.
+/// Never touches a hand-renamed, worker, or fork title (none of which have `MARK`).
+pub fn rewound(dir: &Path, id: &str) {
+    if core::fold(dir, true).is_ok_and(|f| f.fold.finished == 0) {
+        if let Ok(_session) = worktrees::lock(dir)
+            && dir.join(MARK).exists()
+        {
+            let _ = std::fs::remove_file(dir.join("title"));
+            let _ = std::fs::remove_file(dir.join(MARK));
+        }
+        gone(id);
+    }
+}
+
 fn generate(data: &Path, id: &str) -> Option<()> {
     let spec = core::load(data, id).ok()?;
     if spec.dir.join("title").exists() {
@@ -71,6 +89,7 @@ fn generate(data: &Path, id: &str) -> Option<()> {
     if core::taken(data, &f.accounts) {
         return None;
     }
+    let first = f.boundaries.first().map(|b| b.cid.clone());
     let backend = match f.backend.as_str() {
         "" => spec.backend.as_str(),
         b => b,
@@ -122,11 +141,20 @@ fn generate(data: &Path, id: &str) -> Option<()> {
     let name = parse(&reply)?;
     {
         // Hold the session lock while checking and writing `title` so a manual rename in
-        // `rename::run` can never be overwritten.
+        // `rename::run` can never be overwritten, and skip if turn 1 was rewound in flight.
         let _session = worktrees::lock(&spec.dir).ok()?;
         if !spec.dir.join("session.json").exists() || spec.dir.join("title").exists() {
             return None;
         }
+        if first.is_some()
+            && core::fold(&spec.dir, true)
+                .ok()
+                .and_then(|f| f.fold.boundaries.into_iter().next().map(|b| b.cid))
+                != first
+        {
+            return None;
+        }
+        core::write_atomic(&spec.dir.join(MARK), b"1").ok()?;
         core::write_atomic(&spec.dir.join("title"), name.as_bytes()).ok()?;
     }
     crate::queue::wake::now();
