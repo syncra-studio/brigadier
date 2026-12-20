@@ -3,12 +3,12 @@
 import { run } from "../onboarding/api";
 import { allTabs, closeTab, type Tab, tabsOf } from "../shell/tab-store";
 import { errorOf, failed, type Result } from "./agent-answer";
-import { loaded, settled, wait } from "./agent-load";
+import { loaded, settled, unseenIn, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentRun, agentShown } from "./hands";
 import { applyDevice, changeDev, clearDevice, customDevice, deviceByName, devOf, type DeviceSize, fitScale, hiddenDeviceBounds } from "./dev";
 import { agentPage, type BrowserBounds, focusPage, go, pageBounds } from "./layer";
-import { closeBrowserPage, loadStarts } from "./pages";
+import { browserPage, closeBrowserPage, loadStarts } from "./pages";
 import { askedOf, isPaused } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
@@ -130,7 +130,7 @@ const WAIT_MOST_MS = 20_000;
 
 /** The session's browser tabs and the windows their pages opened. */
 export const idsNow = (owner: string) =>
-  new Set(tabsOf(owner).tabs.filter((each) => each.kind === "browser").flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]));
+  new Set([...tabsOf(owner).tabs.filter((each) => each.kind === "browser").flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]), ...unseenIn(owner)]);
 
 /** The page after an action, naming the tabs and windows it opened: the agent goes on in them by their ids. */
 export async function withPopups(result: Result, owner: string, before: Set<string>): Promise<Result> {
@@ -139,7 +139,7 @@ export async function withPopups(result: Result, owner: string, before: Set<stri
   const read = result.page as { text: string };
   const browserTabs = tabsOf(owner).tabs.filter((each) => each.kind === "browser");
   const lines = await Promise.all(opened.map(async (id) => {
-    const { url } = await agentShown(id, windowOf(id)?.url ?? browserTabs.find((each) => each.id === id)?.target ?? "");
+    const { url } = await agentShown(id, windowOf(id)?.url ?? browserTabs.find((each) => each.id === id)?.target ?? browserPage(id)?.url ?? "");
     return `(This opened a new ${isWindow(id) ? "window" : "tab"}: ${id} at ${url}. Use it with --tab.)`;
   }));
   return { ...result, page: { ...read, text: `${read.text}\n\n${lines.join("\n")}` } };

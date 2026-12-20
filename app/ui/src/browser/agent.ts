@@ -7,11 +7,11 @@ import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
-import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, takeUnseen, typing, unseenBy, unseenOf, wait } from "./agent-load";
+import { addUnseen, closeUnseen, loaded, promoteUnseen, settled, shownPage, START_MS, typing, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
-import { onProfileChanged } from "./profiles";
+import { onProfileChanged, pinTab } from "./profiles";
 import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -27,18 +27,6 @@ type Op = Record<string, any> & { op: string };
 type Call = { id: string; owner: string; driver: string; label: string; op: Op };
 
 const holdChangeFailed = (error: unknown) => console.error("changing an agent's hold of a tab failed", error);
-
-/** A worker's offscreen page becomes a tab of its lead's, the same live page, still its agent's to drive. */
-function promoteUnseen(id: string, select: boolean): void {
-  const entry = takeUnseen(id);
-  if (!entry) return;
-  driveTab(entry.owner, id, browserPage(id)?.url || "about:blank", entry.driver);
-  agentDrive(id, true).catch(holdChangeFailed);
-  if (select) selectTab(entry.owner, id);
-}
-
-/** Watch: the worker's offscreen pages become tabs, its latest in front, for the user to watch or take over. */
-export const watchUnseen = (driver: string): void => unseenOf(driver).forEach((id, at, all) => promoteUnseen(id, at === all.length - 1));
 
 /** Runs the daemon's calls in this window, and gives the agent its hold back or takes it as the user does. */
 export function installBrowserAgent(): void {
@@ -297,12 +285,14 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
 /** `open` for an agent whose pages get no tab: in its own page, else (or with `--new`) a new one, never in a strip. */
 async function openUnseen(op: Op, owner: string, driver: string, label: string): Promise<Result> {
   // A page named with --tab is that one, or the call fails on it; never another.
-  const current = op.new ? undefined : op.named || unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
+  // A sub-profile's open is a new page, as a tab's (perform's `wantSub`).
+  const current = op.named ? tabOf(String(op.tab)) : op.new || typeof op.subprofile === "string" ? undefined : unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
   if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
   const tab = `t-${newId()}`;
-  addUnseen(tab, driver, owner);
+  const sub = typeof op.subprofile === "string" ? op.subprofile : undefined, profile = sub ? undefined : await pinTab(owner, tab);
+  addUnseen(tab, { driver, owner, url: op.url, profile });
   try {
-    await openPage(owner, tab, op.url, backgroundBounds(), false, typeof op.subprofile === "string" ? op.subprofile : undefined);
+    await openPage(owner, tab, op.url, backgroundBounds(), false, sub ?? profile);
     await loaded(tab);
     return await page(tab, owner, driver);
   } catch (error) {

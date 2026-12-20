@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 import { newId } from "../session/store";
 import { closeTab, driveTab, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
-import { unseenBy } from "./agent-load";
+import { backgroundBounds } from "./agent-extras";
+import { addUnseen, closeUnseen, unseenBy } from "./agent-load";
 import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
 import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
@@ -161,8 +162,13 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
         // A page's new tab opens beside its own, as the old app's did, signed in as its opener; an agent's opens behind, still its.
         const at = owners.get(id);
         const from = at ? tabsOf(at).tabs.find((tab) => tab.id === id) : undefined;
-        // A page with no tab (agent-load.ts's) opens none: its pop-up isn't followed.
-        if (at && !unseenBy(id)) {
+        // A page with no tab (agent-load.ts's) opens another, its agent's alone.
+        const hidden = unseenBy(id);
+        if (at && hidden) {
+          const popup = `t-${newId()}`;
+          addUnseen(popup, { driver: hidden, owner: at, url: event.url });
+          void openPage(at, popup, event.url, backgroundBounds()).catch(() => closeUnseen(popup));
+        } else if (at) {
           const popup = from?.driver ? `t-${newId()}` : openTab(at, "browser", event.url);
           if (from?.driver) driveTab(at, popup, event.url, from.driver);
           if (from?.profile) setTabProfile(at, popup, from.profile);
