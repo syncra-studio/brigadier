@@ -78,11 +78,20 @@ export function Plug(props: IconProps) {
   );
 }
 
-/** A phone, for Settings › Connections' phones. */
+/** A phone, for Settings › Connections' phones and Play's Phone size. */
 export function Phone(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
       <path fillRule="evenodd" clipRule="evenodd" d="M9 2a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V5a3 3 0 0 0-3-3H9ZM8 5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5Zm3 12a1 1 0 1 0 0 2h2a1 1 0 1 0 0-2h-2Z" />
+    </svg>
+  );
+}
+
+/** Play's Tablet size. The set has no tablet: the Phone above, wider. */
+export function Tablet(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" clipRule="evenodd" d="M7 2a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V5a3 3 0 0 0-3-3H7ZM6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5Zm4.5 12a1 1 0 1 0 0 2h3a1 1 0 1 0 0-2h-3Z" />
     </svg>
   );
 }

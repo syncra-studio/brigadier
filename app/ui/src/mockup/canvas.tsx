@@ -135,20 +135,16 @@ const DRAG_PX = 5;
 function ToolRail() {
   const session = useSession();
   const tool = useView((view) => view.tool);
-  // In play the same rail stays in its place: Hand uses the page, Select picks from it.
-  const play = useView((view) => view.play);
-  const on = play ? (play.pick ? "select" : "hand") : tool;
-  const set = (id: typeof tool) => setView(session, play ? (view) => ({ play: view.play && { ...view.play, pick: id === "select" } }) : { tool: id });
   const item = (id: typeof tool, icon: ReactNode, label: string, key: string) => (
-    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => set(id)} className={cx("tool-btn cursor-pointer", on === id && "tool-on")}>
+    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => setView(session, { tool: id })} className={cx("tool-btn cursor-pointer", tool === id && "tool-on")}>
       {icon}
     </button>
   );
   return (
     <div data-tools className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
-      {item("hand", <HandRaised />, play ? "Use the page" : "Hand", "H")}
-      {item("select", <Cursor />, play ? "Pick" : "Select", "V")}
-      {!play && item("comment", <Comment />, "Comment", "C")}
+      {item("hand", <HandRaised />, "Hand", "H")}
+      {item("select", <Cursor />, "Select", "V")}
+      {item("comment", <Comment />, "Comment", "C")}
     </div>
   );
 }
@@ -439,7 +435,7 @@ function Canvas({ active }: { active: boolean }) {
   const picked = (chip: Chip) => selection.some((each) => each.frame === chip.frame && each.selector === chip.selector);
 
   return (
-    <div className="absolute inset-0 overflow-clip">
+    <div className="play-spot absolute inset-0 overflow-clip">
       <div
         ref={stage}
         className={cx(
@@ -468,7 +464,7 @@ function Canvas({ active }: { active: boolean }) {
           ))}
           <Cursors />
         </div>
-        <ToolRail />
+        {!play && <ToolRail />}
         <ZoomPill />
       </div>
       {play && <PlayLayer key={play.frame} />}
