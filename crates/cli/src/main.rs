@@ -130,8 +130,7 @@ fn main() {
                 cwd.as_deref(),
             )
         }) {
-            eprintln!("{why}");
-            process::exit(2);
+            brigadier_core::adapters::claude::hooks::refuse(&input, &why);
         }
         // A build waits while the worktree's build output copies in [D56].
         // Its folder first: one sharing another session's worktree waits on that one's copy.
