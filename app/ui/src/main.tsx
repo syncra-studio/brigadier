@@ -45,7 +45,7 @@ import { useShown } from "./sidebar/actions";
 import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { spaceGround, spaceScheme, useFadedScheme, useSystemLight } from "./sidebar/space-mark";
+import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
 import type { SessionRow } from "./sidebar/words";
@@ -238,8 +238,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
-  const light = useSystemLight();
-  const scheme = useFadedScheme(worn ? spaceScheme(worn, light)["data-scheme"] : undefined);
   const leaving = useLeaving();
   seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();
@@ -303,7 +301,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? spaceGround(worn) : {})} data-scheme={scheme}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? spaceGround(worn) : {})}>
         <Sidebar
           projects={projects ?? []}
           active={active}

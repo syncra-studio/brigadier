@@ -194,9 +194,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(depth) = field(&edit, "depth")? {
                     next.depth = depth;
                 }
-                if let Some(mode) = field(&edit, "mode")? {
-                    next.mode = mode;
-                }
                 if let Some(login) = field(&edit, "github_account")? {
                     next.github_account = login;
                 }

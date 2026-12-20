@@ -19,8 +19,6 @@ export type Space = {
   hue?: number | null;
   /** How far its colour is mixed into black, 0 to 100, to a soft near-black; null: 0. */
   depth?: number | null;
-  /** Its window light, dark, or as the system is; null: dark. */
-  mode?: "auto" | "light" | "dark" | null;
   /** The GitHub account and browser profile a project takes as it comes in; its loose chats' tabs open in the profile. */
   github_account?: string | null;
   browser_profile?: string | null;
