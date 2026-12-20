@@ -116,9 +116,21 @@ pub(super) fn dropped(dir: &Path, data: &Path, record: &Path) -> String {
     }
 }
 
+/// Cleans up a preview that ended as it started: drops its data folder only when this start made
+/// it (`fresh`), leaving preexisting data (such as a failed `--restart`) untouched.
+pub(super) fn failed_start(dir: &Path, data: &Path, record: &Path, fresh: bool) -> String {
+    end_daemon(data);
+    if fresh {
+        return dropped(dir, data, record);
+    }
+    let _ = fs::remove_file(record);
+    String::new()
+}
+
 /// Ends the session's previews as its task ends, each one not being started or stopped now, and
 /// deletes their data.
 pub(crate) fn end_all(dir: &Path) {
+    super::share::release_held(dir);
     let at = core::background::tmp(dir).join("previews");
     let records = (fs::read_dir(&at).into_iter().flatten().flatten())
         .map(|e| e.path())
@@ -130,6 +142,9 @@ pub(crate) fn end_all(dir: &Path) {
         let Ok(Some(_held)) = take_lock(&path.with_extension("lock")) else {
             continue;
         };
+        if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
+            super::share::clear_turn(&at, name);
+        }
         if let Some(p) = read(&path)
             && let Err(e) = stop(&p)
         {
