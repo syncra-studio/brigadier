@@ -28,7 +28,7 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
 }
 
-/// A file, PR, attachment, note, browser and mockup tab need their target, a Review or Device tab may have one (its file, its device), every other kind refuses one. A
+/// A file, PR, attachment, note, browser and mockup tab need their target, a Review, Device or Schedule tab may have one (its file, its device, the schedule it made), every other kind refuses one. A
 /// file's is its file, relative and staying in the session's checkout; a PR's is its number, written plainly so one
 /// PR is one tab [D1032].
 pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
@@ -46,7 +46,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
         ("attachment", Some(target)) => target.split_once('/').is_some_and(|(id, name)| {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
-        ("note" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
+        ("note" | "workers" | "subagents" | "schedule", Some(id)) => core::check_id(id).is_ok(),
         ("mockup", Some(target)) => {
             let (id, key) = target
                 .split_once(':')

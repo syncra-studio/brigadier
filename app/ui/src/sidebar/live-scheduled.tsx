@@ -7,7 +7,7 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects, useRows } from "../daemon";
-import { Archive, Chat, ChevronRight, DotsHorizontal, EyeOff, FolderPlus, PauseCircle, Pencil, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
+import { Archive, Chat, ChevronRight, DotsHorizontal, PauseCircle, Pencil, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
 import { Stop, Trash } from "../icons/thread";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
@@ -26,7 +26,7 @@ import { archiveSchedule, deleteSchedule, editSchedule, runSchedule, setSchedule
 import { placeOf } from "./drop";
 import { AutoFolder, Drawer, openChat, QuietLine, WaitsMark } from "./live-parts";
 import { HIDE_ON_HOVER, SidebarMark, stepIn } from "./row";
-import { hideLive, newFolder, useSpaces } from "./spaces";
+import { useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { rankSchedules, type ScheduleStand } from "../../../shared/live-folders";
 import { atWords, endWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
@@ -34,8 +34,9 @@ import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
 /*
- * Scheduled, a folder a space has by itself: its projects' schedules, and the loose ones whose chats start in it; none
- * where there are none. And a schedule's runs kept in a folder of their own. Both read off the schedules as Rust keeps them.
+ * Scheduled, a folder a space has by itself only while a run waits for your answer: its projects' schedules that have one,
+ * and the loose ones whose chats start in it. And a schedule's runs kept in a folder of their own, from when one could be
+ * made. Both read off the schedules as Rust keeps them.
  */
 
 /** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
@@ -51,10 +52,6 @@ function StandMark({ stand }: { stand: ScheduleStand }) {
   if (stand === "failed") return <Warning aria-label="The last run failed" className="size-icon-md text-destructive" />;
   return <Clock aria-hidden className="text-faint-foreground" />;
 }
-
-/** A schedule's runs folder, tied to its project (Rust's pick), a loose one's in `space`; Untitled not asked. */
-export const keepRuns = (schedule: Schedule, space: string, project: string | null) =>
-  newFolder({ space, project, parent: null, place: Date.now() }, [], { name: schedule.name, live: { kind: "runs", schedule: schedule.id } });
 
 /** Its runs' chats still there, newest first, each with the run it shows. */
 function chatsOf(schedule: Schedule, rows: Row[]): { run: ScheduleRun; row: Row }[] {
@@ -136,14 +133,10 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
   const { schedule, stand, run } = listed;
   const now = useNow();
   const rows = useRows() ?? [];
-  const projects = useDaemonProjects();
-  const { list, folders, ofProject } = useSpaces();
   const waiting = useWaiting();
   const [unfolded, setUnfolded] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const project = projects?.find((each) => each.id === flagValue(schedule.start, "--project"));
-  const space = project && list.find((each) => each.id === ofProject(project));
   const chats = chatsOf(schedule, rows);
   // Every chat it started, past the runs Rust keeps and archived ones too: Archive and Delete take them all.
   const all = rows.filter((each) => each.schedule === schedule.id);
@@ -160,7 +153,6 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
   });
   const folder = runs.length > (opens ? 1 : 0);
   const here = !folder && (opens ? active === opens.id : waiting === schedule.id);
-  const kept = folders.some((each) => each.live?.kind === "runs" && each.live.schedule === schedule.id);
   const going = stand === "running" && run ? (schedule.runs.find((each) => each.session === run.id)?.ran ?? run.sent) : null;
   const end =
     going !== null ? (
@@ -181,12 +173,6 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
   const items = (
     <>
       <ScheduleItems schedule={schedule} />
-      {!kept && (
-        <DropdownMenuItem onClick={() => void keepRuns(schedule, space?.id ?? list[0]!.id, project?.id ?? null)}>
-          <FolderPlus />
-          Add as live folder
-        </DropdownMenuItem>
-      )}
       <DropdownMenuSeparator />
       {newest && newest.finished > 0 && (
         <DropdownMenuItem onClick={() => unread(newest, newest.mark !== "unread")}>
@@ -316,6 +302,7 @@ function RenameSchedule({ schedule, onClose }: { schedule: Schedule; onClose: ()
 
 type RowOf = (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
 
+/** The schedules whose run waits for your answer; it goes as you answer the last. */
 export function ScheduledFolder({ space, active, row }: { space: string; active: string | null; row: RowOf }) {
   const projects = useDaemonProjects();
   const rows = useRows();
@@ -326,18 +313,16 @@ export function ScheduledFolder({ space, active, row }: { space: string; active:
     const own = flagValue(each.start, "--space");
     return space === (project ? ofProject(project) : (list.find((one) => one.id === own) ?? list[0]!).id);
   };
-  const listed = rankSchedules(projects ? (schedules ?? []).filter((each) => !each.archived && inside(each)) : [], rows ?? []);
-  const own = list.find((one) => one.id === space);
-  const top = listed[0]?.stand;
+  const listed = rankSchedules(projects ? (schedules ?? []).filter((each) => !each.archived && inside(each)) : [], rows ?? []).filter((each) => each.stand === "needs");
   return (
     <AutoFolder
       kind="runs"
       space={space}
       title={SCHEDULE_WORDS.title}
-      shown={listed.length > 0 && !own?.hidden_live?.includes("runs")}
+      shown={listed.length > 0}
       ready={Boolean(schedules && projects)}
       count={listed.length}
-      mark={(top === "needs" || top === "running") && <StandMark stand={top} />}
+      mark={<WaitsMark />}
       menu={
         <>
           <DropdownMenuItem onClick={() => openScheduled()}>
@@ -347,11 +332,6 @@ export function ScheduledFolder({ space, active, row }: { space: string; active:
           <DropdownMenuItem onClick={() => newSchedule()}>
             <Plus />
             {SCHEDULE_WORDS.new}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void (own && hideLive(own, "runs", true))}>
-            <EyeOff />
-            Hide folder
           </DropdownMenuItem>
         </>
       }

@@ -7,28 +7,26 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { NavList, NavRow, NavSection } from "../components/nav";
 import { SettingsCard } from "../components/settings-card";
 import { Skeleton } from "../components/skeleton";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { Branch, Bug, DotsHorizontal, Folder, HandRaised, ListBullets, Play, Plus } from "../icons";
+import { Branch, Bug, DotsHorizontal, HandRaised, ListBullets, Play, Plus } from "../icons";
 import { Eye } from "../icons/settings";
 import { BarChart } from "../icons/sidebar";
 import { Globe, Trash } from "../icons/thread";
 import { StarterCard } from "../notes/starters";
 import { SearchField } from "../settings/archived-toolbar";
 import { CardButton } from "../sidebar/card-button";
-import { keepRuns, WaitsMark } from "../sidebar/live";
-import { spaceToAdd } from "../sidebar/here";
+import { WaitsMark } from "../sidebar/live";
 import { ProjectBadge } from "../sidebar/row";
 import { useStored } from "../sidebar/sidebar";
-import { deleteFolder, useSpaces } from "../sidebar/spaces";
 import type { Schedule } from "../../../shared/schedules";
 import { flagValue, nextWords, placeWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, soonWords, whenWords } from "../../../shared/scheduled";
-import { DETAIL_HEAD, ScheduleForm, type Seed } from "./form";
-import { formAsked, openScheduled } from "./route";
+import { DETAIL_HEAD, ScheduleForm } from "./form";
+import { editInPage, formAsked, newSchedule, newScheduleFrom, openScheduled } from "./route";
 import { Runs } from "./runs";
 import { deleteSchedule, dismissFailed, rereadScheduled, runSchedule, setScheduleOn, useScheduled, useWaitingRuns } from "./store";
 
@@ -38,8 +36,8 @@ const STARTER_ICONS = [ListBullets, Bug, Branch, Globe, BarChart, Eye];
 const reveal = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
 
 /**
- * The Scheduled page, laid out as Notes: the schedules in a list card, then the chosen one, its form, or the starters
- * while there are none.
+ * The Scheduled page, laid out as Notes: the schedules in a list card, then the chosen one, its Edit form, or the
+ * starters while there are none. New schedule is a tab of its own (new.tsx).
  */
 export function ScheduledPage({ picked }: { picked: string }) {
   const { daemon } = useDaemon();
@@ -49,19 +47,14 @@ export function ScheduledPage({ picked }: { picked: string }) {
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useStored<string[]>("scheduled.sections.folded", []);
   // Kept, hidden, while another schedule is looked at, so nothing typed is lost.
-  const [form, setForm] = useState<Seed | null>(null);
-  const [made, setMade] = useState("");
+  const [form, setForm] = useState<Schedule | null>(null);
   const asked = formAsked.use();
-  const write = (seed: Seed) => {
-    setForm(seed);
-    openScheduled(seed.schedule?.id);
-  };
   useEffect(() => {
     if (!asked) return;
-    const editing = typeof asked === "string" && schedules?.find((each) => each.id === asked);
-    if (typeof asked === "string" && !editing) return;
+    const editing = schedules?.find((each) => each.id === asked);
+    if (!editing) return;
     formAsked.set(false);
-    setForm(editing ? { schedule: editing } : {});
+    setForm(editing);
   }, [asked, schedules]);
   const typed = query.trim().toLowerCase();
   const found = schedules?.filter((each) => `${each.name} ${flagValue(each.start, "--text") ?? ""}`.toLowerCase().includes(typed)) ?? [];
@@ -74,17 +67,14 @@ export function ScheduledPage({ picked }: { picked: string }) {
     [W.paused, found.filter((each) => !each.on && !each.archived)],
     ["Archived", found.filter((each) => each.archived)],
   ];
-  // The one picked, else the one just made (under an id of the page's own until Rust answers), else the first.
-  const chosen =
-    schedules?.find((each) => each.id === picked) ??
-    (form && !form.schedule ? undefined : (schedules?.findLast((each) => each.id.startsWith("new-") || each.id === made) ?? sections.flatMap(([, list]) => list)[0] ?? schedules?.[0]));
-  const writing = form && form.schedule?.id === chosen?.id;
+  const chosen = schedules?.find((each) => each.id === picked) ?? sections.flatMap(([, list]) => list)[0] ?? schedules?.[0];
+  const writing = form && form.id === chosen?.id;
   return (
     <>
       <nav aria-label={W.title} className="page-card w-68 shrink-0 gap-2.5 px-2 pt-2 pb-3">
         <div className="flex h-9 shrink-0 items-center ps-2">
           <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">{W.title}</h1>
-          <TooltipIconButton look="bar" className="rounded-capsule" tooltip={W.new} onClick={() => write({})}>
+          <TooltipIconButton look="bar" className="rounded-capsule" tooltip={W.new} onClick={newSchedule}>
             <Plus />
           </TooltipIconButton>
         </div>
@@ -129,17 +119,17 @@ export function ScheduledPage({ picked }: { picked: string }) {
       <main className="page-card flex-1">
         {form && (
           <div hidden={!writing} className="flex min-h-0 flex-1 flex-col">
-            <ScheduleForm key={form.schedule?.id ?? form.name ?? ""} seed={form} onClose={() => setForm(null)} onMade={setMade} />
+            <ScheduleForm key={form.id} schedule={form} onClose={() => setForm(null)} />
           </div>
         )}
-        {!writing && (chosen ? <Detail key={chosen.id} schedule={chosen} onEdit={() => write({ schedule: chosen })} /> : schedules && <Starters onPick={write} />)}
+        {!writing && (chosen ? <Detail key={chosen.id} schedule={chosen} /> : schedules && <Starters />)}
       </main>
     </>
   );
 }
 
-/** With none yet: six to start from, each opening the form already filled in. */
-function Starters({ onPick }: { onPick: (seed: Seed) => void }) {
+/** With none yet: six to start from, each opening New schedule already filled in. */
+function Starters() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="m-auto flex w-full max-w-lg flex-col gap-5 px-6 py-4">
@@ -149,7 +139,7 @@ function Starters({ onPick }: { onPick: (seed: Seed) => void }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           {SCHEDULE_STARTERS.map(({ line, ...seed }, at) => (
-            <StarterCard key={seed.name} icon={STARTER_ICONS[at]!} name={seed.name} line={line} onClick={() => onPick(seed)} />
+            <StarterCard key={seed.name} icon={STARTER_ICONS[at]!} name={seed.name} line={line} onClick={() => newScheduleFrom(seed)} />
           ))}
         </div>
       </div>
@@ -158,16 +148,8 @@ function Starters({ onPick }: { onPick: (seed: Seed) => void }) {
 }
 
 /** The chosen schedule: when it runs, its switch and what it can do, its prompt and where it works, then its runs. */
-function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }) {
-  const [deleting, setDeleting] = useState(false);
-  const { daemon, projects } = useDaemon();
+function Detail({ schedule }: { schedule: Schedule }) {
   const now = useNow();
-  const waiting = useWaitingRuns().find((run) => run.schedule === schedule.id);
-  const project = projects?.find((each) => each.id === flagValue(schedule.start, "--project"));
-  // Its runs folder: in its project's space, a loose one's in the space this window adds to.
-  const spaces = useSpaces();
-  const kept = spaces.folders.find((each) => each.live?.kind === "runs" && each.live.schedule === schedule.id);
-  const space = spaces.list.find((each) => each.id === (kept?.space ?? (project ? spaces.ofProject(project) : spaceToAdd()))) ?? spaces.list[0]!;
   return (
     <section aria-label={schedule.name} className="flex min-h-0 flex-1 flex-col">
       <header className={DETAIL_HEAD}>
@@ -175,54 +157,41 @@ function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }
           <h2 className="truncate text-sm font-semibold">{schedule.name}</h2>
           <p className="truncate text-xs text-quiet-foreground">{[whenWords(schedule.when, now), !schedule.on ? W.paused : schedule.next && nextWords(schedule.next, now)].filter(Boolean).join(" · ")}</p>
         </div>
-        <Button variant="outline" size="sm" disabled={!daemon} onClick={() => runSchedule(schedule.id)}>
-          <Play />
-          {W.runNow}
-        </Button>
-        <Button variant="outline" size="sm" onClick={onEdit}>
-          {W.editItem}
-        </Button>
         {/* Picked too: it changes section, and one shown only for being first would give way to the next. */}
-        <Switch aria-label={`${W.on}, ${schedule.name}`} checked={schedule.on && !schedule.archived} disabled={!daemon} onCheckedChange={(on) => (openScheduled(schedule.id), setScheduleOn(schedule.id, on))} />
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger render={<CardButton tip={W.more} />}>
-            <DotsHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuCheckboxItem checked={Boolean(kept)} onCheckedChange={(on) => void (on ? keepRuns(schedule, space.id, project?.id ?? null) : kept && deleteFolder(kept, []))}>
-              <Folder />
-              Keep runs in a folder
-            </DropdownMenuCheckboxItem>
-            <p className="max-w-56 px-2 pt-0.5 pb-1.5 text-2xs text-faint-foreground">{`Its runs gather in a folder in ${space.name}${project ? `, where ${project.name} is` : ""}.`}</p>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
-              <Trash />
-              {W.delete}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <ScheduleActions schedule={schedule} onSwitch={() => openScheduled(schedule.id)} onDeleted={() => openScheduled()} />
       </header>
       <div className="scroll-edge-fade flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4">
-        {waiting && (
-          <button type="button" onClick={() => void (window.location.hash = `#thread/${encodeURIComponent(waiting.id)}`)} className="flex shrink-0 cursor-pointer items-center gap-1 self-start rounded-sm text-xs text-group-yellow focus-visible:focus-ring">
-            <HandRaised className="size-icon-sm" />
-            {W.waiting}
-          </button>
-        )}
-        <SettingsCard split={false} className="shrink-0 px-4 py-3">
-          <p className="line-clamp-6 text-sm break-words whitespace-pre-wrap">{flagValue(schedule.start, "--text")}</p>
-        </SettingsCard>
-        <div className="flex shrink-0 flex-wrap gap-1.5">
-          <Badge variant="secondary">
-            {project && <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />}
-            {schedule.start.includes("--project") ? placeWords(schedule.start, project) : W.noProject}
-          </Badge>
-          <Badge variant="secondary">{schedule.same ? W.sameChat : W.newChat}</Badge>
-        </div>
-        <h3 className="shrink-0 pt-1 text-xs font-medium text-muted-foreground">{W.runs}</h3>
-        <Runs schedule={schedule} />
-        <p className="shrink-0 text-xs text-faint-foreground">{W.foot}</p>
+        <ScheduleBody schedule={schedule} />
       </div>
+    </section>
+  );
+}
+
+/** What a schedule can do: run now, its Edit, its switch, and Delete, which asks first. */
+export function ScheduleActions({ schedule, onSwitch, onDeleted }: { schedule: Schedule; onSwitch?: () => void; onDeleted: () => void }) {
+  const [deleting, setDeleting] = useState(false);
+  const { daemon } = useDaemon();
+  return (
+    <>
+      <Button variant="outline" size="sm" disabled={!daemon} onClick={() => runSchedule(schedule.id)}>
+        <Play />
+        {W.runNow}
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => editInPage(schedule.id)}>
+        {W.editItem}
+      </Button>
+      <Switch aria-label={`${W.on}, ${schedule.name}`} checked={schedule.on && !schedule.archived} disabled={!daemon} onCheckedChange={(on) => (onSwitch?.(), setScheduleOn(schedule.id, on))} />
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger render={<CardButton tip={W.more} />}>
+          <DotsHorizontal />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+            <Trash />
+            {W.delete}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -230,8 +199,38 @@ function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }
         description={`“${schedule.name}” ${W.deleted}`}
         confirm={W.delete}
         destructive
-        onConfirm={() => (setDeleting(false), deleteSchedule(schedule.id), openScheduled())}
+        onConfirm={() => (setDeleting(false), deleteSchedule(schedule.id), onDeleted())}
       />
-    </section>
+    </>
+  );
+}
+
+/** Its run waiting for you, its prompt, where it works, then its runs. */
+export function ScheduleBody({ schedule }: { schedule: Schedule }) {
+  const { projects } = useDaemon();
+  const waiting = useWaitingRuns().find((run) => run.schedule === schedule.id);
+  const project = projects?.find((each) => each.id === flagValue(schedule.start, "--project"));
+  return (
+    <>
+      {waiting && (
+        <button type="button" onClick={() => void (window.location.hash = `#thread/${encodeURIComponent(waiting.id)}`)} className="flex shrink-0 cursor-pointer items-center gap-1 self-start rounded-sm text-xs text-group-yellow focus-visible:focus-ring">
+          <HandRaised className="size-icon-sm" />
+          {W.waiting}
+        </button>
+      )}
+      <SettingsCard split={false} className="shrink-0 px-4 py-3">
+        <p className="line-clamp-6 text-sm break-words whitespace-pre-wrap">{flagValue(schedule.start, "--text")}</p>
+      </SettingsCard>
+      <div className="flex shrink-0 flex-wrap gap-1.5">
+        <Badge variant="secondary">
+          {project && <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />}
+          {schedule.start.includes("--project") ? placeWords(schedule.start, project) : W.noProject}
+        </Badge>
+        <Badge variant="secondary">{schedule.same ? W.sameChat : W.newChat}</Badge>
+      </div>
+      <h3 className="shrink-0 pt-1 text-xs font-medium text-muted-foreground">{W.runs}</h3>
+      <Runs schedule={schedule} />
+      <p className="shrink-0 text-xs text-faint-foreground">{W.foot}</p>
+    </>
   );
 }

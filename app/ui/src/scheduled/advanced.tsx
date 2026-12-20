@@ -69,7 +69,7 @@ export function Away({ limit, onLimit, deciding, onDeciding, decide, onDecide }:
   );
 }
 
-/** What a new schedule rarely needs changed: where its runs work, on what, and its name. */
+/** What a schedule rarely needs changed: where its runs work, on what, and its name. */
 export function Advanced({ draft, same, onSame, name, onName }: { draft: FormDraft; same: boolean; onSame: (same: boolean) => void; name: string; onName: (name: string) => void }) {
   const { project, pickerModel: model, modelDisabled: disabled, level } = draft;
   const groups = draft.groups ?? [];
@@ -155,7 +155,7 @@ export function Advanced({ draft, same, onSame, name, onName }: { draft: FormDra
 }
 
 /** Each run's own copy of a branch, or no checkout at all. */
-function WorksIn({ draft, project }: { draft: FormDraft; project: NonNullable<FormDraft["project"]> }) {
+export function WorksIn({ draft, project }: { draft: FormDraft; project: NonNullable<FormDraft["project"]> }) {
   const { repo, scratch } = draft;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);

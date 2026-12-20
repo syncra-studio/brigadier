@@ -32,8 +32,8 @@ const CHAT: &str = "chat";
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; a mockup, by its worker [D2066]; the session's Mockups list; the one Agents tab, `workers` on a worker or
-/// none, `subagents` on a subagent [D80].
-const KINDS: [&str; 14] = [
+/// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one.
+const KINDS: [&str; 15] = [
     "new",
     "terminal",
     "pr",
@@ -48,6 +48,7 @@ const KINDS: [&str; 14] = [
     "workers",
     "subagents",
     "device",
+    "schedule",
 ];
 const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
@@ -375,17 +376,16 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "replace" => {
             let (tab, kind) = (arg(args, 3)?, kind()?);
-            // A New tab becomes what was picked on it, or the page typed in it; a note's, another note.
+            // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own.
             let target = args.get(5).cloned();
             check_target(&kind, target.as_deref())?;
-            // One already open (a kind there's one of, a PR, a note) comes to the front and the New tab stays; a typed page
-            // opens here even if another tab shows it.
+            // One already open comes to the front and the New tab stays; a typed page opens here all the same.
             let key = target.clone().filter(|_| kind != "browser");
             if let Some(same) = now.same(&kind, &key) {
                 now.active = same;
             } else if let Some(at) = now.at(tab)
-                // A note's tab shows another note picked in its list [D913].
-                && (now.tabs[at].kind == NEW || (now.tabs[at].kind == "note" && kind == "note"))
+                && (now.tabs[at].kind == NEW
+                    || (now.tabs[at].kind == kind && matches!(kind.as_str(), "note" | "schedule")))
             {
                 now.tabs[at].kind = kind;
                 now.tabs[at].target = target;

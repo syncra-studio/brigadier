@@ -3,6 +3,8 @@
 import { useSyncExternalStore } from "react";
 
 import { store } from "../onboarding/api";
+import { HOME, openTab } from "../shell/tab-store";
+import type { When } from "../../../shared/schedules";
 
 const PREFIX = "#scheduled";
 
@@ -22,15 +24,25 @@ export function openScheduled(id?: string): void {
   window.location.hash = id ? `${PREFIX}/${encodeURIComponent(id)}` : PREFIX;
 }
 
-/** New schedule (true) or Edit (its id) from outside the page: the page opens, then opens its form. */
-export const formAsked = store<boolean | string>(false);
-export function newSchedule(): void {
-  formAsked.set(true);
-  openScheduled();
-}
+/** Edit from outside the page, a schedule's id: the page opens on it, then opens its form. */
+export const formAsked = store<string | false>(false);
 export function editInPage(id: string): void {
   formAsked.set(id);
   openScheduled(id);
+}
+
+/** What a new schedule's tab starts from, a starter's, by the tab's id; read once as it opens. */
+export type Seed = { name: string; prompt: string; when: When; same?: boolean };
+export const seeds = new Map<string, Seed>();
+
+/** New schedule, from anywhere: a tab of its own beside New chat's (new.tsx). */
+export function newSchedule(): void {
+  newScheduleFrom();
+}
+export function newScheduleFrom(seed?: Seed): void {
+  const id = openTab(HOME, "schedule");
+  if (seed) seeds.set(id, seed);
+  window.location.hash = "";
 }
 
 /* A schedule that hasn't run yet, in a chat's place: `#schedule/<id>`. */

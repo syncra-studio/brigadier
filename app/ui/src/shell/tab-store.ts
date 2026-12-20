@@ -256,7 +256,7 @@ export function openTab(owner: string, kind: TabKind, target?: string): string {
 }
 
 /** A New tab becomes what was picked on it, in place, as Rust does, so the bar doesn't swap tabs: only a New tab (or a note's, for
- *  another note picked in its list); one already
+ *  another note picked in its list, or a new schedule's, for the one it made); one already
  *  open comes to the front instead; a browser with the page typed in it. */
 export function replaceTab(owner: string, id: string, kind: TabKind, target?: string): void {
   act(owner, {
@@ -264,7 +264,7 @@ export function replaceTab(owner: string, id: string, kind: TabKind, target?: st
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, kind === "browser" ? undefined : target));
       if (same) return { ...now, active: same.id };
-      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "note" && kind === "note"))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, ...(target === undefined ? {} : { target }) } : tab)), active: id } : now;
+      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === kind && (kind === "note" || kind === "schedule")))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, ...(target === undefined ? {} : { target }) } : tab)), active: id } : now;
     },
   });
 }
