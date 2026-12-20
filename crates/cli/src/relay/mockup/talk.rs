@@ -84,7 +84,7 @@ fn said(parts: &Value) -> String {
         words.push_str(&piece);
     }
     format!(
-        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change what they ask in your page now. If it only asks something, the lead answers it: leave your page as it is. Your closing line shows in that chat.)"
+        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change what they ask in your page now. If it only asks something, the lead answers it: leave your page as it is.)"
     )
 }
 
@@ -114,11 +114,11 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
         data,
         &ids,
         &format!(
-            "From the lead, for the user: {words}\n(Change your page for it now. Your closing line shows in the user's chat.)"
+            "From the lead, for the user: {words}\n(Change your page for it now.)"
         ),
     );
     Ok(format!(
-        "Told {}. They change their page now, and say so in the user's chat.",
+        "Told {}. They change their page now, and the board shows it.",
         names.join(", ")
     ))
 }
@@ -192,10 +192,12 @@ fn under(cid: &str, wid: &str) -> String {
 }
 
 /// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
-pub(super) fn lead(data: &Path, session: &str, words: &str) {
-    let (data, session, words) = (data.to_path_buf(), session.to_string(), words.to_string());
+/// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
+pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
+    let parts = json!({"parts": [said], "brief": brief}).to_string();
+    let (data, session, said) = (data.to_path_buf(), session.to_string(), said.to_string());
     std::thread::spawn(move || {
-        let args = ["send", &session, &words].map(String::from);
+        let args = ["send", &session, &said, "--parts", &parts].map(String::from);
         if let Err(e) = crate::send::message(&data, &args, false) {
             eprintln!("brigadierd: board message to {session}: {e}");
         }

@@ -31,10 +31,16 @@ pub fn element(part: &Value) -> String {
     format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
 }
 
-/// Who on the Mockups board already has a message that names its elements (`[{"name", "frame"}]`),
-/// so the lead never sends it on.
-pub(super) fn board(told: &Value) -> Option<String> {
-    let who: Vec<String> = (told.as_array()?.iter())
+/// A message from the Mockups board: who on it already has one that names its elements
+/// (`board`: `[{"name", "frame"}]`), so the lead never sends it on, and a click's `brief`, which
+/// the agent reads and the thread never shows.
+pub(super) fn board(parts: &Value) -> Vec<String> {
+    let brief = parts["brief"].as_str().map(String::from);
+    told(&parts["board"]).into_iter().chain(brief).collect()
+}
+
+fn told(list: &Value) -> Option<String> {
+    let who: Vec<String> = (list.as_array()?.iter())
         .map(|t| {
             let of = |k: &str| t[k].as_str().unwrap_or("");
             format!("{} ({})", of("name"), of("frame"))

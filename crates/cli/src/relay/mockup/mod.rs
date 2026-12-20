@@ -32,7 +32,8 @@ fn card(data: &std::path::Path, owner: &str, card: &str) {
     let _ = crate::owner::call(data, owner, note);
 }
 
-/// What one of the board's agents said as it ended, a quiet line in the owner's thread: it wakes nobody.
+/// One of the board's agents that failed, and why: a quiet line in the owner's thread that wakes
+/// nobody. A routine end says nothing there.
 fn line(data: &std::path::Path, owner: &str, a: &Agent, text: &str) {
     let text = text.trim();
     if text.is_empty() {
@@ -46,7 +47,7 @@ fn line(data: &std::path::Path, owner: &str, a: &Agent, text: &str) {
     // The lead's host may not be up: nothing it does brought this.
     let up = brigadier_core::load(data, owner).and_then(|s| crate::owner::ensure(data, &s));
     let note = serde_json::json!({"op": "note", "data": {"event": "board", "card": "said",
-        "name": a.name, "color": a.color, "frame": a.frame, "text": said}});
+        "name": a.name, "color": a.color, "frame": a.frame, "text": said, "error": true}});
     if let Err(e) = up.and_then(|()| crate::owner::call(data, owner, note)) {
         eprintln!("brigadierd: board line in {owner}: {e}");
     }

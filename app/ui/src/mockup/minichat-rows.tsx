@@ -177,8 +177,11 @@ function Comments({ board }: { board: Board }) {
 /** A direction's latest designer; once one is picked, only the build and the review are worth a row. */
 export const rowsOf = (board: Board) => board.agents.filter((a) => a.role !== "designer" || (!board.picked && agentOf(board, a.frame) === a));
 
+/** The strip's agents: a builder that is a worker of the session has its own row in the Workers strip, with its controls. */
+export const stripRowsOf = (board: Board) => rowsOf(board).filter((a) => a.role !== "builder" || a.id === board.session);
+
 export function Strips({ board }: { board: Board }) {
-  const rows = rowsOf(board);
+  const rows = stripRowsOf(board);
   return (
     <div className="flex flex-col px-1 py-1 empty:hidden">
       {rows.length > 0 && (

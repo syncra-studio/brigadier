@@ -71,8 +71,8 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     });
 }
 
-/// A board agent's turn ended: its state and line, its frame's if it never finished, and its last
-/// words into the owner's chat.
+/// A board agent's turn ended: its state and line, its frame's if it never finished, and, when it
+/// failed, its last words into the owner's chat.
 pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Option<&str>) {
     let dir = core::session_dir(data, parent);
     if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
@@ -113,6 +113,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         Ok(())
     });
     if let (Ok((b, ())), Some(last)) = (told, last)
+        && !matches!(how, "finished" | "stopped")
         && let Some(a) = b.agent(wid)
     {
         super::line(data, parent, a, last);
