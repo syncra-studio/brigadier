@@ -1,15 +1,17 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 
-import { agentOf, agentState, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, pinState, REVIEW_TITLE, reviewLine, roleOf } from "../../../shared/board";
-import type { Board, BoardPin } from "../../../shared/mockup";
+import { agentOf, agentState, BOARD_NAME, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords } from "../../../shared/board";
+import { boardStatus, statusWaits, statusWorks, type Board, type BoardPin } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
+import { AgentCursor } from "../browser/tab-icon";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Check } from "../icons";
 import { openTab } from "../shell/tab-store";
+import { SidebarMark } from "../sidebar/row";
 import { act } from "./acts";
 import { boardOf, setView, useBoardOf, useViewOf } from "./board";
 import { flyOn } from "./engine";
@@ -18,10 +20,18 @@ import { pinPoint } from "./motion";
 /** The board's tab, brought to the front. */
 export const openBoard = (session: string) => void openTab(session, "mockups");
 
-/** On the Mockups tab: a breathing dot while the board works. */
-export function BoardWorking({ session }: { session: string }) {
-  const on = useBoardOf(session, working);
-  return on ? <span className="board-working board-breathe ms-0.5 size-1.5 shrink-0 rounded-full" /> : null;
+/** On the Mockups tab, the session tabs' own marks: a spinner while it draws or builds, an agent's cursor while the build
+ *  is reviewed, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
+export function BoardTabMark({ session, selected }: { session: string; selected: boolean }) {
+  const phase = useBoardOf(session, (b) => (b ? boardStatus(b).phase : null));
+  const words = useBoardOf(session, (b) => (b ? statusWords(boardStatus(b)) : ""));
+  const unseen = useViewOf(session, (view) => view.unseen);
+  useEffect(() => {
+    if (selected && unseen) setView(session, { unseen: false });
+  }, [selected, unseen, session]);
+  if (phase === "reviewing") return <AgentCursor />;
+  if (phase === "drawing" || phase === "building") return <SidebarMark mark="working" label={words} />;
+  return unseen && !selected ? <SidebarMark mark="unread" label={words} /> : null;
 }
 
 /** A small picture of the board: each frame's last picture as it arrives, the quiet making look while it has none. */
@@ -165,22 +175,30 @@ export function ReviewCard({ session }: { session: string }) {
   );
 }
 
-/** The id of the board's row over the composer: its Open and Stop are the board's. */
+/** The id of the board's row over the composer: its Stop is the board's. */
 export const BOARD_ROW = "board";
-/** Over the composer while the board works: the designers as one row, then the build. */
+/** Over the composer from the first drawing till the review is finished: the board as one row, its status in words,
+ *  standing for its designers, builder and reviewer. */
 export function boardRow(board: Board | null): Worker | null {
-  if (!board || !working(board)) return null;
-  const designers = board.agents.filter((a) => a.role === "designer" && a.state === "working");
-  if (!board.picked) {
-    if (board.phase !== "designing") return null;
-    const now = designers.length ? `${designers.length} drawing · ${designers[0]!.line}` : "Finishing";
-    return { id: BOARD_ROW, name: "Designers", kind: "working", word: "Designing", now, startedAt: board.startedAt };
-  }
-  const reviewer = roleOf(board, "reviewer");
-  // The build's own worker has its row, with its controls; the lead building it, the turn's.
-  if (reviewer?.state !== "working") return null;
-  const now = `Review: ${reviewer.line}`;
-  return { id: BOARD_ROW, name: `Build ${frameName(board, board.picked)}`, kind: "working", word: "Working", now, startedAt: board.startedAt };
+  const status = board && boardStatus(board);
+  if (!board || !status || !(statusWorks(status) || statusWaits(status))) return null;
+  const word = statusWords(status);
+  return { id: BOARD_ROW, name: BOARD_NAME, kind: statusWorks(status) ? "working" : "needsYou", word, now: word, startedAt: board.startedAt };
+}
+
+/** The board's row opened: its directions, or the build and its review, each with its state. */
+export function BoardRowLines({ session }: { session: string }) {
+  const board = useBoardOf(session, (b) => b);
+  if (!board) return null;
+  return (
+    <ul className="flex flex-col pb-1 ps-7.5 pe-2 text-sm">
+      {boardLines(board).map((line) => (
+        <li key={line.id} className="flex min-h-7 min-w-0 items-center">
+          <Who color={line.color} name={line.name} word={line.word} failed={line.failed} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** What one of the board's agents said as it finished: a quiet line, one row until it's opened. */

@@ -24,7 +24,7 @@ import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
 import { act as boardAct } from "../mockup/acts";
 import { useBoardOf } from "../mockup/board";
-import { BOARD_ROW, boardRow, openBoard } from "../mockup/board-card";
+import { BOARD_ROW, boardRow, BoardRowLines } from "../mockup/board-card";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
@@ -159,14 +159,17 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
 /**
  * The strip over the composer: while the session uses the computer its row [4.23], then its workers and active
  * reviewers still on hand [D3010], its running subagents, and active background commands, processes, or watches
- * from the session and its active workers; a mockup's is its own strip.
+ * from the session and its active workers; a Mockups board's one row stands for its own workers.
  */
 export function SessionWorkersStrip({ id }: { id: string }) {
   const rows = useRows() ?? [];
   const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
+  const board = useBoardOf(id, (each) => each);
+  const boardWorker = useMemo(() => boardRow(board), [board]);
+  const onBoard = (worker: string | undefined) => Boolean(worker && boardWorker && board?.agents.some((agent) => agent.id === worker));
   // Active reviewers stay in the strip so a running review isn't invisible while spinning the session.
   const workers = useWorkers(id)
-    .filter((worker) => !reviewer(worker) || onHand(worker))
+    .filter((worker) => (!reviewer(worker) || onHand(worker)) && !onBoard(worker.id) && !onBoard(worker.reviews))
     .map((worker) => {
       const at = use(worker.id);
       return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
@@ -187,16 +190,15 @@ export function SessionWorkersStrip({ id }: { id: string }) {
     () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),
     [agents],
   );
-  // The Mockups board's agents are one row of their own, on the Chat tab and in the minichat alike.
-  const board = useBoardOf(id, (each) => each);
-  const boardWorker = useMemo(() => boardRow(board), [board]);
   const acts = act(id);
+  // The Mockups board is one row, on the Chat tab and in the minichat alike.
   return (
-    <Opens owner={id} open={(worker) => worker === BOARD_ROW && (openBoard(id), true)}>
+    <Opens owner={id}>
       <WorkersStrip
         workers={boardWorker ? [boardWorker, ...workers] : workers}
+        boardLines={<BoardRowLines session={id} />}
         act={async (how, ids) => {
-          if (ids.includes(BOARD_ROW) && how === "stop") boardAct(id, { verb: "stop" });
+          if (ids.includes(BOARD_ROW) && how === "stop" && boardWorker?.kind === "working") boardAct(id, { verb: "stop" });
           const rest = ids.filter((each) => each !== BOARD_ROW);
           return rest.length ? acts(how, rest) : undefined;
         }}

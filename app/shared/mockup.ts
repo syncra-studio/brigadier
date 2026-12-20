@@ -97,3 +97,40 @@ export type BoardAsk =
   | { verb: "wake"; frame: string }
   | { verb: "stop" }
   | { verb: "ship" };
+
+/** Where the whole board stands, the one status every place shows: read from its frames, its build and its review. */
+export type BoardStatus =
+  | { phase: "drawing"; ready: number; of: number }
+  | { phase: "building"; name: string }
+  | { phase: "reviewing" }
+  | { phase: "deciding"; open: number }
+  | { phase: "ready" }
+  | { phase: "stopped"; failed: boolean }
+  | { phase: "finished" };
+
+/** At work: the tab spins and the board's row can be stopped. */
+export const statusWorks = (status: BoardStatus) => status.phase === "drawing" || status.phase === "building" || status.phase === "reviewing";
+/** Waiting on the user: a pick, findings to decide, or Finish review. */
+export const statusWaits = (status: BoardStatus) => status.phase === "ready" || status.phase === "deciding";
+
+export function boardStatus(board: Board): BoardStatus {
+  if (board.phase === "shipped") return { phase: "finished" };
+  const latest = (role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
+  if (!board.picked) {
+    const dirs = board.frames.filter((f) => f.kind === "direction");
+    const ready = dirs.filter((f) => f.state === "ready").length;
+    if (dirs.some((f) => f.state === "drawing")) return { phase: "drawing", ready, of: dirs.length };
+    return ready ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed") };
+  }
+  const built = board.frames.findLast((f) => f.kind === "built");
+  const builder = latest("builder");
+  const findings = board.pins.filter((p) => p.kind === "finding");
+  // A finding being fixed is the build at work again.
+  if (!built || built.state === "drawing" || builder?.state === "working" || findings.some((p) => p.state === "working"))
+    return { phase: "building", name: board.frames.find((f) => f.id === board.picked)?.name ?? "" };
+  if (built.state !== "ready") return { phase: "stopped", failed: built.state === "failed" };
+  const reviewer = latest("reviewer");
+  if (reviewer?.state === "working" || (board.phase === "reviewing" && !reviewer)) return { phase: "reviewing" };
+  const open = findings.filter((p) => p.state === "open").length;
+  return open ? { phase: "deciding", open } : { phase: "ready" };
+}

@@ -2,7 +2,7 @@
 // holds: its tool, the picks, play, the open comparison and a comment being written.
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-import type { Board, BoardAgent, BoardEl, BoardFrame } from "../../../shared/mockup";
+import { boardStatus, statusWaits, type Board, type BoardAgent, type BoardEl, type BoardFrame } from "../../../shared/mockup";
 
 /** A picked thing of a frame's page; an empty selector is the whole frame. */
 export type Chip = BoardEl;
@@ -22,6 +22,8 @@ export type View = {
   minichat: Minichat;
   /** The lead's newest reply seen open: the circle counts the ones after it; null until there's one to count from. */
   seenReply: string | null;
+  /** The board came to wait on the user (ready, or findings to decide) since its tab was last in front. */
+  unseen: boolean;
   /** A comment pin placed and being written. */
   draft: { frame: string; x: number; y: number; el: Chip | null } | null;
   /** Frames whose page's server is gone: they show their picture. */
@@ -55,6 +57,7 @@ const fresh = (session: string): View => ({
   compare: null,
   minichat: keptMinichat(session),
   seenReply: null,
+  unseen: false,
   draft: null,
   gone: {},
   broken: {},
@@ -80,9 +83,13 @@ const pushed = new Map<string, Board | null>();
 /** Rust's push: a board, or null once there's none. Undefined is a frame that didn't carry one. */
 export function setBoard(session: string, board: Board | null | undefined): void {
   if (board === undefined || pushed.get(session) === board) return;
+  const was = boards.get(session);
   pushed.set(session, board);
   boards.set(session, staffed(board));
-  notify();
+  // Its tab's blue dot: lit as the board comes to wait on the user, out once it doesn't or its tab is looked at.
+  const now = board && boardStatus(board);
+  if (was && now?.phase !== boardStatus(was).phase) setView(session, { unseen: Boolean(now && statusWaits(now)) });
+  else notify();
 }
 export const boardOf = (session: string): Board | null => boards.get(session) ?? null;
 export function viewOf(session: string): View {
