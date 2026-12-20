@@ -119,9 +119,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Antigravity didn't start: {e}"))?;
-    let agy = Agy(child.id() as i32);
+    let _agy = Agy(child.id() as i32);
     #[cfg(unix)]
-    on_stop(agy.0);
+    on_stop(_agy.0);
     let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let state: Shared = Arc::new(Mutex::new(State {
         server: child.stdin.take().ok_or("no stdin")?,
