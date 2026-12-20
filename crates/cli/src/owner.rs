@@ -35,7 +35,11 @@ pub fn ensure(data: &Path, spec: &Spec) -> io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match wire::connect(&dir.join("s"), Duration::from_secs(2)) {
-            Ok(_) if lock_held(&dir.join("owner.lock")) => return Ok(()),
+            Ok(_) if lock_held(&dir.join("owner.lock")) => {
+                // Before it's asked to start anything, which takes its priority.
+                brigadier_core::agent::lower(&dir);
+                return Ok(());
+            }
             Err(e) if Instant::now() > deadline => {
                 return Err(io::Error::other(
                     silent(e, "Try again in a moment.").to_string(),
