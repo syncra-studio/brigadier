@@ -41,8 +41,9 @@ fn cargo_toml_wrapper() -> Option<OsString> {
         dirs.push(home);
     }
     for cfg_dir in dirs {
-        let Ok(text) = fs::read_to_string(cfg_dir.join("config.toml"))
-            .or_else(|_| fs::read_to_string(cfg_dir.join("config")))
+        // Cargo prefers the extensionless file when both exist.
+        let Ok(text) = fs::read_to_string(cfg_dir.join("config"))
+            .or_else(|_| fs::read_to_string(cfg_dir.join("config.toml")))
         else {
             continue;
         };
@@ -73,9 +74,5 @@ fn resolve_config_program(cfg_dir: &Path, raw: &str) -> OsString {
     if !raw.contains('/') || Path::new(raw).is_absolute() {
         return OsString::from(raw);
     }
-    let base = match cfg_dir.file_name().and_then(|n| n.to_str()) == Some(".cargo") {
-        true => cfg_dir.parent().unwrap_or(cfg_dir),
-        false => cfg_dir,
-    };
-    base.join(raw).into_os_string()
+    cfg_dir.parent().unwrap_or(cfg_dir).join(raw).into_os_string()
 }

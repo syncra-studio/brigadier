@@ -233,8 +233,8 @@ fn try_read_byte(fd: libc::c_int) -> Result<Option<u8>, ()> {
         return Ok(Some(byte));
     }
     if n < 0 {
-        let err = std::io::Error::last_os_error().raw_os_error();
-        if matches!(err, Some(libc::EAGAIN | libc::EWOULDBLOCK | libc::EINTR)) {
+        let err = io::Error::last_os_error().kind();
+        if matches!(err, io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) {
             return Ok(None);
         }
     }
