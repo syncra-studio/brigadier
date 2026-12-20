@@ -34,9 +34,6 @@ pub(crate) struct Window {
     pub resets: Option<u64>,
     /// When this sample was read (Unix ms).
     pub at: u64,
-    /// Since when its reading is known newer (`since`); none: `at`.
-    #[serde(default)]
-    pub since: Option<u64>,
     /// When a reading with room replaced a full one before its reset: a limit reset early.
     #[serde(default)]
     pub freed: Option<u64>,
@@ -139,40 +136,12 @@ pub(crate) fn usable_lately(data: &Path, agent: &str, account: &str) -> Option<b
         .flatten()
 }
 
-/// Since when each of a check's readings is known newer, and what it read kept as the entry's
-/// `seen` for the next check. A CLI may answer a check from a snapshot of its own while its usage
-/// request fails, so the check's time alone doesn't make a reading newer than a run's report: one
-/// that changed was read after the last check that read usage, one that didn't since whenever
-/// that one was. Never by which reads more: use can drop inside a window (a limit reset early, a
-/// plan changed).
-fn since(entry: &mut Value, limits: &[Limit], at: u64) -> Vec<u64> {
-    let was = entry["seen"].take();
-    let last = was["at"].as_u64().unwrap_or(0);
-    let mut read = json!({});
-    let found = (limits.iter())
-        .map(|l| {
-            let w = &was["read"][&l.name];
-            let same = w["used"] == l.used && w["resets"] == json!(l.resets);
-            let since = if same {
-                w["since"].as_u64().unwrap_or(last)
-            } else {
-                at
-            };
-            read[&l.name] = json!({"used": l.used, "resets": l.resets, "since": since});
-            since
-        })
-        .collect();
-    entry["seen"] = json!({"at": at, "read": read});
-    found
-}
-
 /// Who a check found: signed in, email, usable, organisation.
 type Who<'a> = (Option<bool>, Option<&'a str>, bool, Option<&'a str>);
 
-/// Keeps a sample read at `at`: each window replaces the one of its name unless that one is known
-/// newer (a run's report since its time, a check's reading by `since`), and a check's whole list
-/// all but those; `who` (signed in, email, usable, organisation) where a check said it; the windows
-/// of each entry on the same login too. One writer at a time, across processes.
+/// Keeps a sample read at `at`, a check's or a run's report, by `merge`'s one rule; `who` (signed
+/// in, email, usable, organisation) where a check said it; the windows of each entry on the same
+/// login too. The one writer of windows, one at a time, across processes.
 fn record(
     data: &Path,
     agent: &str,
@@ -200,13 +169,12 @@ fn record(
     });
     // Nothing of that login's stays, whether or not this check read usage.
     if other {
-        (entry["windows"], entry["seen"]) = (json!([]), Value::Null);
+        entry["windows"] = json!([]);
     }
-    let since = match (limits, who) {
-        (Some(l), Some(_)) => since(entry, l, at),
-        (Some(l), None) => vec![at; l.len()],
-        (None, _) => vec![],
-    };
+    // An older build's guess at which reading was newer, no longer kept.
+    if let Some(o) = entry.as_object_mut() {
+        o.remove("seen");
+    }
     if let Some((signed_in, email, usable, org)) = who {
         entry["signed_in"] = signed_in.into();
         // Its organisation with its email, so a sample shared below goes by who read it now.
@@ -229,11 +197,11 @@ fn record(
     }
     if let Some(limits) = limits {
         let whole = who.is_some();
-        merge(entry, limits, &since, at, whole);
+        merge(entry, limits, at, whole);
         // One login under two homes reads as one, a linked one too: its twins take the same sample.
         for id in twins(&accounts::load(data), &v, agent, account) {
             // Never emptied by what one home's cache lacks: it only gains windows.
-            merge(&mut v[key(agent, &id)], limits, &since, at, false);
+            merge(&mut v[key(agent, &id)], limits, at, false);
         }
     }
     core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
@@ -264,56 +232,67 @@ pub(crate) fn one_quota(v: &Value, agent: &str, x: &str, y: &str) -> bool {
     x == y || who(x).is_some_and(|w| who(y) == Some(w))
 }
 
-/// Merges a sample read at `at` into one entry's windows by `record`'s rule, each of `limits` known
-/// newer since its `since`. A kept window gives way to the same reading again (which takes its new
-/// time), once its reset has passed, to a reading known newer, and after `STALE_MS` unread: no
-/// sample outlives what checks read for longer.
-fn merge(entry: &mut Value, limits: &[Limit], since: &[u64], at: u64, whole: bool) {
+/// How far two readings' resets may differ and still be one period of a window.
+const SLACK_MS: u64 = 60 * 1000;
+
+/// Merges a sample read at `at` into one entry's windows, the same whichever order readings come
+/// in, so sources that round differently (a check, a run's report, a twin's) never flip it. Per
+/// window: once its reset has passed, any reading takes it; a reading of a later period replaces
+/// it, one of an earlier period changes nothing; inside one period use only rises and it takes the
+/// newest time. With no reset said, the newer reading. A window a reading lacks stays till its
+/// reset; a check's whole list drops it only once that passed, or unread for `STALE_MS` with no
+/// reset, or when the check says the account has no limits.
+fn merge(entry: &mut Value, limits: &[Limit], at: u64, whole: bool) {
     let mut kept = windows(entry);
     let now = now_ms();
-    // What each window replaced hands on: since when, freed when, and its time.
-    let mut handed: BTreeMap<String, (u64, Option<u64>, u64)> = BTreeMap::new();
-    kept.retain_mut(|w| {
-        let Some(i) = limits.iter().position(|l| l.name == w.name) else {
-            return !whole || w.at > at;
-        };
-        let (l, known) = (&limits[i], w.since.unwrap_or(w.at));
-        let passed = w.resets.is_some_and(|r| r <= now);
-        let same = (w.used, w.resets) == (Some(l.used), l.resets);
-        if !(passed || same || since[i] >= known || w.at + STALE_MS < at) {
-            // Kept over a check's older reading, it still meters the models that check lists now.
-            if whole {
-                w.models = l.models.clone();
-            }
-            return true;
-        }
-        let freed = match w.used {
-            _ if passed => None,
-            Some(u) if u >= 100 && l.used < 100 => Some(at),
-            _ => w.freed,
-        };
-        let known = if same { known.max(since[i]) } else { since[i] };
-        let at = if same { at.max(w.at) } else { at };
-        handed.insert(w.name.clone(), (known, freed, at));
-        false
+    let passed = |w: &Window| w.resets.is_some_and(|r| r <= now);
+    kept.retain(|w| {
+        !whole
+            || limits.iter().any(|l| l.name == w.name)
+            || !(limits.is_empty() || passed(w) || (w.resets.is_none() && w.at + STALE_MS < at))
     });
-    let fresh: Vec<Window> = (limits.iter().zip(since))
-        .filter(|(l, _)| !kept.iter().any(|w| w.name == l.name))
-        .map(|(l, s)| {
-            let (since, freed, at) = handed.remove(&l.name).unwrap_or((*s, None, at));
-            Window {
-                name: l.name.clone(),
-                minutes: l.minutes,
-                models: l.models.clone(),
-                used: Some(l.used),
-                resets: l.resets,
-                at,
-                since: Some(since),
-                freed,
+    for l in limits {
+        let fresh = Window {
+            name: l.name.clone(),
+            minutes: l.minutes,
+            models: l.models.clone(),
+            used: Some(l.used),
+            resets: l.resets,
+            at,
+            freed: None,
+        };
+        let Some(w) = kept.iter_mut().find(|w| w.name == l.name) else {
+            kept.push(fresh);
+            continue;
+        };
+        let newer = match (w.resets, l.resets) {
+            _ if passed(w) => true,
+            (Some(k), Some(r)) if r > k + SLACK_MS => true,
+            (Some(k), Some(r)) if r + SLACK_MS < k => false,
+            (Some(_), None) => false,
+            (None, Some(_)) => true,
+            (None, None) => at >= w.at,
+            // One period: the highest use read, as of the newest reading.
+            (Some(_), Some(_)) => {
+                w.used = w.used.max(Some(l.used));
+                w.at = w.at.max(at);
+                if whole {
+                    w.models = l.models.clone();
+                }
+                continue;
             }
-        })
-        .collect();
-    kept.extend(fresh);
+        };
+        if newer {
+            // A full window a new period with room replaced before its reset: a limit reset early.
+            let early = !passed(w) && w.used.is_some_and(|u| u >= 100) && l.used < 100;
+            let freed = if early {
+                Some(at)
+            } else {
+                w.freed.filter(|_| !passed(w))
+            };
+            *w = Window { freed, ..fresh };
+        }
+    }
     // The shortest window first, one that meters some models after the one for all.
     kept.sort_by_key(|w| (w.minutes.unwrap_or(u64::MAX), w.models.is_some()));
     entry["windows"] = json!(kept);

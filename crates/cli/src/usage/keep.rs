@@ -1,12 +1,12 @@
 //! The daemon keeps every account's check current, so Providers, the sidebar's Usage and the
 //! picker read `usage.json` at once and are right when they do [D213]. An account is checked again
 //! once its last check is old (`IN_USE` for the one new work starts on, which the sidebar shows,
-//! and the computer's login, if it has limits to show, `OTHER` for the rest), a turn on it ended
-//! since, or one of its windows reset since: use spent outside Brigadier (the CLI in a terminal)
-//! has no event, so only a check finds it. Each agent's own card (installed, signed in, its
-//! models: `agents --cached`) is checked again every `OTHER`.
+//! and the computer's login, if it has limits to show and no added account is on its login,
+//! `OTHER` for the rest), a turn on it ended since, or one of its windows reset since: use spent
+//! outside Brigadier (the CLI in a terminal) has no event, so only a check finds it. Each agent's
+//! own card (installed, signed in, its models: `agents --cached`) is checked again every `OTHER`.
 
-use super::{key, load};
+use super::{key, load, same_login};
 use crate::{accounts, settings};
 use brigadier_core::{Spec, adapters};
 use brigadier_frames::log::now_ms;
@@ -142,7 +142,7 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
                     .collect(),
                 None => vec![String::new()],
             };
-            for id in ids {
+            for id in ids.clone() {
                 let k = key(a.name(), &id);
                 let s = format!("settle:{k}");
                 let e = &kept[&k];
@@ -153,7 +153,12 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
                     // One that works and has no windows has no use to keep current.
                     let unmetered =
                         e["usable"] == true && e["windows"].as_array().is_none_or(|w| w.is_empty());
-                    let used = id == base || id == routed || id.is_empty();
+                    // The computer's login on an added account's login is that account's twin:
+                    // one login, checked at the pace of one [D213].
+                    let twin = id.is_empty()
+                        && (ids.iter())
+                            .any(|x| !x.is_empty() && same_login(data, &kept, a.name(), "", x));
+                    let used = id == base || id == routed || (id.is_empty() && !twin);
                     let every = if used && !unmetered { IN_USE } else { OTHER };
                     let reset = (e["windows"].as_array().into_iter().flatten())
                         .filter_map(|w| w["resets"].as_u64())
