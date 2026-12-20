@@ -41,7 +41,7 @@ export function effortLabel(effort: string): string {
 export const TOOL_LINES: [id: string, line: string][] = [
   ["computer", "Use the apps on your Mac"],
   ["browser", "Open pages, click and type in Brigadier's browser"],
-  ["mockup", "Show 2-3 visual options in your real app before building"],
+  ["mockup", "Draw live mockups on a canvas you can point at and play"],
   ["image", "Make or edit a picture"],
   ["research", "Search and read the web, with sources"],
   ["workers", "Split the job across workers in parallel"],
