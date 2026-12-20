@@ -178,6 +178,7 @@ pub(super) fn search_node(bb: &Value) -> Value {
         "state": state,
         "isDraft": bb["draft"] == true,
         "headRefName": bb["source"]["branch"]["name"],
+        "headRefOid": bb["source"]["commit"]["hash"],
         "baseRefName": bb["destination"]["branch"]["name"],
         "createdAt": bb["created_on"],
         "updatedAt": bb["updated_on"],
