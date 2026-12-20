@@ -12,6 +12,8 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
+pub(crate) const OFF: &str = "Mockups is off in Settings › Plugins.";
+
 /// A call's mockup id and option key, checked: they name files.
 fn named(args: &[String]) -> io::Result<(&str, &str)> {
     let mid = args.get(3).map(String::as_str).unwrap_or("");
@@ -35,8 +37,10 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let session = args.get(1).map(String::as_str).unwrap_or("");
     core::check_id(session)?;
     let dir = core::session_dir(data, session);
+    let on = crate::mods::mockups_on(data);
     match args.get(2).map(String::as_str) {
-        None => Ok(json!({"ok": true, "board": board::read(&dir)})),
+        None => Ok(json!({"ok": true, "board": board::read(&dir).filter(|_| on)})),
+        Some(_) if !on => Err(io::Error::other(OFF)),
         Some("page") => {
             let (mid, key) = named(args)?;
             let file = record::files_dir(&dir, mid).join(format!("{key}.html"));
@@ -82,10 +86,12 @@ impl Watch {
     pub fn changed(&mut self, data: &Path, session: &str, force: bool) -> Option<Value> {
         let dir = core::session_dir(data, session);
         let at = fs::metadata(board::path(&dir)).and_then(|m| m.modified()).ok();
+        // Turned off or on in Settings, the board goes or comes back.
+        let at = at.filter(|_| crate::mods::mockups_on(data));
         if !force && self.seen == Some(at) {
             return None;
         }
         self.seen = Some(at);
-        Some(json!(board::read(&dir)))
+        Some(json!(board::read(&dir).filter(|_| crate::mods::mockups_on(data))))
     }
 }

@@ -12,8 +12,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Reserved names an external mod or verb cannot claim.
-const RESERVED: [&str; 19] = [
+const RESERVED: [&str; 20] = [
     "mods",
+    "mockups",
     "plugins",
     "voice",
     "computer-use",
@@ -45,6 +46,11 @@ pub fn mod_dir(data: &Path, id: &str) -> PathBuf {
 /// Whether the Simulators integration is enabled (on unless explicitly toggled off).
 pub fn simulators_on(data: &Path) -> bool {
     load_state(&mod_dir(data, "simulators")).is_none_or(|s| s.on)
+}
+
+/// Whether the Mockups board is on: built in, so on unless turned off.
+pub fn mockups_on(data: &Path) -> bool {
+    load_state(&mod_dir(data, "mockups")).is_none_or(|s| s.on)
 }
 
 /// Whether the Simulators integration is installed and turned on.

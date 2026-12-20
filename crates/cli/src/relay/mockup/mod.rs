@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+pub(crate) use app::OFF;
 pub use app::{Watch, app};
 pub use words::HELP;
 
@@ -152,6 +153,9 @@ pub(super) fn run(
     arg: Option<&str>,
     value: &dyn Fn(&str) -> Option<String>,
 ) -> Value {
+    if !crate::mods::mockups_on(data) {
+        return refuse(OFF);
+    }
     let owner = owner_session(data, me);
     let owner_dir = core::session_dir(data, &owner);
 

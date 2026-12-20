@@ -235,6 +235,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .flatten();
     let allowed = |kind: &str| match shut.filter(|_| kind == TERMINAL) {
         Some(why) => Err(io::Error::other(why)),
+        None if kind == "mockups" && !crate::mods::mockups_on(data) => {
+            Err(io::Error::other(crate::relay::mockup::OFF))
+        }
         None => Ok(()),
     };
     let kind = || {
