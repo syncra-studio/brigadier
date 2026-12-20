@@ -235,6 +235,7 @@ fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, Str
     let b = board::read(dir).ok_or(NONE)?;
     let (_, frame) = mine(&b, me)?;
     live::planned(data, dir, &b, &frame, &names);
+    b.frame(&frame).map(live::changed);
     let n = names.len() as u32;
     as_agent(dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
@@ -244,9 +245,23 @@ fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, Str
             (a.state, a.line) = ("working".into(), format!("Planned {n} sections"));
         }
         Ok(format!(
-            "{n} sections show on your page. Now announce the first with `brigadier mockup section \"{}\"` and draw just it.",
+            "{n} sections show on your page. Now, before you read any code, sketch the whole screen on it in one quick edit. Then `brigadier mockup section \"{}\"` and draw just it.",
             names[0]
         ))
+    })
+}
+
+/// Err: the last step announced, or the sketch after the plan, left the page as it was.
+fn undrawn(dir: &Path, me: &str) -> Result<(), String> {
+    let b = board::read(dir).ok_or(NONE)?;
+    let (_, frame) = mine(&b, me)?;
+    let f = b.frame(&frame).ok_or("Your frame is gone.")?;
+    if live::changed(f) || f.of.is_none() || (f.step.is_none() && f.drawn > 0) {
+        return Ok(());
+    }
+    Err(match &f.step {
+        Some(step) => format!("Nothing on your page changed since you announced {step}. Draw it in its own edit first, then go on."),
+        None => "Your page is still the placeholders. Sketch the whole screen on it first, in one quick edit: plain boxes and the real words, before you read any code.".into(),
     })
 }
 
@@ -256,6 +271,7 @@ fn section(data: &Path, owner: &str, me: &str, name: Option<&str>) -> Result<Str
         .filter(|n| !n.is_empty())
         .ok_or("Name the section: `brigadier mockup section \"<section>\"`.")?;
     let dir = core::session_dir(data, owner);
+    undrawn(&dir, me)?;
     let (frame, said) = as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         if f.of.is_none() {
@@ -267,7 +283,9 @@ fn section(data: &Path, owner: &str, me: &str, name: Option<&str>) -> Result<Str
         if let Some(a) = b.agent_mut(me) {
             (a.state, a.line) = ("working".into(), format!("Drawing {name}"));
         }
-        let said = format!("Drawing {name} on the board: draw just it now, in one edit.");
+        let said = format!(
+            "Drawing {name} on the board: draw just it now, in edits of 60 lines or fewer, so it fills in as the user watches."
+        );
         Ok((frame.to_string(), said))
     })?;
     // The page as the last section left it.
@@ -339,7 +357,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
             .map(|f| f.id.clone())
     };
     let fid = match what.map(str::trim) {
-        None | Some("") => Some(own),
+        None | Some("") => Some(own.clone()),
         Some("built") => Some(built().ok_or("Nothing is built yet.")?),
         Some(u) if gate::loopback(u) => None,
         Some(id) => Some(
@@ -358,8 +376,9 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     if url.is_empty() {
         return Err("That frame has no page yet.".into());
     }
-    let (png, warnings) =
-        gate::capture(&url, mobile).map_err(|e| format!("{url} couldn't be seen: {e}"))?;
+    let mine = (fid.as_deref() == Some(own.as_str())).then_some(own.as_str());
+    let (png, warnings) = live::capture(dir, me, mine, &url, mobile)
+        .map_err(|e| format!("{url} couldn't be seen: {e}"))?;
     let to = board::dir(dir).join("looks");
     let file = to.join(format!("{name}.png"));
     fs::create_dir_all(&to)
@@ -369,9 +388,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
         let _ = board::update(dir, |b| {
             if let Some(f) = b.frame_mut(id) {
                 f.looked_at = Some(now_ms());
-            }
-            if let Some(a) = b.agent_mut(me) {
-                a.line = "Checking its page".into();
+                f.error = f.error.take().filter(|_| mine.is_none());
             }
             Ok(())
         });
@@ -398,6 +415,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         }
         _ => return Err(format!("A whole page in one step is refused. {PLAN}")),
     }
+    undrawn(&dir, me)?;
     if f.url.is_empty() {
         return Err(
             "Show your page first: `brigadier mockup page <localhost address or .html file>`."

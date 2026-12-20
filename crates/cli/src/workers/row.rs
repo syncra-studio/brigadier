@@ -87,6 +87,9 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A folder chat's worker: the repos it claimed, for its row [D494].
         "repos": core::folder::claims(dir).into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "now": if kind == "working" { f.calls.last() } else { None },
+        // Its newest words this turn, for its line on a Mockups board.
+        "saying": (f.turn.as_ref().filter(|_| kind == "working" && l.asked["board"].is_string()))
+            .and_then(|t| t.reply.rsplit("\n\n").next()).filter(|s| !s.is_empty()),
         // What its review does now, its row's one line while it runs [D60]; once over, what it did
         // or why it didn't run.
         "review": live.clone().map_or_else(|| l.review["line"].clone(), Value::from),

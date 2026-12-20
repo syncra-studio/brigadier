@@ -126,7 +126,8 @@ fn exclude(fixtures: &Path) -> io::Result<(Option<PathBuf>, bool)> {
     Ok((Some(file), excluded))
 }
 
-/// `mockup.css`: the app's theme, and this folder as a source, since Tailwind 4 skips what git does.
+/// `mockup.css`: the app's theme, and this folder's files as sources: Tailwind 4 skips what git does,
+/// a folder named outright too, but never a glob of files.
 /// One already there is the agent's.
 fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf> {
     let css = fixtures.join("mockup.css");
@@ -134,7 +135,11 @@ fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf>
     let theme = theme.to_string_lossy().replace('\\', "/");
     match OpenOptions::new().write(true).create_new(true).open(&css) {
         Ok(mut out) => {
-            write!(out, "@import \"../{theme}\";\n@source \"./\";\n")?;
+            let files = "*.{html,js,jsx,ts,tsx,vue,svelte,astro,mdx}";
+            write!(
+                out,
+                "@import \"../{theme}\";\n@source \"./{files}\";\n@source \"./*/{files}\";\n"
+            )?;
         }
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),

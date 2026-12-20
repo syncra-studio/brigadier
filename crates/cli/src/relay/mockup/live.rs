@@ -3,17 +3,22 @@
 //! folder of the fixtures folder, so no designer waits on a worktree or a cold server of its own.
 
 use super::{cmd, gate, setup, talk};
-use brigadier_core::board::{self, Board};
+use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
 /// The shared server's preview name, on the lead's session.
 const SERVER: &str = "mockups";
-/// The first line of a page still Brigadier's starter.
-const MARK: &str = "<!-- brigadier starter -->";
+/// The server itself, the project's own Vite and config. It polls the fixtures folder alone: the
+/// Mac's file events can come 15 s late, and a page must change as its designer draws it.
+const VITE: &str = r#"import { createServer } from "vite"; const at = process.env.FIXTURES; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 200, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); await s.listen(); s.printUrls();"#;
+/// Each frame's folder as its last announced step found it: when its newest file was written.
+static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
 
 /// A Vite app in the lead's tree: its root and its fixtures folder, which one server serves.
 pub(super) struct Shared {
@@ -68,7 +73,7 @@ fn starter(name: &str, sections: &[String], css: Option<&str>) -> String {
             .collect(),
     };
     format!(
-        "{MARK}\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{0}</title>{link}</head>\n<body><main><h1>{0}</h1>{body}</main></body></html>\n",
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{0}</title>{link}</head>\n<body><main><h1>{0}</h1>{body}</main></body></html>\n",
         escape(name)
     )
 }
@@ -104,6 +109,8 @@ pub(super) fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
             .filter(|f| made.contains(&f.id) && f.url.is_empty())
         {
             (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
+            let own = s.map(|s| folder(s, &f.id).join("index.html"));
+            f.path = own.map(|p| p.to_string_lossy().into_owned());
         }
         Ok(())
     });
@@ -120,11 +127,29 @@ pub(super) fn planned(data: &Path, dir: &Path, b: &Board, frame: &str, sections:
         .as_ref()
         .map(|s| (folder(s, frame).join("index.html"), s.css.clone()));
     for (path, css) in [(base, None)].into_iter().chain(own) {
-        let ours = fs::read_to_string(&path).is_ok_and(|t| t.starts_with(MARK));
+        let blank = starter(&f.name, &[], css.as_deref());
+        let ours = fs::read_to_string(&path).is_ok_and(|t| t == blank);
         if ours {
             let _ = fs::write(&path, starter(&f.name, sections, css.as_deref()));
         }
     }
+}
+
+/// Whether frame `f`'s page changed since its last announced step, and stamps it as it is now.
+/// Always, where its files aren't known here.
+pub(super) fn changed(f: &Frame) -> bool {
+    let folder = f.path.as_deref().and_then(|p| Path::new(p).parent());
+    let Some(folder) = folder else {
+        return true;
+    };
+    let newest = (fs::read_dir(folder).into_iter().flatten().flatten())
+        .filter_map(|e| e.metadata().ok()?.modified().ok())
+        .max();
+    let Some(newest) = newest else {
+        return true;
+    };
+    let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
+    stamps.insert(folder.into(), newest) != Some(newest)
 }
 
 /// Starts the shared server and, once it answers, points each frame still on its starter at its
@@ -133,14 +158,13 @@ pub(super) fn serve(data: &Path, owner: &str, s: Shared) {
     let dir = core::session_dir(data, owner);
     // A new tree's packages are still being copied in.
     core::worktree_setup::copied(&s.cwd, Duration::from_secs(120));
-    let bin = (s.root.ancestors())
-        .take_while(|d| d.starts_with(&s.cwd))
-        .map(|d| d.join("node_modules/.bin/vite"))
-        .find(|b| b.is_file());
-    let vite = bin.map_or("npx --no-install vite".into(), |b| sh(&b.to_string_lossy()));
+    // As Vite names its files: past any link in the way.
+    let at = fs::canonicalize(&s.fixtures).unwrap_or(s.fixtures.clone());
     let line = format!(
-        "cd {} && {vite} --port $PORT --strictPort",
-        sh(&s.root.to_string_lossy())
+        "cd {} && FIXTURES={} exec node --input-type=module -e {}",
+        sh(&s.root.to_string_lossy()),
+        sh(&at.to_string_lossy()),
+        sh(VITE)
     );
     let login = core::adapters::setup::login().path;
     let args = [SERVER, "--", &line].map(String::from);
@@ -168,19 +192,19 @@ pub(super) fn serve(data: &Path, owner: &str, s: Shared) {
             let page = folder(&s, &f.id).join("index.html");
             if page.is_file() {
                 f.url = format!("{base}/{}/{}/", setup::FOLDER, f.id);
-                (f.path, f.at) = (Some(page.to_string_lossy().into_owned()), at);
+                f.at = at;
             }
         }
         Ok(())
     });
     if let Some(log) = log {
-        watch(data, &dir, &log);
+        watch(data, &dir, owner, &log);
     }
 }
 
 /// While the board designs, a build error the server logs for a direction's page goes to its
 /// frame and its designer at once.
-fn watch(data: &Path, dir: &Path, log: &Path) {
+fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     let mut from = fs::metadata(log).map_or(0, |m| m.len());
     let marker = format!("{}/", setup::FOLDER);
     let started = board::read(dir).map(|b| b.started_at);
@@ -196,10 +220,21 @@ fn watch(data: &Path, dir: &Path, log: &Path) {
         let new =
             String::from_utf8_lossy(text.get(from as usize..).unwrap_or_default()).into_owned();
         from = text.len() as u64;
-        for line in new.lines().filter(|l| l.to_lowercase().contains("error")) {
-            let frame = line.split(&marker).nth(1).and_then(|r| r.split('/').next());
-            if let Some(frame) = frame {
-                broken(data, dir, frame, line.trim());
+        let frame = |l: &str| Some(l.split(&marker).nth(1)?.split('/').next()?.to_string());
+        let (bad, good): (Vec<&str>, Vec<&str>) =
+            (new.lines()).partition(|l| l.to_lowercase().contains("error"));
+        let bad: BTreeMap<String, &str> = bad
+            .iter()
+            .filter_map(|l| Some((frame(l)?, l.trim())))
+            .collect();
+        for (frame, line) in &bad {
+            broken(data, dir, frame, line);
+        }
+        // A broken page edited again: looked at, so its frame is live as soon as it's whole.
+        let edited: BTreeSet<String> = good.iter().filter_map(|l| frame(l)).collect();
+        for f in board::read(dir).into_iter().flat_map(|b| b.frames) {
+            if f.error.is_some() && edited.contains(&f.id) && !bad.contains_key(&f.id) {
+                check(data, owner, &f.id);
             }
         }
     }
@@ -207,7 +242,17 @@ fn watch(data: &Path, dir: &Path, log: &Path) {
 
 /// Frame `frame`'s page has an error: its frame keeps its last good picture, and its designer hears
 /// of it once.
-fn broken(data: &Path, dir: &Path, frame: &str, why: &str) {
+pub(super) fn broken(data: &Path, dir: &Path, frame: &str, why: &str) {
+    if let Some(who) = flag(dir, frame, why) {
+        let words = format!(
+            "Your page in frame {frame} has an error now: {why}\nFix it first, before the next section."
+        );
+        talk::steer(data, &[who], &words);
+    }
+}
+
+/// Marks `frame`'s page broken, so the canvas keeps its last good picture: its designer, if newly.
+pub(super) fn flag(dir: &Path, frame: &str, why: &str) -> Option<String> {
     let mut why = why.to_string();
     if why.len() > 400 {
         why.truncate(why.floor_char_boundary(400));
@@ -224,12 +269,35 @@ fn broken(data: &Path, dir: &Path, frame: &str, why: &str) {
         }
         Ok(who)
     });
-    if let Ok((_, who)) = told {
-        let words = format!(
-            "Your page in frame {frame} has an error now: {why}\nFix it first, before the next section."
-        );
-        talk::steer(data, &[who], &words);
+    told.ok().map(|(_, who)| who)
+}
+
+/// Whether a capture's failure is the page's own, not the browser's.
+fn page_fault(e: &str) -> bool {
+    !e.starts_with("it could not be rendered") && !e.starts_with("no picture")
+}
+
+/// A designer's look at its own `frame`: its line says so from the start, a broken page is flagged.
+pub(super) fn capture(
+    dir: &Path,
+    me: &str,
+    frame: Option<&str>,
+    url: &str,
+    mobile: bool,
+) -> Result<(Vec<u8>, Vec<String>), String> {
+    if frame.is_some() {
+        let _ = board::update(dir, |b| {
+            b.agent_mut(me).ok_or("")?.line = "Checking its page".into();
+            Ok(())
+        });
     }
+    let got = gate::capture(url, mobile);
+    if let (Some(f), Err(e)) = (frame, &got)
+        && page_fault(e)
+    {
+        flag(dir, f, e);
+    }
+    got
 }
 
 /// After each section, the page as its last edit left it: its picture kept as the frame's last good
@@ -255,7 +323,7 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
                     Ok(())
                 });
             }
-            Err(e) if e.starts_with("the page is broken") => broken(&data, &dir, &frame, &e),
+            Err(e) if page_fault(&e) => broken(&data, &dir, &frame, &e),
             Err(_) => {}
         }
     });

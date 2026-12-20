@@ -22,6 +22,7 @@ pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<
         f.level,
         frame,
         folder.as_deref(),
+        (f.w, f.h),
     );
     let title = format!("Design {}", f.name);
     let flags = |k: &str| match k {

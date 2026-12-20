@@ -20,8 +20,16 @@ pub(super) fn standalone(app: &App) -> String {
     )
 }
 
-/// Takes `url`'s picture and checks it drew: the PNG, and warnings that don't block it.
+/// Takes `url`'s picture and checks it drew: the PNG, and warnings that don't block it. A page
+/// just edited may be between two loads, so a failure is looked at once more.
 pub(super) fn capture(url: &str, mobile: bool) -> Result<(Vec<u8>, Vec<String>), String> {
+    captured(url, mobile).or_else(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        captured(url, mobile)
+    })
+}
+
+fn captured(url: &str, mobile: bool) -> Result<(Vec<u8>, Vec<String>), String> {
     let checked = browser::check(url, if mobile { "mobile" } else { "desktop" });
     if checked["result"] == "failed" {
         let why = checked["message"].as_str().unwrap_or("no reason given");

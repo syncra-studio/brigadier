@@ -37,6 +37,7 @@ pub(super) fn designer(
     lvl: u8,
     frame: &str,
     folder: Option<&str>,
+    (w, h): (f64, f64),
 ) -> String {
     let why = why.map_or(String::new(), |w| format!(" ({w})"));
     let page = match folder {
@@ -55,10 +56,11 @@ The brief:
 
 How:
 1. {page}
-2. Plan first, before you read much: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. They show on your page at once as placeholders.
-3. Then one section at a time, in order: `brigadier mockup section \"<section>\"`, then draw just that section in one edit. Never the whole page at once: the user watches it fill in.
-4. To see your page as the user does: `brigadier mockup look`. Read the picture it names. Fix what you didn't mean.
-5. Finish with `brigadier mockup done`. It checks every planned section was drawn and the page drew, and keeps its picture. A refusal says why: fix it and run it again.
+2. Plan first, before you read any code: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3. The frame shows one screen, {w}×{h}, like the real app's window: the sections are the parts of that one screen, all in sight at once (its nav, its header, its list), never other screens or states stacked below. What is longer scrolls inside its own part. Other states open on a real click.
+3. At once, still before you read any code: sketch the whole screen in index.html in one quick edit, under 60 lines of plain HTML: boxes in their places with the real words, one element with an id per section. The user sees your idea in the first seconds.
+4. Then one section at a time, in order: `brigadier mockup section \"<section>\"`, read only what that section needs, and put the real thing in its box (mounted into that element, over the sketch), in small edits that each leave the page working. Never the whole page at once: the user watches it fill in.
+5. To see your page as the user does: `brigadier mockup look`. Read the picture it names. Fix what you didn't mean. The board tells you when the page breaks, so look once per section at most.
+6. Finish with `brigadier mockup done`. It checks every planned section was drawn and the page drew, and keeps its picture. A refusal says why: fix it and run it again.
 
 Never use `brigadier browser` or `brigadier show`: they open tabs in front of the user. Leave any dev server running.
 
