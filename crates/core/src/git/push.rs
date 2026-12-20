@@ -1,7 +1,7 @@
 //! The remote a branch pushes to and its URL, as git itself would pick them [D1030, D1060].
 
 use super::{Checkout, read};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -9,13 +9,19 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-struct CachedRemote {
+#[derive(Clone)]
+struct ConfigSnapshot {
     stamp: String,
     at: Instant,
-    result: Result<String, String>,
+    push_default: Option<String>,
+    branch_push_remotes: HashMap<String, String>,
+    branch_remotes: HashMap<String, String>,
+    remotes: Vec<String>,
+    pushurls: HashMap<String, String>,
+    urls: HashMap<String, String>,
 }
 
-static REMOTE_CACHE: Mutex<Option<HashMap<(PathBuf, String), CachedRemote>>> = Mutex::new(None);
+static CONFIG_CACHE: Mutex<Option<HashMap<PathBuf, ConfigSnapshot>>> = Mutex::new(None);
 const REMOTE_TTL: Duration = Duration::from_secs(30);
 
 /// Local config file stamps (including a worktree's common config) so changes invalidate the cache.
@@ -32,86 +38,144 @@ fn config_stamp(checkout: &Checkout) -> String {
     format!("{own}|{wt}|{common}")
 }
 
-/// The remote `branch` pushes to, in git's own order: its pushRemote, remote.pushDefault, its
-/// remote, then origin, then the only remote there is. Cached per (git_dir, branch, config stamp).
-pub fn remote(checkout: &Checkout, branch: &str) -> io::Result<String> {
+fn load_config(checkout: &Checkout) -> io::Result<ConfigSnapshot> {
     let stamp = config_stamp(checkout);
-    let key = (checkout.git_dir.clone(), branch.to_string());
     {
-        let guard = REMOTE_CACHE.lock().unwrap();
-        if let Some(entry) = guard.as_ref().and_then(|m| m.get(&key))
+        let guard = CONFIG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = guard.as_ref().and_then(|m| m.get(&checkout.git_dir))
             && entry.stamp == stamp
             && entry.at.elapsed() < REMOTE_TTL
         {
-            return entry.result.clone().map_err(io::Error::other);
+            return Ok(entry.clone());
         }
     }
-    let resolved = resolve_remote(checkout, branch);
-    let stored = match &resolved {
-        Ok(r) => Ok(r.clone()),
-        Err(e) => Err(e.to_string()),
-    };
-    let mut guard = REMOTE_CACHE.lock().unwrap();
+    let snapshot = read_config(checkout, stamp)?;
+    let mut guard = CONFIG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
-    if map.len() > 256 {
-        map.clear();
+    if map.len() >= 256 {
+        map.retain(|_, v| v.at.elapsed() < REMOTE_TTL);
+        if map.len() >= 256 {
+            map.clear();
+        }
     }
-    map.insert(
-        key,
-        CachedRemote {
-            stamp,
-            at: Instant::now(),
-            result: stored,
-        },
-    );
-    resolved
+    map.insert(checkout.git_dir.clone(), snapshot.clone());
+    Ok(snapshot)
 }
 
-fn resolve_remote(checkout: &Checkout, branch: &str) -> io::Result<String> {
+fn read_config(checkout: &Checkout, stamp: String) -> io::Result<ConfigSnapshot> {
     let never = AtomicBool::new(false);
-    // One `git config --list --null` reads pushRemote, pushDefault, branch.remote and all remotes.
+    // One `git config --list --null` reads pushRemote, pushDefault, branch.remote, remotes and URLs.
     let out = read(&checkout.root, &["config", "--list", "--null"], &never)?;
-    let push_key = format!("branch.{branch}.pushremote");
-    let branch_key = format!("branch.{branch}.remote");
-    let (mut push_remote, mut push_default, mut branch_remote) = (None, None, None);
-    let mut found_remotes = BTreeSet::new();
+    let mut push_default = None;
+    let mut branch_push_remotes = HashMap::new();
+    let mut branch_remotes = HashMap::new();
+    let mut found_remotes: Vec<String> = Vec::new();
+    let mut pushurls = HashMap::new();
+    let mut urls = HashMap::new();
+    let add_remote = |remotes: &mut Vec<String>, name: &str| {
+        if !remotes.iter().any(|r| r == name) {
+            remotes.push(name.to_string());
+        }
+    };
     for entry in out.split(|&b| b == 0) {
         if entry.is_empty() {
             continue;
         }
         let text = String::from_utf8_lossy(entry);
-        let (k, v) = match text.split_once('\n') {
-            Some((k, v)) => (k, v.trim()),
-            None => continue,
+        let Some((k, v)) = text.split_once('\n') else {
+            continue;
         };
+        let v = v.trim();
         let valid = !v.is_empty() && v != ".";
-        if k == push_key {
-            push_remote = valid.then(|| v.to_string());
-        } else if k == "remote.pushdefault" {
+        if k == "remote.pushdefault" {
             push_default = valid.then(|| v.to_string());
-        } else if k == branch_key {
-            branch_remote = valid.then(|| v.to_string());
-        } else if let Some(rest) = k.strip_prefix("remote.") {
-            for suffix in [".url", ".pushurl", ".fetch"] {
-                if let Some(name) = rest.strip_suffix(suffix)
-                    && !name.is_empty()
-                {
-                    found_remotes.insert(name.to_string());
+        } else if let Some(rest) = k.strip_prefix("branch.") {
+            if let Some(name) = rest.strip_suffix(".pushremote")
+                && !name.is_empty()
+            {
+                if valid {
+                    branch_push_remotes.insert(name.to_string(), v.to_string());
+                } else {
+                    branch_push_remotes.remove(name);
                 }
+            } else if let Some(name) = rest.strip_suffix(".remote")
+                && !name.is_empty()
+            {
+                if valid {
+                    branch_remotes.insert(name.to_string(), v.to_string());
+                } else {
+                    branch_remotes.remove(name);
+                }
+            }
+        } else if let Some(rest) = k.strip_prefix("remote.") {
+            if let Some(name) = rest.strip_suffix(".pushurl")
+                && !name.is_empty()
+            {
+                add_remote(&mut found_remotes, name);
+                pushurls.insert(name.to_string(), v.to_string());
+            } else if let Some(name) = rest.strip_suffix(".url")
+                && !name.is_empty()
+            {
+                add_remote(&mut found_remotes, name);
+                urls.insert(name.to_string(), v.to_string());
+            } else if let Some(name) = rest.strip_suffix(".fetch")
+                && !name.is_empty()
+            {
+                add_remote(&mut found_remotes, name);
             }
         }
     }
-    if let Some(remote) = push_remote.or(push_default).or(branch_remote) {
-        return Ok(remote);
-    }
-    let remotes: Vec<String> = if found_remotes.is_empty() {
-        remotes(checkout)?
-    } else {
-        found_remotes.into_iter().collect()
+    let non_empty_dir = |name: &str| {
+        fs::read_dir(checkout.git_dir.join(name))
+            .ok()
+            .is_some_and(|mut d| d.next().is_some())
     };
-    match &remotes[..] {
+    let remotes =
+        if found_remotes.is_empty() || non_empty_dir("remotes") || non_empty_dir("branches") {
+            list_remotes(checkout)?
+        } else {
+            found_remotes
+        };
+    Ok(ConfigSnapshot {
+        stamp,
+        at: Instant::now(),
+        push_default,
+        branch_push_remotes,
+        branch_remotes,
+        remotes,
+        pushurls,
+        urls,
+    })
+}
+
+fn list_remotes(checkout: &Checkout) -> io::Result<Vec<String>> {
+    let out = read(&checkout.root, &["remote"], &AtomicBool::new(false))?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .map(String::from)
+        .collect())
+}
+
+/// The remote `branch` pushes to, in git's own order: its pushRemote, remote.pushDefault, its
+/// remote, then origin, then the only remote there is. Cached per (git_dir, config stamp).
+pub fn remote(checkout: &Checkout, branch: &str) -> io::Result<String> {
+    let cfg = load_config(checkout)?;
+    if !branch.is_empty()
+        && let Some(r) = cfg.branch_push_remotes.get(branch)
+    {
+        return Ok(r.clone());
+    }
+    if let Some(r) = &cfg.push_default {
+        return Ok(r.clone());
+    }
+    if !branch.is_empty()
+        && let Some(r) = cfg.branch_remotes.get(branch)
+    {
+        return Ok(r.clone());
+    }
+    match &cfg.remotes[..] {
         [only] => Ok(only.clone()),
-        _ if remotes.iter().any(|r| r == "origin") => Ok("origin".into()),
+        _ if cfg.remotes.iter().any(|r| r == "origin") => Ok("origin".into()),
         [] => Err(io::Error::other(
             "This repository has no remote to push to.",
         )),
@@ -123,19 +187,15 @@ fn resolve_remote(checkout: &Checkout, branch: &str) -> io::Result<String> {
 
 /// The checkout's remotes, as `git remote` lists them.
 pub fn remotes(checkout: &Checkout) -> io::Result<Vec<String>> {
-    let out = read(&checkout.root, &["remote"], &AtomicBool::new(false))?;
-    Ok(String::from_utf8_lossy(&out)
-        .lines()
-        .map(String::from)
-        .collect())
+    Ok(load_config(checkout)?.remotes)
 }
 
 /// Where `remote` pushes, as it was given before git's `insteadOf` rewrites: its pushurl, else
 /// its url. That names the host and the repository the branch lands in.
 pub fn url(checkout: &Checkout, remote: &str) -> io::Result<String> {
-    let never = AtomicBool::new(false);
-    let get = |key: String| read(&checkout.root, &["config", "--get", &key], &never);
-    let out =
-        get(format!("remote.{remote}.pushurl")).or_else(|_| get(format!("remote.{remote}.url")))?;
-    Ok(String::from_utf8_lossy(&out).trim().to_string())
+    let cfg = load_config(checkout)?;
+    if let Some(url) = cfg.pushurls.get(remote).or_else(|| cfg.urls.get(remote)) {
+        return Ok(url.clone());
+    }
+    Err(io::Error::other(format!("Remote {remote} has no URL.")))
 }
