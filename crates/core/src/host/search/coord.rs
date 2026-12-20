@@ -12,8 +12,7 @@ use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
 const STALE_CURSOR: &str = "Refresh pull requests to load more.";
@@ -79,11 +78,45 @@ impl Flight {
 }
 
 static IN_FLIGHT: LazyLock<Mutex<HashMap<FlightKey, Arc<Flight>>>> = LazyLock::new(Mutex::default);
-static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+static WRITE_SEQS: LazyLock<Mutex<HashMap<PathBuf, u64>>> = LazyLock::new(Mutex::default);
 
-/// Advances the write generation after a PR mutation so post-write searches fetch fresh.
-pub(super) fn note_write() {
-    WRITE_SEQ.fetch_add(1, Ordering::AcqRel);
+fn write_seq_dir(data: &Path) -> PathBuf {
+    super::super::dir(data, super::super::REVIEW).join("pr")
+}
+
+fn read_write_seq_file(dir: &Path) -> u64 {
+    std::fs::read_to_string(dir.join("write.seq"))
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+fn current_write_seq(data: &Path) -> u64 {
+    let dir = write_seq_dir(data);
+    let file_seq = read_write_seq_file(&dir);
+    let mut map = WRITE_SEQS.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(dir).or_insert(0);
+    *entry = (*entry).max(file_seq);
+    *entry
+}
+
+/// Advances the shared write generation for `data` after a PR mutation so post-write searches fetch fresh.
+pub(super) fn note_write(data: &Path) {
+    let dir = write_seq_dir(data);
+    let _lock = crate::projects::lock(&dir, "write.lock")
+        .inspect_err(|e| eprintln!("brigadier: locking {}: {e}", dir.display()))
+        .ok();
+    let file_seq = read_write_seq_file(&dir);
+    let next = {
+        let mut map = WRITE_SEQS.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = map.entry(dir.clone()).or_insert(0);
+        *entry = (*entry).max(file_seq).saturating_add(1);
+        *entry
+    };
+    let seq_path = dir.join("write.seq");
+    if let Err(e) = crate::write_atomic(&seq_path, next.to_string().as_bytes()) {
+        eprintln!("brigadier: writing {}: {e}", seq_path.display());
+    }
 }
 
 fn remove_flight(key: &FlightKey, flight: &Arc<Flight>) {
@@ -148,7 +181,7 @@ pub(super) fn run(
     if queries.is_empty() {
         return Ok(Vec::new());
     }
-    let need_seq = WRITE_SEQ.load(Ordering::Acquire);
+    let need_seq = current_write_seq(&pr.data);
     let home_key = repo_key(target.home);
     let reader = pr.account.as_deref().filter(|_| target.review);
     let one = |query: &str| {
@@ -198,12 +231,12 @@ fn run_one(
     fetch: &(impl Fn(&[&str], &mut String) -> SearchRead + Sync),
 ) -> Result<Value, String> {
     loop {
+        let seq = current_write_seq(&pr.data);
         let existing = {
             let mut map = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(flight) = map.get(&key) {
                 Some(flight.clone())
             } else {
-                let seq = WRITE_SEQ.load(Ordering::Acquire);
                 let flight = Arc::new(Flight::new(seq));
                 map.insert(key.clone(), flight.clone());
                 drop(map);
@@ -254,13 +287,9 @@ fn fetch_and_commit(
     let _held = one.lock().unwrap_or_else(|e| e.into_inner());
     let search_path = path(&pr.dir);
     let pr_dir = search_path.parent().unwrap_or(&pr.dir);
-    let _file_lock = match crate::projects::lock(pr_dir, "search.lock") {
-        Ok(lock) => Some(lock),
-        Err(e) => {
-            eprintln!("brigadier: locking {}: {e}", pr_dir.display());
-            None
-        }
-    };
+    let _file_lock = crate::projects::lock(pr_dir, "search.lock")
+        .inspect_err(|e| eprintln!("brigadier: locking {}: {e}", pr_dir.display()))
+        .ok();
     let all = read_kept(search_path.clone());
     let was = cached_entry(&all, &kept);
     let (entry, persist) = merge_query(&kept, was, &read, &ctx);
@@ -382,14 +411,7 @@ fn with_error(mut was: Value, why: &str, auth_host: &str) -> Value {
 fn error_entry(query: &str, why: &str, auth_host: &str) -> Value {
     let err_val = Value::from(why);
     let issue = auth_issue(auth_host, &err_val);
-    json!({
-        "query": query,
-        "okAt": null,
-        "error": err_val,
-        "authIssue": issue,
-        "prs": [],
-        "next": null,
-    })
+    json!({"query": query, "okAt": null, "error": err_val, "authIssue": issue, "prs": [], "next": null})
 }
 
 fn page_rows<'a>(list: &'a Value, home: &'a Repo) -> impl Iterator<Item = Value> + 'a {

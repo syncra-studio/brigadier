@@ -117,7 +117,7 @@ impl Pr {
                 return super::gitlab_write::create(repo, c, head, &base, committed, pushed)
                     .inspect(|v| {
                         if v["existing"] != true {
-                            super::search::note_write();
+                            super::search::note_write(&self.data);
                         }
                     });
             }
@@ -127,7 +127,7 @@ impl Pr {
                 )
                 .inspect(|v| {
                     if v["existing"] != true {
-                        super::search::note_write();
+                        super::search::note_write(&self.data);
                     }
                 });
             }
@@ -161,7 +161,7 @@ impl Pr {
         };
         let number = (url.rsplit('/').next()).and_then(|n| n.parse::<u64>().ok());
         if !existing {
-            super::search::note_write();
+            super::search::note_write(&self.data);
         }
         Ok(
             json!({"url": url, "number": number, "ref": number.map(|n| format!("{at}#{n}")),
