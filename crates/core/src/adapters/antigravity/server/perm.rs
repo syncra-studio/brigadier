@@ -105,7 +105,7 @@ fn handle_request(st: &mut State, v: Value) {
     // (asked only by its fences' ask rule), or an existing session grant.
     if st.level == "full"
         || (st.level == "auto" && !cmd.is_empty() && guard::line::calls(cmd))
-        || fenced(&st.fences, tc)
+        || (st.level == "auto" && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
     {
         respond_perm(st, rid, allow_id);
