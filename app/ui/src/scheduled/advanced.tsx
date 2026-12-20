@@ -155,7 +155,7 @@ export function Advanced({ draft, same, onSame, name, onName }: { draft: FormDra
 }
 
 /** Each run's own copy of a branch, or no checkout at all. */
-export function WorksIn({ draft, project }: { draft: FormDraft; project: NonNullable<FormDraft["project"]> }) {
+function WorksIn({ draft, project }: { draft: FormDraft; project: NonNullable<FormDraft["project"]> }) {
   const { repo, scratch } = draft;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);

@@ -142,12 +142,16 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         let kept = format!("{id:?} is kept for setup runs and terminals");
         return Err(io::Error::other(kept));
     }
-    let opts = args
+    let mut opts: std::collections::BTreeMap<_, _> = args
         .windows(2)
         .filter(|w| w[0] == "--opt")
         .filter_map(|w| w[1].split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
+    // New schedule's chat keeps its own start, which `brigadier schedule add` saves as the schedule's.
+    if let Some(start) = opts.get_mut("scheduling") {
+        *start = serde_json::to_string(&args[2..])?;
+    }
     models::prepare_start(data, args, warmed)?;
     // New project sessions have their own worktree unless Local checkout is chosen [D160].
     let (projects_lock, projects) = core::projects::locked(data)?;
