@@ -26,18 +26,47 @@ pub fn moved_on(data: &Path, id: &str) -> bool {
         }
         git::Target::Project(_) => return false,
     };
-    let kept = kept(&prs_dir);
-    let Some(head) = kept["head"].as_str().filter(|h| !h.is_empty()) else {
+    let was = kept(&prs_dir);
+    let Some(head) = was["head"].as_str().filter(|h| !h.is_empty()) else {
         return false;
     };
-    if chip_for(&seen_dir, &kept, allow_legacy_own)["chip"] != "merged" {
+    if chip_for(&seen_dir, &was, allow_legacy_own)["chip"] != "merged" {
         return false;
     }
     let Ok(folder) = git::folder(data, &git::Target::session(id)) else {
         return false;
     };
-    git::read(&folder, &["rev-parse", "HEAD"], &AtomicBool::new(false))
-        .is_ok_and(|out| head != String::from_utf8_lossy(&out).trim())
+    let Ok(out) = git::read(&folder, &["rev-parse", "HEAD"], &AtomicBool::new(false)) else {
+        return false;
+    };
+    let current = String::from_utf8_lossy(&out).trim().to_string();
+    if current.is_empty() || head == current.as_str() {
+        return false;
+    }
+    // Refresh the saved local HEAD independently of the host read: if the host is rate-limited
+    // (or the branch is no longer published), the Merged chip still clears and the watch honors
+    // its polling backoff instead of spinning on the same stale HEAD.
+    let one = super::Pr {
+        dir: prs_dir.clone(),
+        ..super::write::page(data)
+    }
+    .one();
+    let _held = match one.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(guard)) => guard.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return false,
+    };
+    let mut fresh = kept(&prs_dir);
+    if fresh["head"].as_str() != Some(head) {
+        return false;
+    }
+    fresh["head"] = current.into();
+    let path = prs_dir.join("prs.json");
+    if let Err(e) = crate::write_atomic(&path, fresh.to_string().as_bytes()) {
+        eprintln!("brigadier: keeping {}: {e}", path.display());
+        return false;
+    }
+    true
 }
 
 /// Seen merged PRs from `pr-seen`: canonical lower-case refs plus legacy bare PR numbers.

@@ -3,7 +3,7 @@
 
 use super::github::{HOST, hosted, picked};
 use super::prs::{kept, mark};
-use super::touched::{ran_in, touched};
+use super::touched::{ran_in, touched_in};
 use super::{Kind, Pr, Repo, slug};
 use crate::{folder, git, load};
 use serde_json::{Value, json};
@@ -116,33 +116,35 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     }
     let primary_host = servers[0].host.clone();
     let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
+    // A bare number's (or unqualified command's): the repository its command says it ran in, the
+    // folder's or the chat's copy.
+    let checkout = |input: &str| {
+        let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
+        let ours = [home, Path::new(&spec.cwd)];
+        (ours
+            .iter()
+            .any(|h| brigadier_frames::canonical(h).is_ok_and(|h| at.starts_with(h))))
+        .then_some(())?;
+        git::at(data, &at).ok()?;
+        let ask = |args: &[&str]| {
+            let out = git::read(&at, args, &AtomicBool::new(false)).ok()?;
+            Some(String::from_utf8_lossy(&out).trim().to_string())
+        };
+        // With several remotes gh asks which one it is: that's never in the row.
+        let remotes = ask(&["remote"])?;
+        let remote = Some(remotes).filter(|r| !r.is_empty() && !r.contains('\n'))?;
+        let set = ask(&["config", "--get", &format!("remote.{remote}.gh-resolved")]);
+        // gh reads where the remote fetches, which may not be where it pushes.
+        let url = ask(&["config", "--get", &format!("remote.{remote}.url")])?;
+        let repo = super::repo(&url).filter(|r| r.supports_prs() && slug(&r.path))?;
+        set.is_none_or(|set| set == "base").then_some(repo)
+    };
+    let mut found_by_host = touched_in(&spec.dir, &servers, &checkout);
     let mut active = Vec::new();
     for server in &servers {
-        // A bare number's: the repository its command says it ran in, the folder's or the chat's copy.
-        let own = |input: &str| {
-            let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
-            let ours = [home, Path::new(&spec.cwd)];
-            (ours
-                .iter()
-                .any(|h| brigadier_frames::canonical(h).is_ok_and(|h| at.starts_with(h))))
-            .then_some(())?;
-            git::at(data, &at).ok()?;
-            let ask = |args: &[&str]| {
-                let out = git::read(&at, args, &AtomicBool::new(false)).ok()?;
-                Some(String::from_utf8_lossy(&out).trim().to_string())
-            };
-            // With several remotes gh asks which one it is: that's never in the row.
-            let remotes = ask(&["remote"])?;
-            let remote = Some(remotes).filter(|r| !r.is_empty() && !r.contains('\n'))?;
-            let set = ask(&["config", "--get", &format!("remote.{remote}.gh-resolved")]);
-            // gh reads where the remote fetches, which may not be where it pushes.
-            let url = ask(&["config", "--get", &format!("remote.{remote}.url")])?;
-            let repo = super::repo(&url)
-                .filter(|r| r.host.eq_ignore_ascii_case(&server.host) && slug(&r.path))?;
-            set.is_none_or(|set| set == "base")
-                .then_some(Some(repo.path))
-        };
-        let found = touched(&spec.dir, &server.at(""), &own);
+        let found = found_by_host
+            .remove(&server.host.to_ascii_lowercase())
+            .unwrap_or_default();
         let has_old = old_rows.iter().any(|p| host_matches(p, &server.host));
         let has_attached = attached.iter().any(|(r, _)| match r.as_deref() {
             Some(path) if super::hosted_slug(path) => path
@@ -176,6 +178,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     let mut any_ok = false;
     let mut first_repo: Option<Repo> = None;
     let mut failed: Option<(Repo, String)> = None;
+    let mut skipped: Vec<Repo> = Vec::new();
     for (server, found) in active {
         // Read as an account that sees one of the folder's it looked at, else the server's first.
         let repo = (repos.iter())
@@ -198,6 +201,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
                     .filter(|p| host_matches(p, &repo.host))
                     .map(|p| ((*p).clone(), old_ok)),
             );
+            skipped.push(repo);
             continue;
         }
         first_repo.get_or_insert_with(|| repo.clone());
@@ -240,6 +244,44 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         return Some(pr.keep(Err(e)));
     }
     let rows = dedup_sort(rows);
+    if failed.is_none() && !skipped.is_empty() {
+        // A skipped active host means this multi-host read is incomplete: publish fresh rows from
+        // the other hosts, but preserve the skipped host's prior error and the last complete okAt.
+        let issue_host = old["authIssue"]["host"].as_str();
+        let skip_repo = issue_host
+            .and_then(|h| skipped.iter().find(|r| r.host.eq_ignore_ascii_case(h)))
+            .or_else(|| skipped.first())
+            .cloned();
+        let prior_error = old["error"]
+            .as_str()
+            .filter(|_| {
+                issue_host.is_none_or(|h| skipped.iter().any(|r| r.host.eq_ignore_ascii_case(h)))
+            })
+            .map(String::from);
+        if let Some(err) = prior_error {
+            let pr = Pr {
+                repo: skip_repo,
+                ..base
+            };
+            return Some(pr.keep(Ok((rows, Some(err)))));
+        }
+        let next = json!({
+            "okAt": old["okAt"],
+            "error": null,
+            "authIssue": null,
+            "branch": "",
+            "head": null,
+            "prs": rows,
+        });
+        if old.is_null()
+            || next["prs"] != old["prs"]
+            || next["error"] != old["error"]
+            || next["authIssue"] != old["authIssue"]
+        {
+            base.save(&next);
+        }
+        return Some(next);
+    }
     let (keep_repo, partial) = match failed {
         Some((repo, e)) => (Some(repo), Some(e)),
         None => (first_repo, None),
@@ -293,7 +335,7 @@ pub fn listed(dir: &Path) -> Value {
             .map(move |row| (mark(row.clone(), scope), ok_at))
     }));
     json!({
-        "okAt": lists[0]["okAt"],
+        "okAt": failed.map_or_else(|| lists[0]["okAt"].clone(), |k| k["okAt"].clone()),
         "error": failed.map_or(Value::Null, |k| k["error"].clone()),
         "authIssue": failed.map_or(Value::Null, |k| k["authIssue"].clone()),
         "head": null,
