@@ -9,9 +9,9 @@ import { matches, pressOf } from "../shortcuts";
 import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
-import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
+import { askFolder, askRename, pin, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
-import { placeOf, useDropZones } from "./drop";
+import { useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
@@ -239,16 +239,11 @@ export function AppSidebar({
         cur.onOpen(next.id);
         reveal(next.id);
       };
-      // U and E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
+      // E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
       // the picked rows, else the focused one; never under the commander, a sheet, a dialog or a menu.
       const focused = document.activeElement?.closest("[data-sidebar=sidebar] [data-row-id]")?.getAttribute("data-row-id");
       const triage = !!focused && !typing(document.activeElement) && !tabsBlocked();
       const targets = cur.pickedList.length > 0 ? cur.pickedList : cur.order.filter((each) => each.id === focused);
-      const markUnread = () => {
-        const done = targets.filter((each) => each.finished > 0);
-        const on = !done.every((each) => each.mark === "unread");
-        for (const each of done) unread(each, on);
-      };
       // The row below the last of them, else above the first: the keyboard stays in the list.
       const archiveNext = () => {
         const gone = new Set(targets.map((each) => each.id));
@@ -258,7 +253,7 @@ export function AppSidebar({
         if (!next || at < 0) return;
         cur.onOpen(next.id);
         reveal(next.id);
-        // Focus follows, so the next E or U lands on it.
+        // Focus follows, so the next E lands on it.
         requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > [data-nav-row]`)?.focus());
       };
       // ⌘1–9 the first nine rows; ⌃1–9 the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
@@ -281,7 +276,6 @@ export function AppSidebar({
         "focus-sidebar": () => focusRows(),
         "copy-current": copyCurrent,
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
-        "mark-unread": triage && targets.length > 0 && markUnread,
         "archive-next": triage && targets.length > 0 && archiveNext,
       }).find(([id, run]) => run && matches(event, id))?.[1];
       if (!action) return;
@@ -310,16 +304,6 @@ export function AppSidebar({
   }, [setOpen]);
 
   useNewChatInFolder(active, seen.ofRow);
-  // New Folder from a chat's menu: where the chat is, holding it.
-  const seenRef = useRef(seen);
-  seenRef.current = seen;
-  const newFolderOf = useCallback((each: SessionRow) => {
-    const { ofRow, within, folders } = seenRef.current;
-    // A run in a live folder: the new one beside that folder, the run taken out.
-    const at = folders.find((one) => one.id === within(each));
-    const parent = at?.live ? folders.find((one) => one.id === at.parent) : at;
-    void newFolder({ space: ofRow(each), project: parent?.project ?? null, parent: parent?.id ?? null, place: placeOf(each) }, [each.id]);
-  }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
@@ -329,7 +313,6 @@ export function AppSidebar({
       key={each.id}
       row={each}
       indent={indent}
-      onNewFolder={!each.pinned && !each.archived ? newFolderOf : undefined}
       project={each.project === null ? undefined : projectOf.get(each.project)}
       active={each.id === active}
       badged={badged}
