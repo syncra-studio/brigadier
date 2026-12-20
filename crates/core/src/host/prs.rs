@@ -348,7 +348,18 @@ impl Pr {
     }
 
     pub(super) fn keep_row_value(&self, raw_row: Value, head: Value, mine: bool, started_ms: u64) {
-        self.keep_row_value_inner(raw_row, head, mine, started_ms);
+        self.keep_row_value_inner(raw_row, head, mine, started_ms, None);
+    }
+
+    pub(super) fn keep_row_value_with_checks_at(
+        &self,
+        raw_row: Value,
+        head: Value,
+        mine: bool,
+        started_ms: u64,
+        checks_started_ms: u64,
+    ) {
+        self.keep_row_value_inner(raw_row, head, mine, started_ms, Some(checks_started_ms));
     }
 
     /// Keeps a read in `prs.json` [D1009]: written only when error/branch/head/prs changed or

@@ -150,6 +150,7 @@ impl Pr {
         head: Value,
         mine: bool,
         started_ms: u64,
+        checks_started_ms: Option<u64>,
     ) {
         // A PR named whole has no repository to tell this folder's rows by.
         let Some(repo) = &self.repo else { return };
@@ -160,6 +161,8 @@ impl Pr {
         let Some(fresh_ref) = row_ref(&fresh, Some(repo)) else {
             return;
         };
+        let checks_ms = checks_started_ms.filter(|_| !fresh["failed"].is_null());
+        let fetched_ms = checks_ms.map_or(started_ms, |cs| cs.max(started_ms));
         if next.is_null() {
             if !mine
                 || fresh["state"] != "open"
@@ -174,8 +177,8 @@ impl Pr {
                 .unwrap_or(head);
             preserve_checks(None, &mut fresh);
             fresh["live"] = true.into();
-            fresh["viewedAtMs"] = started_ms.into();
-            note_row_fetched(&self.dir, &fresh_ref, started_ms);
+            fresh["viewedAtMs"] = fetched_ms.into();
+            note_row_fetched(&self.dir, &fresh_ref, fetched_ms);
             // Single-PR view is not a whole read, so keep `okAt` null until a whole read answers.
             next = json!({
                 "okAt": null, "error": null, "authIssue": null, "repo": scope_key(repo, self.chat()),
@@ -187,8 +190,6 @@ impl Pr {
         if !same_scope(&next, repo, self.chat()) {
             return;
         }
-        let ok_at = next["okAt"].as_u64();
-        let same_branch = self.chat() || next["branch"] == *self.branch;
         let Some(rows) = next["prs"].as_array_mut() else {
             return;
         };
@@ -197,34 +198,48 @@ impl Pr {
             .find(|p| row_ref(p, Some(repo)).as_deref() == Some(fresh_ref.as_str()))
         {
             Some(was) => {
-                let was_fetched = row_fetched_at(&self.dir, was, Some(repo))
-                    .into_iter()
-                    .chain(ok_at)
-                    .max();
+                let was_fetched = row_fetched_at(&self.dir, was, Some(repo));
                 if is_older_row(was, &fresh, Some(started_ms), was_fetched) {
-                    return;
+                    let same_head = fresh["head"]
+                        .as_str()
+                        .filter(|h| !h.is_empty())
+                        .is_some_and(|h| was["head"].as_str() == Some(h));
+                    let Some(cs) = checks_ms.filter(|&cs| {
+                        was["state"] == "open" && same_head && was_fetched.is_none_or(|f| cs >= f)
+                    }) else {
+                        return;
+                    };
+                    let mut updated = was.clone();
+                    updated["failed"] = Value::Null;
+                    preserve_checks(Some(&fresh), &mut updated);
+                    note_row_fetched(&self.dir, &fresh_ref, cs);
+                    if row_body_eq(was, &updated) {
+                        return;
+                    }
+                    updated["viewedAtMs"] = cs.into();
+                    *was = updated;
+                } else {
+                    preserve_checks(Some(&*was), &mut fresh);
+                    if fresh["state"] == "open" || was["live"] == true || was["state"] == "open" {
+                        fresh["live"] = true.into();
+                    }
+                    note_row_fetched(&self.dir, &fresh_ref, fetched_ms);
+                    if row_body_eq(was, &fresh) {
+                        return;
+                    }
+                    fresh["viewedAtMs"] = fetched_ms.into();
+                    *was = fresh;
                 }
-                preserve_checks(Some(&*was), &mut fresh);
-                if fresh["state"] == "open" || was["live"] == true || was["state"] == "open" {
-                    fresh["live"] = true.into();
-                }
-                note_row_fetched(&self.dir, &fresh_ref, started_ms);
-                if row_body_eq(was, &fresh) {
-                    return;
-                }
-                fresh["viewedAtMs"] = started_ms.into();
-                *was = fresh;
             }
             None if mine
                 && fresh["state"] == "open"
-                && !ok_at.is_some_and(|at| same_branch && at > started_ms)
                 && row_key_for_repo(&fresh, repo, self.chat())
                     .is_some_and(|(r, _)| r.is_none()) =>
             {
                 preserve_checks(None, &mut fresh);
                 fresh["live"] = true.into();
-                fresh["viewedAtMs"] = started_ms.into();
-                note_row_fetched(&self.dir, &fresh_ref, started_ms);
+                fresh["viewedAtMs"] = fetched_ms.into();
+                note_row_fetched(&self.dir, &fresh_ref, fetched_ms);
                 rows.push(fresh);
             }
             None => return,

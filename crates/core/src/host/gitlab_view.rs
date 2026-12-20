@@ -87,6 +87,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     });
 
     let mr = mr_res.map_err(io::Error::other)?;
+    let checks_started_ms = now_ms();
     let checks = if gl_state(&mr) == "open" {
         fetch_checks_for_mr(repo, &mr)
     } else {
@@ -409,11 +410,12 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     keep(&kept_path(&pr.dir, other, number, "json"), &view);
     let row_checks =
         (gl_state(&mr) == "open" && checks.complete).then_some(checks.items.as_slice());
-    pr.keep_row_value(
+    pr.keep_row_value_with_checks_at(
         row_from_gl(&mr, row_checks),
         json!(head_sha),
         mine,
         started_ms,
+        checks_started_ms,
     );
     Ok(view)
 }
