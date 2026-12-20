@@ -45,7 +45,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 }
 
 /// The user's `gh`. A debug build takes a stand-in from `BRIGADIER_FEEDBACK_GH`, as the old app's
-/// did, so the dev app files nothing real while it is tried.
+/// did, so a source run files nothing real while it is tried.
 fn gh() -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(program) = std::env::var_os("BRIGADIER_FEEDBACK_GH") {

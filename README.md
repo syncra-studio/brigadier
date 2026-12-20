@@ -149,8 +149,7 @@ pnpm start
 
 `pnpm package` makes `out/Brigadier-darwin-arm64/Brigadier.app`, signed ad hoc. Computer use works
 only in that build. Brigadier keeps its data in `~/Library/Application Support/Brigadier`; set
-`BRIGADIER_DATA` to use another folder. `pnpm dev-app` runs the checkout as Brigadier Dev beside the
-installed app, on its own `~/Library/Application Support/Brigadier Dev` from every worktree.
+`BRIGADIER_DATA` to use another folder.
 
 ## License
 
