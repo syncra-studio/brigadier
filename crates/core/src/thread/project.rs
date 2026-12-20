@@ -220,7 +220,7 @@ impl Thread {
                 + (o.denials.iter()).filter(|&&p| p >= lo && p < hi).count();
             let fold_kind = match (status, k + 1 == segs) {
                 ("cancelled", true) => "stopped",
-                ("failed", true) => "failed",
+                ("failed", true) if !self.worked(&self.turns[o.at]) => "failed",
                 _ if k == 0 => "work",
                 _ => "continued",
             };
@@ -282,6 +282,13 @@ impl Thread {
             "kept": kept_ns.iter().filter(|&&k| k >= lo_n && k <= hi_n).collect::<Vec<_>>(),
             "denied": self.turns[o.at]["denied"], "folds": folds});
         self.put_work(work);
+    }
+
+    /// A turn done, or ended by a limit, which is no error of it [D51]: its block reads as worked.
+    pub(super) fn worked(&self, t: &Value) -> bool {
+        let limit =
+            |r: &Value| r["turnId"] == t["id"] && kind(r) == "switch" && r["reason"] != "picked";
+        t["status"] == "done" || t["status"] == "failed" && self.items.iter().any(limit)
     }
 
     /// A row hidden for itself: showing its quiet turn whole never shows it.

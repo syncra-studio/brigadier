@@ -475,7 +475,7 @@ impl Thread {
         let Some(t) = self
             .turns
             .iter()
-            .find(|t| t["id"] == turn && t["status"] == "done")
+            .find(|t| t["id"] == turn && self.worked(t))
         else {
             return;
         };
