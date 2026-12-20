@@ -1,5 +1,5 @@
 import type { LexicalEditor } from "lexical";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -12,6 +12,7 @@ import { Download, Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
 import { useProjects } from "../projects/projects";
+import { PathBar } from "../shell/path-bar";
 import { ProjectBadge } from "../sidebar/row";
 import { EMOJI, headOf, NOTE_WORDS } from "../../../shared/notes";
 import { PIN_WORDS } from "../../../shared/pins";
@@ -178,8 +179,9 @@ export function NoteFileItems({ item, pinned, sidebarPinned, project, onMove, on
   );
 }
 
-/** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
-export function NoteTopBar({ content, getContent, name, listing, editor, sidebarPinned, project, active, onMove, onSidebarPin, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; active: boolean; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
+/** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. In a tab `path` is
+ *  centred over the note, its tools at the end after `saved`, up once an edit is kept. */
+export function NoteTopBar({ path, saved, content, getContent, name, listing, editor, sidebarPinned, project, active, onMove, onSidebarPin, onList, onRename, onDelete }: { path?: ReactNode; saved?: boolean; content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; active: boolean; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -189,8 +191,8 @@ export function NoteTopBar({ content, getContent, name, listing, editor, sidebar
     return () => clearTimeout(timer);
   }, [notice]);
   const item = "note-menu-item";
-  return (
-    <div data-slot="note-top-bar" className="note-top-bar">
+  const tools = (
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" aria-label="File menu" className="note-capsule note-file-button" />}>
           <StickyNote aria-hidden className="size-icon-sm" />
@@ -240,7 +242,7 @@ export function NoteTopBar({ content, getContent, name, listing, editor, sidebar
         </DropdownMenu>
       </div>
       <ProjectChip project={project} active={active} onMove={onMove} editor={editor} />
-      {notice && <span role="status" className="note-notice">{notice}</span>}
+      {!path && notice && <span role="status" className="note-notice">{notice}</span>}
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -253,6 +255,13 @@ export function NoteTopBar({ content, getContent, name, listing, editor, sidebar
           void onDelete().then((error) => error && setNotice(`Could not delete: ${error}`));
         }}
       />
-    </div>
+    </>
+  );
+  if (!path) return <div data-slot="note-top-bar" className="note-top-bar">{tools}</div>;
+  const said = notice ?? (saved && "Saved in Notes");
+  return (
+    <PathBar slot="note-top-bar" end={<>{said && <span role="status" className="min-w-0 truncate px-1.5 text-xs text-muted-foreground">{said}</span>}{tools}</>}>
+      {path}
+    </PathBar>
   );
 }

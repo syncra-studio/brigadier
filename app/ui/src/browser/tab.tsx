@@ -6,6 +6,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
 import { ArrowUpRight, Globe } from "../icons";
 import { run } from "../onboarding/api";
+import { Path, PathBar } from "../shell/path-bar";
 import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
 import { browserAddress, shownAddress, webAddress } from "./address";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
@@ -273,7 +274,9 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     openPage(owner, id, to, boundsOf(area.current)).catch(failed);
     keyboardToPage();
   };
-  const editing = focused || typed !== null;
+  // At rest a page shows its path: its site, then its title where that says more.
+  const site = shownAddress(url, false);
+  const resting = Boolean(url) && !focused && typed === null;
   // The New tab's empty field suggests the recent sites.
   const suggestions = useAddressSuggestions(owner, id, focused ? (typed ?? (onNavigate ? "" : null)) : null, Boolean(onNavigate));
   const suggestionsOpen = focused && suggesting && (typed !== null || Boolean(onNavigate)) && suggestions.length > 0;
@@ -293,19 +296,34 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   return (
     <div data-pane="browser" data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
       {/* No line under it on the New tab page, only over a page [D216]. */}
-      <div data-slot="browser-toolbar" className={cx("@container/browser-toolbar flex h-panel-header shrink-0 items-center gap-1.5 px-2", !onNavigate && "border-b border-border")}>
-        <NavigationCapsule
-          disabled={!made}
-          canGoBack={page?.canGoBack === true}
-          canGoForward={page?.canGoForward === true}
-          loading={loading}
-          onAct={(action) => {
-            act(action);
-            keyboardToPage();
-          }}
-        />
+      <PathBar
+        slot="browser-toolbar"
+        className={cx("@container/browser-toolbar", !onNavigate && "border-b border-border")}
+        start={
+          <NavigationCapsule
+            disabled={!made}
+            canGoBack={page?.canGoBack === true}
+            canGoForward={page?.canGoForward === true}
+            loading={loading}
+            onAct={(action) => {
+              act(action);
+              keyboardToPage();
+            }}
+          />
+        }
+        end={
+          <>
+            <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />
+            <ProfileButton owner={owner} tab={tab} />
+            <BrowserShotButton id={id} ready={ready} />
+            <BrowserPickButton id={id} ready={ready} />
+            <BrowserDevButton id={id} ready={ready} />
+            <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
+          </>
+        }
+      >
         <form
-          className="flex min-w-0 flex-1 justify-center px-1 @max-sm/browser-toolbar:px-0"
+          className={cx("flex max-w-browser-address min-w-0 justify-center", !resting && "w-full")}
           onSubmit={(event) => {
             event.preventDefault();
             goTo(typed ?? url);
@@ -314,15 +332,16 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           <div
             ref={address}
             data-slot="browser-address"
-            title={page?.title || undefined}
-            className="group/address flex h-control-md w-full max-w-browser-address min-w-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset"
+            title={resting ? url : undefined}
+            className={cx("group/address relative flex h-control-md min-w-0 items-center rounded-capsule p-0.5", resting ? "hover:bg-fill" : "w-full bg-control ring-1 ring-glass-stroke ring-inset")}
           >
-            {!editing && <SiteInfo url={url} />}
+            {resting && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} /></span>}
+            {resting && <span aria-hidden className="flex min-w-0"><Path parts={[{ label: site }, ...(page?.title && page.title !== site && page.title !== url ? [{ label: page.title }] : [])]} /></span>}
             <input
               ref={field}
               // A new tab opens to type an address at once. A tab with an address has its page coming.
               autoFocus={active && !made && !initialUrl}
-              value={typed ?? (focused ? url : shownAddress(url, false))}
+              value={typed ?? url}
               placeholder="Search or enter a URL"
               aria-label="Address"
               role="combobox"
@@ -375,23 +394,26 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
                   setHighlight(-1);
                   return;
                 }
-                if (event.key === "Escape" && typed !== null) {
+                if (event.key === "Escape" && (url || typed !== null)) {
                   event.stopPropagation();
                   setTyped(null);
+                  // Back to the page, its path showing again.
+                  if (url) (field.current?.blur(), keyboardToPage());
                 }
               }}
               className={cx(
-                "browser-address-field h-full min-w-0 flex-1 bg-transparent px-2 text-label outline-none placeholder:text-muted-foreground",
-                // Idle, the site sits in the middle; focused, the address reads from its start.
+                "browser-address-field h-full min-w-0 bg-transparent px-2 text-label outline-none placeholder:text-muted-foreground",
+                // At rest it lies unseen over the path, so a click or Tab there opens it.
+                resting ? "absolute inset-0 w-full cursor-default opacity-0" : "flex-1",
                 focused ? "text-start" : "text-center",
               )}
             />
-            {made && <BrowserAutofillButton id={id} url={url} active={active} />}
+            {made && <span className="relative z-10 flex shrink-0"><BrowserAutofillButton id={id} url={url} active={active} /></span>}
             {outside && (url || typed !== null) && (
               <TooltipIconButton
                 tooltip="Open in external browser"
                 size="icon-md"
-                className="shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden"
+                className={cx("relative z-10 shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100")}
                 // Typing goes on after the click.
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => openOutside(outside)}
@@ -413,13 +435,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           <PermissionPrompt id={id} asking={active ? page?.asking : null} anchor={address} />
           <OsRefusedNotice id={id} refused={active && page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
         </form>
-        <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />
-        <ProfileButton owner={owner} tab={tab} />
-        <BrowserShotButton id={id} ready={ready} />
-        <BrowserPickButton id={id} ready={ready} />
-        <BrowserDevButton id={id} ready={ready} />
-        <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
-      </div>
+      </PathBar>
       {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
       {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
       {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}

@@ -22,6 +22,7 @@ import { payload, useComposerFiles } from "../session/files";
 import { VoiceInput } from "../session/voice";
 import { type RepoState } from "./branch";
 import { type DraftProject, type WorkIn } from "./pills";
+import { QuickButtons } from "./quick-buttons";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
 import { OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
@@ -366,6 +367,7 @@ export function HomeView(props: HomeProps) {
           {HOME_WORDS.greeting(new Date().getHours())}
         </h1>
         <div className="home-composer -mb-3 w-full">{composer}</div>
+        <QuickButtons />
       </div>
     </div>
   );
