@@ -69,7 +69,7 @@ pub(super) fn drop_frame(data: &Path, owner: &str, frame: Option<&str>) -> Resul
         Ok((name, gone))
     })?;
     super::talk::stop(data, owner, &gone, Vec::new());
-    live::forget(&dir, Some(frame));
+    super::kept::forget(&dir, Some(frame));
     Ok(format!("Dropped {frame} · {name} from the board."))
 }
 
@@ -121,7 +121,7 @@ pub(super) fn start(
     let frames: Vec<String> = (directions.iter())
         .map(|(name, why)| b.add_direction(name, why.clone(), at))
         .collect();
-    live::forget(&dir, None);
+    super::kept::forget(&dir, None);
     board::start(&dir, &b)?;
     // Behind the chat, from the first second.
     let tab = format!("t-{}", crate::control::new_cid());

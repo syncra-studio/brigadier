@@ -1,7 +1,7 @@
 //! `brigadier mockup …` as the agents run it: the lead's tell and stop, the designers' section,
 //! page, look, done and resolve.
 
-use super::{files, gate, lead, live, setup};
+use super::{files, gate, kept, lead, live, setup};
 use crate::agent::refuse;
 use crate::workers;
 use brigadier_core::board::{self, Board};
@@ -349,7 +349,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     };
     let (png, warnings) = gate::capture(&f.url, f.w < 600.0).map_err(refused)?;
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
-    live::keep_page(&dir, f);
+    kept::keep_page(&dir, f);
     as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         f.drawn += u32::from(f.step.is_some());

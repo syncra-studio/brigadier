@@ -295,7 +295,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         Ok(back)
     });
     if let Ok((_, Some(frame))) = &told {
-        super::live::put_back(data, parent, std::slice::from_ref(frame));
+        super::kept::put_back(data, parent, std::slice::from_ref(frame));
     }
     if let (Ok((b, _)), Some(last)) = (told, last)
         && !matches!(how, "finished" | "stopped")

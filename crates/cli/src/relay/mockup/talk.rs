@@ -302,6 +302,6 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
         {
             eprintln!("brigadierd: board stop: {e}");
         }
-        super::live::put_back(&data, &session, &back);
+        super::kept::put_back(&data, &session, &back);
     });
 }
