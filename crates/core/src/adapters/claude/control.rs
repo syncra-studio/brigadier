@@ -319,8 +319,8 @@ fn approval(id: &str, r: &Value) -> Event {
         .filter(|rule| rule["toolName"] == tool && !s(rule, &["ruleContent"]).is_empty())
         .collect();
     let content = (suggested.first()).map(|rule| s(rule, &["ruleContent"]).to_string());
-    // The ask names its step, for the thread to find it: allowed, the step reads after its ask.
-    let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"]});
+    // The ask names its step, for the thread to find it: allowed, the step reads after its ask. A `call` is allowed on Full, where its CLI still asks of some.
+    let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"], "call": tool != "ExitPlanMode"});
     let mut grant = |scope: &str, pattern: &str, rules: Vec<Value>| {
         a["grant"] = json!({"scope": scope, "pattern": pattern});
         a["cli"] = json!({"rules": rules});
