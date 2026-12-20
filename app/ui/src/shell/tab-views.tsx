@@ -10,7 +10,7 @@ import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
-import { useDaemonProjects, useRow } from "../daemon";
+import { useDaemonProjects, useSteadyRow } from "../daemon";
 import { BrowserPins, LocalServers, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
@@ -51,7 +51,7 @@ function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boole
  *  opens in its own tab [D314]. */
 function PrListTab({ owner, tab }: { owner: string; tab: Tab }) {
   const projects = useDaemonProjects();
-  const row = useRow(owner);
+  const row = useSteadyRow(owner);
   const home = useHomeProject();
   const id = owner === HOME ? home?.id : row?.project;
   const account = projects?.find((each) => each.id === id)?.github_account ?? null;
@@ -70,7 +70,7 @@ function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: bool
 /** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet). */
 function useInProject(owner: string): boolean {
   const home = useHomeProject();
-  const row = useRow(owner);
+  const row = useSteadyRow(owner);
   const start = useStart(owner);
   return owner === HOME ? Boolean(home) : (row ?? start)?.project !== null;
 }

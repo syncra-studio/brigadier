@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ParentName } from "../components/thread/cards";
-import { ask, type Row, sideSource, useDaemonStatus, useRow, useThread, view } from "../daemon";
+import { ask, type Row, sideSource, useDaemonStatus, useRow, useThreadId, view } from "../daemon";
 import { useFamilyRows, useRowsOf } from "../daemon-hooks";
 import { sideNow } from "../thread/side";
 import { WorkerGlyph } from "../icons/worker-glyphs";
@@ -98,7 +98,7 @@ export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "w
 type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
 export function TeamRow({ item }: { item: TeamItem }) {
-  const owner = useThread()?.id ?? "";
+  const owner = useThreadId() ?? "";
   const workers = useNamed(item.workers);
   const row =
     item.kind === "team" ? (

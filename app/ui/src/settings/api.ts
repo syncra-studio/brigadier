@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { useDaemon } from "../daemon";
+import { useLid as useDaemonLid } from "../daemon-hooks";
 import { announce, errorText, run, store } from "../onboarding/api";
 import { type LidState, type Settings, lidHint } from "../../../shared/settings";
 
@@ -66,7 +66,7 @@ export type LidHold = { held: boolean; warned: { at: number; percent: number } |
 const lid = store<{ state?: LidState; settingUp?: boolean }>({});
 /** Asked again as the daemon takes the lid's hold or lets it go, so a hint on screen stays true. */
 export function useLid() {
-  const held = useDaemon().lid?.held;
+  const held = useDaemonLid()?.held;
   useEffect(() => {
     if (held !== undefined) loadLid();
   }, [held]);

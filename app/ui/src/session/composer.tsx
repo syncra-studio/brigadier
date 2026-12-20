@@ -10,7 +10,7 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ask, type Row, showStop, useDaemonStatus, useRow, useRows, view } from "../daemon";
+import { ask, type Row, showStop, useDaemonStatus, useRows, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
@@ -47,8 +47,10 @@ export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "r
 /** Nothing to send: a command with no words too. */
 const blank = (parts: Draft["parts"]) => isEmpty({ parts: isShell(parts) ? [plainText(parts).slice(1)] : parts, attachmentIds: [] });
 
-/** The queue, its rows naming other sessions: it alone follows every row, so the composer doesn't. */
-const NamedQueue = ({ itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) => <QueueCard items={itemsWith(useRows() ?? [])} {...card} />;
+/** The queue, its rows naming other sessions: subscribes to every row only while a queued item names another session. */
+const LiveNamedQueue = ({ itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) => <QueueCard items={itemsWith(useRows() ?? [])} {...card} />;
+const NamedQueue = ({ items, named, itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { items: readonly QueuedMessage[]; named: boolean; itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) =>
+  named ? <LiveNamedQueue itemsWith={itemsWith} {...card} /> : items.length ? <QueueCard items={items} {...card} /> : null;
 
 /** The composer being left had the keyboard: the session opened in its place takes it. */
 let hadKeyboard = false;
@@ -86,7 +88,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [to, setTo] = useState<string | null>(() => pulledRef(id).current?.to ?? null);
   const [toSending, setToSending] = useState(false);
   const { daemon } = useDaemonStatus();
-  const toRow = useRow(to ?? undefined);
+  const toRow = useSteadyRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
   useEffect(() => {
@@ -398,6 +400,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue
+            items={items}
+            named={items.some((each) => each.to || each.peer)}
             itemsWith={(rows) => queueWith(rows).items}
             paused={paused}
             resuming={resuming || stopping || offline}

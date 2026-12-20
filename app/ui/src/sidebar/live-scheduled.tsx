@@ -47,7 +47,12 @@ const nextWords = (schedule: Schedule) => {
 /** How it stands at a glance, the shape beside a row's name. */
 function StandMark({ stand }: { stand: ScheduleStand }) {
   if (stand === "needs") return <WaitsMark />;
-  if (stand === "running") return <SidebarSpinner role="img" aria-label="Running" className="size-icon-md text-foreground motion-safe:animate-row-spin" />;
+  if (stand === "running")
+    return (
+      <span role="img" aria-label="Running" className="inline-flex motion-safe:animate-row-spin will-change-transform">
+        <SidebarSpinner className="size-icon-md text-foreground" />
+      </span>
+    );
   if (stand === "failed") return <Warning aria-label="The last run failed" className="size-icon-md text-destructive" />;
   return <Clock aria-hidden className="text-faint-foreground" />;
 }

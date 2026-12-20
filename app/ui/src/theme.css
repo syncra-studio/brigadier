@@ -599,14 +599,12 @@
   --ease-enter: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
-  /* One sweep in the first second of every four, in 48 steps; at rest the band is past the end. */
-  --animate-shimmer: shimmer 4s 600ms infinite;
+  /* One sweep in the first second of every four, triggered by daemon-hooks so Blink doesn't tick at 120Hz during the 3s rest. */
+  --animate-shimmer: shimmer 1s steps(30, end) 1 both;
   @keyframes shimmer {
     0% {
       background-position: -100% 0;
-      animation-timing-function: steps(48, end);
     }
-    25%,
     100% {
       background-position: 250% 0;
     }
@@ -718,20 +716,25 @@
       transform: translate(calc(var(--spacing) * -2), var(--spacing)) scale(0.92);
     }
   }
-  /* The jump button's three dots while a reply streams: each rises in turn. */
-  --animate-wave-dot: wave-dot 1s ease-in-out infinite;
+  /* The jump button's three dots while a reply streams: each rises in turn, stepped at ~30fps to avoid 120fps window swaps. */
+  --animate-wave-dot: wave-dot 1s linear infinite;
   @keyframes wave-dot {
     0%,
-    10%,
-    70%,
-    100% {
+    10% {
       transform: translateY(0);
+      animation-timing-function: steps(5, end);
     }
     25% {
       transform: translateY(1.2px);
+      animation-timing-function: steps(9, end);
     }
     55% {
-      transform: translateY(calc(var(--spacing) * -0.5));
+      transform: translateY(-0.125rem);
+      animation-timing-function: steps(5, end);
+    }
+    70%,
+    100% {
+      transform: translateY(0);
     }
   }
   --animate-spin: spin 1s linear infinite;
@@ -772,7 +775,7 @@
 /* Light (the owner's light mockups: plain light, a space's colour a pale wash over it through frame-ground and
    space-tint). The space's look sets data-scheme on the window's ground; the tokens are set again on the root, so
    the ones mixed from them and everything portaled out of the ground follow. */
-:root:has(.frame-ground[data-scheme="light"]) {
+:root[data-scheme="light"] {
   color-scheme: light;
   --color-background: #ffffff;
   --color-card: #ffffff;
@@ -985,9 +988,12 @@
   background-repeat: no-repeat;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: var(--animate-shimmer);
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
+  animation: none;
+  contain: paint;
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-shimmer] & {
+      animation: var(--animate-shimmer);
+    }
   }
 }
 
@@ -1204,6 +1210,19 @@
 /* A closed Devices panel stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
+}
+/* Pause infinite CSS animations while the window is hidden or occluded so they don't tick unseen. */
+:root[data-hidden] *,
+:root[data-hidden] *::before,
+:root[data-hidden] *::after {
+  animation-play-state: paused !important;
+}
+/* Behind another window, calm ambient motion keeps working cues visible at lower swap cost. */
+:root[data-unfocused] .motion-safe\:animate-row-spin {
+  animation-timing-function: steps(24, end);
+}
+:root[data-unfocused] .wave-dot {
+  animation-play-state: paused;
 }
 [data-dnd-dragging]:not([data-dnd-dropping]) {
   translate: var(--dnd-translate) !important;
@@ -2768,7 +2787,7 @@
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
-  &:has([data-slot="tabbed-main"]) {
+  &:has(> [data-slot="tabbed-main"]) {
     background-color: transparent;
   }
 }

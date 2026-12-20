@@ -210,11 +210,12 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   );
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
-  // Rows moving to their place or coming in inside the active space; not as the space changes.
+  // Rows moving to their place or coming in inside the active space; not as the space changes or on unrelated row ticks.
+  const glideKey = `${current.id}\0${order.map((each) => each.id).join(",")}\0${laid[spaceAt]!.folders.map((f) => f.folder.id).join(",")}\0${laid[spaceAt]!.groups.map((g) => g.key).join(",")}`;
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
     if (el) glide(el, current.id);
-  });
+  }, [glideKey]);
 
   const { setOpen, setLibrary } = useSidebar();
   const { focusRows, walk } = useWalk(pickedList.length > 0);

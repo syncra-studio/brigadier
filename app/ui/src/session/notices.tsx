@@ -2,7 +2,7 @@ import { type Key, useContext, useEffect, useRef, useState, useSyncExternalStore
 
 import { Button } from "../components/button";
 import { type Notice, Notices } from "../components/composer/rail";
-import { openThread, type Row, useDaemonStatus, useRow, useRows, useThread } from "../daemon";
+import { openThread, type Row, useDaemonStatus, useRows, useSteadyRow, useThreadStatus } from "../daemon";
 import type { Item, SetupStep, Turn } from "../thread/item";
 import { Body } from "../components/thread/body";
 import { WorkingLine } from "../components/thread/work";
@@ -31,7 +31,7 @@ type Failed = Extract<Item, { reason: "failed" }>;
  */
 export function FailedNotice({ item, turn }: { item: Failed & { turnId: string }; turn: Turn | undefined }) {
   const at = useContext(SessionOfThread);
-  const row = useRow(at?.id);
+  const row = useSteadyRow(at?.id);
   if (row?.reconnect?.turn === item.turnId && !item.resumed) return <WorkingLine state="live">Reconnecting…</WorkingLine>;
   return <Body item={item} turn={turn} step={false} again={<FailedActions turn={item.turnId} why={item.why} cause={item.cause} state={row?.state} />} />;
 }
@@ -90,7 +90,7 @@ function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed[
 export function GoOn({ turn }: { turn: string }) {
   const at = useContext(SessionOfThread);
   // Rust's row names the last turn, by id, while the loop guard holds it.
-  const row = useRow(at?.id) as (Row & { stalled?: string | null }) | undefined;
+  const row = useSteadyRow(at?.id) as (Row & { stalled?: string | null }) | undefined;
   const [state, setState] = useState<{ asking: boolean; error?: string }>({ asking: false });
   if (!at || row?.stalled !== turn) return null;
   if (state.asking) return <span className="shimmer">Continuing…</span>;
@@ -213,9 +213,12 @@ function QuitResume({ id, run, onResume }: { id: string; run: Runner; onResume: 
  * this view only.
  */
 export function SessionNotices({ id, offline, source, run, onResume }: { id: string; offline: boolean; source: Source; run: Runner; onResume?: () => void }) {
-  const thread = useThread();
-  const quit = useRow(id)?.quit === true;
-  const session = useSyncExternalStore(source.subscribe, source.get);
+  const loadFailed = useThreadStatus() === `${id}\0error`;
+  const quit = useSteadyRow(id)?.quit === true;
+  const failedKind = useSyncExternalStore(source.subscribe, () => {
+    const session = source.get();
+    return session?.id === id ? session.setup?.steps.find((step) => step.state === "failed")?.kind : undefined;
+  });
   const [gone, setGone] = useState<ReadonlySet<Key>>(new Set());
   const retiring = useRetiring(id);
   const notices: Notice[] = retiring ? [retiringNotice(retiring)] : [];
@@ -231,9 +234,8 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
     text: retrying.unknown ? "Rewind not confirmed yet. It’s checked once Brigadier reconnects." : retrying.error ? `Couldn’t retry: ${retrying.error}` : "Retrying this turn…",
     action: retrying.error && !retrying.unknown && <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => { putBack(id, retrying.text, true, retrying.draft); keepRetry(id, null); }}>Put back message</Button>,
   });
-  const failed = session?.id === id ? session.setup?.steps.find((step) => step.state === "failed") : undefined;
-  if (failed) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failed.kind]} failed. Its step above says why.` });
-  if (thread?.id === id && thread.status === "error") {
+  if (failedKind) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failedKind]} failed. Its step above says why.` });
+  if (loadFailed) {
     const retry = (
       <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => openThread(id)}>
         Retry

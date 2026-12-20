@@ -35,7 +35,9 @@ export function RowMark({ mark, label, row }: { mark: Mark; label: string; row?:
     case "working":
       return (
         <span role="status" aria-label={label} className={SLOT}>
-          <SidebarWorking className="size-icon-md text-marker-foreground motion-safe:animate-row-spin" />
+          <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
+            <SidebarWorking className="size-icon-md text-marker-foreground" />
+          </span>
         </span>
       );
     case "needs":
@@ -113,7 +115,9 @@ export function SidebarMark({ mark, label, row }: { mark: Mark; label: string; r
   if (mark === "working")
     return (
       <span role="status" aria-label={label} className={ROW_SLOT}>
-        <SidebarSpinner className="size-icon-sm text-foreground motion-safe:animate-row-spin" />
+        <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
+          <SidebarSpinner className="size-icon-sm text-foreground" />
+        </span>
       </span>
     );
   if (mark === "needs" || mark === "amber" || mark === "unread")

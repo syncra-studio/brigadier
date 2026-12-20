@@ -19,13 +19,14 @@ export const COLUMN = "mx-auto box-content max-w-reading px-4";
  * the thread's text edges [D208], its bottom as far up the page's panel as the panel is in the frame
  * [D55 D823]. What sits above the card (the rail, a decision) stacks in it too.
  */
-function Composer({ className, ...props }: ComponentProps<"div">) {
+function Composer({ className, isolated, ...props }: ComponentProps<"div"> & { isolated?: boolean }) {
   // A block in a full-width box inside the thread's scrollbar gutters, as the thread's rows are, so its box-content column
   // fills the same width theirs does.
   // Raised over the thread's bottom fade and jump button: the reading column's translate (summary-column) makes the
   // column a layer of its own, which would draw its `@` and `/` menus under them [D332].
+  // In a thread (`isolated`), a backdrop root over `ground-fill` stops the strips' 38px glass blur from sampling the thread tail above.
   return (
-    <div className="w-full shrink-0 px-scrollbar pb-3">
+    <div className={cx("w-full shrink-0 px-scrollbar pb-3", isolated && "relative z-20 isolate ground-fill")}>
       <div data-slot="composer" className={cx(COLUMN, "relative z-20 flex flex-col", className)} {...props} />
     </div>
   );
@@ -159,7 +160,7 @@ export function SharedComposer({
   ...card
 }: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean }) {
   return (
-    <Composer>
+    <Composer isolated={!line}>
       <ComposerRail>{rail}</ComposerRail>
       {above}
       <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", !line && "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
