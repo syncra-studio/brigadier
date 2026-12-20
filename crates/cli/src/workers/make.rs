@@ -250,6 +250,10 @@ pub(crate) fn ours(
         text +=
             " Your uncommitted edits aren't in its worktree; commit them first if it needs them.";
     }
+    // An agent too old for the worker guard starts anyway, and says so.
+    if let Some(why) = adapters::get(backend).and_then(|a| a.unguarded(data)) {
+        text += &format!(" {why}");
+    }
     if review.is_none() {
         text += &routing::on_start_note(data, me);
     }

@@ -203,6 +203,11 @@ pub trait Adapter: Sync {
     fn keys(&self) -> Vec<String> {
         vec![]
     }
+    /// Why a worker on it runs without the guard that keeps it in its own worktree, for its start
+    /// to say; None when it has the guard.
+    fn unguarded(&self, _data: &Path) -> Option<String> {
+        None
+    }
     /// Its own status commands, run in `cwd` in the environment its sessions get; every probe
     /// is bounded, on the account `spec` names. Never reads a credential.
     fn check(&self, _spec: &Spec, _exe: &Path, _cwd: &Path) -> Result<Check, String> {

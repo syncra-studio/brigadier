@@ -288,7 +288,7 @@ fn skills_config(data: &Path, home: &Path, folder: &Path) -> Vec<String> {
 
 pub(super) mod mapped;
 mod mcp;
-mod veto;
+pub(super) mod veto;
 pub(super) use mcp::skills;
 
 /// Its servers in `spec`'s home and folder, including ones that run only inside Codex.

@@ -31,6 +31,9 @@ impl Adapter for Codex {
     fn name(&self) -> &'static str {
         "codex"
     }
+    fn unguarded(&self, data: &Path) -> Option<String> {
+        control::veto::unguarded(&crate::cli_version_in(Some(data), self))
+    }
     fn label(&self) -> &'static str {
         "Codex"
     }
