@@ -25,7 +25,7 @@ import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
 import { ProfileButton } from "./profile-button";
 import { AgentPill, Banner, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PausedBanner } from "./toolbar-parts";
-import { BrowserDevButton, BrowserDevFrame } from "./devtools";
+import { BrowserDevFrame } from "./devtools";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
@@ -320,7 +320,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
             <ProfileButton owner={owner} tab={tab} />
             <BrowserShotButton id={id} ready={ready} />
             <BrowserPickButton id={id} ready={ready} />
-            <BrowserDevButton id={id} ready={ready} />
             <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
           </>
         }

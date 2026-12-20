@@ -12,7 +12,7 @@ import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
 import { run } from "../onboarding/api";
 import { HOME, type Tab } from "../shell/tab-store";
 import { browserAddress } from "./address";
-import { readFavicon } from "./favicon";
+import { readFavicon, useDarkInk } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
 
 /** `icon`: the site's own icon, a small PNG data: URL kept by Rust (`history icon`). */
@@ -232,6 +232,8 @@ function SiteSquare({
   const label = shortLabel(site.title, host);
   const { letter, bg } = monogramOf(host, label);
   const [broken, setBroken] = useState<string | null>(null);
+  // Dark ink on a clear ground (GitHub's mark) sits on a light chip, or the dark ground swallows it.
+  const ink = useDarkInk(site.icon);
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div data-slot="new-tab-pin" data-pinned />}>
@@ -247,7 +249,7 @@ function SiteSquare({
             }
           >
             {site.icon && broken !== site.icon ? (
-              <img src={site.icon} alt="" aria-hidden onError={() => setBroken(site.icon ?? null)} className="size-6 shrink-0 rounded-sm" />
+              <img src={site.icon} alt="" aria-hidden onError={() => setBroken(site.icon ?? null)} className={cx("size-6 shrink-0 rounded-sm", ink && "bg-foreground p-0.5")} />
             ) : (
               <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-background", bg)}>
                 {letter}

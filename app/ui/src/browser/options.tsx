@@ -89,6 +89,11 @@ export function BrowserOptions({
           <Terminal aria-hidden />
           DevTools
         </DropdownMenuCheckboxItem>
+        {dev.devtools && (
+          <DropdownMenuItem className="h-browser-menu-item" onClick={() => changeDev(id, { dock: dev.dock === "right" ? "bottom" : "right" })}>
+            {dev.dock === "right" ? "Dock DevTools below" : "Dock DevTools beside"}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuCheckboxItem disabled={!ready} checked={dev.device !== null} onCheckedChange={() => toggleDevice(id)}>
           Device sizes
         </DropdownMenuCheckboxItem>

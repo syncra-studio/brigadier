@@ -2633,6 +2633,12 @@
   }
 }
 
+/* The main card's own round clip, by clip-path as well as overflow: inside the content card's clip-path, a glass popup
+   over it (the Browser's address suggestions) drops a rounded overflow clip, and its top corners turn square. */
+@utility page-surface-clip {
+  clip-path: inset(0 round var(--radius-content-card));
+}
+
 /* Full screen takes the traffic lights away, and the toggle moves to the titlebar's start. */
 :root:is([data-fullscreen], [data-platform="win32"], [data-platform="linux"]) {
   --spacing-toggle-start: var(--spacing-window-inset);

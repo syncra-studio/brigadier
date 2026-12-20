@@ -1,53 +1,13 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { Terminal } from "../icons";
 import { changeDev, closeDevTools, fitScale, openDevTools, placeDevTools, useBrowserDev } from "./dev";
-import { failed, togglePick } from "./pick";
-import { toggleDevice, useDeviceSize } from "./device-sizes";
+import { failed } from "./pick";
+import { useDeviceSize } from "./device-sizes";
 import { followLayout } from "./follow";
 import { type BrowserBounds, focusPage } from "./layer";
 import { useBrowserPage } from "./pages";
 import { useAgentPause } from "./pause";
-
-/** The toolbar's developer button. */
-export function BrowserDevButton({ id, ready }: { id: string; ready: boolean }) {
-  const dev = useBrowserDev(id);
-  return (
-    <span className="flex shrink-0 @max-md/browser-toolbar:hidden">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={!ready}
-          render={
-            <TooltipIconButton
-              tooltip="Developer tools"
-              size="icon-md"
-              aria-pressed={dev.devtools || dev.picking || dev.device !== null}
-              className={cx("shrink-0 rounded-capsule", (dev.devtools || dev.picking || dev.device) && "bg-fill text-primary")}
-            />
-          }
-        >
-          <Terminal />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" data-slot="browser-dev-menu">
-          <DropdownMenuItem onClick={() => togglePick(id)}>{dev.picking ? "Stop picking" : "Pick elements"}</DropdownMenuItem>
-          <DropdownMenuCheckboxItem checked={dev.devtools} onCheckedChange={() => changeDev(id, { devtools: !dev.devtools })}>DevTools</DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem checked={dev.device !== null} onCheckedChange={() => toggleDevice(id)}>Device sizes</DropdownMenuCheckboxItem>
-          {dev.devtools && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => changeDev(id, { dock: dev.dock === "right" ? "bottom" : "right" })}>
-                {dev.dock === "right" ? "Dock DevTools below" : "Dock DevTools beside"}
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
-  );
-}
 
 function boundsOf(element: HTMLElement): BrowserBounds {
   const box = element.getBoundingClientRect();
