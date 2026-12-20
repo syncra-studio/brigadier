@@ -5024,13 +5024,36 @@
   & [data-slot="scroll-fade"] {
     display: none;
   }
-  /* Hosted in the floating card, the real composer fills its width and adapts its footer when narrow. */
+  /* Hosted in the floating card, the real composer fills its width, bounds its rail and adapts its footer when narrow. */
   & div:has(> [data-slot="composer"]) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
     padding: 0 6px 6px;
   }
   & [data-slot="composer"] {
+    flex: 0 1 auto;
+    width: 100%;
+    min-height: 0;
+    max-height: 100%;
     max-width: none;
     padding-inline: 0;
+  }
+  & [data-slot="composer-rail"] {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 12rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  &[data-size="tall"] [data-slot="composer-rail"] {
+    max-height: 18rem;
+  }
+  & [data-slot="composer-rail-item"],
+  & [data-slot="composer-card"],
+  & [data-slot="approval-slot"] {
+    flex-shrink: 0;
   }
   & [data-slot="composer-field"] {
     max-height: min(8rem, 25dvh);

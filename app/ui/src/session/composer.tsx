@@ -70,6 +70,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const typed = useRef(initial?.parts ?? []);
   const files = useComposerFiles({ owner: id, run, field, backend: row?.backend, project: null, images: takesImages(row?.backend, row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
   const [stopError, setStopError] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const editing = useMemo(() => pulledRef(id), [id]);
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
@@ -84,7 +85,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const { daemon } = useDaemonStatus();
   const toRow = useRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
-  const onBoard = !worker && useSession() === id;
+  const onBoard = useSession() === id && !worker;
   const board = useBoardOf(id, (each) => (onBoard ? each : null));
   const boardTool = useViewOf(id, (view) => (onBoard ? view.tool : null));
   const boardBusy = Boolean(board?.agents.some((a) => a.state === "working" && !standIn(a)));
@@ -96,13 +97,23 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   useEffect(() => {
     if (worker) return;
     return onPick(id, (chip, how) => {
-      field.current?.pick(chip ? { kind: "element", frame: chip.frame, selector: chip.selector, label: chip.name } : null, how);
+      const picked = field.current?.pick(chip ? { kind: "element", frame: chip.frame, selector: chip.selector, label: chip.name } : null, how);
+      if (picked === false) {
+        setPickError("Can’t add a picked element to a shell command. Clear or send the command first.");
+        const view = viewOf(id);
+        if ((view.play ? view.playChat : view.minichat.size) === "circle") setMinichat(id, { size: "card" });
+        return;
+      }
+      setPickError(null);
       if (!chip || how === "drop") return;
       const view = viewOf(id);
       if ((view.play ? view.playChat : view.minichat.size) === "circle") setMinichat(id, { size: "card" });
       requestAnimationFrame(() => field.current?.focus());
     });
   }, [id, worker]);
+  useEffect(() => {
+    if (!shell) setPickError(null);
+  }, [shell]);
   useEffect(() => {
     if (!onBoard) field.current?.pick(null, "keep");
   }, [onBoard]);
@@ -354,6 +365,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   };
   // On the notice strip, never inside the composer [D83]; with rows queued, the queue card says it.
   useRefusal(id, "composer", stopError ?? (items.length === 0 ? error : null), () => (setStopError(null), setError(null)));
+  useRefusal(id, "pick", pickError, () => setPickError(null));
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
   const boardHint = board
     ? boardTool === "comment"

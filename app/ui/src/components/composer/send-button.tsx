@@ -24,8 +24,12 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "stop") || event.defaultPrevented || document.querySelector(TAKES_ESC)) return;
       if (!button.current?.checkVisibility() || button.current.closest("[inert]")) return;
-      // On the Mockups canvas, Esc outside the minichat clears the canvas pick instead of focusing or arming Stop.
-      if (button.current.closest("[data-minichat]") && !document.activeElement?.closest("[data-minichat]")) return;
+      const host = button.current.closest("[data-minichat]");
+      const inHost = (node: EventTarget | null) => node instanceof Element && node.closest("[data-minichat]") === host;
+      const armed = armedAt !== null && event.timeStamp - armedAt < ESC_WINDOW_MS;
+      // On the Mockups canvas, Esc outside the minichat clears the canvas pick instead of focusing or arming Stop;
+      // once armed from inside this minichat, the second Esc stops even after the first blurred the field.
+      if (host && !inHost(event.target) && !inHost(document.activeElement) && !(stoppable && armed)) return;
       const field = button.current?.closest("[data-slot=composer-card]")?.querySelector<HTMLElement>("[contenteditable]");
       const active = document.activeElement;
       if (!stoppable) {
@@ -33,7 +37,8 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
         return;
       }
       if (field && active === field) field.blur();
-      if (armedAt !== null && event.timeStamp - armedAt < ESC_WINDOW_MS) {
+      if (armed) {
+        if (host) event.stopPropagation();
         setArmedAt(null);
         onStop();
       } else {

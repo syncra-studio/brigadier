@@ -39,8 +39,8 @@ export type ComposerFieldHandle = {
   /** Shows `parts` in place of what's there (a pulled queued message, an emptied field after a send). */
   set(parts: Parts): void;
   insert(chip: Chip): void;
-  /** A board pick (`replace`/`add`/`drop`), or `keep` to commit any pending chip without changing text. */
-  pick(chip: Chip | null, how: "replace" | "add" | "drop" | "keep"): void;
+  /** A board pick (`replace`/`add`/`drop`), or `keep` to commit any pending chip without changing text. Returns false if a nonempty shell command blocks it. */
+  pick(chip: Chip | null, how: "replace" | "add" | "drop" | "keep"): boolean;
   /** Words at the caret, as dictation puts them, keeping what's there. */
   type(text: string): void;
   focus(): void;
@@ -406,13 +406,18 @@ function Keys({
       set: (parts) => editor.update(() => write(parts)),
       insert: (chip) => editor.update(() => void $insertChip(chip, caret.current)),
       pick: (chip, how) => {
-        if (how === "keep") return void (pending.current = null);
+        if (how === "keep") return (pending.current = null), true;
+        if (chip && how !== "drop" && mode.current && editor.read(() => Boolean($getRoot().getTextContent()))) return false;
         editor.update(() => {
-          if (chip && how !== "drop" && mode.current && !$getRoot().getTextContent()) setMode(false);
+          if (chip && how !== "drop" && mode.current) setMode(false);
           pending.current = $pickChip(chip, how, pending.current, caret.current);
         });
+        return true;
       },
-      type: (text) => editor.update(() => $insertWords(text, caret.current)),
+      type: (text) => {
+        if (text) pending.current = null;
+        editor.update(() => $insertWords(text, caret.current));
+      },
       focus: () => editor.focus(),
     }),
     [editor, shell],
