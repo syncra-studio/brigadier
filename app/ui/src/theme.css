@@ -5009,7 +5009,7 @@
   color: white;
   background: var(--color-ring);
 }
-/* The minichat's place: bottom centre, moved by where it was dragged. */
+/* The minichat's place: bottom centre, moved by where it was dragged; its thread open below, it hangs from the top. */
 .minichat-place {
   inset-inline: 0;
   top: 12px;
@@ -5018,15 +5018,29 @@
   align-items: flex-end;
   justify-content: center;
   translate: attr(data-x px, 0px) attr(data-y px, 0px);
+  &[data-below] {
+    align-items: flex-start;
+    & .minichat-card,
+    & div:has(> div > [data-slot="composer"]) {
+      flex-direction: column-reverse;
+    }
+    & div:has(> [data-slot="composer"]) {
+      padding-block: calc(var(--spacing) * 3) 0;
+    }
+  }
 }
 .minichat-card {
   /* Wide enough for the composer's bottom row, as the Chat tab draws it, on one line. */
   width: 36rem;
   max-width: calc(100% - 1.5rem);
-  height: min(32rem, 100%);
   max-height: 100%;
-  &[data-size="tall"] {
-    height: min(46rem, 100%);
+  /* Open, as tall as today's card, or the room on its side of the bar. */
+  &[data-open] {
+    height: min(32rem, attr(data-room px, 32rem));
+  }
+  /* Closed, the bar: only the composer, which alone takes the pointer. */
+  &:not([data-open]) div:has(~ div > [data-slot="composer"]) {
+    display: none;
   }
   /* The chat page's own composer, only bounded to the card: what's over its field scrolls rather than pushing the
      thread out. */
@@ -5042,6 +5056,7 @@
     max-height: 100%;
     /* Stretched across, as a block is on the chat page (auto margins would shrink a flex item to its content). */
     margin-inline: 0;
+    pointer-events: auto;
   }
   & [data-slot="composer-rail"] {
     flex: 0 1 auto;
@@ -5050,9 +5065,6 @@
     overflow-x: hidden;
     overflow-y: auto;
   }
-  &[data-size="tall"] [data-slot="composer-rail"] {
-    max-height: 18rem;
-  }
   & [data-slot="composer-rail-item"],
   & [data-slot="composer-card"],
   & [data-slot="approval-slot"] {
@@ -5060,9 +5072,6 @@
   }
   & [data-slot="composer-field"] {
     max-height: min(8rem, 25dvh);
-  }
-  &[data-size="tall"] [data-slot="composer-field"] {
-    max-height: min(12rem, 25dvh);
   }
 }
 .minichat-circle:active {

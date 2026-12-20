@@ -18,7 +18,7 @@ export type View = {
   play: { frame: string; device: Device } | null;
   /** The finding whose comparison is open. */
   compare: number | null;
-  /** The minichat's size and where it was dragged to, from its home at the bottom centre; kept per session, the same in Play. */
+  /** The minichat folded or not, and where it was dragged to, from its home at the bottom centre; kept per session, the same in Play. */
   minichat: Minichat;
   /** The lead's newest reply seen open: the circle counts the ones after it; null until there's one to count from. */
   seenReply: string | null;
@@ -33,13 +33,14 @@ export type View = {
   /** Frames loaded again, for a page that changed without reloading itself. */
   reloads: Record<string, number>;
 };
-export type MinichatSize = "circle" | "card" | "tall";
+export type MinichatSize = "circle" | "card";
 export type Minichat = { size: MinichatSize; x: number; y: number };
 const kept = (session: string) => `board.minichat.${session}`;
 function keptMinichat(session: string): Minichat {
   try {
     const was = JSON.parse(localStorage.getItem(kept(session)) ?? "null") as Minichat | null;
-    if (was && ["circle", "card", "tall"].includes(was.size) && Number.isFinite(was.x) && Number.isFinite(was.y)) return was;
+    // An older tall card keeps its place as the bar.
+    if (was && ["circle", "card", "tall"].includes(was.size) && Number.isFinite(was.x) && Number.isFinite(was.y)) return { ...was, size: was.size === "circle" ? "circle" : "card" };
   } catch {}
   return { size: "card", x: 0, y: 0 };
 }
