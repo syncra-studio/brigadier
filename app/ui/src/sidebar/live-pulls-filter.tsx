@@ -19,7 +19,7 @@ import { useStored } from "./sidebar";
 import { newFolder, type PullPrefsPatch, restorePulls, setPullsPrefs, useSpaces } from "./spaces";
 import { normalizePullStates, PULL_FILTERS, PULL_PREFS, PULL_STATES, pullHosts } from "../../../shared/live-folders";
 import { pastedPrUrl } from "../../../shared/prs";
-import type { PullFilter, PullFolderPrefs, PullState } from "../../../shared/spaces";
+import type { PullFolderPrefs, PullState } from "../../../shared/spaces";
 
 /*
  * Creating and editing a Pull requests live folder's filters: search (with host qualifiers and pasted PR links opening in
@@ -147,10 +147,6 @@ export function PullsFilterForm({
         : allProjects.filter((each) => inside.has(each.id));
   const hosts = pullHosts(targetProjects);
 
-  // Bitbucket treats `involved` identically to `all` (crates/core/src/host/bitbucket_search.rs).
-  const supportsInvolved = hosts.size === 0 || hosts.has("github") || hosts.has("gitlab");
-  const roleOptions = supportsInvolved ? PULL_FILTERS : PULL_FILTERS.filter((each) => each.value !== "involved");
-  const roleValue: PullFilter = !supportsInvolved && prefs.filter === "involved" ? "all" : prefs.filter;
   // Merged PRs are never drafts on any host.
   const supportsDrafts = states.includes("open") || states.includes("closed");
   // Bitbucket search filters title/branch/id and ignores label: qualifiers.
@@ -175,7 +171,7 @@ export function PullsFilterForm({
   const accountOptions = [
     { value: ALL_SCOPE, label: "All accounts" },
     ...accounts.map((login) => ({ value: login, label: <Login login={login} /> })),
-    ...(prefs.account && !accounts.includes(prefs.account) ? [{ value: prefs.account, label: <Login login={prefs.account} />, hint: "Not signed in" }] : []),
+    ...(prefs.account && !accounts.includes(prefs.account) ? [{ value: prefs.account, label: <Login login={prefs.account} />, hint: "Saved account" }] : []),
   ];
 
   const toggleState = (state: PullState, on: boolean) => {
@@ -204,7 +200,7 @@ export function PullsFilterForm({
         />
       </div>
       <FilterRow label="Show">
-        <Select label="Show" value={roleValue} onChange={(filter) => onPatch({ filter })} options={roleOptions} container={container} className="max-w-40" />
+        <Select label="Show" value={prefs.filter} onChange={(filter) => onPatch({ filter })} options={PULL_FILTERS} container={container} className="max-w-40" />
       </FilterRow>
       <div className="flex flex-col border-t border-divider pt-2">
         <span className="pb-1 text-xs text-muted-foreground">States</span>
