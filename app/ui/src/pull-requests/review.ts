@@ -9,7 +9,7 @@ const ASK = "Review this pull request.";
 
 /** The row menu's Review [D161 D174]: a new chat in the project of the PR's repository [D198], the ask and the PR's link in its composer, nothing sent. */
 export function openReview(row: PrRow): void {
-  const repo = row.ref.split("#")[0]!.split("/").slice(1).join("/");
+  const repo = row.ref.split("#")[0]!;
   ask({ op: "run", args: ["host", "@", "project", repo] }, (reply) => {
     const project = reply.ok ? ((reply.project as string | null) ?? null) : null;
     void loadDraft(daemonRun, draftKey({ project })).finally(() => {
