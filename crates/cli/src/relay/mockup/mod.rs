@@ -6,7 +6,7 @@
 mod detect;
 mod files;
 mod gate;
-mod setup;
+pub(crate) mod setup;
 mod words;
 
 use crate::agent::refuse;

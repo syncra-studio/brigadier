@@ -65,16 +65,28 @@ fn local_port(url: &str) -> Option<u16> {
     port.map_or(Some(if https { 443 } else { 80 }), |p| p.parse().ok())
 }
 
-/// Whether `url` is a page of one of session `wid`'s own live previews: on this computer, on its
-/// own port or one its log printed, one of its own processes listening there.
+/// Whether `url` is a page of one of session `wid`'s own live previews, or of its same-project
+/// lead's preview while `wid` holds the active turn on that preview: on this computer, on its own
+/// port or one its log printed, one of its own processes listening there.
 pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
     let Some(port) = local_port(url) else {
         return false;
     };
-    all(data, wid).iter().any(|(_, p)| {
+    let matches_port = |p: &Preview| {
         let log = fs::read(&p.log).unwrap_or_default();
         let printed = servers::addresses(&String::from_utf8_lossy(&log));
         let on = p.port == port || printed.iter().any(|u| port_of(servers::origin(u)) == port);
         on && listens(p, port)
+    };
+    if all(data, wid).iter().any(|(_, p)| matches_port(p)) {
+        return true;
+    }
+    super::share::lead_id(data, wid).is_some_and(|lead| {
+        let lead_dir = brigadier_core::session_dir(data, &lead);
+        all(data, &lead).iter().any(|(name, p)| {
+            super::share::active_holder(data, &lead_dir, name, p)
+                .is_some_and(|(h, _)| h == wid)
+                && matches_port(p)
+        })
     })
 }

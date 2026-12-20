@@ -308,6 +308,7 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
         write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
     }
     halt(data, top, wid, if by == "agent" { "lead" } else { "user" })?; // its line names it [C76]
+    crate::preview::release_held(&core::session_dir(data, wid));
     review::stop(data, top, wid, by);
     let mine: Vec<String> = (records(data, wid).into_iter())
         .filter(|r| {

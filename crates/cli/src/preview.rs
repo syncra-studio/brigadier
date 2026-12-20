@@ -6,6 +6,7 @@
 mod copy;
 mod memory;
 mod pages;
+mod share;
 
 use brigadier_core::{self as core, agent::SESSION};
 use brigadier_frames::{procs, spawn};
@@ -20,18 +21,23 @@ use std::time::{Duration, Instant};
 
 pub(crate) use copy::end_all;
 pub(crate) use pages::serves;
+pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 use pages::url;
 
 pub const HELP: &str = "brigadier preview [--all] [--json]
 brigadier preview <name> [--restart] [--front] [--keychain] [--json] [-- <command>]
-brigadier preview <name> --stop
+brigadier preview <name> --stop | --release
 
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
 stops it, waits till it's gone, then starts <command>, else its last, on the same data; --stop stops
 it and deletes its data; with neither and no command, it says how it is. Alone, it lists your
-previews and the ones other sessions run in your worktree: name, running or not, URL, owner and log;
---all adds every session's running ones. It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
+previews and the ones other sessions run in your worktree (and a worker's lead's running ones):
+name, running or not, URL, owner and log; --all adds every session's running ones.
+Workers share their lead's running test copy in turn instead of starting a second copy (except mockup
+workers). Run `brigadier preview <name>` to take a turn on your lead's running copy, and `--release`
+when done (or it frees when your turn ends); only the lead starts, restarts or stops its copy.
+It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the command so its
 $PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
 log. It stops when your task ends, and its BRIGADIER_DATA goes with it.
 A test copy of Brigadier stays behind your windows unless your shell sets BRIGADIER_BEHIND; --front
@@ -108,12 +114,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         return Ok(v);
     }
     let name = flags.first().filter(|n| !n.starts_with('-'));
-    let valid = |n: &&String| {
-        n.len() <= 40
-            && n.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    };
-    let Some(name) = name.filter(valid) else {
+    let Some(name) = name.filter(|n| valid_name(n.as_str())) else {
         return Err(io::Error::other(
             "Name it: `brigadier preview <name> -- <command>`, a name of letters, digits, - and _.",
         ));
@@ -121,12 +122,15 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     if let Some(odd) = flags[1..].iter().find(|f| {
         !matches!(
             f.as_str(),
-            "--restart" | "--stop" | "--json" | "--front" | "--keychain"
+            "--restart" | "--stop" | "--release" | "--json" | "--front" | "--keychain"
         )
     }) {
         return Err(io::Error::other(format!(
             "`{odd}` isn't an option of `brigadier preview`. `brigadier preview --help` shows its options."
         )));
+    }
+    if let Some(reply) = share::intercept(dir, name, flags, &command)? {
+        return Ok(reply);
     }
     // The short link: no space for a build or a socket path to break on.
     let at = core::background::temp(dir).join("previews");
@@ -162,7 +166,10 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     let reply = |p: &Preview, how: &str| answer(name, p, how, &owner, json);
     // Alive is handed back: a test app may answer on no port at all.
     if let Some(p) = live.filter(|_| !has("--restart") && !has("--stop")) {
-        return Ok(reply(p, "already running, so you have that one"));
+        let mut out = reply(p, "already running, so you have that one");
+        let root = dir.parent().and_then(Path::parent).unwrap_or(dir);
+        share::note_holder(root, dir, name, p, &mut out);
+        return Ok(out);
     }
     // A restart with no command runs the last one again.
     let command = match (command.is_empty(), &was) {
@@ -181,11 +188,13 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         return Err(io::Error::other(why));
     }
     let data = at.join(format!("{name}.data"));
+    let fresh = fs::symlink_metadata(&data).is_err();
     match live {
         Some(p) => stop(p)?,
         // One that ended may have left its daemon: a new copy would talk to that old one.
         None => copy::end_daemon(&data),
     }
+    share::clear_turn(&at, name);
     if has("--stop") || command.is_empty() {
         let how = if live.is_some() {
             "stopped"
@@ -252,9 +261,9 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         std::thread::sleep(Duration::from_millis(200));
     }
     if ended(&p) {
-        let _ = fs::remove_file(&path);
+        let note = copy::failed_start(dir, &data, &path, fresh);
         return Err(io::Error::other(format!(
-            "{name} ended as it started; its log: {}",
+            "{name} ended as it started; its log: {}{note}",
             p.log.display()
         )));
     }
@@ -278,6 +287,12 @@ fn read(path: &Path) -> Option<Preview> {
 
 fn id(dir: &Path) -> String {
     (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
+
+pub(super) fn valid_name(n: &str) -> bool {
+    n.len() <= 40
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Its last port if still free, else the first free one of the session's block (`BRIGADIER_PORT`
@@ -345,13 +360,17 @@ fn mates(dir: &Path) -> Vec<PathBuf> {
 /// `every` anywhere.
 fn list(dir: &Path, every: bool) -> Value {
     let data = dir.parent().and_then(Path::parent).unwrap_or(dir);
-    let others = match every {
+    let me = id(dir);
+    let mut others: Vec<PathBuf> = match every {
         true => (core::ids(data).into_iter())
             .map(|id| core::session_dir(data, &id))
             .filter(|d| d != dir)
             .collect(),
         false => mates(dir),
     };
+    if !every {
+        share::add_lead(dir, &mut others);
+    }
     let mut previews = vec![];
     for (d, own) in
         std::iter::once((dir.to_path_buf(), true)).chain(others.into_iter().map(|d| (d, false)))
@@ -360,8 +379,12 @@ fn list(dir: &Path, every: bool) -> Value {
             let live = !group(&p).is_empty();
             if own || live {
                 let owner = if own { "yours".into() } else { id(&d) };
-                previews.push(json!({"name": name, "state": if live { "running" } else { "not running" },
-                    "url": live.then(|| url(&p)).flatten(), "port": p.port, "owner": owner, "log": p.log, "command": p.command}));
+                let mut item = json!({"name": name, "state": if live { "running" } else { "not running" },
+                    "url": live.then(|| url(&p)).flatten(), "port": p.port, "owner": owner, "log": p.log, "command": p.command});
+                if live && let Some((h, _)) = share::active_holder(data, &d, &name, &p) {
+                    item["holder"] = h.into();
+                }
+                previews.push(item);
             }
         }
     }
@@ -373,26 +396,11 @@ fn list(dir: &Path, every: bool) -> Value {
                 ("running", None) => format!("nothing answers on port {} yet", p["port"]),
                 _ => format!("last `{}`", s("command")),
             };
-            format!(
-                "{}: {} · {at} · {} · log: {}",
-                s("name"),
-                s("state"),
-                s("owner"),
-                s("log")
-            )
+            let used = share::holder_tag(&me, p);
+            format!("{}: {} · {at} · {}{used} · log: {}", s("name"), s("state"), s("owner"), s("log"))
         })
         .collect();
-    let text = match lines.is_empty() {
-        true => format!(
-            "No previews {}. Start one: `brigadier preview <name> -- <command>`.",
-            if every {
-                "anywhere"
-            } else {
-                "in this worktree"
-            }
-        ),
-        false => lines.join("\n"),
-    };
+    let text = if lines.is_empty() { share::empty_list(dir, every) } else { lines.join("\n") };
     json!({"ok": true, "previews": previews, "text": text})
 }
 

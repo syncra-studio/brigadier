@@ -228,6 +228,7 @@ fn archive(
 /// exits only once nothing of its own runs, else the release fails, its terminals untouched.
 fn stop(data: &Path, id: &str, by: &str) -> io::Result<()> {
     let dir = core::session_dir(data, id);
+    crate::preview::release_held(&dir);
     // Fast path for already-archived/idle sessions whose host is dead: prove unowned via
     // `owner.lock` directly without redundant socket connection attempts or release waits.
     let dead = owner::state(data, id) == fold::Owner::Dead;
