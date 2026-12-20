@@ -1,5 +1,5 @@
 //! `pins [add <json> | remove <id> | order <id>...]`: the sidebar's pinned places (app pages, web
-//! pages, notes, sessions, tabs, projects, folders, Settings and Extensions pages, devices and PRs), kept in
+//! pages, notes, sessions, tabs, live folders, Settings and Extensions pages, devices and PRs), kept in
 //! `pins.json` in the data folder across every project. Every change answers the whole list with a
 //! `rev` that only grows so the app reconciles by id.
 
@@ -74,12 +74,7 @@ pub enum Pin {
         target: Option<String>,
         label: String,
     },
-    Project {
-        id: String,
-        project: String,
-        label: String,
-    },
-    /// A folder of chats in a space.
+    /// A live folder of a space; a plain one is never a favorite.
     Folder {
         id: String,
         folder: String,
@@ -112,7 +107,6 @@ impl Pin {
             | Pin::Note { id, .. }
             | Pin::Session { id, .. }
             | Pin::Tab { id, .. }
-            | Pin::Project { id, .. }
             | Pin::Folder { id, .. }
             | Pin::Settings { id, .. }
             | Pin::Device { id, .. }
@@ -127,7 +121,6 @@ impl Pin {
             | Pin::Note { label, .. }
             | Pin::Session { label, .. }
             | Pin::Tab { label, .. }
-            | Pin::Project { label, .. }
             | Pin::Folder { label, .. }
             | Pin::Settings { label, .. }
             | Pin::Device { label, .. }
@@ -153,7 +146,6 @@ impl Pin {
                 "{owner}/{project}/{tab_kind}/{}",
                 target.as_deref().unwrap_or(tab)
             ),
-            Pin::Project { project, .. } => project.clone(),
             Pin::Folder { folder, .. } => folder.clone(),
             Pin::Settings { route, .. } => route.clone(),
             Pin::Device { device, .. } => device.clone(),
@@ -173,6 +165,15 @@ struct Saved {
     rev: u64,
     #[serde(default)]
     pins: Vec<Pin>,
+}
+
+/// As kept: each pin read on its own, so one of a kind no longer made (a project's) goes alone.
+#[derive(Deserialize)]
+struct Kept {
+    #[serde(default)]
+    rev: u64,
+    #[serde(default)]
+    pins: Vec<Value>,
 }
 
 fn defaults() -> Saved {
@@ -330,7 +331,6 @@ fn validate(pin: Pin) -> io::Result<Pin> {
                     }
                     "Tab"
                 }
-                Pin::Project { project, .. } => core::check_id(project).map(|()| "Project")?,
                 Pin::Folder { folder, .. } => core::spaces::check_id(folder).map(|()| "Folder")?,
                 Pin::Settings { route, .. } => {
                     check_place("Settings page", route).map(|()| "Settings")?
@@ -351,17 +351,37 @@ fn read(data: &Path) -> io::Result<Saved> {
     let path = data.join("pins.json");
     match fs::read(&path) {
         Ok(bytes) => {
-            let mut saved: Saved = serde_json::from_slice(&bytes).unwrap_or_else(|_| defaults());
-            saved.pins = saved
+            let Ok(kept) = serde_json::from_slice::<Kept>(&bytes) else {
+                return Ok(defaults());
+            };
+            let live = live_folders(data);
+            let pins = kept
                 .pins
                 .into_iter()
-                .filter_map(|p| validate(p).ok())
+                .filter_map(|p| validate(serde_json::from_value(p).ok()?).ok())
+                .filter(|p| !matches!(p, Pin::Folder { folder, .. } if !live.contains(folder)))
                 .collect();
-            Ok(saved)
+            Ok(Saved {
+                rev: kept.rev,
+                pins,
+            })
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(defaults()),
         Err(e) => Err(e),
     }
+}
+
+/// The live folders' ids: only those are favorites, a plain folder staying in its list.
+fn live_folders(data: &Path) -> Vec<String> {
+    core::spaces::read(data).map_or_else(
+        |_| Vec::new(),
+        |saved| {
+            (saved.folders.into_iter())
+                .filter(|f| f.live.is_some())
+                .map(|f| f.id)
+                .collect()
+        },
+    )
 }
 
 fn save(data: &Path, saved: &Saved) -> io::Result<()> {
@@ -388,10 +408,10 @@ pub(crate) fn drop_session(data: &Path, session: &str) -> io::Result<()> {
     })
 }
 
-/// A removed project's pins go with it: its own, its notes' and its Home tabs'.
+/// A removed project's pins go with it: its notes' and its Home tabs'.
 pub(crate) fn drop_project(data: &Path, project: &str) -> io::Result<()> {
     drop_where(data, |each| match each {
-        Pin::Project { project: id, .. } | Pin::Note { project: id, .. } => id == project,
+        Pin::Note { project: id, .. } => id == project,
         Pin::Tab {
             owner, project: id, ..
         } => owner.is_empty() && id == project,
@@ -429,6 +449,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let raw: Pin = serde_json::from_str(arg(args, 2)?)
                 .map_err(|e| io::Error::other(format!("bad pin: {e}")))?;
             let pin = validate(raw)?;
+            if let Pin::Folder { folder, .. } = &pin
+                && !live_folders(data).contains(folder)
+            {
+                return Err(io::Error::other("Only a live folder can be a favorite."));
+            }
             if let Some(existing) = saved
                 .pins
                 .iter_mut()

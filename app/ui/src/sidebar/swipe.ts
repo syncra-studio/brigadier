@@ -109,7 +109,9 @@ export function useSpaceSwipe(
     anim.pause();
     ref.current = anim;
   };
-  const holdTrack = (p: number) => track.current && holdAnim(trackAnim, track.current, [frameAt(p), frameAt(p)]);
+  // The strip's sides fade only while it slides (theme.css sidebar-slides): at rest, what's in it is crisp to its edges.
+  const sliding = (on: boolean) => track.current?.parentElement?.toggleAttribute("data-sliding", on);
+  const holdTrack = (p: number) => track.current && (sliding(true), holdAnim(trackAnim, track.current, [frameAt(p), frameAt(p)]));
   const springTrack = (fromP: number, toP: number, how: Spring | null) => {
     const tr = track.current;
     if (!tr) return;
@@ -119,6 +121,8 @@ export function useSpaceSwipe(
       ? tr.animate([to, to], { duration: 0, fill: "forwards" })
       : tr.animate([frameAt(fromP), to], { ...spring(how), fill: "forwards" });
     trackAnim.current = run;
+    sliding(true);
+    run.onfinish = () => trackAnim.current === run && sliding(false);
   };
   const pullBand = (damped: number) => {
     const el = band.current;

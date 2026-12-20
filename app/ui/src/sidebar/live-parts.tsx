@@ -10,6 +10,7 @@ import { Clock } from "../icons/source";
 import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
 import { stepIn } from "./row";
 import { foldLive, openLive } from "./spaces";
+import { store } from "../onboarding/api";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import type { Live } from "../../../shared/spaces";
 
@@ -149,6 +150,9 @@ export function usePeek(open: boolean, onToggle: () => void) {
 /** The folders that have shown by themselves before, `kind:space`: only a first time opens one. */
 const SEEN = "sidebar.liveSeen";
 
+/** The folders that show by themselves now, each `kind:space`: the Pinned header counts them. */
+export const autoShown = store<string[]>([]);
+
 /**
  * A folder no one made, there by itself in `space` while `shown`: it can't be moved or renamed. Folded unless it just came
  * for the first time; folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
@@ -173,6 +177,11 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
     }
     glideSoon();
   }, [shown, ready, key]);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    autoShown.set([...autoShown.get(), key]);
+    return () => autoShown.set(autoShown.get().filter((each) => each !== key));
+  }, [shown, key]);
   return (
     shown && (
       <section aria-label={title} className="flex flex-col">

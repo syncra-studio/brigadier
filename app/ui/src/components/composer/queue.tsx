@@ -7,6 +7,7 @@ import { ArrowCurvedRight, ArrowUp, ChevronUpDown, DotsHorizontal, EditPencil, P
 import { Terminal } from "../../icons/thread";
 import { Button } from "../button";
 import { cx } from "../cx";
+import { grab } from "../grab";
 import { ErrorLine } from "../error-line";
 import { TooltipIconButton } from "../icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../menu";
@@ -77,7 +78,9 @@ export function QueueCard({
         </div>
       )}
       <DragDropProvider
+        onDragStart={() => grab(true)}
         onDragEnd={({ operation, canceled }) => {
+          grab(false);
           const { source } = operation;
           // A press focuses the grip, which keeps it up; let it go unless the keyboard put focus there.
           const grip = document.activeElement;

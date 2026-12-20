@@ -43,6 +43,7 @@ import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
 import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
+import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { spaceGround, spaceScheme, useSystemLight } from "./sidebar/space-mark";
@@ -390,17 +391,20 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const rows = use(RowsHere);
   // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
   useEffect(() => void (settled && space !== kept && setSpaceHere(space)), [settled, space, kept]);
-  // Opening a chat in another space goes to it, and its space keeps it; Home between, the same chat again goes too.
+  // Opening a chat in another space goes to it, and its space keeps it; Home between, the same chat again goes too. A
+  // favorite is every space's: the space stays.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);
+  const favorite = usePins().some((pin) => pin.kind === "session" && pin.session === active);
   useEffect(() => {
     if (!active) followed.current = null;
     if (!activeRow || followed.current === activeRow.id) return;
     followed.current = activeRow.id;
+    if (favorite) return;
     const its = seen.ofRow(activeRow);
     keepLeft(its, { chat: activeRow.id });
     if (its !== space) setSpaceHere(its);
-  }, [active, activeRow, space, seen]);
+  }, [active, activeRow, space, seen, favorite]);
   // Home, and the draft picked on it, is what this space shows.
   const { project } = useHomeDraft();
   const home = active === null;

@@ -19,7 +19,7 @@ import { LabelAsk } from "./labels";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
-import { Pins } from "./pins";
+import { Pins, usePins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
@@ -135,10 +135,13 @@ export function AppSidebar({
   }, [shown, projects, leaving]);
   // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
   // view a run that needs you too.
+  // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
+  const pins = usePins();
   const slides = useMemo<Space[]>(() => {
     const listed = everyProject.map((each) => each.project!);
-    return spaceSlides(draft ? [...seen.list, draft] : seen.list, shown ?? NO_ROWS, listed, seen);
-  }, [shown, everyProject, seen, draft]);
+    const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
+    return spaceSlides(draft ? [...seen.list, draft] : seen.list, (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id)), listed, seen);
+  }, [shown, everyProject, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
   const editing = edited !== null && space === edited.id;

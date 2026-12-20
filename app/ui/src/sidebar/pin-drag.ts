@@ -2,21 +2,22 @@ import type { DragEvent } from "react";
 
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
 import { view } from "../daemon";
-import { FOLDER_DRAG, heldFolder, heldProject, PROJECT_DRAG } from "./drop";
+import { FOLDER_DRAG, heldFolder } from "./drop";
+import { land } from "./motion";
 import { orderPins, pinPlace, unpin } from "./pin-store";
 import { held, ROW_DRAG } from "./row";
 import { useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 
-// The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat, project or folder brought in, one taken out.
+// The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat or live folder brought in, one taken out.
 
 const PIN_DRAG = "application/x-brigadier-pin";
 // The tiles that stand for something in a space, which a drag out of the grid onto its list stops being favorites.
-const OUT = new Set<Pin["kind"]>(["session", "project", "folder"]);
-/** The tile held while it can be dragged out: its pin's id, else "". */
-const heldPin = { id: "" };
+const OUT = new Set<Pin["kind"]>(["session", "folder"]);
+/** The tile held while it can be dragged out: its pin's id, else "", and its row in the space showing. */
+const heldPin = { id: "", home: "" };
 
-/** A space's list's part in a tile's drag out: a chat, project or folder tile let go there stops being a favorite. */
+/** A space's list's part in a tile's drag out: a chat or live folder tile let go there stops being a favorite, and lands on its row. */
 export const pinOut = {
   onDragOver: (event: DragEvent) => {
     if (!heldPin.id || !event.dataTransfer.types.includes(PIN_DRAG)) return;
@@ -27,12 +28,14 @@ export const pinOut = {
     if (!heldPin.id || !event.dataTransfer.types.includes(PIN_DRAG)) return;
     event.preventDefault();
     unpin(heldPin.id);
+    const home = heldPin.home;
+    land(() => document.querySelector<HTMLElement>(home), event);
     heldPin.id = "";
   },
 };
 
 /**
- * A tile dragged to its place among them (tile-drag.ts). A chat, project or folder held over the grid comes in the same
+ * A tile dragged to its place among them (tile-drag.ts). A chat or live folder held over the grid comes in the same
  * way, a new tile or its own lifted; one of the grid's own of those held off the grid leaves its slot.
  */
 export function usePinDrag(pins: Pin[]) {
@@ -44,8 +47,7 @@ export function usePinDrag(pins: Pin[]) {
       const row = view.rows?.find((each) => each.id === held.id);
       return row ? { kind: "session", session: row.id, label: row.title } : null;
     }
-    if (types.includes(PROJECT_DRAG)) return heldProject.id ? { kind: "project", project: heldProject.id, label: heldProject.name } : null;
-    const folder = types.includes(FOLDER_DRAG) ? spaces.folders.find((each) => each.id === heldFolder.id) : undefined;
+    const folder = types.includes(FOLDER_DRAG) ? spaces.folders.find((each) => each.id === heldFolder.id && each.live) : undefined;
     return folder ? { kind: "folder", folder: folder.id, label: folder.name } : null;
   };
 
@@ -68,7 +70,11 @@ export function usePinDrag(pins: Pin[]) {
         return place && { id, at: pins.length, item: { ...place, id } as Pin };
       },
       leaves: (pin) => OUT.has(pin.kind),
-      hold: (pin) => (heldPin.id = pin && OUT.has(pin.kind) ? pin.id : ""),
+      hold: (pin) => {
+        heldPin.id = pin && OUT.has(pin.kind) ? pin.id : "";
+        const row = pin?.kind === "session" ? `[data-row-id="${CSS.escape(pin.session)}"]` : pin?.kind === "folder" ? `[data-folder-id="${CSS.escape(pin.folder)}"] [data-nav-row]` : "";
+        heldPin.home = row && `[data-sidebar="sidebar"] [data-space-active] ${row}`;
+      },
     },
   );
 }

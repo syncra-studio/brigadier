@@ -13,7 +13,7 @@ import type { SessionRow } from "./words";
 import { flagValue, SCHEDULE_WORDS } from "../../../shared/scheduled";
 import type { Folder, Live } from "../../../shared/spaces";
 
-export { Count, Drawer, LiveIcon, WaitsMark } from "./live-parts";
+export { autoShown, Count, Drawer, LiveIcon, WaitsMark } from "./live-parts";
 export { SessionPullsFolder } from "./live-pulls";
 export { keepRuns, ScheduledFolder } from "./live-scheduled";
 

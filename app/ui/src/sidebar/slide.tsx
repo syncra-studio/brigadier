@@ -1,30 +1,44 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
+import { NavRow } from "../components/nav";
+import { RowAction } from "../components/row-action";
 import { Skeleton } from "../components/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { FolderPlus, Plus } from "../icons";
 import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
-import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned } from "../../../shared/sidebar";
-import type { DropZone } from "./drop";
-import { FolderItem } from "./folders";
-import { ScheduledFolder, SessionPullsFolder } from "./live";
+import { openAddProject } from "../projects/store";
+import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned, SECTIONS, visible } from "../../../shared/sidebar";
+import { type DropZone, FOLDER_DRAG, type Level, PROJECT_DRAG, useDragEnd } from "./drop";
+import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
+import { autoShown, ScheduledFolder, SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
-import { nameOf, PinsLine, SectionLabel, type Space } from "./space";
+import { ROW_DRAG } from "./row";
+import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import { newSpace, type Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
- * One slide of the sidebar's track, a space's: New chat, its pinned (chats, whole projects and folders) over the Pins
- * line, its Scheduled, Pull requests and folders, then the rest of its chats as its view has them: the Inbox view by what
- * needs you, works and is quiet, or the Projects view with Chats and each project a group. Snoozed stands at the foot.
+ * One slide of the sidebar's track, a space's: New chat; Pinned, its live folders (Scheduled, Pull requests and those
+ * kept) then its pinned chats, whole projects and folders; then the rest of its chats as its view has them: the Projects
+ * view under its Projects header, its folders, Chats and each project a group; the Inbox view its folders, then by what
+ * needs you, works and is quiet (Recents). Snoozed comes last, at the foot while the list is short. Each header folds
+ * what's under it, per space.
  */
 
 export type Pinned = SharedPinned<SessionRow, Project>;
 export type Lay = SharedLay<SessionRow, Project>;
 
-/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts). */
-export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => layOut(each, active, more, seen);
+/** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, as Pinned draws them. */
+export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => {
+  const laid = layOut(each, active, more, seen);
+  const live = new Set(visible(laid.folders.filter((entry) => entry.folder.live), active));
+  return live.size > 0 ? { ...laid, order: [...live, ...laid.order.filter((row) => !live.has(row))] } : laid;
+};
+
+const folderList = (entries: FolderEntry[], level: Omit<LevelProps, "project" | "zone">) => entries.map((entry) => <FolderItem key={entry.folder.id} entry={entry} depth={0} {...level} />);
 
 export function Slide({ each, laid, here, slides, active, loading, row, zone }: {
   each: Space;
@@ -42,6 +56,12 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
   const only = slides.length === 1;
   const level = { space: each.id, active, row, drop };
   const onNewSpace = () => newSpace(slides.flatMap((slide) => (slide.space ? [slide.space] : [])));
+  const projectsView = each.space?.view === "projects";
+  const [projectsFolded, foldProjects] = useFold(`projects:${each.id}`);
+  const [recentsFolded, foldRecents] = useFold(`recents:${each.id}`);
+  const [snoozedFolded, foldSnoozed] = useFold(`snoozed:${each.id}`);
+  const restFolded = projectsView && projectsFolded;
+  const plain = folders.filter((entry) => !entry.folder.live);
   return (
     <SpaceContextMenu
       space={each.space}
@@ -56,49 +76,115 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
           <>
             <NewChatRow space={each.id} />
             <SpacesHint only={only} name={nameOf(each)} />
-            {/* With none pinned, a thin place between its neighbours to drop the first. */}
-            <ul {...drop("pin", [], true, () => true, undefined, pinned)} className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && "-my-1 min-h-2")}>
-              {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
-              {pinned.map((item, at) =>
-                "row" in item ? (
-                  row(item.row, true)
-                ) : "group" in item ? (
-                  <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} {...level} />
-                ) : (
-                  <FolderItem key={item.id} entry={item.folder} depth={0} {...level} />
-                ),
-              )}
-            </ul>
-            {pinned.length > 0 && <PinsLine pinned={pinned} />}
-            <ScheduledFolder space={each.id} active={active} row={row} />
-            <SessionPullsFolder space={each.id} here={here} />
-            {folders.length > 0 && (
-              <ul {...drop("folders", [], false, () => true, { parent: null, entries: folders, space: each.id })} className="sidebar-drop flex shrink-0 flex-col gap-px">
-                {folders.map((entry) => (
-                  <FolderItem key={entry.folder.id} entry={entry} depth={0} {...level} />
-                ))}
+            <PinnedPart here={here} pinned={pinned} live={folders.filter((entry) => entry.folder.live)} {...level} />
+            {projectsView && (
+              <>
+                <SectionHead tall label="Projects" open={!projectsFolded} onFold={foldProjects} end={<AddProject space={each.id} />} />
+                {!projectsFolded && !each.projects?.length && (
+                  <NavRow className="shrink-0 text-faint-foreground hover:text-foreground" onClick={() => openAddProject("", each.id)}>
+                    <FolderPlus />
+                    Add project
+                  </NavRow>
+                )}
+              </>
+            )}
+            {plain.length > 0 && !restFolded && (
+              <ul {...drop("folders", [], false, () => true, { parent: null, entries: plain, space: each.id })} className="sidebar-drop flex shrink-0 flex-col gap-px">
+                {folderList(plain, level)}
               </ul>
             )}
-            <Groups groups={groups} {...level} under={(project) => <AddStrip project={project} />}>
+            <Groups groups={restFolded ? [] : groups} {...level} under={(project) => <AddStrip project={project} />}>
               {sections.map(([title, items]) => items.length > 0 && (
                 <section key={title}>
-                  <SectionLabel>{title}</SectionLabel>
-                  <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
-                    {items.map((item) => row(item, true))}
-                  </ul>
+                  {title === SECTIONS.quiet ? <SectionHead label="Recents" open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
+                  {!(title === SECTIONS.quiet && recentsFolded) && (
+                    <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
+                      {items.map((item) => row(item, true))}
+                    </ul>
+                  )}
                 </section>
               ))}
             </Groups>
+            {/* Last, at the foot while the list is short, else after the list's drop room. */}
+            {snoozed.length > 0 && (
+              <section className="mt-auto shrink-0">
+                <SectionHead label="Snoozed" open={!snoozedFolded} count={snoozed.length} onFold={foldSnoozed} />
+                {!snoozedFolded && <ul className="flex flex-col gap-px">{snoozed.map((item) => row(item, true))}</ul>}
+              </section>
+            )}
           </>
         )}
       </div>
-      {snoozed.length > 0 && (
-        <section className="hide-scrollbar max-h-1/3 shrink-0 overflow-y-auto">
-          <SectionLabel>Snoozed</SectionLabel>
-          <ul className="flex flex-col gap-px">{snoozed.map((item) => row(item, true))}</ul>
-        </section>
-      )}
     </SpaceContextMenu>
+  );
+}
+
+/** Whether a chat, project or folder is held now, which the pinned take. */
+function useHolding() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    // A frame after it starts: the list changing under it as it starts would end it.
+    const start = (event: DragEvent) => event.dataTransfer?.types.some((type) => type === ROW_DRAG || type === PROJECT_DRAG || type === FOLDER_DRAG) && setTimeout(() => setOn(true));
+    addEventListener("dragstart", start);
+    return () => removeEventListener("dragstart", start);
+  }, []);
+  useDragEnd(on, () => setOn(false));
+  return on;
+}
+
+/**
+ * Pinned: its header, then its live folders (Scheduled, Pull requests, those kept), then its pinned chats, whole projects
+ * and folders. With nothing in it the header hides, and shows with a row's room to drop in only while something's held.
+ */
+function PinnedPart({ here, pinned, live, ...level }: Omit<LevelProps, "project" | "zone"> & { here: boolean; pinned: Pinned[]; live: FolderEntry[] }) {
+  const { space, active, row, drop } = level;
+  const [folded, fold] = useFold(`pinned:${space}`);
+  const auto = autoShown.use().filter((key) => key.slice(key.indexOf(":") + 1) === space).length;
+  const holding = useHolding();
+  const count = pinned.length + live.length + auto;
+  const open = !folded || count === 0;
+  const kept: Level = { parent: null, entries: live, space };
+  return (
+    <>
+      {(count > 0 || holding) && <SectionHead label="Pinned" open={open} count={count} onFold={fold} menu={<UnpinAll pinned={pinned} />} />}
+      <div className={cx("flex shrink-0 flex-col gap-px", !open && "hidden")}>
+        <ScheduledFolder space={space} active={active} row={row} />
+        <SessionPullsFolder space={space} here={here} />
+        {live.length > 0 && (
+          <ul {...drop("folders:live", [], false, () => true, kept)} className="sidebar-drop flex shrink-0 flex-col gap-px">
+            {folderList(live, level)}
+          </ul>
+        )}
+        {/* With none pinned, a thin place between its neighbours to drop the first; with nothing here, a row's room while something's held. */}
+        <ul
+          {...drop("pin", [], true, () => true, undefined, pinned)}
+          className={cx("sidebar-drop flex shrink-0 flex-col gap-px", pinned.length === 0 && (count === 0 && holding ? "min-h-nav-row rounded-row border border-dashed border-border" : "-my-1 min-h-2"))}
+        >
+          {/* A pinned project keeps a gap from a chat or folder after it; two projects share one. */}
+          {pinned.map((item, at) =>
+            "row" in item ? (
+              row(item.row, true)
+            ) : "group" in item ? (
+              <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} {...level} />
+            ) : (
+              <FolderItem key={item.id} entry={item.folder} depth={0} {...level} />
+            ),
+          )}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** The Projects header's +, pointed at: Add project, to this space. */
+function AddProject({ space }: { space: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<RowAction thread aria-label="Add project" onClick={() => openAddProject("", space)} />}>
+        <Plus />
+      </TooltipTrigger>
+      <TooltipContent side="right">Add project</TooltipContent>
+    </Tooltip>
   );
 }
 

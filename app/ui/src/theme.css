@@ -120,6 +120,13 @@
   --color-fill-subtle: rgb(255 255 255 / 5.2%);
   --color-fill: rgb(255 255 255 / 7.8%);
   --color-fill-hover: rgb(255 255 255 / 12%);
+  /* The sidebar's favorites and rows, Dia's (owner's OK): a tile and hovered; a row hovered, and selected with its
+     top line. */
+  --color-sidebar-tile: rgb(255 255 255 / 7.5%);
+  --color-sidebar-tile-hover: rgb(255 255 255 / 11%);
+  --color-sidebar-row-hover: rgb(255 255 255 / 13.5%);
+  --color-sidebar-row-on: rgb(255 255 255 / 15.5%);
+  --color-sidebar-row-on-line: rgb(255 255 255 / 28%);
   /* The old feedback note's field. */
   --color-feedback-field: color-mix(in oklab, var(--color-muted) 60%, transparent);
   /* Ghost active; a toolbar's and the strip's idle icons. */
@@ -587,6 +594,8 @@
   --shadow-tooltip: 0 8px 18px oklch(0 0 0 / 25%);
   --shadow-find: 0 0 0 0.5px oklch(1 0 0 / 8.2%), 0 8px 16px -4px oklch(0 0 0 / 12%);
   --shadow-thumb: 0 1px 2px oklch(0 0 0 / 20%);
+  /* A favorite or row held in a drag (owner's OK). */
+  --shadow-sidebar-held: 0 8px 20px rgb(0 0 0 / 35%);
   /* A mockup's floating note box and a pin's white ring (the old app's). */
   --shadow-mockup-control: 0 0 0 1px oklch(1 0 0 / 6%), 0 4px 16px oklch(0 0 0 / 20%);
   --shadow-mockup-pin: 0 0 0 1px oklch(1 0 0);
@@ -820,6 +829,12 @@
   --color-fill-subtle: rgb(0 0 0 / 4%);
   --color-fill: rgb(0 0 0 / 6%);
   --color-fill-hover: rgb(0 0 0 / 9%);
+  --color-sidebar-tile: rgb(0 0 0 / 5.5%);
+  --color-sidebar-tile-hover: rgb(0 0 0 / 8%);
+  --color-sidebar-row-hover: rgb(255 255 255 / 18%);
+  --color-sidebar-row-on: rgb(255 255 255 / 30%);
+  --color-sidebar-row-on-line: rgb(255 255 255 / 75%);
+  --shadow-sidebar-held: 0 8px 20px rgb(0 0 0 / 14%);
   --color-fill-active: rgb(0 0 0 / 12%);
   --color-fill-faint: rgb(0 0 0 / 2.5%);
   --color-toolbar-foreground: rgb(0 0 0 / 52%);
@@ -1232,7 +1247,7 @@
   visibility: hidden;
 }
 /* Its Cursor and PreventSelection plugins' rules, which it applies only while a drag is on; the tab strip's too. */
-:root:has([data-dnd-dragging], .tab-scroll > [data-held]) * {
+:root[data-grabbing] * {
   cursor: grabbing !important;
   user-select: none !important;
 }
@@ -1286,7 +1301,7 @@
 /* What starts a composer menu's list: its first heading, 4px under the edge [D332]. */
 @custom-variant list-top (:where([data-slot="composer-menu-list"] > :first-child) &);
 /* Recording with nothing typed: the card's other rows step aside for the mic's, one pill [D163]. */
-@custom-variant pill-only (&:has([data-pill]) > :not([data-slot="composer-footer"]));
+@custom-variant pill-only (&[data-pill] > :not([data-slot="composer-footer"]));
 /* The composer rail, while a menu (`@`, `/`, +) covers it from the card below. */
 @custom-variant menu-over (:where([data-slot="composer"]:has([data-slot="composer-menu"][data-side="top"])) &);
 
@@ -2255,34 +2270,25 @@
   background-color: var(--color-fill);
   font-size: var(--text-xs);
 }
-/* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
-   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
-   tile to its slot. */
+/* The favorites under the pill (data-count tiles), as Dia's: 41 tall, none under 41 wide, 6 apart; as many to a row
+   as fit, in rows as even as they go (6 are 3 and 3, 7 are 4 and 3, 11 are 4, 4 and 3), the last row from the start
+   at the same width. sidebar/tile-drag.ts moves each tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
   flex-wrap: wrap;
-  gap: calc(var(--spacing) * 2);
+  gap: 6px;
   container-type: inline-size;
   /* The column's gap above it (sidebar.tsx gap-2.5) is its own, so a drop there stays on it as it grows. */
   margin-top: calc(var(--spacing) * -2.5);
   padding-top: calc(var(--spacing) * 2.5);
   & > * {
-    --tiles-most: 4;
+    --tiles-most: max(1, round(down, (100cqw + 6px) / 47px, 1));
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
-    --tiles-slot: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
+    --tiles-slot: calc((100cqw - (var(--tiles-across) - 1) * 6px) / var(--tiles-across));
     flex: none;
     width: var(--tiles-slot);
-    @container (width < 13.25rem) {
-      --tiles-most: 3;
-    }
-    @container (width < 9.8125rem) {
-      --tiles-most: 2;
-    }
-    @container (width < 6.375rem) {
-      --tiles-most: 1;
-    }
   }
   /* With none shown, still a place to drop one: the gap above, and none below. */
   &:not(:has(> :not([hidden]))) {
@@ -2301,10 +2307,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(var(--spacing) * 9);
+  height: 41px;
   padding-inline: var(--spacing);
-  border-radius: var(--radius-surface);
-  background-color: var(--color-fill);
+  border-radius: 10px;
+  background-color: var(--color-sidebar-tile);
   color: var(--color-strip-foreground);
   cursor: pointer;
   /* Pressed, it springs (sidebar/motion.ts press). */
@@ -2317,12 +2323,20 @@
     height: var(--spacing-icon-lg);
   }
   &:hover {
-    background-color: var(--color-fill-hover);
+    background-color: var(--color-sidebar-tile-hover);
     color: var(--color-foreground);
   }
+  /* Open, its space's tint lit ([data-tint]), else (no tint, or none at intensity 0) a selected row's fill; hovered, a
+     row's hover wash over it. */
   &[aria-current="page"] {
-    background-color: var(--color-fill-active);
+    background-color: var(--tint-lit, var(--color-sidebar-row-on));
     color: var(--color-foreground);
+    [data-intensity="0"] & {
+      background-color: var(--color-sidebar-row-on);
+    }
+    &:hover {
+      background-image: linear-gradient(var(--color-sidebar-row-hover), var(--color-sidebar-row-hover));
+    }
   }
   &:focus-visible {
     @apply focus-ring;
@@ -2352,42 +2366,13 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Unpin on the pinned's line (iKtFT): hovered, its arrow lifts. */
-@utility sidebar-clear {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing);
-  color: var(--color-faint-foreground);
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition: color var(--duration-sidebar-clear);
-  & > svg {
-    transition: transform var(--duration-sidebar-clear) var(--ease-sidebar-quick);
-  }
-  &:hover:not(:disabled) {
-    color: var(--color-foreground);
-    & > svg {
-      transform: translateY(-2px);
-    }
-  }
-  &:disabled {
-    cursor: default;
-  }
-  &:focus-visible {
-    @apply focus-ring;
-  }
+/* The sidebar's rows in Dia's colours: hovered (or its menu open), and selected with a light top line. */
+[data-sidebar="sidebar"] :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
+  background-color: var(--color-sidebar-row-hover);
 }
-/* Cancel and Unpin, once the line asks in its place. */
-@utility sidebar-clear-answer {
-  padding-inline: var(--spacing);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  &:hover {
-    background: var(--color-fill-hover);
-  }
-  &:focus-visible {
-    @apply focus-ring;
-  }
+[data-sidebar="sidebar"] [data-nav-row]:is([aria-current="page"], [data-active]) {
+  background-color: var(--color-sidebar-row-on);
+  box-shadow: inset 0 0.5px 0 var(--color-sidebar-row-on-line);
 }
 /* A session row's Pin and Archive spring as they're pressed (sidebar/motion.ts press), in place of the kit's press. */
 [data-sidebar="sidebar"] [data-row-id] > div > button {
@@ -2431,9 +2416,12 @@
     background-color: var(--color-foreground);
   }
 }
-/* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
+/* The spaces' strip, faded across its side margins while it slides (sidebar/swipe.ts): a slide's words going by fade
+   out, not stop mid-word; at rest, crisp to its edges. */
 @utility sidebar-slides {
-  mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
+  &[data-sliding] {
+    mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
+  }
 }
 /* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as --held-x/y. */
 @utility sidebar-held {
@@ -3140,7 +3128,7 @@
     }
   }
   /* Chat's mark, in its icon's place. */
-  .session-tab:has(> [data-slot="tab-mark"]) {
+  .session-tab[data-marked] {
     & > [role="tab"] > :first-child,
     & > .tab-project-settings {
       visibility: hidden;

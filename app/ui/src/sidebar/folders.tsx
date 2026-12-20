@@ -250,7 +250,7 @@ function FolderMenuItems({ folder, entry, live }: { folder: Folder; entry: Folde
         {folder.pinned ? <Unpin /> : <Pin />}
         {folder.pinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
-      <PinMenuItem place={{ kind: "folder", folder: folder.id, label: folder.name }} />
+      {folder.live && <PinMenuItem place={{ kind: "folder", folder: folder.id, label: folder.name }} />}
       <DropdownMenuItem onClick={() => namingFolder.set(folder.id)}>
         <Pencil />
         Rename

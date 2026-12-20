@@ -15,7 +15,7 @@ import type { Folder } from "../../../shared/spaces";
  * Where a dragged row drops within the space showing: among the pinned (`pinned`) it's pinned there, in a list it's placed
  * there, unpinned (iKtFT); a line shows where. A list takes the rows `takes` says (a group its project's, the loose list
  * those without one, a folder those it may hold), else only its own: the Inbox's sections keep theirs. A space's folders
- * (the zone "folders") and what's in one (`level`) take folders too: held over a folder's middle, the folder lights and
+ * (the zones "folders" and "folders:live", its kept live ones) and what's in one (`level`) take folders too: held over a folder's middle, the folder lights and
  * takes what drops; at its top or bottom, the line goes beside it, for a chat only inside a folder. The pinned take a
  * space's projects and folders as well, and the groups below anything pinned back, unpinned, to its own place, and what's
  * in a folder out of it (its list may be closed, or gone while all it held is elsewhere).
@@ -104,7 +104,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;
       if (types.includes(FOLDER_DRAG) && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
       const inside = event.currentTarget.closest(`[data-folder-id="${CSS.escape(heldFolder.id)}"]`);
-      const fits = level?.parent ? level.parent.project === heldFolder.project : zone === "folders";
+      const fits = level?.parent ? level.parent.project === heldFolder.project : zone.startsWith("folders");
       return level && fits && types.includes(FOLDER_DRAG) && heldFolder.space === level.space && !inside ? heldFolder.id : null;
     };
     return {
@@ -119,7 +119,7 @@ export function useDropZones(all: SessionRow[]): DropZone {
         if (grab.el?.contains(event.target as Node)) return show(null);
         const row = event.dataTransfer.types.includes(ROW_DRAG) ? all.find((each) => each.id === id) : undefined;
         // A chat goes in one of the space's folders, never between them.
-        const among = row && zone === "folders";
+        const among = row && zone.startsWith("folders");
         const head = (event.target as Element).closest<HTMLElement>("[data-folder-head]");
         const folder = head?.parentElement;
         const into = folder?.parentElement === event.currentTarget && folder.dataset.live === undefined ? folderAt(folder.dataset.folderId) : undefined;

@@ -18,6 +18,7 @@ import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import type { ModelGroup } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
+import { grab } from "../components/grab";
 import { ErrorLine } from "../components/error-line";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
@@ -153,7 +154,9 @@ export function Jobs({
       >
         <SettingsCard className="settings-rows-flush" data-slot="jobs">
           <DragDropProvider
+            onDragStart={() => grab(true)}
             onDragEnd={({ operation, canceled }) => {
+              grab(false);
               const { source } = operation;
               const raw = String(source?.id ?? "");
               const id = raw.startsWith("job:") ? raw.slice(4) : raw;

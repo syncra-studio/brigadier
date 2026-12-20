@@ -1,4 +1,4 @@
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
@@ -13,7 +13,7 @@ import { showProject } from "../projects/store";
 import { prName, prPageHash, prPageOf } from "../pull-requests/route";
 import { settingsPage } from "../settings/pages";
 import { tabName } from "../shell/other-tab";
-import { ProjectBadge } from "./row";
+import { ProjectBadge, SidebarMark } from "./row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemonProjects, useDaemonSpaces, useRow, useRows } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
@@ -30,10 +30,12 @@ import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
 import { usePinDrag } from "./pin-drag";
 import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
+import { heldAs } from "./held";
 import { SPRINGS, spring } from "./motion";
 import { pinPlace, unpin, usePins, usePinsFromRust } from "./pin-store";
 import { openFolder, useSpaces } from "./spaces";
-import type { SessionRow } from "./words";
+import { type SessionRow, useStatusWords } from "./words";
+import { useMark } from "../session/turn";
 
 export * from "./pin-store";
 export { PageChip } from "./pins-look";
@@ -71,12 +73,25 @@ function WebFavicon({ src, className, fallback }: { src: string | null | undefin
   return <img src={src} alt="" className={className ?? "sidebar-tile-favicon"} onError={() => setFailed(src)} />;
 }
 
+/** A chat tile's mark while it runs or needs you, the row's own, in the tile's top end corner. */
+function TileMark({ row, active }: { row: SessionRow; active: boolean }) {
+  const mark = useMark(row, active);
+  const words = useStatusWords(row);
+  if (mark !== "working" && mark !== "needs" && mark !== "amber") return null;
+  return (
+    <span className="absolute top-0.5 end-0.5 flex">
+      <SidebarMark mark={mark} label={words ?? ""} row={row} />
+    </span>
+  );
+}
+
 /** A count springs in as it comes. */
 const popIn = (el: HTMLElement | null) => void el?.animate([{ opacity: 0, scale: 0.1 }, { opacity: 1, scale: 1 }], spring(SPRINGS.count));
 
 function PinTile({
   pin,
   lit,
+  active,
   liveIcon,
   lifted,
   hidden,
@@ -85,6 +100,7 @@ function PinTile({
 }: {
   pin: Pin;
   lit: boolean;
+  active: string | null;
   liveIcon: string | null;
   lifted: boolean;
   hidden: boolean;
@@ -119,10 +135,6 @@ function PinTile({
   } else if (pin.kind === "tab") {
     fullLabel = pin.label;
     icon = tabIcon(pin.tabKind, pin.label);
-  } else if (pin.kind === "project") {
-    const project = projects?.find((each) => each.id === pin.project);
-    fullLabel = project?.name || pin.label;
-    icon = <ProjectBadge id={pin.project} name={fullLabel} icon={project?.icon} colour={project?.colour} size="size-icon-lg text-badge" />;
   } else if (pin.kind === "folder") {
     const folder = folders.find((each) => each.id === pin.folder);
     fullLabel = folder?.name || pin.label;
@@ -152,6 +164,7 @@ function PinTile({
           <TooltipTrigger render={<button type="button" aria-label={fullLabel} aria-current={lit ? "page" : undefined} className="sidebar-tile w-full" onClick={onOpen} />}>
             {icon}
             {count > 0 && <span ref={popIn} className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
+            {row && <TileMark row={row} active={active === row.id} />}
           </TooltipTrigger>
           <TooltipContent side="bottom">{fullLabel}</TooltipContent>
         </Tooltip>
@@ -167,21 +180,21 @@ function PinTile({
 }
 
 /**
- * The sidebar's pinned places: rows of at most 4 that fill the width. Places come in by drag (pin-drag.ts), ⌘K or a
+ * The sidebar's favorites: as many to a row as fit, filling the width. Places come in by drag (pin-drag.ts), ⌘K or a
  * context menu.
  */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
   const every = { rows: useRows(), projects: useDaemonProjects(), folders: useDaemonSpaces().folders };
   const spaces = useSpaces();
-  // A pin to a session, project or folder that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
+  // A pin to a session, project or live folder that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
   const pins = usePins().filter((pin) =>
     pin.kind === "session" || (pin.kind === "tab" && pin.owner)
       ? !every.rows || every.rows.some((row) => row.id === (pin.kind === "session" ? pin.session : pin.owner))
-      : pin.kind === "project" || ((pin.kind === "note" || pin.kind === "tab") && pin.project)
+      : (pin.kind === "note" || pin.kind === "tab") && pin.project
         ? !every.projects || every.projects.some((project) => project.id === pin.project)
         : pin.kind === "folder"
-          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder)
+          ? !every.folders || spaces.folders.some((folder) => folder.id === pin.folder && folder.live)
           : true,
   );
   const hash = useHash();
@@ -227,8 +240,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
     if (pin.kind === "note") return activeNote !== null && activeNote.project === pin.project && activeNote.note === pin.note;
     if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
     if (pin.kind === "tab") return frontTab !== undefined && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
-    // A project's Home, as Home is Chats'.
-    if (pin.kind === "project") return hash === "" && !frontTab && homeProject === pin.project;
     if (pin.kind === "settings") return extensionRoute === pin.route;
     if (pin.kind === "pr") return frontPr?.toLowerCase() === pin.ref.toLowerCase();
     return false;
@@ -252,7 +263,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
         else if (pin.tabKind === "file" && pin.target) openFile(at, pin.target, { preview: false });
         else openTab(at, pin.tabKind as TabKind, pin.target);
       });
-    } else if (pin.kind === "project") (newSession(pin.project), showProject(pin.project, false));
+    }
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
     else if (pin.kind === "folder") {
@@ -265,6 +276,8 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   };
 
   const { nav, lift, laid, out, zone, tileDrag } = usePinDrag(pins);
+  // What's held wears a tile's shape over the grid and a row's off it (held.tsx).
+  useLayoutEffect(() => heldAs.set(lift ? (lift.at < 0 ? "row" : "tile") : null), [lift]);
 
   const liveIconOf = (url: string): string | null => {
     const origin = originOf(url);
@@ -278,7 +291,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   };
 
   // What's in front, each offered once till it's pinned: the front tab's page, note or tab, the PR, extension or
-  // device shown, the session and its project, then the app page.
+  // device shown, the session, then the app page.
   const offers: Offer[] = [];
   if (frontWebUrl && /^https?:\/\//i.test(frontWebUrl)) {
     const label = frontBrowser?.title?.trim() || shownAddress(frontWebUrl, false);
@@ -299,8 +312,6 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   if (inTabsView && devices.views.active && deviceName) offers.push(offerOf({ kind: "device", device: devices.views.active, label: deviceName }, deviceName));
   const frontRow = active ? rows?.find((row) => row.id === active) : undefined;
   if (inTabsView && frontRow) offers.push(offerOf({ kind: "session", session: frontRow.id, label: frontRow.title }, frontRow.title));
-  const project = inTabsView ? every.projects?.find((each) => each.id === frontProject) : undefined;
-  if (project) offers.push(offerOf({ kind: "project", project: project.id, label: project.name }, project.name));
   if (currentAppPage) offers.push(offerOf({ kind: "page", page: currentAppPage }, appPageInfo(currentAppPage).label));
   const openNow = offers.filter((each) => !findPin(pins, each.place));
   offered.current = openNow;
@@ -319,6 +330,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
           key={pin.id}
           pin={pin}
           lit={isLit(pin)}
+          active={active}
           liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
           lifted={lift?.id === pin.id}
           hidden={pin === out}
