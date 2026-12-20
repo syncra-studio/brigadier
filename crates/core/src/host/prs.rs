@@ -11,9 +11,7 @@
 mod keep;
 mod state;
 
-use self::keep::{
-    clear_dir_caches, is_recent_closed, note_closed_state, record_started, take_started,
-};
+use self::keep::{clear_dir_caches, is_recent_closed, note_closed_state};
 use self::state::{dedup_key, scope_key};
 pub(super) use self::state::{key_for_repo, row_key_for_repo, row_ref, same_scope, scoped_key};
 use super::cache::waits;
@@ -79,7 +77,6 @@ impl Pr {
     }
 
     pub(super) fn read_for(&self, repo: &Repo, found: Vec<Key>) -> Read {
-        record_started(&self.dir, now_ms());
         match repo.kind {
             Kind::GitHub => match gh(repo, self.account.as_deref()) {
                 Some(gh) => self.read_inner(&gh, found, false),
@@ -362,13 +359,6 @@ impl Pr {
         checks_started_ms: u64,
     ) {
         self.keep_row_value_inner(raw_row, head, mine, started_ms, Some(checks_started_ms));
-    }
-
-    /// Keeps a read in `prs.json` [D1009]: written only when error/branch/head/prs changed or
-    /// `okAt` is missing / older than 10 minutes, avoiding idle rewrite broadcasts.
-    pub(super) fn keep(&self, read: Read) -> Value {
-        let started = take_started(&self.dir).unwrap_or_else(now_ms);
-        self.keep_at(read, started, false)
     }
 
     pub fn list(&self) -> Option<Value> {
