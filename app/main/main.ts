@@ -23,7 +23,7 @@ import { serveNotices } from "./notices";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { askQuit, keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
-import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
+import { addMain, bringForward, firstPlace, frontMain, isMain, keepPlace, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
@@ -158,17 +158,18 @@ function serveUi(): void {
   });
 }
 
+/** The smallest a main window goes. */
+const LEAST = { width: 900, height: 560 };
+
 function openWindow(route = "", replay = false, near: BrowserWindow | null = null): void {
   // On macOS a first launch holds the window clear for the intro.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
   // a replay is the user's own press, so it stages there too. Only the first window plays it.
   const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || (!behind && mainCount() === 0));
   const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    ...nextTo(near),
-    minWidth: 900,
-    minHeight: 560,
+    ...(nextTo(near) ?? firstPlace(dataDir, LEAST)),
+    minWidth: LEAST.width,
+    minHeight: LEAST.height,
     title: APP_NAME,
     // The page's fill, one surface with the sidebar, before and under it.
     backgroundColor: hold ? introColours.clear : themeBackground,
@@ -207,6 +208,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     if (event.url !== window.webContents.getURL()) event.preventDefault();
   });
   guardMockupFrames(window.webContents);
+  keepPlace(window, dataDir);
 
   connect(window, socketPath);
   window.webContents.once("did-finish-load", () => {
