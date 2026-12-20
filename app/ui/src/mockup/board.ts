@@ -52,7 +52,7 @@ export function setMinichat(session: string, change: Partial<Minichat>) {
   setView(session, { minichat: next });
 }
 const fresh = (session: string): View => ({
-  tool: "select",
+  tool: "hand",
   selection: [],
   hover: null,
   play: null,

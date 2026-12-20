@@ -27,7 +27,7 @@ import {
   type Cam,
   type Rect,
 } from "./engine";
-import { FrameView, openPlay } from "./frame";
+import { canPlay, FrameView, openPlay } from "./frame";
 import { Minichat } from "./minichat";
 import { follow, worldRect } from "./motion";
 import { chainAt, type Spot } from "./page";
@@ -128,19 +128,22 @@ function Cursors() {
   );
 }
 
+/** Pointer travel before a Hand press becomes a pan, ignoring click jitter. */
+const DRAG_PX = 5;
+
 // ---------- chrome ----------
 function ToolRail() {
   const session = useSession();
   const tool = useView((view) => view.tool);
   const item = (id: typeof tool, icon: ReactNode, label: string, key: string) => (
-    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => setView(session, { tool: id })} className={cx("tool-btn", tool === id && "tool-on")}>
+    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => setView(session, { tool: id })} className={cx("tool-btn cursor-pointer", tool === id && "tool-on")}>
       {icon}
     </button>
   );
   return (
     <div className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
-      {item("select", <Cursor />, "Select", "V")}
       {item("hand", <HandRaised />, "Hand", "H")}
+      {item("select", <Cursor />, "Select", "V")}
       {item("comment", <Comment />, "Comment", "C")}
     </div>
   );
@@ -155,17 +158,17 @@ function ZoomPill() {
   };
   return (
     <div className="canvas-chrome end-3 bottom-3 flex items-center gap-0.5 p-1 text-xs" onPointerDown={(e) => e.stopPropagation()}>
-      <button className="tool-btn size-7" aria-label="Zoom out" onClick={() => zoomAt(...centre(), 1 / 1.25)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom out" onClick={() => zoomAt(...centre(), 1 / 1.25)}>
         <Minus />
       </button>
-      <button className="w-11 text-center tabular-nums text-muted-foreground hover:text-foreground" title="100%  ⌘0" onClick={zoomTo100}>
+      <button className="w-11 cursor-pointer text-center tabular-nums text-muted-foreground hover:text-foreground" title="100%  ⌘0" onClick={zoomTo100}>
         {Math.round(z * 100)}%
       </button>
-      <button className="tool-btn size-7" aria-label="Zoom in" onClick={() => zoomAt(...centre(), 1.25)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom in" onClick={() => zoomAt(...centre(), 1.25)}>
         <Plus />
       </button>
       <span className="mx-0.5 h-4 w-px bg-divider" />
-      <button className="tool-btn size-7" aria-label="Fit" title="Fit  ⇧1" onClick={() => fit(boardOf(session))}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Fit" title="Fit  ⇧1" onClick={() => fit(boardOf(session))}>
         <Expand />
       </button>
     </div>
@@ -199,6 +202,9 @@ function Canvas({ active }: { active: boolean }) {
   // The ancestors of the last pick, for a click to stay at the depth drilled into.
   const drilled = useRef<string[]>([]);
   const fitted = useRef(false);
+  const spaceRef = useRef(false);
+  spaceRef.current = space;
+  const cancelPan = useRef<(() => void) | null>(null);
 
   // Only the shown board owns the camera and the motion loop.
   useLayoutEffect(() => {
@@ -212,6 +218,7 @@ function Canvas({ active }: { active: boolean }) {
       return [...new Set(chips.filter((chip) => chip?.frame === frame && chip.selector).map((chip) => chip!.selector))];
     });
     return () => {
+      cancelPan.current?.();
       stop();
       clearEffects();
       detach(session);
@@ -302,12 +309,33 @@ function Canvas({ active }: { active: boolean }) {
   }, [active, session]);
 
   const pan = space || tool === "hand";
+  const handOpen = tool === "hand" && !space && !dragging;
   const panFrom = (e: React.PointerEvent) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setDragging(true);
+    cancelPan.current?.();
+    const el = e.currentTarget;
+    const id = e.pointerId;
+    const mayOpen = tool === "hand" && !space && e.button === 0;
+    const downHit = mayOpen ? frameAt(boardOf(session), e.clientX, e.clientY) : null;
+    const start = { x: e.clientX, y: e.clientY };
+    el.setPointerCapture(id);
+    let moved = false;
     let last = { x: e.clientX, y: e.clientY, t: performance.now() };
     let v = { x: 0, y: 0 };
+    const cleanup = () => {
+      cancelPan.current = null;
+      setDragging(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
+    };
     const move = (m: PointerEvent) => {
+      if (m.pointerId !== id) return;
+      if (!moved) {
+        if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < DRAG_PX) return;
+        moved = true;
+        setDragging(true);
+      }
       const now = performance.now();
       const dt = Math.max(1, now - last.t);
       const dx = m.clientX - last.x;
@@ -316,14 +344,28 @@ function Canvas({ active }: { active: boolean }) {
       last = { x: m.clientX, y: m.clientY, t: now };
       panBy(dx, dy);
     };
-    const done = () => {
-      setDragging(false);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", done);
-      if (performance.now() - last.t < 60) startMomentum(v.x, v.y);
+    const up = (u: PointerEvent) => {
+      if (u.pointerId !== id) return;
+      cleanup();
+      if (moved) {
+        if (performance.now() - last.t < 60) startMomentum(v.x, v.y);
+        return;
+      }
+      if (!downHit || spaceRef.current) return;
+      const board = boardOf(session);
+      const view = viewOf(session);
+      if (view.tool !== "hand" || view.play) return;
+      const hit = frameAt(board, u.clientX, u.clientY);
+      if (hit && hit.frame.id === downHit.frame.id && canPlay(board, view.broken, hit.frame)) openPlay(session, hit.frame.id);
     };
+    const cancel = (c: PointerEvent) => {
+      if (c.pointerId !== id) return;
+      cleanup();
+    };
+    cancelPan.current = cleanup;
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", done);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   };
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
@@ -397,7 +439,7 @@ function Canvas({ active }: { active: boolean }) {
             .split(",")
             .filter(Boolean)
             .map((id) => (
-              <FrameView key={id} id={id} />
+              <FrameView key={id} id={id} handOpen={handOpen} />
             ))}
         </div>
         <div ref={overlay} className="pointer-events-none absolute inset-0 overflow-clip">
