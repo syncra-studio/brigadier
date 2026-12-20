@@ -36,7 +36,7 @@ export function PlayLayer() {
   const pickAt = async (e: { clientX: number; clientY: number }) => {
     const box = page.current?.getBoundingClientRect();
     if (!box) return null;
-    const chain = await chainAt(session, play.frame, [e.clientX - box.left, e.clientY - box.top]);
+    const chain = await chainAt(session, play.frame, [e.clientX - box.left, e.clientY - box.top], true);
     return chain.at(-1) ?? null;
   };
   if (!f) return null;
