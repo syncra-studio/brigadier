@@ -189,11 +189,14 @@ fn attempt(
     } else {
         cur.clone()
     };
+    let resuming = to
+        .as_ref()
+        .is_some_and(|(ta, acc, ..)| ta.name() == b.as_str() && acc == &cur);
     let v = {
         let _one = STORE.lock().unwrap();
         let mut v = load(data);
         // Skipped until its CLI, or its usage read, said it resets [D74].
-        if why == "limited" && !left {
+        if why == "limited" && !left && !resuming {
             let model = (f.models.get(b).cloned())
                 .or(spec.model.clone())
                 .unwrap_or_default();

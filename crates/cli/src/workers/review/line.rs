@@ -195,31 +195,13 @@ pub(crate) fn last_by(data: &Path, id: &str, turn: &str, until: u64) -> Option<S
     thread.last_said(turn)
 }
 
-/// All `id` said in `fix` and any limit-switch or rebirth carry-ons up to `turn`, oldest first [D76].
-pub(crate) fn said_in(
-    data: &Path,
-    id: &str,
-    fix: &str,
-    turn: &str,
-    f: &core::fold::Fold,
-) -> Option<String> {
-    let mut turns = vec![fix];
-    let mut cur = fix;
-    while let Some(next) = f.carried.get(cur) {
-        if turns.contains(&next.as_str()) {
-            break;
-        }
-        turns.push(next.as_str());
-        cur = next.as_str();
-    }
-    if !turns.contains(&turn) {
-        turns.push(turn);
-    }
+/// All `id` said across `turns` (a fix turn and its carry-ons), oldest first [D76].
+pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String> {
     let mut thread = core::thread::Thread::default();
     let _ = core::rewind::read_active(&core::session_dir(data, id), |i| thread.push(i));
     let mut seen = std::collections::BTreeSet::new();
     for turn in turns {
-        let Some(at) = thread.starts.iter().position(|s| s.0 == turn) else {
+        let Some(at) = thread.starts.iter().position(|s| s.0 == turn.as_str()) else {
             continue;
         };
         let (_, block, from, _) = &thread.starts[at];

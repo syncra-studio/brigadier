@@ -15,7 +15,7 @@ pub(super) fn again(_l: &Link, r: &Value, turn: &str, f: &brigadier_core::fold::
         || (known
             && r["turn"].is_string()
             && !super::same_turn(f, r["turn"].as_str(), turn)
-            && !super::same_turn(f, r["fix"].as_str(), turn))
+            && !super::is_fix(r, f, turn))
 }
 
 /// The reviewers of its earlier reviews, so a new one never takes one of theirs.

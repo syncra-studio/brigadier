@@ -58,12 +58,14 @@ pub(super) fn other(
 /// [D2028, D342]: "Use ‹the first model with room in another job›" and "Wait until ‹reset›", only
 /// Wait with none [D388 Q7]. The parent keeps working; only the user settles it.
 pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
-    if core::fold(&core::session_dir(data, wid), true)?
-        .fold
-        .hold
-        .is_some()
-    {
+    if core::fold(&core::session_dir(data, wid), true)?.fold.hold.is_some() {
         return Ok(());
+    }
+    if let Some(at) = hold["resets"].as_u64().filter(|_| hold["wait"] == true) {
+        let id = format!("hold-{}", &adapters::uuid()[..8]);
+        let note = json!({"event": "hold", "phase": "waiting", "id": id, "why": hold["why"],
+            "choice": format!("Wait until {}", clock(at)), "resets": at, "use": hold["use"], "job": hold["job"]});
+        return owner::call(data, wid, json!({"op": "note", "data": note})).map(|_| ());
     }
     let (id, told) = draw(data, wid, hold)?;
     workers::told_held(data, wid, &id, &told)
@@ -255,17 +257,9 @@ pub(crate) fn stops(r: &workers::Record, by: &str) -> bool {
 /// A stopped worker's hold card goes, by its id as its own answer's does, its wait with it. One
 /// the user ended before it ever ran has no turn to report: this is its one result [D364].
 pub(crate) fn stopped(data: &Path, wid: &str, by: &str) {
-    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else {
-        return;
-    };
-    let Some(hold) = f.hold.filter(|_| by == "user") else {
-        return;
-    };
-    let choice = if hold["retry"] == true {
-        "Stop here"
-    } else {
-        "Stop"
-    };
+    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else { return };
+    let Some(hold) = f.hold.filter(|_| by == "user") else { return };
+    let choice = if hold["retry"] == true { "Stop here" } else { "Stop" };
     let note = json!({"event": "hold", "phase": "answered", "id": hold["id"], "choice": choice});
     let _ = owner::call(data, wid, json!({"op": "note", "data": note}));
     if f.cids.is_empty() {

@@ -217,8 +217,12 @@ pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std
     if !l.report.iter().any(|r| r == cid) {
         l.report.push(cid.into());
     }
-    if l.review["state"] == "sent" && super::review::same_turn(f, l.review["fix"].as_str(), turn) {
-        l.review["fix"] = cid.into();
+    if l.review["state"] == "sent" && crate::workers::review::is_fix(&l.review, f, turn) {
+        let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
+        if !on.iter().any(|x| x == cid) {
+            on.push(cid.into());
+        }
+        l.review["fix_on"] = on.into();
     }
     write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }

@@ -179,6 +179,25 @@ pub(crate) fn next(
             }
         }
     }
+    let resets = soonest
+        .or(f.resets)
+        .or_else(|| crate::usage::frees(data, backend, cur, &now, f.finished));
+    let stuck = |at: u64| {
+        f.last.as_ref().is_some_and(|l| {
+            l["cid"].as_str().is_some_and(|c| c.starts_with("sw-"))
+                && l["said"] != true
+                && at <= l["began_at"].as_u64().unwrap_or(0)
+        })
+    };
+    if let Some(at) = resets.filter(|&at| {
+        !move_accounts && !move_agents && f.limit.is_some() && !f.credits && !stuck(at)
+    }) {
+        let due = at.max(f.finished).saturating_add(core::reset::waits().0);
+        let why = format!("Automatic switching is off; {} is at its limit", out[0]);
+        return Ok(Err(Some(json!({
+            "job": job, "why": why, "out": "", "resets": due, "use": Value::Null, "wait": true
+        }))));
+    }
     let mut blocked_agent = false;
     let mut blocked_use: Option<Value> = None;
     let mut blocked_full: Vec<String> = vec![];
@@ -233,7 +252,6 @@ pub(crate) fn next(
         };
         (why, jobs::and(&out))
     };
-    let resets = soonest.or(f.resets);
     let use_next =
         blocked_use.unwrap_or_else(|| hold::other(data, &groups, &t, job.as_deref(), &parent, &pf));
     let hold = json!({"job": job, "why": why, "out": out_text, "resets": resets, "use": use_next});

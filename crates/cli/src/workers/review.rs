@@ -38,6 +38,8 @@ pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
 pub(crate) use line::{live as live_line, now as review_now};
 pub(crate) use plan::{plan_gone, plan_held};
+pub(crate) use stale::is_fix;
+use stale::fix_turns;
 pub(crate) use task::{elsewhere, plan};
 
 use super::{Link, git, link, records, refuse, result, write_json};
@@ -87,8 +89,10 @@ pub(super) fn same_turn(f: &Fold, recorded: Option<&str>, turn: &str) -> bool {
 /// Whether the turn a worker's limit cut, `f`'s last, was its review's fix turn, reported already:
 /// it isn't carried on, a message sent since goes next [D3026].
 pub(crate) fn fix_ended(l: &Link, f: &brigadier_core::fold::Fold) -> bool {
-    let cut = f.last.as_ref().and_then(|t| t["cid"].as_str());
-    l.review["state"] == "done" && cut.is_some_and(|c| same_turn(f, l.review["fix"].as_str(), c))
+    let cut = f.last.as_ref().and_then(|t| {
+        t[if t["origin"] == "agent" { "of" } else { "cid" }].as_str()
+    });
+    l.review["state"] == "done" && cut.is_some_and(|c| is_fix(&l.review, f, c))
 }
 
 /// Whether a worker at its limit moves within its job: a reviewer ends there so the next eligible
@@ -215,8 +219,7 @@ pub(super) fn holds(
         Some("done" | "off")
             if r["early"] == true
                 && how == "finished"
-                && (same_turn(f, r["turn"].as_str(), turn)
-                    || same_turn(f, r["fix"].as_str(), turn)) =>
+                && (same_turn(f, r["turn"].as_str(), turn) || is_fix(&r, f, turn)) =>
         {
             ask::follow(data, l, wid, turn, how, f)
         }
@@ -378,8 +381,11 @@ pub(super) fn close_sent(
     f: &Fold,
 ) -> Option<&'static str> {
     let r = l.review.clone();
-    let fix = r["fix"].as_str().unwrap_or(turn);
-    let mut said = line::said_in(data, wid, fix, turn, f).unwrap_or_default();
+    let mut turns = fix_turns(&r, f);
+    if !turns.iter().any(|t| t == turn) {
+        turns.push(turn.into());
+    }
+    let mut said = line::said_in(data, wid, &turns).unwrap_or_default();
     if said.is_empty() {
         said = last_of_turn(data, wid, turn).unwrap_or_default();
     }
@@ -450,7 +456,7 @@ pub(crate) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
 /// The job turn a review held, when `turn` is its fix turn (or a carry-on of it) and the review is done.
 pub(super) fn held<'a>(l: &'a Link, turn: &str, f: &Fold) -> Option<&'a str> {
     let r = &l.review;
-    (r["turn"].as_str()).filter(|_| same_turn(f, r["fix"].as_str(), turn) && r["state"] == "done")
+    (r["turn"].as_str()).filter(|_| is_fix(r, f, turn) && r["state"] == "done")
 }
 
 /// What a reviewed worker's result says of its review, onto `text`: its one status line, the full
@@ -467,9 +473,8 @@ pub(super) fn said(
 ) -> Option<String> {
     let r = &l.review;
     // Only the result of the job it decided, or of its fix turn (carried too): never a later job's.
-    let line = (r["line"].as_str()).filter(|_| {
-        same_turn(f, r["turn"].as_str(), turn) || same_turn(f, r["fix"].as_str(), turn)
-    })?;
+    let line = (r["line"].as_str())
+        .filter(|_| same_turn(f, r["turn"].as_str(), turn) || is_fix(r, f, turn))?;
     // The early review's before it, when what came after was reviewed too [D48].
     if let Some(e) = r["earlier"].as_str() {
         *text += &format!("{e}.\n");
