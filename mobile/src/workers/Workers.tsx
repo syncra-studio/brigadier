@@ -2,8 +2,9 @@
 // [D80, D3010, D3041]: its own workers, at work first, each opening its thread here (read only, live) under its brief,
 // with Pause or Resume and End, a review's End review, its details and a field to message it; Pause all and End all
 // while two or more are on hand; then its agent CLI's own subagents, each opening its steps and answer here.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { Row as ListRow } from "../../../app/shared/rows";
 import type { Item, Session } from "../../../app/shared/thread";
 import { failure } from "../../../app/shared/session/run";
 import { duration, hhmm } from "../../../app/shared/words";
@@ -13,7 +14,7 @@ import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { type Line as RowLine, lineMaker } from "../../../app/shared/lines";
 import { DialogButton } from "../Button";
 import { actOn, type How } from "./act";
-import { lists, openThread, thread } from "../mac/mac";
+import { followSide, lists, side, thread } from "../mac/mac";
 import { ask, macNow } from "../link";
 import { forMac, newId } from "../compose/state";
 import { Card, group } from "../sheets/group";
@@ -29,23 +30,35 @@ export type { Worker } from "../../../app/shared/workers";
 export { waiting } from "../../../app/shared/workers";
 type Agent = Extract<Item, { kind: "childAgent" }>;
 
-const useRows = () => useSyncExternalStore(lists.subscribe, () => lists.get().rows);
+const NO_ROWS: readonly ListRow[] = [];
+
+/** The rows of `id`'s family, the same array till one of them changes: another session's tick draws nothing here. */
+function useRows(id: string): readonly ListRow[] {
+  const last = useRef(NO_ROWS);
+  return useSyncExternalStore(lists.subscribe, () => {
+    const rows = lists.get().rows;
+    const root = rows.find((row) => row.id === id)?.worker?.root ?? id;
+    const next = rows.filter((row) => row.worker?.root === root);
+    if (next.length !== last.current.length || next.some((row, at) => row !== last.current[at])) last.current = next.length ? next : NO_ROWS;
+    return last.current;
+  });
+}
 
 /** Session `parent`'s own workers, its reviewers too, newest first, as the desktop's tab lists them. */
 export function useWorkers(parent: string): Worker[] {
-  const rows = useRows();
+  const rows = useRows(parent);
   return useMemo(() => workersOf(rows, parent).reverse(), [rows, parent]);
 }
 
 /** The workers under a session, theirs too: a chip or row opens any of them here [D81]. */
 function useFamily(id: string): Worker[] {
-  const rows = useRows();
+  const rows = useRows(id);
   return useMemo(() => familyOf(rows, id).map((row) => asWorker(row)), [rows, id]);
 }
 
 /** Worker `id`'s reviews, oldest first [D48]. */
 function useReviewers(id: string): Worker[] {
-  const rows = useRows();
+  const rows = useRows(id);
   return useMemo(() => reviewersOf(rows, id).map((row) => asWorker(row)), [rows, id]);
 }
 
@@ -116,8 +129,15 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
  */
 export function WorkerLine({ worker, review, busy = false, compact = false, onOpen, onAct }: { worker: Worker; review?: Worker; busy?: boolean; compact?: boolean; onOpen?: () => void; onAct?: (how: How, id: string) => void }) {
   const done = finished(worker);
-  const tick = useSecond(!done || worker.lastAt !== undefined);
-  const time = done ? (worker.lastAt ? ago(worker.lastAt, tick) : null) : duration(tick - worker.startedAt);
+  const tick = useSecond(!done);
+  // A finished one's "4m ago" moves by the minute, not the second.
+  const [minute, setMinute] = useState(Date.now);
+  useEffect(() => {
+    if (!done || worker.lastAt === undefined) return;
+    const timer = setInterval(() => setMinute(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, [done, worker.lastAt]);
+  const time = done ? (worker.lastAt ? ago(worker.lastAt, Math.max(minute, Date.now())) : null) : duration(tick - worker.startedAt);
   const paused = worker.kind === "paused";
   const glyphSize = compact ? 17 : 20;
   const ends = review ?? worker;
@@ -147,7 +167,8 @@ export function WorkerLine({ worker, review, busy = false, compact = false, onOp
         {time ? <Text style={styles.time}>{time}</Text> : null}
       </View>
       {/* While its review or fix pass runs, that in the list; the result is on its page [D63, D64]. */}
-      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : worker.note ? <Text style={st.muted} numberOfLines={1}>{worker.note}</Text> : null}
+      {/* At work, its newest call, as the desktop's list [D143]. */}
+      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : !done && worker.now ? <Text style={st.muted} numberOfLines={1}>{worker.now}</Text> : worker.note ? <Text style={st.muted} numberOfLines={1}>{worker.note}</Text> : null}
     </Line>
   );
 }
@@ -174,12 +195,12 @@ const Act = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconT
 /**
  * A worker's own thread, read only and live, as the desktop's WorkerView: its line, its brief, what routing picked, its
  * reviews in place with End review, its rows without what the reviews already show, and a field to message it
- * [D293]; its name opens its details. ‹ back to the list [mobile-fixes D7 D8]. The computer follows one thread per
- * phone: this one while it's open, the lead's again once it's gone.
+ * [D293]; its name opens its details. ‹ back to the list [mobile-fixes D7 D8]. Followed beside its lead's thread
+ * while it's open, so the lead's stays live under it. Its newest rows, the earlier a tap away.
  */
 function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: Worker; onBack: () => void; onClose: () => void }) {
-  useEffect(() => (openThread(worker.id), () => openThread(lead)), [worker.id, lead]);
-  const now = useSyncExternalStore(thread.subscribe, thread.get);
+  useEffect(() => (followSide(worker.id), () => followSide(null)), [worker.id]);
+  const now = useSyncExternalStore(side.subscribe, side.get);
   const session = now?.id === worker.id ? now.session : null;
   const { busy, error, act } = useAct(lead);
   const [details, setDetails] = useState(false);
@@ -195,6 +216,9 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
     return at < 0 ? lines.length : at;
   });
   const reviewsAt = (index: number) => reviewers.map((each, k) => place[k] === index && <ReviewBlock key={each.id} reviewer={each} busy={busy.has(each.id)} onEnd={() => act("stop", [each.id], each.id)} />);
+  // shortcut: the sheet is a ScrollView, so only the newest rows are drawn, a page more per tap; a list that recycles them would need its own sheet.
+  const [pages, setPages] = useState(1);
+  const from = Math.max(0, lines.length - PAGE * pages);
   return (
     <Sheet title={worker.name} follow onBack={details ? () => setDetails(false) : onBack} onClose={onClose} footer={details ? undefined : <WorkerMessage id={worker.id} name={worker.name} />}>
       <Card><WorkerLine worker={worker} review={review} busy={busy.has(worker.id)} onOpen={() => setDetails(!details)} onAct={(how, target) => act(how, [target], worker.id)} /></Card>
@@ -210,7 +234,8 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
           ) : (
             <SessionOfThread.Provider value={ctx}>
               <View>
-                {lines.map((line, index) => [reviewsAt(index), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
+                {from > 0 ? <Text accessibilityRole="button" style={styles.more} onPress={() => setPages(pages + 1)}>Show earlier</Text> : null}
+                {lines.slice(from).map((line, at) => [reviewsAt(from + at), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
                 {reviewsAt(lines.length)}
                 {lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}
               </View>
@@ -267,13 +292,14 @@ function WorkerDetails({ worker }: { worker: Worker }) {
 /** A review in its worker's thread: "Review by ‹model› · Reviewing for 1m 2s" and End review while it runs; under it its own rows. */
 function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolean; onEnd: () => void }) {
   const [session, setSession] = useState<Session | null>(null);
+  // While it runs, at most once per PEEK_MS however often its row moves; once over, once more for how it went.
   useEffect(() => {
     let live = true;
     void ask({ op: "peek", session: reviewer.id }).then((reply) => live && reply.ok && setSession(reply.session)).catch(() => {});
     return () => {
       live = false;
     };
-  }, [reviewer.id, reviewer.heardAt]);
+  }, [reviewer.id, onHand(reviewer) ? Math.floor((reviewer.heardAt ?? 0) / PEEK_MS) : reviewer.kind]);
   const work = useMemo(() => reviewWork(session?.items ?? []), [session?.items]);
   const { lines, toggle } = useLines(work, session);
   const ctx = useMemo(() => ({ id: reviewer.id, mac: macNow(), session }), [reviewer.id, session]);
@@ -336,6 +362,8 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
 }
 
 const SLOP = 4;
+const PAGE = 60;
+const PEEK_MS = 3000;
 const NO_TURNS = new Map();
 const NO_WORK = new Map();
 

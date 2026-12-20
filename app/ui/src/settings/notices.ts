@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
-import { type Row, useDaemon } from "../daemon";
+import { type Row, view } from "../daemon";
+import { useLid, useRowsWord, useSessionRows } from "../daemon-hooks";
 import { errorText, run } from "../onboarding/api";
 import { getSettings, setSetting, useSettings } from "./api";
 import { statusWords } from "../sidebar/words";
@@ -73,18 +74,47 @@ function deliver(row: Row, notice: Notice, open: string | null): void {
   if (wanted) void sendNotice({ ...words(row, notice), session: row.id }).catch((error: unknown) => console.error(error));
 }
 
-/** Delivers Rust's notices, keeps the Dock's badge at the count of sessions that need you and the menu bar's Running list. */
+const noticeOf = (row: Row) => (row as Row & { notice?: Notice | null }).notice;
+// Each row's notice, workers' too, and whether it's held: what a new one or a let go one changes.
+const noticesWord = (all: readonly Row[] | undefined) => (all ? all.flatMap((row) => (noticeOf(row) && !row.noteChat ? [`${row.id} ${noticeOf(row)!.id} ${Boolean(noticeOf(row)!.held)}`] : [])).join("\n") : "-");
+// What a Quit would end, so it asks first (app/main/tray.ts): workers and what's left running in the background too.
+const workingWord = (all: readonly Row[] | undefined) => {
+  const live = all?.filter((row) => !row.archived) ?? [];
+  return JSON.stringify({
+    chats: live.filter((row) => row.works && !row.worker).length,
+    workers: live.filter((row) => row.works && row.worker).length,
+    background: live.reduce((sum, row) => sum + (row.background?.length ?? 0) + (row.watches?.length ?? 0), 0),
+  });
+};
+// Who uses the computer now and who waits in line for it, each named by the chat it's in (a worker's lead chat), for
+// the menu bar item and the update's wait [D907, D957].
+// Not between a turn's calls, where its Live work row stays: only a call at the computer or in line for it.
+const usingWord = (all: readonly Row[] | undefined) => {
+  const users = (all ?? []).filter((row) => row.computerUse && (row.computer || row.computerUse.state === "queued")).sort((a, b) => Number(b.computerUse?.state === "running") - Number(a.computerUse?.state === "running"));
+  return JSON.stringify(
+    users.map((row) => {
+      const chat = all?.find((other) => other.id === row.worker?.root) ?? row;
+      return { id: row.id, chat: chat.id, title: titleOf(chat), queued: row.computerUse?.state === "queued" };
+    }),
+  );
+};
+
+/**
+ * Delivers Rust's notices, keeps the Dock's badge at the count of sessions that need you and the menu bar's Running
+ * list. Each follows only the words it sends, so a worker's tick that changes none of them does nothing.
+ */
 export function useNotices(open: string | null): void {
-  const { rows: all, lid } = useDaemon();
-  const warned = lid?.warned;
+  const warned = useLid()?.warned;
   const settings = useSettings().value;
-  const rows = all?.filter((row) => !row.noteChat);
+  const sessions = useSessionRows();
+  const rows = sessions?.filter((row) => !row.noteChat);
+  const told = useRowsWord(noticesWord);
   useEffect(() => {
     // Waits for the settings once started: a notice marked seen before they load was never sent.
-    if (!rows || (started && !settings)) return;
-    for (const row of rows) {
-      const notice = (row as Row & { notice?: Notice | null }).notice;
-      if (!notice) continue;
+    if (!view.rows || (started && !settings)) return;
+    for (const row of view.rows) {
+      const notice = noticeOf(row);
+      if (!notice || row.noteChat) continue;
       const key = `${row.id} ${notice.id}`;
       if (seen.has(key)) continue;
       // Held while Rust's automatic switch may still carry the work on: it goes once it isn't, even if held at launch.
@@ -94,7 +124,7 @@ export function useNotices(open: string | null): void {
       if (started) deliver(row, notice, open);
     }
     started = true;
-  }, [rows, open, settings]);
+  }, [told, open, settings]);
   // The one told is kept across launches: Rust says it only while it's true, so one the app was shut for still goes.
   useEffect(() => {
     if (!warned || !settings || localStorage.getItem("lidWarned") === String(warned.at)) return;
@@ -103,29 +133,14 @@ export function useNotices(open: string | null): void {
     sendNotice({ title: "Plug in, or Brigadier sleeps at 10%", body: `The battery is at ${warned.percent}%. At 10%, the computer sleeps with the lid closed.` }).catch((error: unknown) => console.error(error));
   }, [warned, settings]);
   // Workers aren't in the sidebar, so one that failed could never be cleared: their asks and ends reach the lead.
-  const count = rows?.filter((row) => !row.archived && !row.worker && (row.mark === "needs" || row.mark === "amber")).length ?? 0;
+  const count = rows?.filter((row) => !row.archived && (row.mark === "needs" || row.mark === "amber")).length ?? 0;
   useEffect(() => window.brigadier?.badge(count), [count]);
   // The menu bar item's Running list, as the old app's: sessions an agent works in now, not workers or archived ones.
-  const running = JSON.stringify(rows?.filter((row) => row.works && !row.archived && !row.worker).map((row) => ({ id: row.id, title: titleOf(row) })) ?? []);
+  const running = JSON.stringify(rows?.filter((row) => row.works && !row.archived).map((row) => ({ id: row.id, title: titleOf(row) })) ?? []);
   useEffect(() => window.brigadier?.running(JSON.parse(running)), [running]);
-  // What a Quit would end, so it asks first (app/main/tray.ts): workers and what's left running in the background too.
-  const live = all?.filter((row) => !row.archived) ?? [];
-  const working = JSON.stringify({
-    chats: live.filter((row) => row.works && !row.worker).length,
-    workers: live.filter((row) => row.works && row.worker).length,
-    background: live.reduce((sum, row) => sum + (row.background?.length ?? 0) + (row.watches?.length ?? 0), 0),
-  });
+  const working = useRowsWord(workingWord);
   useEffect(() => window.brigadier?.working(JSON.parse(working)), [working]);
-  // Who uses the computer now and who waits in line for it, each named by the chat it's in (a worker's lead chat), for
-  // the menu bar item and the update's wait [D907, D957].
-  // Not between a turn's calls, where its Live work row stays: only a call at the computer or in line for it.
-  const users = (all ?? []).filter((row) => row.computerUse && (row.computer || row.computerUse.state === "queued")).sort((a, b) => Number(b.computerUse?.state === "running") - Number(a.computerUse?.state === "running"));
-  const using = JSON.stringify(
-    users.map((row) => {
-      const chat = all?.find((other) => other.id === row.worker?.root) ?? row;
-      return { id: row.id, chat: chat.id, title: titleOf(chat), queued: row.computerUse?.state === "queued" };
-    }),
-  );
+  const using = useRowsWord(usingWord);
   useEffect(() => window.brigadier?.usingComputer(JSON.parse(using)), [using]);
   useEffect(() => window.brigadier?.onComputerStop((id) => void stopComputer(id)), []);
   // A click on a notice opens its session.

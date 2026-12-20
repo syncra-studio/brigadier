@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Virtualizer } from "virtua";
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { Section } from "../components/section";
 import { TooltipIconButton } from "../components/icon-button";
@@ -250,24 +250,23 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
     return at < 0 ? rows.length : at;
   });
   const reviewsAt = (index: number) => reviews.map((review, k) => place[k] === index && <Fragment key={review.id}>{review.node}</Fragment>);
-  const row = (line: Shown, index: number) => (
-    <Fragment key={line.id}>
-      {reviewsAt(index)}
-      <Row line={line} onToggle={toggle} />
-    </Fragment>
-  );
   const working = worker.kind === "working";
-  // All of it in view while it works (or was ended), its history folded once it's over, so no row moves into the fold while watched.
-  const previous = working || worker.kind === "stopped" ? [] : rows.slice(0, Math.max(0, rows.length - 3));
-  const count = previous.reduce((sum, line) => sum + (line.type === "group" ? line.item.steps.reduce((n, step) => n + step.n, 0) : 1), 0);
+  // Its history folded once it's over, as it was when its rows first came: one that ends while watched keeps its rows
+  // where they are, so nothing moves into the fold or jumps.
+  const [fold, setFold] = useState<number | null>(null);
+  if (fold === null && rows.length > 0) setFold(working || worker.kind === "stopped" ? 0 : Math.max(0, rows.length - 3));
+  const folded = open ? 0 : (fold ?? 0);
+  const count = rows.slice(0, fold ?? 0).reduce((sum, line) => sum + (line.type === "group" ? line.item.steps.reduce((n, step) => n + step.n, 0) : 1), 0);
+  const data = useMemo(() => [HEAD, ...rows.slice(folded)], [rows, folded]);
 
-  // A live one follows new output while the view is scrolled to the bottom.
+  // A live one follows new output while the view is scrolled to the bottom, as its rows are measured too.
   const scroll = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  useLayoutEffect(() => {
+  const follow = () => {
     const element = scroll.current;
     if (element && pinned.current) element.scrollTop = element.scrollHeight;
-  }, [rows]);
+  };
+  useLayoutEffect(follow, [rows]);
   return (
     <div
       ref={scroll}
@@ -278,37 +277,52 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
         pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < px("--spacing-row");
       }}
     >
-      <div className="mx-auto flex max-w-reading min-w-0 flex-col gap-4 pt-5">
-        {worker.brief && <WorkerBrief id={worker.id} text={worker.brief} />}
-        {worker.receipt && <p data-slot="worker-picked" className="text-sm text-muted-foreground">{worker.receipt}</p>}
-        <WorkHeader worker={worker} turns={turns} />
-        {/* Its worktree, first in its work as in the thread [D70]. */}
-        {setup && <SetupRow keep={`${worker.id}:setup`} setup={setup} />}
-        {count > 0 && (
-          <Collapsible open={open} onOpenChange={setOpen}>
-            <CollapsibleTrigger className="flex min-h-7 w-full cursor-pointer items-center gap-1 border-b border-border text-start text-sm text-faint-foreground hover:text-foreground focus-visible:focus-ring">
-              {count} previous {count === 1 ? "message" : "messages"}
-              <ChevronRight aria-hidden className={cx("size-3", open ? "-rotate-90" : "rotate-90")} />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="flex flex-col gap-4 py-4">
-                {previous.map(row)}
+      <div className="mx-auto max-w-reading min-w-0">
+        <Virtualizer scrollRef={scroll} data={data} itemSize={54} onResize={follow}>
+          {(line, index) =>
+            line === HEAD ? (
+              <div key={HEAD} className="flex flex-col gap-4 pt-5 pb-4">
+                {worker.brief && <WorkerBrief id={worker.id} text={worker.brief} />}
+                {worker.receipt && <p data-slot="worker-picked" className="text-sm text-muted-foreground">{worker.receipt}</p>}
+                <WorkHeader worker={worker} turns={turns} />
+                {/* Its worktree, first in its work as in the thread [D70]. */}
+                {setup && <SetupRow keep={`${worker.id}:setup`} setup={setup} />}
+                {count > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                    className="flex min-h-7 w-full cursor-pointer items-center gap-1 border-b border-border text-start text-sm text-faint-foreground hover:text-foreground focus-visible:focus-ring"
+                  >
+                    {count} previous {count === 1 ? "message" : "messages"}
+                    <ChevronRight aria-hidden className={cx("size-3", open ? "-rotate-90" : "rotate-90")} />
+                  </button>
+                )}
               </div>
-            </CollapsibleContent>
-          </Collapsible>
-        )}
-        {rows.slice(previous.length).map((line, at) => row(line, previous.length + at))}
-        {reviewsAt(rows.length)}
-        {/* Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. */}
-        {/* While its review runs, the review says what happens. */}
-        {working && !reviews.some((review) => review.live) && thinking(rows) && <LiveLine line={liveLine(worker.state)} turn={turns.at(-1)?.id} />}
-        {/* What it waits for: the user, or a limit's reset. */}
-        {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
-        {footer}
+            ) : (
+              <div key={line.id} className="flex flex-col gap-4 pb-4 empty:pb-0">
+                {reviewsAt(folded + index - 1)}
+                <Row line={line} onToggle={toggle} />
+              </div>
+            )
+          }
+        </Virtualizer>
+        <div className="flex flex-col gap-4 empty:hidden">
+          {reviewsAt(rows.length)}
+          {/* Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. */}
+          {/* While its review runs, the review says what happens. */}
+          {working && !reviews.some((review) => review.live) && thinking(rows) && <LiveLine line={liveLine(worker.state)} turn={turns.at(-1)?.id} />}
+          {/* What it waits for: the user, or a limit's reset. */}
+          {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
+          {footer}
+        </div>
       </div>
     </div>
   );
 }
+
+/** The virtual list's first entry: the brief, receipt, time and fold above its rows. */
+const HEAD = "head" as const;
 
 /**
  * A review in its worker's timeline [option A]: "Review by ‹model› · Reviewing for 1m 2s" and End review while it
