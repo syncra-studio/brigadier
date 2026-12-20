@@ -26,11 +26,13 @@ const pendingFresh = new Map<string, PendingFresh>();
 const FRESH_MS = 60_000;
 let nextSeq = 0;
 
-/** Full `host/path#n` ref with lowercased host, preserving repository path casing for `host @ view`. */
+/** Full `host/path#n` ref with lowercased host and default HTTPS `:443` stripped, preserving repo path casing for `host @ view`. */
 function canonicalPrRef(ref: string): string {
   const full = pastedRef(ref) ?? ref.trim();
   const slash = full.indexOf("/");
-  return slash > 0 ? `${full.slice(0, slash).toLowerCase()}${full.slice(slash)}` : full;
+  if (slash <= 0) return full;
+  const host = full.slice(0, slash).toLowerCase().replace(/^([^:]+):443$/, "$1");
+  return `${host}${full.slice(slash)}`;
 }
 
 const normalizePrRef = (ref: string): string => canonicalPrRef(ref).toLowerCase();
@@ -69,6 +71,12 @@ function askRun(args: string[]): Promise<Record<string, any>> {
   });
 }
 
+/** Skip publishing partial reads or open/draft reads without check items so failed check fetches can't clear list badges. */
+function canPublish(pr: PullRequest): boolean {
+  if (pr.problem) return false;
+  return pr.state === "merged" || pr.state === "closed" || Boolean(pr.checks?.length);
+}
+
 function accept(key: string, reqRef: string, raw: PullRequest, seq: number, forSha: string | null): boolean {
   const pr: PullRequest = raw.ref ? raw : { ...raw, ref: reqRef };
   if (normalizePrRef(pr.ref!) !== key) return false;
@@ -84,7 +92,7 @@ function accept(key: string, reqRef: string, raw: PullRequest, seq: number, forS
     }
   }
   read.set(key, { pr, seq, forSha: seq > 0 ? forSha : null });
-  if (pr.checkedAtMs != null && (seq > 0 || Date.now() - pr.checkedAtMs <= FRESH_MS)) sawPr(pr);
+  if (pr.checkedAtMs != null && canPublish(pr) && (seq > 0 || Date.now() - pr.checkedAtMs <= FRESH_MS)) sawPr(pr);
   notify(key);
   return true;
 }
