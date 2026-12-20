@@ -80,8 +80,9 @@ export function PlayLayer() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !heeds()) return;
-      // The minichat takes keys first.
-      if ((e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]")) return;
+      // The minichat takes keys first; once its thread is closed, only typing there keeps Escape from leaving Play.
+      const inChat = (e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]");
+      if (inChat && (e.key !== "Escape" || inChat.querySelector("[data-open]") || document.activeElement?.closest("input, textarea, [contenteditable]"))) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         closePlay(session);

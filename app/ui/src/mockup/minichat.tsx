@@ -197,6 +197,9 @@ export function Minichat({ active }: { active: boolean }) {
       if (e.key !== "Escape" || e.defaultPrevented || box.current?.closest("[inert]") || document.querySelector(OVERLAYS)) return;
       e.stopPropagation();
       setOpen(null);
+      if (document.activeElement instanceof HTMLElement && box.current?.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
     };
     addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key);
