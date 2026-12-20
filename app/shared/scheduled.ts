@@ -79,8 +79,9 @@ export const SCHEDULE_WORDS = {
   save: "Save",
   view: "View",
   change: "Change",
-  /** New schedule's tab, one step at a time: what it does, then what the composer lacks. */
-  what: "What should each run do?",
+  /** New schedule's tab, one step at a time: what it does, then what the composer lacks. Over its composer till the steps start. */
+  what: "Schedule a recurring task",
+  whatLine: "Say what an agent should do and when. It runs on its own to fetch updates, send reminders or flag what you missed.",
   askOften: "How often?",
   askDay: "Which day?",
   askTime: "What time?",

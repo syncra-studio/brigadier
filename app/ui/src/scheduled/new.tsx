@@ -4,6 +4,7 @@ import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { type Draft, isEmpty } from "../components/composer/draft";
 import { effortLabel } from "../components/composer/model-picker";
+import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { Segmented } from "../components/segmented";
@@ -13,17 +14,18 @@ import { branchLabel } from "../home/branch";
 import { HomeDraft } from "../home/home";
 import { type HomeDraft as DraftState, spaceProject } from "../home/start";
 import type { FormDraft } from "../home/view";
-import { ChevronDown } from "../icons";
+import { ArrowRotateCw, ChevronDown } from "../icons";
 import { ChevronUp } from "../icons/thread";
 import { store } from "../onboarding/api";
 import { dropTiles } from "../session/files";
 import { replaceTab, tabAnywhere } from "../shell/tab-store";
+import { spring, SPRINGS } from "../sidebar/motion";
 import { MODEL_WORDS, OVERNIGHT_WORDS } from "../../../shared/session/composer";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import { ASK_OFTEN, ASK_TIMES, DAYS, OFTEN, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import { Away, FormRow, WorksIn } from "./advanced";
 import { carriesFiles, minutesOf } from "./form";
-import { seeds } from "./route";
+import { glideOver, seeds } from "./route";
 import { addSchedule, dismissFailed } from "./store";
 import { type Picking, picking, ready, WhenRows, whenOf } from "./when";
 
@@ -184,7 +186,7 @@ export function NewSchedule({ id, active }: { id: string; active: boolean }) {
     <section
       data-slot="new-schedule"
       aria-label={W.new}
-      className="scroll-gutter-both min-h-0 flex-1 overflow-y-auto"
+      className="flex min-h-0 flex-1 flex-col px-6.5 pb-3"
       onKeyDown={(event) => {
         // Its popovers are drawn elsewhere and keep their own keys.
         if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return;
@@ -196,30 +198,40 @@ export function NewSchedule({ id, active }: { id: string; active: boolean }) {
         else if (step === "custom" && ready(picked)) event.preventDefault(), answer({}, "card");
       }}
     >
-      {/* As wide as New chat's composer, the rows under it in line with it. */}
-      <div className="mx-auto box-content flex max-w-card-one-row flex-col gap-4 px-6.5 pt-20 pb-10">
-        <h1 className="mb-6 text-center font-display text-2xl font-medium select-none">{W.what}</h1>
-        {/* One at a time: a composer behind another tab would take what's dropped and pasted in New chat's. */}
-        {active && (
-          <HomeDraft
-            own={{
-              draft,
-              set: (change) => patch(id, { draft: { ...(flows.get()[id] ?? flow).draft, ...change } }),
-              key: keyOf(id),
-              words: words.current,
-              onWords: (next) => ((words.current = next), setFiles(carriesFiles(next)), flow.error && set({ error: null })),
-              onStart,
-              held: files ? W.files : undefined,
-              submit,
-              full: true,
-              below: (from) => <div className="flex flex-col gap-4">{question(from)}</div>,
-            }}
-          />
-        )}
-      </div>
+      {/* One at a time: a composer behind another tab would take what's dropped and pasted in New chat's. */}
+      {active && (
+        <HomeDraft
+          own={{
+            draft,
+            set: (change) => patch(id, { draft: { ...(flows.get()[id] ?? flow).draft, ...change } }),
+            key: keyOf(id),
+            words: words.current,
+            onWords: (next) => ((words.current = next), setFiles(carriesFiles(next)), flow.error && set({ error: null })),
+            onStart,
+            held: files ? W.files : undefined,
+            submit,
+            full: true,
+            // Over the composer, which stands at the page's foot: what it does till the steps start, then each step, as wide as it.
+            below: (from) => (
+              <div ref={glideOver} className="scroll-gutter-both order-first -mx-6.5 flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {step === "write" ? (
+                  <div ref={appear} className="m-auto max-w-card-narrow px-6.5">
+                    <EmptyState variant="centered" icon={ArrowRotateCw} title={W.what} detail={W.whatLine} />
+                  </div>
+                ) : (
+                  <div className="mx-auto mt-auto box-content flex w-full max-w-card-one-row flex-col gap-4 px-6.5 pt-10 pb-4">{question(from)}</div>
+                )}
+              </div>
+            ),
+          }}
+        />
+      )}
     </section>
   );
 }
+
+/** What it does fades in as it shows, the composer gliding to its foot meanwhile. */
+const appear = (el: HTMLElement | null) => void el?.animate([{ opacity: 0 }, {}], spring(SPRINGS.space));
 
 /** Puts the cursor on what `ref` holds as it shows and as `nudge` goes up: a frame on, past the composer taking it. */
 function useCursor(nudge: number) {
