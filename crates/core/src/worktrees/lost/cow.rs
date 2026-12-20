@@ -294,8 +294,16 @@ pub(super) fn sync_built(
         let diff = ["diff", "--name-only", "--no-renames", "-z", since, "--"];
         super::git(d, &diff)
     };
-    let (a, b) = (changed(src, "HEAD")?, changed(dst, head.trim())?);
+    let others = |d: &Path| super::git(d, &["ls-files", "-z", "--others", "--directory"]);
+    let (a, b, c, d) = (
+        changed(src, "HEAD")?,
+        changed(dst, head.trim())?,
+        others(src)?,
+        others(dst)?,
+    );
     let skip: Vec<&Path> = (a.split('\0').chain(b.split('\0')))
+        .chain(c.split('\0').chain(d.split('\0')))
+        .map(|p| p.trim_end_matches('/'))
         .filter(|p| !p.is_empty())
         .map(Path::new)
         .collect();
@@ -304,10 +312,9 @@ pub(super) fn sync_built(
         .filter(|p| !p.as_os_str().is_empty())
         .collect();
     let now = std::time::SystemTime::now();
-    for at in differ.iter().map(|p| dst.join(p)) {
-        match fs::symlink_metadata(&at) {
-            Ok(meta) if !meta.is_symlink() => set_time(&at, &meta, now, max_dst_mtime),
-            _ => {}
+    for rel in differ {
+        if let Some(meta) = local_meta(dst, rel) {
+            set_time(&dst.join(rel), &meta, now, max_dst_mtime);
         }
     }
     Ok(())
@@ -348,10 +355,10 @@ fn sync_except(
         if src_meta.is_symlink() {
             continue;
         }
-        let Ok(dst_meta) = fs::symlink_metadata(&to) else {
+        let Some(dst_meta) = local_meta(dst, rel) else {
             continue;
         };
-        if dst_meta.is_symlink() || (src_meta.is_file() && dst_meta.len() != src_meta.len()) {
+        if src_meta.is_file() && dst_meta.len() != src_meta.len() {
             continue;
         }
         let Ok(time) = src_meta.modified() else {
@@ -360,6 +367,25 @@ fn sync_except(
         set_time(&to, &dst_meta, time, max_dst_mtime);
     }
     Ok(())
+}
+
+/// Metadata for `rel` inside `root`, only when neither `rel` nor any parent inside `root` is a
+/// symlink (so timestamp updates never follow links outside the worktree).
+fn local_meta(root: &Path, rel: &Path) -> Option<fs::Metadata> {
+    let mut cur = root.to_path_buf();
+    let mut meta = None;
+    for part in rel.components() {
+        let std::path::Component::Normal(name) = part else {
+            return None;
+        };
+        cur.push(name);
+        let m = fs::symlink_metadata(&cur).ok()?;
+        if m.is_symlink() {
+            return None;
+        }
+        meta = Some(m);
+    }
+    meta
 }
 
 /// Gives `at`, whose metadata is `meta`, the mtime `time`, but where it's newer than `max`.
