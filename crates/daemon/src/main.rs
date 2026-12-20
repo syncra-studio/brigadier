@@ -256,9 +256,8 @@ fn main() -> io::Result<()> {
             project: Box::new(move |p| crate::lock(&projects).projects.get(p).cloned()),
         });
     }
-    // Saves each session's thread as its turns end, and at start every one not saved yet, the
-    // first time once [D503]: in the background, at the lowest priority, so it never holds up
-    // a live turn or the app.
+    // Save threads at turn end and any missing ones on startup. Use the lowest priority
+    // so this never holds up a live turn or the app [D503].
     let (ended, queue) = std::sync::mpsc::channel::<String>();
     {
         let (data, store) = (data.clone(), store.clone());
