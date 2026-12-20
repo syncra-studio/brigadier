@@ -190,7 +190,7 @@ export function Mentions({ id, project, query, onPick, onDirect }: { id: string;
             {group.title ? <MenuHeading>{group.title}</MenuHeading> : null}
             {group.items.map((item) => (
               <MenuRow
-                key={`${group.title}:${item.id}`}
+                key={`${item.type}:${item.id}`}
                 icon={<MentionSymbol item={item} />}
                 title={<MatchedText words={item.name ?? item.label} query={query} />}
                 detail={item.detail}
