@@ -2,6 +2,7 @@
 //! checkouts and clones queue here, a few at a time, so eight starts don't thrash the disk.
 
 use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 static HELD: Mutex<usize> = Mutex::new(0);
 static FREED: Condvar = Condvar::new();
@@ -25,10 +26,24 @@ fn most() -> usize {
 
 /// Waits for a place.
 pub fn hold() -> Gate {
+    hold_unless(|| false).expect("never given up")
+}
+
+/// Waits for a place, giving up once `quit` says so: checked as it waits, so a waiter holding
+/// another lock lets it go to whoever asked it to stop.
+pub fn hold_unless(quit: impl Fn() -> bool) -> Option<Gate> {
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    while *held >= most() {
-        held = FREED.wait(held).unwrap_or_else(|e| e.into_inner());
+    loop {
+        if quit() {
+            return None;
+        }
+        if *held < most() {
+            break;
+        }
+        held = (FREED.wait_timeout(held, Duration::from_millis(100)))
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
     }
     *held += 1;
-    Gate(())
+    Some(Gate(()))
 }
