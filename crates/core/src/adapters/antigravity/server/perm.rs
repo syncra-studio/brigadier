@@ -101,9 +101,11 @@ fn handle_request(st: &mut State, v: Value) {
         );
         return;
     }
-    // Live Full level, pure `brigadier` CLI calls in Auto, or an existing session grant.
+    // Live Full level, pure `brigadier` CLI calls in Auto, a worker's own edit the guard passed
+    // (asked only by its fences' ask rule), or an existing session grant.
     if st.level == "full"
         || (st.level == "auto" && !cmd.is_empty() && guard::line::calls(cmd))
+        || fenced(&st.fences, tc)
         || grant_covers(&st.grants, tc, cmd)
     {
         respond_perm(st, rid, allow_id);
@@ -205,6 +207,28 @@ fn respond_perm(st: &mut State, rid: Value, option_id: &str) {
 
 pub(super) fn rid_str(rid: &Value) -> String {
     rid.as_str().map_or_else(|| rid.to_string(), String::from)
+}
+
+/// An edit, delete or move whose every file is in a worker's fences.
+fn fenced(fences: &[std::path::PathBuf], tc: &Value) -> bool {
+    if !matches!(tc["kind"].as_str(), Some("edit" | "delete" | "move")) {
+        return false;
+    }
+    let raw = &tc["rawInput"];
+    let keys = [
+        "Path",
+        "TargetFile",
+        "AbsolutePath",
+        "path",
+        "file_path",
+        "source",
+        "destination",
+    ];
+    let named = keys.iter().filter_map(|k| raw[*k].as_str());
+    let located =
+        (tc["locations"].as_array().into_iter().flatten()).filter_map(|l| l["path"].as_str());
+    let mut files = named.chain(located).peekable();
+    files.peek().is_some() && files.all(|f| fences.iter().any(|d| Path::new(f).starts_with(d)))
 }
 
 fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {

@@ -195,6 +195,7 @@ impl Adapter for Antigravity {
             exe.display().to_string(),
         ];
         argv.extend(control::account_flags(spec));
+        argv.extend(control::guard_flags(spec));
         Launch {
             argv,
             env: control::env(spec, &exe),
