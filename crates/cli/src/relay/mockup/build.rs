@@ -1,6 +1,6 @@
 //! Build: the picked direction, an empty Built frame beside it, and the reviewed build's phase.
 
-use super::{cmd, gate, words};
+use super::{cmd, gate, live, words};
 use brigadier_core::board::{self, Board, El, Frame, GAP, Part, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -40,7 +40,7 @@ pub(super) fn pick(
         h: f.h,
         state: "drawing".into(),
         level: f.level,
-        step: Some("Waiting for the build".into()),
+        step: Some("Starting its builder".into()),
         at,
         ..Frame::default()
     });
@@ -72,11 +72,59 @@ pub(super) fn pick(
         _ => "It is a new look.",
     };
     let line = format!(
-        "Build the \"{}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {}: read them for the layout, the words and the styles. {level}\nHand it to a worker, and have them run `brigadier mockup built <address>` with the built screen's local address once it runs: a reviewer then compares it with the mockup and pins what differs on the board.",
+        "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}\n1. First, run `brigadier mockup building`: you join the board as its builder, and the user watches you there.\n2. Before you read any code: have the app's dev server up, the one that command names, else your own with `brigadier preview`, and run `brigadier mockup building <its localhost address of the screen>`. The board's Built frame shows it live as you build, so work in small edits that each leave the screen working.\n3. Once the built screen runs, `brigadier mockup built <its address>`: a reviewer then compares it with the mockup and pins what differs on the board.",
         f.name,
         picture.display()
     );
     Ok((line, stop))
+}
+
+/// The builder's `building [<address>]`: on the board as its builder at once, and its dev server's
+/// page live in the Built frame as soon as it answers.
+pub(super) fn building(
+    data: &Path,
+    owner: &str,
+    me: &str,
+    url: Option<&str>,
+) -> Result<String, String> {
+    let url = url.map(str::trim).filter(|u| !u.is_empty());
+    if url.is_some_and(|u| !gate::loopback(u)) {
+        return Err(
+            "Pass its local address: `brigadier mockup building http://localhost:<port>/<page>`."
+                .into(),
+        );
+    }
+    let spec = core::load(data, me).map_err(|e| e.to_string())?;
+    let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
+    let dir = core::session_dir(data, owner);
+    let first = board::read(&dir).is_some_and(|b| b.agent(me).is_none());
+    board::update(&dir, |b| {
+        let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
+        let fid =
+            fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
+        if b.agent(me).is_none() {
+            b.add_agent(me, "builder", &fid, "Builder", &model);
+        }
+        if let Some(a) = b.agent_mut(me) {
+            let line = if url.is_some() {
+                "Building"
+            } else {
+                "Starting the build"
+            };
+            (a.state, a.line) = ("working".into(), line.into());
+        }
+        let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
+        f.step = Some("Building".into());
+        if let Some(u) = url {
+            (f.url, f.at) = (u.into(), now_ms());
+        }
+        Ok(())
+    })?;
+    Ok(match url {
+        Some(u) => format!("The Built frame shows {u} live. Once the built screen runs, `brigadier mockup built <its address>`."),
+        None if first && live::build(data, owner, me) => "You're on the board as its builder. Brigadier is starting your app's dev server as your preview `web`, so start none of your own: `brigadier preview` has its address. It shows live in the Built frame; point the frame at the screen you build with `brigadier mockup building <its address>`.".into(),
+        None => "You're on the board as its builder. As soon as your dev server answers, `brigadier mockup building <its address>`.".into(),
+    })
 }
 
 /// The builder's `built <address>`: the built screen in its frame, and a reviewer started on the

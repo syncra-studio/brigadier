@@ -61,7 +61,8 @@ const OVERLAY = `(() => {
   return document.querySelector("#webpack-dev-server-client-overlay") ? "Webpack error overlay is showing" : null;
 })()`;
 
-// Ready once it drew something, its fonts loaded, its images decoded and two frames painted. Boxes and shadow DOM draw
+// Ready once it drew something, then stayed unchanged for 300 ms (3 s at most: a sketch in the page's HTML shows before
+// its components mount), its fonts loaded, its images decoded and two frames painted. Boxes and shadow DOM draw
 // without text or an image, so a page that never says so is taken at the deadline and the picture decides
 // (relay/mockup/gate.rs).
 const READY = `new Promise((ready) => {
@@ -71,9 +72,17 @@ const READY = `new Promise((ready) => {
     const images = [...document.images].filter((image) => !image.complete && image.loading !== "lazy");
     Promise.all([document.fonts.ready, ...images.map((image) => image.decode().catch(() => {}))]).then(painted);
   };
-  if (drew()) return settle();
-  const watch = new MutationObserver(() => drew() && (watch.disconnect(), settle()));
+  let quiet, last;
+  const done = () => (watch.disconnect(), clearTimeout(quiet), clearTimeout(last), settle());
+  const changed = () => {
+    if (!drew()) return;
+    last ??= setTimeout(done, 3000);
+    clearTimeout(quiet);
+    quiet = setTimeout(done, 300);
+  };
+  const watch = new MutationObserver(changed);
   watch.observe(document, { subtree: true, childList: true, characterData: true });
+  changed();
 })`;
 
 function checkSession() {

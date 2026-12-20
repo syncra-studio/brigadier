@@ -97,9 +97,9 @@ pub(crate) fn ours(
     let held = models::held(data, parent.project.as_deref());
     // A skill run's command and where it runs, Rust's own: agents can't pass --skill [D60].
     let skill = flags("--skill").and_then(|s| serde_json::from_str::<Value>(&s).ok());
-    // It works in its caller's own folder: no worktree, branch or merge.
-    let project =
-        (parent.project.clone()).filter(|p| skill.is_none() && projects::get(data, p).is_ok());
+    // It works in its caller's own folder: no worktree, branch or merge; a board's designer too.
+    let here = skill.is_some() || flags("here").is_some();
+    let project = (parent.project.clone()).filter(|p| !here && projects::get(data, p).is_ok());
     // A review of a worker starts at that worker's head.
     let at = review.as_ref().and_then(|r| r.base.clone());
     let base = project.as_ref().and_then(|_| {
@@ -115,7 +115,7 @@ pub(crate) fn ours(
         .or(review.as_ref().map(|r| r.title.clone()))
         .map_or_else(String::new, |t| core::title::worker(&t));
     let mut asked = json!({"job": flags("--job"), "agent": flags("--agent"), "model": flags("--model"),
-        "effort": flags("--effort"), "board": flags("board")});
+        "effort": flags("--effort"), "board": flags("board"), "here": flags("here")});
     if let Some(mut s) = skill {
         // No worktree, but its caller's project still scopes its library [D62].
         s["project"] = parent.project.clone().into();
@@ -309,7 +309,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let dir = core::session_dir(data, &r.wid);
     let cwd = match &r.project {
         Some(_) => core::worktrees::path(data, &r.wid),
-        None if r.asked["skill"].is_object() => parent.cwd.clone().into(),
+        None if r.asked["skill"].is_object() || r.asked["here"] == "1" => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };
     // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].

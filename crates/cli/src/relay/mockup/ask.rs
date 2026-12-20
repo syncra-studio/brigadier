@@ -194,6 +194,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     })
     .map_err(io::Error::other)?;
     let (mut b, then) = changed;
+    if verb == "ship" {
+        // The directions' pages are pictures from here on.
+        let dir = dir.clone();
+        std::thread::spawn(move || super::live::end(&dir));
+    }
     for (to, words) in tell {
         talk::steer(data, &to, &words);
     }

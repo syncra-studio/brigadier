@@ -1,7 +1,7 @@
 //! `brigadier mockup …` as the agents run it: the lead's start and stop, the designers' section,
 //! page, look, done and resolve.
 
-use super::{designers, files, gate, setup};
+use super::{designers, files, gate, live, setup};
 use crate::agent::refuse;
 use crate::workers;
 use brigadier_core::board::{self, Board, Part};
@@ -12,9 +12,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Flags that take a value.
-const VALUES: [&str; 6] = ["--title", "--direction", "--level", "--of", "--el", "--dir"];
+const VALUES: [&str; 5] = ["--title", "--direction", "--level", "--el", "--dir"];
 const NAME_MAX: usize = 60;
 pub(super) const NONE: &str = "This chat has no Mockups board.";
+const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. Then announce each with `brigadier mockup section \"<section>\"` and draw just it, one edit per section.";
 
 struct Args<'a> {
     words: Vec<&'a str>,
@@ -95,9 +96,11 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             Ok(spec) => return setup::run(&spec.dir, Path::new(&spec.cwd), a.value("--dir")),
             Err(_) => Err("Could not load your session.".into()),
         },
+        "building" => super::build::building(data, &owner, me, rest),
         "built" => super::build::built(data, &owner, me, rest),
         "finding" => super::build::finding(&dir, me, rest, a.value("--el")),
-        "section" => section(&dir, me, rest, a.value("--of")),
+        "plan" => plan(data, &dir, me, &a.words[1..]),
+        "section" => section(data, &owner, me, rest),
         "page" => page(data, &owner, me, rest),
         "look" => look(&dir, me, rest),
         "done" => finish(data, &owner, me),
@@ -113,7 +116,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
 }
 
 /// The caller's agent and frame on the board.
-fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
+pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
     (b.agent(me))
         .map(|a| (a.role.clone(), a.frame.clone()))
         .ok_or_else(|| "You aren't an agent on the Mockups board.".into())
@@ -190,6 +193,14 @@ fn start(data: &Path, owner: &str, brief: Option<&str>, a: &Args) -> Result<Stri
         data,
         &["tabs", owner, "open", &tab, "mockups", "--behind"].map(String::from),
     );
+    super::card(data, owner, "live");
+    // Each frame's page and address now; the shared server comes up while the designers start.
+    let shared = live::shared(data, owner);
+    live::starters(&dir, owner, shared.as_ref());
+    if let Some(s) = shared {
+        let (data, owner) = (data.to_path_buf(), owner.to_string());
+        std::thread::spawn(move || live::serve(&data, &owner, s));
+    }
     let mut lines = Vec::new();
     for (fid, (name, _)) in frames.iter().zip(&directions) {
         b = board::read(&dir).unwrap_or(b);
@@ -206,42 +217,65 @@ fn start(data: &Path, owner: &str, brief: Option<&str>, a: &Args) -> Result<Stri
             }
         }
     }
-    super::card(data, owner, "live");
     Ok(format!(
         "Started the Mockups board \"{title}\" in a tab beside the user's chat:\n{}\nThe designers are the board's, not your workers: their results don't come to you, and the user talks to them there. When the user picks a direction to build, you get the build as their message. End your turn.",
         lines.join("\n")
     ))
 }
 
-fn section(dir: &Path, me: &str, name: Option<&str>, of: Option<&str>) -> Result<String, String> {
+/// The designer's sections, top to bottom: placeholders on its starter page at once.
+fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, String> {
+    let names: Vec<String> = (names.iter().map(|n| n.trim()))
+        .filter(|n| !n.is_empty())
+        .map(String::from)
+        .collect();
+    if names.len() < 3 || names.len() > 12 {
+        return Err(format!("{PLAN} At most 12."));
+    }
+    let b = board::read(dir).ok_or(NONE)?;
+    let (_, frame) = mine(&b, me)?;
+    live::planned(data, dir, &b, &frame, &names);
+    let n = names.len() as u32;
+    as_agent(dir, me, |b, _, frame| {
+        let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
+        (f.of, f.drawn, f.step, f.at) = (Some(n), 0, None, now_ms());
+        f.state = "drawing".into();
+        if let Some(a) = b.agent_mut(me) {
+            (a.state, a.line) = ("working".into(), format!("Planned {n} sections"));
+        }
+        Ok(format!(
+            "{n} sections show on your page. Now, before you read any code, sketch the whole screen on it in one quick edit. Then `brigadier mockup section \"{}\"` and draw just it.",
+            names[0]
+        ))
+    })
+}
+
+fn section(data: &Path, owner: &str, me: &str, name: Option<&str>) -> Result<String, String> {
     let name = name
         .map(str::trim)
         .filter(|n| !n.is_empty())
-        .ok_or("Name the section: `brigadier mockup section \"<section>\" --of <n>`.")?;
-    let of = match of {
-        None => None,
-        Some(n) => Some(
-            n.trim()
-                .parse::<u32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or("--of is how many sections in all.")?,
-        ),
-    };
-    as_agent(dir, me, |b, _, frame| {
+        .ok_or("Name the section: `brigadier mockup section \"<section>\"`.")?;
+    let dir = core::session_dir(data, owner);
+    live::undrawn(&dir, me)?;
+    let (frame, said) = as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
-        let drawn = if f.step.is_some() {
-            f.drawn + 1
-        } else {
-            f.drawn
-        };
+        if f.of.is_none() {
+            return Err(PLAN.into());
+        }
+        let drawn = f.drawn + u32::from(f.step.is_some());
         (f.step, f.drawn, f.state) = (Some(name.into()), drawn, "drawing".into());
-        f.of = of.or(f.of).map(|n| n.max(drawn + 1));
+        f.of = f.of.map(|n| n.max(drawn + 1));
         if let Some(a) = b.agent_mut(me) {
             (a.state, a.line) = ("working".into(), format!("Drawing {name}"));
         }
-        Ok(format!("Drawing {name} on the board."))
-    })
+        let said = format!(
+            "Drawing {name} on the board: fill its box with its real words and rows now, then swap in the real components, one command per edit of 60 lines or fewer: the page stands still while you write."
+        );
+        Ok((frame.to_string(), said))
+    })?;
+    // The page as the last section left it.
+    live::check(data, owner, &frame);
+    Ok(said)
 }
 
 /// The page a designer draws: a localhost address, or an .html file copied into its frame's folder.
@@ -308,7 +342,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
             .map(|f| f.id.clone())
     };
     let fid = match what.map(str::trim) {
-        None | Some("") => Some(own),
+        None | Some("") => Some(own.clone()),
         Some("built") => Some(built().ok_or("Nothing is built yet.")?),
         Some(u) if gate::loopback(u) => None,
         Some(id) => Some(
@@ -327,8 +361,9 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     if url.is_empty() {
         return Err("That frame has no page yet.".into());
     }
-    let (png, warnings) =
-        gate::capture(&url, mobile).map_err(|e| format!("{url} couldn't be seen: {e}"))?;
+    let mine = (fid.as_deref() == Some(own.as_str())).then_some(own.as_str());
+    let (png, warnings) = live::capture(dir, me, mine, &url, mobile)
+        .map_err(|e| format!("{url} couldn't be seen: {e}"))?;
     let to = board::dir(dir).join("looks");
     let file = to.join(format!("{name}.png"));
     fs::create_dir_all(&to)
@@ -338,9 +373,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
         let _ = board::update(dir, |b| {
             if let Some(f) = b.frame_mut(id) {
                 f.looked_at = Some(now_ms());
-            }
-            if let Some(a) = b.agent_mut(me) {
-                a.line = format!("Looking at {id}");
+                f.error = f.error.take().filter(|_| mine.is_none());
             }
             Ok(())
         });
@@ -359,6 +392,15 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let b = board::read(&dir).ok_or(NONE)?;
     let (_, frame) = mine(&b, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
+    let drawn = f.drawn + u32::from(f.step.is_some());
+    match f.of {
+        Some(of) if of >= 3 && drawn >= of => {}
+        Some(of) if of >= 3 => {
+            return Err(format!("You announced {drawn} of {of} sections. {PLAN}"));
+        }
+        _ => return Err(format!("A whole page in one step is refused. {PLAN}")),
+    }
+    live::undrawn(&dir, me)?;
     if f.url.is_empty() {
         return Err(
             "Show your page first: `brigadier mockup page <localhost address or .html file>`."
@@ -382,8 +424,8 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
     as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
-        (f.state, f.shot, f.step) = ("ready".into(), Some(shot.clone()), None);
-        f.drawn = f.of.unwrap_or(f.drawn.max(1));
+        f.drawn += u32::from(f.step.is_some());
+        (f.state, f.shot, f.step, f.error) = ("ready".into(), Some(shot.clone()), None, None);
         if let Some(a) = b.agent_mut(me) {
             a.line = "Ready".into();
         }

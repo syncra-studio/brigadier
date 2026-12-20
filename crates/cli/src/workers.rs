@@ -480,6 +480,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
             }
         }
         asks::pass(data, id, row);
+        crate::relay::mockup::lines(data, id, row);
         if row["worker"]["kind"] == "doneNotMerged" {
             row::merged(data, id);
         }

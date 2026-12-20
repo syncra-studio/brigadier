@@ -11,13 +11,18 @@ use std::path::Path;
 /// Starts the designer of direction `frame`, and puts it on the board. Err: why it didn't start.
 pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<String, String> {
     let f = b.frame(frame).ok_or("That frame is gone.")?;
+    // With the board's own server it draws in the lead's tree: no worktree, no server to wait on.
+    let shared = super::live::shared(data, owner);
+    let folder =
+        (shared.as_ref()).map(|s| super::live::folder(s, frame).to_string_lossy().into_owned());
     let brief = words::designer(
         &b.title,
         &b.brief,
-        &f.name,
-        f.why.as_deref(),
+        (&f.name, f.why.as_deref()),
         f.level,
         frame,
+        folder.as_deref(),
+        (f.w, f.h),
     );
     let title = format!("Design {}", f.name);
     let flags = |k: &str| match k {
@@ -25,6 +30,7 @@ pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<
         // A design needs a strong model: the Write code job.
         "--job" => Some("Write code".into()),
         "board" => Some("designer".into()),
+        "here" => folder.as_ref().map(|_| "1".into()),
         _ => None,
     };
     let reply = workers::ours(data, owner, &brief, &flags);

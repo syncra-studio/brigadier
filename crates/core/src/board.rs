@@ -54,6 +54,9 @@ pub struct Frame {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub looked_at: Option<u64>,
     pub at: u64,
+    /// Its page's build or runtime error while it has one: the canvas shows its last good picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]

@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const FOLDER: &str = "mockup-fixtures";
+pub(super) const FOLDER: &str = "mockup-fixtures";
 /// In the session's own folder: what its last `setup --dir` was given.
 const CHOSEN: &str = "mockup-app";
 
@@ -45,7 +45,7 @@ pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
     }
 }
 
-fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
+pub(super) fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
     // Any agent may run this without asking, so it writes only inside its own folder.
     let inside = |p: &Path| Ok::<_, io::Error>(p.canonicalize()?.starts_with(cwd.canonicalize()?));
     let outside = || io::Error::other("the folder must be inside your session's folder.");
@@ -126,7 +126,8 @@ fn exclude(fixtures: &Path) -> io::Result<(Option<PathBuf>, bool)> {
     Ok((Some(file), excluded))
 }
 
-/// `mockup.css`: the app's theme, and this folder as a source, since Tailwind 4 skips what git does.
+/// `mockup.css`: the app's theme, and this folder's files as sources: Tailwind 4 skips what git does,
+/// a folder named outright too, but never a glob of files.
 /// One already there is the agent's.
 fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf> {
     let css = fixtures.join("mockup.css");
@@ -134,7 +135,11 @@ fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf>
     let theme = theme.to_string_lossy().replace('\\', "/");
     match OpenOptions::new().write(true).create_new(true).open(&css) {
         Ok(mut out) => {
-            write!(out, "@import \"../{theme}\";\n@source \"./\";\n")?;
+            let files = "*.{html,js,jsx,ts,tsx,vue,svelte,astro,mdx}";
+            write!(
+                out,
+                "@import \"../{theme}\";\n@source \"./{files}\";\n@source \"./*/{files}\";\n"
+            )?;
         }
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
