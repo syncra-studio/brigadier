@@ -102,7 +102,11 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     }
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let running = row["background"].as_array().is_some_and(|l| !l.is_empty());
-    if finished && !running && row["archived"].is_null() {
+    // One the queue merges now, or asks to rebase, runs its checks again: its build output stays.
+    let m = crate::workers::merge::read(&core::session_dir(data, wid));
+    let next =
+        matches!(m.state.as_str(), "queued" | "merging") || m.state == "conflict" && !m.steered;
+    if finished && !running && row["archived"].is_null() && !next {
         unbuild(data, wid, &row["items"], quiet < IDLE.as_millis() as u64);
     }
     let idle = finished && row["child"] == true && !running && row["queue"].is_null();

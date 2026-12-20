@@ -219,6 +219,10 @@ pub(super) fn authors(spec: &core::Spec) -> Vec<Value> {
         if model.is_empty() && out.iter().any(|x| x["agent"] == agent) {
             return;
         }
+        // A model named now stands for the start's unnamed one of the same agent.
+        if !model.is_empty() {
+            out.retain(|x| x["agent"] != agent || x["model"] != "");
+        }
         let a = json!({"agent": agent, "model": model});
         if !out.contains(&a) {
             out.push(a);

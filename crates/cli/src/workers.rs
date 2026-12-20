@@ -420,19 +420,21 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
             make::begin(data, id, &r.wid);
         }
         crate::agent::new::resume(data, id);
+        let shown = matches!(row["archived"], Value::Null | Value::Bool(false));
         if !row["worker"].is_null() {
             result::written(data, id, row);
-            if matches!(row["archived"], Value::Null | Value::Bool(false)) {
+            if shown {
                 review::stale::pass(data, rows, id, row);
             }
             if !result::writing(id) {
                 crate::sessions::freed::pass(data, id, row);
             }
         }
-        asks::pass(data, id, row);
-        if row["worker"]["kind"] == "doneNotMerged" {
+        // Its merge queue first: a worker it asks to rebase keeps its build output (`asks::pass`).
+        if row["worker"]["kind"] == "doneNotMerged" && shown {
             row::merged(data, id);
         }
+        asks::pass(data, id, row);
         // A hold the user said to wait out goes on as picked once its reset has passed [D2028].
         if (row["worker"]["due"].as_u64()).is_some_and(|at| at <= log::now_ms())
             && matches!(

@@ -43,7 +43,7 @@ pub mod slot;
 pub mod update;
 pub use hand::{RETAINED, WORK_ROOT, default_in, folder, handover, path};
 pub use landing::{
-    Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
+    Landing, Lands, external_landing, landed, lands, merge_tree, merged, own_unlanded, unlanded,
 };
 pub use missing::restore_missing;
 pub use prune::branches;

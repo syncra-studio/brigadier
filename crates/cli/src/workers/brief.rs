@@ -103,7 +103,9 @@ pub(crate) fn land_line(
 fn beside(data: &Path, me: &str) -> Option<String> {
     let busy = super::working(data, me);
     let lines: Vec<String> = (super::records(data, me).into_iter())
-        .filter(|r| busy.contains(&r.wid) && !super::skill::helper_of(data, me, &r.wid))
+        // A reviewer works on no branch of its own.
+        .filter(|r| r.review.is_null() && busy.contains(&r.wid))
+        .filter(|r| !super::skill::helper_of(data, me, &r.wid))
         .take(8)
         .map(|r| {
             let t = super::overlap::touched(data, &r.wid).unwrap_or_default();

@@ -95,10 +95,16 @@ impl Counts {
         }
     }
 
-    fn json(self) -> Value {
+    /// None when every count is zero.
+    fn json(self) -> Option<Value> {
+        if self.of.is_empty() && self.files.is_empty() {
+            return None;
+        }
         let n = |k: &str| self.of.get(k).copied().unwrap_or(0);
-        serde_json::json!({"active": n("active"), "needs": n("needs"), "failed": n("failed"),
-            "paused": n("paused"), "unmerged": n("unmerged"), "overlaps": self.files.len()})
+        Some(
+            serde_json::json!({"active": n("active"), "needs": n("needs"), "failed": n("failed"),
+            "paused": n("paused"), "unmerged": n("unmerged"), "overlaps": self.files.len()}),
+        )
     }
 }
 
@@ -244,9 +250,7 @@ impl Rollup {
             row["workersBusy"] = busy.into();
             row["workerNeeds"] = needs.into();
             row["workerBg"] = bg.into();
-            row["workerCounts"] = counts
-                .remove(root.as_str())
-                .map_or(Value::Null, Counts::json);
+            row["workerCounts"] = counts.remove(root.as_str()).and_then(Counts::json).into();
             if rows.get(&root) != Some(&row) {
                 rows.insert(root, row.clone());
                 changed.push(row);

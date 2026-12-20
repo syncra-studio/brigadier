@@ -13,7 +13,7 @@ use crate::arg;
 use brigadier_core::{self as core};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -31,7 +31,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let how = args.get(2).map_or("", String::as_str);
     if matches!(how, "pause" | "resume" | "land" | "retry" | "reset") {
         arg(args, 3)?;
-        let mut done = vec![];
+        // Each one named, whatever another's answer: one thread line for those it paused or resumed.
+        let (mut done, mut failed) = (vec![], vec![]);
         for wid in &args[3..] {
             let reply = match how {
                 "pause" | "resume" => one(data, id, how, wid),
@@ -45,12 +46,19 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 }
                 _ => retry(data, wid),
             };
-            if let Some(e) = reply["error"].as_str() {
-                return fail(&format!("{wid}: {e}"));
+            match reply["error"].as_str() {
+                Some(e) => failed.push(format!("{wid}: {e}")),
+                None => done.push(wid.clone()),
             }
-            done.push(wid.clone());
         }
-        return Ok(json!({"ok": true, "ids": done}));
+        if matches!(how, "pause" | "resume") {
+            told(data, how, &done);
+        }
+        return match (done.is_empty(), failed.join("; ")) {
+            (_, e) if e.is_empty() => Ok(json!({"ok": true, "ids": done})),
+            (true, e) => fail(&e),
+            (false, e) => Ok(json!({"ok": false, "error": e, "ids": done})),
+        };
     }
     if how == "stop" {
         let mine: HashSet<String> = below(data, id).into_iter().map(|r| r.wid).collect();
@@ -133,18 +141,28 @@ fn one(data: &Path, top: &str, how: &str, wid: &str) -> Value {
     if record(data, &l.parent, wid).is_some_and(|r| r.state == "starting") {
         return refuse("the worker hasn't started yet");
     }
-    let reply = match how {
+    match how {
         "pause" => pause(data, top, wid),
         _ => resume(data, wid),
-    };
-    if reply["ok"] == true {
+    }
+}
+
+/// "Paused ‹names›" or "Resumed ‹names›" in each of their parents' threads, one line each.
+fn told(data: &Path, how: &str, ids: &[String]) {
+    let mut by: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for w in ids {
+        if let Some(l) = link(data, w) {
+            by.entry(l.parent).or_default().push(w);
+        }
+    }
+    for (parent, ids) in by {
+        let phase = format!("{how}d");
         note(
             data,
-            &l.parent,
-            json!({"event": "worker", "phase": format!("{how}d"), "ids": [wid]}),
+            &parent,
+            json!({"event": "worker", "phase": phase, "ids": ids}),
         );
     }
-    reply
 }
 
 fn pause(data: &Path, top: &str, wid: &str) -> Value {
@@ -188,6 +206,8 @@ fn pause(data: &Path, top: &str, wid: &str) -> Value {
     let _ = super::result::write_ended(data, wid, false);
     if link(data, wid).is_some_and(|l| l.last != before) {
         let _ = mark(false);
+        // Its finish's merge, held off while it read paused.
+        merge::unpaused(data, wid);
         return refuse("the worker finished before it could pause");
     }
     json!({"ok": true})
