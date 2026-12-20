@@ -12,13 +12,15 @@ import { pruneTabs, syncTabs } from "./shell/tab-store";
 import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
+import { applySide, dropSide, followSide, sideReply } from "./thread/side";
+export { sideSource } from "./thread/side";
 
 export type { Project, Row } from "../../shared/rows";
-export { connected, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowState, view } from "./daemon-hooks";
+export { connected, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowState, useSessionRows, view } from "./daemon-hooks";
 
 let port: MessagePort | undefined;
 const wire = client((frame) => port?.postMessage(frame), onFrame);
-const send = wire.send;
+export const send = wire.send;
 let listId = 0;
 // The list at N, then each update N+1, N+2… in order [D40]. A gap asks for a fresh list.
 let n: number | undefined;
@@ -54,7 +56,7 @@ let olderDone: ((result: Paged) => void)[] = [];
 const threadListeners = new Set<() => void>();
 // The sessions last left, as Rust last sent them: one opened again paints at once, its snapshot then replacing rows by id [D30].
 const KEPT_THREADS = 10;
-const left = new Map<string, Session>();
+export const left = new Map<string, Session>();
 
 // Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
 // seen, chips…) wait for the start's answer, or with `listed` for Rust's list to show the session, then go in order, so
@@ -205,7 +207,7 @@ function watch(reach: { from?: number; to?: number } = {}): void {
   if (thread && view.daemon) threadRe = send({ op: "thread", session: thread.id, ...reach });
 }
 
-function keep(id: string, kept: Session): void {
+export function keep(id: string, kept: Session): void {
   left.delete(id);
   left.set(id, kept);
   if (left.size > KEPT_THREADS) left.delete(left.keys().next().value!);
@@ -256,69 +258,6 @@ function applyThread(frame: Record<string, any>): void {
   setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
 }
 
-// A second thread followed beside the open one (`side`): a note's chat, its replies streaming in while the session's
-// thread stays the open one. The one asked for last is followed; the others show their kept rows.
-const sides = new Map<() => void, string>();
-let side: string | undefined;
-let sideSession: Session | null = null;
-let sideRe = 0;
-let sideN: number | undefined;
-// Why the followed chat can't be read (`not_found`: it's gone), and whether an older page is on its way.
-let sideError: string | null = null;
-let sideOlder = false;
-function setSide(next: Session | null, error: string | null = null): void {
-  sideSession = next;
-  sideError = error;
-  for (const listener of sides.keys()) listener();
-}
-function followSide(): void {
-  sideN = undefined;
-  if (sideError) setSide(sideSession);
-  if (!view.daemon) return;
-  sideRe = side ? send({ op: "thread", session: side, side: true }) : 0;
-  if (!side) send({ op: "thread_unwatch", side: true });
-}
-function pickSide(): void {
-  const want = [...sides.values()].at(-1);
-  if (want === side) return;
-  if (side && sideSession) keep(side, sideSession);
-  side = want;
-  setSide(want ? (left.get(want) ?? null) : null);
-  followSide();
-}
-function applySide(frame: Record<string, any>): void {
-  if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return followSide();
-  if (frame.error) return setSide(sideSession, frame.error);
-  if (!sideSession || sideN === undefined) return;
-  sideN = frame.n;
-  setSide(applyThreadFrame(sideSession, frame, sideSession.before ?? null, null));
-}
-/** A session's thread followed beside the open one while it's read, as a view's source; with `follow` off, its kept rows.
- *  `error`: why it can't be read, till `retry` follows it again. */
-export const sideSource = (id: string, follow = true): Source & { error(): string | null; retry(): void } => ({
-  subscribe(listener) {
-    if (!follow) return () => {};
-    sides.set(listener, id);
-    pickSide();
-    return () => (sides.delete(listener), pickSide());
-  },
-  get: () => (side === id ? sideSession : (left.get(id) ?? null)),
-  error: () => (side === id ? sideError : null),
-  retry: () => void (side === id && followSide()),
-  older() {
-    const before = side === id ? sideSession?.before : null;
-    if (sideOlder || before == null || sideN === undefined) return;
-    sideOlder = true;
-    const re = sideRe;
-    ask({ op: "thread_older", session: id, before }, (frame) => {
-      sideOlder = false;
-      // Not one followed again meanwhile (another chat, a reconnect), whose rows it would no longer reach.
-      if (side !== id || sideRe !== re || !sideSession || !frame.ok) return;
-      setSide(mergePage(sideSession, frame, sideSession.before ?? null, sideSession.after ?? null).session);
-    });
-  },
-});
-
 function subscribe(): void {
   n = undefined;
   listId = send({ op: "subscribe", partial: true });
@@ -350,10 +289,8 @@ function onFrame(frame: Record<string, any>): void {
   } else if (frame.re === listId) {
     n = frame.n;
     listed(frame, true, true);
-  } else if (side && frame.re === sideRe) {
-    if (!frame.ok) return setSide(sideSession, frame.error ?? "error");
-    sideN = frame.n;
-    setSide(frame.session);
+  } else if (sideReply(frame)) {
+    return;
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
     const next: Session = frame.session;
@@ -373,8 +310,7 @@ function onFrame(frame: Record<string, any>): void {
     merge(frame);
     paging({ ok: true, before });
   } else if (frame.thread !== undefined) {
-    if (side && frame.watch === sideRe) applySide(frame);
-    else applyThread(frame);
+    if (!applySide(frame)) applyThread(frame);
   } else if (frame.re === undefined && typeof frame.n === "number" && n !== undefined) {
     if (frame.n !== n + 1) return subscribe();
     n = frame.n;
@@ -416,7 +352,7 @@ window.addEventListener("message", (event) => {
     n = undefined;
     // The open thread keeps its rows while disconnected; reconnecting asks for a fresh snapshot.
     threadN = undefined;
-    sideN = undefined;
+    dropSide();
     const waiting = wire.drop();
     if (olderRe) paging({ ok: false, error: "disconnected" });
     // Before the first connection a failed try is the daemon main just launched still starting: connecting, not

@@ -14,7 +14,7 @@ import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { type Line as RowLine, lineMaker } from "../../../app/shared/lines";
 import { DialogButton } from "../Button";
 import { actOn, type How } from "./act";
-import { followSide, lists, side, thread } from "../mac/mac";
+import { followSide, lists, side, sideOlder, thread } from "../mac/mac";
 import { ask, macNow } from "../link";
 import { forMac, newId } from "../compose/state";
 import { Card, group } from "../sheets/group";
@@ -68,14 +68,14 @@ function useAgents(owner: string): Agent[] {
   return useMemo(() => subagentItems(items).reverse(), [items]);
 }
 
-/** Each worker's action at once, one call each where Rust takes one (pause, resume); `key` marks what's under way. */
+/** Each worker's action at once, one call for all where Rust takes many (stop, pause, resume); `key` marks what's under way. */
 function useAct(lead: string) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const act = (how: How, ids: readonly string[], key: string) => {
     setBusy((was) => new Set(was).add(key));
     setError(null);
-    const calls = how === "stop" ? [actOn(lead, how, ids)] : ids.map((each) => actOn(lead, how, [each]));
+    const calls = how === "stop" || how === "pause" || how === "resume" ? [actOn(lead, how, ids)] : ids.map((each) => actOn(lead, how, [each]));
     void Promise.all(calls).then((replies) => {
       setBusy((was) => new Set([...was].filter((each) => each !== key)));
       const refused = replies.find((reply) => !reply.ok);
@@ -202,6 +202,7 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
   useEffect(() => (followSide(worker.id), () => followSide(null)), [worker.id]);
   const now = useSyncExternalStore(side.subscribe, side.get);
   const session = now?.id === worker.id ? now.session : null;
+  const problem = now?.id === worker.id ? now.error : undefined;
   const { busy, error, act } = useAct(lead);
   const [details, setDetails] = useState(false);
   const reviewers = useReviewers(worker.id);
@@ -210,15 +211,16 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
   const { lines, toggle } = useLines(items, session);
   // Its rows are the worker's own: what they do goes to it, not the lead.
   const ctx = useMemo(() => ({ id: worker.id, mac: macNow(), session }), [worker.id, session]);
+  // shortcut: the sheet is a ScrollView, so only the newest rows are drawn, a page more per tap; a list that recycles them would need its own sheet.
+  const [pages, setPages] = useState(1);
+  const from = Math.max(0, lines.length - PAGE * pages);
   // Each review before the first row of a turn begun after it, else after its last.
   const place = reviewers.map((each) => {
     const at = lines.findIndex((line) => "turn" in line && (line.turn?.startedAt ?? 0) > each.startedAt);
     return at < 0 ? lines.length : at;
   });
-  const reviewsAt = (index: number) => reviewers.map((each, k) => place[k] === index && <ReviewBlock key={each.id} reviewer={each} busy={busy.has(each.id)} onEnd={() => act("stop", [each.id], each.id)} />);
-  // shortcut: the sheet is a ScrollView, so only the newest rows are drawn, a page more per tap; a list that recycles them would need its own sheet.
-  const [pages, setPages] = useState(1);
-  const from = Math.max(0, lines.length - PAGE * pages);
+  // One placed before the rows drawn shows over the first of them: no review is left out.
+  const reviewsAt = (index: number) => reviewers.map((each, k) => (place[k] === index || (index === from && place[k] < from)) && <ReviewBlock key={each.id} reviewer={each} busy={busy.has(each.id)} onEnd={() => act("stop", [each.id], each.id)} />);
   return (
     <Sheet title={worker.name} follow onBack={details ? () => setDetails(false) : onBack} onClose={onClose} footer={details ? undefined : <WorkerMessage id={worker.id} name={worker.name} />}>
       <Card><WorkerLine worker={worker} review={review} busy={busy.has(worker.id)} onOpen={() => setDetails(!details)} onAct={(how, target) => act(how, [target], worker.id)} /></Card>
@@ -229,12 +231,15 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
         <>
           {worker.brief ? <WorkerBrief text={worker.brief} /> : null}
           {worker.receipt ? <Text style={st.muted}>{worker.receipt}</Text> : null}
+          {problem ? <ErrorLine error={problem === "not_found" ? "This worker is no longer on your computer." : "Couldn't open this worker."} /> : null}
+          {problem && problem !== "not_found" ? <DialogButton title="Try again" variant="soft" size="sm" onPress={() => followSide(worker.id)} /> : null}
           {!session ? (
-            <Text style={st.muted}>Opening…</Text>
+            problem ? null : <Text style={st.muted}>Opening…</Text>
           ) : (
             <SessionOfThread.Provider value={ctx}>
               <View>
-                {from > 0 ? <Text accessibilityRole="button" style={styles.more} onPress={() => setPages(pages + 1)}>Show earlier</Text> : null}
+                {/* The rows held first, then older pages from the computer. */}
+                {from > 0 || session.before != null ? <Text accessibilityRole="button" style={styles.more} onPress={() => (from > 0 || sideOlder()) && setPages(pages + 1)}>Show earlier</Text> : null}
                 {lines.slice(from).map((line, at) => [reviewsAt(from + at), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
                 {reviewsAt(lines.length)}
                 {lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}

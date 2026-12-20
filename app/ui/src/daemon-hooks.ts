@@ -79,7 +79,8 @@ const families = channel();
 const familyCache = new Map<string, Row[]>();
 const familyRows = (root: string): Row[] => {
   let got = familyCache.get(root);
-  if (!got) familyCache.set(root, (got = [...rows.values()].filter((row) => row.worker?.root === root)));
+  // While a rebuild folds again the map is short: the window's rows stay, as `rowOf`'s.
+  if (!got) familyCache.set(root, (got = [...((view.indexing && view.rows) || rows.values())].filter((row) => row.worker?.root === root)));
   return got;
 };
 /** The key of a listener to every field. */
