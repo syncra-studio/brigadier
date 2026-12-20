@@ -23,7 +23,7 @@ fn kept(dir: &Path) -> Option<u16> {
 
 /// Whether nothing is bound (TCP or UDP) or listening on 127.0.0.1:`port` or [::1]:`port` now,
 /// where Node and Vite put a server on "localhost". A machine without IPv6 has none on ::1.
-fn free(port: u16) -> bool {
+pub fn free(port: u16) -> bool {
     let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
     let quiet = |at| TcpStream::connect_timeout(at, Duration::from_millis(50)).is_err();
