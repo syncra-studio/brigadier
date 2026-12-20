@@ -313,7 +313,7 @@ function UpdatePill({ items, updates, kind }: { items: UpdateItem[]; updates: Up
   const busy = shown.some((item) => item.progress.type === "updating");
   const failed = shown.some((item) => item.progress.type === "failed");
   const restart = shown.some((item) => item.action.type === "restart");
-  const percent = shown.map((item) => (item.progress.type === "updating" && item.progress.percent !== undefined && item.progress.percent < 100 ? item.progress.percent : null)).find((each) => each !== null) ?? null;
+  const percent = shown.map((item) => (item.progress.type === "updating" && item.progress.percent !== undefined && item.progress.percent < 100 ? Math.floor(item.progress.percent) : null)).find((each) => each !== null) ?? null;
   const tip = kind === "all" ? `${shown.length} updates waiting` : kind === "app" ? appTip(shown[0]!, percent) : toolsTip(shown);
   const lead = busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />;
   return (
