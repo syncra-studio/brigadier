@@ -252,15 +252,30 @@ pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
     };
     let path = path.as_path();
     // None: a detached HEAD.
-    let branch = branch::at(path).ok();
+    let mut branch = branch::at(path).ok();
+    // Detached at its own branch's tip (checked out by commit): back on it, the files untouched.
+    if branch.is_none()
+        && let Some(own) = &owned.branch
+        && let Ok(tip) = git(
+            path,
+            &["rev-parse", "-q", "--verify", &format!("refs/heads/{own}")],
+        )
+        && git(path, &["rev-parse", "HEAD"]).is_ok_and(|head| head == tip)
+        && git(path, &["switch", "-q", "--no-guess", own]).is_ok()
+    {
+        branch = Some(own.clone());
+    }
     let held = inner::held(path)?;
     if branch.as_ref() != owned.branch.as_ref() {
-        let on = branch.unwrap_or_else(|| "a detached HEAD".into());
+        let on = branch.map_or_else(
+            || "off its branch".into(),
+            |b| format!("on another branch, {b}"),
+        );
         let status = ["status", "--porcelain", "-z", "--untracked-files=all", "--"].into_iter();
         let status: Vec<&str> = status.chain(held.iter().map(String::as_str)).collect();
         if !git(path, &status)?.is_empty() {
             return err(format!(
-                "The worktree is on {on} with uncommitted changes; commit them or switch back first."
+                "Its folder is {on}, with changes not saved yet. Switch it back to its branch, then try again."
             ));
         }
         // Detached, its commits on no branch would go with the worktree.
@@ -275,7 +290,7 @@ pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
         ];
         if !git(path, &loose)?.is_empty() {
             return err(format!(
-                "The worktree is on {on} with commits on no branch; branch them or switch back first."
+                "Its folder is {on}, with work saved on no branch. Switch it back to its branch, then try again."
             ));
         }
         return Ok(());

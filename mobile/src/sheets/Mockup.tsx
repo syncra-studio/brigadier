@@ -21,7 +21,7 @@ import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { Round, ThreadImage } from "../thread/Image";
 import { sendBuild } from "../thread/rows/moments";
 import { sheet } from "./open";
-import { useSheetHold } from "./Sheet";
+import { useSheetHold } from "./hold";
 
 export function Mockup({ target, onBack, onClose }: { target: string; onBack?: () => void; onClose: () => void }) {
   useSheetHold();

@@ -7,7 +7,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Image } from "react-native";
 import Link from "../../modules/link";
 import { haptic } from "../haptics";
-import { withSheetHold } from "../sheets/Sheet";
+import { withSheetHold } from "../sheets/hold";
 import type { Picked } from "./state";
 
 /** Enables native image paste while `active` and forwards pasted clipboard images to `onPaste`. */

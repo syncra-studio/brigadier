@@ -20,7 +20,8 @@ import { refusal } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine, ErrorState } from "../thread/rows/parts";
 import { chevron, Card, icon } from "./group";
-import { Line, Sheet, st as sheet, useSheetHold } from "./Sheet";
+import { Line, Sheet, st as sheet } from "./Sheet";
+import { useSheetHold } from "./hold";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
 
 // xterm reads the browser's name as it loads; React Native has none.

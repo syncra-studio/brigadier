@@ -13,6 +13,7 @@ final class SpeechEngine {
     private var task: SFSpeechRecognitionTask?
     private var active = false
     private var lastLevelAt: TimeInterval = 0
+    private var kept = ""  // words from segments iOS closed after a pause
 
     func supported() -> Bool {
         guard let rec = SFSpeechRecognizer(locale: Locale.current) else { return false }
@@ -49,6 +50,7 @@ final class SpeechEngine {
                     req.requiresOnDeviceRecognition = true
                 }
                 self.request = req
+                self.kept = ""
 
                 let input = self.engine.inputNode
                 let format = input.outputFormat(forBus: 0)
@@ -71,7 +73,7 @@ final class SpeechEngine {
                         guard let self else { return }
                         if let result {
                             self.emit?("speech", [
-                                "text": result.bestTranscription.formattedString,
+                                "text": self.heard(result),
                                 "final": result.isFinal,
                             ])
                             if result.isFinal {
@@ -118,6 +120,16 @@ final class SpeechEngine {
         task = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if notify { emit?("speech", ["final": true]) }
+    }
+
+    /// Recent iOS restarts the transcription after a pause, so the text of each segment a pause closes is kept;
+    /// a text that repeats the kept words is the full text again.
+    private func heard(_ result: SFSpeechRecognitionResult) -> String {
+        let text = result.bestTranscription.formattedString
+        if !kept.isEmpty, text.lowercased().hasPrefix(kept.lowercased()) { kept = "" }
+        let all = [kept, text].filter { !$0.isEmpty }.joined(separator: " ")
+        if result.speechRecognitionMetadata != nil, !result.isFinal { kept = all }
+        return all
     }
 
     private func reportLevel(_ buffer: AVAudioPCMBuffer) {

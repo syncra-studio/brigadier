@@ -31,9 +31,10 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
       if (!uri) return { error: "Couldn't read this file from your computer." };
       if (mime === "application/pdf" || mime.startsWith("image/")) return { uri };
       let text = "";
-      await asFile(uri, async (f) => void (text = await f.text()), `read-${Date.now()}`);
+      // Bytes that aren't text (a video, an archive) can't be read as text: QuickLook shows them.
+      const binary = await asFile(uri, async (f) => void (text = await f.text()), `read-${Date.now()}`).then(() => false, () => true);
       // A NUL among its first bytes: not text.
-      return text.slice(0, 8192).includes("\u0000") ? { uri } : { text: text.slice(0, MOST), cut: text.length > MOST };
+      return binary || text.slice(0, 8192).includes("\u0000") ? { uri } : { text: text.slice(0, MOST), cut: text.length > MOST };
     })()
       .catch((e: any) => ({ error: String(e?.message ?? e) }))
       .then((next) => live && setRead(next));

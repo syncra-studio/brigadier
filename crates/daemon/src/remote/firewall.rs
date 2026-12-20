@@ -1,9 +1,10 @@
 //! Windows: Windows Firewall lets phones in to the gateway only with a rule for it, which needs
 //! the owner's yes through Windows' own elevation prompt, once [beat-competitors D132]. The rule
 //! names the gateway's AppContainer (its package SID, the same across updates, where its program's
-//! path is not), the Private profile, and only this network's own subnet and Tailscale's ranges
-//! (the gateway's own `near` takes no one else). Brigadier's relay needs none. Turning Allow
-//! connections off takes it away again, through the same prompt [beat-competitors D139].
+//! path is not), the Private and Public profiles (Windows often calls a home network Public), and
+//! only this network's own subnet and Tailscale's ranges (the gateway's own `near` takes no one
+//! else). Brigadier's relay needs none. Turning Allow connections off takes it away again, through
+//! the same prompt [beat-competitors D139].
 
 use std::io;
 use std::path::PathBuf;
@@ -27,9 +28,10 @@ fn system(name: &str) -> PathBuf {
     .join(name)
 }
 
-/// Whether an enabled rule lets phones in to this gateway: inbound, allow, on the Private profile
-/// (or every one), for the gateway's AppContainer. Read from the rules' fields, not words shown,
-/// which are the system's language.
+/// Whether an enabled rule lets phones in to this gateway: inbound, allow, on both the Private and
+/// Public profiles (or every one), for the gateway's AppContainer: an older Private-only rule
+/// counts as not, so Allow replaces it. Read from the rules' fields, not words shown, which are
+/// the system's language.
 /// Its output is UTF-8, as it is read, whatever the system's code page. None when PowerShell
 /// couldn't say: the last answer stands, so a slow or failed read never flips the page.
 pub(super) fn allowed() -> Option<bool> {
@@ -37,7 +39,7 @@ pub(super) fn allowed() -> Option<bool> {
         "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; \
          Get-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue | Where-Object {{ \
          $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and \
-         (([int]$_.Profile -eq 0) -or ([int]$_.Profile -band 2)) }} \
+         (([int]$_.Profile -eq 0) -or (([int]$_.Profile -band 6) -eq 6)) }} \
          | Get-NetFirewallApplicationFilter | ForEach-Object {{ $_.Package }}"
     );
     let (Ok(package), Ok(out)) = (
@@ -71,12 +73,14 @@ fn shell() -> PathBuf {
     system(r"WindowsPowerShell\v1.0\powershell.exe")
 }
 
-/// Adds the rule through the elevation prompt, waiting for the owner's answer and PowerShell's.
+/// Adds the rule, in place of any of its name, through the elevation prompt, waiting for the
+/// owner's answer and PowerShell's.
 pub(super) fn allow() -> Result<(), String> {
     let package = super::container::package().map_err(|e| e.to_string())?;
     ask(&format!(
-        "New-NetFirewallRule -DisplayName '{RULE}' -Direction Inbound -Action Allow -Enabled True \
-         -Profile Private -Protocol TCP -Package '{package}' \
+        "Remove-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue; \
+         New-NetFirewallRule -DisplayName '{RULE}' -Direction Inbound -Action Allow -Enabled True \
+         -Profile Private,Public -Protocol TCP -Package '{package}' \
          -RemoteAddress LocalSubnet,100.64.0.0/10,fd7a:115c:a1e0::/48"
     ))
 }

@@ -17,7 +17,7 @@ import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
 import { lists } from "../mac/mac";
 import { useThreadSession } from "./session-context";
-import { useSheetHold } from "../sheets/Sheet";
+import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, radius, space, text, touch } from "../theme";
 import { asFile, forgetImage, imageBase64, imageUri, keepImage, peekImageUri } from "./image-cache";
 

@@ -2,8 +2,7 @@
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "../haptics";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import { makeMutable, useAnimatedReaction, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import { useSheetHold } from "./hold";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
@@ -116,57 +115,6 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
 
 // How many sheets are up, and whether what reads it is inside one.
 const sheetsUp = store(0);
-let heldSheets = 0;
-/**
- * How many sheets are up or sliding away, on the UI thread. iOS takes the keyboard down at once as one comes up and
- * brings it back as it goes, so the thread and composer under it hold where they are meanwhile (thread/Thread.tsx).
- */
-export const sheetHeld = makeMutable(0);
-
-/** The keyboard's current position, held while a sheet has focus. */
-export function useHeldKeyboard(lift: number) {
-  const { height, progress } = useReanimatedKeyboardAnimation();
-  const at = useSharedValue({ shift: 0, progress: 0 });
-  useAnimatedReaction(
-    () => sheetHeld.value === 0 ? { shift: height.value + progress.value * lift, progress: progress.value } : null,
-    (position) => { if (position !== null) at.value = position; },
-  );
-  const ride = useAnimatedStyle(() => ({ transform: [{ translateY: at.value.shift }] }));
-  return { at, ride };
-}
-
-function holdSheet() {
-  let released = false;
-  sheetHeld.value = ++heldSheets;
-  return () => {
-    if (released) return;
-    released = true;
-    heldSheets = Math.max(0, heldSheets - 1);
-    sheetHeld.value = heldSheets;
-  };
-}
-
-/** A system picker presents outside React's sheet tree. */
-export async function withSheetHold<T>(show: () => Promise<T>): Promise<T> {
-  const release = holdSheet();
-  try {
-    return await show();
-  } finally {
-    release();
-  }
-}
-
-/** Hold the thread and composer from presentation until the sheet has dismissed. */
-export function useSheetHold(shown = true) {
-  const held = useRef<(() => void) | null>(null);
-  const release = () => {
-    held.current?.();
-    held.current = null;
-  };
-  useLayoutEffect(() => { if (shown) held.current ??= holdSheet(); }, [shown]);
-  useLayoutEffect(() => release, []);
-  return release;
-}
 
 const InSheet = createContext(false);
 /** The scroll view a sheet's rows sit in, for InView; a picker with its own scroll view provides its own. */
