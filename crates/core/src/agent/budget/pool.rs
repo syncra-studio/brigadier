@@ -1,0 +1,353 @@
+//! Daemon-side manager for the per-user build token pool: creates and repairs the named pipe,
+//! recovers tokens leaked by killed builds, drops duplicates, and holds back tokens while
+//! non-Rust tools (pnpm, vite, tsc, swiftc, clang…) burn CPU so Rust yields.
+
+use super::cpu::sample_non_rust_cpu;
+use super::unix::{
+    MAX_TOKENS, cores, count_waiters, dir, is_our_fifo, open_fifo, root_dir, same_file, token_byte,
+    token_index,
+};
+use brigadier_frames::{private, take_lock};
+use std::collections::HashMap;
+use std::ffi::CString;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const TICK: Duration = Duration::from_millis(500);
+const CPU_SAMPLE: Duration = Duration::from_secs(1);
+/// Grace before reissuing a token missing with no live wrappers or rustc (avoids racing a brand-new
+/// wrapper between its FIFO read and `t<idx>` lock).
+const IDLE_LEAK_GRACE: Duration = Duration::from_secs(1);
+/// Safety net for a codegen token leaked by a killed rustc while another build keeps running.
+const CODEGEN_LEAK_GRACE: Duration = Duration::from_secs(60);
+
+pub(super) fn spawn(stop: &'static AtomicBool) {
+    let _ = thread::Builder::new()
+        .name("budget-pool".into())
+        .spawn(move || run(stop));
+}
+
+fn run(stop: &'static AtomicBool) {
+    while !stop.load(Ordering::Relaxed) {
+        match Pool::try_open() {
+            Ok(Some(mut pool)) => {
+                while !stop.load(Ordering::Relaxed) {
+                    if !pool.tick() {
+                        break;
+                    }
+                    sleep_until(stop, TICK);
+                }
+            }
+            Ok(None) => sleep_until(stop, Duration::from_secs(1)),
+            Err(_) => sleep_until(stop, Duration::from_secs(2)),
+        }
+    }
+}
+
+fn sleep_until(stop: &AtomicBool, dur: Duration) {
+    let end = Instant::now() + dur;
+    while !stop.load(Ordering::Relaxed) {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        thread::sleep(left.min(Duration::from_millis(100)));
+    }
+}
+
+struct Pool {
+    dir: PathBuf,
+    total: usize,
+    lock: File,
+    fifo: File,
+    held_back: Vec<usize>,
+    unseen_since: Vec<Option<Instant>>,
+    cpu_prev: HashMap<(i32, u64), u64>,
+    cpu_at: Instant,
+    want_hold: usize,
+    any_rustc: bool,
+    last_state: Option<(usize, usize, usize)>,
+}
+
+impl Pool {
+    fn try_open() -> io::Result<Option<Self>> {
+        let root = root_dir();
+        ensure_private_dir(&root)?;
+        let dir = dir();
+        ensure_private_dir(&dir)?;
+        ensure_private_dir(&dir.join("wait"))?;
+        let Some(lock) = take_lock(&dir.join("pool.lock"))? else {
+            return Ok(None);
+        };
+        let total = cores();
+        ensure_token_files(&dir, total);
+        let fifo = ensure_fifo(&dir.join("fifo"))?;
+        let mut cpu_prev = HashMap::new();
+        let (_, any_rustc) = sample_non_rust_cpu(&mut cpu_prev, Duration::from_secs(1));
+        let mut pool = Self {
+            dir,
+            total,
+            lock,
+            fifo,
+            held_back: Vec::new(),
+            unseen_since: vec![None; total],
+            cpu_prev,
+            cpu_at: Instant::now(),
+            want_hold: 0,
+            any_rustc,
+            last_state: None,
+        };
+        pool.initial_fill();
+        Ok(Some(pool))
+    }
+
+    fn initial_fill(&mut self) {
+        let mut in_fifo = drain_fifo(&self.fifo, self.total);
+        for (idx, present) in in_fifo.iter_mut().enumerate().take(self.total) {
+            if *present {
+                continue;
+            }
+            match check_token_file(&self.dir, idx) {
+                TokenFile::Locked => {}
+                TokenFile::Leaked => *present = true,
+                TokenFile::Clean if !self.any_rustc => *present = true,
+                TokenFile::Clean => self.unseen_since[idx] = Some(Instant::now()),
+            }
+        }
+        write_tokens(&self.fifo, &in_fifo[..self.total]);
+        let free = in_fifo[..self.total].iter().filter(|&&x| x).count();
+        self.write_state(self.total.saturating_sub(free), 0);
+    }
+
+    fn tick(&mut self) -> bool {
+        if !same_file(&self.lock, &self.dir.join("pool.lock")) {
+            return false;
+        }
+        let fifo_path = self.dir.join("fifo");
+        if !same_file(&self.fifo, &fifo_path) {
+            match ensure_fifo(&fifo_path) {
+                Ok(f) => {
+                    self.fifo = f;
+                    self.initial_fill();
+                }
+                Err(_) => return false,
+            }
+        }
+        let elapsed = self.cpu_at.elapsed();
+        if elapsed >= CPU_SAMPLE {
+            let (non_rust, any_rustc) = sample_non_rust_cpu(&mut self.cpu_prev, elapsed);
+            self.cpu_at = Instant::now();
+            self.any_rustc = any_rustc;
+            self.want_hold =
+                (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
+        }
+        let waiters = count_waiters(&self.dir, true);
+        let mut in_fifo = drain_fifo(&self.fifo, self.total);
+        let mut daemon_held = [false; MAX_TOKENS];
+        for &idx in &self.held_back {
+            if idx < self.total {
+                daemon_held[idx] = true;
+                in_fifo[idx] = false;
+            }
+        }
+        let now = Instant::now();
+        let mut wrapper_locked = 0usize;
+        for idx in 0..self.total {
+            if in_fifo[idx] || daemon_held[idx] {
+                self.unseen_since[idx] = None;
+                continue;
+            }
+            match check_token_file(&self.dir, idx) {
+                TokenFile::Locked => {
+                    wrapper_locked += 1;
+                    self.unseen_since[idx] = None;
+                }
+                TokenFile::Leaked => {
+                    in_fifo[idx] = true;
+                    self.unseen_since[idx] = None;
+                }
+                TokenFile::Clean => {
+                    self.unseen_since[idx].get_or_insert(now);
+                }
+            }
+        }
+        for idx in 0..self.total {
+            let Some(since) = self.unseen_since[idx] else {
+                continue;
+            };
+            let idle_leak =
+                !self.any_rustc && wrapper_locked == 0 && since.elapsed() >= IDLE_LEAK_GRACE;
+            let codegen_leak = waiters > 0 && since.elapsed() >= CODEGEN_LEAK_GRACE;
+            if idle_leak || codegen_leak {
+                in_fifo[idx] = true;
+                self.unseen_since[idx] = None;
+            }
+        }
+        while self.held_back.len() > self.want_hold {
+            if let Some(idx) = self.held_back.pop() {
+                in_fifo[idx] = true;
+            }
+        }
+        while self.held_back.len() < self.want_hold {
+            let Some(idx) = (0..self.total).find(|&i| in_fifo[i]) else {
+                break;
+            };
+            in_fifo[idx] = false;
+            self.held_back.push(idx);
+        }
+        write_tokens(&self.fifo, &in_fifo[..self.total]);
+        let free = in_fifo[..self.total].iter().filter(|&&x| x).count();
+        self.write_state(self.total.saturating_sub(free), waiters);
+        true
+    }
+
+    fn write_state(&mut self, out: usize, waiting: usize) {
+        let next = (out, self.total, waiting);
+        if self.last_state == Some(next) {
+            return;
+        }
+        let path = self.dir.join("state");
+        let tmp = self.dir.join(format!("state.{}.tmp", std::process::id()));
+        if fs::write(&tmp, format!("{out} {} {waiting}\n", self.total))
+            .and_then(|()| fs::rename(&tmp, &path))
+            .is_ok()
+        {
+            self.last_state = Some(next);
+        } else {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        // Return any tokens held back for non-Rust CPU so a successor daemon starts whole.
+        if !self.held_back.is_empty() {
+            let bytes: Vec<u8> = self.held_back.drain(..).map(token_byte).collect();
+            unsafe {
+                libc::write(self.fifo.as_raw_fd(), bytes.as_ptr().cast(), bytes.len());
+            }
+        }
+    }
+}
+
+enum TokenFile {
+    Locked,
+    Leaked,
+    Clean,
+}
+
+fn check_token_file(dir: &Path, idx: usize) -> TokenFile {
+    let Ok(file) = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join(format!("t{idx}")))
+    else {
+        return TokenFile::Clean;
+    };
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => return TokenFile::Locked,
+        Err(_) => return TokenFile::Clean,
+        Ok(()) => {}
+    }
+    let mut b = 0u8;
+    let n = unsafe { libc::pread(file.as_raw_fd(), (&mut b as *mut u8).cast(), 1, 0) };
+    if n == 1 && b == b'1' {
+        let zero = b'0';
+        unsafe { libc::pwrite(file.as_raw_fd(), (&zero as *const u8).cast(), 1, 0) };
+        return TokenFile::Leaked;
+    }
+    TokenFile::Clean
+}
+
+fn ensure_private_dir(path: &Path) -> io::Result<()> {
+    let uid = unsafe { libc::getuid() };
+    let _ = fs::DirBuilder::new().mode(0o700).create(path);
+    let own = || {
+        fs::symlink_metadata(path)
+            .ok()
+            .filter(|m| m.is_dir() && m.uid() == uid)
+    };
+    if own().is_some_and(|m| m.mode() & 0o077 != 0) {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+    }
+    if own().is_some_and(|m| m.mode() & 0o077 == 0) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "budget folder is not owned exclusively by current user",
+        ))
+    }
+}
+
+fn ensure_token_files(dir: &Path, total: usize) {
+    for idx in 0..total {
+        let path = dir.join(format!("t{idx}"));
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true).create(true).truncate(false);
+        private(&mut opts);
+        if let Ok(file) = opts.open(&path)
+            && file.metadata().is_ok_and(|m| m.len() == 0)
+            && file.try_lock().is_ok()
+        {
+            let zero = b'0';
+            unsafe { libc::pwrite(file.as_raw_fd(), (&zero as *const u8).cast(), 1, 0) };
+        }
+    }
+}
+
+fn ensure_fifo(path: &Path) -> io::Result<File> {
+    if !is_our_fifo(path) {
+        let _ = fs::remove_file(path);
+        let c = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid fifo path"))?;
+        if unsafe { libc::mkfifo(c.as_ptr(), 0o600 as libc::mode_t) } != 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() != io::ErrorKind::AlreadyExists {
+                return Err(err);
+            }
+        }
+    }
+    open_fifo(path).ok_or_else(|| io::Error::other("could not open budget fifo"))
+}
+
+fn drain_fifo(fifo: &File, total: usize) -> [bool; MAX_TOKENS] {
+    let mut present = [false; MAX_TOKENS];
+    let mut buf = [0u8; 512];
+    let fd = fifo.as_raw_fd();
+    loop {
+        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+        if n > 0 {
+            for &b in &buf[..n as usize] {
+                if let Some(idx) = token_index(b, total) {
+                    present[idx] = true;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+    present
+}
+
+fn write_tokens(fifo: &File, present: &[bool]) {
+    let mut bytes = [0u8; MAX_TOKENS];
+    let mut len = 0;
+    for (idx, &yes) in present.iter().enumerate() {
+        if yes {
+            bytes[len] = token_byte(idx);
+            len += 1;
+        }
+    }
+    if len > 0 {
+        unsafe { libc::write(fifo.as_raw_fd(), bytes.as_ptr().cast(), len) };
+    }
+}

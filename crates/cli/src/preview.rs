@@ -4,6 +4,7 @@
 //! session's mark under its agent, it's the session's; it ends as its worker's task does.
 
 mod copy;
+mod memory;
 mod pages;
 
 use brigadier_core::{self as core, agent::SESSION};
@@ -196,6 +197,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         );
     }
     copy::fits(&data, name)?;
+    let pressure = memory::critical_copies(dir);
     // Its port picked and its record kept under the session's one lock, so two names starting at
     // once never pick the same; let go before the wait for it to answer. Its leading `.` keeps
     // it apart from any name's own lock.
@@ -219,6 +221,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         .env("PORT", port.to_string())
         .env("BRIGADIER_DATA", &data);
     copy::env(&mut cmd, &at, name, has("--front"), has("--keychain"))?;
+    core::agent::budget::apply(&mut cmd);
     if let Some(login) = login {
         cmd.env("PATH", login);
     }
@@ -250,14 +253,11 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
             p.log.display()
         )));
     }
-    Ok(reply(
-        &p,
-        if live.is_some() {
-            "restarted"
-        } else {
-            "started"
-        },
-    ))
+    let mut out = reply(&p, if live.is_some() { "restarted" } else { "started" });
+    if let Some(copies) = pressure {
+        memory::attach(&mut out, &copies);
+    }
+    Ok(out)
 }
 
 fn read(path: &Path) -> Option<Preview> {

@@ -18,19 +18,46 @@ pub fn within(level: Option<String>, cap: Option<&str>, levels: &[&str]) -> Opti
     }
 }
 
-/// A worker's builds share the machine with its siblings' and the user's own: half its cores each
-/// for cargo's jobs and rayon's threads, unless the user set them.
+/// Every session's builds share the machine-wide daemon token pool on Unix via `RUSTC_WRAPPER`
+/// (with no fixed cores/2 cap), and pass through any `CARGO_BUILD_JOBS`, `RAYON_NUM_THREADS` or
+/// `RUSTC_WRAPPER` the user set instead of letting `env_clear` drop them. Windows keeps half its
+/// cores for workers.
 pub(super) fn bounded(spec: &Spec) -> Vec<(String, String)> {
-    if !spec.dir.join("worker.json").exists() {
-        return vec![];
-    }
-    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let half = (cores / 2).max(2).to_string();
     let login = crate::adapters::setup::login().vars;
-    (["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"].into_iter())
-        .filter(|k| std::env::var_os(k).is_none() && !login.contains_key(*k))
-        .map(|k| (k.to_string(), half.clone()))
-        .collect()
+    let user_var = |k: &str| {
+        std::env::var(k)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| login.get(k).cloned())
+    };
+    #[cfg(unix)]
+    {
+        let _ = spec;
+        let existing = user_var("RUSTC_WRAPPER").or_else(|| user_var("CARGO_BUILD_RUSTC_WRAPPER"));
+        let inner = user_var(super::budget::INNER_WRAPPER);
+        let mut vars = super::budget::env_vars(existing, inner);
+        for k in ["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"] {
+            if let Some(v) = user_var(k) {
+                vars.push((k.into(), v));
+            }
+        }
+        vars
+    }
+    #[cfg(windows)]
+    {
+        let worker = spec.dir.join("worker.json").exists();
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let half = (cores / 2).max(2).to_string();
+        let mut vars = Vec::new();
+        for k in ["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"] {
+            if let Some(v) = user_var(k) {
+                vars.push((k.into(), v));
+            } else if worker {
+                vars.push((k.into(), half.clone()));
+            }
+        }
+        vars
+    }
 }
 
 /// A worker's host, and so its agent and all it runs, at a lower priority than the user's apps and

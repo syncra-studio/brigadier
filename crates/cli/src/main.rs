@@ -16,6 +16,8 @@ use std::time::Duration;
 use std::{env, process};
 
 fn main() {
+    // Fast path when Cargo invokes `brigadier` as `RUSTC_WRAPPER`: branch out before anything loads.
+    brigadier_core::agent::budget::wrap();
     // The git it runs itself takes Windows' long paths too; no thread runs yet.
     #[cfg(windows)]
     brigadier_frames::win::private_handles();
