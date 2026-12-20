@@ -22,6 +22,9 @@ import { finished, onHand, reviewer, type Worker, WorkerChip, WorkersPanel } fro
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
+import { act as boardAct } from "../mockup/acts";
+import { useBoardOf } from "../mockup/board";
+import { BOARD_ROW, boardRow, openBoard } from "../mockup/board-card";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
@@ -87,8 +90,8 @@ type TeamKind = "workers" | "subagents";
 export const openWorker = (owner: string, worker: string) => openTab(view.rows?.find((each) => each.id === worker)?.worker?.root ?? owner, "workers", worker);
 
 /** A worker named anywhere opens it in its parent's Workers tab, `tab`'s; null opens the list [D81]. */
-export function Opens({ owner, tab = "workers", children }: { owner: string; tab?: TeamKind; children: ReactNode }) {
-  const open = (worker: string | null) => openTab(owner, tab, worker ?? undefined);
+export function Opens({ owner, tab = "workers", open: first, children }: { owner: string; tab?: TeamKind; open?: (worker: string | null) => unknown; children: ReactNode }) {
+  const open = (worker: string | null) => first?.(worker) || openTab(owner, tab, worker ?? undefined);
   return <WorkersPanel.Provider value={{ open }}>{children}</WorkersPanel.Provider>;
 }
 
@@ -184,11 +187,19 @@ export function SessionWorkersStrip({ id }: { id: string }) {
     () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),
     [agents],
   );
+  // The Mockups board's agents are one row of their own: its Open is the board's tab, its Stop the board's.
+  const board = useBoardOf(id, (each) => each);
+  const boardWorker = useMemo(() => boardRow(board), [board]);
+  const acts = act(id);
   return (
-    <Opens owner={id}>
+    <Opens owner={id} open={(worker) => worker === BOARD_ROW && (openBoard(id), true)}>
       <WorkersStrip
-        workers={workers}
-        act={act(id)}
+        workers={boardWorker ? [boardWorker, ...workers] : workers}
+        act={async (how, ids) => {
+          if (ids.includes(BOARD_ROW) && how === "stop") boardAct(id, { verb: "stop" });
+          const rest = ids.filter((each) => each !== BOARD_ROW);
+          return rest.length ? acts(how, rest) : undefined;
+        }}
         subagents={subagents}
         openSubagent={(agent) => openTab(id, "subagents", agent)}
         background={background}

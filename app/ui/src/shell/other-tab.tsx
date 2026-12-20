@@ -11,6 +11,7 @@ import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { useMockup } from "../mockup/live";
+import { BoardWorking } from "../mockup/board-card";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
 import { tabName } from "../../../shared/tabs";
@@ -124,7 +125,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
       id={tab.id}
       name={name}
       icon={<TabIcon owner={owner} tab={tab} />}
-      after={tab.kind === "browser" && tab.driver && <BrowserYourTurn tabId={tab.id} />}
+      after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardWorking session={owner} />}
       selected={selected}
       separator={separator}
       closing={closing}

@@ -13,6 +13,7 @@ import { Counts } from "../panel/source/rows";
 import { duration, useSecond } from "../thread/words";
 import { finished, onHand, reviewer, type Worker, WorkersPanel, waiting } from "./chip";
 import { run } from "../onboarding/api";
+import { BOARD_ROW } from "../mockup/board-card";
 import { appIcon } from "../browser/imports";
 import { stopComputer } from "../settings/notices";
 import type { Row } from "../daemon";
@@ -87,8 +88,8 @@ function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
 /** The user's pause/resume toggle for one worker [D3041]: one "Paused …" or "Resumed …" line in the thread. */
 function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
   const toggle = useAction();
-  // At a limit nothing of it runs to pause; End still shows. Reviews aren't paused.
-  if (!onHand(worker) || worker.kind === "limit" || reviewer(worker)) return null;
+  // At a limit nothing of it runs to pause; End still shows. Reviews and the Mockups board aren't paused.
+  if (!onHand(worker) || worker.kind === "limit" || reviewer(worker) || worker.id === BOARD_ROW) return null;
   const paused = worker.kind === "paused";
   return (
     <>

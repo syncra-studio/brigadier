@@ -1,0 +1,251 @@
+// A frame on the board: its live page (or its picture once the page's server is gone), its label, its pins and a
+// finding's side-by-side comparison.
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+import type { Board, BoardFrame, BoardPin } from "../../../shared/mockup";
+import { Button } from "../components/button";
+import { cx } from "../components/cx";
+import { Check, Play, Reload, Warning, X } from "../icons";
+import { act } from "./acts";
+import { agentOf, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
+import { findIn, pageName, seenRect } from "./page";
+
+const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;
+
+/** Plays a frame: the canvas morphs it into the play layer. */
+export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 } });
+
+/** A frame's page: live while its server answers, else the picture last taken of it. */
+export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name?: string; reload?: number }) {
+  const gone = useView((view) => !!view.gone[frame.id]);
+  if (frame.url && !gone)
+    return (
+      <iframe
+        key={`${frame.url}:${reload}`}
+        name={name}
+        src={frame.url}
+        title={frame.name}
+        tabIndex={-1}
+        sandbox={frame.url.startsWith("mockup:") || frame.url.startsWith("data:") ? "allow-scripts allow-forms" : "allow-scripts allow-forms allow-same-origin"}
+        className="frame-page bg-background"
+      />
+    );
+  return frame.shot ? <img src={frame.shot} alt="" className="frame-page" /> : null;
+}
+
+export const FrameView = memo(function FrameView({ id }: { id: string }) {
+  const session = useSession();
+  const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
+  const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
+  const picked = useBoard((board) => board?.picked ?? null);
+  const reload = useView((view) => view.reloads[id] ?? 0);
+  if (!f) return null;
+  const built = f.kind === "built";
+  const idle = !f.url && !f.shot;
+  return (
+    <div
+      data-frame={id}
+      data-x={f.x}
+      data-y={f.y}
+      data-w={f.w}
+      data-h={f.h}
+      data-group-color={color}
+      className={cx("frame-wrap", built && "frame-slide", picked && id !== picked && !built && "frame-dim")}
+    >
+      <FrameLabel frame={f} />
+      <div className={cx("frame-box", idle ? "frame-idle" : "frame-live")}>{!idle && <FramePage frame={f} name={pageName(session, id)} reload={reload} />}</div>
+      {f.state === "failed" && (
+        <div className="frame-fail">
+          <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
+            <Warning className="size-5 text-destructive" />
+            <div className="text-sm font-medium">This direction stopped halfway</div>
+            <div className="text-xs text-quiet-foreground">The model stopped answering. What's drawn so far stays.</div>
+            <Button size="sm" variant="secondary" onClick={() => act(session, { verb: "retry", frame: id })}>
+              <Reload />
+              Retry
+            </Button>
+          </div>
+        </div>
+      )}
+      <Pins frame={id} />
+    </div>
+  );
+});
+
+function FrameLabel({ frame: f }: { frame: BoardFrame }) {
+  const session = useSession();
+  const picked = useBoard((board) => board?.picked ?? null);
+  const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
+  const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
+  const built = f.kind === "built";
+  return (
+    <div className="frame-label" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-2">
+        <button
+          className={cx("frame-name", selected && "text-ring")}
+          onClick={(e) => pickEl(session, wholeFrame(f), e.shiftKey ? "add" : "replace")}
+          onDoubleClick={() => openPlay(session, f.id)}
+        >
+          {f.name}
+        </button>
+        <span className="frame-tag block min-w-0 truncate">{built ? "Built from your components" : TAGS[f.level]}</span>
+        {f.state === "drawing" && (
+          <span data-group-color={color} className="frame-tag frame-drawing">
+            Drawing
+          </span>
+        )}
+        {f.state === "stopped" && <span className="frame-tag">Stopped</span>}
+        {picked === f.id && (
+          <span className="frame-tag frame-chosen">
+            <Check className="size-3" />
+            Chosen
+          </span>
+        )}
+        <span className="flex-1" />
+        {(f.url || f.shot) && (
+          <button className="frame-btn" aria-label={`Play ${f.name}`} onClick={() => openPlay(session, f.id)}>
+            <Play className="size-3" />
+          </button>
+        )}
+        {!built && f.state === "ready" && !picked && (
+          <button className="frame-btn frame-build" onClick={() => act(session, { verb: "build", frame: f.id })}>
+            Build this
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- pins ----------
+function Pins({ frame }: { frame: string }) {
+  const pins = useBoard((board) => board?.pins);
+  const draft = useView((view) => view.draft);
+  return (
+    <>
+      {pins?.filter((pin) => pin.frame === frame).map((pin) => (pin.kind === "finding" ? <FindingPin key={pin.n} pin={pin} /> : <CommentPin key={pin.n} pin={pin} />))}
+      {draft?.frame === frame && <Draft />}
+    </>
+  );
+}
+const Anchor = ({ x, y, children }: { x: number; y: number; children: ReactNode }) => (
+  <div className="pin-anchor" data-x={x} data-y={y} onPointerDown={(e) => e.stopPropagation()}>
+    {children}
+  </div>
+);
+const CommentPin = ({ pin }: { pin: BoardPin }) => (
+  <Anchor x={pin.x} y={pin.y}>
+    <div className={cx("comment-pin", pin.state === "done" && "pin-done", pin.state === "working" && "pin-working")}>{pin.state === "done" ? <Check className="size-3" /> : pin.n}</div>
+  </Anchor>
+);
+
+/** A comment being written where the comment tool clicked. */
+function Draft() {
+  const session = useSession();
+  const draft = useView((view) => view.draft)!;
+  const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
+  const [text, setText] = useState("");
+  const drop = () => setView(session, { draft: null });
+  const send = () => {
+    if (!text.trim()) return;
+    act(session, { verb: "pin", frame: draft.frame, x: draft.x, y: draft.y, el: draft.el, text: text.trim() });
+    drop();
+  };
+  return (
+    <Anchor x={draft.x} y={draft.y}>
+      <div className="comment-pin">{next}</div>
+      <div className="pin-pop glass">
+        <textarea
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              drop();
+            }
+          }}
+          placeholder="Leave feedback..."
+          className="min-h-16 w-full resize-none bg-transparent text-sm outline-none placeholder:text-faint-foreground"
+        />
+        <div className="flex justify-end gap-2">
+          <Button size="xs" variant="ghost" onClick={drop}>
+            Cancel
+          </Button>
+          <Button size="xs" disabled={!text.trim()} onClick={send}>
+            Comment
+          </Button>
+        </div>
+      </div>
+    </Anchor>
+  );
+}
+
+// ---------- findings and their comparison ----------
+function FindingPin({ pin }: { pin: BoardPin }) {
+  const session = useSession();
+  const open = useView((view) => view.compare === pin.n);
+  return (
+    <Anchor x={pin.x} y={pin.y}>
+      <button
+        className={cx("comment-pin review-pin", pin.state === "done" && "pin-done", pin.state === "kept" && "pin-kept", pin.state === "working" && "pin-working")}
+        onClick={() => setView(session, { compare: open ? null : pin.n })}
+      >
+        {pin.state === "done" ? <Check className="size-3" /> : pin.n}
+      </button>
+      {open && <Compare pin={pin} />}
+    </Anchor>
+  );
+}
+
+/** One side: the frame's page, cropped to the thing and scaled to fit, readable first. */
+function Crop({ frame, selector }: { frame: BoardFrame; selector: string }) {
+  const session = useSession();
+  const box = useRef<HTMLDivElement>(null);
+  const [rect, setRect] = useState(() => seenRect(session, { frame: frame.id, selector }));
+  const [width, setWidth] = useState(316);
+  useEffect(() => {
+    if (selector) void findIn(session, frame.id, [selector]).then(([found]) => found && setRect(found));
+  }, [session, frame.id, selector]);
+  useLayoutEffect(() => setWidth(box.current?.clientWidth || 316), []);
+  const [x, y, w, h] = rect ?? [0, 0, frame.w, Math.min(frame.h, 120)];
+  const k = Math.max(0.25, Math.min(1, width / w, 80 / h));
+  return (
+    <div ref={box} className="compare-crop" data-h={h * k} data-k={k} data-x={-x} data-y={-y} data-pw={frame.w} data-ph={frame.h}>
+      <FramePage frame={frame} />
+    </div>
+  );
+}
+function Compare({ pin }: { pin: BoardPin }) {
+  const session = useSession();
+  const board = useBoard((b) => b) as Board;
+  const mockup = board.frames.find((f) => f.id === board.picked);
+  const built = board.frames.find((f) => f.id === pin.frame);
+  const selector = pin.el?.selector ?? "";
+  return (
+    <div className="pin-pop compare-pop border border-popover-edge bg-popover">
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 text-sm">{pin.text}</span>
+        <button className="text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>
+          <X className="size-3.5" />
+        </button>
+      </div>
+      {mockup && (
+        <div className="flex flex-col gap-1.5 rounded-control bg-fill-subtle p-2">
+          <span className="text-xs text-quiet-foreground">Mockup</span>
+          <Crop frame={mockup} selector={selector} />
+        </div>
+      )}
+      {built && (
+        <div className="flex flex-col gap-1.5 rounded-control bg-fill-subtle p-2">
+          <span className="text-xs text-quiet-foreground">Built</span>
+          <Crop frame={built} selector={selector} />
+        </div>
+      )}
+    </div>
+  );
+}

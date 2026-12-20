@@ -4521,3 +4521,506 @@
   padding-bottom: calc(var(--spacing) * 30);
 }
 
+
+/* ---------- The Mockups board ----------
+   Places come as data attributes the canvas writes each frame (mockup/engine.ts); an agent's colour is its tab group's,
+   from data-group-color. */
+.board-world {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  transform-origin: 0 0;
+  --z: attr(data-z type(<number>), 1);
+  --inv: calc(1 / var(--z));
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
+}
+.board-stage {
+  transition: opacity 300ms;
+  &[data-hidden] {
+    opacity: 0;
+  }
+}
+/* A thing over the canvas at a screen place: outlines, flashes, wipes. */
+.board-place {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  translate: attr(data-x px, 0px) attr(data-y px, 0px);
+  width: attr(data-w px, 0px);
+  height: attr(data-h px, 0px);
+  opacity: attr(data-o type(<number>), 1);
+}
+.board-dot {
+  background: var(--group);
+}
+/* The Mockups tab's mark while its agents work. */
+.board-working {
+  background: var(--color-group-pink);
+}
+
+/* Frames */
+.frame-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  --fw: attr(data-w px, 1280px);
+  width: var(--fw);
+  height: attr(data-h px, 900px);
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px));
+  transition:
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 400ms ease-out;
+  /* An open comment box or comparison sits above the neighbouring frames. */
+  &:has(.pin-pop) {
+    z-index: 5;
+  }
+}
+.frame-dim {
+  opacity: 0.35;
+}
+.frame-slide {
+  animation: frame-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes frame-slide {
+  from {
+    opacity: 0;
+    translate: -120px 0;
+  }
+}
+.frame-box {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.frame-idle {
+  outline: calc(1.5px * var(--inv)) dashed color-mix(in srgb, var(--group) 55%, transparent);
+  background: color-mix(in srgb, var(--color-background) 40%, transparent);
+}
+.frame-live {
+  background: var(--color-background);
+  animation: frame-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-divider);
+}
+@keyframes frame-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+.frame-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+  contain: layout paint;
+  object-fit: cover;
+  object-position: top;
+}
+.frame-fail {
+  position: absolute;
+  inset-inline-start: 50%;
+  top: 62%;
+  transform: translateX(-50%) scale(var(--inv));
+  transform-origin: top;
+}
+.frame-label {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: scale(var(--inv));
+  transform-origin: 0 100%;
+  padding-bottom: 9px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+  & > div {
+    width: calc(var(--fw) * var(--z));
+  }
+}
+.frame-name,
+.frame-btn {
+  flex-shrink: 0;
+}
+.frame-name {
+  color: var(--color-muted-foreground);
+  cursor: default;
+  &:hover {
+    color: var(--color-foreground);
+  }
+}
+.frame-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-fill-subtle);
+  color: var(--color-quiet-foreground);
+}
+.frame-drawing {
+  color: var(--group);
+}
+.frame-chosen {
+  background: color-mix(in srgb, var(--color-success) 18%, transparent);
+  color: var(--color-success);
+}
+.frame-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--color-muted-foreground);
+  background: var(--color-fill-subtle);
+  &:hover {
+    color: var(--color-foreground);
+    background: var(--color-fill);
+  }
+}
+.frame-build,
+.frame-build:hover {
+  background: var(--color-foreground);
+  color: var(--color-background);
+  font-weight: 500;
+}
+.frame-build:hover {
+  opacity: 0.9;
+}
+
+/* Outlines */
+.outline-hover {
+  box-shadow: 0 0 0 2px var(--color-ring);
+}
+.outline-selected {
+  box-shadow: 0 0 0 1px var(--color-ring);
+}
+.outline-size {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-ring);
+  color: white;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Agent cursors */
+.agent-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: translate, opacity;
+  z-index: 5;
+  translate: attr(data-x px, 0px) attr(data-y px, 0px);
+  opacity: attr(data-o type(<number>), 0);
+  & svg {
+    display: block;
+    transform-origin: 2px 1.5px;
+    scale: attr(data-k type(<number>), 1);
+    fill: var(--group);
+    stroke: white;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 40%));
+  }
+}
+.agent-pill {
+  position: absolute;
+  left: 14px;
+  top: 18px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--group);
+  color: white;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+/* Flashes, scan lines and wipes */
+.fx-flash-box {
+  position: absolute;
+  inset: calc(attr(data-off px, 5px) * -1);
+  border: 1.5px solid var(--group);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--group) 8%, transparent);
+}
+.fx-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(attr(data-t type(<number>), 0) * 100%);
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--group), transparent);
+  box-shadow: 0 0 12px var(--group);
+}
+.fx-wipe-box {
+  --e: attr(data-e type(<number>), 1);
+  position: absolute;
+  inset: -3px;
+  border: 1.5px dashed var(--group);
+  border-radius: 4px;
+  clip-path: inset(-2px calc((1 - var(--e)) * 100%) calc((1 - var(--e)) * 100%) -2px);
+}
+.fx-wipe.open .fx-wipe-box {
+  animation: breathe-edge 3.2s ease-in-out infinite;
+}
+@keyframes breathe-edge {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--group) 0%, transparent);
+    border-color: color-mix(in srgb, var(--group) 70%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 14px 1px color-mix(in srgb, var(--group) 45%, transparent);
+    border-color: var(--group);
+  }
+}
+.fx-wipe.done .fx-wipe-box {
+  animation: none;
+  border-style: solid;
+  border-color: var(--group);
+  box-shadow: 0 0 18px 2px color-mix(in srgb, var(--group) 50%, transparent);
+}
+.fx-gen {
+  position: absolute;
+  left: -3px;
+  bottom: calc(100% + 6px);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--group) 22%, var(--color-card));
+  color: var(--color-foreground);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 300ms;
+}
+.fx-wipe.open .fx-gen {
+  opacity: 1;
+}
+.fx-wipe.done .fx-gen {
+  opacity: 0;
+}
+
+/* Pins */
+.pin-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--inv));
+  z-index: 4;
+}
+.comment-pin {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-mockup-pin);
+  background: var(--color-mockup-pin);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: var(--shadow-mockup-pin);
+  animation: pin-drop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: background 250ms;
+}
+/* A finding's pin, and its number in the minichat. */
+.review-pin {
+  background: var(--color-group-purple);
+}
+.pin-done {
+  background: var(--color-success);
+}
+.pin-kept {
+  background: var(--color-fill);
+  color: var(--color-faint-foreground);
+}
+.pin-working {
+  animation: board-breathe 1.2s ease-in-out infinite;
+}
+@keyframes pin-drop {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.6;
+  }
+}
+.pin-pop {
+  position: absolute;
+  left: 32px;
+  top: -24px;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-overlay);
+  animation: msg-in 180ms ease-out both;
+}
+.compare-pop {
+  width: 360px;
+  box-shadow: var(--shadow-mockup-control);
+}
+/* One side of a comparison: the page's thing, cropped and scaled to fit. */
+.compare-crop {
+  position: relative;
+  overflow: hidden;
+  height: attr(data-h px, 80px);
+  & > * {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    border: 0;
+    pointer-events: none;
+    transform-origin: 0 0;
+    width: attr(data-pw px, 1280px);
+    height: attr(data-ph px, 900px);
+    max-width: none;
+    transform: scale(attr(data-k type(<number>), 1)) translate(attr(data-x px, 0px), attr(data-y px, 0px));
+  }
+}
+
+/* Chrome over the canvas */
+.canvas-chrome {
+  position: absolute;
+  z-index: 10;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-mockup-control);
+}
+.tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--color-muted-foreground);
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
+  &:hover {
+    color: var(--color-foreground);
+    background: var(--color-fill-subtle);
+  }
+}
+.tool-on,
+.tool-on:hover {
+  color: white;
+  background: var(--color-ring);
+}
+.minichat-card {
+  width: 32rem;
+  max-width: calc(100% - 8rem);
+  box-shadow: var(--shadow-mockup-control);
+}
+.minichat-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms ease-out;
+  &[data-open] {
+    grid-template-rows: 1fr;
+  }
+}
+.board-link {
+  text-decoration-color: color-mix(in srgb, var(--color-link) 40%, transparent);
+  &:hover {
+    text-decoration-color: var(--color-link);
+  }
+}
+.minichat-bubble {
+  max-width: 85%;
+}
+.play-page {
+  width: 100%;
+  & .frame-page {
+    pointer-events: auto;
+  }
+  transition: width 400ms cubic-bezier(0.22, 1, 0.36, 1);
+  &[data-device="tablet"],
+  &[data-device="phone"] {
+    max-width: calc(100% - 48px);
+    margin-top: 24px;
+    height: calc(100% - 48px);
+    border-radius: 18px;
+    box-shadow: 0 0 0 1px var(--color-border);
+  }
+  &[data-device="tablet"] {
+    width: 834px;
+  }
+  &[data-device="phone"] {
+    width: 390px;
+  }
+}
+/* The card's small picture of the board: a frame's sections as bars. */
+.board-thumb-frame {
+  border-radius: 3px;
+  &[data-drawing] {
+    outline: 1px solid var(--group);
+  }
+  & > span:nth-child(7n + 1) {
+    width: 60%;
+  }
+  & > span:nth-child(7n + 2) {
+    width: 90%;
+  }
+  & > span:nth-child(7n + 3) {
+    width: 75%;
+  }
+  & > span:nth-child(7n + 4) {
+    width: 85%;
+  }
+  & > span:nth-child(7n + 5) {
+    width: 70%;
+  }
+  & > span:nth-child(7n + 6) {
+    width: 80%;
+  }
+  & > span:nth-child(7n) {
+    width: 50%;
+  }
+}
+
+/* Small motion */
+.msg-in {
+  animation: msg-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.status-line {
+  animation: msg-in 300ms ease-out both;
+}
+.board-breathe {
+  animation: board-breathe 1.6s ease-in-out infinite;
+}
+@keyframes board-breathe {
+  50% {
+    opacity: 0.4;
+  }
+}

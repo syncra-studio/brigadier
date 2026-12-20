@@ -69,6 +69,7 @@ function statusBadge(mod: ModItem): ReactNode {
 }
 
 function removeCopy(mod: ModItem): string {
+  if (mod.id === "mockups") return "Turns Mockups off: boards stop showing and agents stop drawing them. You can turn it on again any time.";
   if (mod.id === "voice") return "Removes the Voice extension and its 549 MB speech model from this computer. You can install it again any time.";
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
   if (mod.id === "simulators")

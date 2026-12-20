@@ -21,7 +21,7 @@ import { SummarySlot } from "./summary-card";
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
-const LazyMockupsTab = lazy(() => import("../mockup/list").then((m) => ({ default: m.MockupsTab })));
+const LazyMockupsTab = lazy(() => import("../mockup/canvas").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 import { TerminalPanel } from "../terminal/panel";
 import { onStrip } from "../terminal/dock";
@@ -133,7 +133,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 ) : tab.kind === "mockup" ? (
                   <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "mockups" ? (
-                  <LazyMockupsTab owner={owner} />
+                  <LazyMockupsTab session={owner} active={tab.id === active} />
                 ) : (
                   // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                   <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>

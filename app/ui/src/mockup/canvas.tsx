@@ -1,0 +1,396 @@
+// The Mockups tab: an endless canvas with the board's frames as live pages, the floating chrome, pins, and play.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+import type { Board, BoardFrame } from "../../../shared/mockup";
+import { cx } from "../components/cx";
+import { Comment, Cursor, Expand, HandRaised, Minus, Plus } from "../icons";
+import { BoardSession, boardOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
+import {
+  animateCam,
+  attach,
+  cam,
+  camFor,
+  clearEffects,
+  clientToWorld,
+  cursorOf,
+  detach,
+  onCam,
+  onTick,
+  panBy,
+  placeOf,
+  put,
+  stageEl,
+  startLoop,
+  startMomentum,
+  stopMomentum,
+  zoomAt,
+  type Rect,
+} from "./engine";
+import { FrameView, openPlay } from "./frame";
+import { Minichat } from "./minichat";
+import { follow, worldRect } from "./motion";
+import { chainAt, type Spot } from "./page";
+import { PlayLayer } from "./play";
+
+/** Every frame in view, labels too. */
+export function fit(board: Board | null, animate = true) {
+  if (!board?.frames.length) return;
+  const x = Math.min(...board.frames.map((f) => f.x));
+  const y = Math.min(...board.frames.map((f) => f.y)) - 60;
+  const w = Math.max(...board.frames.map((f) => f.x + f.w)) - x;
+  const h = Math.max(...board.frames.map((f) => f.y + f.h)) - y;
+  animateCam(camFor({ x, y, w, h }), animate ? 220 : 1);
+}
+function zoomTo100() {
+  const r = stageEl()!.getBoundingClientRect();
+  const c = clientToWorld(r.left + r.width / 2, r.top + r.height / 2);
+  animateCam({ z: 1, x: r.width / 2 - c.x, y: r.height / 2 - c.y }, 220);
+}
+
+// ---------- picking ----------
+type Hit = { frame: BoardFrame; at: [number, number] };
+function frameAt(board: Board | null, cx: number, cy: number): Hit | null {
+  const w = clientToWorld(cx, cy);
+  const f = board?.frames.findLast((each) => w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
+  return f ? { frame: f, at: [w.x - f.x, w.y - f.y] } : null;
+}
+/** The named things under a point, outermost first, without the page's own full-size wrappers. */
+async function chainOf(session: string, hit: Hit): Promise<Spot[]> {
+  const chain = await chainAt(session, hit.frame.id, hit.at);
+  return chain.filter(({ rect: [, , w, h] }) => w * h < hit.frame.w * hit.frame.h * 0.9);
+}
+const chipOf = (frame: BoardFrame, spot: Spot | undefined): Chip => (spot ? { frame: frame.id, name: spot.name, selector: spot.selector } : wholeFrame(frame));
+/** Click: the outermost thing, or a sibling at the depth already drilled into. */
+function clickPick(chain: Spot[], drilled: string[]): Spot | undefined {
+  const d = drilled.length - 1;
+  if (d > 0 && chain.length > d && drilled.slice(0, d).every((selector, i) => chain[i]!.selector === selector)) return chain[d];
+  return chain[0];
+}
+
+// ---------- outlines ----------
+function Outline({ rect, kind, label }: { rect: () => Rect | null; kind: "hover" | "selected"; label?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const size = useRef<HTMLSpanElement>(null);
+  useEffect(
+    () =>
+      onTick(() => {
+        const r = rect();
+        if (!r) return put(box.current, { o: 0 });
+        put(box.current, { ...placeOf(r), o: 1 });
+        if (size.current && !label) size.current.textContent = `${Math.round(r.w)} × ${Math.round(r.h)}`;
+      }),
+    [rect, label],
+  );
+  return (
+    <div ref={box} className={cx("board-place", kind === "hover" ? "outline-hover" : "outline-selected")} data-o={0}>
+      <span ref={size} className="outline-size">
+        {label}
+      </span>
+    </div>
+  );
+}
+function ChipOutline({ chip, kind }: { chip: Chip; kind: "hover" | "selected" }) {
+  const session = useSession();
+  const [rect] = useState(() => () => worldRect(session, chip));
+  return <Outline rect={rect} kind={kind} />;
+}
+
+// ---------- cursors ----------
+function Cursors() {
+  const agents = useBoard((board) => board?.agents);
+  return (
+    <>
+      {agents?.map((a) => (
+        <div key={a.id} ref={(el) => cursorOf(a.id).bind(el)} className="agent-cursor" data-group-color={a.color}>
+          <svg width="20" height="22" viewBox="0 0 20 22" aria-hidden>
+            <path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z" />
+          </svg>
+          <span className="agent-pill">
+            {a.name} · {a.model}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+// ---------- chrome ----------
+function ToolRail() {
+  const session = useSession();
+  const tool = useView((view) => view.tool);
+  const item = (id: typeof tool, icon: ReactNode, label: string, key: string) => (
+    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => setView(session, { tool: id })} className={cx("tool-btn", tool === id && "tool-on")}>
+      {icon}
+    </button>
+  );
+  return (
+    <div className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
+      {item("select", <Cursor />, "Select", "V")}
+      {item("hand", <HandRaised />, "Hand", "H")}
+      {item("comment", <Comment />, "Comment", "C")}
+    </div>
+  );
+}
+function ZoomPill() {
+  const session = useSession();
+  const [z, setZ] = useState(cam.z);
+  useEffect(() => onCam(() => setZ(cam.z)), []);
+  const centre = () => {
+    const r = stageEl()!.getBoundingClientRect();
+    return [r.width / 2, r.height / 2] as const;
+  };
+  return (
+    <div className="canvas-chrome end-3 bottom-3 flex items-center gap-0.5 p-1 text-xs" onPointerDown={(e) => e.stopPropagation()}>
+      <button className="tool-btn size-7" aria-label="Zoom out" onClick={() => zoomAt(...centre(), 1 / 1.25)}>
+        <Minus />
+      </button>
+      <button className="w-11 text-center tabular-nums text-muted-foreground hover:text-foreground" title="100%  ⌘0" onClick={zoomTo100}>
+        {Math.round(z * 100)}%
+      </button>
+      <button className="tool-btn size-7" aria-label="Zoom in" onClick={() => zoomAt(...centre(), 1.25)}>
+        <Plus />
+      </button>
+      <span className="mx-0.5 h-4 w-px bg-divider" />
+      <button className="tool-btn size-7" aria-label="Fit" title="Fit  ⇧1" onClick={() => fit(boardOf(session))}>
+        <Expand />
+      </button>
+    </div>
+  );
+}
+
+// ---------- the tab ----------
+export function MockupsTab({ session, active }: { session: string; active: boolean }) {
+  return (
+    <BoardSession.Provider value={session}>
+      <Canvas active={active} />
+    </BoardSession.Provider>
+  );
+}
+
+function Canvas({ active }: { active: boolean }) {
+  const session = useSession();
+  const stage = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const ids = useBoard((board) => board?.frames.map((f) => f.id).join(",") ?? "");
+  const tool = useView((view) => view.tool);
+  const selection = useView((view) => view.selection);
+  const hoverChip = useView((view) => view.hover);
+  const play = useView((view) => view.play);
+  const [hover, setHover] = useState<{ chip: Chip; rect: Rect } | null>(null);
+  const [space, setSpace] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [playFrom, setPlayFrom] = useState<DOMRect | null>(null);
+  const [closing, setClosing] = useState(false);
+  // The ancestors of the last pick, for a click to stay at the depth drilled into.
+  const drilled = useRef<string[]>([]);
+  const fitted = useRef(false);
+
+  // Only the shown board owns the camera and the motion loop.
+  useLayoutEffect(() => {
+    if (!active) return;
+    fitted.current = !attach(session, stage.current, world.current, overlay.current);
+    startLoop();
+    // The pages' changes move the agents' cursors; what's picked or pinned keeps its place fresh.
+    const stop = follow(session, (frame) => {
+      const view = viewOf(session);
+      const chips = [...view.selection, view.hover, ...(boardOf(session)?.pins.map((pin) => pin.el) ?? [])];
+      return [...new Set(chips.filter((chip) => chip?.frame === frame && chip.selector).map((chip) => chip!.selector))];
+    });
+    return () => {
+      stop();
+      clearEffects();
+      detach(session);
+    };
+  }, [session, active]);
+  // First open fits the frames once there are some; reopened, the camera is where it was left.
+  useEffect(() => {
+    if (fitted.current || !ids) return;
+    fitted.current = true;
+    fit(boardOf(session), false);
+  }, [ids, session]);
+  // A frame played: it grows from where it sits on the canvas.
+  useLayoutEffect(() => {
+    if (!play) return;
+    setPlayFrom(stage.current?.querySelector(`[data-frame="${CSS.escape(play.frame)}"]`)?.getBoundingClientRect() ?? null);
+  }, [play?.frame]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Wheel: pan; pinch or ⌘ zooms to the pointer.
+  useEffect(() => {
+    const el = stage.current!;
+    const wheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest("[data-scrolls]")) return;
+      e.preventDefault();
+      stopMomentum();
+      const r = el.getBoundingClientRect();
+      const unit = e.deltaMode === 1 ? 16 : 1;
+      if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp((-e.deltaY * unit) / 100));
+      else panBy(-e.deltaX * unit, -e.deltaY * unit);
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  // Keys, while this tab shows.
+  useEffect(() => {
+    if (!active) return;
+    const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.("input, textarea, [contenteditable]");
+    const down = (e: KeyboardEvent) => {
+      const view = viewOf(session);
+      if (view.play) return;
+      if (e.key === " " && !typing(e)) {
+        e.preventDefault();
+        setSpace(true);
+      }
+      if (typing(e)) return;
+      if (e.shiftKey && (e.code === "Digit1" || e.key === "!")) fit(boardOf(session));
+      else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
+        e.preventDefault();
+        zoomTo100();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        const first = view.selection[0];
+        if (first) openPlay(session, first.frame);
+      } else if (e.key === "Escape") {
+        setView(session, { compare: null, draft: null });
+        pickEl(session, null, "drop");
+      } else if (!e.metaKey && !e.ctrlKey) {
+        if (e.key === "v") setView(session, { tool: "select" });
+        if (e.key === "h") setView(session, { tool: "hand" });
+        if (e.key === "c") setView(session, { tool: "comment" });
+      }
+    };
+    const up = (e: KeyboardEvent) => e.key === " " && setSpace(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [active, session]);
+
+  const pan = space || tool === "hand";
+  const panFrom = (e: React.PointerEvent) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    let last = { x: e.clientX, y: e.clientY, t: performance.now() };
+    let v = { x: 0, y: 0 };
+    const move = (m: PointerEvent) => {
+      const now = performance.now();
+      const dt = Math.max(1, now - last.t);
+      const dx = m.clientX - last.x;
+      const dy = m.clientY - last.y;
+      v = { x: v.x * 0.6 + (dx / dt) * 0.4, y: v.y * 0.6 + (dy / dt) * 0.4 };
+      last = { x: m.clientX, y: m.clientY, t: now };
+      panBy(dx, dy);
+    };
+    const done = () => {
+      setDragging(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", done);
+      if (performance.now() - last.t < 60) startMomentum(v.x, v.y);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", done);
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    stopMomentum();
+    if (pan || e.button === 1) return panFrom(e);
+    const hit = frameAt(boardOf(session), e.clientX, e.clientY);
+    const how = e.shiftKey ? "add" : "replace";
+    const deepest = e.metaKey || e.ctrlKey;
+    if (tool === "comment") {
+      if (!hit) return;
+      const [x, y] = hit.at;
+      setView(session, { draft: { frame: hit.frame.id, x, y, el: null } });
+      void chainOf(session, hit).then((chain) => {
+        const el = chain.at(-1);
+        const draft = viewOf(session).draft;
+        if (el && draft?.x === x && draft.y === y) setView(session, { draft: { ...draft, el: chipOf(hit.frame, el) } });
+      });
+      return;
+    }
+    if (!hit) {
+      setView(session, { compare: null });
+      pickEl(session, null, "drop");
+      return;
+    }
+    void chainOf(session, hit).then((chain) => {
+      const spot = deepest ? chain.at(-1) : clickPick(chain, drilled.current);
+      drilled.current = spot ? chain.slice(0, chain.indexOf(spot) + 1).map((each) => each.selector) : [];
+      pickEl(session, chipOf(hit.frame, spot), how);
+    });
+  };
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (tool !== "select" || pan) return;
+    const hit = frameAt(boardOf(session), e.clientX, e.clientY);
+    const sel = viewOf(session).selection[0];
+    if (!hit || !sel || sel.frame !== hit.frame.id) return;
+    void chainOf(session, hit).then((chain) => {
+      const i = chain.findIndex((spot) => spot.selector === sel.selector);
+      const next = i >= 0 ? chain[i + 1] : chain[0];
+      if (!next) return;
+      drilled.current = chain.slice(0, chain.indexOf(next) + 1).map((each) => each.selector);
+      pickEl(session, chipOf(hit.frame, next), "replace");
+    });
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (pan || dragging || tool !== "select") return void (hover && setHover(null));
+    const hit = frameAt(boardOf(session), e.clientX, e.clientY);
+    if (!hit) return void (hover && setHover(null));
+    const deepest = e.metaKey || e.ctrlKey;
+    void chainOf(session, hit).then((chain) => {
+      const spot = deepest ? chain.at(-1) : clickPick(chain, drilled.current);
+      const f = hit.frame;
+      const rect = spot ? { x: f.x + spot.rect[0], y: f.y + spot.rect[1], w: spot.rect[2], h: spot.rect[3] } : { x: f.x, y: f.y, w: f.w, h: f.h };
+      setHover({ chip: chipOf(f, spot), rect });
+    });
+  };
+  const picked = (chip: Chip) => selection.some((each) => each.frame === chip.frame && each.selector === chip.selector);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden">
+      <div
+        ref={stage}
+        className={cx("board-stage absolute inset-0 bg-mockup-stage", pan && (dragging ? "cursor-grabbing" : "cursor-grab"), tool === "comment" && !pan && "cursor-crosshair")}
+        data-hidden={(play && !closing) || undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setHover(null)}
+        onDoubleClick={onDoubleClick}
+      >
+        <div ref={world} className="board-world">
+          {ids
+            .split(",")
+            .filter(Boolean)
+            .map((id) => (
+              <FrameView key={id} id={id} />
+            ))}
+        </div>
+        <div ref={overlay} className="pointer-events-none absolute inset-0 overflow-hidden">
+          {hover && !picked(hover.chip) && <Outline key={`${hover.rect.x},${hover.rect.y},${hover.rect.w},${hover.rect.h}`} rect={() => hover.rect} kind="hover" />}
+          {hoverChip && <ChipOutline key={`h:${hoverChip.frame}:${hoverChip.selector}`} chip={hoverChip} kind="hover" />}
+          {selection.map((chip) => (
+            <ChipOutline key={`${chip.frame}:${chip.selector}`} chip={chip} kind="selected" />
+          ))}
+          <Cursors />
+        </div>
+        <ToolRail />
+        <ZoomPill />
+      </div>
+      {play && (
+        <PlayLayer
+          key={play.frame}
+          from={playFrom}
+          onLeaving={() => setClosing(true)}
+          onGone={() => {
+            setClosing(false);
+            setView(session, { play: null });
+            setPlayFrom(null);
+          }}
+        />
+      )}
+      <Minichat />
+    </div>
+  );
+}
