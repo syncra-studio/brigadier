@@ -82,7 +82,9 @@ fn search_node(mr: &Value) -> Value {
         "additions": null,
         "deletions": null,
         "author": {"login": mr["author"]["username"]},
-        "commits": {"nodes": rollup.map(|st| json!([{"commit": {"statusCheckRollup": {"state": st}}}])).unwrap_or_else(|| json!([]))},
+        "commits": {"nodes": rollup.map(|st| json!([{"commit": {
+            "oid": mr["sha"], "statusCheckRollup": {"state": st}
+        }}])).unwrap_or_else(|| json!([]))},
         "comments": {"totalCount": mr["user_notes_count"].as_u64().unwrap_or(0)},
     })
 }
