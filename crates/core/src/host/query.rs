@@ -481,9 +481,13 @@ fn sort_key(pr: &Value, by: &str, rank: usize) -> u64 {
 
 /// A found PR's row: its state, title, number, author, size and when it last changed [D613].
 pub(super) fn search_row(pr: &Value) -> Value {
+    let sha = pr["headRefOid"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()));
     json!({"number": pr["number"], "ref": pr_ref(pr), "title": pr["title"], "url": pr["url"],
         "state": pr["state"].as_str().map(str::to_lowercase), "draft": pr["isDraft"],
-        "head": pr["headRefName"], "base": pr["baseRefName"],
+        "head": pr["headRefName"], "sha": sha.map(str::to_ascii_lowercase), "base": pr["baseRefName"],
         "checks": pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().map(str::to_lowercase),
         "mergeable": match pr["mergeable"].as_str() {
             Some("MERGEABLE") => Some(true), Some("CONFLICTING") => Some(false), _ => None },
