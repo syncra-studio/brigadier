@@ -1,16 +1,16 @@
 // An agent's accounts on its page, matching desktop's accounts/account-rows.tsx: the computer's own login while signed
-// in and each added account, masked email, plan and active usage; actions offer Use, Sign in, Rename and Remove/Disconnect.
+// in and each added account, masked email, plan and active usage; actions offer Make default, Sign in, Rename and Remove/Disconnect.
 import { askText } from "../ask";
 import { useState } from "react";
-import { Pressable } from "react-native";
-import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, byModel, hasEmail, IN_USE, inUseOf, limitsOf, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { Pressable, Text } from "react-native";
+import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, DEFAULT, fullUntil, isBurned, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { renamed, signInLine, titleOf, usable } from "../../../app/shared/accounts-ui";
 import { DotsHorizontal, Eye, EyeOff } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
 import { forMac } from "../compose/state";
 import { MenuItem, MenuSheet } from "../sheets/Sheet";
-import { Row, Section, UsageText, type useChanges } from "./parts";
+import { Row, Section, st, UsageText, type useChanges } from "./parts";
 import { change } from "./state";
 import { SetupBlock, SIZE } from "./Setup";
 
@@ -52,15 +52,18 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
     });
   const now = Date.now();
   const nowIn = inUseOf(mine);
+  const chosen = kept?.list.find((each) => each.id === kept.use);
+  const full = chosen && nowIn && nowIn.id !== chosen.id && isBurned(chosen, now);
+  const fullTill = full ? fullUntil(chosen, now) : null;
   const singleUsage = !kept && mine?.usage ? activeLimits(mine.usage, now) : [];
   return (
     <>
-      <Section title="Accounts" aside={kept ? "New chats start on the account marked In use" : undefined}>
+      <Section title="Accounts" aside={kept ? DEFAULT.aside : undefined}>
         {kept?.note ? <Row label={kept.note} /> : null}
         {rows.map((account) => {
           const synthetic = account.id.startsWith("login:");
-          const inUse = !synthetic && account.id === (nowOn(mine) ?? "");
-          const full = !synthetic && !inUse && account.id === (kept?.use ?? "") && account.check.signed_in === true;
+          const isChosen = !synthetic && account.id === chosen?.id;
+          const note = !full || !chosen || !nowIn ? null : isChosen ? DEFAULT.full(fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(accountName(chosen)) : null;
           const limited = account.limited_until !== null && now < account.limited_until;
           const limits = account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
           const key = account.id || account.name;
@@ -71,10 +74,11 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             <Row
               key={key}
               label={titleOf(account, show)}
-              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, inUse && (!account.external || usable(account)) && !account.check.profile_unavailable ? IN_USE.line(byModel(mine)) : null, full ? PICK_FULL.line(nowIn ? accountName(nowIn) : OWN_LOGIN) : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, isChosen ? DEFAULT.badge : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>
+                  {note ? <Text style={[st.rowLine, { color: color.mutedForeground }]}>{note}</Text> : null}
                   {limits.map((limit) => <UsageText key={limit.name} limit={limit} suffix={limit.resets !== null ? ` · ${resetsWords(limit.resets, now)}` : ""} />)}
                   {kept && account.id ? <SetupBlock agent={agent} run={account.sign_in} account={account.id} changes={changes} onChanged={onChanged} onRetry={() => signIn(account)} /> : null}
                 </>
@@ -117,7 +121,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
         ) : null}
       </Section>
       <MenuSheet visible={menu !== null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setNext(null))}>
-        {menu && menu.id !== (kept?.use ?? "") && usable(menu) ? <MenuItem title="Use" onPress={() => pick(() => use(menu))} /> : null}
+        {menu && menu.id !== (kept?.use ?? "") && usable(menu) ? <MenuItem title={DEFAULT.make} onPress={() => pick(() => use(menu))} /> : null}
         {menu?.id && !menu.external ? <MenuItem title={menu.check.signed_in === true ? "Sign in again" : "Sign in"} onPress={() => pick(() => signIn(menu))} /> : null}
         {menu ? <MenuItem title="Rename" onPress={() => pick(() => rename(menu))} /> : null}
         {menu ? <MenuItem title={menu.external ? "Disconnect" : "Remove"} onPress={() => pick(() => remove(menu))} /> : null}
