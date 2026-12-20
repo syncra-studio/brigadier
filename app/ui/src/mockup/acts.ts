@@ -2,6 +2,7 @@
 // the board as saved, shown at once; the push brings the same board again.
 import type { Board, BoardAsk } from "../../../shared/mockup";
 import { failure } from "../../../shared/session/run";
+import { originOf } from "../browser/pages";
 import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
 import { boardOf, setBoard, setView } from "./board";
@@ -30,6 +31,10 @@ export async function wakePage(session: string, frame: string): Promise<string> 
   if (!said?.ok) return failure(said);
   // Before the frame goes live: its page may be at a new address.
   setBoard(session, (said as { board?: never }).board);
-  setView(session, (view) => ({ gone: { ...view.gone, [frame]: false } }));
+  // Every frame on that server is back with it.
+  const frames = boardOf(session)?.frames ?? [];
+  const at = originOf(frames.find((each) => each.id === frame)?.url ?? "");
+  const back = frames.filter((each) => each.id === frame || (at && originOf(each.url) === at)).map((each) => [each.id, false]);
+  setView(session, (view) => ({ gone: { ...view.gone, ...Object.fromEntries(back) } }));
   return "";
 }

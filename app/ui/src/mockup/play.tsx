@@ -12,6 +12,7 @@ import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Desktop, Grid, Phone
 import { wakePage } from "./acts";
 import { setView, useBoard, useSession, useView, type Device } from "./board";
 import { put } from "./engine";
+import { onPageEscape } from "./page";
 import { canPlay, closePlay } from "./frame";
 
 const DEVICES = [
@@ -36,7 +37,7 @@ export function PlayLayer() {
   const at = frames.findIndex((each) => each.id === play.frame);
   const step = (by: number) => at >= 0 && frames.length > 1 && change({ frame: frames[(at + by + frames.length) % frames.length]!.id });
   const f = board?.frames.find((each) => each.id === play.frame);
-  // A picture, not a live page: its server is started again by itself once, then on each Reload. By frame: "" while it
+  // A picture, not a live page: its server is started again by itself, else on each Reload. By frame: "" while it
   // starts, then why it's still a picture.
   const picture = !!f && (!f.url || gone);
   const [wakes, setWakes] = useState<Record<string, string | undefined>>({});
@@ -45,7 +46,7 @@ export function PlayLayer() {
   const note = (frame: string, why?: string) => setWakes((all) => ({ ...all, [frame]: why }));
   const wake = async (frame: string) => {
     note(frame, "");
-    note(frame, (await wakePage(session, frame)) || "This page's dev server stopped again.");
+    note(frame, (await wakePage(session, frame)) || undefined);
   };
   useEffect(() => {
     if (picture && woken === undefined) void wake(play.frame);
@@ -66,12 +67,18 @@ export function PlayLayer() {
     watch.observe(bar);
     return () => watch.disconnect();
   }, [device]);
+  // Its frame gone from the board (another build, a drop): back to the canvas.
+  useLayoutEffect(() => {
+    if (!f) closePlay(session);
+  }, [f, session]);
+  // Hidden tabs must not react to keys, and open popovers/menus/dialogs take them first.
+  const heeds = () => !!layer.current?.checkVisibility() && !layer.current.closest("[inert]") && !document.querySelector(OVERLAYS);
+  // A clicked page holds the keyboard and passes no keys up: main tells of its Escape.
+  useEffect(() => onPageEscape(() => heeds() && closePlay(session)), [session]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      // Hidden tabs must not react to keys, and open popovers/menus/dialogs or the minichat take them first.
-      if (!layer.current?.checkVisibility() || layer.current.closest("[inert]")) return;
-      if (document.querySelector(OVERLAYS)) return;
+      if (e.defaultPrevented || !heeds()) return;
+      // The minichat takes keys first.
       if ((e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]")) return;
       if (e.key === "Escape") {
         e.stopPropagation();

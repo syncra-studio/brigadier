@@ -203,8 +203,19 @@ function reloading(contents: Electron.WebContents, name: string) {
   return new Promise<{ reloading: true } | null>((told) => names.set(name, told));
 }
 
+/** A board frame's page that has the keyboard keeps its keys from the app: its Escape is told, so Play can end. */
+const heard = new WeakSet<Electron.WebContents>();
+function hearEscape(contents: Electron.WebContents) {
+  if (heard.has(contents)) return;
+  heard.add(contents);
+  contents.on("before-input-event", (_event, input) => {
+    if (input.type === "keyDown" && input.key === "Escape" && contents.focusedFrame?.name.startsWith("board:")) contents.send("brigadier:board-escape");
+  });
+}
+
 export function installMockupBoard(): void {
   handleFromApp("brigadier:mockup-board", (event, name: string, question: Ask | Reload) => {
+    hearEscape(event.sender);
     if ("refresh" in question) return { refreshing: pageOf(event.sender.mainFrame, String(name))?.reload() === true };
     return "reload" in question ? reloading(event.sender, String(name)) : ask(event.sender.mainFrame, String(name), question);
   });

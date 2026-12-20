@@ -1,7 +1,7 @@
 //! The board's designers: one worker per direction, started by Rust for the lead, flagged `board`
 //! so they're the board's, not the lead's team: a quiet line in its chat, results that never wake it.
 
-use super::words;
+use super::{talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
@@ -117,6 +117,28 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
         }
         Ok(())
     });
+}
+
+/// The shared server didn't start: each direction still on its starter fails, saying why, and its
+/// designer stops, as nothing it draws there could be seen.
+pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
+    let dir = core::session_dir(data, owner);
+    let why = format!("The page server didn't start: {e}");
+    let stopped = board::update(&dir, |b| {
+        let mut failed = Vec::new();
+        for f in (b.frames.iter_mut())
+            .filter(|f| f.kind == "direction" && f.url.starts_with("mockup://"))
+        {
+            (f.state, f.step) = ("failed".into(), Some(why.clone()));
+            failed.push(f.id.clone());
+        }
+        let live: Vec<String> = (failed.iter()).filter_map(|f| talk::live_on(b, f)).collect();
+        super::designed(b);
+        Ok(live)
+    });
+    if let Ok((_, live)) = stopped {
+        talk::stop(data, owner, &live);
+    }
 }
 
 /// A board agent held at its usage limit, on the user's call or the reset: it waits, its line

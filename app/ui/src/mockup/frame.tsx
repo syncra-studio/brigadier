@@ -6,7 +6,8 @@ import type { Board, BoardFrame, BoardPin } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Check, Play, Reload, Warning, X } from "../icons";
-import { act } from "./acts";
+import { showToast } from "../components/toast";
+import { act, wakePage } from "./acts";
 import { stageEl } from "./engine";
 import { agentOf, frameTag } from "../../../shared/board";
 import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
@@ -124,6 +125,14 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
   const broken = useView((view) => !!view.broken[f.id]);
+  const gone = useView((view) => !!view.gone[f.id]);
+  const [waking, setWaking] = useState(false);
+  const wake = async () => {
+    setWaking(true);
+    const why = await wakePage(session, f.id);
+    setWaking(false);
+    if (why) showToast(why, { tone: "error" });
+  };
   const built = f.kind === "built";
   return (
     <div
@@ -170,6 +179,12 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
           <button className="frame-btn frame-play cursor-pointer" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
             <Play className="size-3" />
             <span className="frame-word">Play</span>
+          </button>
+        )}
+        {gone && f.url && (
+          <button className="frame-btn cursor-pointer" title="Its page's server stopped: start it again" disabled={waking} onClick={() => void wake()}>
+            <Reload className="size-3" />
+            <span className="frame-word">{waking ? "Starting…" : "Reload"}</span>
           </button>
         )}
         {!built && !shipped && f.state === "ready" && picked !== f.id && !broken && (
