@@ -116,7 +116,7 @@ fn format_bytes(bytes: u64) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn critical() -> bool {
+pub(crate) fn critical() -> bool {
     let mut level: libc::c_int = 0;
     let mut size = std::mem::size_of::<libc::c_int>();
     let name = b"kern.memorystatus_vm_pressure_level\0";
@@ -133,7 +133,7 @@ fn critical() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn critical() -> bool {
+pub(crate) fn critical() -> bool {
     let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
         return false;
     };
@@ -153,7 +153,7 @@ fn critical() -> bool {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn critical() -> bool {
+pub(crate) fn critical() -> bool {
     false
 }
 

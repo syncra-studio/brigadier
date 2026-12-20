@@ -3,6 +3,7 @@
 //! non-Rust tools (pnpm, vite, tsc, swiftc, clang…) burn CPU so Rust yields.
 
 use super::cpu::sample_non_rust_cpu;
+use super::queue;
 use super::unix::{
     MAX_TOKENS, cores, count_waiters, dir, ensure_private_dir, is_our_fifo, open_fifo, root_dir,
     same_file, token_byte, token_index,
@@ -149,16 +150,37 @@ impl Pool {
         self.write_state(self.total.saturating_sub(free), 0);
     }
 
-    fn finish_idle(&mut self, in_fifo: &mut [bool; MAX_TOKENS]) {
+    /// No Rust build runs: every token back in the pipe. It still measures while a check waits.
+    fn finish_idle(&mut self, in_fifo: &mut [bool; MAX_TOKENS], queued: bool) {
         for idx in self.held_back.drain(..) {
             if idx < self.total {
                 in_fifo[idx] = true;
             }
         }
         self.unseen_since.fill(None);
-        self.reset_idle();
+        match queued {
+            true => self.sample(),
+            false => self.reset_idle(),
+        }
         write_tokens(&self.fifo, &in_fifo[..self.total]);
         self.write_state(0, 0);
+    }
+
+    /// Non-Rust CPU each second: how many tokens Rust yields, and, from the second sample on, the
+    /// busy cores a waiting check reads. Rust's own tokens aren't busy to it: Rust yields to it.
+    fn sample(&mut self) {
+        let elapsed = match self.cpu_at {
+            None => CPU_SAMPLE,
+            Some(at) if at.elapsed() >= CPU_SAMPLE => at.elapsed(),
+            Some(_) => return,
+        };
+        let measured = self.cpu_at.is_some();
+        let non_rust = sample_non_rust_cpu(&mut self.cpu_prev, elapsed);
+        self.cpu_at = Some(Instant::now());
+        self.want_hold = (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
+        if measured {
+            queue::publish(&self.dir, non_rust.round() as usize, self.total);
+        }
     }
 
     fn tick(&mut self) -> bool {
@@ -177,6 +199,7 @@ impl Pool {
             }
         }
         let waiters = count_waiters(&self.dir, true);
+        let queued = queue::waiting() > 0;
         let mut in_fifo = drain_fifo(&self.fifo, self.total);
         let mut daemon_held = [false; MAX_TOKENS];
         for &idx in &self.held_back {
@@ -189,7 +212,7 @@ impl Pool {
             .filter(|&i| in_fifo[i] || daemon_held[i])
             .count();
         if accounted == self.total && waiters == 0 {
-            self.finish_idle(&mut in_fifo);
+            self.finish_idle(&mut in_fifo, queued);
             return true;
         }
         let now = Instant::now();
@@ -227,7 +250,7 @@ impl Pool {
         let still_active =
             wrapper_locked > 0 || waiters > 0 || self.unseen_since.iter().any(Option::is_some);
         if !still_active {
-            self.finish_idle(&mut in_fifo);
+            self.finish_idle(&mut in_fifo, queued);
             return true;
         }
         while self.held_back.len() > self.want_hold {
@@ -245,18 +268,7 @@ impl Pool {
         write_tokens(&self.fifo, &in_fifo[..self.total]);
         let free = in_fifo[..self.total].iter().filter(|&&x| x).count();
         self.write_state(self.total.saturating_sub(free), waiters);
-        let sample_elapsed = match self.cpu_at {
-            None => Some(CPU_SAMPLE),
-            Some(at) => {
-                let elapsed = at.elapsed();
-                (elapsed >= CPU_SAMPLE).then_some(elapsed)
-            }
-        };
-        if let Some(elapsed) = sample_elapsed {
-            let non_rust = sample_non_rust_cpu(&mut self.cpu_prev, elapsed);
-            self.cpu_at = Some(Instant::now());
-            self.want_hold = (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
-        }
+        self.sample();
         true
     }
 
