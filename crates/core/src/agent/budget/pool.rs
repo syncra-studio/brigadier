@@ -4,8 +4,8 @@
 
 use super::cpu::sample_non_rust_cpu;
 use super::unix::{
-    MAX_TOKENS, cores, count_waiters, dir, is_our_fifo, open_fifo, root_dir, same_file, token_byte,
-    token_index,
+    MAX_TOKENS, cores, count_waiters, dir, ensure_private_dir, is_our_fifo, open_fifo, root_dir,
+    same_file, token_byte, token_index,
 };
 use brigadier_frames::{private, take_lock};
 use std::collections::HashMap;
@@ -14,7 +14,6 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -319,27 +318,6 @@ fn check_token_file(dir: &Path, idx: usize) -> TokenFile {
         return TokenFile::Leaked;
     }
     TokenFile::Clean
-}
-
-fn ensure_private_dir(path: &Path) -> io::Result<()> {
-    let uid = unsafe { libc::getuid() };
-    let _ = fs::DirBuilder::new().mode(0o700).create(path);
-    let own = || {
-        fs::symlink_metadata(path)
-            .ok()
-            .filter(|m| m.is_dir() && m.uid() == uid)
-    };
-    if own().is_some_and(|m| m.mode() & 0o077 != 0) {
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
-    }
-    if own().is_some_and(|m| m.mode() & 0o077 == 0) {
-        Ok(())
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "budget folder is not owned exclusively by current user",
-        ))
-    }
 }
 
 fn ensure_token_files(dir: &Path, total: usize) {

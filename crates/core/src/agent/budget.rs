@@ -6,6 +6,8 @@
 #[cfg(unix)]
 mod cpu;
 #[cfg(unix)]
+mod inner;
+#[cfg(unix)]
 mod pool;
 #[cfg(unix)]
 mod unix;
@@ -56,35 +58,29 @@ pub fn status() -> Option<Status> {
     }
 }
 
-/// Whether `path` names Brigadier's own CLI binary (to avoid wrapping ourselves or hashing it).
+/// Whether `path` names Brigadier's own CLI binary or wrapper entry point (to avoid wrapping
+/// ourselves or hashing it).
 pub fn is_brigadier_wrapper(path: &str) -> bool {
     let Some(name) = Path::new(path).file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    name == "brigadier" || (cfg!(windows) && name.eq_ignore_ascii_case("brigadier.exe"))
+    name == "brigadier"
+        || name.starts_with("brigadier-rustc")
+        || (cfg!(windows) && name.eq_ignore_ascii_case("brigadier.exe"))
 }
 
-/// Path to Brigadier's CLI binary beside the running executable, else bare `"brigadier"`.
-#[cfg(unix)]
-pub(crate) fn wrapper_path() -> String {
-    let beside = brigadier_frames::beside("brigadier");
-    match beside.is_file() {
-        true => beside.display().to_string(),
-        false => "brigadier".into(),
-    }
-}
-
-/// Budget environment variables for a session's agent on Unix: sets `RUSTC_WRAPPER` to Brigadier
-/// and chains any existing wrapper (`RUSTC_WRAPPER` / `CARGO_BUILD_RUSTC_WRAPPER`) inside ours.
+/// Budget environment variables for a session's agent on Unix: sets `RUSTC_WRAPPER` to Brigadier's
+/// wrapper entry point and chains any existing wrapper (`RUSTC_WRAPPER` /
+/// `CARGO_BUILD_RUSTC_WRAPPER`) inside ours.
 #[cfg(unix)]
 pub(crate) fn env_vars(
     existing_wrapper: Option<String>,
     existing_inner: Option<String>,
 ) -> Vec<(String, String)> {
-    let mut vars = vec![("RUSTC_WRAPPER".into(), wrapper_path())];
+    let mut vars = vec![("RUSTC_WRAPPER".into(), unix::wrapper_path())];
     let inner = existing_wrapper
-        .filter(|w| !w.is_empty() && !is_brigadier_wrapper(w))
-        .or_else(|| existing_inner.filter(|w| !w.is_empty() && !is_brigadier_wrapper(w)));
+        .filter(|w| !is_brigadier_wrapper(w))
+        .or_else(|| existing_inner.filter(|w| !is_brigadier_wrapper(w)));
     if let Some(w) = inner {
         vars.push((INNER_WRAPPER.into(), w));
     }
@@ -96,13 +92,10 @@ pub(crate) fn env_vars(
 #[cfg(unix)]
 pub fn apply(cmd: &mut Command) {
     let login = crate::adapters::setup::login().vars;
-    let var = |k: &str| {
-        std::env::var(k)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .or_else(|| login.get(k).cloned())
-    };
-    let existing = var("RUSTC_WRAPPER").or_else(|| var("CARGO_BUILD_RUSTC_WRAPPER"));
+    let var = |k: &str| std::env::var(k).ok().or_else(|| login.get(k).cloned());
+    let existing = var("RUSTC_WRAPPER")
+        .filter(|w| !is_brigadier_wrapper(w))
+        .or_else(|| var("CARGO_BUILD_RUSTC_WRAPPER").filter(|w| !is_brigadier_wrapper(w)));
     let inner = var(INNER_WRAPPER);
     for (k, v) in env_vars(existing, inner) {
         cmd.env(k, v);

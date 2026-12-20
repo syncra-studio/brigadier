@@ -33,9 +33,6 @@ pub(super) fn seen(cmd: &str) -> String {
             k,
             "CARGO_BUILD_JOBS"
                 | "RAYON_NUM_THREADS"
-                | "CARGO_MAKEFLAGS"
-                | "MAKEFLAGS"
-                | "MFLAGS"
                 | "BRIGADIER_BUDGET_HELD"
                 | "BRIGADIER_RUSTC_INNER"
         )
@@ -84,7 +81,11 @@ pub(super) fn seen(cmd: &str) -> String {
             if wrapper && brigadier_core::agent::budget::is_brigadier_wrapper(&s) {
                 env::var_os(brigadier_core::agent::budget::INNER_WRAPPER)
                     .map(|inner| inner.to_string_lossy().into_owned())
-                    .filter(|inner| !inner.is_empty())
+            } else if k.eq_ignore_ascii_case("MAKEFLAGS")
+                || k.eq_ignore_ascii_case("MFLAGS")
+                || k.eq_ignore_ascii_case("CARGO_MAKEFLAGS")
+            {
+                strip_make_scheduling(&s)
             } else {
                 Some(s)
             }
@@ -127,4 +128,45 @@ pub(super) fn seen(cmd: &str) -> String {
         });
     let all: String = vars.chain(programs).collect();
     hex([all.as_bytes()])
+}
+
+/// Drops only standalone job/jobserver flags from `MAKEFLAGS`/`MFLAGS`/`CARGO_MAKEFLAGS`,
+/// keeping semantic flags like `-n` (dry run) and variable overrides in the check key.
+fn strip_make_scheduling(val: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut skip_num = false;
+    let mut after_sep = false;
+    for tok in val.split_whitespace() {
+        if after_sep {
+            out.push(tok);
+            continue;
+        }
+        if skip_num {
+            skip_num = false;
+            if tok.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+        }
+        if tok == "--" {
+            after_sep = true;
+            out.push(tok);
+            continue;
+        }
+        if tok == "-j" || tok == "--jobs" {
+            skip_num = true;
+            continue;
+        }
+        let is_jobs = tok
+            .strip_prefix("-j")
+            .or_else(|| tok.strip_prefix("--jobs="))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if is_jobs
+            || tok.starts_with("--jobserver-auth=")
+            || tok.starts_with("--jobserver-fds=")
+        {
+            continue;
+        }
+        out.push(tok);
+    }
+    (!out.is_empty()).then(|| out.join(" "))
 }

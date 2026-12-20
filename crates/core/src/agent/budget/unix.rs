@@ -1,15 +1,18 @@
 //! Unix named-pipe jobserver wrapper and shared pool helpers (macOS and Linux).
 
-use super::{HELD, INNER_WRAPPER, Status, is_brigadier_wrapper};
+use super::{HELD, Status};
 use brigadier_frames::{lock_held, private};
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// Maximum distinct single-byte tokens supported (`0x80..=0xfe`, `a..=z`, `A..=Z`, `0..=9`).
 pub(super) const MAX_TOKENS: usize = 127 + 26 + 26 + 10;
@@ -51,6 +54,56 @@ pub(super) fn dir() -> PathBuf {
     root_dir().join("budget")
 }
 
+pub(super) fn ensure_private_dir(path: &Path) -> io::Result<()> {
+    let uid = unsafe { libc::getuid() };
+    let _ = fs::DirBuilder::new().mode(0o700).create(path);
+    let own = || {
+        fs::symlink_metadata(path)
+            .ok()
+            .filter(|m| m.is_dir() && m.uid() == uid)
+    };
+    if own().is_some_and(|m| m.mode() & 0o077 != 0) {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+    }
+    if own().is_some_and(|m| m.mode() & 0o077 == 0) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "budget folder is not owned exclusively by current user",
+        ))
+    }
+}
+
+/// Explicit wrapper entry point (`brigadier-rustc-<hash>` symlink to our CLI binary) so Cargo
+/// workspace wrappers (`build.rustc-workspace-wrapper`) are forwarded intact instead of being
+/// parsed as `brigadier` CLI subcommands.
+pub(super) fn wrapper_path() -> String {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let beside = brigadier_frames::beside("brigadier");
+    if !beside.is_file() {
+        return "brigadier".into();
+    }
+    let exe = fs::canonicalize(&beside).unwrap_or(beside);
+    let root = root_dir();
+    let budget_dir = dir();
+    if ensure_private_dir(&root).is_ok() && ensure_private_dir(&budget_dir).is_ok() {
+        let hash = crc32fast::hash(exe.as_os_str().as_bytes());
+        let link = budget_dir.join(format!("brigadier-rustc-{hash:08x}"));
+        if fs::read_link(&link).ok().as_deref() == Some(exe.as_path()) {
+            return link.display().to_string();
+        }
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = budget_dir.join(format!("brigadier-rustc-{hash:08x}.{}.{seq}.tmp", process::id()));
+        let _ = fs::remove_file(&tmp);
+        if std::os::unix::fs::symlink(&exe, &tmp).is_ok() && fs::rename(&tmp, &link).is_ok() {
+            return link.display().to_string();
+        }
+        let _ = fs::remove_file(&tmp);
+    }
+    exe.display().to_string()
+}
+
 pub(super) fn is_our_fifo(path: &Path) -> bool {
     let uid = unsafe { libc::getuid() };
     fs::symlink_metadata(path)
@@ -77,32 +130,42 @@ pub(super) fn same_file(file: &File, path: &Path) -> bool {
     (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
-/// Fast path at the very top of `brigadier`'s `main`: exits if argv[1] is a Rust compiler.
+/// Fast path at the very top of `brigadier`'s `main`: exits when invoked via the `brigadier-rustc`
+/// entry point (forwarding Cargo's executable and arguments intact, including workspace wrappers)
+/// or directly with a Rust compiler as `argv[1]`.
 pub(super) fn wrap() {
     let mut args = std::env::args_os();
-    let _argv0 = args.next();
+    let Some(argv0) = args.next() else {
+        return;
+    };
     let Some(first) = args.next() else {
         return;
     };
-    if !is_rustc(&first) {
+    if !is_wrapper_argv0(&argv0) && !is_rustc(&first) {
         return;
     }
     let rest: Vec<OsString> = args.collect();
     run_wrapped(first, rest);
 }
 
-fn is_rustc(arg: &OsStr) -> bool {
+fn basename(arg: &OsStr) -> &[u8] {
     let bytes = arg.as_encoded_bytes();
-    let name = match bytes.iter().rposition(|&b| b == b'/') {
+    match bytes.iter().rposition(|&b| b == b'/') {
         Some(i) => &bytes[i + 1..],
         None => bytes,
-    };
-    matches!(name, b"rustc" | b"clippy-driver" | b"miri")
+    }
+}
+
+fn is_wrapper_argv0(arg: &OsStr) -> bool {
+    basename(arg).starts_with(b"brigadier-rustc")
+}
+
+fn is_rustc(arg: &OsStr) -> bool {
+    matches!(basename(arg), b"rustc" | b"clippy-driver" | b"miri")
 }
 
 fn run_wrapped(rustc: OsString, rest: Vec<OsString>) -> ! {
-    let inner = std::env::var_os(INNER_WRAPPER)
-        .filter(|v| !v.is_empty() && !is_brigadier_wrapper(&v.to_string_lossy()));
+    let inner = super::inner::resolve();
     let build_cmd = || match &inner {
         Some(w) => {
             let mut c = Command::new(w);
@@ -128,11 +191,10 @@ fn run_wrapped(rustc: OsString, rest: Vec<OsString>) -> ! {
     let Some(fifo) = open_fifo(&fifo_path) else {
         exec_direct(build_cmd());
     };
-    let Some(byte) = acquire(&dir, &fifo, &lock_path, &fifo_path) else {
+    let Some((byte, tok_lock)) = acquire_owned(&dir, &fifo, &lock_path, &fifo_path) else {
         drop(fifo);
         exec_direct(build_cmd());
     };
-    let tok_lock = mark_held(&dir, byte);
     let mut cmd = build_cmd();
     cmd.env(HELD, "1").env(
         "CARGO_MAKEFLAGS",
@@ -220,32 +282,72 @@ fn acquire(dir: &Path, fifo: &File, lock_path: &Path, fifo_path: &Path) -> Optio
     }
 }
 
-/// Marks `t<idx>` as held by this live wrapper (`'1'` under an exclusive flock). If the wrapper is
-/// killed before returning its token, the kernel releases the flock while `'1'` remains on disk so
-/// the daemon immediately detects and reissues the leaked token.
-fn mark_held(dir: &Path, byte: u8) -> Option<File> {
-    let idx = token_index(byte, cores())?;
-    let file = OpenOptions::new()
+enum Mark {
+    Locked(File),
+    Busy,
+    Unavailable,
+}
+
+/// Acquires a token and records ownership in `t<idx>` before returning. Discards any duplicate
+/// byte whose `t<idx>` is already held by another live wrapper and acquires a fresh token.
+fn acquire_owned(dir: &Path, fifo: &File, lock_path: &Path, fifo_path: &Path) -> Option<(u8, File)> {
+    for _ in 0..4 {
+        let byte = acquire(dir, fifo, lock_path, fifo_path)?;
+        match mark_held(dir, byte) {
+            Mark::Locked(tok_lock) => return Some((byte, tok_lock)),
+            Mark::Busy => continue,
+            Mark::Unavailable => {
+                unsafe { libc::write(fifo.as_raw_fd(), (&byte as *const u8).cast(), 1) };
+                return None;
+            }
+        }
+    }
+    None
+}
+
+/// Marks `t<idx>` as held by this live wrapper (`'1'` under an exclusive flock). Retries briefly
+/// if the daemon's `check_token_file` holds a transient flock. If the wrapper is killed before
+/// returning its token, the kernel releases the flock while `'1'` remains on disk so the daemon
+/// detects and reissues the leaked token.
+fn mark_held(dir: &Path, byte: u8) -> Mark {
+    let Some(idx) = token_index(byte, cores()) else {
+        return Mark::Unavailable;
+    };
+    let Ok(file) = OpenOptions::new()
         .read(true)
         .write(true)
         .open(dir.join(format!("t{idx}")))
-        .ok()?;
-    if file.try_lock().is_err() {
-        return None;
+    else {
+        return Mark::Unavailable;
+    };
+    for attempt in 0..20 {
+        match file.try_lock() {
+            Ok(()) => {
+                let one = b'1';
+                unsafe { libc::pwrite(file.as_raw_fd(), (&one as *const u8).cast(), 1, 0) };
+                return Mark::Locked(file);
+            }
+            Err(TryLockError::WouldBlock) => {
+                if attempt < 4 {
+                    std::thread::yield_now();
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            Err(_) => return Mark::Unavailable,
+        }
     }
-    let one = b'1';
-    unsafe { libc::pwrite(file.as_raw_fd(), (&one as *const u8).cast(), 1, 0) };
-    Some(file)
+    Mark::Busy
 }
 
-fn release(fifo: &File, byte: u8, tok_lock: Option<File>) {
+/// Clears and unlocks `t<idx>` BEFORE returning `byte` to the FIFO so any waiting wrapper that
+/// wakes up on `byte` can immediately record ownership without racing the old lock.
+fn release(fifo: &File, byte: u8, tok_lock: File) {
+    let zero = b'0';
+    unsafe { libc::pwrite(tok_lock.as_raw_fd(), (&zero as *const u8).cast(), 1, 0) };
+    drop(tok_lock);
     unsafe {
         libc::write(fifo.as_raw_fd(), (&byte as *const u8).cast(), 1);
-    }
-    if let Some(file) = tok_lock {
-        let zero = b'0';
-        unsafe { libc::pwrite(file.as_raw_fd(), (&zero as *const u8).cast(), 1, 0) };
-        drop(file);
     }
 }
 
