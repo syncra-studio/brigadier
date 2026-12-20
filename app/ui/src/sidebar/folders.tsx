@@ -76,6 +76,7 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
   const head = useRef<HTMLDivElement>(null);
   const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(folder.open, () => openFolder(folder, !folder.open));
   const live = useLive(folder, rows, props.row, depth + 1);
+  const hasCount = live?.count != null && live.count !== 0 && live.count !== "";
   const menu = <FolderMenuItems folder={folder} entry={entry} live={live} />;
   const icon = folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : <FolderShape open={folder.open} />;
   // The open chat shows under its folder closed too.
@@ -123,9 +124,9 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
                 >
                   {icon}
                   <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                  {(!folder.open || Boolean(live?.count)) && (
+                  {(!folder.open || hasCount) && (
                     <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
-                      {Boolean(live?.count) && <Count>{live!.count}</Count>}
+                      {hasCount && <Count>{live!.count!}</Count>}
                       {!folder.open && (live?.mark ?? <Rolled rows={rows} active={active} />)}
                     </span>
                   )}

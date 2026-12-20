@@ -62,7 +62,7 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
 }
 
 /** A folder's count, dropping into place as it changes. */
-export function Count({ children }: { children: number }) {
+export function Count({ children }: { children: number | string }) {
   const at = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => countIn(at.current!), [children]);
   return (
@@ -93,10 +93,10 @@ export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boole
   );
 }
 
-/** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, or a read that failed (`onClick`: try again). */
+/** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, load more, or a read that failed (`onClick`: try again). */
 export function QuietLine({ id, depth, title, onClick, children }: { id: string; depth: number; title?: string; onClick?: () => void; children: string }) {
   return (
-    <li data-flip={`q:${id}`} title={title}>
+    <li data-flip={`q:${id}`} data-keep-peek={onClick ? "" : undefined} title={title}>
       {onClick ? (
         <NavRow {...stepIn(depth)} onClick={onClick}>
           <span className="truncate text-xs text-faint-foreground">{children}</span>
@@ -119,11 +119,17 @@ export const WaitsMark = () => (
 
 export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
 
-/** A closed live folder's rows beside it, on resting on it; a click on one closes it. */
+/** A closed live folder's rows beside it, on resting on it; a click on one closes it (except inline actions like Load more). */
 export function LivePeek({ title, anchor, onOpen, children }: { title: string; anchor: RefObject<HTMLDivElement | null>; onOpen: () => void; children: ReactNode }) {
   return (
     <PopoverContent anchor={anchor} side="right" align="center" sideOffset={() => spacingPx() * 4} padded={false} aria-label={title} className="flex max-h-96 w-72 flex-col p-1.5">
-      <ul className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto" onClickCapture={onOpen}>
+      <ul
+        className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto"
+        onClickCapture={(event) => {
+          if ((event.target as HTMLElement | null)?.closest("[data-keep-peek]")) return;
+          onOpen();
+        }}
+      >
         {children}
       </ul>
     </PopoverContent>
@@ -160,7 +166,7 @@ export const autoShown = store<string[]>([]);
  * for the first time; folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
  * deleted does, but comes as new only once what fills it (`ready`) had it hidden, not as that loads.
  */
-export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, onDragStart, onDragEnd, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number; mark?: ReactNode; menu: ReactNode; onDragStart?: (event: DragEvent) => void; onDragEnd?: () => void; children: ReactNode }) {
+export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, onDragStart, onDragEnd, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number | string | null; mark?: ReactNode; menu: ReactNode; onDragStart?: (event: DragEvent) => void; onDragEnd?: () => void; children: ReactNode }) {
   const head = useRef<HTMLDivElement>(null);
   const key = `${kind}:${space}`;
   const open = openLive.use().includes(key);
@@ -214,8 +220,8 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
               <NavRow aria-expanded={open} onClick={toggle} className="group-hover/row:pe-8 group-has-data-popup-open/row:pe-8">
                 <LiveIcon live={{ kind }} open={open} />
                 <span className="min-w-0 flex-1 truncate">{title}</span>
-                <span className={cx("me-0.5 flex shrink-0 items-center gap-1", HIDE_ON_HOVER)}>
-                  <Count>{count}</Count>
+                <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
+                  {count != null && <Count>{count}</Count>}
                   {!open && mark}
                 </span>
               </NavRow>
