@@ -146,7 +146,7 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
           <DropdownMenuSeparator />
         </>
       )}
-      <RowMenuItems row={row} onRename={() => setRenaming(true)} />
+      <RowMenuItems row={row} chatTab onRename={() => setRenaming(true)} />
     </DropdownMenuContent>
   );
   return (

@@ -17,7 +17,6 @@
 
   { "id": "archive", "keys": ["CmdOrCtrl+Shift+A"], "name": "Archive", "line": "Archive the open chat, or the ones picked in the sidebar" },
   { "id": "archive-picked", "keys": ["CmdOrCtrl+Backspace"], "name": "Archive picked", "line": "Archive the chats picked in the sidebar" },
-  { "id": "mark-unread", "keys": ["U"], "name": "Mark unread", "line": "Mark the chat the keyboard is on, or the ones picked, unread or read again", "where": "In the sidebar" },
   { "id": "archive-next", "keys": ["E"], "name": "Archive and next", "line": "Archive the chat the keyboard is on, or the ones picked, and open the one below", "where": "In the sidebar" },
   { "id": "undo-archive", "keys": ["CmdOrCtrl+Z"], "name": "Undo archive", "line": "Bring back what was just archived" },
   { "id": "clear-picked", "keys": ["Esc"], "name": "Clear picked", "line": "Let go of the rows picked in the sidebar", "where": "In the sidebar" },

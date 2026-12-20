@@ -433,8 +433,8 @@ function Keys({
       const paste = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v";
       const char = event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey && !(matches(event, "answer") && document.activeElement?.closest("[data-action=question]"));
       if (!(char || paste) || event.defaultPrevented || event.isComposing || !root?.checkVisibility() || root.closest("[inert]")) return;
-      // A focused sidebar row's U and E are its triage keys.
-      if (document.activeElement?.closest("[data-row-id]") && (matches(event, "mark-unread") || matches(event, "archive-next"))) return;
+      // A focused sidebar row's E is its triage key.
+      if (document.activeElement?.closest("[data-row-id]") && matches(event, "archive-next")) return;
       // The model picker takes the letters typed in it [D92]; a Device screen sends its keys to the device.
       if (document.activeElement?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [data-slot=model-picker]:has(input), [data-own-keys]") || document.querySelector(OVERLAYS)) return;
       // At the draft's end, wherever the caret was left; focus() alone keeps the old selection.
