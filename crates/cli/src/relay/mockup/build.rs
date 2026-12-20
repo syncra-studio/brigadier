@@ -147,6 +147,8 @@ pub(super) fn building(
         None => None,
     };
     board::update(&dir, |b| {
+        // Again here: the build may have switched while its screen was taken.
+        earlier(data, me, b)?;
         let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
         let fid =
             fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;

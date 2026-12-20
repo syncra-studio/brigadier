@@ -133,12 +133,12 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if b.phase == "shipped" {
                     return Err("The review is finished: the board can't change now.".into());
                 }
-                // Its builder while it can still hear; else the lead fixes it.
+                // Its builder while it can still hear (not held at its limit); else the lead.
                 let builder = (b.agents.iter().rev())
                     .find(|a| {
                         a.role == "builder"
                             && a.id != b.session
-                            && matches!(a.state.as_str(), "working" | "idle" | "waiting")
+                            && matches!(a.state.as_str(), "working" | "idle")
                     })
                     .map(|a| a.id.clone());
                 let pin = (b.pins.iter_mut())
