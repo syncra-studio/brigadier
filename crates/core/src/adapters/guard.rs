@@ -8,6 +8,7 @@ pub mod browser;
 pub mod device;
 pub mod line;
 pub mod steer;
+pub mod worker;
 
 /// Its refusal, naming the CLI.
 pub fn refusal(cli: &str) -> String {

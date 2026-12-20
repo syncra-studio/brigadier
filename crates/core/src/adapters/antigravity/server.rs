@@ -102,7 +102,7 @@ pub(super) struct State {
     pub(super) held_retries: u8,
 }
 
-type Shared = Arc<Mutex<State>>;
+pub(super) type Shared = Arc<Mutex<State>>;
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let exe = args
@@ -306,6 +306,7 @@ fn call(state: &Shared, method: &str, params: Value, secs: u64) -> Result<Value,
 fn from_server(state: &Shared, v: Value) {
     if v["method"].is_string() {
         if v.get("id").is_some() {
+            perm::wait_copy(state, &v);
             perm::handle_request(&mut state.lock().unwrap(), v);
         } else {
             updates::handle_notification(&mut state.lock().unwrap(), v);

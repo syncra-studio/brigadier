@@ -31,6 +31,7 @@ use kept::keeps;
 pub use kept::kept;
 pub(crate) use made::made;
 pub mod busy;
+pub mod gate;
 pub(crate) mod landing;
 pub mod lost;
 mod missing;

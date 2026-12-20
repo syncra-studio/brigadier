@@ -257,15 +257,19 @@ pub(crate) fn worktree(
 
 /// Whether a finished worker's worktree waits for its lead's next worker: its result taken, its
 /// work merged and its folder as git has it; nothing of its own (a worker, a terminal, a review of
-/// it whose findings it may be sent) needs it.
+/// it still running, whose findings it may be sent) needs it. A review that's over leaves it free.
 fn slot(data: &Path, wid: &str) -> bool {
     let Ok(spec) = core::load(data, wid) else {
         return false;
     };
     let siblings = link(data, wid).map(|l| crate::workers::records(data, &l.parent));
-    let reviewed = (siblings.iter().flatten()).any(|r| r.review["of"] == wid);
+    let reviewing = (siblings.iter().flatten()).any(|r| {
+        r.review["of"] == wid
+            && !matches!(r.state.as_str(), "failed" | "stopped")
+            && !ready(data, &r.wid)
+    });
     ready(data, wid)
-        && !reviewed
+        && !reviewing
         && !spec.dir.join(core::session::FREED).exists()
         && core::worktrees::present(&spec.dir)
         && crate::workers::records(data, wid).is_empty()
