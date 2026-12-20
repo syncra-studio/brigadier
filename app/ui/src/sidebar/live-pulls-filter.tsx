@@ -137,9 +137,10 @@ export function PullsFilterForm({
   const allProjects = scopes?.projects ?? [];
   const connected = allProjects.filter((each) => each.repos.length > 0).toSorted((a, b) => Number(inside.has(b.id)) - Number(inside.has(a.id)));
   const pickedProject = prefs.project && prefs.project !== ALL_SCOPE ? allProjects.find((each) => each.id === prefs.project) : undefined;
+  // "All repositories" runs an account-wide search that can include hosts outside local projects.
   const targetProjects =
     prefs.project === ALL_SCOPE
-      ? allProjects
+      ? []
       : pickedProject
         ? [pickedProject]
         : allProjects.filter((each) => inside.has(each.id));
