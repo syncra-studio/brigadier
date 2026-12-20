@@ -112,6 +112,17 @@ impl Thread {
         at
     }
 
+    /// A pick's line moved below its turn when the CLI ended it (a steer does) has no turn; the turn
+    /// carried on, it's in that block again, or the view splits it and draws its header twice.
+    pub(super) fn lines_rejoined(&mut self, from: usize, turn: &str) {
+        for at in from..self.items.len() {
+            if self.items[at]["turnId"] == "" {
+                self.items[at]["turnId"] = turn.into();
+                self.changed_items.insert(at);
+            }
+        }
+    }
+
     /// A switch is done once the new model draws a row: not its reasoning alone, nor a CLI ack [D241, D245].
     pub(super) fn switch_shown(&mut self, kind: &str) {
         // The hand-off's summary turn is the old agent's, still part of the switch [D229].
