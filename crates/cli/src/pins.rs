@@ -20,7 +20,7 @@ const EMOJI_MAX: usize = 32;
 const MAX_PINS: usize = 64;
 const PLACE_MAX: usize = 512;
 // The session tab kinds a pin opens again; a browser tab and a note have pins of their own.
-const TAB_KINDS: [&str; 11] = [
+const TAB_KINDS: [&str; 10] = [
     "terminal",
     "file",
     "pr",
@@ -28,7 +28,6 @@ const TAB_KINDS: [&str; 11] = [
     "attachment",
     "background",
     "actions",
-    "mockup",
     "mockups",
     "workers",
     "subagents",

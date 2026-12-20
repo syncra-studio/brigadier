@@ -16,7 +16,7 @@ pub(super) fn tool(id: &str) -> &'static str {
             "Use Brigadier's browser (`brigadier browser`) for this, and have your workers use it too."
         }
         "mockup" => {
-            "Show me 2-3 mockup options before building: have one worker draw them from the app's real components, on real app routes (`brigadier mockup setup`, then `brigadier help mockup`)."
+            "Before building, sketch 2-3 directions on a Mockups board (`brigadier help mockup`)."
         }
         "image" => "Make or edit the images this needs with your image tool.",
         "research" => "Research this on the web, and give me your sources.",

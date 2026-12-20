@@ -8,7 +8,6 @@ mod build;
 mod cmd;
 mod designers;
 mod detect;
-mod dev;
 mod files;
 mod gate;
 mod setup;

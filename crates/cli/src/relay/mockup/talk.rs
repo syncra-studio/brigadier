@@ -47,7 +47,15 @@ pub(super) fn addressed(b: &Board, parts: &[Part]) -> Vec<String> {
 
 /// A minichat line as an agent reads it, its elements named in place.
 pub(super) fn said(parts: &[Part]) -> String {
-    let words: String = parts.iter().map(Part::read).collect();
+    // A chip next to words gets a space, however the composer cut them.
+    let mut words = String::new();
+    for piece in parts.iter().map(Part::read) {
+        let close = piece.starts_with(|c: char| c.is_whitespace() || ",.;:!?)".contains(c));
+        if !(words.is_empty() || words.ends_with(char::is_whitespace) || close) {
+            words.push(' ');
+        }
+        words.push_str(&piece);
+    }
     format!(
         "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change what they ask in your page now; your closing line goes to that chat.)"
     )
