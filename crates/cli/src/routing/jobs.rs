@@ -5,7 +5,9 @@
 use super::*;
 use std::collections::BTreeSet;
 
+mod migrate;
 mod quick;
+pub(super) use migrate::{after_entries, chain_entries, legacy_entries, migrated_legacy};
 pub(super) use quick::{instructions_of, job_of, limits};
 
 /// Stable IDs for built-in jobs so renames, retries, failover, and UI state stay intact.
@@ -270,7 +272,7 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         }
     }
     if has_saved {
-        quick::migrate(&mut jobs, groups);
+        migrate::migrate(&mut jobs, groups);
         ensure_ids(&mut jobs);
     } else {
         quick::fill_instructions(&mut jobs);
@@ -332,13 +334,7 @@ pub(super) fn named<'a>(jobs: &'a [Value], query: &str) -> Option<&'a Value> {
         .or_else(|| {
             let lid = legacy_id(&q);
             let known = is_builtin_id(&lid) || matches!(lid.as_str(), WEB_ID | DRIVE_ID);
-            known.then(|| {
-                by_id(jobs, &lid).or_else(|| match lid.as_str() {
-                    WEB_ID => by_id(jobs, DEBUG_ID),
-                    DRIVE_ID => by_id(jobs, QUICK_ID),
-                    _ => None,
-                })
-            })?
+            known.then(|| by_id_or_alias(jobs, &lid))?
         })
 }
 
@@ -346,6 +342,14 @@ pub(super) fn by_id<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
     (!id.is_empty())
         .then(|| jobs.iter().find(|j| str_of(j, "id") == id))
         .flatten()
+}
+
+pub(super) fn by_id_or_alias<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
+    by_id(jobs, id).or_else(|| match id {
+        WEB_ID => by_id(jobs, DEBUG_ID),
+        DRIVE_ID => by_id(jobs, QUICK_ID),
+        _ => None,
+    })
 }
 
 pub(super) fn is_builtin_id(id: &str) -> bool {

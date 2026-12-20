@@ -1,5 +1,5 @@
-//! Default job instructions, safe migration of shipped defaults on existing installs, job lookup
-//! for driving/look-ups, and per-worker instruction resolution.
+//! Default job instructions, job lookup for driving/look-ups, per-worker instruction resolution,
+//! and routing table validation.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -7,49 +7,6 @@ use std::collections::BTreeSet;
 const NAME: usize = 40;
 const LINE: usize = 160;
 const INSTRUCTIONS: usize = 2000;
-
-/// Historical shipped `debug` names and descriptions, migrated to Investigate & solve when untouched.
-const OLD_DEBUG_NAMES: [&str; 2] = ["Debug & codebase research", "Look into the codebase"];
-const OLD_DEBUG_FOR: [&str; 2] = [
-    "Root-cause debugging, performance profiling, tracing, audits, and reading the codebase without editing.",
-    "Reading and analysing code without changing it: tracing, audits, explaining how something works. Not reviews.",
-];
-
-/// Historical shipped `web` `(name, for, gen1)` defaults merged into `debug` when untouched.
-const OLD_WEB: [(&str, &str, bool); 2] = [
-    (
-        "Web research",
-        "Searching the web, reading external docs and APIs, and summarizing sources with links.",
-        false,
-    ),
-    (
-        "Research the web",
-        "Finding and reading sources on the web, and summing them up with links.",
-        true,
-    ),
-];
-
-/// Historical shipped `drive` `(name, for)` defaults merged into `quick` when untouched.
-const OLD_DRIVE: [(&str, &str); 2] = [
-    (
-        "Drive apps & devices",
-        "Driving the browser, simulators, and computer use, plus multi-step UI walkthroughs and QA.",
-    ),
-    (
-        "Drive apps & quick actions",
-        "Driving the browser, simulators, and computer use, plus fast lookups and small actions.",
-    ),
-];
-
-/// Historical shipped `quick` descriptions updated when untouched.
-const OLD_QUICK_FOR: [&str; 2] = [
-    "Fast lookups, small one-line edits, and simple checks.",
-    "Fast, small steps: computer use, a lookup, a one-line edit.",
-];
-
-const OLD_ORCHESTRATE_NAME: &str = "Plan and orchestrate";
-const OLD_ORCHESTRATE_FOR: &str =
-    "Planning or designing a change, splitting it into jobs and leading the workers.";
 
 /// Default instructions shipped for each built-in job; custom jobs start empty.
 pub(super) fn default_instructions(id: &str) -> &'static str {
@@ -76,214 +33,18 @@ pub(super) fn default_instructions(id: &str) -> &'static str {
     }
 }
 
-/// Fills missing `"instructions"` fields on jobs without overwriting explicit clearing (`""`).
+/// Fills missing `"instructions"` on built-in jobs without overwriting explicit clearing (`""`) or
+/// stamping empty strings onto legacy jobs whose migration may still be pending.
 pub(super) fn fill_instructions(jobs: &mut [Value]) {
     for j in jobs.iter_mut() {
         if j.get("instructions").is_some_and(Value::is_string) {
             continue;
         }
-        let id = str_of(j, "id").to_string();
-        j["instructions"] = default_instructions(&id).into();
-    }
-}
-
-/// Migrates saved routing tables safely: updates untouched shipped defaults, merges untouched
-/// legacy `web` into `debug` and `drive` into `quick`, adds `orchestrate` from `Write code`'s
-/// ordered entries when capacity and names allow, and fills missing default instructions.
-pub(super) fn migrate(jobs: &mut Vec<Value>, groups: &[Value]) {
-    migrate_debug(jobs, groups);
-    migrate_quick(jobs, groups);
-    migrate_orchestrate(jobs, groups);
-    fill_instructions(jobs);
-}
-
-fn has_other_named(jobs: &[Value], skip: usize, name: &str) -> bool {
-    jobs.iter()
-        .enumerate()
-        .any(|(i, j)| i != skip && str_of(j, "name").eq_ignore_ascii_case(name))
-}
-
-fn migrate_debug(jobs: &mut Vec<Value>, groups: &[Value]) {
-    let Some(di) = jobs.iter().position(|j| j["id"] == DEBUG_ID) else {
-        return;
-    };
-    if OLD_DEBUG_NAMES
-        .iter()
-        .copied()
-        .any(|n| str_of(&jobs[di], "name").eq_ignore_ascii_case(n))
-        && !has_other_named(jobs, di, DEBUG_NAME)
-    {
-        jobs[di]["name"] = DEBUG_NAME.into();
-    }
-    if OLD_DEBUG_FOR
-        .iter()
-        .copied()
-        .any(|f| str_of(&jobs[di], "for") == f)
-    {
-        jobs[di]["for"] = DEBUG_FOR.into();
-    }
-    if groups.is_empty() {
-        return;
-    }
-    if let Some(wi) = jobs.iter().position(|j| j["id"] == WEB_ID)
-        && let Some((_, _, gen1)) = OLD_WEB.iter().copied().find(|&(n, f, _)| {
-            str_of(&jobs[wi], "name").eq_ignore_ascii_case(n) && str_of(&jobs[wi], "for") == f
-        })
-        && jobs[wi].get("instructions").is_none_or(Value::is_null)
-        && untouched_entries(&jobs[wi], WEB_ID, groups, gen1)
-    {
-        jobs.remove(wi);
-    }
-}
-
-fn migrate_quick(jobs: &mut Vec<Value>, groups: &[Value]) {
-    if let Some(qi) = jobs.iter().position(|j| j["id"] == QUICK_ID) {
-        if str_of(&jobs[qi], "name").eq_ignore_ascii_case(QUICK_NAME)
-            && OLD_QUICK_FOR
-                .iter()
-                .copied()
-                .any(|f| str_of(&jobs[qi], "for") == f)
-        {
-            jobs[qi]["for"] = QUICK_FOR.into();
-        }
-        if groups.is_empty() {
-            return;
-        }
-        if let Some(dri) = jobs.iter().position(|j| j["id"] == DRIVE_ID)
-            && OLD_DRIVE.iter().copied().any(|(n, f)| {
-                str_of(&jobs[dri], "name").eq_ignore_ascii_case(n) && str_of(&jobs[dri], "for") == f
-            })
-            && jobs[dri].get("instructions").is_none_or(Value::is_null)
-            && untouched_entries(&jobs[dri], DRIVE_ID, groups, false)
-        {
-            jobs.remove(dri);
-        }
-        return;
-    }
-    // Gen 2 installs had only `drive` ("Drive apps & quick actions") and no `quick` job.
-    if let Some(dri) = jobs.iter().position(|j| j["id"] == DRIVE_ID)
-        && OLD_DRIVE
-            .iter()
-            .copied()
-            .any(|(n, _)| str_of(&jobs[dri], "name").eq_ignore_ascii_case(n))
-        && !has_other_named(jobs, dri, QUICK_NAME)
-    {
-        jobs[dri]["id"] = QUICK_ID.into();
-        jobs[dri]["name"] = QUICK_NAME.into();
-        if OLD_DRIVE
-            .iter()
-            .copied()
-            .any(|(_, f)| str_of(&jobs[dri], "for") == f)
-        {
-            jobs[dri]["for"] = QUICK_FOR.into();
+        let text = default_instructions(str_of(j, "id"));
+        if !text.is_empty() {
+            j["instructions"] = text.into();
         }
     }
-}
-
-fn migrate_orchestrate(jobs: &mut Vec<Value>, groups: &[Value]) {
-    if let Some(oi) = jobs.iter().position(|j| j["id"] == ORCHESTRATE_ID) {
-        if str_of(&jobs[oi], "name").eq_ignore_ascii_case(OLD_ORCHESTRATE_NAME)
-            && !has_other_named(jobs, oi, ORCHESTRATE_NAME)
-        {
-            jobs[oi]["name"] = ORCHESTRATE_NAME.into();
-        }
-        if jobs[oi]["for"] == OLD_ORCHESTRATE_FOR {
-            jobs[oi]["for"] = ORCHESTRATE_FOR.into();
-        }
-        return;
-    }
-    let conflict = jobs
-        .iter()
-        .any(|j| str_of(j, "name").eq_ignore_ascii_case(ORCHESTRATE_NAME));
-    let work = jobs
-        .iter()
-        .filter(|j| j["id"] != IMAGES_ID && !str_of(j, "name").eq_ignore_ascii_case(IMAGES))
-        .count();
-    if conflict || work >= MOST {
-        return;
-    }
-    let entries = by_id(jobs, CODE_ID)
-        .and_then(|j| j["entries"].as_array().cloned())
-        .filter(|e| !e.is_empty())
-        .unwrap_or_else(|| {
-            seeds(groups)
-                .into_iter()
-                .find(|j| j["id"] == ORCHESTRATE_ID)
-                .and_then(|j| j["entries"].as_array().cloned())
-                .unwrap_or_default()
-        });
-    let job = json!({
-        "id": ORCHESTRATE_ID,
-        "name": ORCHESTRATE_NAME,
-        "for": ORCHESTRATE_FOR,
-        "instructions": default_instructions(ORCHESTRATE_ID),
-        "entries": entries,
-    });
-    let at = jobs
-        .iter()
-        .position(|j| j["id"] == REVIEW_ID || j["id"] == IMAGES_ID)
-        .unwrap_or(jobs.len());
-    jobs.insert(at, job);
-}
-
-/// Whether `job`'s entries are untouched shipped seeds for legacy `old_id` (no pinned efforts, no
-/// duplicates or added models, and in the shipped order — or adapter order for Gen 1 saves).
-fn untouched_entries(job: &Value, old_id: &str, groups: &[Value], gen1: bool) -> bool {
-    let entries = job["entries"].as_array().map_or(&[][..], Vec::as_slice);
-    if entries.is_empty() {
-        return true;
-    }
-    if entries.iter().any(|e| !e["effort"].is_null()) {
-        return false;
-    }
-    let mut ranked: Vec<(u8, usize, String, String)> = vec![];
-    let mut raw: Vec<(String, String)> = vec![];
-    let mut by_adapter: Vec<(String, String)> = vec![];
-    for (ai, a) in adapters::all().into_iter().enumerate() {
-        let mut seeded = false;
-        for (_, id, _, rank) in a.seeds().iter().filter(|(jid, ..)| *jid == old_id) {
-            seeded = true;
-            raw.push((a.name().into(), (*id).into()));
-            let now = renamed::renamed(&Value::Null, groups, a.name(), id);
-            let id = now.as_deref().unwrap_or(id);
-            if model_of(groups, a.name(), id).is_some() {
-                ranked.push((*rank, ai, a.name().into(), id.into()));
-                by_adapter.push((a.name().into(), id.into()));
-            }
-        }
-        if !seeded
-            && a.seeds().is_empty()
-            && let Some(e) = default_of(groups, Some(a.name()))
-        {
-            let pair = (str_of(&e, "agent").into(), str_of(&e, "model").into());
-            ranked.push((u8::MAX, ai, pair.0.clone(), pair.1.clone()));
-            by_adapter.push(pair);
-        }
-    }
-    ranked.sort_by_key(|(rank, ai, _, _)| (*rank, *ai));
-    let shipped: Vec<(String, String)> = ranked.into_iter().map(|(_, _, a, m)| (a, m)).collect();
-    let pairs: Vec<(String, String)> = entries
-        .iter()
-        .map(|e| (str_of(e, "agent").into(), str_of(e, "model").into()))
-        .collect();
-    if pairs.iter().enumerate().any(|(i, p)| pairs[i + 1..].contains(p))
-        || !pairs.iter().all(|p| shipped.contains(p) || raw.contains(p))
-    {
-        return false;
-    }
-    let in_order = |order: &[(String, String)]| {
-        let mut last = None::<usize>;
-        for p in &pairs {
-            if let Some(at) = order.iter().position(|x| x == p) {
-                if last.is_some_and(|prev| at <= prev) {
-                    return false;
-                }
-                last = Some(at);
-            }
-        }
-        true
-    };
-    in_order(&shipped) || (gen1 && in_order(&by_adapter))
 }
 
 /// The job whose name or line names the first of `words` that one names, custom jobs before the
@@ -321,7 +82,7 @@ pub(in crate::routing) fn instructions_of(data: &Path, ran: &Value) -> Option<(S
     let job = if images {
         by_id(all, IMAGES_ID).or_else(|| named(all, IMAGES))
     } else if let Some(id) = job_id {
-        by_id(all, id).or_else(|| named(all, id))
+        by_id_or_alias(all, id)
     } else {
         job_name.and_then(|name| named(all, name))
     }?;
@@ -372,7 +133,9 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
                 format!("job-{}", &adapters::uuid()[..8])
             }
         };
-        if !is_builtin_id(&id) && line.is_empty() {
+        let legacy_blank = matches!(id.as_str(), WEB_ID | DRIVE_ID)
+            && by_id(now, &id).is_some_and(|o| str_of(o, "for").trim().is_empty());
+        if !is_builtin_id(&id) && line.is_empty() && !legacy_blank {
             return Err(format!(
                 "Say what {name:?} is for so agents know when to pick it."
             ));
@@ -401,20 +164,21 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
                         "A job's instructions are at most {INSTRUCTIONS} characters: {name}'s are longer."
                     ));
                 }
-                s.to_string()
+                Some(s.to_string())
             }
-            Some(Value::Null) => String::new(),
+            Some(Value::Null) => Some(String::new()),
             Some(_) => return Err(format!("A job's instructions must be text: {name}'s aren't.")),
-            None => old
-                .and_then(|o| o["instructions"].as_str())
-                .unwrap_or("")
-                .to_string(),
+            None => old.and_then(|o| o["instructions"].as_str()).map(String::from),
         };
         let was_empty = old.is_some_and(|o| o["entries"].as_array().is_none_or(Vec::is_empty));
         if id != IMAGES_ID && entries.is_empty() && !was_empty {
             return Err(format!("Add at least one model to {name:?}."));
         }
-        out.push(json!({"id": id, "name": name, "for": line, "instructions": instructions, "entries": entries}));
+        let mut job = json!({"id": id, "name": name, "for": line, "entries": entries});
+        if let Some(instructions) = instructions {
+            job["instructions"] = instructions.into();
+        }
+        out.push(job);
     }
     if !out.iter().any(|j| j["id"] == REVIEW_ID) {
         return Err(format!(
