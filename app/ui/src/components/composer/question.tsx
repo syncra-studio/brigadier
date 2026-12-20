@@ -2,6 +2,8 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { matches } from "../../shortcuts";
+import { openTab } from "../../shell/tab-store";
+import { Button } from "../button";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { viewImage } from "../image-viewer";
@@ -13,6 +15,7 @@ import { type Draft, isEmpty } from "./draft";
 import { asGiven, current, FRESH, focusing, forgetCard, type Kept, keptCards, put, redraws, shownParts, tilesKey } from "./question-kept";
 import { answered as answerRound, pickedOf, shownMarks } from "../../../../shared/cards-state";
 import { type Given, optionLook, type PendingQuestion, QUESTION_WORDS, type QuestionItem } from "../../../../shared/cards";
+import { MOCKUPS_WORDS } from "../../../../shared/mockup";
 import { type ComposerFieldHandle, ComposerField } from "./field";
 
 export type { Given, PendingQuestion } from "../../../../shared/cards";
@@ -130,6 +133,11 @@ export function QuestionCard({
               onStep={(step) => keep(() => ({ page: at + step }))}
               className="-mt-0.5 h-6"
             />
+          )}
+          {item.mockup && (
+            <Button size="xs" variant="outline" onClick={() => openTab(session, "mockup", item.mockup)}>
+              {MOCKUPS_WORDS.compare}
+            </Button>
           )}
           {actions}
         </>
