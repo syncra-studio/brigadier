@@ -97,13 +97,10 @@ pub(crate) fn resolve(
     // A score refresh may change the defaults between attempts. Explicit edits still win.
     let automatic =
         source.is_some() && review.is_none() && !read(&data.join(FILE))["jobs"].is_array();
-    let order = automatic
-        .then(|| flags("job-order"))
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok());
-    let entries = order
-        .as_ref()
-        .or_else(|| source?.get("entries")?.as_array());
+    let order: Option<Vec<Value>> = flags("job-order")
+        .filter(|_| automatic)
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let entries = order.as_ref().or_else(|| source?["entries"].as_array());
     let list = match &model {
         Some(m) => {
             let a = agent.clone().unwrap_or(mine);
@@ -112,9 +109,7 @@ pub(crate) fn resolve(
         None => {
             let mut list = entries.cloned().unwrap_or_default();
             // A retry's next step: the entries after the one that ran [D350].
-            if let Some(ran) =
-                flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
-            {
+            if let Some(ran) = flags("job-after").and_then(|x| serde_json::from_str(&x).ok()) {
                 list = jobs::after_entries(&groups, list, &ran);
             }
             if let Some(authors) = review {
