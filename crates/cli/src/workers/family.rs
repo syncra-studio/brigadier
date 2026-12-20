@@ -150,14 +150,17 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
                 Err(e) => left.push(format!("{}: {e}", r.title).into()),
             }
         }
+        // One that left something never keeps the rest: each is tried once, then the chat goes.
         if !left.is_empty() {
-            sessions::swept(data);
-            return Ok(json!({"ok": false, "kept_branches": kept, "left": left}));
+            break;
         }
     }
     let mut reply = sessions::delete(data, id, drop, "delete")?;
     if let Some(all) = reply["kept_branches"].as_array_mut() {
         all.extend(kept);
+    }
+    if let Some(all) = reply["left"].as_array_mut() {
+        all.extend(left);
     }
     Ok(reply)
 }

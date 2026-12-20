@@ -360,13 +360,16 @@ pub fn branch(dir: &Path) -> io::Result<Option<String>> {
     Ok(read(dir)?.and_then(|o| o.branch.filter(|b| has_branch(Path::new(&o.repo), b))))
 }
 
-/// Takes a session's worktree away for delete [D35, D181]: freed as above, then its branch goes
-/// when its base holds all of it, or when `drop` says so and it's still this session's own. A
-/// branch with work that never landed, kept, is returned. The caller holds `lock`.
+/// Takes a session's worktree away for delete [D35, D181]. `drop`: all goes, nothing kept first
+/// (`freed::drop_all`). Else freed as above, then its branch goes when its base holds all of it;
+/// a branch with work that never landed, kept, is returned. The caller holds `lock`.
 pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     // A create that failed is undone as at a sweep: only a branch it made goes [D35].
     if let Some(owned) = read(dir)?.filter(|o| o.failed) {
         return undo(&owned).map(|()| None);
+    }
+    if drop {
+        return freed::drop_all(dir).map(|()| None);
     }
     // The user confirmed it: a process the session didn't start doesn't refuse it [D52].
     free_anyway(dir)?;
@@ -374,7 +377,7 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
         return Ok(None);
     };
     hand::drop_maker(dir, &owned)?;
-    freed::settle(dir, &mut owned, drop)?;
+    freed::settle(dir, &mut owned)?;
     let repo = Path::new(&owned.repo);
     let Some(branch) = owned.branch.clone().filter(|b| has_branch(repo, b)) else {
         return Ok(None);
@@ -383,7 +386,7 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     if keeps(dir, &owned, &branch).is_some() {
         return Ok(None);
     }
-    if !drop && unlanded(dir)?.is_some() {
+    if unlanded(dir)?.is_some() {
         return Ok(Some(branch));
     }
     // Only the branch this session made or was handed, as its record names it, renamed or not

@@ -72,12 +72,8 @@ struct Entry {
 }
 
 type Row = (String, &'static str, u64, String, String);
-type Key = (
-    u64,
-    Option<SystemTime>,
-    Option<SystemTime>,
-    Option<SystemTime>,
-);
+type At = Option<SystemTime>;
+type Key = (u64, At, At, At);
 
 /// An archive entry as the index keeps it: reference, sender, time, words, files.
 fn row(e: core::archive::Entry) -> Row {
@@ -145,10 +141,8 @@ impl Index {
 
     /// Looks at these sessions in the next pass, at rest or not: what only the daemon knows changed.
     pub fn touch(&mut self, ids: &[String]) {
-        for id in ids {
-            if let Some(e) = self.entries.get_mut(id) {
-                e.rest = None;
-            }
+        for (_, e) in self.entries.iter_mut().filter(|(id, _)| ids.contains(id)) {
+            e.rest = None;
         }
     }
 
@@ -163,9 +157,7 @@ impl Index {
         let projects_changed = self.projects.refresh(&self.data);
         let full = full || projects_changed;
         self.looked.clear();
-        let gone: Vec<String> = self
-            .entries
-            .keys()
+        let mut gone: Vec<String> = (self.entries.keys())
             .filter(|id| ids.binary_search(id).is_err())
             .cloned()
             .collect();
@@ -174,10 +166,8 @@ impl Index {
         let fresh = !self.once
             && (ids.iter()).any(|id| core::check_id(id).is_ok() && !self.entries.contains_key(id));
         if fresh {
-            let at = |id: &String| {
-                let log = core::session_dir(&self.data, id).join("log");
-                fs::metadata(log).and_then(|m| m.modified()).ok()
-            };
+            let log = |id: &String| core::session_dir(&self.data, id).join("log");
+            let at = |id: &String| fs::metadata(log(id)).and_then(|m| m.modified()).ok();
             let new = |id: &String| !self.entries.contains_key(id);
             ids.sort_by_cached_key(|id| (new(id), std::cmp::Reverse(at(id))));
         }
@@ -190,6 +180,11 @@ impl Index {
         let mut known = None;
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
+            // Being removed: it goes from the list, never reset to a blank "New chat" row.
+            if !dir.join("session.json").exists() {
+                gone.push(id.clone());
+                continue;
+            }
             let meta = fs::metadata(dir.join("log")).ok();
             let len = meta.as_ref().map_or(0, |m| m.len());
             let updated = meta
@@ -440,6 +435,10 @@ impl Index {
             let rests = at_rest(&f.fold, &live, shell_none, mark, &worker);
             e.rest = rests.then_some(key);
             e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
+            if !dir.join("session.json").exists() {
+                gone.push(id.clone());
+                continue;
+            }
             pending.insert(id.clone(), row);
             // The rest have no entry, so the next pass looks at them, at rest or not.
             if started.is_some_and(|t| t.elapsed() >= BUDGET) {
