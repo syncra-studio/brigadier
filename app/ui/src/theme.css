@@ -5038,9 +5038,12 @@
   &[data-open] {
     height: min(32rem, attr(data-room px, 32rem));
   }
-  /* Closed, the bar: only the composer, which alone takes the pointer. */
+  /* Closed, the bar: only the composer, which alone takes the pointer, with room on the left for its drag grip. */
   &:not([data-open]) div:has(~ div > [data-slot="composer"]) {
     display: none;
+  }
+  &:not([data-open]) [data-slot="composer"] {
+    padding-inline-start: 2rem;
   }
   /* The chat page's own composer, only bounded to the card: what's over its field scrolls rather than pushing the
      thread out. */

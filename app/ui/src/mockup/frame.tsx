@@ -105,7 +105,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       data-group-color={color}
       className={cx("frame-wrap", built && "frame-slide", dim && !selected && "frame-dim", played && "frame-played")}
     >
-      <FrameLabel frame={f} handOpen={handOpen} playable={playable} broken={broken} />
+      <FrameLabel frame={f} handOpen={handOpen} playable={playable} broken={broken} fixing={fixingErr || (broken && f.state === "drawing")} />
       <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting", handOpen && playable && "cursor-pointer")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
@@ -127,7 +127,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   );
 });
 
-function FrameLabel({ frame: f, handOpen, playable, broken }: { frame: BoardFrame; handOpen: boolean; playable: boolean; broken: boolean }) {
+function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: { frame: BoardFrame; handOpen: boolean; playable: boolean; broken: boolean; fixing: boolean }) {
   const session = useSession();
   const tool = useView((view) => view.tool);
   const picked = useBoard((board) => board?.picked ?? null);
@@ -168,7 +168,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken }: { frame: BoardFram
           {f.name}
         </button>
         <span className="frame-tag frame-level">{frameTag(f)}</span>
-        {broken ? (
+        {isFixing ? (
           <span className="frame-tag frame-state">Fixing</span>
         ) : f.state === "drawing" && (
           <span data-group-color={color} className="frame-tag frame-state frame-drawing">

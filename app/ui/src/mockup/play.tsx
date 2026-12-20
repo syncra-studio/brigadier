@@ -22,6 +22,7 @@ const DEVICES = [
 ] as const;
 const CAPSULE = "flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset";
 const Divider = () => <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
+type Wake = { kind: "waking" | "done" } | { kind: "failed"; why: string };
 
 export function PlayLayer() {
   const session = useSession();
@@ -37,22 +38,23 @@ export function PlayLayer() {
   const at = frames.findIndex((each) => each.id === play.frame);
   const step = (by: number) => at >= 0 && frames.length > 1 && change({ frame: frames[(at + by + frames.length) % frames.length]!.id });
   const f = board?.frames.find((each) => each.id === play.frame);
-  // A picture, not a live page: its server is started again by itself, else on each Reload. By frame: "" while it
-  // starts, then why it's still a picture.
+  // A picture, not a live page: its server is started again at most once by itself, else on Reload. By frame:
+  // "waking" while it starts, "done" once started, else why it failed.
   const picture = !!f && (!f.url || gone);
-  const [wakes, setWakes] = useState<Record<string, string | undefined>>({});
+  const [wakes, setWakes] = useState<Record<string, Wake | undefined>>({});
   const woken = wakes[play.frame];
-  const failed = (picture && woken) || "";
-  const note = (frame: string, why?: string) => setWakes((all) => ({ ...all, [frame]: why }));
+  const failed = !picture ? "" : woken?.kind === "failed" ? woken.why : woken?.kind === "done" ? "This page's dev server stopped again." : "";
+  const note = (frame: string, next?: Wake) => setWakes((all) => ({ ...all, [frame]: next }));
   const wake = async (frame: string) => {
-    note(frame, "");
-    note(frame, (await wakePage(session, frame)) || undefined);
+    note(frame, { kind: "waking" });
+    const why = await wakePage(session, frame);
+    note(frame, why ? { kind: "failed", why } : { kind: "done" });
   };
   useEffect(() => {
     if (picture && woken === undefined) void wake(play.frame);
   }, [picture, woken, play.frame]);
   const reload = () => {
-    if (picture) return void (woken && wake(play.frame));
+    if (picture) return void (woken?.kind !== "waking" && wake(play.frame));
     note(play.frame);
     setView(session, (view) => ({ reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
   };
