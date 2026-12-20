@@ -71,12 +71,22 @@ impl Pr {
 }
 
 /// The PRs tied to a session by Attach [D169].
-pub(in super::super) fn attached(dir: &Path) -> Vec<Key> {
+fn attached(dir: &Path) -> Vec<Key> {
     serde_json::from_value(read_kept(dir.join("attached.json"))).unwrap_or_default()
 }
 
+/// Attached PRs resolved to lowercase `host/path` keys without writing upgrades to disk; safe
+/// for discovery before taking the per-session lock.
+pub(in super::super) fn peek_resolved_attached(dir: &Path, kept: &Value) -> Vec<Key> {
+    attached(dir)
+        .iter()
+        .filter_map(|k| resolve_attached(k, kept).map(|full| (Some(full), k.1)))
+        .collect()
+}
+
 /// Attached PRs resolved to lowercase `host/path` keys; confidently resolved legacy keys are
-/// upgraded on disk once while unresolved legacy keys are preserved untouched.
+/// upgraded on disk once while unresolved legacy keys are preserved untouched. Callers must hold
+/// `Pr::one()`.
 pub(in super::super) fn resolved_attached(dir: &Path, kept: &Value) -> Vec<Key> {
     let all = attached(dir);
     if all.is_empty() {

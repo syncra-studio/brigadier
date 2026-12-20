@@ -92,7 +92,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     let spec = load(data, id).ok()?;
     let project = folder::of(&spec)?;
     let old = kept(&spec.dir);
-    let attached = super::create::attached(&spec.dir);
+    let attached = super::create::peek_resolved_attached(&spec.dir, &old);
     if old.is_null() && attached.is_empty() && !spec.dir.join("thread").join("rows").is_file() {
         return None;
     }
@@ -114,7 +114,6 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         let gh = servers.remove(i);
         servers.insert(0, gh);
     }
-    let primary_host = servers[0].host.clone();
     let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
     // A bare number's (or unqualified command's): the repository its command says it ran in, the
     // folder's or the chat's copy.
@@ -146,12 +145,10 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
             .remove(&server.host.to_ascii_lowercase())
             .unwrap_or_default();
         let has_old = old_rows.iter().any(|p| host_matches(p, &server.host));
-        let has_attached = attached.iter().any(|(r, _)| match r.as_deref() {
-            Some(path) if super::hosted_slug(path) => path
-                .split_once('/')
-                .is_some_and(|(h, _)| h.eq_ignore_ascii_case(&server.host)),
-            Some(_) => server.host.eq_ignore_ascii_case(&primary_host),
-            None => false,
+        let has_attached = attached.iter().any(|(r, _)| {
+            r.as_deref()
+                .and_then(|path| path.split_once('/'))
+                .is_some_and(|(h, _)| h.eq_ignore_ascii_case(&server.host))
         });
         if !found.is_empty() || has_old || has_attached {
             active.push((server.clone(), found));
