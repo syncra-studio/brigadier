@@ -118,21 +118,28 @@ function repliesSince(session: string, seen: string | null) {
 
 /** The folded minichat: Brigadier's mark in colour, waving as Home's while the board works, and how many replies came
  *  since it was open. */
-function Bubble({ working, onPress }: { working: boolean; onPress: (e: React.PointerEvent) => void }) {
+function Bubble({ working, onDrag, onOpen }: { working: boolean; onDrag: (e: React.PointerEvent, done: (by: { x: number; y: number } | null) => void) => void; onOpen: () => void }) {
   const session = useSession();
   const seen = useView((view) => view.seenReply);
   const unread = useSyncExternalStore(answeringSource.subscribe, () => (seen === null ? 0 : repliesSince(session, seen).length));
+  const skipClick = useRef(false);
   // Home's clock: its own from the moment it shows.
   const [clock] = useState(() => {
     const start = performance.now();
     return () => (performance.now() - start) / 1000;
   });
+  const onPointerDown = (e: React.PointerEvent) =>
+    onDrag(e, (by) => {
+      if (!by) return;
+      skipClick.current = true;
+      requestAnimationFrame(() => (skipClick.current = false));
+    });
   return (
     <Tooltip>
       <TooltipTrigger
         delay={300}
         render={
-          <button data-drag aria-label="Open the chat" onPointerDown={onPress} className="minichat-circle pointer-events-auto relative flex size-11 cursor-grab items-center justify-center rounded-full bg-background shadow-overlay">
+          <button data-drag aria-label="Open the chat" onPointerDown={onPointerDown} onClick={() => !skipClick.current && onOpen()} className="minichat-circle pointer-events-auto relative flex size-11 cursor-grab items-center justify-center rounded-full bg-background shadow-overlay">
             {/* At rest, and with reduced motion, the mark stands still in its colours. */}
             {working && !matchMedia("(prefers-reduced-motion: reduce)").matches ? (
               <IntroMark clock={clock} settled={false} loop still={false} className="size-6 overflow-visible text-foreground" />
@@ -216,19 +223,29 @@ export function Minichat({ active }: { active: boolean }) {
     seen.observe(el.parentElement!);
     return () => seen.disconnect();
   }, [place, size, session, !board, open]);
+  // The hosted chat body is a React portal moved into `bodySlot`, so React events on it bypass this tree.
+  // Listen on the real DOM node so clicking or pressing anywhere in the bar opens the thread.
+  useEffect(() => {
+    const slot = bodySlot.current;
+    const el = box.current;
+    if (!active || folded || !board || open || !slot || !el) return;
+    const openUp = () => {
+      const bar = (el.firstElementChild ?? el).getBoundingClientRect();
+      const p = el.parentElement!.getBoundingClientRect();
+      // Below, the card starts 12px over the bar (its composer's top padding) and fills down to the place's foot.
+      const above = bar.bottom - p.top - 12;
+      const below = p.bottom - bar.top;
+      setOpen(above >= below ? { below: false, room: above, top: 0 } : { below: true, room: below, top: bar.top - p.top - 24 });
+    };
+    slot.addEventListener("pointerdown", openUp, true);
+    slot.addEventListener("click", openUp, true);
+    return () => {
+      slot.removeEventListener("pointerdown", openUp, true);
+      slot.removeEventListener("click", openUp, true);
+    };
+  }, [active, folded, !board, open]);
   if (!board) return null;
   const status = boardStatus(board);
-  // The thread opens on the side of the bar with more room, inside the place's 12px inset.
-  const openUp = (e: React.SyntheticEvent) => {
-    const el = box.current;
-    if (open || !el || (e.target as Element).closest("[data-drag]")) return;
-    const bar = (el.firstElementChild ?? el).getBoundingClientRect();
-    const p = el.parentElement!.getBoundingClientRect();
-    // Below, the card starts 12px over the bar (its composer's top padding) and fills down to the place's foot.
-    const above = bar.bottom - p.top - 12;
-    const below = p.bottom - bar.top;
-    setOpen(above >= below ? { below: false, room: above, top: 0 } : { below: true, room: below, top: bar.top - p.top - 24 });
-  };
   const moved = (by: { x: number; y: number } | null) => {
     if (!by) return;
     setMinichat(session, { x: place.x + by.x, y: place.y + by.y });
@@ -238,12 +255,16 @@ export function Minichat({ active }: { active: boolean }) {
     <>
       {board.phase === "designed" && !board.picked && !playing && <NewRound />}
       <div ref={box} data-minichat={size} data-below={open?.below || undefined} className="minichat-place pointer-events-none absolute z-30" onPointerDown={(e) => e.stopPropagation()}>
-        {folded && <Bubble working={statusWorks(status)} onPress={(e) => dragFrom(box.current, e, (by) => (by ? moved(by) : setMinichat(session, { size: "card" })))} />}
+        {folded && (
+          <Bubble
+            working={statusWorks(status)}
+            onDrag={(e, done) => dragFrom(box.current, e, (by) => (done(by), moved(by)))}
+            onOpen={() => setMinichat(session, { size: "card" })}
+          />
+        )}
         <div
           data-open={open ? "" : undefined}
           data-scrolls
-          onPointerDownCapture={openUp}
-          onClickCapture={openUp}
           data-room={open ? Math.round(open.room) : undefined}
           className={cx("minichat-card relative flex-col overflow-clip", open && "pointer-events-auto space-tint rounded-overlay shadow-overlay", folded ? "hidden" : "flex")}
         >
