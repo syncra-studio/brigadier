@@ -183,20 +183,17 @@ pub(in crate::routing) fn maybe_refresh(data: &Path) {
 fn fetch_json(url: &str) -> Option<Value> {
     let mut cmd = Command::new(brigadier_frames::curl());
     let (secs, bytes) = (FETCH_SECS.to_string(), MAX_BYTES.to_string());
-    cmd.args([
-        "-sSfL",
-        "--max-time",
-        &secs,
-        "--max-filesize",
-        &bytes,
-        "--",
-        url,
-    ]);
-    let out = adapters::setup::run(&mut cmd, FETCH_SECS + 5).ok()?;
-    out.status
-        .success()
-        .then(|| serde_json::from_slice(&out.stdout).ok())
-        .flatten()
+    cmd.args(["-sSfL", "--max-time", &secs, "--max-filesize", &bytes]);
+    cmd.args(["--", url]);
+    // Retry just the failed page so a transient error doesn't discard the other categories.
+    let get = |cmd: &mut Command| {
+        let out = adapters::setup::run(cmd, FETCH_SECS + 5).ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        serde_json::from_slice(&out.stdout).ok()
+    };
+    get(&mut cmd).or_else(|| get(&mut cmd))
 }
 
 fn fetch_axis(
@@ -212,10 +209,9 @@ fn fetch_axis(
         let url = format!(
             "{API}?dataset=lmarena-ai%2Fleaderboard-dataset&config={cfg}&split=latest&where=%22category%22%3D%27{cat}%27&offset={off}&length={PAGE_SIZE}"
         );
-        let Some(page) = fetch_json(&url) else {
-            return false;
-        };
+        let page = fetch_json(&url).unwrap_or_default();
         let Some(rows) = page["rows"].as_array() else {
+            eprintln!("brigadierd: could not read benchmark scores for {cfg}/{cat} at {off}");
             return false;
         };
         for item in rows {
