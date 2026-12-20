@@ -1,6 +1,7 @@
 //! What the board says to its agents, and how: the user's words steered into the turn that runs, as
 //! the user's own message to that worker, off the caller's thread.
 
+use crate::attach::book::present;
 use brigadier_core::board::{self, Board, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -44,14 +45,19 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let heard = board::update(&dir, |b| {
         for frame in frames {
             // The lead itself, when it builds, hears it as its own message.
-            let Some(a) = live_on(b, frame).filter(|a| a != session && !to.contains(a)) else {
+            let again = told.iter().any(|t| t["frame"] == frame);
+            let Some(wid) = live_on(b, frame).filter(|a| a != session && !again) else {
                 continue;
             };
-            if let Some(a) = b.agent_mut(&a) {
+            let Some(a) = b.agent_mut(&wid) else {
+                continue;
+            };
+            told.push(json!({"name": a.name, "frame": frame}));
+            // Tried again, one that has it starts no turn: its state stays.
+            if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
                 (a.state, a.line) = ("working".into(), "Reading your message".into());
-                told.push(json!({"name": a.name, "frame": frame}));
+                to.push(wid);
             }
-            to.push(a);
         }
         Ok(())
     });
@@ -169,7 +175,7 @@ pub(super) fn steer(data: &Path, to: &[String], words: &str) {
 fn steer_as(data: &Path, to: &[String], words: &str, cid: Option<&str>) {
     for wid in to {
         let (data, wid, words) = (data.to_path_buf(), wid.clone(), words.to_string());
-        let cid = cid.map(|c| format!("{c}-{wid}"));
+        let cid = cid.map(|c| under(c, &wid));
         std::thread::spawn(move || {
             let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
             args.extend(cid.into_iter().flat_map(|c| ["--cid".into(), c]));
@@ -178,6 +184,11 @@ fn steer_as(data: &Path, to: &[String], words: &str, cid: Option<&str>) {
             }
         });
     }
+}
+
+/// Agent `wid`'s own id of the message `cid`.
+fn under(cid: &str, wid: &str) -> String {
+    format!("{cid}-{wid}")
 }
 
 /// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
