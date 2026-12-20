@@ -5,6 +5,7 @@ mod control;
 mod events;
 mod models;
 mod server;
+mod worker;
 
 use super::{
     Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Seed, Timing,
@@ -81,10 +82,6 @@ impl Adapter for Antigravity {
 
     fn code_page(&self) -> bool {
         true
-    }
-
-    fn unguarded(&self, data: &Path) -> Option<String> {
-        control::unguarded(data, &self.exe()?)
     }
 
     fn sign_in_args(&self, spec: &Spec) -> Vec<String> {
@@ -198,8 +195,10 @@ impl Adapter for Antigravity {
             "antigravity".into(),
             exe.display().to_string(),
         ];
-        argv.extend(control::guard_flags(spec));
-        argv.extend(control::account_flags(spec));
+        match worker::run_flags(spec, resume) {
+            Ok(flags) => argv.extend(flags),
+            Err(err) => argv.extend(["--setup-error".into(), err]),
+        }
         Launch {
             argv,
             env: control::env(spec, &exe),

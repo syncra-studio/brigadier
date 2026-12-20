@@ -101,10 +101,11 @@ fn handle_request(st: &mut State, v: Value) {
         );
         return;
     }
-    // Live Full level, pure `brigadier` CLI calls in Auto, a worker's own edit the guard passed
-    // (asked only by its fences' ask rule), or an existing session grant.
+    // Live Full level, pure `brigadier` CLI calls in Auto, a worker's own edit or any command the
+    // guards passed (its agy asks for every command and each fenced edit), or a session grant.
+    let worker = !st.fences.is_empty();
     if st.level == "full"
-        || (st.level == "auto" && !cmd.is_empty() && guard::line::calls(cmd))
+        || (st.level == "auto" && !cmd.is_empty() && (worker || guard::line::calls(cmd)))
         || (st.level == "auto" && fenced(&st.fences, tc))
         || grant_covers(&st.grants, tc, cmd)
     {
@@ -228,7 +229,11 @@ fn fenced(fences: &[std::path::PathBuf], tc: &Value) -> bool {
     let located =
         (tc["locations"].as_array().into_iter().flatten()).filter_map(|l| l["path"].as_str());
     let mut files = named.chain(located).peekable();
-    files.peek().is_some() && files.all(|f| fences.iter().any(|d| Path::new(f).starts_with(d)))
+    files.peek().is_some()
+        && files.all(|f| {
+            let p = guard::worker::real(Path::new(f));
+            fences.iter().any(|d| p.starts_with(d))
+        })
 }
 
 fn grant_covers(grants: &[Value], tc: &Value, cmd: &str) -> bool {

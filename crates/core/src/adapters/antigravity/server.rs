@@ -17,9 +17,6 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{self, ChildStdin, Stdio};
-#[cfg(unix)]
-use std::sync::atomic::AtomicI32;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -49,10 +46,8 @@ pub(super) struct State {
     pub(super) nonce: String,
     session_id: String,
     pub(super) session_dir: PathBuf,
-    /// A worker's folders agy asks about by our `--settings` ask rule, its own worktree among them.
+    /// A worker's folders its own agy settings ask about, its own worktree among them.
     pub(super) fences: Vec<PathBuf>,
-    /// A worker's agy and whether it took that `--settings`.
-    pub(super) guard: Option<(PathBuf, bool)>,
     pub(super) level: String,
     model: String,
     effort: String,
@@ -114,59 +109,31 @@ pub(super) struct State {
 pub(super) type Shared = Arc<Mutex<State>>;
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    if args.get(1).map(String::as_str) == Some("--setup-error") {
+        let err = args
+            .get(2)
+            .cloned()
+            .unwrap_or_else(|| "Antigravity worker setup failed".into());
+        if let Some(Ok(line)) = io::stdin().lock().lines().next()
+            && let Ok(c) = serde_json::from_str::<Value>(&line)
+        {
+            reply(c["id"].as_str().unwrap_or(""), Some(err.clone()), None);
+        }
+        return Err(err);
+    }
     let exe = args
         .first()
         .ok_or("usage: brigadier helper antigravity <agy>")?;
-    // A worker's guard comes first: `--settings` is agy's own flag, given before `acp`, which has
-    // none of its own. An agy that won't start with it starts without it, and says so in its log.
-    let guard = match args.get(1).map(String::as_str) {
-        Some("--settings") => args.get(1..3).unwrap_or_default(),
-        _ => &[],
-    };
-    let rest = &args[1 + guard.len()..];
-    let (_agy, state, init) = match start(exe, guard, rest) {
-        Err(e) if !guard.is_empty() => {
-            eprintln!("{} ({e})", super::control::UNGUARDED);
-            let up = start(exe, &[], rest)?;
-            up.1.lock().unwrap().guard = Some((exe.into(), false));
-            up
-        }
-        Ok(up) if !guard.is_empty() => {
-            up.1.lock().unwrap().guard = Some((exe.into(), true));
-            up
-        }
-        up => up?,
-    };
-    let append = init["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"]
-        .as_bool()
-        .unwrap_or(false);
-    state.lock().unwrap().supports_system_append = append;
-
-    for line in io::stdin().lock().lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if let Ok(c) = serde_json::from_str::<Value>(&line) {
-            command::command(&state, &c)?;
-        }
-    }
-    Ok(())
-}
-
-/// agy started with `root` flags before `acp` and `rest` after it, up to its answer to `initialize`.
-/// One that ends before that, given `root`, ends nothing else: its plain try follows.
-fn start(exe: &str, root: &[String], rest: &[String]) -> Result<(Agy, Shared, Value), String> {
     let mut child = brigadier_frames::spawn::windowless(exe)
-        .args(root)
         .arg("acp")
-        .args(rest)
+        .args(&args[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Antigravity didn't start: {e}"))?;
-    let agy = Agy(child.id() as i32);
+    let _agy = Agy(child.id() as i32);
     #[cfg(unix)]
-    if AGY.swap(agy.0, Ordering::SeqCst) == 0 {
-        on_stop();
-    }
+    on_stop(_agy.0);
     let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let state: Shared = Arc::new(Mutex::new(State {
         server: child.stdin.take().ok_or("no stdin")?,
@@ -176,7 +143,6 @@ fn start(exe: &str, root: &[String], rest: &[String]) -> Result<(Agy, Shared, Va
         session_id: String::new(),
         session_dir: PathBuf::new(),
         fences: vec![],
-        guard: None,
         level: "ask".into(),
         model: String::new(),
         effort: String::new(),
@@ -214,24 +180,15 @@ fn start(exe: &str, root: &[String], rest: &[String]) -> Result<(Agy, Shared, Va
         flush_held: false,
         held_retries: 0,
     }));
-    // Whether an end before `initialize` is answered leaves this helper to try again.
-    let hold = Arc::new(AtomicBool::new(!root.is_empty()));
-    let (st, held) = (state.clone(), hold.clone());
-    let reader = thread::spawn(move || {
+    let st = state.clone();
+    thread::spawn(move || {
         for line in out.lines().map_while(Result::ok) {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
                 from_server(&st, v);
             }
         }
         let status = child.wait().ok().and_then(|s| s.code());
-        if !held.swap(false, Ordering::SeqCst) {
-            process::exit(status.unwrap_or(1));
-        }
-        let mut st = st.lock().unwrap();
-        for (_, then) in std::mem::take(&mut st.pending) {
-            let why = format!("Antigravity ended before it started ({status:?})");
-            settle::resolve(&mut st, then, Err((-1, why)));
-        }
+        process::exit(status.unwrap_or(1));
     });
     let init = call(
         &state,
@@ -246,19 +203,20 @@ fn start(exe: &str, root: &[String], rest: &[String]) -> Result<(Agy, Shared, Va
             }
         }),
         open::OPEN,
-    );
-    match init {
-        // It ended just as it answered: nothing's left to try.
-        Ok(_) if !root.is_empty() && !hold.swap(false, Ordering::SeqCst) => process::exit(1),
-        Ok(init) => Ok((agy, state, init)),
-        Err((_, e)) => {
-            if !root.is_empty() {
-                drop(agy);
-                let _ = reader.join();
-            }
-            Err(e)
+    )
+    .map_err(|(_, m)| m)?;
+    let append = init["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"]
+        .as_bool()
+        .unwrap_or(false);
+    state.lock().unwrap().supports_system_append = append;
+
+    for line in io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if let Ok(c) = serde_json::from_str::<Value>(&line) {
+            command::command(&state, &c)?;
         }
     }
+    Ok(())
 }
 
 /// agy, ended with all it started when this helper ends however it does: its subagents leave its
@@ -281,14 +239,10 @@ fn end(pid: i32) {
     }
 }
 
-/// The agy running now, for a stop to end.
+/// A stop's TERM ends agy's whole tree first. Blocked in every thread (agy, started before, isn't
+/// blocked), it's taken by one of its own.
 #[cfg(unix)]
-static AGY: AtomicI32 = AtomicI32::new(0);
-
-/// A stop's TERM ends agy's whole tree first. Blocked in every thread (agy isn't: one started after
-/// gets a clear mask from std), it's taken by one of its own.
-#[cfg(unix)]
-fn on_stop() {
+fn on_stop(pid: i32) {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -298,7 +252,7 @@ fn on_stop() {
         thread::spawn(move || {
             let mut sig = 0;
             libc::sigwait(&set, &mut sig);
-            end(AGY.load(Ordering::SeqCst));
+            end(pid);
             process::exit(128 + sig);
         });
     }
