@@ -43,7 +43,8 @@ export function PlayLayer() {
   const frames = board?.frames.filter((each) => canPlay(board, broken, each)) ?? [];
   const at = frames.findIndex((each) => each.id === play.frame);
   const step = (by: number) => at >= 0 && frames.length > 1 && change({ frame: frames[(at + by + frames.length) % frames.length]!.id });
-  const reload = () => setView(session, (view) => ({ reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
+  // Reload also asks a gone server again, so a page whose server came back plays live.
+  const reload = () => setView(session, (view) => ({ gone: { ...view.gone, [play.frame]: false }, reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
   // A picture, not a live page: a narrower size would only crop it.
   const f = board?.frames.find((each) => each.id === play.frame);
   const picture = !!f && (!f.url || gone);
