@@ -1,6 +1,6 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 
-import { useRow, useThread } from "../daemon";
+import { useSteadyRow, useThreadId } from "../daemon";
 import { run } from "../onboarding/api";
 import type { ComposerRow } from "../session/composer";
 import { inThread } from "../session/queued";
@@ -25,7 +25,7 @@ const open = (session: string) => {
 };
 
 function usePeer(session: string | null): PeerRef | null {
-  const row = useRow(session ?? undefined);
+  const row = useSteadyRow(session ?? undefined);
   return session === null ? null : peerOf(session, row ? [row] : []);
 }
 
@@ -33,7 +33,7 @@ const Opens = ({ children }: { children: ReactNode }) => <PeerOpen.Provider valu
 
 /** A message the hop or rate limit held: Send anyway, once; refused, why, and it can be tried again. */
 function HopStop({ mid, words }: { mid: string; words: string }) {
-  const session = useThread()?.id ?? "";
+  const session = useThreadId() ?? "";
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const send = () => {
     if (state.busy || !session) return;
@@ -59,8 +59,8 @@ export function PeerRow({ item }: { item: PeerItem }) {
 
 /** Another session's message in this thread: the user's bubble, captioned with who sent it; never the user [D2034]. */
 export function PeerBubble({ from, text, at, waiting }: { from: string; text: string; at: number; waiting?: boolean }) {
-  const session = useThread()?.id;
-  const parent = useRow(from)?.worker?.parent;
+  const session = useThreadId();
+  const parent = useSteadyRow(from)?.worker?.parent;
   const worker = parent !== undefined && parent === session;
   return (
     <Opens>
@@ -69,11 +69,20 @@ export function PeerBubble({ from, text, at, waiting }: { from: string; text: st
   );
 }
 
+const NO_ARRIVING: NonNullable<ComposerRow["arriving"]> = [];
+
 /** Other sessions' messages `id`'s agent hasn't got yet, less those its thread or queue shows. */
 export function useArriving(id: string, source: Source) {
-  const row: ComposerRow | undefined = useRow(id);
-  const shown = inThread(useSyncExternalStore(source.subscribe, source.get));
-  return (row?.arriving ?? []).filter((each) => !shown.has(each.id) && !row?.queue?.items.some((item) => item.id === each.id));
+  const row: ComposerRow | undefined = useSteadyRow(id);
+  const arriving = row?.arriving;
+  const shownKey = useSyncExternalStore(source.subscribe, () => {
+    if (!arriving?.length) return "";
+    const shown = inThread(source.get());
+    return arriving.filter((each) => shown.has(each.id)).map((each) => each.id).join("\0");
+  });
+  if (!arriving?.length) return NO_ARRIVING;
+  const shown = new Set(shownKey ? shownKey.split("\0") : []);
+  return arriving.filter((each) => !shown.has(each.id) && !row?.queue?.items.some((item) => item.id === each.id));
 }
 
 /** Those messages, waiting under the thread's last row till each one's own takes its place. */

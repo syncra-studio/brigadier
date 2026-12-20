@@ -8,7 +8,7 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemonProjects, useOnline, useSessionRows, useThread, view } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemonProjects, useOnline, useSessionRows, useThreadStatus, view } from "../daemon";
 import { activeSpace, keepPick, spaceProject } from "../sidebar/active";
 import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
@@ -443,7 +443,7 @@ const NOOP = () => () => {}, NO_TURN = () => false;
 export function useStartingRows(open: string | null): Row[] | undefined {
   const [daemon, rows, projects] = [useOnline(), useSessionRows(), useDaemonProjects()];
   const pending = starting.use();
-  const thread = useThread();
+  const missingOpen = useThreadStatus() === `${open ?? ""}\0missing`;
   const openPending = open ? pending.get(open) : undefined;
   const watchOpen = openPending?.outcome === "delivered";
   // Subscribe to the live thread only while the open session is still starting, returning a boolean so streaming never re-renders App.
@@ -459,7 +459,7 @@ export function useStartingRows(open: string | null): Row[] | undefined {
     }
   }, [pending, rows, open, openHasTurn]);
   const known = Boolean(open && rows?.some((row) => row.id === open));
-  useEffect(() => { if (known && open && thread?.id === open && thread.status === "missing") openThread(open); }, [known, open, thread?.status]);
+  useEffect(() => { if (known && open && missingOpen) openThread(open); }, [known, open, missingOpen]);
   if (!rows) return rows;
   for (const entry of pending.values()) if (entry.title) titles.set(entry.id, entry.title);
   // While Rust finishes creating a new session (before its first message is logged), keep its optimistic title, timestamp and mark.

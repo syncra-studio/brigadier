@@ -27,7 +27,9 @@ pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
     ] {
         cmd.env_remove(k);
     }
+    // No lock on an index its worker's own git may be using.
     cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args([
             "-c",
             "core.hooksPath=/dev/null",

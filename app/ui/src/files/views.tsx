@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemonStatus } from "../daemon";
 import { useStart } from "../home/start";
 import { keep, sourceArgs, type Target, useGit } from "../panel/git";
 import { HOME } from "../shell/tab-store";
@@ -43,7 +43,7 @@ function filesTarget(watched: Target | null, owner: string): Target | null {
 /** Reads `owner`'s listing ahead while Files is closed, so it opens on it at once; a folder chat's every repo too [D881]. */
 export function useFilesAhead(owner: string, skip: boolean): void {
   const { target: watched } = useGit();
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   const target = filesTarget(watched, owner);
   const key = target && JSON.stringify(target);
   const starting = useStart(owner)?.asking === true;
@@ -62,7 +62,7 @@ export function useFilesAhead(owner: string, skip: boolean): void {
 
 export function FilesView({ owner, shown = null, onOpen }: { owner: string; shown?: string | null; onOpen: OnOpen }) {
   const { target: watched, version } = useGit();
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   // Mounted on a switch, this view renders once before the watch moves to its owner: another checkout's, never read here [D1258].
   const target = filesTarget(watched, owner);
   const key = target && JSON.stringify(target);

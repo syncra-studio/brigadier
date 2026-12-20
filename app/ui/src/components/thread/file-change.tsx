@@ -1,4 +1,4 @@
-import { useRow, useThread } from "../../daemon";
+import { useRow, useThreadId } from "../../daemon";
 import { openReview } from "../../panel/open";
 import type { FileChange, Progress } from "../../thread/item";
 import { CodeBlock } from "../../thread/code";
@@ -63,7 +63,7 @@ export function FileChangeRow({ keep, change, progress, approval }: { keep: stri
 
 /** The thread's session when it has a checkout to review in; a chat with no project has none. */
 function useReviewSession() {
-  const id = useThread()?.id;
+  const id = useThreadId();
   return useRow(id)?.project ? id : undefined;
 }
 

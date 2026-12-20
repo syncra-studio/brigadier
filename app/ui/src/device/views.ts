@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 
 import type { Listed } from "../../../shared/device";
 import { showToast } from "../components/toast";
-import { ask, simHandlers, useDaemon } from "../daemon";
+import { ask, simHandlers, useDaemonStatus } from "../daemon";
 import { setPanelDevice } from "../panel/memory";
 import { own } from "../shell/tab-store";
 
@@ -138,7 +138,7 @@ export const useShownTimes = (device: string | undefined) => useSyncExternalStor
 
 /** Reads views on connect and listens for Rust's layout pushes and who works on each device. */
 export function useViewsFromRust(opensPanel = false): void {
-  const { daemon } = useDaemon();
+  const { daemon } = useDaemonStatus();
   useEffect(() => {
     const heard = (frame: Record<string, any>) => {
       if (frame.sim === "views") land(frame, opensPanel);

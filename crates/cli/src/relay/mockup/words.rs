@@ -20,7 +20,7 @@ How to draw one:
 2. `brigadier preview web -- '<the app's dev command, on $PORT>'` starts its dev server.
 3. Build each option as a page in that folder that mounts the app's real components, with its real theme, fonts, icons and providers. Use made-up data, never a redrawn copy of a component.
 4. Open the real app's closest screen and your page side by side in `brigadier browser`, and take a screenshot of both. Fix every difference you didn't mean: tokens, fonts, spacing, components. Post only once they match.
-5. Post the localhost URLs with `brigadier mockup`. Leave the server running: a worker's stays up until the user picks an option and closes its tab. Each option is also kept as a picture for when the server stops.
+5. Post the localhost URLs with `brigadier mockup`. Leave the server running. Once its tabs are closed, a worker's server stops if the user picked an option or the chat has a set at least 65 minutes newer. Each option is also kept as a picture for when the server stops.
 
 What is refused:
 - An .html file where the project has a UI kit. --standalone lets it through, only for a greenfield screen or when the user asked for a new look that leaves the app's design behind.

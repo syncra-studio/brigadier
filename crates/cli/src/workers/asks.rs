@@ -66,6 +66,14 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
         notes::milestones(data, id, row);
     } else {
         quiet::pass(data, id, row);
+        // A test copy whose app was closed leaves its daemon; a worker's goes as its task ends.
+        let copy = |j: &Value| !j["copy"].is_null();
+        if row["running"] != true
+            && (row["background"].as_array()).is_some_and(|l| l.iter().any(copy))
+        {
+            let dir = core::session_dir(data, id);
+            std::thread::spawn(move || crate::preview::end_all(&dir, true));
+        }
     }
 }
 

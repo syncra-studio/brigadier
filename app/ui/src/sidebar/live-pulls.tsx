@@ -83,7 +83,11 @@ function PullRow({ id, pull, depth, again }: { id: string; pull: LivePull; depth
           <StateIcon state={pull.draft ? "draft" : pull.state} />
           <span className="min-w-0 flex-1 truncate">{pull.title}</span>
           <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
-            {pull.running && badge.label === "Running" && <SidebarSpinner className="size-icon-sm motion-safe:animate-row-spin" />}
+            {pull.running && badge.label === "Running" && (
+              <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
+                <SidebarSpinner className="size-icon-sm" />
+              </span>
+            )}
             {badge.label}
           </span>
         </NavRow>
