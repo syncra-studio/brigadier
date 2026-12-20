@@ -236,9 +236,8 @@ pub(super) fn built(
         }
         Ok(())
     });
-    if started.is_some() {
-        super::card(data, owner, "review");
-    } else {
+    super::card(data, owner, "review");
+    if started.is_none() {
         let why = reply["error"].as_str().unwrap_or("no reason given");
         let reviewer = Agent {
             name: "Reviewer".into(),
@@ -247,6 +246,7 @@ pub(super) fn built(
             ..Agent::default()
         };
         super::line(data, owner, &reviewer, &format!("Didn't start: {why}"));
+        return Ok(format!("The build is on the board. The review didn't start: {why}"));
     }
     Ok("The build is on the board beside its mockup. A reviewer compares them and pins what differs; the user sends you the ones to fix.".into())
 }
