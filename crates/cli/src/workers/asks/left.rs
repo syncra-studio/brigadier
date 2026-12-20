@@ -71,13 +71,13 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
             if !holds(&data, &wid) {
                 crate::preview::end_all(&dir);
             } else {
-                crate::preview::release_held(&dir);
+                crate::preview::release_stale(&dir);
             }
         });
-    } else if finished && crate::preview::holds_shared(data, wid) {
+    } else if finished && crate::preview::holds_stale(data, wid) {
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
-            crate::preview::release_held(&core::session_dir(&data, &wid));
+            crate::preview::release_stale(&core::session_dir(&data, &wid));
         });
     }
     let mut jobs = (row["background"].as_array().into_iter().flatten())

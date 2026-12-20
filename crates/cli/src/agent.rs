@@ -205,6 +205,7 @@ pub fn run(
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
+        Some("preview") if !help => return crate::preview::daemon(data, me, args),
         Some(verb) if !COMMANDS.contains(&verb) => {
             if let Some(reply) = crate::mods::exec::run_agent(data, me, args, here) {
                 return reply;

@@ -5,7 +5,7 @@ use super::root_of;
 use crate::owner;
 use crate::preview::{Preview, group, id, read};
 use brigadier_core::{self as core, fold::Owner};
-use brigadier_frames::{log::now_ms, procs};
+use brigadier_frames::{log::now_ms, procs, wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
@@ -97,13 +97,88 @@ fn alive(data: &Path, p: &Preview, t: &Turn) -> bool {
     }
 }
 
-/// Acquires a turn on `lead_dir`'s preview `name` for worker `dir`, waiting up to `TURN_WAIT`.
+/// Runs a shared-preview lease op in `brigadierd` so sandboxed workers never need write access to
+/// their lead's session folder. Returns `Ok(None)` when already in the daemon, when no daemon is
+/// running, or when called outside any session tree (app/drill).
+fn via_daemon(data: &Path, args: Vec<String>) -> io::Result<Option<Value>> {
+    if core::os::is_daemon_mode() {
+        return Ok(None);
+    }
+    let mut conn = match wire::connect_daemon(&data.join("daemon.sock"), Duration::from_secs(5)) {
+        Ok(c) => c,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            return Err(io::Error::other(
+                "Your shell's sandbox blocks Brigadier's socket. Run this `brigadier` command outside the sandbox (ask for that if you must); one approval covers every `brigadier` command.",
+            ));
+        }
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(e) => {
+            return Err(io::Error::other(format!(
+                "Brigadier is running but this shell can't reach it: {e}"
+            )));
+        }
+    };
+    let who = conn.call(&json!({"id": 1, "op": "who"}))?;
+    if who["app"] == true {
+        return Ok(None);
+    }
+    if who["agent"].is_null() {
+        let msg = who["error"]
+            .as_str()
+            .unwrap_or("Brigadier refused the preview request.");
+        return Err(io::Error::other(msg));
+    }
+    let _ = conn.set_timeout(Some(Duration::from_secs(30)));
+    let reply = conn.call(&json!({"id": 2, "op": "agent", "args": args}))?;
+    if reply["ok"] == true {
+        Ok(Some(reply))
+    } else {
+        let msg = reply["error"]
+            .as_str()
+            .unwrap_or("Brigadier refused the preview turn.");
+        Err(io::Error::other(msg))
+    }
+}
+
+/// Acquires a turn on `lead_dir`'s preview `name` for worker `dir`, routing through `brigadierd`
+/// when available so sandboxed workers need no write access to the lead's session folder.
 pub(super) fn acquire(
     data: &Path,
     dir: &Path,
     lead_dir: &Path,
     lead_id: &str,
     name: &str,
+) -> io::Result<Preview> {
+    let shell = caller_shell();
+    let mut args = vec!["preview".into(), "--acquire".into(), name.into()];
+    if core::fold(dir, true).ok().and_then(|f| f.fold.turn).is_none()
+        && let Some((pid, start)) = shell
+    {
+        args.push("--shell".into());
+        args.push(format!("{pid}:{start}"));
+    }
+    if let Some(reply) = via_daemon(data, args)? {
+        return serde_json::from_value(reply["preview"].clone())
+            .map_err(|e| io::Error::other(format!("Invalid preview reply from Brigadier: {e}")));
+    }
+    acquire_local(data, dir, lead_dir, lead_id, name, shell)
+}
+
+/// Local/daemon implementation of turn acquisition on `lead_dir`'s preview `name`.
+pub(super) fn acquire_local(
+    data: &Path,
+    dir: &Path,
+    lead_dir: &Path,
+    lead_id: &str,
+    name: &str,
+    fallback_shell: Option<(i32, u64)>,
 ) -> io::Result<Preview> {
     let me = id(dir);
     let at = core::background::tmp(lead_dir).join("previews");
@@ -128,7 +203,7 @@ pub(super) fn acquire(
         let turn_id = core::fold(dir, true)
             .ok()
             .and_then(|f| f.fold.turn.map(|t| t.id));
-        let shell = turn_id.is_none().then(caller_shell).flatten();
+        let shell = turn_id.is_none().then_some(fallback_shell).flatten();
         let next = Turn {
             holder: me,
             preview_pid: p.pid,
@@ -163,7 +238,16 @@ pub(super) fn release_cmd(dir: &Path, name: &str, json: bool) -> io::Result<Valu
         }
         return Ok(v);
     };
-    let released = release_one(&lead_dir, name, &id(dir));
+    let released = match dir.parent().and_then(Path::parent) {
+        Some(data) => match via_daemon(
+            data,
+            vec!["preview".into(), "--release".into(), name.into()],
+        )? {
+            Some(reply) => reply["released"].as_bool().unwrap_or(false),
+            None => release_one(None, &lead_dir, name, &id(dir)),
+        },
+        None => release_one(None, &lead_dir, name, &id(dir)),
+    };
     let state = if released { "released" } else { "not held" };
     let mut v = json!({"ok": true, "name": name, "state": state, "owner": lead_id});
     if !json {
@@ -176,7 +260,15 @@ pub(super) fn release_cmd(dir: &Path, name: &str, json: bool) -> io::Result<Valu
     Ok(v)
 }
 
-fn release_one(lead_dir: &Path, name: &str, holder: &str) -> bool {
+/// Releases `holder`'s turn on `lead_dir`'s preview `name`. When `only_stale` is `Some(data)`,
+/// rechecks under the lease lock that the turn is no longer live before removing it, so delayed
+/// cleanup from an ended turn can never drop a newer turn's lease.
+pub(super) fn release_one(
+    only_stale: Option<&Path>,
+    lead_dir: &Path,
+    name: &str,
+    holder: &str,
+) -> bool {
     let at = core::background::tmp(lead_dir).join("previews");
     let tpath = turn_path(&at, name);
     if !tpath.exists() {
@@ -185,18 +277,29 @@ fn release_one(lead_dir: &Path, name: &str, holder: &str) -> bool {
     let Ok(_guard) = lock_turn(&at, name) else {
         return false;
     };
-    if read_turn(&tpath).is_some_and(|t| t.holder == holder) {
+    if let Some(t) = read_turn(&tpath)
+        && t.holder == holder
+    {
+        if let Some(data) = only_stale
+            && live_at(&at, name).is_some_and(|p| alive(data, &p, &t))
+        {
+            return false;
+        }
         return fs::remove_file(&tpath).is_ok();
     }
     false
 }
 
-/// Releases every shared-preview turn held by `dir` on its lead's previews (never stops or deletes
-/// the lead's preview or data).
-pub(crate) fn release_held(dir: &Path) {
+fn release_all(dir: &Path, only_stale: bool) {
     let Some((lead_dir, _)) = root_of(dir) else {
         return;
     };
+    let data = only_stale
+        .then(|| dir.parent().and_then(Path::parent))
+        .flatten();
+    if only_stale && data.is_none() {
+        return;
+    }
     let me = id(dir);
     let at = core::background::tmp(&lead_dir).join("previews");
     for entry in fs::read_dir(&at).into_iter().flatten().flatten() {
@@ -204,13 +307,25 @@ pub(crate) fn release_held(dir: &Path) {
         if path.extension().is_some_and(|x| x == "turn")
             && let Some(name) = path.file_stem().and_then(|s| s.to_str())
         {
-            let _ = release_one(&lead_dir, name, &me);
+            let _ = release_one(data, &lead_dir, name, &me);
         }
     }
 }
 
-/// Fast daemon-pass check: whether `wid` currently appears as holder of any lead preview turn.
-pub(crate) fn holds_shared(data: &Path, wid: &str) -> bool {
+/// Releases every shared-preview turn held by `dir` on its lead's previews (never stops or deletes
+/// the lead's preview or data). Used for explicit worker stop, archive, and delete.
+pub(crate) fn release_held(dir: &Path) {
+    release_all(dir, false);
+}
+
+/// Releases only shared-preview turns held by `dir` whose lease is no longer live, rechecked under
+/// each lease lock. Used by background cleanup after a finished worker row.
+pub(crate) fn release_stale(dir: &Path) {
+    release_all(dir, true);
+}
+
+/// Daemon-pass check: whether `wid` appears as holder of any stale lead preview turn.
+pub(crate) fn holds_stale(data: &Path, wid: &str) -> bool {
     let Some((lead_dir, _)) = root_of(&core::session_dir(data, wid)) else {
         return false;
     };
@@ -221,8 +336,15 @@ pub(crate) fn holds_shared(data: &Path, wid: &str) -> bool {
         .flatten()
         .any(|e| {
             let p = e.path();
-            p.extension().is_some_and(|x| x == "turn")
-                && read_turn(&p).is_some_and(|t| t.holder == wid)
+            if !p.extension().is_some_and(|x| x == "turn") {
+                return false;
+            }
+            let Some(name) = p.file_stem().and_then(|s| s.to_str()) else {
+                return false;
+            };
+            read_turn(&p).is_some_and(|t| {
+                t.holder == wid && !live_at(&at, name).is_some_and(|pr| alive(data, &pr, &t))
+            })
         })
 }
 

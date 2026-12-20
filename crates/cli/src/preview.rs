@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 pub(crate) use copy::end_all;
 pub(crate) use pages::serves;
-pub(crate) use share::{holds_shared, release_held};
+pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 use pages::url;
 
 pub const HELP: &str = "brigadier preview [--all] [--json]
@@ -113,12 +113,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         return Ok(v);
     }
     let name = flags.first().filter(|n| !n.starts_with('-'));
-    let valid = |n: &&String| {
-        n.len() <= 40
-            && n.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    };
-    let Some(name) = name.filter(valid) else {
+    let Some(name) = name.filter(|n| valid_name(n.as_str())) else {
         return Err(io::Error::other(
             "Name it: `brigadier preview <name> -- <command>`, a name of letters, digits, - and _.",
         ));
@@ -285,6 +280,12 @@ fn read(path: &Path) -> Option<Preview> {
 
 fn id(dir: &Path) -> String {
     (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
+
+pub(super) fn valid_name(n: &str) -> bool {
+    n.len() <= 40
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Its last port if still free, else the first free one of the session's block (`BRIGADIER_PORT`

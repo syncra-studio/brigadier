@@ -130,7 +130,7 @@ pub(super) fn failed_start(dir: &Path, data: &Path, record: &Path, fresh: bool) 
 /// Ends the session's previews as its task ends, each one not being started or stopped now, and
 /// deletes their data.
 pub(crate) fn end_all(dir: &Path) {
-    super::share::release_held(dir);
+    super::share::release_stale(dir);
     let at = core::background::tmp(dir).join("previews");
     let records = (fs::read_dir(&at).into_iter().flatten().flatten())
         .map(|e| e.path())

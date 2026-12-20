@@ -6,13 +6,14 @@
 
 mod turn;
 
-pub(crate) use turn::{holds_shared, release_held};
+pub(crate) use turn::{holds_stale, release_held, release_stale};
 pub(super) use turn::{active_holder, clear_turn, note_holder};
 
-use super::{Preview, all, group, id, read, url};
+use super::{Preview, all, group, id, read, url, valid_name};
 use brigadier_core as core;
-use brigadier_frames::lock_held;
+use brigadier_frames::{lock_held, procs};
 use serde_json::{Value, json};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -109,9 +110,14 @@ pub(super) fn intercept(
         }
         return turn::release_cmd(dir, name, json).map(Some);
     }
+    let stop = has("--stop");
     // If this session already owns a live preview with this name, let it manage its own.
+    // On `--stop`, also let it clean up its own exited record or data folder without touching the lead.
     let own_at = core::background::tmp(dir).join("previews");
-    if live_at(&own_at, name).is_some() {
+    let own_leftover = stop
+        && (fs::symlink_metadata(own_at.join(format!("{name}.json"))).is_ok()
+            || fs::symlink_metadata(own_at.join(format!("{name}.data"))).is_ok());
+    if live_at(&own_at, name).is_some() || own_leftover {
         return Ok(None);
     }
     let Some((lead_dir, lead_id)) = task_lead(dir) else {
@@ -123,10 +129,85 @@ pub(super) fn intercept(
         &lead_id,
         name,
         command,
-        has("--stop"),
+        stop,
         has("--restart"),
         json,
     )
+}
+
+/// Daemon-side shared preview lease ops (`--acquire` / `--release`) for authenticated agent `me`.
+/// Never starts, stops, or restarts a preview process or runs commands in the daemon.
+pub(crate) fn daemon(data: &Path, me: &str, args: &[String]) -> Value {
+    let err = |msg: &str| json!({"ok": false, "error": msg});
+    let (op, name, rest) = match args {
+        [_, op, name, rest @ ..] if matches!(op.as_str(), "--acquire" | "--release") => {
+            (op.as_str(), name.as_str(), rest)
+        }
+        _ => {
+            return crate::agent::refuse(
+                "`brigadier preview` runs in your shell, not via this request.",
+            );
+        }
+    };
+    if !valid_name(name) {
+        return err(
+            "Name it: `brigadier preview <name> -- <command>`, a name of letters, digits, - and _.",
+        );
+    }
+    let dir = core::session_dir(data, me);
+    if !dir.join("session.json").exists() {
+        return err("Unknown session.");
+    }
+    match op {
+        "--release" => {
+            if !rest.is_empty() {
+                return crate::agent::refuse("Unexpected arguments for `preview --release`.");
+            }
+            let Some((lead_dir, lead_id)) = root_of(&dir) else {
+                return json!({"ok": true, "released": false, "owner": Value::Null});
+            };
+            let released = turn::release_one(None, &lead_dir, name, me);
+            json!({"ok": true, "released": released, "owner": lead_id})
+        }
+        "--acquire" => {
+            let shell = match rest {
+                [] => None,
+                [flag, val] if flag == "--shell" => {
+                    let Some((pid, start)) = val
+                        .split_once(':')
+                        .and_then(|(p, s)| Some((p.parse::<i32>().ok()?, s.parse::<u64>().ok()?)))
+                        .filter(|&(pid, _)| pid > 1)
+                    else {
+                        return crate::agent::refuse("Invalid shell info.");
+                    };
+                    let all = procs::all();
+                    procs::same_in(&all, pid, start).map(|_| (pid, start))
+                }
+                _ => return crate::agent::refuse("Unexpected arguments for `preview --acquire`."),
+            };
+            let own_at = core::background::tmp(&dir).join("previews");
+            if live_at(&own_at, name).is_some() {
+                return err("You already own a live preview with that name.");
+            }
+            let Some((lead_dir, lead_id)) = task_lead(&dir) else {
+                return err("No shared lead preview applies to this session.");
+            };
+            match wait_lead_ready(&lead_dir, name) {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    return err(&format!(
+                        "{lead_id}'s {name} is not running. Ask your lead (`brigadier send {lead_id} \"…\"`) to start it."
+                    ));
+                }
+                Err(e) => return err(&e.to_string()),
+            }
+            match turn::acquire_local(data, &dir, &lead_dir, &lead_id, name, shell) {
+                Ok(p) => json!({"ok": true, "preview": p, "owner": lead_id}),
+                Err(e) => err(&e.to_string()),
+            }
+        }
+        _ => unreachable!(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -157,15 +238,9 @@ fn use_lead(
         let p = turn::acquire(data, dir, lead_dir, lead_id, name)?;
         return Ok(Some(borrowed_answer(name, &p, lead_id, &id(dir), command, json)));
     }
-    // Lead has no live preview under `name`.
+    // Lead has no live preview under `name`. Any worker-owned record or data was already handled
+    // before entering `use_lead`.
     if stop {
-        let own_at = core::background::tmp(dir).join("previews");
-        let own_exists = own_at.join(format!("{name}.json")).exists()
-            || own_at.join(format!("{name}.data")).exists();
-        if own_exists {
-            // Let `--stop` clean up the worker's own stopped leftover without touching the lead.
-            return Ok(None);
-        }
         let mut v = json!({"ok": true, "name": name, "state": "not running"});
         if !json {
             v["text"] = format!("{name}: not running.").into();
