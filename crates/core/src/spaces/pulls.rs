@@ -138,7 +138,16 @@ impl PullFolderPrefs {
     /// in `app/shared/live-folders.ts`.
     pub fn queries_with(&self, repos: &[String], allow_unscoped: bool) -> Vec<String> {
         let extra = self.query.trim();
-        if repos.is_empty()
+        let mut unique_repos: Vec<&str> = Vec::with_capacity(repos.len());
+        for repo in repos {
+            if !unique_repos
+                .iter()
+                .any(|seen| seen.eq_ignore_ascii_case(repo))
+            {
+                unique_repos.push(repo.as_str());
+            }
+        }
+        if unique_repos.is_empty()
             && !(allow_unscoped && (self.filter != PullFilter::All || !extra.is_empty()))
         {
             return Vec::new();
@@ -170,7 +179,7 @@ impl PullFolderPrefs {
                 if !drafts.is_empty() {
                     parts.push(drafts.into());
                 }
-                for repo in repos {
+                for repo in &unique_repos {
                     parts.push(format!("repo:{repo}"));
                 }
                 if !extra.is_empty() {
