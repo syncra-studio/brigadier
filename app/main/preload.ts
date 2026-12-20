@@ -44,9 +44,9 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("menu", heard);
   },
   onScrollWheel: (
-    listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+    listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number; pages: boolean }) => void,
   ) => {
-    const heard = (_event: unknown, raw: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => {
+    const heard = (_event: unknown, raw: Parameters<typeof listener>[0]) => {
       const zoom = webFrame.getZoomFactor() || 1;
       listener(zoom === 1 ? raw : { ...raw, x: raw.x / zoom, y: raw.y / zoom });
     };

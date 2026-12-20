@@ -58,7 +58,7 @@ declare global {
       recovered?(): Promise<boolean>;
       /** Native macOS NSEventMaskScrollWheel stream (crates/panel): phase, momentumPhase, deltas, timestamp and viewport coordinates. */
       onScrollWheel?(
-        listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+        listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number; pages: boolean }) => void,
       ): () => void;
       closesTab(on: boolean): void;
       /** Whether the app menu's key shortcuts are off for this page (while a press is recorded), or only the device card's ("device"). */
