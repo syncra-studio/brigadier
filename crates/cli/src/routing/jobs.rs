@@ -9,6 +9,8 @@ mod migrate;
 mod quick;
 pub(super) use migrate::{after_entries, chain_entries, legacy_entries, migrated_legacy};
 pub(super) use quick::{instructions_of, job_of, limits};
+mod rank;
+pub(super) mod scores;
 
 /// Stable IDs for built-in jobs so renames, retries, failover, and UI state stay intact.
 pub(crate) const CODE_ID: &str = "code";
@@ -120,84 +122,12 @@ pub(super) fn default_of(groups: &[Value], agent: Option<&str>) -> Option<Value>
     Some(json!({"agent": g["provider"], "model": m["id"], "effort": null}))
 }
 
-/// For enabled adapters that declare no static seeds (e.g. dynamic multi-vendor catalogs), picks
-/// their cheap model for `quick` and their default model for other seeded jobs at Auto effort.
-fn unseeded_entry(groups: &[Value], job_id: &str, a: &dyn adapters::Adapter) -> Option<Value> {
-    if !a.seeds().is_empty() {
-        return None;
-    }
-    let g = groups.iter().find(|g| g["provider"] == a.name())?;
-    let ms = g["models"].as_array().filter(|m| !m.is_empty())?;
-    if job_id == QUICK_ID {
-        let infos: Vec<adapters::ModelInfo> = ms
-            .iter()
-            .map(|m| adapters::ModelInfo {
-                id: str_of(m, "id").into(),
-                name: str_of(m, "name").into(),
-                local: m["local"] == true,
-                cost: m["cost"].as_f64(),
-                legacy: m["legacy"] == true,
-                ..Default::default()
-            })
-            .collect();
-        if let Some(id) = a.cheap(None, &infos)
-            && model_of(groups, a.name(), &id).is_some()
-        {
-            return Some(json!({"agent": a.name(), "model": id, "effort": null}));
-        }
-    }
-    default_of(groups, Some(a.name()))
-}
-
-/// The default jobs: each adapter's ranked seeds its CLI lists, then unseeded adapters, all at Auto.
+/// The default jobs: ranked from cached public benchmark scores matched to live catalogs,
+/// falling back to adapter defaults or fast/cheap capabilities offline or when unmeasured.
 pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
     (SEEDED.iter())
         .map(|(job_id, name, line)| {
-            let seed_id = if *job_id == ORCHESTRATE_ID
-                && !adapters::all()
-                    .into_iter()
-                    .any(|a| a.seeds().iter().any(|(jid, ..)| *jid == ORCHESTRATE_ID))
-            {
-                CODE_ID
-            } else {
-                *job_id
-            };
-            let mut ranked: Vec<(u8, usize, Value)> = (adapters::all().into_iter())
-                .enumerate()
-                .flat_map(|(ai, a)| {
-                    a.seeds()
-                        .iter()
-                        .filter(move |(jid, ..)| *jid == seed_id)
-                        .filter_map(move |(_, id, effort, rank)| {
-                            let now = renamed::renamed(&Value::Null, groups, a.name(), id);
-                            let id = now.as_deref().unwrap_or(id);
-                            let m = model_of(groups, a.name(), id)?;
-                            let has = |e: &&str| {
-                                (m["efforts"].as_array().into_iter().flatten()).any(|x| x == e)
-                            };
-                            let entry = json!({
-                                "agent": a.name(),
-                                "model": id,
-                                "effort": effort.filter(has)
-                            });
-                            Some((*rank, ai, entry))
-                        })
-                })
-                .collect();
-            ranked.sort_by_key(|(rank, ai, _)| (*rank, *ai));
-            let mut entries: Vec<Value> = ranked.into_iter().map(|(_, _, e)| e).collect();
-            for a in adapters::all() {
-                if let Some(e) = unseeded_entry(groups, job_id, a)
-                    && !entries
-                        .iter()
-                        .any(|x| x["agent"] == e["agent"] && x["model"] == e["model"])
-                {
-                    entries.push(e);
-                }
-            }
-            if entries.is_empty() {
-                entries.extend(default_of(groups, None));
-            }
+            let entries = rank::rank_job(groups, job_id);
             json!({
                 "id": job_id,
                 "name": name,
@@ -297,8 +227,9 @@ pub(super) fn of(saved: &Value, groups: &[Value]) -> Vec<Value> {
     jobs
 }
 
-/// Model IDs of `agent` referenced by saved jobs, seeds (before first save), or Git writer.
+/// Model IDs of `agent` referenced by saved jobs, carried rows, static seeds, or Git writer.
 pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
+    scores::use_dir(data);
     let saved = read(&data.join(FILE));
     let mut ids: Vec<String> = if saved["jobs"].is_array() {
         all(&saved, &[])
@@ -308,9 +239,15 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
             .map(|e| str_of(e, "model").to_string())
             .collect()
     } else {
-        adapters::get(agent)
-            .map(|a| a.seeds().iter().map(|s| s.1.to_string()).collect())
-            .unwrap_or_default()
+        let carried = (CARRIED.iter())
+            .filter_map(|(key, ..)| saved["rows"][key].as_array())
+            .flatten()
+            .filter(|e| e["agent"] == agent)
+            .map(|e| str_of(e, "model").to_string());
+        let seeded = adapters::get(agent)
+            .into_iter()
+            .flat_map(|a| a.seeds().iter().map(|s| s.1.to_string()));
+        carried.chain(seeded).collect()
     };
     if saved["images"]["agent"] == agent {
         ids.push(str_of(&saved["images"], "model").into());
@@ -412,27 +349,10 @@ pub(super) fn refusal(jobs: &[Value]) -> String {
     )
 }
 
-/// Seeds the Images job from image-capable models, `draws_first()` leading.
+/// Seeds the Images job from image-capable models: direct `text_to_image` score first, else
+/// capability fallback (`draws_first()` leading), keeping any saved legacy pick first.
 fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
-    let all = groups.iter().flat_map(|g| {
-        (g["models"].as_array().into_iter().flatten())
-            .filter(|m| m["draws"] == true)
-            .map(|m| json!({"agent": g["provider"], "model": m["id"], "effort": null}))
-    });
-    let first = json!({"agent": first["agent"], "model": first["model"], "effort": null});
-    let mut list: Vec<Value> = all.collect();
-    let leads = |e: &Value| adapters::get(str_of(e, "agent")).is_some_and(|a| a.draws_first());
-    list.sort_by_key(|e| !leads(e));
-    let mut agents = vec![];
-    list.retain(|e| {
-        let new = !agents.contains(&e["agent"]);
-        agents.push(e["agent"].clone());
-        new && *e != first
-    });
-    if first["model"].as_str().is_some_and(|m| !m.is_empty()) {
-        list.insert(0, first);
-    }
-    list
+    rank::rank_drawing(groups, first)
 }
 
 pub(super) use super::words::{and, one_model, reasons};

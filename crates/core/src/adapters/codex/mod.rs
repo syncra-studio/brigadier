@@ -2,7 +2,7 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Seed, Timing, base_env, cli_home, probe_as, s, version,
+    Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -33,16 +33,6 @@ impl Adapter for Codex {
     }
     fn label(&self) -> &'static str {
         "Codex"
-    }
-    fn seeds(&self) -> &'static [Seed] {
-        &[
-            ("code", "gptsol", None, 20),
-            ("debug", "gptsol", None, 30),
-            ("web", "gptterra", None, 20),
-            ("drive", "gptterra", None, 20),
-            ("quick", "gptluna", None, 20),
-            ("review", "gptsol", None, 20),
-        ]
     }
 
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
