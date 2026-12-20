@@ -14,13 +14,13 @@ brigadier mockup built <localhost address>
 
 The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Never for a small fix.
 
-start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them, and what they say shows in the user's chat without waking you.
+start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
 list: the board as it stands, each frame with its agent and pins.
 tell: gives one frame's designer or builder, or every designer, the user's change in your words.
-look: a frame's picture, to read.
+look: a frame's picture, to read. It is how you see any page on the board: never `brigadier browser` or `brigadier show` for them, which open tabs in front of the user.
 add, drop: one more direction with its own designer, or one gone with its designer.
 stop: stops every agent on the board.
-built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` once its dev server is up, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
+built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once, its brief as it stands. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` with the real screen it changes, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
 
 The user talks to you on the board: its chat is this chat. What they ask decides what you do:
 - A question (\"which one do you recommend?\"): answer it yourself, from `list` and `look`. Never tell a designer, so no page is redrawn for it.
@@ -69,7 +69,7 @@ The brief:
 
 How:
 1. {page}
-2. Plan first, before you read any code: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3. The frame shows one screen, {w}×{h}, like the real app's window: the sections are the parts of that one screen, all in sight at once (its nav, its header, its list), never other screens or states stacked below. What is longer scrolls inside its own part. Other states open on a real click.
+2. Plan first, before you read any code: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3. The frame shows one screen, {w}×{h}, like the real app's window. Your page is that screen itself: it fills the frame edge to edge and resizes with it, with no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it. The sections are the parts of that one screen, all in sight at once (its nav, its header, its list), never other screens or states stacked below. What is longer scrolls inside its own part. Other states open on a real click.
 3. At once, still before you read any code: sketch the whole screen in index.html in one quick edit, under 60 lines of plain HTML: boxes in their places with the real words, one element with an id per section. The user sees your idea in the first seconds.
 4. Then one section at a time, in order: `brigadier mockup section \"<section>\"`, and at once fill its box in the sketch with its real words and rows, one quick edit of plain HTML. Then read only what that section needs and swap in the app's real components (mounted into that element, over the sketch), in small edits that each leave the page working. Never the whole page at once: the user watches it fill in. A component whose file pulls in the rest of the app breaks the page (`Cannot access … before initialization`): draw that one yourself with its classes.
 5. To see your page as the user does: `brigadier mockup look`. Read the picture it names. Fix what you didn't mean. The board tells you when the page breaks, so look once per section at most, and write no test scripts or browsers of your own: the user plays the page.
@@ -79,7 +79,7 @@ Never use `brigadier browser` or `brigadier show`: they open tabs in front of th
 
 The user's changes come to you while you work, from them or through the lead. They name elements as [name `selector` in frame]. A comment pin comes with its number: change the page, then `brigadier mockup resolve <n> \"<what you changed>\"`. After each change run `brigadier mockup done` again.
 
-Your last message each time shows as one line in the user's chat, under your name: one short plain sentence on what you drew or changed. Don't commit.",
+End each turn with one short plain sentence on what you drew or changed. Don't commit.",
         level(lvl)
     )
 }
@@ -93,6 +93,6 @@ pub(super) fn reviewer(name: &str, mockup: &str, picture: &str, built: &str) -> 
 2. Compare them: layout, words, components, colours, spacing, states. Only what differs from the mockup counts, never your own taste.
 3. Pin each difference on the build where it shows: `brigadier mockup finding \"<x>,<y>|<what differs>\"`, x,y on the build's page. Add --el \"<selector>\" when you know the element.
 
-Never use `brigadier browser` or `brigadier show`. Change no files. Your last message shows as one line in the user's chat: one short plain sentence on how close the build is."
+If the build's picture isn't the screen (a splash, a loading or error page), pin nothing and say so. Never use `brigadier browser` or `brigadier show`. Change no files. End with one short plain sentence on how close the build is."
     )
 }

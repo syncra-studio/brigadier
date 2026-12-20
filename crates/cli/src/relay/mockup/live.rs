@@ -213,31 +213,41 @@ fn up(
     Some((url?.trim_end_matches('/').to_string(), log))
 }
 
-/// The builder's own app live in the Built frame from its start, where Vite serves it: whether its
-/// server is coming up, as its preview `web`.
-pub(super) fn build(data: &Path, owner: &str, me: &str) -> bool {
-    let Ok(spec) = core::load(data, me) else {
-        return false;
-    };
+/// The builder's dev server, where Vite serves its app, started as its preview `web`: its fixtures
+/// folder, out of git, else None. The Built frame shows only what the builder gives it, never the
+/// server's root (an app that needs its shell draws a splash there); until then its line says
+/// how far the build is.
+pub(super) fn build(data: &Path, owner: &str, me: &str) -> Option<PathBuf> {
+    let spec = core::load(data, me).ok()?;
     let cwd = PathBuf::from(&spec.cwd);
-    let app = setup::app(&spec.dir, &cwd);
-    let Some(app) = app.filter(|a| a.kit.split(", ").any(|k| k == "vite")) else {
-        return false;
-    };
-    let (dir, mine) = (core::session_dir(data, owner), core::session_dir(data, me));
-    std::thread::spawn(move || {
-        let Some((base, _)) = up(&mine, "web", (&cwd, &app.root, &app.root)) else {
-            return;
-        };
+    let app = setup::app(&spec.dir, &cwd).filter(|a| a.kit.split(", ").any(|k| k == "vite"))?;
+    let made = setup::make(&cwd, &app.root, Some(&app)).ok()?;
+    let fixtures = PathBuf::from(made["fixtures"].as_str()?);
+    let (dir, mine, me) = (
+        core::session_dir(data, owner),
+        core::session_dir(data, me),
+        me.to_string(),
+    );
+    let step = move |line: &str| {
         let _ = board::update(&dir, |b| {
             let f = (b.frames.iter_mut().rev())
                 .find(|f| f.kind == "built" && f.url.is_empty())
                 .ok_or("")?;
-            (f.url, f.at) = (format!("{base}/"), now_ms());
+            f.step = Some(line.into());
+            if let Some(a) = b.agent_mut(&me) {
+                a.line = line.into();
+            }
             Ok(())
         });
-    });
-    true
+    };
+    step("Starting the app's dev server");
+    std::thread::spawn(
+        move || match up(&mine, "web", (&cwd, &app.root, &app.root)) {
+            Some(_) => step("Waiting for the screen it builds"),
+            None => step("The app's dev server didn't start"),
+        },
+    );
+    Some(fixtures)
 }
 
 /// Starts the shared server and, once it answers, points each frame still on its starter at its
