@@ -135,16 +135,20 @@ const DRAG_PX = 5;
 function ToolRail() {
   const session = useSession();
   const tool = useView((view) => view.tool);
+  // In play the same rail stays in its place: Hand uses the page, Select picks from it.
+  const play = useView((view) => view.play);
+  const on = play ? (play.pick ? "select" : "hand") : tool;
+  const set = (id: typeof tool) => setView(session, play ? (view) => ({ play: view.play && { ...view.play, pick: id === "select" } }) : { tool: id });
   const item = (id: typeof tool, icon: ReactNode, label: string, key: string) => (
-    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => setView(session, { tool: id })} className={cx("tool-btn cursor-pointer", tool === id && "tool-on")}>
+    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => set(id)} className={cx("tool-btn cursor-pointer", on === id && "tool-on")}>
       {icon}
     </button>
   );
   return (
-    <div className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
-      {item("hand", <HandRaised />, "Hand", "H")}
-      {item("select", <Cursor />, "Select", "V")}
-      {item("comment", <Comment />, "Comment", "C")}
+    <div data-tools className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
+      {item("hand", <HandRaised />, play ? "Use the page" : "Hand", "H")}
+      {item("select", <Cursor />, play ? "Pick" : "Select", "V")}
+      {!play && item("comment", <Comment />, "Comment", "C")}
     </div>
   );
 }
@@ -375,7 +379,7 @@ function Canvas({ active }: { active: boolean }) {
   };
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
-    // In play the stage's only part to press is the dark edge around the page: back to the canvas, unless a menu is open.
+    // In play the stage's only part to press is the dark stage around the page: back to the canvas, unless a menu is open.
     if (play) {
       if (e.button === 0 && !(e.target as Element).closest(".frame-box") && !document.querySelector(OVERLAYS)) closePlay(session);
       return;
@@ -440,7 +444,7 @@ function Canvas({ active }: { active: boolean }) {
         ref={stage}
         className={cx(
           "board-stage absolute inset-0 bg-mockup-stage",
-          play ? "cursor-pointer" : pan ? (dragging ? "cursor-grabbing" : "cursor-grab") : tool === "comment" && "cursor-crosshair",
+          play ? "cursor-zoom-out" : pan ? (dragging ? "cursor-grabbing" : "cursor-grab") : tool === "comment" && "cursor-crosshair",
         )}
         data-playing={!!play || undefined}
         onPointerDown={onPointerDown}
