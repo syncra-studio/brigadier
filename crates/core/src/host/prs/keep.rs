@@ -15,11 +15,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
+use times::{
+    full_read_after, note_full_read, note_row_fetched, protect_newer_checks, row_fetched_times,
+    same_head, take_checks_read,
+};
+
+mod times;
 
 /// Start time of an in-flight `read_for` call so `keep` can reject late writes after a newer read.
 static STARTED: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
-/// Last `(row_at, checks_at)` fetch timestamps (ms) per `(session_dir, canonical_row_ref)`.
-static ROW_FETCHED: Mutex<BTreeMap<(PathBuf, String), (u64, u64)>> = Mutex::new(BTreeMap::new());
 /// Recently re-checked closed PRs and unresolved keys, avoiding repeated polls without rewriting disk.
 static CLOSED_CHECKED: Mutex<BTreeMap<(PathBuf, String, Key), Instant>> =
     Mutex::new(BTreeMap::new());
@@ -169,7 +173,11 @@ impl Pr {
             .filter(|_| has_checks)
             .map(|c| c.max(started_ms));
         let fresh_checks = has_checks.then(|| checks_ms.unwrap_or(started_ms));
+        // A newer whole read of this branch that left it out outranks this one.
+        let newer_full =
+            full_read_after(&self.dir, &scope_key(repo, false), &self.branch, started_ms);
         let can_add = mine
+            && !newer_full
             && fresh["state"] == "open"
             && row_key_for_repo(&fresh, repo, self.chat()).is_some_and(|(r, _)| r.is_none());
         let init_new = |row: &mut Value| {
@@ -293,6 +301,10 @@ impl Pr {
                     .filter(in_scope)
                     .map(|mut row| {
                         let key = row_ref(&row, repo);
+                        let checks_at = key
+                            .as_ref()
+                            .map_or(started_ms, |k| take_checks_read(&self.dir, k));
+                        let checks_at = checks_at.max(started_ms);
                         let was = key.as_ref().and_then(|k| previous.get(k)).copied();
                         let (was_fetched, was_checks) =
                             was.map_or((None, None), |w| row_fetched_times(&self.dir, w, repo));
@@ -302,7 +314,7 @@ impl Pr {
                             return was.clone();
                         }
                         let kept_checks = was.is_some_and(|w| {
-                            protect_newer_checks(w, &mut row, was_checks, started_ms)
+                            protect_newer_checks(w, &mut row, was_checks, checks_at)
                         });
                         preserve_checks(was, &mut row);
                         if let Some(was) = was
@@ -313,13 +325,16 @@ impl Pr {
                         }
                         if !unchanged && let Some(rref) = key {
                             let c_at =
-                                (!kept_checks && !row["failed"].is_null()).then_some(started_ms);
+                                (!kept_checks && !row["failed"].is_null()).then_some(checks_at);
                             note_row_fetched(&self.dir, &rref, Some(started_ms), c_at);
                         }
                         row
                     })
                     .collect();
                 sort(&mut rows);
+                if let (None, false, Some(s)) = (&error, unchanged, &scope) {
+                    note_full_read(&self.dir, s, &self.branch, started_ms);
+                }
                 let ok_at = if error.is_none() {
                     let prev = same_repo
                         .then(|| old["okAt"].as_u64())
@@ -415,54 +430,6 @@ pub(super) fn take_started(dir: &Path) -> Option<u64> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(dir)
-}
-
-fn row_fetched_times(dir: &Path, row: &Value, repo: Option<&Repo>) -> (Option<u64>, Option<u64>) {
-    let (mr, mc) = row_ref(row, repo)
-        .and_then(|r| {
-            ROW_FETCHED
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(&(dir.to_path_buf(), r))
-                .copied()
-        })
-        .unwrap_or((0, 0));
-    let row_at = (mr > 0).then_some(mr).max(row["viewedAtMs"].as_u64());
-    (row_at, (mc > 0).then_some(mc).max(row_at))
-}
-
-fn same_head(a: &Value, b: &Value) -> bool {
-    matches!(a["head"].as_str(), Some(h) if !h.is_empty() && b["head"].as_str() == Some(h))
-}
-
-fn protect_newer_checks(was: &Value, fresh: &mut Value, was_c: Option<u64>, fresh_c: u64) -> bool {
-    let keep = fresh["state"] == "open"
-        && was["state"] == "open"
-        && same_head(was, fresh)
-        && !was["failed"].is_null()
-        && was_c.is_some_and(|f| f > fresh_c);
-    if keep {
-        fresh["failed"] = Value::Null;
-    }
-    keep
-}
-
-fn note_row_fetched(dir: &Path, rref: &str, row_at: Option<u64>, checks_at: Option<u64>) {
-    let Some(at) = row_at.max(checks_at) else {
-        return;
-    };
-    let mut map = ROW_FETCHED.lock().unwrap_or_else(|e| e.into_inner());
-    let entry = (dir.to_path_buf(), rref.to_string());
-    if map.len() >= MAX_MEM_CACHE && !map.contains_key(&entry) {
-        let cutoff = at.saturating_sub(CLOSED_RECHECK_MS);
-        map.retain(|_, (r, c)| (*r).max(*c) >= cutoff);
-        if map.len() >= MAX_MEM_CACHE {
-            map.clear();
-        }
-    }
-    let slot = map.entry(entry).or_insert((0, 0));
-    slot.0 = slot.0.max(row_at.unwrap_or(0));
-    slot.1 = slot.1.max(checks_at.unwrap_or(0));
 }
 
 pub(super) fn is_recent_closed(dir: &Path, scope: &str, key: &Key, kept: &Value, now: u64) -> bool {
