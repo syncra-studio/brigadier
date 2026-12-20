@@ -7,6 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Check, Play, Reload, Warning, X } from "../icons";
 import { act } from "./acts";
+import { stageEl } from "./engine";
 import { agentOf, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
 import { findIn, pageName, seenRect } from "./page";
 
@@ -145,6 +146,12 @@ function Draft() {
   const draft = useView((view) => view.draft)!;
   const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
   const [text, setText] = useState("");
+  const pop = useRef<HTMLDivElement>(null);
+  // Near the canvas's right edge it opens to the pin's left, so it's never cut off.
+  useLayoutEffect(() => {
+    const edge = stageEl()?.getBoundingClientRect().right ?? Infinity;
+    pop.current?.toggleAttribute("data-left", pop.current.getBoundingClientRect().right > edge);
+  }, []);
   const drop = () => setView(session, { draft: null });
   const send = () => {
     if (!text.trim()) return;
@@ -154,7 +161,7 @@ function Draft() {
   return (
     <Anchor x={draft.x} y={draft.y}>
       <div className="comment-pin">{next}</div>
-      <div className="pin-pop glass">
+      <div ref={pop} className="pin-pop glass">
         <textarea
           autoFocus
           value={text}

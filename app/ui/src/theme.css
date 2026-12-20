@@ -4865,6 +4865,10 @@
   border-radius: var(--radius-overlay);
   animation: msg-in 180ms ease-out both;
 }
+.pin-pop[data-left] {
+  left: auto;
+  right: 32px;
+}
 .compare-pop {
   width: 360px;
   box-shadow: var(--shadow-mockup-control);
