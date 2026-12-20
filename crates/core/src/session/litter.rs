@@ -102,6 +102,7 @@ pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
 /// as git has it, no session but it in there.
 pub fn freeable(data: &Path, spec: &Spec) -> bool {
     let clean = (worktrees::command(Path::new(&spec.cwd)))
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["status", "--porcelain", "--untracked-files=all"])
         .output()
         .is_ok_and(|o| o.status.success() && o.stdout.is_empty());
