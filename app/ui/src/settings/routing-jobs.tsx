@@ -11,6 +11,7 @@ import {
   MAX_JOBS,
   type Now,
   type NowJob,
+  ORCHESTRATE_ID,
   REVIEW_ID,
   ROUTING_ROWS,
 } from "../../../shared/routing";
@@ -27,7 +28,7 @@ import { SettingsSection } from "./parts";
 import { JobBlock, JobEditor } from "./routing-job";
 import { OrderList } from "./routing-order";
 
-const BLANK: Job = { id: "", name: "", for: "", entries: [] };
+const BLANK: Job = { id: "", name: "", for: "", instructions: "", entries: [] };
 
 /** Picks a sensible starter model for a 1-click template from the user's enabled models. */
 function defaultEntry(groups: ModelGroup[]) {
@@ -247,6 +248,8 @@ export function Jobs({
           {systemJobs.map((job) => {
             const isReview = job.id === REVIEW_ID;
             const isImages = job.id === IMAGES_ID;
+            const editingSystem = editing === job.id;
+            const systemError = errorFor(job.id);
             return (
               <JobBlock
                 key={job.id}
@@ -257,7 +260,8 @@ export function Jobs({
                 setting={isReview ? ROUTING_ROWS.review.label : isImages ? ROUTING_ROWS.images.label : undefined}
                 now={now?.[job.name]}
                 groups={groups}
-                editing={false}
+                editing={editingSystem}
+                onCloseEdit={() => onEditing(null)}
                 headerAction={
                   isReview ? (
                     <span onClick={(event) => event.stopPropagation()}>
@@ -267,10 +271,37 @@ export function Jobs({
                 }
               >
                 <div className="flex flex-col gap-1.5 ps-11.5 pe-4 pt-1 pb-3.5">
-                  <span className="font-mono text-2xs font-medium tracking-wide text-quiet-foreground uppercase">
-                    {isReview ? "Picks the first model on another company than the author" : "Image-generating models only"}
-                  </span>
-                  <ErrorLine error={errorFor(isReview ? "review" : job.id)} />
+                  {editingSystem ? (
+                    <JobEditor
+                      key={job.id}
+                      job={job}
+                      instructionsOnly
+                      error={systemError}
+                      busy={busy}
+                      onCommit={(next) => void saveEdit(job.id, next)}
+                      onCancel={() => onEditing(null)}
+                    />
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-3 pt-0.5">
+                        <span className="font-mono text-2xs font-medium tracking-wide text-quiet-foreground uppercase">
+                          {isReview ? "Picks the first model on another company than the author" : "Image-generating models only"}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => {
+                            onDraft(null);
+                            onEditing(job.id);
+                          }}
+                        >
+                          Edit instructions
+                        </Button>
+                      </div>
+                      {job.instructions?.trim() && <p className="line-clamp-2 text-xs text-muted-foreground">{job.instructions}</p>}
+                      <ErrorLine error={systemError} />
+                    </>
+                  )}
                   <OrderList
                     title={job.name}
                     order={job.entries}
@@ -337,11 +368,12 @@ function SortableJobBlock({
 }) {
   const { ref, handleRef, isDragging } = useSortable({ id: `job:${job.id}`, index, disabled: count < 2 });
   const custom = !fixedReason(job);
+  const isOrchestrate = job.id === ORCHESTRATE_ID;
   return (
     <div ref={ref} className={cx(isDragging && "bg-fill-hover")}>
       <JobBlock
         job={job}
-        badge={custom ? "Custom" : undefined}
+        badge={custom ? "Custom" : isOrchestrate ? "Lead backups" : undefined}
         now={now}
         groups={groups}
         editing={editing}
@@ -390,12 +422,15 @@ function SortableJobBlock({
             <>
               <div className="flex items-center justify-between gap-3 pt-0.5">
                 <span className="font-mono text-2xs font-medium tracking-wide text-quiet-foreground uppercase">
-                  Model order · tries next only when full or unavailable
+                  {isOrchestrate
+                    ? "Model order · also orders lead backup providers when other accounts run out"
+                    : "Model order · tries next only when full or unavailable"}
                 </span>
                 <Button variant="ghost" size="xs" onClick={onEdit}>
-                  {custom ? "Edit job" : "Edit description"}
+                  {custom ? "Edit job" : "Edit details"}
                 </Button>
               </div>
+              {job.instructions?.trim() && <p className="line-clamp-2 text-xs text-muted-foreground">{job.instructions}</p>}
               <ErrorLine error={error} />
             </>
           )}
