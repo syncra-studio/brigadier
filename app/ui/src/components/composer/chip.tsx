@@ -89,7 +89,11 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
 function FieldChip({ chip, nodeKey }: { chip: Chip; nodeKey: NodeKey }) {
   const [editor] = useLexicalComposerContext();
   const remove = () => {
-    editor.update(() => $getNodeByKey(nodeKey)?.remove());
+    editor.update(() => {
+      const node = $getNodeByKey(nodeKey);
+      if ($isChipNode(node) && chip.kind === "element") $dropChip(node);
+      else node?.remove();
+    });
     editor.focus();
   };
   return <ComposerChip chip={chip} onRemove={editor.isEditable() ? remove : undefined} />;
@@ -155,17 +159,60 @@ export function $putWithSpace(node: LexicalNode, replacing: TextNode | null): vo
 }
 
 /** `chip` where `caret` was (the end when it's gone or never was), spaced off what's around it, the caret after it. */
-export function $insertChip(chip: Chip, caret: RangeSelection | null): void {
+export function $insertChip(chip: Chip, caret: RangeSelection | null): ChipNode {
   $toCaret(caret);
   const node = new ChipNode(chip);
   $getSelection()!.insertNodes([node]);
   const before = node.getPreviousSibling();
   if (before && !($isTextNode(before) && /\s$/.test(before.getTextContent()))) node.insertBefore($createTextNode(" "));
   $putWithSpace(node, null);
+  return node;
+}
+
+/** Takes a chip out with the space put in after it, the caret where it was. */
+export function $dropChip(node: ChipNode): void {
+  const prev = node.getPreviousSibling();
+  const next = node.getNextSibling();
+  if ($isTextNode(next) && next.getTextContent().startsWith(" ") && (!prev || ($isTextNode(prev) && /\s$/.test(prev.getTextContent())))) {
+    if (next.getTextContent() === " ") next.remove();
+    else next.spliceText(0, 1, "");
+  }
+  if ($isTextNode(prev)) prev.select(prev.getTextContentSize(), prev.getTextContentSize());
+  else node.selectPrevious();
+  node.remove();
+}
+
+/** A board pick in the field: `replace` swaps the pending chip (or puts one at the caret), `add` always inserts, `drop` removes the pending one. */
+export function $pickChip(chip: Chip | null, how: "replace" | "add" | "drop", pending: NodeKey | null, caret: RangeSelection | null): NodeKey | null {
+  const was = pending ? $getNodeByKey(pending) : null;
+  if (how === "drop" || !chip) {
+    if ($isChipNode(was)) $dropChip(was);
+    return null;
+  }
+  if (how === "replace" && $isChipNode(was)) {
+    const node = new ChipNode(chip);
+    was.replace(node);
+    $putWithSpace(node, null);
+    return node.getKey();
+  }
+  return $insertChip(chip, caret).getKey();
+}
+
+/** Backspace right after an element chip's trailing space takes the chip whole. */
+export function $backspaceElementChip(): boolean {
+  const at = $getSelection();
+  if (!$isRangeSelection(at) || !at.isCollapsed() || at.anchor.offset !== 1) return false;
+  const text = at.anchor.getNode();
+  const chip = text.getPreviousSibling();
+  if (!$isTextNode(text) || !text.getTextContent().startsWith(" ") || !$isChipNode(chip) || chip.__chip.kind !== "element") return false;
+  $dropChip(chip);
+  return true;
 }
 
 function $toCaret(caret: RangeSelection | null): void {
-  if (caret && $getNodeByKey(caret.anchor.key) && $getNodeByKey(caret.focus.key)) $setSelection(caret.clone());
+  // A caret on the root itself (an emptied field) would put the chip outside its paragraph.
+  const inText = (key: NodeKey) => key !== "root" && !!$getNodeByKey(key);
+  if (caret && inText(caret.anchor.key) && inText(caret.focus.key)) $setSelection(caret.clone());
   else $getRoot().selectEnd();
 }
 

@@ -1,4 +1,5 @@
-import { lazy, type ReactNode, Suspense } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
@@ -8,6 +9,7 @@ import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
 import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
+import { BoardSession } from "../mockup/board";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
 import { useDaemonProjects, useRow } from "../daemon";
@@ -80,6 +82,9 @@ function useInProject(owner: string): boolean {
  */
 const REVIEW = "@";
 
+/** Claims the session's mounted chat body into a floating host (the Mockups minichat) and returns a release callback. */
+export const ChatHost = createContext<((surface: HTMLElement) => () => void) | null>(null);
+
 export function TabbedMain({ owner, archived, children }: { owner: string; archived: boolean; children: ReactNode }) {
   const { tabs, active } = useTabs(owner);
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
@@ -88,13 +93,57 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const expanded = useDevicesExpanded(owner);
   const project = useInProject(owner);
   useSessionDevices(owner);
+  // One mounted chat body moved between the Chat tab and the Mockups minichat so draft, scroll and state survive.
+  const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "contents" }));
+  const homeSlot = useRef<HTMLDivElement | null>(null);
+  const floatSlot = useRef<HTMLElement | null>(null);
+  const [hosted, setHosted] = useState(false);
+  const attach = useCallback(
+    (target: HTMLElement | null) => {
+      if (!target || holder.parentElement === target) return;
+      const move = (target as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+      if (holder.isConnected && move) {
+        try {
+          move.call(target, holder, null);
+          return;
+        } catch {}
+      }
+      target.append(holder);
+    },
+    [holder],
+  );
+  const toHome = useCallback(
+    (element: HTMLDivElement | null) => {
+      homeSlot.current = element;
+      if (element && !floatSlot.current) attach(element);
+    },
+    [attach],
+  );
+  const claim = useCallback(
+    (surface: HTMLElement) => {
+      floatSlot.current = surface;
+      attach(surface);
+      setHosted(true);
+      return () => {
+        if (floatSlot.current !== surface) return;
+        floatSlot.current = null;
+        attach(homeSlot.current);
+        setHosted(false);
+      };
+    },
+    [attach],
+  );
   return (
     <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
+      {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
       {/* The main card, the terminal panel under it, a gap between as beside the side. */}
       <div className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5", expanded && "hidden")}>
+        <ChatHost.Provider value={claim}>
         <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background", expanded && "hidden")}>
           <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
-            <SummarySlot owner={owner}>{children}</SummarySlot>
+            <SummarySlot owner={owner}>
+              <div ref={toHome} className="contents" />
+            </SummarySlot>
           </div>
           {tabs.filter(onStrip).map((tab) => (
             <div
@@ -142,6 +191,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
             </div>
           ))}
         </div>
+        </ChatHost.Provider>
         <TerminalPanel owner={owner} archived={archived} />
       </div>
       <Side owner={owner} project={project} />
