@@ -253,6 +253,11 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     ))
 }
 
+/// The port session `dir`'s preview `name` was given, live or not.
+pub(crate) fn port(dir: &Path, name: &str) -> Option<u16> {
+    read(&core::background::tmp(dir).join(format!("previews/{name}.json"))).map(|p| p.port)
+}
+
 fn read(path: &Path) -> Option<Preview> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
