@@ -1,21 +1,27 @@
 //! PR discovery and check aggregation through the unmodified host CLI [D1030, D1187], one GraphQL
 //! read for all the session's PRs [D207], kept in the session's `prs.json` by every read: the
 //! watch's, `info`'s and a merge's [D1009, D1017].
-//! `prs.json` (proposed) is `{okAt, error, authIssue, branch, head, prs}`: when the last whole read answered,
-//! why the last one didn't (null when it did) and what the user can do about it (`cache::auth_issue`), the branch and its local head then, and each PR's row.
+//! `prs.json` (proposed) is `{okAt, error, authIssue, repo, branch, head, prs}`: when the last whole read answered,
+//! why the last one didn't (null when it did) and what the user can do about it (`cache::auth_issue`), the repository scope, the branch and its local head then, and each PR's row.
 //! Its PRs are every one the session touched [D175]: each of its branches' open PR (kept once seen
 //! open, `live`, whichever branch it's on now and once closed or merged; never a branch's old closed
 //! one) [D256, D426], and those its own commands looked at in detail, in any repository on its
 //! server [D213]; open ones first, then by recency. A folder chat's own are only those it looked at (`chat`).
 
-use super::cache::{auth_issue, waits};
+mod keep;
+mod state;
+
+use self::keep::{
+    clear_dir_caches, is_recent_closed, note_closed_state, record_started, take_started,
+};
+use self::state::{dedup_key, key_for_repo, row_key_for_repo, same_scope, scope_key};
+use super::cache::waits;
 pub(super) use super::row::checks_of;
-use super::row::row;
 use super::touched::touched;
 use super::{Gh, Kind, Pr, Repo, gh};
 use crate::{git, worktrees};
 use brigadier_frames::log::now_ms;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -36,76 +42,52 @@ type Read = Result<(Vec<Value>, Option<String>), String>;
 pub(super) const FIELDS: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } asked: reviewRequests(first: 1) { totalCount } createdAt author { login } commented: comments { totalCount } headRefName headRefOid baseRefName mergedAt updatedAt headRepository { nameWithOwner url } mergeCommit { oid } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } } ... on StatusContext { context state targetUrl createdAt } } } } } } }";
 
 impl Pr {
-    /// The watch's read of a published branch [D1009, D1192]: what `prs.json` now holds, or None
-    /// when the branch isn't published or its host isn't one Brigadier reads.
+    /// The watch's read of a published branch (or one with open, attached, or touched PRs) [D1009, D1192]:
+    /// what `prs.json` now holds, or None when nothing needs watching or its host isn't supported.
     pub fn watch(&self) -> Option<Value> {
+        let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
         if waits(repo, self.account.as_deref()) {
             return None;
         }
-        let git =
-            |args: &[&str]| git::read(&self.checkout.root, args, &AtomicBool::new(false)).is_ok();
-        let upstream = format!("branch.{}.remote", self.branch);
-        // Pushed without one: git's own note of it on the remote, which a merge's prune may take.
-        let pushed = format!("refs/remotes/{}/{}", self.remote, self.branch);
-        if !git(&["config", "--get", &upstream])
-            && !git(&["rev-parse", "--verify", "--quiet", &pushed])
-            && !self.shows_open()
-        {
-            return None;
-        }
+        let was = kept(&self.dir);
         let found = self.touched();
+        let attached = super::create::attached(&self.dir);
+        if !self.has_watch_work(&was, repo, &found, &attached) && !self.is_published() {
+            return self.sync_moved_head(&was, repo);
+        }
+        let started = now_ms();
         if repo.kind == Kind::GitHub
             && let Some(gh) = gh(repo, self.account.as_deref())
-            && let Some(rows) = self.unchanged(&gh, repo, &found)
+            && let Some(rows) = self.unchanged(&gh, repo, &was, &found, &attached)
         {
-            return Some(self.keep(Ok((rows, None))));
+            return Some(self.keep_at(Ok((rows, None)), started, true));
         }
-        Some(self.keep(self.read_for(repo, found)))
-    }
-
-    /// The kept rows when a full read would find them again: one open PR, its checks passed a while
-    /// ago, whose page on GitHub says it hasn't changed, which costs nothing to ask [D207].
-    fn unchanged(&self, gh: &Gh, repo: &Repo, found: &[Key]) -> Option<Vec<Value>> {
-        // Proposed: a PR changed this recently can still be waiting for its checks to start.
-        const SETTLED_MS: u64 = 10 * 60 * 1000;
-        let was = kept(&self.dir);
-        let rows = was["prs"].as_array()?;
-        let mut live = rows.iter().filter(|p| p["state"] != "merged");
-        let pr = live.next().filter(|_| live.next().is_none())?;
-        let known = |k: &Key| rows.iter().any(|p| key(p) == *k);
-        let settled = was["error"].is_null()
-            && was["branch"] == *self.branch
-            && pr["state"] == "open"
-            && pr["repo"].is_null()
-            && (pr["failed"] == 0 && pr["running"] == 0)
-            && (pr["updatedAtMs"].as_u64()).is_some_and(|at| at + SETTLED_MS < now_ms())
-            && found
-                .iter()
-                .chain(&super::create::attached(&self.dir))
-                .all(known);
-        let path = format!("repos/{}/pulls/{}", repo.path, pr["number"]);
-        (settled && super::gh_api::unchanged(gh, repo, &path)).then(|| rows.clone())
+        let read = match repo.kind {
+            Kind::GitHub => match gh(repo, self.account.as_deref()) {
+                Some(gh) => self.read_inner(&gh, found.clone(), false),
+                None => Err(super::no_gh(repo, self.account.as_deref())),
+            },
+            _ => self.read_for(repo, found.clone()),
+        };
+        if let Ok((ref rows, None)) = read {
+            self.note_unresolved(repo, &found, &attached, rows);
+        }
+        Some(self.keep_at(read, started, false))
     }
 
     pub(super) fn read_for(&self, repo: &Repo, found: Vec<Key>) -> Read {
+        record_started(&self.dir, now_ms());
         match repo.kind {
             Kind::GitHub => match gh(repo, self.account.as_deref()) {
-                Some(gh) => self.read(&gh, found),
+                Some(gh) => self.read_inner(&gh, found, false),
                 None => Err(super::no_gh(repo, self.account.as_deref())),
             },
             Kind::GitLab => super::gitlab::read_branch_and_touched(self, repo, found),
             Kind::Bitbucket => super::bitbucket::read_branch_and_touched(self, repo, found),
             _ => Err("This remote's host isn't supported yet.".into()),
         }
-    }
-
-    /// Whether the branch's own PR is kept as open.
-    fn shows_open(&self) -> bool {
-        (kept(&self.dir)["prs"].as_array().into_iter().flatten())
-            .any(|p| p["branch"] == *self.branch && p["repo"].is_null() && p["state"] == "open")
     }
 
     /// Those its own commands looked at: a bare number is its own repository's.
@@ -128,38 +110,76 @@ impl Pr {
     /// The branch's live PR and every other one the session touched [D175, D256], in any repository on its
     /// server [D213], in one GraphQL read [D207].
     pub(super) fn read(&self, gh: &Gh, found: Vec<Key>) -> Read {
+        self.read_inner(gh, found, true)
+    }
+
+    fn read_inner(&self, gh: &Gh, found: Vec<Key>, force: bool) -> Read {
         let Some(repo) = self.repo.as_ref() else {
             return Err("This remote's host isn't one Brigadier knows.".into());
         };
-        // The session's other PRs [D175]: those kept from its other branches and repositories, read
-        // again until merged (then final), and those its own commands looked at.
-        let old = kept(&self.dir);
-        // A folder chat's server can change: one kept from another isn't this one's `owner/name`.
-        let web = format!("https://{}/", repo.host);
-        let here =
-            |p: &&Value| !self.chat() || p["url"].as_str().is_some_and(|u| u.starts_with(&web));
-        let old: Vec<&Value> = (old["prs"].as_array().into_iter().flatten())
-            .filter(here)
+        let scope = scope_key(repo, self.chat());
+        // The session's other PRs [D175]: those kept from its other branches and repositories on
+        // this host, read again until merged (or recently checked closed), and those touched/attached.
+        let old_kept = kept(&self.dir);
+        let old: Vec<(Key, &Value)> = if same_scope(&old_kept, repo, self.chat()) {
+            old_kept["prs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| row_key_for_repo(p, repo, self.chat()).map(|k| (k, p)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let numbers: BTreeSet<Key> = old
+            .iter()
+            .filter(|(_, p)| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
+            .map(|(k, _)| k.clone())
+            .chain(
+                found
+                    .into_iter()
+                    .filter_map(|k| key_for_repo(k, repo, self.chat())),
+            )
+            .chain(
+                super::create::attached(&self.dir)
+                    .into_iter()
+                    .filter_map(|k| key_for_repo(k, repo, self.chat())),
+            )
             .collect();
-        let numbers: BTreeSet<Key> = (old.iter())
-            .filter(|p| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
-            .map(|p| key(p))
-            .chain((found.into_iter()).map(|(r, n)| (r.map(|r| r.to_ascii_lowercase()), n)))
-            .chain(super::create::attached(&self.dir))
-            .collect();
-        let merged = |k: &Key| (old.iter()).find(|p| key(p) == *k && p["state"] == "merged");
+        let now = now_ms();
+        let reusable = |k: &Key| -> Option<&Value> {
+            old.iter().find_map(|(ok, p)| {
+                if ok != k {
+                    return None;
+                }
+                if p["state"] == "merged" {
+                    return Some(*p);
+                }
+                if !force
+                    && p["state"] == "closed"
+                    && is_recent_closed(&self.dir, &scope, k, &old_kept, now)
+                {
+                    return Some(*p);
+                }
+                None
+            })
+        };
         // Each repository's PRs under its own alias: the session's in its own block.
         let (mut own, mut others) = (String::new(), BTreeMap::<&str, String>::new());
-        for (r, n) in numbers.iter().filter(|k| merged(k).is_none()) {
+        for (r, n) in numbers.iter().filter(|k| reusable(k).is_none()) {
             let ask = format!(" p{n}: pullRequest(number: {n}) {{ ...F }}");
             match r {
                 None => own.push_str(&ask),
-                Some(r) => others.entry(r).or_default().push_str(&ask),
+                // GitHub GraphQL only accepts `owner/name` (two segments).
+                Some(r) if r.matches('/').count() == 1 => {
+                    others.entry(r.as_str()).or_default().push_str(&ask);
+                }
+                Some(_) => {}
             }
         }
         let alias: BTreeMap<&str, usize> =
             others.keys().enumerate().map(|(i, r)| (*r, i)).collect();
-        // Each `owner/name` is checked to be one (`slug`), so it goes into the query as is.
+        // Each `owner/name` is checked to be a valid two-segment slug, so it goes into the query as is.
         let elsewhere: String = (others.iter().enumerate())
             .filter_map(|(i, (r, asks))| {
                 let (owner, name) = r.split_once('/')?;
@@ -168,15 +188,15 @@ impl Pr {
                 ))
             })
             .collect();
-        // A branch's 10 latest: each brings its checks, and GitHub refuses a read that big.
+        // Query OPEN separately from recent MERGED so >10 historical closed/merged PRs never crowd
+        // out an open PR, and MERGED omits checks/threads.
         let query = match self.chat() {
-            // Nothing left to ask.
             true if elsewhere.is_empty() => None,
             true => Some(format!(
                 "query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ id }}{elsewhere} }} fragment F on PullRequest {{ {FIELDS} }}"
             )),
             false => Some(format!(
-                "query($owner: String!, $name: String!, $branch: String!) {{ repository(owner: $owner, name: $name) {{ branch: pullRequests(headRefName: $branch, first: 10, states: [OPEN, MERGED, CLOSED], orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ ...F }} }}{own} }}{elsewhere} }} fragment F on PullRequest {{ {FIELDS} }}"
+                "query($owner: String!, $name: String!, $branch: String!) {{ repository(owner: $owner, name: $name) {{ branchOpen: pullRequests(headRefName: $branch, first: 10, states: [OPEN], orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ ...F }} }} branchMerged: pullRequests(headRefName: $branch, first: 5, states: [MERGED], orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ headRefName headRefOid baseRefName headRepository {{ nameWithOwner }} mergeCommit {{ oid }} }} }}{own} }}{elsewhere} }} fragment F on PullRequest {{ {FIELDS} }}"
             )),
         };
         let vars: &[(&str, &str)] = match self.chat() {
@@ -187,36 +207,44 @@ impl Pr {
             Some(query) => super::graphql(gh, repo, &query, vars)?,
             None => Default::default(),
         };
-        let found = &data["repository"];
+        let found_repo = &data["repository"];
         let none = Vec::new();
-        let list = match self.chat() {
+        let open_list = match self.chat() {
             true => &none,
-            false => found["branch"]["nodes"].as_array().ok_or_else(|| {
-                partial
-                    .clone()
-                    .unwrap_or_else(|| "The host didn't list this branch's PRs.".into())
-            })?,
+            false => found_repo["branchOpen"]["nodes"]
+                .as_array()
+                .ok_or_else(|| {
+                    partial
+                        .clone()
+                        .unwrap_or_else(|| "The host didn't list this branch's PRs.".into())
+                })?,
         };
+        let merged_list = found_repo["branchMerged"]["nodes"]
+            .as_array()
+            .unwrap_or(&none);
         let local_head = (!self.chat()).then(|| self.local_head()).flatten();
-        let mine: Vec<&Value> = (list.iter())
+        let mine_open: Vec<&Value> = open_list
+            .iter()
             .filter(|p| belongs(p, repo, &self.branch, local_head.as_deref()))
             .collect();
         // The open one into the base, else any open one (preferring same-repo/same-commit over forks) [D1287].
-        let open = |p: &&&Value| p["state"] == "OPEN";
         let exact = |p: &&&Value| {
             p["headRepository"]["nameWithOwner"]
                 .as_str()
                 .is_some_and(|h| h.eq_ignore_ascii_case(&repo.path))
                 || local_head
                     .as_deref()
+                    .filter(|oid| !oid.is_empty())
                     .is_some_and(|oid| p["headRefOid"].as_str() == Some(oid))
         };
-        let into = (mine.iter().filter(open).filter(exact))
+        let open: Option<&Value> = mine_open
+            .iter()
+            .filter(exact)
             .find(|p| p["baseRefName"] == self.base)
-            .or_else(|| (mine.iter().filter(open)).find(|p| p["baseRefName"] == self.base));
-        let open = into
-            .or_else(|| mine.iter().filter(open).find(exact))
-            .or_else(|| mine.iter().find(open));
+            .or_else(|| mine_open.iter().find(|p| p["baseRefName"] == self.base))
+            .or_else(|| mine_open.iter().find(exact))
+            .or_else(|| mine_open.first())
+            .copied();
         if !self.chat() {
             super::note_open(
                 &self.id,
@@ -224,54 +252,69 @@ impl Pr {
                 open.and_then(|p| p["number"].as_u64()),
             );
         }
-        for p in (mine.iter()).filter(|p| p["state"] == "MERGED") {
-            self.record_merge(p);
+        for p in merged_list
+            .iter()
+            .filter(|p| belongs(p, repo, &self.branch, local_head.as_deref()))
+        {
+            if local_head
+                .as_deref()
+                .is_some_and(|oid| p["headRefOid"].as_str() == Some(oid))
+            {
+                self.record_merge(p);
+            }
         }
-        // Of the branch's own, only its open PR; a closed one only once touched [D256, D426].
-        let shown: Vec<&&Value> = open.into_iter().collect();
-        let mut rows: Vec<Value> = shown.iter().map(|p| row(p)).collect();
-        let mut missed = None;
         // A folder chat has no repository of its own: each of its rows names its own.
         let home = match self.chat() {
             true => repo.at(""),
             false => repo.clone(),
         };
+        // Of the branch's own, only its open PR; a closed one only once touched [D256, D426].
+        let mut rows: Vec<Value> = Vec::new();
+        if let Some(p) = open {
+            rows.push(mark(super::row::row(p), &home));
+        }
+        let mut missed = None;
         for k in numbers.iter().rev() {
             let (r, n) = k;
-            if r.is_none() && shown.iter().any(|p| p["number"] == *n) {
+            if r.is_none() && open.is_some_and(|p| p["number"].as_u64() == Some(*n)) {
                 continue;
             }
-            if let Some(was) = merged(k) {
-                rows.push((*was).clone());
+            if let Some(was) = reusable(k) {
+                rows.push(was.clone());
                 continue;
             }
-            let was = old.iter().find(|p| key(p) == *k);
+            let was = old.iter().find(|(ok, _)| ok == k).map(|(_, p)| *p);
             let got = match r {
-                None => &found[format!("p{n}")],
+                None => &found_repo[format!("p{n}")],
                 Some(r) => {
                     &data[format!("r{}", alias.get(r.as_str()).copied().unwrap_or(usize::MAX))]
                         [format!("p{n}")]
                 }
             };
             match (got, was) {
-                (p, _) if p.is_object() => rows.push(mark(row(p), &home)),
+                (p, _) if p.is_object() => {
+                    let row = mark(super::row::row(p), &home);
+                    note_closed_state(&self.dir, &scope, k, row["state"] == "closed");
+                    rows.push(row);
+                }
                 // One read before keeps its last row with why; one never read (no PR there) waits.
                 (_, Some(was)) => {
-                    rows.push((*was).clone());
-                    missed.get_or_insert(partial.clone().unwrap_or_else(|| {
-                        format!("{}#{n} couldn't be read.", r.as_deref().unwrap_or(""))
-                    }));
+                    rows.push(was.clone());
+                    missed.get_or_insert_with(|| {
+                        partial.clone().unwrap_or_else(|| {
+                            format!("{}#{n} couldn't be read.", r.as_deref().unwrap_or(""))
+                        })
+                    });
                 }
-                // A folder chat has no other read to say why, but one that's no PR still waits.
-                (_, None) if self.chat() => {
-                    missed = missed.or_else(|| super::chat::refused(partial.as_deref()?))
-                }
-                (_, None) => {}
+                (_, None) => missed = missed.or_else(|| super::chat::refused(partial.as_deref()?)),
             }
         }
         // Seen open by this session: its branch's live PR then, so kept once closed or merged [D426].
         for p in &mut rows {
-            let was = old.iter().find(|o| key(o) == key(p));
+            let pk = row_key_for_repo(p, repo, self.chat());
+            let was = pk
+                .as_ref()
+                .and_then(|pk| old.iter().find(|(ok, _)| ok == pk).map(|(_, o)| *o));
             if p["state"] == "open"
                 || was.is_some_and(|o| o["live"] == true || o["state"] == "open")
             {
@@ -296,105 +339,35 @@ impl Pr {
     /// so the card and the list never show older facts than its tab. Only the branch's own is added:
     /// another the tab lists opens without joining the card [D283].
     pub(super) fn keep_row(&self, pr: &Value, mine: bool) {
-        self.keep_row_value(row(pr), pr["headRefOid"].clone(), mine);
+        self.keep_row_value(super::row::row(pr), pr["headRefOid"].clone(), mine);
     }
 
     pub(super) fn keep_row_value(&self, raw_row: Value, head: Value, mine: bool) {
-        // A PR named whole has no repository to tell this folder's rows by.
-        let Some(repo) = &self.repo else { return };
-        let one = self.one();
-        let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let mut next = kept(&self.dir);
-        if next.is_null() {
-            if !mine {
-                return;
-            }
-            next = json!({"okAt": now_ms(), "error": null, "authIssue": null, "branch": self.branch, "head": head, "prs": []});
-        }
-        let Some(rows) = next["prs"].as_array_mut() else {
-            return;
-        };
-        let mut fresh = mark(raw_row, repo);
-        fresh["viewedAtMs"] = now_ms().into();
-        match rows.iter_mut().find(|p| key(p) == key(&fresh)) {
-            Some(was) => {
-                fresh["live"] = was["live"].clone();
-                *was = fresh;
-            }
-            None if mine && fresh["state"] == "open" => {
-                fresh["live"] = true.into();
-                rows.push(fresh);
-            }
-            None => return,
-        }
-        self.save(&next);
+        self.keep_row_value_inner(raw_row, head, mine);
     }
 
     /// Keeps a read in `prs.json` [D1009]: written only when error/branch/head/prs changed or
     /// `okAt` is missing / older than 10 minutes, avoiding idle rewrite broadcasts.
     pub(super) fn keep(&self, read: Read) -> Value {
-        const OK_AT_REFRESH_MS: u64 = 10 * 60 * 1000;
-        let old = kept(&self.dir);
-        // The branch's local head, read even when the host can't be: new commits clear Merged.
-        let head = (!self.chat()).then(|| self.local_head()).flatten();
-        let mut next = match read {
-            Ok((rows, error)) => {
-                let last = |row: &Value| {
-                    (old["prs"].as_array().into_iter().flatten())
-                        .find(|o| key(o) == key(row) && o["head"] == row["head"])
-                        .filter(|o| !o["failed"].is_null())
-                        .cloned()
-                };
-                let rows: Vec<Value> = (rows.into_iter())
-                    .map(
-                        |row| match row["state"] == "open" && row["failed"].is_null() {
-                            true => last(&row).unwrap_or(row),
-                            false => row,
-                        },
-                    )
-                    .collect();
-                let ok_at = if error.is_none() {
-                    now_ms().into()
-                } else {
-                    old["okAt"].clone()
-                };
-                json!({"okAt": ok_at, "error": error, "branch": self.branch, "head": head, "prs": rows})
-            }
-            Err(error) if old.is_null() => {
-                json!({"okAt": null, "error": error, "branch": self.branch, "head": head, "prs": []})
-            }
-            Err(error) => {
-                let mut next = old.clone();
-                (next["error"], next["head"]) = (error.into(), head.into());
-                next
-            }
-        };
-        let host = self.repo.as_ref().map_or("", |r| &r.host);
-        next["authIssue"] = auth_issue(host, &next["error"]);
-        let changed = old.is_null()
-            || next["authIssue"] != old["authIssue"]
-            || next["error"] != old["error"]
-            || next["branch"] != old["branch"]
-            || next["head"] != old["head"]
-            || next["prs"] != old["prs"];
-        let stale_ok = match (old["okAt"].as_u64(), next["okAt"].as_u64()) {
-            (None, Some(_)) => true,
-            (Some(was), Some(now)) => now.saturating_sub(was) >= OK_AT_REFRESH_MS,
-            _ => false,
-        };
-        if changed || stale_ok {
-            self.save(&next);
-        }
-        next
+        let started = take_started(&self.dir).unwrap_or_else(now_ms);
+        self.keep_at(read, started, false)
     }
 
     pub fn list(&self) -> Option<Value> {
         let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let read = self.read_for(repo, self.touched());
+        clear_dir_caches(&self.dir);
+        let started = now_ms();
+        let read = match repo.kind {
+            Kind::GitHub => match gh(repo, self.account.as_deref()) {
+                Some(gh) => self.read_inner(&gh, self.touched(), true),
+                None => Err(super::no_gh(repo, self.account.as_deref())),
+            },
+            _ => self.read_for(repo, self.touched()),
+        };
         let listed = read.is_ok();
-        let kept = self.keep(read);
+        let kept = self.keep_at(read, started, false);
         listed.then(|| kept["prs"].clone())
     }
 
@@ -410,12 +383,23 @@ impl Pr {
     }
 
     pub(super) fn record_merge_oid(&self, head: &str, commit: &str, base: &str) {
-        if base != self.base {
+        if base != self.base || head.is_empty() || commit.is_empty() {
             return;
         }
         let Some(dir) = self.record.as_deref() else {
             return;
         };
+        // Check worktree record before taking locks or spawning git on every poll.
+        match worktrees::lands(dir) {
+            Ok(Some(known))
+                if known.branch.as_deref() == Some(self.branch.as_str())
+                    && known.base == self.base_ref
+                    && !known
+                        .landing
+                        .as_ref()
+                        .is_some_and(|l| l.head == head && l.commit == commit) => {}
+            _ => return,
+        }
         // The session's lock before the checkout's, as a turn start and the one button take them.
         let Ok(_one) = worktrees::lock(dir) else {
             return;
@@ -433,18 +417,11 @@ impl Pr {
 /// and its number.
 pub(super) type Key = (Option<String>, u64);
 
-/// Open first, then the latest, each once [D256]: the card shows the first few, the PR tab them all.
+/// Open first, then the latest, each once by canonical full ref [D256]: the card shows the first few, the PR tab them all.
 pub(super) fn sort(rows: &mut Vec<Value>) {
     let mut seen = BTreeSet::new();
-    rows.retain(|p| seen.insert(p["url"].to_string()));
+    rows.retain(|p| seen.insert(dedup_key(p)));
     rows.sort_by_key(|p| (p["state"] != "open", Reverse(p["updatedAtMs"].as_i64())));
-}
-
-fn key(row: &Value) -> Key {
-    (
-        row["repo"].as_str().map(str::to_ascii_lowercase),
-        row["number"].as_u64().unwrap_or(0),
-    )
 }
 
 /// A row from a repository other than the session's names it from its PR/MR URL [D213].
@@ -466,7 +443,9 @@ pub(super) fn belongs(pr: &Value, repo: &Repo, branch: &str, head_oid: Option<&s
     if pr["headRepository"]["nameWithOwner"]
         .as_str()
         .is_some_and(|h| h.eq_ignore_ascii_case(&repo.path))
-        || head_oid.is_some_and(|oid| pr["headRefOid"].as_str() == Some(oid))
+        || head_oid
+            .filter(|oid| !oid.is_empty())
+            .is_some_and(|oid| pr["headRefOid"].as_str() == Some(oid))
     {
         return true;
     }
