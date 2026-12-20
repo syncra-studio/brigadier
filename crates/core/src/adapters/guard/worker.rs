@@ -253,8 +253,9 @@ impl Bounds {
         let mut after = false;
         let named: Vec<&String> = (words.iter())
             .filter(|w| {
-                let file = std::mem::replace(&mut after, redirection(w) == Some(true));
-                !file && !w.starts_with('-') && redirection(w).is_none()
+                let target = std::mem::replace(&mut after, redirection(w) == Some(true));
+                let switch = w.starts_with('-') || file == "copy" && w.starts_with('/'); // cmd's `/Y`
+                !target && !switch && redirection(w).is_none()
             })
             .collect();
         let inplace = matches!(file, "sed" | "perl")
@@ -262,7 +263,12 @@ impl Bounds {
                 .any(|w| w == "--in-place" || w.starts_with("-i") || w.starts_with("-pi"));
         let changed: Vec<&String> = match file {
             f if CHANGES_ALL.contains(&f) || inplace => named,
-            f if CHANGES_LAST.contains(&f) => named.last().into_iter().copied().collect(),
+            // PowerShell's copy names its target `-Destination` (or a prefix), wherever it stands.
+            f if CHANGES_LAST.contains(&f) => (words.windows(2))
+                .filter(|w| w[0].len() > 3 && "-destination".starts_with(&w[0].to_lowercase()))
+                .map(|w| &w[1])
+                .chain(named.last().copied())
+                .collect(),
             _ => vec![],
         };
         (changed.into_iter())

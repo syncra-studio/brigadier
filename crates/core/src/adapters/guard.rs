@@ -256,6 +256,11 @@ pub(crate) fn scan(
                 if script.is_empty() {
                     return found(&file, vec![].into_iter());
                 }
+                // cmd runs the rest of its line as it stands, quotes kept; PowerShell joins its words.
+                if file == "cmd" && script.len() > 1 {
+                    words = script.into_iter();
+                    continue;
+                }
                 return (depth < 4)
                     .then(|| scan(&script.join(" "), found, writes, depth + 1, windows_paths))
                     .flatten();
