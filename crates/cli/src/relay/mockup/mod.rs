@@ -17,7 +17,7 @@ mod setup;
 mod talk;
 mod words;
 
-pub(crate) use app::{NO_TABS, OFF, off, on_board, tab};
+pub(crate) use app::{NO_TABS, OFF, board_page, no_tab, off, tab};
 pub use app::{Watch, app};
 use brigadier_core::board::{Agent, Board};
 pub(crate) use cmd::run as agent;

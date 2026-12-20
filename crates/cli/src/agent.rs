@@ -183,11 +183,11 @@ pub fn run(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let help = args.iter().any(|a| a == "--help");
+    if let Some(no) = (!help).then(|| mockup::no_tab(data, me, args)).flatten() {
+        return refuse(no);
+    }
     match args.first().map(String::as_str) {
         Some("mockup") if !help => return mockup::agent(data, me, args),
-        Some("browser" | "show") if !help && mockup::on_board(data, me) => {
-            return refuse(mockup::NO_TABS);
-        }
         Some("a2ui") => return crate::a2ui::agent(data, me, &args[1..]),
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);

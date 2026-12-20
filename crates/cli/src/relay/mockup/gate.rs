@@ -67,7 +67,7 @@ pub(super) fn drawn(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// An http(s) address on this computer, taken apart: its scheme, host, port and path.
-fn parts(raw: &str) -> Option<(String, String, u16, &str)> {
+pub(super) fn parts(raw: &str) -> Option<(String, String, u16, &str)> {
     if raw.contains(['\\', ' ']) || raw.contains(char::is_control) {
         return None;
     }
