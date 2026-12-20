@@ -4910,7 +4910,7 @@
   animation: pin-drop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   transition: background 250ms;
 }
-/* A finding's pin, and its number in the minichat. */
+/* A finding's pin, and its number in the thread's review card. */
 .review-pin {
   background: var(--color-group-purple);
 }
@@ -5017,38 +5017,28 @@
   translate: attr(data-x px, 0px) attr(data-y px, 0px);
 }
 .minichat-card {
-  width: 32rem;
+  /* Wide enough for the composer's bottom row, as the Chat tab draws it, on one line. */
+  width: 36rem;
   max-width: calc(100% - 1.5rem);
-  height: min(30rem, 100%);
+  height: min(32rem, 100%);
   max-height: 100%;
-  box-shadow: var(--shadow-mockup-control);
   &[data-size="tall"] {
     height: min(46rem, 100%);
   }
-  /* Glass on glass stacks into a dark slab: its strips and cards are fields of it, what's under showing through. */
-  & [data-slot="composer-rail-item"],
-  & [data-slot="approval-slot"] {
-    background-color: var(--color-fill);
-    backdrop-filter: none;
-  }
-  & [data-slot="scroll-fade"] {
-    display: none;
-  }
-  /* Hosted in the floating card, the real composer fills its width, bounds its rail and adapts its footer when narrow. */
+  /* The chat page's own composer, only bounded to the card: what's over its field scrolls rather than pushing the
+     thread out. */
   & div:has(> [data-slot="composer"]) {
     display: flex;
     flex-direction: column;
     min-height: 0;
     max-height: 100%;
-    padding: 0 6px 6px;
   }
   & [data-slot="composer"] {
     flex: 0 1 auto;
-    width: 100%;
     min-height: 0;
     max-height: 100%;
-    max-width: none;
-    padding-inline: 0;
+    /* Stretched across, as a block is on the chat page (auto margins would shrink a flex item to its content). */
+    margin-inline: 0;
   }
   & [data-slot="composer-rail"] {
     flex: 0 1 auto;
@@ -5067,49 +5057,13 @@
   }
   & [data-slot="composer-field"] {
     max-height: min(8rem, 25dvh);
-    font-size: var(--text-sm);
   }
   &[data-size="tall"] [data-slot="composer-field"] {
     max-height: min(12rem, 25dvh);
   }
-  & [data-slot="composer-footer"] {
-    container-type: inline-size;
-    width: 100%;
-    min-width: 0;
-    & > div:first-child {
-      flex-wrap: nowrap;
-    }
-    @container (max-width: 32rem) {
-      & [data-slot="overnight-pill"] {
-        padding-inline: 6px;
-        & > span {
-          display: none;
-        }
-      }
-      & [data-slot="permission-picker"],
-      & [data-slot="effort-trigger"] {
-        flex-shrink: 1;
-      }
-    }
-    @container (max-width: 24rem) {
-      & [data-slot="permission-picker"] > span,
-      & [data-slot="effort-trigger"] > span {
-        display: none;
-      }
-    }
-  }
-  & .scroll-gutter-both {
-    scrollbar-gutter: auto;
-  }
 }
-.minichat-circle {
-  box-shadow: var(--shadow-mockup-control);
-  &:active {
-    cursor: grabbing;
-  }
-}
-.minichat-working {
-  box-shadow: inset 0 0 0 2px var(--color-ring);
+.minichat-circle:active {
+  cursor: grabbing;
 }
 /* Where a played page sits in the tab, under Play's toolbar (data-top, its height, and data-device, from
    mockup/play.tsx): Desktop edge to edge; Tablet and Phone at their own width, centred on the dark stage, which a press
@@ -5129,24 +5083,6 @@
   }
   &[data-device="phone"] {
     --pw: min(390px, 100cqw);
-  }
-  /* The chat, open from the toolbar's Chat, hangs at the page's top end; folded, the toolbar's Chat stands for it. */
-  & > [data-playing] ~ .minichat-place {
-    top: calc(var(--pt) + 8px);
-    bottom: 8px;
-    inset-inline: 8px;
-    align-items: flex-start;
-    justify-content: flex-end;
-    translate: none;
-    & .minichat-card > :first-child {
-      pointer-events: none;
-      & button {
-        pointer-events: auto;
-      }
-    }
-    &[data-minichat="circle"] {
-      visibility: hidden;
-    }
   }
 }
 .play-layer {

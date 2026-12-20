@@ -18,10 +18,8 @@ export type View = {
   play: { frame: string; device: Device; pick: boolean } | null;
   /** The finding whose comparison is open. */
   compare: number | null;
-  /** The minichat's size and where it was dragged to, from its home at the bottom centre; kept per session. */
+  /** The minichat's size and where it was dragged to, from its home at the bottom centre; kept per session, the same in Play. */
   minichat: Minichat;
-  /** Its size in play, a circle each time play opens. */
-  playChat: MinichatSize;
   /** The lead's newest reply seen open: the circle counts the ones after it; null until there's one to count from. */
   seenReply: string | null;
   /** A comment pin placed and being written. */
@@ -45,9 +43,7 @@ function keptMinichat(session: string): Minichat {
 }
 /** The minichat's size and place, kept for next time. */
 export function setMinichat(session: string, change: Partial<Minichat>) {
-  const view = viewOf(session);
-  if (view.play && change.size) setView(session, { playChat: change.size });
-  const next = { ...view.minichat, ...(view.play ? { ...change, size: view.minichat.size } : change) };
+  const next = { ...viewOf(session).minichat, ...change };
   localStorage.setItem(kept(session), JSON.stringify(next));
   setView(session, { minichat: next });
 }
@@ -58,7 +54,6 @@ const fresh = (session: string): View => ({
   play: null,
   compare: null,
   minichat: keptMinichat(session),
-  playChat: "circle",
   seenReply: null,
   draft: null,
   gone: {},
