@@ -49,10 +49,8 @@ import { AppSidebar, useStored } from "./sidebar/sidebar";
 import { spaceGround, spaceScheme, useSystemLight } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
-import { leavePlace } from "./sidebar/in-place";
 import type { SessionRow } from "./sidebar/words";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
-import { Library, useLibrary } from "./sidebar/library";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
@@ -255,8 +253,8 @@ function App() {
   );
 }
 
-// The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
-// launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
+// The sidebar beside every screen after onboarding [D173, D174]; shown and its width kept across
+// launches. The shell [D69]: no frame, the sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both.
 function Shell({ hash, active, sheet, children }: { hash: string; active: string | null; sheet: ReactNode; children: ReactNode }) {
   const offline = useDaemonStatus().daemon === null;
@@ -295,7 +293,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
     const row = rowOf(leftIn(to)?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
     const chat = row && !row.archived && !row.worker && !row.noteChat && seen.ofRow(row) === to && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
     switched.current = to;
-    leavePlace();
     // Home's draft, ⌘K's and ⌘N's are the space's own project, with a chat brought back too.
     setHomeDraft({ project: spaceProject(to), review: undefined });
     if (!chat) keepLeft(to, { chat: null });
@@ -330,7 +327,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
     if (project === null ? moved : !inSpace.some((each) => each.id === project)) setHomeDraft({ project: spaceProject(space) });
   }, [space, ids]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
-  const { pane } = useLibrary();
   return (
     <div
       className="fixed inset-0"
@@ -339,7 +335,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? { ...spaceGround(worn), ...spaceScheme(worn, light) } : {})} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : pane === "settings" ? "settings" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? { ...spaceGround(worn), ...spaceScheme(worn, light) } : {})}>
         <Sidebar
           projects={projects ?? []}
           active={active}
@@ -347,12 +343,11 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
           onSpace={setSpace}
           offline={offline}
           onOpen={openSession}
-          rail={({ spaces, walled, onRename }) => <Library spaces={spaces} walled={walled} space={space} active={active} offline={offline} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
-        {/* In the sidebar's reach: the tour opens and closes the Library. */}
+        {/* In the sidebar's reach: the tour shows it. */}
         <TourHost home={home} />
       </SidebarProvider>
       {sheet}

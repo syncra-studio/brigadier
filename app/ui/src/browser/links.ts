@@ -4,7 +4,6 @@ import { setHomeDraft } from "../home/start";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { HOME, openTab } from "../shell/tab-store";
-import { leavePlace } from "../sidebar/in-place";
 
 /**
  * Where a web link opens: in a Browser tab of the session in front, or in the user's default browser, as Settings ›
@@ -60,7 +59,7 @@ export function openLink(url: string, { swap = false, session }: { swap?: boolea
     if (toHome && prInFront() !== null) setHomeDraft({ review: undefined });
     openTab(owner, "browser", url);
     // Home's tab opened from another page (Pull Requests…): Home comes to the front to show it.
-    if (toHome) (leavePlace(), (window.location.hash = ""));
+    if (toHome) window.location.hash = "";
   } else window.brigadier?.openLink(url);
 }
 

@@ -5,7 +5,6 @@ import { openSearch } from "../palette/palette";
 import { askRename } from "../sidebar/actions";
 import { type OwnCommand, ownRows, ownTyped } from "../../../shared/session/composer";
 import { newChat } from "../home/start";
-import { leavePlace } from "../sidebar/in-place";
 import { askLevel } from "./level";
 import { askModel } from "./model";
 import { ServersDialog } from "./servers";
@@ -33,7 +32,7 @@ export function useOwnCommands(owner: string, on: boolean) {
   /** One typed and sent without picking it runs here: the words after it, which stay in the field; null, none. */
   const typed = (parts: readonly unknown[]) => {
     const own = on ? ownTyped(parts) : null;
-    if (own) (own.name === "new" ? () => (leavePlace(), newChat()) : runs[own.name])();
+    if (own) (own.name === "new" ? newChat : runs[own.name])();
     return own?.rest ?? null;
   };
   return { rows, dialog, typed };

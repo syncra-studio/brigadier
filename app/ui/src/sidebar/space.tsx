@@ -42,7 +42,7 @@ import { attentionOf } from "../../../shared/rows";
 /** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
-/** A space's row in the switcher, and its foot icon: one of the user's with its projects; the Library's are a project's. */
+/** A space's row in the switcher, and its foot dot: one of the user's, with its projects. */
 export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
 export const nameOf = (each: Space) => (each.space ?? each.project)?.name ?? "";
 
@@ -143,7 +143,7 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
 }
 
 /** A space's 16 badge: its own, or its project's. */
-export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
+function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
   if (space.space) return <SpaceMark space={space.space} size={size} />;
   const own = space.project;
   return own && <ProjectBadge id={own.id} name={own.name} icon={own.icon} colour={own.colour} size={size} />;

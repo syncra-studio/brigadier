@@ -20,7 +20,6 @@ import { Globe, Trash } from "../icons/thread";
 import { StarterCard } from "../notes/starters";
 import { SearchField } from "../settings/archived-toolbar";
 import { CardButton } from "../sidebar/card-button";
-import { leavePlace } from "../sidebar/in-place";
 import { keepRuns, WaitsMark } from "../sidebar/live";
 import { spaceToAdd } from "../sidebar/here";
 import { ProjectBadge } from "../sidebar/row";
@@ -40,9 +39,9 @@ const reveal = (row: HTMLElement | null) => row?.scrollIntoView({ block: "neares
 
 /**
  * The Scheduled page, laid out as Notes: the schedules in a list card, then the chosen one, its form, or the starters
- * while there are none. `here` is the Library's, whether its pane shows; a hidden one leaves New schedule to the sheet.
+ * while there are none.
  */
-export function ScheduledPage({ picked, here = true }: { picked: string; here?: boolean }) {
+export function ScheduledPage({ picked }: { picked: string }) {
   const { daemon } = useDaemon();
   const { schedules, error, failed } = useScheduled();
   const now = useNow();
@@ -58,12 +57,12 @@ export function ScheduledPage({ picked, here = true }: { picked: string; here?: 
     openScheduled(seed.schedule?.id);
   };
   useEffect(() => {
-    if (!asked || !here) return;
+    if (!asked) return;
     const editing = typeof asked === "string" && schedules?.find((each) => each.id === asked);
     if (typeof asked === "string" && !editing) return;
     formAsked.set(false);
     setForm(editing ? { schedule: editing } : {});
-  }, [asked, here, schedules]);
+  }, [asked, schedules]);
   const typed = query.trim().toLowerCase();
   const found = schedules?.filter((each) => `${each.name} ${flagValue(each.start, "--text") ?? ""}`.toLowerCase().includes(typed)) ?? [];
   // Opened on one from outside: its row shows, whatever was searched.
@@ -205,7 +204,7 @@ function Detail({ schedule, onEdit }: { schedule: Schedule; onEdit: () => void }
       </header>
       <div className="scroll-edge-fade flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4">
         {waiting && (
-          <button type="button" onClick={() => (leavePlace(), void (window.location.hash = `#thread/${encodeURIComponent(waiting.id)}`))} className="flex shrink-0 cursor-pointer items-center gap-1 self-start rounded-sm text-xs text-group-yellow focus-visible:focus-ring">
+          <button type="button" onClick={() => void (window.location.hash = `#thread/${encodeURIComponent(waiting.id)}`)} className="flex shrink-0 cursor-pointer items-center gap-1 self-start rounded-sm text-xs text-group-yellow focus-visible:focus-ring">
             <HandRaised className="size-icon-sm" />
             {W.waiting}
           </button>

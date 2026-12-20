@@ -4,7 +4,6 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { useSidebar } from "../components/sidebar";
 import { ArrowLeft, ArrowRight, ChatCompose, Check, FolderPlus, Plus, SettingsSlider, Trash, X } from "../icons";
 import { Folders, Tray } from "../icons/sidebar";
 import { newSession } from "../home/start";
@@ -34,10 +33,9 @@ const VIEWS = [
   ["projects", "Projects view", Folders],
 ] as const;
 
-/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. */
+/** A space's own actions, in the pill's menu, its right-click and its dot's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
   const { list } = useSpaces();
-  const { setLibrary } = useSidebar();
   const left = spaceStep(list, space.id, -1);
   const right = spaceStep(list, space.id, 1);
   const view = list.find((each) => each.id === space.id)?.view ?? "inbox";
@@ -47,7 +45,7 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space), setLibrary(false))}>
+      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
         <SettingsSlider />
         Space settings…
       </DropdownMenuItem>
@@ -152,7 +150,6 @@ export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects:
 /** A project's Move to another space: the user's other spaces, then a new one holding it. */
 export function MoveToSpaceItems({ project }: { project: Project }) {
   const spaces = useSpaces();
-  const { setLibrary } = useSidebar();
   const here = spaces.ofProject(project);
   return (
     <DropdownMenuSub>
@@ -170,12 +167,7 @@ export function MoveToSpaceItems({ project }: { project: Project }) {
             </DropdownMenuItem>
           ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onClick={() => {
-            setLibrary(false);
-            newSpace(spaces.list, [project.id]);
-          }}
-        >
+        <DropdownMenuItem onClick={() => newSpace(spaces.list, [project.id])}>
           <Plus />
           New space
         </DropdownMenuItem>

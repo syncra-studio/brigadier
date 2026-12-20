@@ -112,7 +112,7 @@ export function ScheduleForm({ seed, onClose, onMade }: { seed: Seed; onClose: (
       onKeyDown={(event) => {
         // Its popovers are drawn elsewhere and keep their own keys.
         if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return;
-        // Esc leaves the form, not the sheet or the Library round it.
+        // Esc leaves the form, not the sheet round it.
         if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), onClose();
         // Enter in a plain field schedules, as it does in the prompt; a list's own search keeps its Enter.
         if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;

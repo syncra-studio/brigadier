@@ -7,7 +7,6 @@ import { HostOf } from "../landing/host";
 import { LivePrTab } from "../landing/live";
 import { ChatDock, type DockLook } from "../session/dock";
 import { HOME, useTabs } from "../shell/tab-store";
-import { leavePlace } from "../sidebar/in-place";
 import { useStored } from "../sidebar/sidebar";
 import { prInFront, prName } from "./route";
 
@@ -33,7 +32,7 @@ export function PrPage({ target, chat, children }: { target: string; chat: strin
 /** The review chat's draft, before its first message: the composer alone, its send starting the chat here [D162 D198]. */
 export function ReviewDraft({ review }: { review: string }) {
   // Its tabs its own, apart from Home's and a project's draft, which its start must not carry away [D162].
-  // Home stays mounted under the sheet and the Library, so its draft comes back as they close.
+  // Home stays mounted under the sheet, so its draft comes back as it closes.
   useLayoutEffect(() => {
     setHomeDraft({ review });
     return () => setHomeDraft({ review: undefined });
@@ -50,6 +49,6 @@ function useTabsShownOnThread(chat: string | undefined, target: string): void {
     const before = was.current;
     was.current = { chat, active };
     const tab = tabs.find((each) => each.id === active);
-    if (chat && before.chat === chat && active !== before.active && tab && tab.kind !== "pr" && prInFront() === target) (leavePlace(), (window.location.hash = `#thread/${encodeURIComponent(chat)}`));
+    if (chat && before.chat === chat && active !== before.active && tab && tab.kind !== "pr" && prInFront() === target) window.location.hash = `#thread/${encodeURIComponent(chat)}`;
   }, [chat, active]);
 }

@@ -13,7 +13,6 @@ import { runNote, useNoteChanges, useNotesProject } from "../note/run";
 import { NoteEditor, exportNote, focusNoteStart } from "../note/editor";
 import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
-import { leavePlace } from "../sidebar/in-place";
 import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import "../note/page.css";
@@ -447,7 +446,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
                   putBack(owner, "", true, { parts: [chip, `\n${quoted(text)}\n`], attachmentIds: [] });
                   selectTab(owner, CHAT);
                   // Home's chat, where the quote went, is off the Notes page.
-                  if (page) (leavePlace(), (window.location.hash = ""));
+                  if (page) window.location.hash = "";
                 }}
               />
               </NoteOfEditor>

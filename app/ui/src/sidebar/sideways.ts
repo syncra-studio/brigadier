@@ -3,7 +3,7 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { SWIPE } from "./motion";
 
 /*
- * Native NSEvent-phase horizontal swipe recognizer for the sidebar and Library.
+ * Native NSEvent-phase horizontal swipe recognizer for the sidebar.
  * Driven strictly by macOS NSEventPhase (.began / .changed / .ended / .cancelled) and momentumPhase
  * forwarded from crates/panel (src/scroll.m) — no timer heuristics. Uses Arc's 0.5 scroll scale and
  * reports release velocity in scaled pt per 60 Hz frame so commit uses Arc's >= 5.0 threshold.

@@ -137,7 +137,7 @@ const LIGHTS_X = 16;
  * history of pages, chats and tabs [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
  */
 export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
-  const { open, library, toggleSidebar } = useSidebar();
+  const { open, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
   // Where you are: the page, Home's draft, and the tab with focus once its tabs are read.
   const draft = useHomeDraft();
@@ -329,7 +329,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         </div>,
         document.body,
       )}
-      <div inert={open && library} className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
+      <div className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
         <TitlebarTips>
           {/* Its name says what a click does; aria-expanded would draw an open fill. */}
           <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" onClick={toggleSidebar}>

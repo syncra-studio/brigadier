@@ -57,8 +57,8 @@ function clipped(found: Element, box: DOMRect): boolean {
   return false;
 }
 
-/** The step's part once it rests (`ready`): looked for each frame till it holds still (the Library done sliding, the
- * sidebar back), then followed exactly as it or the window resizes. Not shown by then, `box` is null; "" is no part. */
+/** The step's part once it rests (`ready`): looked for each frame till it holds still (the sidebar
+ * back), then followed exactly as it or the window resizes. Not shown by then, `box` is null; "" is no part. */
 export function useTarget(selector: string | undefined): { box: Box | null; ready: boolean } {
   const [state, setState] = useState<{ box: Box | null; ready: boolean }>({ box: null, ready: false });
   useLayoutEffect(() => {
@@ -76,7 +76,7 @@ export function useTarget(selector: string | undefined): { box: Box | null; read
     let still = 0;
     const look = () => {
       const { element, box } = measure();
-      // Its children too: the Library's rail and pane slide inside a box that stands still.
+      // Its children too: one can slide inside a box that stands still (the foot's dots).
       const key = element ? [element, ...element.children].flatMap((each) => { const at = each.getBoundingClientRect(); return [at.left, at.top, at.width, at.height]; }).map((each) => Math.round(each * 2)).join() : "";
       still = key === last ? still + 1 : 0;
       last = key;
@@ -100,7 +100,7 @@ export function useTarget(selector: string | undefined): { box: Box | null; read
 }
 
 /** The ring's box: the part with room round it. */
-/** The ring 4px round its part, kept a pixel inside the window for a part that touches its edge (the Library). */
+/** The ring 4px round its part, kept a pixel inside the window for a part that touches its edge (the sidebar). */
 function ringOf(box: Box | null): Box {
   if (!box) return { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0, radius: 0 };
   const left = Math.max(box.left - 4, 1);
@@ -136,7 +136,7 @@ export function place(box: Box | null, side: Side): { spot: Box | null; mark: Ma
       return { spot: box, mark: { x, y: above, size: 40 }, say: { left: room(x + 36), bottom: Math.max(innerHeight - above - 24, 110) } };
     }
     const x = box.left + box.width + 32;
-    // No room beside a tall part (the Library on a narrow window): light all but its foot, the line under it.
+    // No room beside a tall part (the sidebar on a narrow window): light all but its foot, the line under it.
     if (x + 372 > innerWidth && box.height > innerHeight / 2) {
       const spot = { ...box, height: Math.max(innerHeight - 210 - box.top, 0) };
       const under = spot.top + spot.height + 40;

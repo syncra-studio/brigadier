@@ -6,7 +6,7 @@ import { browserPage, useBrowserPages } from "../browser/pages";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, Mcp, Stack, StickyNote, ToolsSkills } from "../icons";
+import { Clock, Folder, FolderOpen, Globe, Mcp, StickyNote, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -24,8 +24,6 @@ import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store
 import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
 import { activeSpace } from "../sidebar/active";
-import { leavePlace } from "../sidebar/in-place";
-import { PARTS, showPane } from "../sidebar/library";
 import { LiveIcon } from "../sidebar/live";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
@@ -39,14 +37,9 @@ import type { Command } from "./commands";
 /** `place`: what it is or is in, at its row's end. */
 export type Place = Command & { place: string };
 
-/** The sidebar's state is its provider's, which the palette sits outside: read off the page, changed by its keys. */
-const sidebarIs = (state: string) => document.querySelector(`[data-slot=sidebar-wrapper]${state}`) !== null;
-// In view: the sidebar hidden with it open keeps it open.
-const LIBRARY_OPEN = "[data-library-open][data-state=expanded]";
-/** The sidebar's own lists in view: the Library closed, and the sidebar shown. */
+/** The sidebar's own lists in view. Its state is its provider's, which the palette sits outside: read off the page, changed by its keys. */
 export function showSidebar(): void {
-  if (sidebarIs(LIBRARY_OPEN)) pressShortcut("library");
-  else if (sidebarIs("[data-state=collapsed]")) pressShortcut("sidebar");
+  if (document.querySelector("[data-slot=sidebar-wrapper][data-state=collapsed]")) pressShortcut("sidebar");
 }
 
 /** The sheets over the app closed: they leave only as the hash changes, and a pick may be the place under them. */
@@ -57,10 +50,8 @@ export function closeSheets(): void {
   sheet.set({ open: false, detail: null });
 }
 
-/** Goes to a chat, a page the Library shows left too, as that also waits for the hash. */
-const goTo = (hash: string) => (leavePlace(), void (window.location.hash = hash));
-export const openChat = (id: string) => goTo(`#thread/${encodeURIComponent(id)}`);
-export const openHome = (project: string | null) => (closeSheets(), leavePlace(), newSession(project));
+export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
+export const openHome = (project: string | null) => (closeSheets(), newSession(project));
 const badge = (project: Project) => <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />;
 
 /** Every place, the pages first; `front` is the project in front. Mounted only while the palette is open, as it reads the notes and extensions. */
@@ -107,19 +98,6 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
 
   return [
     ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, keys: keysOf(page)?.[0], place: "Page", run: () => openAppPage(page) })),
-    { id: "library", title: "Library", also: "projects archive", icon: <Stack />, keys: keysOf("library")[0], place: "Page", run: () => pressShortcut("library") },
-    ...PARTS.map(({ pane, label, icon }) => ({
-      id: `library:${pane}`,
-      title: label,
-      also: "library",
-      icon,
-      place: "Library",
-      typed: true,
-      run: () => {
-        showPane(pane);
-        if (!sidebarIs(LIBRARY_OPEN)) pressShortcut("library");
-      },
-    })),
     ...spaces.list
       .filter((each) => each.id !== here)
       .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => goSpace(each.id) })),

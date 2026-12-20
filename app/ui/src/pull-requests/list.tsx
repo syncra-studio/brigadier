@@ -78,7 +78,7 @@ export function PrCards({ current, children }: { current: string; children?: Rea
     const next = now.map((row) => fresh.get(row.ref) ?? row);
     if (next.some((row, i) => JSON.stringify(row) !== JSON.stringify(now[i]))) pinned.set(next);
   }, [read]);
-  // ⌘W puts the PR open back to the list, as closing its tab did; never from a page kept hidden in the Library.
+  // ⌘W puts the PR open back to the list, as closing its tab did.
   useEffect(() => window.brigadier?.onMenu((command) => command === "close-tab" && current && prInFront() === current && !blocked() && showPr()), [current]);
   const loading = scoped && !read?.error && found.some((each) => !each.rows);
   const empty = sections.every((each) => !each.rows?.length);

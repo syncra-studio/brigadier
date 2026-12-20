@@ -23,13 +23,12 @@ import { Pins, usePins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
-import { ALL } from "./here";
 import { finished, type Space, TopPill } from "./space";
 import { spaceGround, spaceScheme } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glide, press, SPRINGS } from "./motion";
-import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
+import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
 import type { Space as UserSpace } from "../../../shared/spaces";
@@ -39,8 +38,8 @@ import { CreateSpace } from "./create-space";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
- * (slide.tsx). Every space is walled: its own projects, folders and chats. The foot has the Library, every space's icon and +. Two fingers across the
- * list, ⌃1–9 or a foot icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
+ * (slide.tsx). Every space is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, a dot
+ * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or a dot change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
 
@@ -77,7 +76,6 @@ export function AppSidebar({
   offline,
   onOpen,
   onNewSession,
-  rail,
   nav,
 }: {
   /** undefined until the first list arrives. */
@@ -92,8 +90,6 @@ export function AppSidebar({
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The Library shown while hidden, given every project (in the sidebar or not) with its chats, the user's spaces (`walled`) and the rename, which only the sidebar has the rows for. */
-  rail?: (sidebar: { spaces: Space[]; walled: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
 }) {
@@ -128,25 +124,20 @@ export function AppSidebar({
   const draft = draftSpace.use();
   const edited = editedSpace.use();
   const more = expanded.use();
-  // Every project with its chats, in Rust's order: the Library's.
-  const everyProject = useMemo<Space[]>(() => {
-    const all = shown ?? NO_ROWS;
-    return projects.filter((project) => !leaving.has(project.id)).map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }));
-  }, [shown, projects, leaving]);
   // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
   // view a run that needs you too.
   // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
   const pins = usePins();
   const slides = useMemo<Space[]>(() => {
-    const listed = everyProject.map((each) => each.project!);
+    const listed = projects.filter((project) => !leaving.has(project.id));
     const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
     return spaceSlides(draft ? [...seen.list, draft] : seen.list, (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id)), listed, seen);
-  }, [shown, everyProject, seen, draft, pins]);
+  }, [shown, projects, leaving, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
   const editing = edited !== null && space === edited.id;
   const current = slides[spaceAt]!;
-  // ⌘K and the Library list projects not added yet: looked for as the app starts.
+  // ⌘K lists projects not added yet: looked for as the app starts.
   useWarmProjects();
   // Left untouched, a new space goes as soon as another shows.
   const was = useRef(space);
@@ -205,15 +196,13 @@ export function AppSidebar({
     },
     [current.id, spaceAt, cancelSwipe, onSpace],
   );
-  const library = useRef<HTMLDivElement>(null);
-  useLibrarySwipe(library);
   // Rows moving to their place or coming in inside the active space; not as the space changes.
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
     if (el) glide(el, current.id);
   });
 
-  const { setOpen, setLibrary } = useSidebar();
+  const { setOpen } = useSidebar();
   const { focusRows, walk } = useWalk(pickedList.length > 0);
 
   // Holding ⌘: the first nine rows' ⌘1–9.
@@ -307,13 +296,12 @@ export function AppSidebar({
   // ⌘K's New folder: the sidebar shown.
   useEffect(() => {
     const add = () => {
-      setLibrary(false);
       setOpen(true);
       void newFolder({ space: latestRef.current.current.id, project: null, parent: null, place: Date.now() }, []);
     };
     askFolder.addEventListener("ask", add);
     return () => askFolder.removeEventListener("ask", add);
-  }, [setOpen, setLibrary]);
+  }, [setOpen]);
 
   useNewChatInFolder(active, seen.ofRow);
   // New Folder from a chat's menu: where the chat is, holding it.
@@ -352,11 +340,6 @@ export function AppSidebar({
   const into = (to: string) => (to === draft?.id ? keepDraft() : Promise.resolve(true));
   return (
     <SidebarPanel
-      rail={
-        <div ref={library} className="h-full">
-          {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], walled: slides.filter((each) => each.id !== draft?.id), onRename: setRenaming })}
-        </div>
-      }
       onKeyDown={walk}
       // A tile or a row's Pin or Archive gives as it's pressed, springing back.
       onPointerDown={(event) => {

@@ -31,7 +31,6 @@
   { "id": "previous-space", "keys": ["Ctrl+CmdOrCtrl+Left"], "other": ["Alt+Shift+Left"], "name": "Previous space", "line": "Show the space to the left" },
   { "id": "next-space", "keys": ["Ctrl+CmdOrCtrl+Right"], "other": ["Alt+Shift+Right"], "name": "Next space", "line": "Show the space to the right" },
   { "id": "clear", "keys": ["CmdOrCtrl+Shift+K"], "name": "Clear", "line": "Archive the space's finished chats" },
-  { "id": "library", "keys": ["CmdOrCtrl+Shift+L"], "name": "Library", "line": "Show the Library: this computer, spaces, projects, archive and Settings" },
 
   { "id": "new-tab", "keys": ["CmdOrCtrl+T"], "name": "New tab", "line": "Open a new tab in the chat; on Pull requests and Notes, start a new chat" },
   { "id": "scheduled", "keys": ["CmdOrCtrl+Shift+U"], "name": "Scheduled", "line": "Show your schedules" },

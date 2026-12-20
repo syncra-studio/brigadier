@@ -3,7 +3,6 @@
 import { useSyncExternalStore } from "react";
 
 import { store } from "../onboarding/api";
-import { openInPlace } from "../sidebar/in-place";
 
 const PREFIX = "#scheduled";
 
@@ -18,9 +17,8 @@ export function scheduledPageOf(hash: string): string | null {
   }
 }
 
-/** Opens the page, on schedule `id` where given: in the Library's pane where it shows, else the sheet. */
+/** Opens the page, on schedule `id` where given. */
 export function openScheduled(id?: string): void {
-  if (scheduledPageOf(window.location.hash) === null && openInPlace("scheduled", id ?? "")) return;
   window.location.hash = id ? `${PREFIX}/${encodeURIComponent(id)}` : PREFIX;
 }
 
