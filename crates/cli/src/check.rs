@@ -187,6 +187,7 @@ fn shell(cmd: &str, log: &Path, alone: Option<(&Path, Duration)>) -> io::Result<
         .stdin(Stdio::null())
         .stdout(write.try_clone()?)
         .stderr(write);
+    brigadier_core::agent::budget::apply(&mut command);
     let mut child = match alone {
         None => command.spawn()?,
         // Its session's temp folder is the log's, as its agent's own run has it.

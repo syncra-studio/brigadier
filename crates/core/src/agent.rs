@@ -50,6 +50,7 @@ pub const LINE: &str = include_str!("agent-line.txt");
 
 pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
 
+pub mod budget;
 mod limits;
 use limits::bounded;
 pub use limits::{lower, within};

@@ -2,6 +2,15 @@
 
 use std::path::{Path, PathBuf};
 
+/// User build and toolchain variables preserved from the login shell (`setup::refresh`).
+pub(super) const WANTED: &[&str] = &[
+    "JAVA_HOME",
+    "CARGO_BUILD_JOBS",
+    "RAYON_NUM_THREADS",
+    "RUSTC_WRAPPER",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+];
+
 /// Where Android Studio and Settings › Simulators' Install put the Android SDK.
 pub fn android_standard() -> Option<PathBuf> {
     let home = std::env::home_dir()?;

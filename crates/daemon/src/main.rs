@@ -229,6 +229,7 @@ fn main() -> io::Result<()> {
     accounts::read_ahead(data.clone());
     git::auto_fetch(data.clone());
     brigadier::clean::startup(data.clone());
+    brigadier_core::agent::budget::spawn_daemon(&SHUTDOWN);
     let mut index = Index::open(&data, false)?;
     let listener = wire::bind(&data.join("daemon.sock"))?;
     let state = Shared::default();

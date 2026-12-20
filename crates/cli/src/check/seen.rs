@@ -26,10 +26,27 @@ pub(super) fn seen(cmd: &str) -> String {
             .flat_map(|a| a.keys())
             .filter(|k| !homes.contains(&k.as_str())),
     );
+    // Job counts and our own rustc wrapper only schedule work, never change a check's result:
+    // ignoring them keeps leads and workers sharing the same check cache on the same commit.
+    let scheduling = |k: &str| {
+        matches!(
+            k,
+            "CARGO_BUILD_JOBS"
+                | "RAYON_NUM_THREADS"
+                | "CARGO_MAKEFLAGS"
+                | "MAKEFLAGS"
+                | "MFLAGS"
+                | "BRIGADIER_BUDGET_HELD"
+                | "BRIGADIER_RUSTC_INNER"
+        )
+    };
     // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
     // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
     let build = |k: &str| {
         let k = k.to_ascii_uppercase();
+        if scheduling(&k) {
+            return false;
+        }
         ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
             .iter()
             .any(|s| k.ends_with(s))
@@ -59,11 +76,25 @@ pub(super) fn seen(cmd: &str) -> String {
     names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
     names.sort();
     names.dedup();
-    let vars = names.iter().map(|k| match env::var_os(k) {
-        Some(v) => format!("{k}={}\0", v.to_string_lossy()),
-        // Unset counts as nothing: the list of names grows as the agent check finds more (OpenCode's
-        // keys), so a name alone would part two runs in one environment.
-        None => String::new(),
+    let vars = names.iter().map(|k| {
+        let val = env::var_os(k).and_then(|v| {
+            let s = v.to_string_lossy().into_owned();
+            let wrapper = k.eq_ignore_ascii_case("RUSTC_WRAPPER")
+                || k.eq_ignore_ascii_case("CARGO_BUILD_RUSTC_WRAPPER");
+            if wrapper && brigadier_core::agent::budget::is_brigadier_wrapper(&s) {
+                env::var_os(brigadier_core::agent::budget::INNER_WRAPPER)
+                    .map(|inner| inner.to_string_lossy().into_owned())
+                    .filter(|inner| !inner.is_empty())
+            } else {
+                Some(s)
+            }
+        });
+        match val {
+            Some(v) => format!("{k}={v}\0"),
+            // Unset counts as nothing: the list of names grows as the agent check finds more (OpenCode's
+            // keys), so a name alone would part two runs in one environment.
+            None => String::new(),
+        }
     });
     let path = env::var_os("PATH").unwrap_or_default();
     let programs = (brigadier_core::adapters::programs(cmd).into_iter())

@@ -24,7 +24,9 @@ pub fn refresh() -> Login {
         .collect::<Vec<_>>()
         .join(";");
     let all = crate::adapters::all();
-    let vars = (all.iter().flat_map(|a| a.keys())).filter_map(|k| {
+    let vars = (all.iter().flat_map(|a| a.keys()))
+        .chain(super::build::WANTED.iter().map(|s| (*s).into()))
+        .filter_map(|k| {
         let (machine, user) = crate::os::registry_env(&k);
         let v = user.or(machine).or_else(|| std::env::var(&k).ok())?;
         (!v.is_empty()).then_some((k, v))
