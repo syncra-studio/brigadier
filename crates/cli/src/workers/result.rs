@@ -274,9 +274,12 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             }
             // A paused one's stopped task reports nothing: Resume's continue does [D3041]. One that
             // ended by itself before the Pause took reports as ever; one a later wake hid, as stopped.
-            // A routed worker's limit isn't its end: it moves within its row or holds [D2041, D2028].
-            // A reviewer and a fix turn end at their limit [D3026].
-            let moves = how == "limit" && !l.ran["label"].is_null() && review::moves(&l);
+            // A routed worker's limit isn't its end: it moves within its job or holds [D2041, D2028].
+            // A reviewer ends at its limit so the next eligible independent reviewer runs [D3026].
+            let ended_stop = l.last["how"] == "stopped"
+                && l.last["at"].as_u64().is_some_and(|at| at >= end.at);
+            let moves =
+                how == "limit" && !ended_stop && !l.ran["label"].is_null() && review::moves(&l);
             if (l.paused && (how == "stopped" || own.is_none())) || moves {
                 break;
             }

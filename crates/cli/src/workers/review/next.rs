@@ -9,9 +9,13 @@ use std::path::Path;
 /// Whether `turn` may be reviewed after `r`: the first, or a later job asked for after the last
 /// review ended, never that review's own fix turn; a mockup's rounds are the user's to judge. An
 /// agent's own review is the only one.
-pub(super) fn again(_l: &Link, r: &Value, turn: &str) -> bool {
+pub(super) fn again(_l: &Link, r: &Value, turn: &str, f: &brigadier_core::fold::Fold) -> bool {
     let known = r["state"] != "done" || r["head"].is_object();
-    r.is_null() || (known && r["turn"].is_string() && r["turn"] != turn && r["fix"] != turn)
+    r.is_null()
+        || (known
+            && r["turn"].is_string()
+            && !super::same_turn(f, r["turn"].as_str(), turn)
+            && !super::is_fix(r, f, turn))
 }
 
 /// The reviewers of its earlier reviews, so a new one never takes one of theirs.

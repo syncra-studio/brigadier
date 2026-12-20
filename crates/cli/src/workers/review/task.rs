@@ -370,7 +370,7 @@ pub(crate) fn plan(
             )}),
         );
     }
-    let waits = matches!(state, "running" | "glancing");
+    let waits = matches!(state, "running" | "glancing" | "sending" | "sent");
     if !switch && (l.last.is_null() || waits) {
         return Err(refuse(&format!(
             "{of} hasn't ended. Wait for its result, then review it."

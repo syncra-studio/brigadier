@@ -58,12 +58,14 @@ pub(super) fn other(
 /// [D2028, D342]: "Use ‹the first model with room in another job›" and "Wait until ‹reset›", only
 /// Wait with none [D388 Q7]. The parent keeps working; only the user settles it.
 pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
-    if core::fold(&core::session_dir(data, wid), true)?
-        .fold
-        .hold
-        .is_some()
-    {
+    if core::fold(&core::session_dir(data, wid), true)?.fold.hold.is_some() {
         return Ok(());
+    }
+    if let Some(at) = hold["resets"].as_u64().filter(|_| hold["wait"] == true) {
+        let id = format!("hold-{}", &adapters::uuid()[..8]);
+        let note = json!({"event": "hold", "phase": "waiting", "id": id, "why": hold["why"],
+            "choice": format!("Wait until {}", clock(at)), "resets": at, "use": hold["use"], "job": hold["job"]});
+        return owner::call(data, wid, json!({"op": "note", "data": note})).map(|_| ());
     }
     let (id, told) = draw(data, wid, hold)?;
     workers::told_held(data, wid, &id, &told)
@@ -255,17 +257,9 @@ pub(crate) fn stops(r: &workers::Record, by: &str) -> bool {
 /// A stopped worker's hold card goes, by its id as its own answer's does, its wait with it. One
 /// the user ended before it ever ran has no turn to report: this is its one result [D364].
 pub(crate) fn stopped(data: &Path, wid: &str, by: &str) {
-    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else {
-        return;
-    };
-    let Some(hold) = f.hold.filter(|_| by == "user") else {
-        return;
-    };
-    let choice = if hold["retry"] == true {
-        "Stop here"
-    } else {
-        "Stop"
-    };
+    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else { return };
+    let Some(hold) = f.hold.filter(|_| by == "user") else { return };
+    let choice = if hold["retry"] == true { "Stop here" } else { "Stop" };
     let note = json!({"event": "hold", "phase": "answered", "id": hold["id"], "choice": choice});
     let _ = owner::call(data, wid, json!({"op": "note", "data": note}));
     if f.cids.is_empty() {
@@ -321,6 +315,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
     // A held worker may have waited hours: an old account word is checked before the lock [C97].
     super::place::recheck(data, &parent.cwd);
     let mut ran = l.ran.clone();
+    let switched = core::fold::switchable(&f).is_some();
     let (model, effort, account) = match entry {
         Some(e) => {
             let _one = lock(data)?;
@@ -389,7 +384,15 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             (e["model"].as_str().map(String::from), effort, account)
         }
         None => {
-            let account = ran["account"].as_str().unwrap_or("").to_string();
+            let account = match switched {
+                true => f.accounts.get(&backend).cloned().unwrap_or_default(),
+                false => str_of(&ran, "account").into(),
+            };
+            if switched && str_of(&ran, "account") != account.as_str() {
+                ran["account"] = account.clone().into();
+                ran["label"] = label(data, &accounts::load(data), &backend, &account).into();
+                ran["quota"] = Value::Null;
+            }
             if a.accounts().is_some() && usage::usable(data, &backend, &account) == Some(false) {
                 let who = match account.is_empty() {
                     true => "This computer's login",
@@ -411,32 +414,19 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             (ran["model"].as_str().map(String::from), effort, account)
         }
     };
-    if core::fold::switchable(&f).is_some() {
+    if switched {
         let to = (a, account, model, effort);
         let reply = crate::switching::switch_to(data, wid, to)?;
         if reply["ok"] == true {
             // Only what this Use just placed: a wait goes on where it was, already told.
             let why = entry.and(ran["fell_back"].as_str()).map(String::from);
             set_ran(data, wid, ran)?;
-            accounts::told(
-                data,
-                wid,
-                why.as_deref(),
-                &format!("moved:{}", log::now_ms()),
-            )?;
+            accounts::told(data, wid, why.as_deref(), &format!("moved:{}", log::now_ms()))?;
         }
         return Ok(reply);
     }
-    unhold(
-        data,
-        &l.parent,
-        wid,
-        &backend,
-        model,
-        effort,
-        Some(account).filter(|x| !x.is_empty()),
-        ran,
-    )
+    let account = Some(account).filter(|x| !x.is_empty());
+    unhold(data, &l.parent, wid, &backend, model, effort, account, ran)
 }
 
 /// A worker's `ran` after a move within its job or the user's call on its hold [D2037, D2041].

@@ -335,7 +335,7 @@ pub(in crate::workers) fn write_as(
         &cwd,
         &f,
         turn,
-        review::held(l, turn),
+        review::held(l, turn, &f),
         (ended.as_ref()).filter(|e| e["id"] == turn),
         |d, c| crate::check::kept_for_worker(d, wid, c),
     );

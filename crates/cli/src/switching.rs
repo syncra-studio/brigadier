@@ -189,11 +189,14 @@ fn attempt(
     } else {
         cur.clone()
     };
+    let resuming = to
+        .as_ref()
+        .is_some_and(|(ta, acc, ..)| ta.name() == b.as_str() && acc == &cur);
     let v = {
         let _one = STORE.lock().unwrap();
         let mut v = load(data);
         // Skipped until its CLI, or its usage read, said it resets [D74].
-        if why == "limited" && !left {
+        if why == "limited" && !left && !resuming {
             let model = (f.models.get(b).cloned())
                 .or(spec.model.clone())
                 .unwrap_or_default();
@@ -217,7 +220,8 @@ fn attempt(
     let mut why_none = None;
     let mut ran = Value::Null;
     let link = crate::workers::link(data, id);
-    // A reviewer's limit, or a fix turn's, is its end: never moved, its result goes on [D3026].
+    // A reviewer's limit is its end so the next eligible independent reviewer runs; an author
+    // fixing review findings moves on within its job [D3026].
     if to.is_none() && pick.is_none() && link.as_ref().is_some_and(|l| !crate::workers::moves(l)) {
         return Ok(
             json!({"ok": false, "error": "review", "message": "A review's turn ends at its limit."}),
@@ -227,14 +231,17 @@ fn attempt(
     if to.is_some() {
         target = to;
     } else if worker && pick.is_none() && auto {
-        // A worker moves within its own job, never by the session switch; out of it, it holds
-        // for the user's call [D2037, D2041, D2028].
-        if f.hold.is_some() {
+        // A worker moves within its own job respecting "At a usage limit"; out of allowed options,
+        // it holds for the user's call [D2037, D2041, D2028].
+        let ended_stop = link.as_ref().is_some_and(|l| {
+            l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= f.finished)
+        });
+        if f.hold.is_some() || ended_stop {
             return Ok(
                 json!({"ok": false, "error": "held", "message": "It waits on the user's call."}),
             );
         }
-        match crate::routing::next(data, id, &spec, &f, &skip)? {
+        match crate::routing::next(data, id, &spec, &f, &skip, left)? {
             Ok((t, r)) => (target, ran, kind) = (Some(t), r, "job"),
             Err(hold) => {
                 // Asked under the fence, so a message sent meanwhile is never held behind it.
@@ -355,7 +362,17 @@ fn attempt(
     let still = || {
         let v = load(data);
         let on = |k: &str| v[k] == true;
-        !auto || (kind != "agents" || on("agents")) && (!own || on("move_accounts"))
+        if !auto {
+            return true;
+        }
+        if kind == "job" {
+            return if to.name() != b.as_str() {
+                on("agents")
+            } else {
+                left || on("move_accounts")
+            };
+        }
+        (kind != "agents" || on("agents")) && (!own || on("move_accounts"))
     };
     let call = |req| owner::call(data, id, req);
     // A fix turn its limit ended, reported already, isn't carried on: a message sent since goes
