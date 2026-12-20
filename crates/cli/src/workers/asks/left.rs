@@ -337,8 +337,11 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
 }
 
 /// Whether the board it works on still needs its server and worktree: its parent's board isn't
-/// shipped, and it's on it, not stopped.
+/// shipped, and it's on it, not stopped; or Play had its page up lately.
 fn holds(data: &Path, wid: &str) -> bool {
+    if crate::relay::mockup::woken(wid) {
+        return true;
+    }
     let Some(l) = link(data, wid) else {
         return false;
     };

@@ -1,9 +1,10 @@
 // What the board's controls ask of Rust: `mockup <session> <verb> <json of the rest>`. Rust folds it and answers with
 // the board as saved, shown at once; the push brings the same board again.
 import type { Board, BoardAsk } from "../../../shared/mockup";
+import { failure } from "../../../shared/session/run";
 import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
-import { boardOf, setBoard } from "./board";
+import { boardOf, setBoard, setView } from "./board";
 
 /** `now`: the change shown before Rust answers, put back if it refuses. */
 export function act(session: string, ask: BoardAsk, now?: (board: Board) => Board): void {
@@ -16,4 +17,14 @@ export function act(session: string, ask: BoardAsk, now?: (board: Board) => Boar
     if (shown && boardOf(session) === shown) setBoard(session, was);
     showToast(typeof said?.error === "string" ? said.error : "The board didn't take that. Try again.", { tone: "error" });
   });
+}
+
+/** Starts a frame's page again where its server is gone: "" once it answers, else why it can't be had. */
+export async function wakePage(session: string, frame: string): Promise<string> {
+  const said = await daemonRun(["mockup", session, "wake", JSON.stringify({ frame })]);
+  if (!said?.ok) return failure(said);
+  // Before the frame goes live: its page may be at a new address.
+  setBoard(session, (said as { board?: never }).board);
+  setView(session, (view) => ({ gone: { ...view.gone, [frame]: false } }));
+  return "";
 }

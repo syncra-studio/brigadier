@@ -23,6 +23,7 @@ use brigadier_core::board::{Agent, Board};
 pub(crate) use cmd::run as agent;
 pub(crate) use designers::ended;
 pub(crate) use lines::pass as lines;
+pub(crate) use live::woken;
 pub(crate) use talk::hear;
 pub use words::HELP;
 

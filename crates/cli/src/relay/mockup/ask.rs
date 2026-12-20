@@ -1,6 +1,7 @@
 //! What the app asks of a session's board (app/shared/mockup.ts `BoardAsk`):
 //! `mockup <session> <verb> <json of the rest>`. Each changes the board under its lock and answers
-//! at once; what it tells the board's agents goes off the caller's thread.
+//! at once; what it tells the board's agents goes off the caller's thread. `wake` alone waits: its
+//! answer is a page's server up.
 
 use super::talk;
 use brigadier_core::board::{self, Board, El, Pin};
@@ -44,6 +45,12 @@ enum Then {
 
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
     let dir = core::session_dir(data, session);
+    // In every phase: a finished board's pages play too. Not under the board's lock, as it waits.
+    if verb == "wake" {
+        (frame_of(v).and_then(|f| super::live::wake(data, session, &f)))
+            .map_err(io::Error::other)?;
+        return Ok(json!({"ok": true, "board": board::read(&dir)}));
+    }
     let at = now_ms();
     let gone = || "That frame is gone.".to_string();
     // What to tell whom once the board is saved: (agent ids, words).

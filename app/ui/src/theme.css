@@ -5183,6 +5183,8 @@
   }
   & .frame-page {
     pointer-events: auto;
+    /* A picture whole, at any width. */
+    object-fit: contain;
   }
   [data-dragging] & .frame-page {
     pointer-events: none;
