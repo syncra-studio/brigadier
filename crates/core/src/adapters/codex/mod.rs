@@ -36,7 +36,10 @@ impl Adapter for Codex {
     }
     /// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
     fn seeds(&self) -> &'static [Seed] {
-        &[("web", "gptterra", None, 20), ("drive", "gptterra", None, 20)]
+        &[
+            ("web", "gptterra", None, 20),
+            ("drive", "gptterra", None, 20),
+        ]
     }
 
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
