@@ -5,7 +5,7 @@ import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../co
 import { asWords, commandOf, isShell } from "../../../shared/shell";
 import { picksCommand } from "../../../shared/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
-import { PausedSendDialog, RailItem } from "../components/composer/rail";
+import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
@@ -36,7 +36,6 @@ import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
 import { onPick, pickEl, setMinichat, standIn, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
-import { stripRowsOf, Strips } from "../mockup/minichat-rows";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -86,9 +85,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const toRow = useRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
   const onBoard = useSession() === id && !worker;
-  const board = useBoardOf(id, (each) => (onBoard ? each : null));
   const boardTool = useViewOf(id, (view) => (onBoard ? view.tool : null));
-  const boardBusy = Boolean(board?.agents.some((a) => a.state === "working" && !standIn(a)));
+  // The board works for the session: its Stop stops the board too, on the Chat tab and in the minichat alike.
+  const boardBusy = useBoardOf(id, (board) => !worker && Boolean(board?.agents.some((a) => a.state === "working" && !standIn(a))));
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
   useEffect(() => {
     if (hadKeyboard) field.current?.focus();
@@ -100,14 +99,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       const picked = field.current?.pick(chip ? { kind: "element", frame: chip.frame, selector: chip.selector, label: chip.name } : null, how);
       if (picked === false) {
         setPickError("Can’t add a picked element to a shell command. Clear or send the command first.");
-        const view = viewOf(id);
-        if ((view.play ? view.playChat : view.minichat.size) === "circle") setMinichat(id, { size: "card" });
+        if (viewOf(id).minichat.size === "circle") setMinichat(id, { size: "card" });
         return;
       }
       setPickError(null);
       if (!chip || how === "drop") return;
-      const view = viewOf(id);
-      if ((view.play ? view.playChat : view.minichat.size) === "circle") setMinichat(id, { size: "card" });
+      if (viewOf(id).minichat.size === "circle") setMinichat(id, { size: "card" });
       requestAnimationFrame(() => field.current?.focus());
     });
   }, [id, worker]);
@@ -367,25 +364,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   useRefusal(id, "composer", stopError ?? (items.length === 0 ? error : null), () => (setStopError(null), setError(null)));
   useRefusal(id, "pick", pickError, () => setPickError(null));
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
-  const boardHint = board
-    ? boardTool === "comment"
-      ? "Click a frame to leave a comment"
-      : board.phase === "reviewing" || board.phase === "reviewed"
-        ? "Ask about the build…"
-        : board.phase === "shipped"
-          ? "Ask for more changes…"
-          : "Ask about the mockups…"
-    : undefined;
+  const commentHint = boardTool === "comment" ? "Click a frame to leave a comment" : undefined;
 
   return (
     <SharedComposer
       rail={
         <>
-          {board && (stripRowsOf(board).length > 0 || board.pins.length > 0) && (
-            <RailItem label="Board">
-              <Strips board={board} />
-            </RailItem>
-          )}
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
@@ -444,7 +428,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       <ComposerField
         ref={field}
         initial={initial}
-        placeholder={toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night, busy, asked) ?? boardHint ?? placeholder)}
+        placeholder={toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night, busy, asked) ?? commentHint ?? placeholder)}
         attachments={files.attachments}
         onAttach={files.attach}
         mentions={{ ...files.mentions, onDirect: setTo }}

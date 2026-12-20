@@ -112,6 +112,10 @@ function ProjectSettingsButton({ named }: { named: { id: string; name: string; i
   );
 }
 
+/** The chat's title, as its tab shows it: a start Rust hasn't titled yet shows no name, not "Chat", for the moment until
+ *  its title lands [D102]. */
+export const chatTitle = (row: Pick<SessionRow, "title" | "state">) => row.title || (row.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
+
 /** A chat or session's first tab, never moved: its title and its state, and its "…" with the row's actions. It has no
  *  × [D45 D427 D197]; ⌘W, middle-click and Close leave it. `plain` while it's the only tab: no chip, its title plain in
  *  the titlebar, until a tab opens and it grows into tab 1 [D196]. */
@@ -119,8 +123,7 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
   const [renaming, setRenaming] = useState(false);
   const words = useStatusWords(row);
   const archived = Boolean(row.archived);
-  // A start Rust hasn't titled yet shows no name, not "Chat", for the moment until its title lands [D102].
-  const title = row.title || (row.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
+  const title = chatTitle(row);
   // Exact same mark as the sidebar session row: spinner, blue dot, grey dot, or nothing.
   const mark = useMark(row, true);
   const shown = archived ? null : mark;

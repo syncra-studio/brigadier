@@ -1,7 +1,7 @@
 // Play: a frame's own live page fills the tab under the Browser tab's own slim toolbar: Back and the steps, the
-// direction where the address goes, the sizes, Pick and Chat. Back, Escape or the dark stage round a Tablet or Phone
+// direction where the address goes, the sizes and Pick; the minichat floats over it as on the canvas. Back, Escape or the dark stage round a Tablet or Phone
 // page puts it back on the canvas at once. A frame whose page's server is gone has it started again, its picture meanwhile.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Banner } from "../browser/toolbar-parts";
 import { Button } from "../components/button";
@@ -9,10 +9,9 @@ import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
-import { ArrowLeft, Chat, ChevronDown, ChevronLeft, ChevronRight, Cursor, Desktop, Grid, Phone, Reload, Tablet } from "../icons";
-import { answeringSource } from "../session/decisions";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Cursor, Desktop, Grid, Phone, Reload, Tablet } from "../icons";
 import { wakePage } from "./acts";
-import { pickOnly, setMinichat, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
+import { pickOnly, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
 import { put } from "./engine";
 import { canPlay, closePlay } from "./frame";
 import { chainAt, type Spot } from "./page";
@@ -29,8 +28,6 @@ export function PlayLayer() {
   const session = useSession();
   const play = useView((view) => view.play)!;
   const gone = useView((view) => !!view.gone[play.frame]);
-  const chat = useView((view) => view.playChat !== "circle");
-  const seen = useView((view) => view.seenReply);
   const layer = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -65,12 +62,6 @@ export function PlayLayer() {
   };
   const device: Device = failed ? "desktop" : play.device;
   const pick = play.pick && !failed;
-  // A reply came since the chat was last open: the minichat's own count, as a mark.
-  const unread = useSyncExternalStore(answeringSource.subscribe, () => {
-    const thread = answeringSource.get();
-    const last = thread?.id === session ? thread.items.findLast((item) => item.kind === "message" && item.role === "assistant")?.id : undefined;
-    return seen !== null && !!last && last !== seen;
-  });
   useEffect(() => {
     if (!play.pick) setPicks(0);
     // A page that was clicked keeps the keyboard, and its Esc never comes here: picking takes it back.
@@ -203,16 +194,6 @@ export function PlayLayer() {
               <Cursor />
             </TooltipIconButton>
           </span>
-          <TooltipIconButton
-            tooltip={chat ? "Hide the chat" : "Show the chat"}
-            size="icon-md"
-            className={cx("shrink-0 rounded-capsule", chat && "bg-fill text-primary")}
-            pressed={chat}
-            dot={!chat && unread ? "bg-ring" : undefined}
-            onClick={() => setMinichat(session, { size: chat ? "circle" : "card" })}
-          >
-            <Chat />
-          </TooltipIconButton>
         </div>
         {picture && <Banner text={failed ? `${failed}${f.shot ? " This is its saved picture." : ""}` : "Starting this page…"} />}
         {pick && !picture && (
@@ -242,10 +223,7 @@ export function PlayLayer() {
               // A plain click swaps the pending chip; Shift adds one.
               const how = e.shiftKey ? "add" : "replace";
               setPicks((n) => (how === "add" ? n + 1 : Math.max(n, 1)));
-              void pickAt(e).then((hit) => {
-                pickOnly(session, hit ? { frame: f.id, name: hit.name, selector: hit.selector } : { frame: f.id, name: f.name, selector: "" }, how);
-                setMinichat(session, { size: "card" });
-              });
+              void pickAt(e).then((hit) => pickOnly(session, hit ? { frame: f.id, name: hit.name, selector: hit.selector } : { frame: f.id, name: f.name, selector: "" }, how));
             }}
           />
         )}

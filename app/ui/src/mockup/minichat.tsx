@@ -1,22 +1,23 @@
-// The minichat over the canvas: hosts the session's own mounted chat in a circle, a card or a tall panel, dragged
-// anywhere inside the canvas by its header or as the circle. Its size and place are kept per session; in play it starts
-// as the circle.
-import { useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+// The minichat over the canvas and Play: the session's own mounted chat in a bubble, a card or a tall panel, dragged
+// anywhere inside the tab by its header or as the bubble. One size and place, kept per session, on the canvas and in Play.
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { Board, BoardLevel } from "../../../shared/mockup";
-import { header } from "../../../shared/board";
+import type { BoardLevel } from "../../../shared/mockup";
+import { boardWorking } from "../../../shared/board";
 import { ComposerPill } from "../components/composer/composer";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, MenuRow } from "../components/menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { useRow } from "../daemon-hooks";
 import { Check, ChevronDown, Expand } from "../icons";
+import { BrigadierMark, IntroMark } from "../onboarding/mark";
 import { answeringSource } from "../session/decisions";
+import { chatTitle } from "../shell/chat-tab";
 import { ChatHost } from "../shell/tab-views";
 import { act } from "./acts";
 import { setMinichat, setView, useBoard, useSession, useView, viewOf, type MinichatSize } from "./board";
 import { put } from "./engine";
-import { rowsOf } from "./minichat-rows";
 
 export const EXPERIMENT = ["Stay in my design", "Mix in new ideas", "Surprise me"] as const;
 const LEVEL_DETAIL = ["Only your components", "Your components plus new pieces in your style", "A new look"] as const;
@@ -114,23 +115,29 @@ function repliesSince(session: string, seen: string | null) {
   return found;
 }
 
-/** The folded minichat: the agents' dots, a mark while they work, and how many replies came since it was open. */
-function Circle({ board, onPress }: { board: Board; onPress: (e: React.PointerEvent) => void }) {
+/** The folded minichat: Brigadier's mark in colour, waving as Home's while the board or the lead works, and how many replies
+ *  came since it was open. */
+function Bubble({ working, onPress }: { working: boolean; onPress: (e: React.PointerEvent) => void }) {
   const session = useSession();
   const seen = useView((view) => view.seenReply);
-  const rows = rowsOf(board);
-  const busy = board.agents.some((a) => a.state === "working");
   const unread = useSyncExternalStore(answeringSource.subscribe, () => (seen === null ? 0 : repliesSince(session, seen).length));
+  // Home's clock: its own from the moment it shows.
+  const [clock] = useState(() => {
+    const start = performance.now();
+    return () => (performance.now() - start) / 1000;
+  });
   return (
     <Tooltip>
       <TooltipTrigger
         delay={300}
         render={
-          <button data-drag aria-label="Open the chat" onPointerDown={onPress} className="minichat-circle pointer-events-auto glass relative flex size-11 cursor-grab items-center justify-center gap-0.5 rounded-full">
-            {busy && <span className="minichat-working board-breathe absolute inset-0 rounded-full" />}
-            {rows.slice(0, 4).map((agent) => (
-              <span key={agent.id} data-group-color={agent.color} className="board-dot size-1.5 rounded-full" />
-            ))}
+          <button data-drag aria-label="Open the chat" onPointerDown={onPress} className="minichat-circle pointer-events-auto relative flex size-11 cursor-grab items-center justify-center rounded-full bg-background shadow-overlay">
+            {/* At rest, and with reduced motion, the mark stands still in its colours. */}
+            {working && !matchMedia("(prefers-reduced-motion: reduce)").matches ? (
+              <IntroMark clock={clock} settled={false} loop still={false} className="size-6 overflow-visible text-foreground" />
+            ) : (
+              <BrigadierMark spectrum className="size-6" />
+            )}
             {unread > 0 && <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-mockup-pin px-1 text-xs leading-none font-semibold text-white tabular-nums">{unread}</span>}
           </button>
         }
@@ -145,12 +152,11 @@ export function Minichat({ active }: { active: boolean }) {
   const session = useSession();
   const host = useContext(ChatHost);
   const board = useBoard((b) => b);
+  const row = useRow(session);
   const place = useView((view) => view.minichat);
-  const playChat = useView((view) => view.playChat);
-  const playing = useView((view) => view.play !== null);
   const box = useRef<HTMLDivElement>(null);
   const bodySlot = useRef<HTMLDivElement>(null);
-  const size: MinichatSize = playing ? playChat : place.size;
+  const size = place.size;
   const resize = (next: MinichatSize) => setMinichat(session, { size: next });
   const folded = size === "circle";
   const last = useSyncExternalStore(answeringSource.subscribe, () => {
@@ -184,18 +190,15 @@ export function Minichat({ active }: { active: boolean }) {
     return () => seen.disconnect();
   }, [place, size, session, !board]);
   if (!board) return null;
-  const [title, count] = header(board);
-  const phase = board.phase;
   const tall = size === "tall";
   return (
     <div ref={box} data-minichat={size} className="minichat-place pointer-events-none absolute z-30" onPointerDown={(e) => e.stopPropagation()}>
-      {folded && <Circle board={board} onPress={(e) => dragFrom(session, box.current, e, () => resize("card"))} />}
-      <div data-size={size} data-scrolls className={cx("minichat-card pointer-events-auto glass flex-col rounded-overlay", folded ? "hidden" : "flex")}>
+      {folded && <Bubble working={boardWorking(board) || row?.mark === "working"} onPress={(e) => dragFrom(session, box.current, e, () => resize("card"))} />}
+      <div data-size={size} data-scrolls className={cx("minichat-card pointer-events-auto space-tint flex-col overflow-clip rounded-overlay shadow-overlay", folded ? "hidden" : "flex")}>
         <div className="flex h-9 shrink-0 cursor-grab items-center gap-1.5 ps-3.5 pe-1.5 active:cursor-grabbing" onPointerDown={(e) => dragFrom(session, box.current, e)}>
-          <span className="min-w-0 truncate text-sm font-medium">{title}</span>
-          {count && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{count}</span>}
-          <div className="ms-auto flex min-w-0 shrink items-center gap-1">
-            {phase === "designed" && <ExperimentMenu level={board.level} />}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{row ? chatTitle(row) : ""}</span>
+          <div className="flex min-w-0 shrink items-center gap-1">
+            {board.phase === "designed" && <ExperimentMenu level={board.level} />}
             <TooltipIconButton tooltip={tall ? "Smaller" : "Taller"} side="top" size="icon-sm" className="shrink-0 text-muted-foreground" onClick={() => resize(tall ? "card" : "tall")}>
               <Expand />
             </TooltipIconButton>

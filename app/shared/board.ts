@@ -81,16 +81,6 @@ export function agentState(agent: BoardAgent): string | null {
   return agent.role === "builder" ? "Built" : agent.role === "reviewer" ? "Done" : "Ready";
 }
 
-const AT_WORK: Record<BoardAgent["role"], string> = { designer: "drawing", builder: "building", reviewer: "reviewing" };
-/** The board's agents in one line: those at work, else any that failed, else how they all ended. */
-export function agentsLine(agents: readonly BoardAgent[]): string {
-  const of = (state: BoardAgent["state"]) => agents.filter((agent) => agent.state === state);
-  const working = of("working");
-  if (working.length) return working[0]!.role === "designer" ? `${working.length} drawing` : working.map((agent) => AT_WORK[agent.role]).join(", ");
-  if (of("failed").length) return `${of("failed").length} failed`;
-  return of("stopped").length ? `${of("stopped").length} stopped` : agents[0]!.role === "designer" ? `${agents.length} ready` : agentState(agents.at(-1)!)!.toLowerCase();
-}
-
 /** A pin's state: a comment's, or a finding's (null while it's open and waits on the user). */
 export function pinState(p: BoardPin): string | null {
   if (p.kind === "comment") return p.state === "done" ? "Done" : p.state === "working" ? "Working" : "Sent";

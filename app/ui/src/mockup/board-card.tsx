@@ -1,16 +1,19 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
 import { useContext, useState, type ReactNode } from "react";
 
-import { agentOf, agentState, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, REVIEW_TITLE, reviewLine, roleOf } from "../../../shared/board";
-import type { Board, BoardAgent } from "../../../shared/mockup";
+import { agentOf, agentState, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, pinState, REVIEW_TITLE, reviewLine, roleOf } from "../../../shared/board";
+import type { Board, BoardPin } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
+import { Check } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { act } from "./acts";
-import { useBoardOf } from "./board";
+import { boardOf, setView, useBoardOf, useViewOf } from "./board";
+import { flyTo } from "./engine";
+import { pinPoint } from "./motion";
 
 /** The board's tab, brought to the front. */
 export const openBoard = (session: string) => void openTab(session, "mockups");
@@ -35,13 +38,53 @@ function Thumb({ board }: { board: Board }) {
   );
 }
 
-/** A direction or the build as its dot, its name and a word for its state. */
-function Who({ color, name, word, failed }: { color?: string; name: string; word: string; failed?: boolean }) {
+/** A direction or the build as its dot, its name and a word for its state; `retry`: it failed and can be drawn again. */
+function Who({ color, name, word, failed, retry }: { color?: string; name: string; word: string; failed?: boolean; retry?: () => void }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span data-group-color={color} className="board-dot size-1.5 shrink-0 rounded-full" />
       <span className="truncate text-foreground">{name}</span>
       <span className={cx("shrink-0", failed ? "text-destructive" : "text-faint-foreground")}>{word}</span>
+      {retry && (
+        <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), retry())}>
+          Retry
+        </Button>
+      )}
+    </span>
+  );
+}
+
+/** Opens a finding's comparison on the board and puts its pin high in the middle: the page on its left, the comparison on its right. */
+export function showFinding(session: string, pin: BoardPin) {
+  openBoard(session);
+  setView(session, { compare: pin.n });
+  const board = boardOf(session);
+  const at = board && pinPoint(board, pin);
+  if (at) flyTo({ x: at.x - 480, y: at.y - 160, w: 960, h: 560 }, 1);
+}
+
+/** A finding of the review: a click opens it on the board; open, Fix or Keep as built; then how it ended. */
+function Finding({ session, pin }: { session: string; pin: BoardPin }) {
+  const open = useViewOf(session, (view) => view.compare === pin.n);
+  return (
+    <span className={cx("flex basis-full min-w-0 items-center gap-2 rounded-control", open && "bg-fill-subtle")}>
+      <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-start focus-visible:focus-ring" onClick={(e) => (e.stopPropagation(), showFinding(session, pin))}>
+        <span className={cx("flex size-4 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums", pin.state === "kept" ? "pin-kept" : cx("text-white", pin.state === "done" ? "pin-done" : "review-pin"))}>
+          {pin.state === "done" ? <Check className="size-3" /> : pin.n}
+        </span>
+        <span className={cx("min-w-0 flex-1 truncate", pin.state === "kept" ? "text-faint-foreground" : "text-foreground")}>{pin.text}</span>
+      </button>
+      {pin.state === "open" && (
+        <>
+          <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), act(session, { verb: "fix", n: pin.n }))}>
+            Fix
+          </Button>
+          <Button size="xs" variant="ghost" onClick={(e) => (e.stopPropagation(), act(session, { verb: "keep", n: pin.n }))}>
+            Keep as built
+          </Button>
+        </>
+      )}
+      <span className={cx("shrink-0", pin.state === "working" ? "shimmer" : pin.state === "done" ? "text-success" : "text-faint-foreground")}>{pinState(pin)}</span>
     </span>
   );
 }
@@ -93,7 +136,7 @@ export function LiveCard({ session }: { session: string }) {
   return (
     <Card session={session} board={board} title={cardTitle(board)} count={`${ready} of ${dirs.length} ready`}>
       {dirs.map((f) => (
-        <Who key={f.id} color={agentOf(board, f.id)?.color} name={f.name} word={FRAME_STATE[f.state]} failed={f.state === "failed"} />
+        <Who key={f.id} color={agentOf(board, f.id)?.color} name={f.name} word={FRAME_STATE[f.state]} failed={f.state === "failed"} retry={f.state === "failed" ? () => act(session, { verb: "retry", frame: f.id }) : undefined} />
       ))}
     </Card>
   );
@@ -116,6 +159,7 @@ export function ReviewCard({ session }: { session: string }) {
     <Card session={session} board={board} title={REVIEW_TITLE} count="" end={finished ? <span className="shrink-0 text-xs text-faint-foreground">Finished</span> : over && finish}>
       {reviewer && <Who color={reviewer.color} name="Review" word={agentState(reviewer) ?? "Comparing"} failed={reviewer.state === "failed"} />}
       <span className="text-faint-foreground">{reviewLine(board)}</span>
+      {board.pins.map((pin) => pin.kind === "finding" && <Finding key={pin.n} session={session} pin={pin} />)}
       {(over || finished) && <span className="basis-full text-faint-foreground">{finished ? "Live previews ended. Their pictures stay on the board." : "Finish review ends the live previews. Their pictures stay on the board."}</span>}
     </Card>
   );

@@ -23,7 +23,7 @@ import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
 import { act as boardAct } from "../mockup/acts";
-import { useBoardOf, useSession } from "../mockup/board";
+import { useBoardOf } from "../mockup/board";
 import { BOARD_ROW, boardRow, openBoard } from "../mockup/board-card";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
@@ -187,9 +187,8 @@ export function SessionWorkersStrip({ id }: { id: string }) {
     () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),
     [agents],
   );
-  // The Mockups board's agents are one row of their own on the Chat tab; on the board itself, its own strip shows them.
-  const onBoard = useSession() === id;
-  const board = useBoardOf(id, (each) => (onBoard ? null : each));
+  // The Mockups board's agents are one row of their own, on the Chat tab and in the minichat alike.
+  const board = useBoardOf(id, (each) => each);
   const boardWorker = useMemo(() => boardRow(board), [board]);
   const acts = act(id);
   return (
