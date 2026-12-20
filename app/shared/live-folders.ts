@@ -101,14 +101,15 @@ const KEPT_COALESCE_MS = 2_000;
 export const LOOK_MS = 60_000;
 
 const knownChecks = (c: string | null | undefined) => (c && c.toLowerCase() !== "unknown" ? c : null);
+const sameHead = (a: PrRow, b: PrRow) => Boolean(a.sha && b.sha && a.sha.toLowerCase() === b.sha.toLowerCase());
 const sameIssue = (a?: AuthIssue | null, b?: AuthIssue | null) => a?.kind === b?.kind && a?.host === b?.host && a?.message === b?.message && a?.resetAtMs === b?.resetAtMs;
 const samePrRow = (a: PrRow, b: PrRow) =>
   a.updatedAtMs === b.updatedAtMs && a.state === b.state && a.draft === b.draft && a.title === b.title && a.checks === b.checks &&
-  a.review === b.review && a.mergeState === b.mergeState && a.mergeable === b.mergeable && a.head === b.head && a.base === b.base && a.unresolved === b.unresolved;
+  a.review === b.review && a.mergeState === b.mergeState && a.mergeable === b.mergeable && a.head === b.head && a.sha === b.sha && a.base === b.base && a.unresolved === b.unresolved;
 const overlayRow = (old: PrRow, now: PrRow): PrRow => {
   const said = Object.fromEntries(Object.entries(now).filter(([, v]) => v != null)) as PrRow;
-  const keep = (said.state ?? old.state) === "open" && (!old.head || !now.head || old.head === now.head);
-  return { ...old, ...said, checks: knownChecks(now.checks) ?? (keep ? knownChecks(old.checks) : null) };
+  const keep = now.state === "open" && sameHead(old, now);
+  return { ...old, ...said, sha: now.sha, checks: knownChecks(now.checks) ?? (keep ? knownChecks(old.checks) : null) };
 };
 
 /** Deduplicates search rows by normalized `host/repo#num`, keeping the newest row (`updatedAtMs`, then read timestamp). */
@@ -118,7 +119,7 @@ export function dedupPrRows(sources: { prs: PrRow[]; at: number; rowAt?: Readonl
     for (const pr of prs) {
       const k = normPullRef(pr.ref, pr.url), prAt = rowAt?.[k] ?? at, was = by.get(k);
       const newer = !was || (pr.updatedAtMs ?? 0) > (was.pr.updatedAtMs ?? 0) || ((pr.updatedAtMs ?? 0) === (was.pr.updatedAtMs ?? 0) && prAt >= was.at);
-      by.set(k, { pr: !was ? pr : newer ? overlayRow(was.pr, pr) : overlayRow(pr, was.pr), at: Math.max(was?.at ?? 0, prAt) });
+      by.set(k, { pr: !was ? pr : newer ? overlayRow(was.pr, pr) : overlayRow(pr, was.pr), at: newer ? prAt : was.at });
     }
   return { prs: [...by.values()].map((e) => e.pr), rowAt: Object.fromEntries([...by].map(([k, e]) => [k, e.at])) };
 }
@@ -279,8 +280,8 @@ export function staleWords(issue: AuthIssue | null | undefined, error: string | 
 
 /** A pull request as a live folder lists it: from a chat that has it, the folder's search, or both. */
 export type LivePull = PrRow & {
-  /** The chat it's linked to, and its full head SHA (which search doesn't say). */
-  session?: string; sha?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[] | null;
+  /** The chat it's linked to. */
+  session?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[] | null;
   conflicts: boolean; changes: boolean; asked: boolean; behind: boolean; running: boolean; approved: boolean;
 };
 
@@ -308,8 +309,6 @@ const ofSearch = (pr: PrRow, asked: boolean): LivePull => ({
   asked: asked || pr.review === "review_required", behind: pr.mergeState === "behind", approved: pr.review === "approved",
 });
 
-const sameHead = (a: LivePull, b: LivePull) => (a.sha && b.sha ? a.sha.toLowerCase() === b.sha.toLowerCase() : !a.head || !b.head || a.head === b.head);
-
 /** `now`'s word over `old`'s; preserves known failed/running status for the same open head if `now`'s checks are unknown/null, clearing on head change, success or closure. */
 function over(old: LivePull, now: LivePull, exactFailed = false): LivePull {
   const said = Object.fromEntries(Object.entries(now).filter(([, value]) => value != null)) as LivePull;
@@ -319,7 +318,7 @@ function over(old: LivePull, now: LivePull, exactFailed = false): LivePull {
   const running = open && (known ? now.running : same ? old.running : false);
   const checks = open ? (nowChecks ?? (same && !known ? knownChecks(old.checks) : null)) : nowChecks;
   const failedCheckItems = failed === 0 ? undefined : known ? (now.failedCheckItems ?? (same ? old.failedCheckItems : undefined)) : old.failedCheckItems;
-  return { ...old, ...said, checks, failed, running, failedCheckItems };
+  return { ...old, ...said, sha: now.sha, checks, failed, running, failedCheckItems };
 }
 
 /** Whether `b` is newer than `a` (`updatedAtMs`, then read-time tie-break when both read times are known). */
@@ -361,7 +360,7 @@ export function prRowOf(pr: PullRequest): PrRow | null {
   const changes = Boolean(pr.blockers?.changesBy.length);
   return {
     ref: pr.ref, number: pr.number, title: pr.title, url: pr.url, state: pr.state === "draft" ? "open" : pr.state, draft: pr.state === "draft",
-    author: pr.openedBy, createdAtMs: pr.openedAtMs, head: pr.branch, base: pr.base, additions: pr.additions, deletions: pr.deletions,
+    author: pr.openedBy, createdAtMs: pr.openedAtMs, head: pr.branch, sha: wholeSha(pr.head), base: pr.base, additions: pr.additions, deletions: pr.deletions,
     checks: of("failed") ? "failure" : of("running") ? "pending" : of("passed") ? "success" : null,
     mergeable: pr.blockers?.conflicts ? false : pr.mergeState && pr.mergeState !== "unknown" ? pr.mergeState !== "dirty" : null,
     mergeState: pr.mergeState, review: changes ? "changes_requested" : pr.reviewers.some((each) => each.state === "approved") ? "approved" : null,

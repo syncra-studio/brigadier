@@ -160,6 +160,7 @@ export type PrRow = {
   createdAtMs?: number | null;
   updatedAtMs?: number | null;
   head?: string | null;
+  sha?: string | null;
   base?: string | null;
   additions?: number | null;
   deletions?: number | null;
