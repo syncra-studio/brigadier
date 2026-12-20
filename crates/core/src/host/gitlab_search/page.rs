@@ -14,6 +14,12 @@ use std::thread;
 
 const MAX_CONCURRENT: usize = 6;
 const CURSOR_PREFIX: &str = "v1:";
+const MAX_CURSOR_SEEN: usize = 512;
+
+pub(super) struct CursorState {
+    pub(super) streams: Vec<(usize, usize)>,
+    pub(super) seen: Vec<u64>,
+}
 
 pub(super) struct StreamPlan {
     pub(super) host: String,
@@ -28,6 +34,7 @@ pub(super) enum QueryPlan {
         order_by: &'static str,
         ascending: bool,
         streams: Vec<StreamPlan>,
+        prior_seen: Vec<u64>,
     },
 }
 
@@ -47,24 +54,58 @@ struct FetchJob {
 struct PreparedItem {
     sort_ts: u64,
     key: String,
+    hash: u64,
     node: Value,
 }
 
-pub(super) fn parse_cursor(
-    after: Option<&str>,
-    streams: usize,
-) -> Result<Vec<(usize, usize)>, String> {
+fn key_hash(key: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    // SplitMix64 finalizer for uniform avalanche on sequential MR identities.
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58476d1ce4e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d049bb133111eb);
+    h ^ (h >> 31)
+}
+
+fn push_base36(out: &mut String, mut n: u64) {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut buf = [0u8; 13];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = DIGITS[(n % 36) as usize];
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    if let Ok(s) = std::str::from_utf8(&buf[i..]) {
+        out.push_str(s);
+    }
+}
+
+pub(super) fn parse_cursor(after: Option<&str>, streams: usize) -> Result<CursorState, String> {
+    let bad = || "Refresh pull requests to load more.".to_string();
     let Some(raw) = after else {
-        return Ok(vec![(1, 0); streams]);
+        return Ok(CursorState {
+            streams: vec![(1, 0); streams],
+            seen: Vec::new(),
+        });
     };
     if let Some(rest) = raw.strip_prefix(CURSOR_PREFIX) {
-        let parts: Vec<&str> = if rest.is_empty() {
+        let (state_part, seen_part) = rest.split_once(';').unwrap_or((rest, ""));
+        let parts: Vec<&str> = if state_part.is_empty() {
             Vec::new()
         } else {
-            rest.split(',').collect()
+            state_part.split(',').collect()
         };
         if parts.len() != streams {
-            return Err("Refresh pull requests to load more.".into());
+            return Err(bad());
         }
         let mut out = Vec::with_capacity(streams);
         for part in parts {
@@ -76,31 +117,45 @@ pub(super) fn parse_cursor(
             {
                 out.push((page, skip));
             } else {
-                return Err("Refresh pull requests to load more.".into());
+                return Err(bad());
             }
         }
-        return Ok(out);
+        let (mut seen, mut dedup) = (Vec::new(), HashSet::new());
+        if !seen_part.is_empty() {
+            for tok in seen_part.split(',') {
+                let h = u64::from_str_radix(tok, 36).map_err(|_| bad())?;
+                if dedup.insert(h) {
+                    seen.push(h);
+                }
+            }
+        }
+        return Ok(CursorState { streams: out, seen });
     }
     // Accept legacy single-stream cursors ("2", "p1:5") when there is only one stream.
     if streams == 1 {
         let rest = raw.strip_prefix('p').unwrap_or(raw);
-        if let Some((p, idx)) = rest.split_once(':')
-            && let (Ok(page), Ok(i)) = (p.parse::<usize>(), idx.parse::<usize>())
-            && page >= 1
-            && let Some(skip) = i.checked_add(1)
-        {
-            return Ok(vec![(page, skip)]);
-        }
-        if let Ok(page) = rest.parse::<usize>()
-            && page >= 1
-        {
-            return Ok(vec![(page, 0)]);
+        let parsed = if let Some((p, idx)) = rest.split_once(':') {
+            p.parse::<usize>()
+                .ok()
+                .filter(|&page| page >= 1)
+                .zip(idx.parse::<usize>().ok().and_then(|i| i.checked_add(1)))
+        } else {
+            rest.parse::<usize>()
+                .ok()
+                .filter(|&page| page >= 1)
+                .map(|page| (page, 0))
+        };
+        if let Some(state) = parsed {
+            return Ok(CursorState {
+                streams: vec![state],
+                seen: Vec::new(),
+            });
         }
     }
-    Err("Refresh pull requests to load more.".into())
+    Err(bad())
 }
 
-fn encode_cursor(states: &[(usize, usize)]) -> String {
+fn encode_cursor(states: &[(usize, usize)], seen: &[u64]) -> String {
     let mut out = String::from(CURSOR_PREFIX);
     for (i, &(page, skip)) in states.iter().enumerate() {
         if i > 0 {
@@ -112,18 +167,21 @@ fn encode_cursor(states: &[(usize, usize)]) -> String {
             let _ = write!(out, "{page}:{skip}");
         }
     }
+    if !seen.is_empty() && states.iter().any(|&(page, _)| page >= 1) {
+        let start = seen.len().saturating_sub(MAX_CURSOR_SEEN);
+        out.push(';');
+        for (i, &h) in seen[start..].iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            push_base36(&mut out, h);
+        }
+    }
     out
 }
 
 fn empty_page() -> Value {
-    json!({
-        "nodes": [],
-        "edges": [],
-        "pageInfo": {
-            "hasNextPage": false,
-            "endCursor": null
-        }
-    })
+    json!({"nodes": [], "edges": [], "pageInfo": {"hasNextPage": false, "endCursor": null}})
 }
 
 fn push_unique(list: &mut Vec<String>, msg: String) {
@@ -168,6 +226,7 @@ fn merge_streams(
     outcomes: &[StreamOutcome],
     order_by: &str,
     ascending: bool,
+    prior_seen: &[u64],
 ) -> (Value, usize) {
     let n = streams.len();
     let mut prepared: Vec<Vec<PreparedItem>> = Vec::with_capacity(n);
@@ -184,10 +243,15 @@ fn merge_streams(
                 let items = arr
                     .iter()
                     .skip(skip)
-                    .map(|mr| PreparedItem {
-                        sort_ts: mr[order_by].as_str().and_then(iso_ms).unwrap_or(0),
-                        key: mr_identity(mr),
-                        node: search_node(mr),
+                    .map(|mr| {
+                        let key = mr_identity(mr);
+                        let hash = key_hash(&key);
+                        PreparedItem {
+                            sort_ts: mr[order_by].as_str().and_then(iso_ms).unwrap_or(0),
+                            key,
+                            hash,
+                            node: search_node(mr),
+                        }
                     })
                     .collect();
                 prepared.push(items);
@@ -225,9 +289,10 @@ fn merge_streams(
             .collect()
     };
 
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<u64> = prior_seen.iter().copied().collect();
+    let mut seen_order: Vec<u64> = prior_seen.to_vec();
     let mut nodes: Vec<Value> = Vec::new();
-    let mut edge_states: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut edge_states: Vec<(Vec<(usize, usize)>, usize)> = Vec::new();
     let mut hit_watermark = false;
 
     loop {
@@ -255,24 +320,26 @@ fn merge_streams(
             break;
         };
         let local = pos[s] - start_skips[s];
-        if seen.contains(&prepared[s][local].key) {
+        let hash = prepared[s][local].hash;
+        if seen.contains(&hash) {
             pos[s] += 1;
             if let Some(last) = edge_states.last_mut() {
-                *last = snapshot(&pos);
+                last.0 = snapshot(&pos);
             }
             if pos[s] == raw_lens[s] && has_more[s] && !nodes.is_empty() {
                 hit_watermark = true;
             }
             continue;
         }
-        if nodes.len() >= PAGE || hit_watermark {
+        if hit_watermark {
             break;
         }
-        seen.insert(prepared[s][local].key.clone());
+        seen.insert(hash);
+        seen_order.push(hash);
         let node = prepared[s][local].node.take();
         pos[s] += 1;
         nodes.push(node);
-        edge_states.push(snapshot(&pos));
+        edge_states.push((snapshot(&pos), seen_order.len()));
         if pos[s] == raw_lens[s] && has_more[s] {
             hit_watermark = true;
         }
@@ -282,7 +349,7 @@ fn merge_streams(
     let has_next = (0..n).any(|s| succeeded[s] && final_state[s].0 >= 1);
     let edges: Vec<Value> = edge_states
         .iter()
-        .map(|st| json!({"cursor": encode_cursor(st)}))
+        .map(|(st, seen_len)| json!({"cursor": encode_cursor(st, &seen_order[..*seen_len])}))
         .collect();
     let count = nodes.len();
     let page_val = json!({
@@ -290,7 +357,7 @@ fn merge_streams(
         "edges": edges,
         "pageInfo": {
             "hasNextPage": has_next,
-            "endCursor": has_next.then(|| encode_cursor(&final_state))
+            "endCursor": has_next.then(|| encode_cursor(&final_state, &seen_order))
         }
     });
     (page_val, count)
@@ -378,6 +445,7 @@ pub(super) fn execute_plans(plans: Vec<QueryPlan>) -> Result<(Value, Option<Stri
                 order_by,
                 ascending,
                 streams,
+                prior_seen,
             } => {
                 let q_outcomes = std::mem::take(&mut outcomes[i]);
                 let mut q_errors: Vec<String> = Vec::new();
@@ -399,7 +467,8 @@ pub(super) fn execute_plans(plans: Vec<QueryPlan>) -> Result<(Value, Option<Stri
                     push_unique(&mut errors, e);
                     continue;
                 }
-                let (page_val, count) = merge_streams(&streams, &q_outcomes, order_by, ascending);
+                let (page_val, count) =
+                    merge_streams(&streams, &q_outcomes, order_by, ascending, &prior_seen);
                 if !q_errors.is_empty() {
                     let e = q_errors.join("\n");
                     data[format!("e{i}")] = e.clone().into();

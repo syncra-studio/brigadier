@@ -2,7 +2,7 @@
 
 mod page;
 
-use self::page::{QueryPlan, StreamPlan, execute_plans, parse_cursor};
+use self::page::{CursorState, QueryPlan, StreamPlan, execute_plans, parse_cursor};
 use super::cache;
 use super::gitlab::{
     gl_draft, gl_merge_state, gl_state, gl_view_state, glab_api, glab_json, no_glab, viewer,
@@ -170,6 +170,15 @@ fn build_gl_query_params(q: &query::SearchQuery, scope: &ScopeFilter, page: usiz
     parts.join("&")
 }
 
+fn live_viewer(host: &str) -> Result<String, String> {
+    let user = glab_json(host, "GET", "user", None, GH_SECS)?;
+    user["username"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .ok_or_else(|| format!("Couldn't verify the signed-in GitLab user on {host}."))
+}
+
 fn plan_streams(
     q: &query::SearchQuery,
     targets: &[(String, String)],
@@ -180,7 +189,10 @@ fn plan_streams(
         return QueryPlan::Empty;
     }
     let total = targets.len() * scopes.len();
-    let states = match parse_cursor(after, total) {
+    let CursorState {
+        streams: states,
+        seen: prior_seen,
+    } = match parse_cursor(after, total) {
         Ok(s) => s,
         Err(e) => return QueryPlan::Error(e),
     };
@@ -207,6 +219,7 @@ fn plan_streams(
         order_by,
         ascending,
         streams,
+        prior_seen,
     }
 }
 
@@ -296,9 +309,13 @@ pub(super) fn search_account(
     } else {
         match viewer(host) {
             Some(active) if login.is_empty() || active.eq_ignore_ascii_case(login) => Ok(active),
-            Some(active) => Err(format!(
-                "GitLab account @{login} on {host} isn't signed in (glab is active as @{active})."
-            )),
+            Some(_) => match live_viewer(host) {
+                Ok(active) if active.eq_ignore_ascii_case(login) => Ok(active),
+                Ok(active) => Err(format!(
+                    "GitLab account @{login} on {host} isn't signed in (glab is active as @{active})."
+                )),
+                Err(why) => Err(why),
+            },
             None if !login.is_empty() => Err(format!(
                 "Couldn't verify the signed-in GitLab account @{login} on {host}."
             )),

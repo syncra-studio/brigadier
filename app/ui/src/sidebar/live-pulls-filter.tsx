@@ -146,8 +146,8 @@ export function PullsFilterForm({
         : allProjects.filter((each) => inside.has(each.id));
   const hosts = pullHosts(targetProjects);
 
-  // GitLab and Bitbucket treat `involved` identically to `all` (crates/core/src/host/{gitlab,bitbucket}_search.rs).
-  const supportsInvolved = hosts.size === 0 || hosts.has("github");
+  // Bitbucket treats `involved` identically to `all` (crates/core/src/host/bitbucket_search.rs).
+  const supportsInvolved = hosts.size === 0 || hosts.has("github") || hosts.has("gitlab");
   const roleOptions = supportsInvolved ? PULL_FILTERS : PULL_FILTERS.filter((each) => each.value !== "involved");
   const roleValue: PullFilter = !supportsInvolved && prefs.filter === "involved" ? "all" : prefs.filter;
   // Merged PRs are never drafts on any host.
