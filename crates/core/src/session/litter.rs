@@ -154,7 +154,8 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
 }
 
 /// The same for one archived before: its branch may have gone in since, or what worked from it gone;
-/// and the worktree a guard kept, once nothing in it is lost.
+/// and any worktree still in place that no unarchived session shares, its work kept on its branch,
+/// what git ignores gone with it.
 pub fn tidy(spec: &Spec) -> io::Result<()> {
     let (_locks, others, holder_dir, _held) =
         hand::lock_with_holder(spec, worktrees::lock(&spec.dir)?)?;
@@ -162,14 +163,12 @@ pub fn tidy(spec: &Spec) -> io::Result<()> {
         return Ok(());
     }
     let data = data_of(spec);
-    if may_take(&data, spec) {
-        for rec in own(&data, spec) {
-            // The session's own is locked already.
-            let _claim = (rec != spec.dir)
-                .then(|| worktrees::lock(&rec))
-                .transpose()?;
-            worktrees::free(&rec)?;
-        }
+    for rec in own(&data, spec) {
+        // The session's own is locked already.
+        let _claim = (rec != spec.dir)
+            .then(|| worktrees::lock(&rec))
+            .transpose()?;
+        worktrees::free(&rec)?;
     }
     let gone = others.iter().all(|o| lifecycle(&o.dir).0.is_some());
     drop(spec, gone.then_some(holder_dir).as_deref());

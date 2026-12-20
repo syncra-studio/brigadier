@@ -298,8 +298,13 @@ pub fn claims(dir: &Path) -> Vec<(String, PathBuf)> {
 pub fn delete(dir: &Path, chosen: &Chosen) -> io::Result<Vec<String>> {
     let mut kept = vec![];
     for (name, rec) in claims(dir) {
-        let _one = worktrees::lock(&rec)?;
-        kept.extend(worktrees::delete(&rec, chosen.takes(&name))?.map(|b| format!("{name} {b}")));
+        let drop = chosen.takes(&name);
+        match worktrees::lock(&rec).and_then(|_one| worktrees::delete(&rec, drop)) {
+            Ok(b) => kept.extend(b.map(|b| format!("{name} {b}"))),
+            // One whose all goes never keeps the rest: what it left goes with the folder.
+            Err(e) if drop => eprintln!("{}: {e}", rec.display()),
+            Err(e) => return Err(e),
+        }
     }
     Ok(kept)
 }
