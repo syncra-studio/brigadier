@@ -58,7 +58,8 @@ const NONE = { value: "", label: "None" };
 export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kept?: Space; projects: Project[]; seen: Spaces }) {
   const picks = draftPicks.use();
   const [listing, setListing] = useState(false);
-  const accounts = useScopes()?.accounts ?? [];
+  const scopes = useScopes();
+  const accounts = scopes?.githubAccounts ?? (scopes?.accounts ?? []).filter((each) => !each.includes(":") || each.startsWith("github:"));
   const profiles = useProfiles().filter((each) => !each.deleting);
   const account = draft.github_account ?? "";
   const profile = draft.browser_profile ?? "";

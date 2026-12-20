@@ -268,6 +268,17 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
   const github = project.github;
   const account = project.github_account ?? "";
   const logins = github?.logins ?? [];
+  const repoHost = github?.host ?? github?.of?.[0]?.split("/")[0] ?? null;
+  const matchedLogin = (() => {
+    if (!account.startsWith("github:")) return account;
+    const rest = account.slice("github:".length);
+    const cut = rest.lastIndexOf(":");
+    if (cut <= 0 || cut >= rest.length - 1) return account;
+    const host = rest.slice(0, cut);
+    const login = rest.slice(cut + 1);
+    return repoHost && host.toLowerCase() === repoHost.toLowerCase() ? login : account;
+  })();
+  const selected = logins.find((each) => each.login.toLowerCase() === matchedLogin.toLowerCase())?.login ?? account;
   const { sees, line: githubLine } = githubWords(github, checking);
 
   // Last in its group, so its GitHub facts arriving after it opens move nothing above.
@@ -275,8 +286,8 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
     <Row label={PROJECT_WORDS.github.label} line={githubLine} error={errors.github_account}>
       <Select
         label={PROJECT_WORDS.github.label}
-        value={account}
-        disabled={!account && logins.length === 0}
+        value={selected}
+        disabled={!selected && logins.length === 0}
         align="end"
         className="w-full"
         placeholder={checking && logins.some((each) => each.sees === null) ? "Checking…" : "Choose an account"}
@@ -284,7 +295,7 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
         options={[
           ...logins.map(({ login, sees: known }) => ({ value: login, label: <Login login={login} />, hint: sees(known) })),
           // A pick gh has since signed out of stays shown, so it can be seen and changed.
-          ...(account && !logins.some((each) => each.login === account) ? [{ value: account, label: <Login login={account} />, hint: github ? "Not signed in to gh" : undefined }] : []),
+          ...(selected && !logins.some((each) => each.login === selected) ? [{ value: selected, label: <Login login={selected} />, hint: github ? "Not signed in to gh" : undefined }] : []),
         ]}
       />
     </Row>

@@ -225,19 +225,52 @@ impl Pr {
         queries: &[&str],
         after: Option<&str>,
     ) -> Result<(Value, Option<String>), String> {
+        let query_repos: Vec<Vec<String>> = queries
+            .iter()
+            .map(|q| super::query::parse(q).repos)
+            .collect();
         let mut hosts: BTreeMap<&str, Vec<&Repo>> = BTreeMap::new();
         for repo in self
             .scope
             .iter()
             .chain(self.scope.is_empty().then_some(repo))
         {
-            hosts.entry(&repo.host).or_default().push(repo);
+            if super::sources::host_matches_any(&query_repos, &repo.host) {
+                hosts.entry(&repo.host).or_default().push(repo);
+            }
+        }
+        if hosts.is_empty() {
+            return Ok((super::sources::empty_pages(queries.len()), None));
         }
         let keys: Vec<String> = hosts.keys().map(|h| h.to_string()).collect();
         let read = |host: &str, cursor: Option<&str>, many: bool| {
-            self.search_host(&hosts[host], queries, cursor, many)
+            let active = super::sources::active_queries(&query_repos, host);
+            if active.is_empty() {
+                return Ok((json!({}), None));
+            }
+            let sub_queries: Vec<&str> = active.iter().map(|&i| queries[i]).collect();
+            let (raw, partial) = self.search_host(&hosts[host], &sub_queries, cursor, many)?;
+            Ok((
+                super::sources::remap_if_needed(raw, &active, queries.len()),
+                partial,
+            ))
         };
-        each(&keys, read, queries, after)
+        let (mut data, partial) = each(
+            &keys,
+            read,
+            |host, i| super::sources::host_matches_repos(&query_repos[i], host),
+            queries,
+            after,
+        )?;
+        for (i, repos) in query_repos.iter().enumerate() {
+            if !keys
+                .iter()
+                .any(|host| super::sources::host_matches_repos(repos, host))
+            {
+                data[format!("l{i}")] = super::sources::empty_page();
+            }
+        }
+        Ok((data, partial))
     }
 
     /// The Code Review page's search [D159, D1030]: searches every signed-in GitHub, GitLab, and
@@ -248,32 +281,68 @@ impl Pr {
         after: Option<&str>,
         only: &mut String,
     ) -> Result<(Value, Option<String>), String> {
-        let sources = resolve_search(&self.data, self.account.as_deref(), only)?;
+        let query_repos: Vec<Vec<String>> = queries
+            .iter()
+            .map(|q| super::query::parse(q).repos)
+            .collect();
+        let sources = resolve_search(&self.data, self.account.as_deref(), &query_repos, only)?;
+        if sources.is_empty() {
+            return Ok((super::sources::empty_pages(queries.len()), None));
+        }
         let keys: Vec<String> = sources.keys().cloned().collect();
-        let read = |key: &str, cursor: Option<&str>, many: bool| match &sources[key] {
-            ResolvedSource::GitHub(g, home) => {
-                self.search_as(g, home, "is:pr", queries, cursor, many)
+        let read = |key: &str, cursor: Option<&str>, many: bool| {
+            let src = &sources[key];
+            let active = super::sources::active_queries(&query_repos, src.host());
+            if active.is_empty() {
+                return Ok((json!({}), None));
             }
-            ResolvedSource::GitHubSignedOut { host, login } => Err(format!(
-                "The GitHub account @{login} is signed out. Sign in with gh auth login --hostname {host}."
-            )),
-            ResolvedSource::GitLab { host, login } => {
-                super::gitlab_search::search_account(host, login, queries, cursor)
-            }
-            ResolvedSource::Bitbucket(bb) => {
-                let (auth, acc, host) = bb.as_ref();
-                super::bitbucket_search::search_account(auth, acc.as_ref(), host, queries, cursor)
-            }
+            let sub_queries: Vec<&str> = active.iter().map(|&i| queries[i]).collect();
+            let (raw, partial) = match src {
+                ResolvedSource::GitHub(g, home) => {
+                    self.search_as(g, home, "is:pr", &sub_queries, cursor, many)?
+                }
+                ResolvedSource::GitHubSignedOut { host, login } => {
+                    return Err(format!(
+                        "The GitHub account @{login} is signed out. Sign in with gh auth login --hostname {host}."
+                    ));
+                }
+                ResolvedSource::GitLab { host, login } => {
+                    super::gitlab_search::search_account(host, login, &sub_queries, cursor)?
+                }
+                ResolvedSource::Bitbucket(bb) => {
+                    let (auth, acc, host) = bb.as_ref();
+                    super::bitbucket_search::search_account(
+                        auth,
+                        acc.as_ref(),
+                        host,
+                        &sub_queries,
+                        cursor,
+                    )?
+                }
+            };
+            Ok((
+                super::sources::remap_if_needed(raw, &active, queries.len()),
+                partial,
+            ))
         };
-        each(&keys, read, queries, after)
+        let (mut data, partial) = each(
+            &keys,
+            read,
+            |key, i| super::sources::host_matches_repos(&query_repos[i], sources[key].host()),
+            queries,
+            after,
+        )?;
+        super::sources::fill_unmatched(&sources, &query_repos, self.account.is_some(), &mut data);
+        Ok((data, partial))
     }
 }
 
-/// Reads each source (a server, or an account) concurrently and merges their pages, preserving
-/// successful sources when a subset fails; one source is read as is.
+/// Reads each source (a server, or an account) concurrently and merges their pages per query,
+/// excluding out-of-scope sources from both successes and errors; one source is read as is.
 fn each(
     keys: &[String],
     read: impl Fn(&str, Option<&str>, bool) -> Result<(Value, Option<String>), String> + Sync,
+    in_scope: impl Fn(&str, usize) -> bool,
     queries: &[&str],
     after: Option<&str>,
 ) -> Result<(Value, Option<String>), String> {
@@ -319,40 +388,60 @@ fn each(
             })
             .collect()
     });
+    let has_per_query_errors = |val: &Value| {
+        val.as_object()
+            .is_some_and(|map| map.iter().any(|(k, v)| k.starts_with('e') && v.is_string()))
+    };
     let mut data = json!({});
-    let mut errors = Vec::new();
-    let mut any_ok = false;
-    for (host, res) in &reads {
-        match res {
-            Ok((_, partial)) => {
-                any_ok = true;
-                if let Some(why) = partial {
-                    errors.push(format!("{host}: {why}"));
-                }
-            }
-            Err(why) => errors.push(format!("{host}: {why}")),
-        }
-    }
-    if !any_ok {
-        errors.sort();
-        errors.dedup();
-        return Err(errors.join("\n"));
-    }
+    let mut any_query_ok = false;
+    let mut all_errors = Vec::new();
+    let mut partial_errors = Vec::new();
     for (i, query) in queries.iter().enumerate() {
         let mut lists = Vec::new();
+        let mut q_errors = Vec::new();
         for (host, res) in &reads {
-            if let Ok((val, _)) = res {
-                let list = &val[format!("l{i}")];
-                if list.is_object() {
-                    lists.push((*host, list));
+            if !in_scope(host, i) {
+                continue;
+            }
+            match res {
+                Ok((val, partial)) => {
+                    let list = &val[format!("l{i}")];
+                    if list.is_object() {
+                        lists.push((*host, list));
+                    }
+                    if let Some(err_str) = val[format!("e{i}")].as_str() {
+                        q_errors.push(format!("{host}: {err_str}"));
+                    } else if let Some(why) = partial
+                        && (!list.is_object() || !has_per_query_errors(val))
+                    {
+                        q_errors.push(format!("{host}: {why}"));
+                    }
                 }
+                Err(why) => q_errors.push(format!("{host}: {why}")),
             }
         }
+        q_errors.sort();
+        q_errors.dedup();
+        all_errors.extend(q_errors.iter().cloned());
         if !lists.is_empty() {
+            any_query_ok = true;
             data[format!("l{i}")] = merge(&lists, query, &cursors, PAGE as usize);
+            partial_errors.extend(q_errors);
+        } else if !q_errors.is_empty() {
+            data[format!("e{i}")] = q_errors.join("\n").into();
         }
     }
-    errors.sort();
-    errors.dedup();
-    Ok((data, (!errors.is_empty()).then(|| errors.join("\n"))))
+    if !any_query_ok && !queries.is_empty() {
+        all_errors.sort();
+        all_errors.dedup();
+        if !all_errors.is_empty() {
+            return Err(all_errors.join("\n"));
+        }
+    }
+    partial_errors.sort();
+    partial_errors.dedup();
+    Ok((
+        data,
+        (!partial_errors.is_empty()).then(|| partial_errors.join("\n")),
+    ))
 }
