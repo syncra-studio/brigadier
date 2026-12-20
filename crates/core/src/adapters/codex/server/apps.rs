@@ -10,6 +10,7 @@ use crate::Spec;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
@@ -24,8 +25,9 @@ const WAIT: Duration = Duration::from_secs(10);
 /// Proposed: the most a read of them takes.
 const READ: Duration = Duration::from_secs(60);
 
-/// Each account's apps ("" the computer's login): as last read, when, and a read on its way.
-static LISTED: Mutex<BTreeMap<String, (Vec<String>, Option<Instant>, bool)>> =
+/// Each account's apps by its home (None the computer's login): as last read, when, and a read on
+/// its way.
+static LISTED: Mutex<BTreeMap<Option<PathBuf>, (Vec<String>, Option<Instant>, bool)>> =
     Mutex::new(BTreeMap::new());
 
 struct Server {
@@ -241,7 +243,7 @@ impl Reach for super::super::Codex {
             return vec![];
         }
         let spec = spec.cloned().unwrap_or_default();
-        let key = spec.account.clone().unwrap_or_default();
+        let key = spec.account.clone().map(|(_, home)| home);
         let listed = || LISTED.lock().unwrap_or_else(|e| e.into_inner());
         let before = {
             let mut all = listed();
