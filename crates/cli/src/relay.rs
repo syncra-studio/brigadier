@@ -82,7 +82,7 @@ into the folder since this chat started is on the map from its next start.",
             &[],
             &[],
         ),
-        "mockup" => (mockup::HELP, &["--title", "--direction", "--level", "--of", "--el", "--dir"], &[]),
+        "mockup" => (mockup::HELP, &["--title", "--direction", "--level", "--el", "--dir"], &[]),
         "instructions" => (
             "brigadier instructions [--json]\n\nThe user's global rule files (Claude Code's CLAUDE.md, Codex's AGENTS.md, and OpenCode's for an OpenCode agent) and this project's CLAUDE.md and AGENTS.md from its repo root down to your folder, each whole with the files it names by @path. Run it before your first step on a task and follow them as if written in your instructions.",
             &[],

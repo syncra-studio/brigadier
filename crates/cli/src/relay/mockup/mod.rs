@@ -10,6 +10,8 @@ mod designers;
 mod detect;
 mod files;
 mod gate;
+mod lines;
+mod live;
 mod setup;
 mod talk;
 mod words;
@@ -19,6 +21,7 @@ pub use app::{Watch, app};
 use brigadier_core::board::Board;
 pub(crate) use cmd::run as agent;
 pub(crate) use designers::ended;
+pub(crate) use lines::pass as lines;
 pub use words::HELP;
 
 /// A card in the owner's thread for the board: "live" once it starts, "review" once its reviewer does.

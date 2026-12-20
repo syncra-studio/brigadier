@@ -5,6 +5,7 @@
 pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"… [--level 0|1|2]
 brigadier mockup [list]
 brigadier mockup stop
+brigadier mockup building [<localhost address>]
 brigadier mockup built <localhost address>
 
 The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Never for a small fix.
@@ -12,7 +13,7 @@ The Mockups board: for a big UI change, designers draw directions as live pages 
 start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them, and their results don't come to you. The user talks to them on the board.
 list: the board as it stands, each frame with its agent and pins.
 stop: stops every agent on the board.
-built: when the user picks a direction to build, you get the build as the user's message. Whoever builds it runs `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
+built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` once its dev server is up, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
 
 The board's designers have commands of their own, in their brief.";
 
@@ -27,16 +28,23 @@ fn level(level: u8) -> &'static str {
     }
 }
 
-/// A designer's brief: one direction of the board's.
+/// A designer's brief: one direction of the board's. `folder`: where it draws, the board's server
+/// already serving it; None, it starts its own.
 pub(super) fn designer(
     board: &str,
     brief: &str,
-    name: &str,
-    why: Option<&str>,
+    (name, why): (&str, Option<&str>),
     lvl: u8,
     frame: &str,
+    folder: Option<&str>,
 ) -> String {
     let why = why.map_or(String::new(), |w| format!(" ({w})"));
+    let page = match folder {
+        Some(f) => format!(
+            "Your page is {f}/index.html, already showing in your frame: the board's dev server serves it, so start none of your own. Write only in {f}, nowhere else in the project, and never commit. Build your page there from the app's real components, theme, fonts and icons, with made-up data: a module script in index.html (./main.tsx) mounts them."
+        ),
+        None => "Run `brigadier mockup setup`: it finds the app's UI kit and theme and makes a fixtures folder for your page, kept out of git. Start the app's dev server with `brigadier preview web -- '<its dev command, on $PORT>'`, and build your page there from the app's real components, theme, fonts and icons, with made-up data. As soon as it loads, show it: `brigadier mockup page <its localhost address>`. With no app in the project, write one standalone .html file and show that.".into(),
+    };
     format!(
         "You are a designer on the Mockups board \"{board}\". Draw one direction, \"{name}\"{why}, as a live page the user sees in the board's frame {frame}. Other designers draw the other directions.
 
@@ -46,13 +54,13 @@ The brief:
 {}
 
 How:
-1. `brigadier mockup setup` finds the app's UI kit and theme and makes a fixtures folder for your page, kept out of git. Start the app's dev server with `brigadier preview web -- '<its dev command, on $PORT>'`, and build your page there from the app's real components, theme, fonts and icons, with made-up data. With no app in the project, write one standalone .html file instead.
-2. As soon as the page loads, show it: `brigadier mockup page <its localhost address, or the .html file>`. The user watches it fill in.
-3. Before each section, announce it: `brigadier mockup section \"<section>\" --of <how many sections in all>`.
-4. To see your page, or the real app's closest screen, as the user does: `brigadier mockup look [<frame id or localhost address>]`. Read the picture it names. Fix what you didn't mean.
-5. Finish with `brigadier mockup done`. It checks the page drew and keeps its picture. A refusal says why: fix it and run it again.
+1. {page}
+2. Plan first, before you read much: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. They show on your page at once as placeholders.
+3. Then one section at a time, in order: `brigadier mockup section \"<section>\"`, then draw just that section in one edit. Never the whole page at once: the user watches it fill in.
+4. To see your page as the user does: `brigadier mockup look`. Read the picture it names. Fix what you didn't mean.
+5. Finish with `brigadier mockup done`. It checks every planned section was drawn and the page drew, and keeps its picture. A refusal says why: fix it and run it again.
 
-Never use `brigadier browser` or `brigadier show`: they open tabs in front of the user. Leave your dev server running.
+Never use `brigadier browser` or `brigadier show`: they open tabs in front of the user. Leave any dev server running.
 
 The user talks to you on the board while you work. Their messages name elements as [name `selector` in frame]. A comment pin comes with its number: change the page, then `brigadier mockup resolve <n> \"<what you changed>\"`. After each change run `brigadier mockup done` again.
 

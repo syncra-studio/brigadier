@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const FOLDER: &str = "mockup-fixtures";
+pub(super) const FOLDER: &str = "mockup-fixtures";
 /// In the session's own folder: what its last `setup --dir` was given.
 const CHOSEN: &str = "mockup-app";
 
@@ -45,7 +45,7 @@ pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
     }
 }
 
-fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
+pub(super) fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
     // Any agent may run this without asking, so it writes only inside its own folder.
     let inside = |p: &Path| Ok::<_, io::Error>(p.canonicalize()?.starts_with(cwd.canonicalize()?));
     let outside = || io::Error::other("the folder must be inside your session's folder.");
