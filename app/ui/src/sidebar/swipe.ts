@@ -9,28 +9,11 @@ import { useSideways } from "./sideways";
  * Moves spaces 1:1 with Arc's 0.5 scroll scale and commits on velocity >= 5 (scaled pt/frame) or past half.
  * Past the first space the strip gives a little and springs back. Past the last space,
  * a soft edge shadow and white outline + circle pull out from the right edge and fill to a solid white disc
- * at 23.5 pt damped pull (arming with an alignment tap); letting go armed pages New project in from the right.
+ * at 23.5 pt damped pull. Letting go while armed opens New space from the right.
  * Drawn with `animate`, never inline styles.
  */
 
-const tap = () => window.brigadier?.haptic("alignment");
-/** Arc's one swipe tap: the page under the fingers changed. Never on lift: a lifted finger can't feel it. */
-const cross = (gesture: { near: number }, near: number) => {
-  if (near === gesture.near) return;
-  gesture.near = near;
-  tap();
-};
 const clamp = (n: number, min = 0, max = 1) => Math.min(Math.max(n, min), max);
-/**
- * A flick a lift would commit, -1 leftward, 1 rightward, 0 none: a lift at >= `SWIPE.vel` once the fingers moved 5% of
- * `width` its way, kept till it falls under half that or turns, so a wobble around it taps once. A quick flick lands
- * short of half, so the tap comes with it, fingers still down, not after the lift.
- */
-const flickOf = (held: number, x: number, vel: number, width: number) => {
-  const way = Math.sign(vel);
-  if (Math.abs(vel) >= SWIPE.vel && way * x >= 0.05 * width) return way;
-  return held && way === held && Math.abs(vel) >= SWIPE.vel / 2 ? held : 0;
-};
 // Circumference of the r=12.25 progress ring SVG circle (2π * 12.25).
 const RING_C = 77;
 const BAND_REST = { opacity: 0, transform: "translate(0px, -50%)" };
@@ -39,12 +22,8 @@ const BAND_EXIT = { opacity: 0, transform: "translate(14px, -50%)" };
 type SpaceGesture = {
   baseAt: number; slideW: number; startP: number;
   p: number; damped: number; armed: boolean;
-  /** As Arc, one swipe moves one step: the spaces it may reach, and whether New project is next. */
+  /** As Arc, one swipe moves one step: the spaces it may reach, and whether New space is next. */
   lo: number; hi: number; toNew: boolean;
-  /** The page a lift would land on now (count New project); Arc taps when it changes, fingers still down. */
-  near: number;
-  /** The flick a lift would commit now (`flickOf`). */
-  flick: number;
   tintScrub: Animation | null; tintKey: string;
 };
 
@@ -229,15 +208,14 @@ export function useSpaceSwipe(
       const from = Math.round(startP);
       gestureRef.current = {
         baseAt: cur.at, slideW, startP, p: startP, damped: 0, armed: false, tintScrub: null, tintKey: "",
-        lo: clamp(from - 1, 0, maxP), hi: clamp(from + 1, 0, maxP), toNew: from >= maxP, near: from, flick: 0,
+        lo: clamp(from - 1, 0, maxP), hi: clamp(from + 1, 0, maxP), toNew: from >= maxP,
       };
       holdTrack(startP);
       return true;
     },
-    move: (x, vel) => {
+    move: (x) => {
       const gesture = gestureRef.current;
       if (!gesture) return;
-      gesture.flick = flickOf(gesture.flick, x, vel, gesture.slideW);
       const { count: n, newStep: ns } = latest.current;
       const maxP = Math.max(n - 1, 0);
       // One continuous coordinate: positive is past space 0; negative moves into spaces [0, maxP].
@@ -248,7 +226,6 @@ export function useSpaceSwipe(
         gesture.p = -rubber(virtualX) / gesture.slideW;
         holdTrack(gesture.p);
         scrubTint(gesture, 0);
-        cross(gesture, 0);
         return;
       }
       const spaceP = -virtualX / gesture.slideW;
@@ -268,9 +245,6 @@ export function useSpaceSwipe(
             gesture.armed = false;
             band.current?.removeAttribute("data-armed");
           }
-          cross(gesture, gesture.armed ? n : maxP);
-        } else {
-          cross(gesture, spaceP > maxP + 0.5 ? n : maxP);
         }
         return;
       }
@@ -278,9 +252,6 @@ export function useSpaceSwipe(
       gesture.p = clamp(spaceP, gesture.lo, gesture.hi);
       holdTrack(gesture.p);
       scrubTint(gesture, gesture.p);
-      // Where a lift lands now, as `end` works it out: a flick's next one its way, else the nearest.
-      const { p, lo, hi, flick } = gesture;
-      cross(gesture, flick < 0 ? clamp(Math.floor(p + 1e-4) + 1, lo, hi) : flick > 0 ? clamp(Math.ceil(p - 1e-4) - 1, lo, hi) : Math.round(p));
     },
     end: (x, vel) => {
       const gesture = gestureRef.current;
@@ -313,7 +284,6 @@ export function useSpaceSwipe(
         target = clamp(Math.round(gesture.p), 0, maxP);
       }
       target = clamp(target, gesture.lo, gesture.hi);
-      if (target !== cur.at && target !== gesture.near) tap();
       springTrack(gesture.p, target, SPRINGS.swipe);
       settleTint(gesture, target, SPRINGS.swipe);
       if (target !== cur.at) {
@@ -335,10 +305,7 @@ export function useSpaceSwipe(
       if (!cur.open) return;
       const maxP = Math.max(cur.count - 1, 0);
       const next = clamp(cur.at + dir, 0, maxP);
-      if (next !== cur.at) {
-        tap();
-        cur.go(next);
-      }
+      if (next !== cur.at) cur.go(next);
     },
   });
 
@@ -364,7 +331,7 @@ export function useSpaceSwipe(
     [abortWheel],
   );
 
-  // Initial mount, dot clicks, shortcuts, switcher picks, New project open/close, and project add/remove/reorder.
+  // Initial mount, dot clicks, shortcuts, switcher picks, New space open/close, and project add/remove/reorder.
   useLayoutEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
