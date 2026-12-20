@@ -236,5 +236,6 @@ pub(super) fn status() -> Option<Status> {
         out,
         total,
         waiting: 0,
+        checks: 0,
     })
 }
