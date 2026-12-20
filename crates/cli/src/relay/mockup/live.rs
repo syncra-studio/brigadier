@@ -16,8 +16,11 @@ use std::time::{Duration, Instant, SystemTime};
 const SERVER: &str = "mockups";
 /// The server itself, the project's own Vite and config. It polls the folder it watches: the
 /// Mac's file events can come 15 s late, and a page must change as its designer draws it.
-/// A frame's edit reloads only its own page, never the other designers'.
-const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; await s.listen(); s.printUrls();"#;
+/// A frame's edit reloads only its own page, never the other designers'. A build error is logged
+/// on one line after `FAULT`, with its file: Vite's own log spreads it over several.
+const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; await s.listen(); s.printUrls();"#;
+/// Before a build error in the server's log.
+const FAULT: &str = "[mockup error] ";
 /// Each frame's folder as its last announced step found it: when its newest file was written.
 static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
 
@@ -275,19 +278,20 @@ fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
             String::from_utf8_lossy(text.get(from as usize..).unwrap_or_default()).into_owned();
         from = text.len() as u64;
         let frame = |l: &str| Some(l.split(&marker).nth(1)?.split('/').next()?.to_string());
-        let (bad, good): (Vec<&str>, Vec<&str>) =
-            (new.lines()).partition(|l| l.to_lowercase().contains("error"));
-        let bad: BTreeMap<String, &str> = bad
-            .iter()
-            .filter_map(|l| Some((frame(l)?, l.trim())))
+        let bad: BTreeMap<&str, &str> = (new.lines())
+            .filter_map(|l| l.split_once(FAULT))
+            .filter_map(|(_, why)| Some((why.split_once('/')?.0, why.trim())))
             .collect();
         for (frame, line) in &bad {
             broken(data, dir, frame, line);
         }
         // A broken page edited again: looked at, so its frame is live as soon as it's whole.
-        let edited: BTreeSet<String> = good.iter().filter_map(|l| frame(l)).collect();
+        let edited: BTreeSet<String> = (new.lines())
+            .filter(|l| l.contains("page reload ") || l.contains("hmr update "))
+            .filter_map(frame)
+            .collect();
         for f in board::read(dir).into_iter().flat_map(|b| b.frames) {
-            if f.error.is_some() && edited.contains(&f.id) && !bad.contains_key(&f.id) {
+            if f.error.is_some() && edited.contains(&f.id) && !bad.contains_key(f.id.as_str()) {
                 check(data, owner, &f.id);
             }
         }

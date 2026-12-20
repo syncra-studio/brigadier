@@ -67,7 +67,7 @@ pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
     }
 }
 
-/// A board agent's turn ended: its state and line, its frame's if it never drew, and its last
+/// A board agent's turn ended: its state and line, its frame's if it never finished, and its last
 /// words into the board's chat.
 pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Option<&str>) {
     let dir = core::session_dir(data, parent);
@@ -93,12 +93,11 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         if role == "designer"
             && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
         {
+            // Only `done` makes it ready, its page checked.
             f.state = if how == "stopped" {
                 "stopped"
-            } else if how != "finished" || f.url.is_empty() {
-                "failed"
             } else {
-                "ready"
+                "failed"
             }
             .into();
             f.step = None;
