@@ -291,7 +291,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
                   <button
                     type="button"
                     aria-expanded={open}
-                    onClick={() => setOpen(!open)}
+                    onClick={() => ((pinned.current = false), setOpen(!open))}
                     className="flex min-h-7 w-full cursor-pointer items-center gap-1 border-b border-border text-start text-sm text-faint-foreground hover:text-foreground focus-visible:focus-ring"
                   >
                     {count} previous {count === 1 ? "message" : "messages"}
