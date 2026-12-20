@@ -3,7 +3,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
-import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, DEFAULT, fullUntil, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, DEFAULT, fullUntil, isBurned, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { renamed, signInLine, titleOf, usable } from "../../../app/shared/accounts-ui";
 import { DotsHorizontal, Eye, EyeOff } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -53,7 +53,8 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const now = Date.now();
   const nowIn = inUseOf(mine);
   const chosen = kept?.list.find((each) => each.id === kept.use);
-  const fullTill = chosen && nowIn && nowIn.id !== chosen.id ? fullUntil(chosen, now) : null;
+  const full = chosen && nowIn && nowIn.id !== chosen.id && isBurned(chosen, now);
+  const fullTill = full ? fullUntil(chosen, now) : null;
   const singleUsage = !kept && mine?.usage ? activeLimits(mine.usage, now) : [];
   return (
     <>
@@ -62,7 +63,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
         {rows.map((account) => {
           const synthetic = account.id.startsWith("login:");
           const isChosen = !synthetic && account.id === chosen?.id;
-          const note = fullTill === null || !chosen || !nowIn ? null : isChosen ? DEFAULT.full(resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(accountName(chosen)) : null;
+          const note = !full || !chosen || !nowIn ? null : isChosen ? DEFAULT.full(fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(accountName(chosen)) : null;
           const limited = account.limited_until !== null && now < account.limited_until;
           const limits = account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
           const key = account.id || account.name;

@@ -313,7 +313,7 @@ export const DEFAULT = {
   badge: "Default",
   title: (scoped: boolean) => (scoped ? "New chats start on this account. A model with a limit of its own can start on another." : "New chats start on this account"),
   make: "Make default", makeTitle: "Start new chats on this account",
-  full: (resets: string, to: string) => `Full, ${resets.charAt(0).toLowerCase()}${resets.slice(1)} · new chats start on ${to} until then`,
+  full: (resets: string | null, to: string) => `Full${resets ? `, ${resets.charAt(0).toLowerCase()}${resets.slice(1)}` : ""} · new chats start on ${to} until then`,
   here: (from: string) => `New chats start here until ${from} resets`,
 };
 

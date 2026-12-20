@@ -9,7 +9,7 @@ import type { Agent } from "../onboarding/api";
 import { AccountRow } from "./account-row";
 import { type Account, type SwitchAgent, addAccount, addLogin, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn, useNow } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, useFailed } from "./parts";
-import { ADD_LOGIN, type AtLimit, accountName, byModel, DEFAULT, fullUntil, inUseOf, nowOn, resetsWords } from "../../../shared/accounts";
+import { ADD_LOGIN, type AtLimit, accountName, byModel, DEFAULT, fullUntil, isBurned, inUseOf, nowOn, resetsWords } from "../../../shared/accounts";
 
 /** Fast poll while waiting for a sign-in link/code, then steady poll while waiting on the browser. */
 const FAST_POLL_MS = 500;
@@ -156,7 +156,8 @@ export function AccountRows({
   const scoped = byModel(accounts);
   const chosen = list?.find((each) => each.id === pickedId);
   // The default is full and new chats start on another meanwhile: both rows say so, from Rust's `use` and `now`.
-  const fullTill = chosen && nowIn && nowIn.id !== chosen.id ? fullUntil(chosen, now) : null;
+  const full = chosen && nowIn && nowIn.id !== chosen.id && isBurned(chosen, now);
+  const fullTill = full ? fullUntil(chosen, now) : null;
   const defaultOpenKey = (() => {
     const active = rows.find((each) => each.id === activeId);
     if (active) return active.id || active.name;
@@ -210,10 +211,10 @@ export function AccountRows({
             const rowKey = each.id || each.name;
             const isOneHomeLogin = oneHome && each.id.startsWith("login:");
             const isChosen = Boolean(list) && each.id === pickedId;
-            const note = fullTill === null || !chosen || !nowIn
+            const note = !full || !chosen || !nowIn
               ? undefined
               : isChosen
-                ? DEFAULT.full(resetsWords(fullTill, now), accountName(nowIn))
+                ? DEFAULT.full(fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn))
                 : each.id === nowIn.id
                   ? DEFAULT.here(accountName(chosen))
                   : undefined;
