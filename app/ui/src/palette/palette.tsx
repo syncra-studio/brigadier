@@ -23,7 +23,7 @@ import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
 import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
-import { openLink } from "../browser/links";
+import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { ADD_WORDS } from "../../../shared/projects";
 import { pastedPrUrl } from "../../../shared/prs";
 import type { Hit } from "../../../shared/rows";
@@ -284,7 +284,7 @@ function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, 
       onValueChange={(value, details) => {
         if (details.reason !== "input-change") return;
         const pr = !only && pastedPrUrl(value);
-        if (pr) (closeSearch(), openLink(pr, { among: [pr] }));
+        if (pr) (closeSearch(), openPrInPeek(pr));
         else setQ(value);
       }}
     >

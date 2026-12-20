@@ -134,55 +134,60 @@ impl PullFolderPrefs {
         Ok(())
     }
 
-    /// The search the folder lists for `repos`, matching `pullsQuery` in `app/shared/live-folders.ts`.
-    pub fn query_with(&self, repos: &[String], allow_unscoped: bool) -> Option<String> {
+    /// The searches the folder lists for `repos` (one per selected state), matching `pullsQueries`
+    /// in `app/shared/live-folders.ts`.
+    pub fn queries_with(&self, repos: &[String], allow_unscoped: bool) -> Vec<String> {
         let extra = self.query.trim();
         if repos.is_empty()
             && !(allow_unscoped && (self.filter != PullFilter::All || !extra.is_empty()))
         {
-            return None;
+            return Vec::new();
         }
-        let states = normalize_states(&self.states);
-        let state = match states.as_slice() {
-            [PullState::Open] => "is:open",
-            [PullState::Closed] => "is:closed is:unmerged",
-            [PullState::Merged] => "is:merged",
-            _ => "",
-        };
         let role = match self.filter {
             PullFilter::Review => "review-requested:@me",
             PullFilter::Authored => "author:@me",
             PullFilter::Involved => "involves:@me",
             PullFilter::All => "",
         };
-        let drafts = if !self.include_drafts && states != [PullState::Merged] {
-            "draft:false"
-        } else {
-            ""
-        };
-        let mut parts: Vec<String> = Vec::new();
-        if !state.is_empty() {
-            parts.push(state.into());
-        }
-        if !role.is_empty() {
-            parts.push(role.into());
-        }
-        if !drafts.is_empty() {
-            parts.push(drafts.into());
-        }
-        for repo in repos {
-            parts.push(format!("repo:{repo}"));
-        }
-        if !extra.is_empty() {
-            parts.push(extra.into());
-        }
-        (!parts.is_empty()).then(|| parts.join(" "))
+        normalize_states(&self.states)
+            .into_iter()
+            .filter_map(|each| {
+                let state = match each {
+                    PullState::Open => "is:open",
+                    PullState::Closed => "is:closed is:unmerged",
+                    PullState::Merged => "is:merged",
+                };
+                let drafts = if !self.include_drafts && each != PullState::Merged {
+                    "draft:false"
+                } else {
+                    ""
+                };
+                let mut parts: Vec<String> = Vec::new();
+                parts.push(state.into());
+                if !role.is_empty() {
+                    parts.push(role.into());
+                }
+                if !drafts.is_empty() {
+                    parts.push(drafts.into());
+                }
+                for repo in repos {
+                    parts.push(format!("repo:{repo}"));
+                }
+                if !extra.is_empty() {
+                    parts.push(extra.into());
+                }
+                (!parts.is_empty()).then(|| parts.join(" "))
+            })
+            .collect()
     }
 
     /// The search the folder lists, before its `repo:` words.
     #[allow(dead_code)]
     pub fn query(&self) -> String {
-        self.query_with(&[], true).unwrap_or_default()
+        self.queries_with(&[], true)
+            .into_iter()
+            .next()
+            .unwrap_or_default()
     }
 }
 

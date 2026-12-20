@@ -56,19 +56,52 @@ export function pullHosts(repos: readonly string[]): Set<PullHostKind> {
   return hosts;
 }
 
-/** Cache key for a folder search, matching Rust's `kept_key` (`query`, or `query\taccount`). */
-export const pullReadKey = (query: string, account?: string | null): string => (account ? `${query}\t${account}` : query);
+/** Whether a qualified PR ref (`host/path#n`) belongs to one of `repos` (`owner/name` on github.com, `host/path` elsewhere). */
+export function inPullRepos(ref: string, repos: readonly string[]): boolean {
+  const hostPath = ref.split("#")[0]?.toLowerCase() ?? "";
+  if (!hostPath) return false;
+  const slash = hostPath.indexOf("/");
+  const host = slash >= 0 ? hostPath.slice(0, slash) : "";
+  const path = slash >= 0 ? hostPath.slice(slash + 1) : hostPath;
+  return repos.some((repo) => {
+    const target = repo.toLowerCase();
+    return target === hostPath || (host === "github.com" && target === path);
+  });
+}
 
-/** The folder's search, word for word as Rust's (spaces/pulls.rs): its kept read is found by these words. Null with no repository to look in unless `allowUnscoped` is set with a role or query. */
-export function pullsQuery(prefs: PullFolderPrefs, repos: string[], allowUnscoped = false): string | null {
-  const extra = (prefs.query ?? "").trim();
-  if (!repos.length && !(allowUnscoped && (prefs.filter !== "all" || Boolean(extra)))) return null;
-  const states = normalizePullStates(prefs.states);
-  const state = states.length === 1 ? (states[0] === "open" ? "is:open" : states[0] === "closed" ? "is:closed is:unmerged" : "is:merged") : "";
+function parsePullRead(spec: string, account?: string | null): { queries: string[]; account: string | null; key: string } {
+  const tab = spec.indexOf("\t");
+  const body = tab >= 0 ? spec.slice(0, tab) : spec;
+  const embedded = tab >= 0 ? spec.slice(tab + 1).trim() || null : null;
+  const acct = (account ?? embedded)?.trim() || null;
+  const queries = body.split("\n").filter(Boolean);
+  const joined = queries.join("\n");
+  return { queries, account: acct, key: acct ? `${joined}\t${acct}` : joined };
+}
+
+/** Cache key for a folder search, matching Rust's `kept_key` (`query`, or `query\taccount`). */
+export const pullReadKey = (query: string, account?: string | null): string => parsePullRead(query, account).key;
+
+/** The folder's per-state searches, word for word as Rust's (spaces/pulls.rs): each state's kept read is found by these words. */
+export function pullsQueries(prefs: PullFolderPrefs, repos: string[], allowUnscoped = false): string[] {
+  const extra = (prefs.query ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  if (!repos.length && !(allowUnscoped && (prefs.filter !== "all" || Boolean(extra)))) return [];
   const role = ROLES[prefs.filter];
-  const drafts = !prefs.includeDrafts && !(states.length === 1 && states[0] === "merged") ? "draft:false" : "";
-  const parts = [state, role, drafts, ...repos.map((repo) => `repo:${repo}`), extra].filter(Boolean);
-  return parts.length ? parts.join(" ") : null;
+  return normalizePullStates(prefs.states)
+    .map((each) => {
+      const state = each === "open" ? "is:open" : each === "closed" ? "is:closed is:unmerged" : "is:merged";
+      const drafts = !prefs.includeDrafts && each !== "merged" ? "draft:false" : "";
+      return [state, role, drafts, ...repos.map((repo) => `repo:${repo}`), extra].filter(Boolean).join(" ");
+    })
+    .filter(Boolean);
+}
+
+/** The folder's search key (per-state queries joined by `\n`, plus `\taccount` when scoped to an account) for `pullReads`. */
+export function pullsQuery(prefs: PullFolderPrefs, repos: string[], allowUnscoped = false): string | null {
+  const queries = pullsQueries(prefs, repos, allowUnscoped);
+  if (!queries.length) return null;
+  const account = (prefs.account ?? "").replace(/[\t\r\n]+/g, "").trim() || null;
+  return pullReadKey(queries.join("\n"), account);
 }
 
 /** Why the host's reads stopped, as Rust sends it with a search. */
@@ -82,6 +115,29 @@ const STALE_MS = 5 * 60_000;
 /** How often a folder showing looks for a newer kept read. */
 export const LOOK_MS = 60_000;
 
+function mergeFound(cacheKey: string, list: (PullsFound | null)[], kept: boolean): PullsFound | null {
+  if (list.length === 1) return list[0] ?? null;
+  const present = list.filter((each): each is PullsFound => each !== null);
+  if (!present.length) return null;
+  const seen = new Set<string>();
+  const prs: PrRow[] = [];
+  for (const each of present) {
+    for (const pr of each.prs) {
+      const key = pr.ref.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        prs.push(pr);
+      }
+    }
+  }
+  if (kept && present.length < list.length && !prs.length) return null;
+  const complete = present.length === list.length && present.every((each) => each.okAt != null);
+  const okAt = complete ? Math.min(...present.map((each) => each.okAt!)) : null;
+  const error = present.find((each) => each.error)?.error ?? null;
+  const authIssue = present.find((each) => each.authIssue)?.authIssue ?? null;
+  return { query: cacheKey, okAt, error, prs, authIssue };
+}
+
 /**
  * One computer's folder searches, by their words. `look` takes the read Rust keeps, which it makes again with no word of
  * it, and asks the host only when that's missing or stale; `again` asks the host now.
@@ -91,20 +147,21 @@ export function pullReads(run: Runner) {
   const asking = new Set<string>();
   // When each was last asked of the host, so one that fails isn't asked over and over.
   const tried = new Map<string, number>();
-  const read = (query: string, kept: boolean, account?: string | null) => {
-    const cacheKey = pullReadKey(query, account);
+  const read = (spec: string, kept: boolean, account?: string | null) => {
+    const { queries, account: acct, key: cacheKey } = parsePullRead(spec, account);
+    if (!queries.length) return;
     const key = `${kept} ${cacheKey}`;
     if (asking.has(key)) return;
     asking.add(key);
     if (!kept) tried.set(cacheKey, Date.now());
-    void run(["host", "@", "search", query, ...(account ? ["--as", account] : []), ...(kept ? ["--kept"] : [])]).then((reply) => {
+    void run(["host", "@", "search", ...queries, ...(acct ? ["--as", acct] : []), ...(kept ? ["--kept"] : [])]).then((reply) => {
       asking.delete(key);
       if (reply.error === "disconnected" || reply.error === "closed") return void tried.delete(cacheKey);
       const was = all.get()[cacheKey];
-      const found = reply.ok ? (reply.found as (PullsFound | null)[])[0] : null;
+      const found = reply.ok ? mergeFound(cacheKey, reply.found as (PullsFound | null)[], kept) : null;
       if (found && (!kept || !was || (found.okAt ?? 0) > (was.okAt ?? 0))) all.set({ ...all.get(), [cacheKey]: found });
-      else if (!kept) all.set({ ...all.get(), [cacheKey]: { ...(was ?? { query, okAt: null, prs: [] }), error: String(reply.error ?? "It failed") } });
-      if (kept && Date.now() - Math.max(found?.okAt ?? 0, tried.get(cacheKey) ?? 0) > STALE_MS) read(query, false, account);
+      else if (!kept) all.set({ ...all.get(), [cacheKey]: { ...(was ?? { query: cacheKey, okAt: null, prs: [] }), error: String(reply.error ?? "It failed") } });
+      if (kept && Date.now() - Math.max(found?.okAt ?? 0, tried.get(cacheKey) ?? 0) > STALE_MS) read(cacheKey, false);
     });
   };
   return { all, look: (query: string, account?: string | null) => read(query, true, account), again: (query: string, account?: string | null) => read(query, false, account) };

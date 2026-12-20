@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { openLink } from "../browser/links";
+import { openPeek } from "../browser/peek";
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Popover, PopoverContent } from "../components/popover";
@@ -13,6 +14,7 @@ import { store } from "../onboarding/api";
 import { Login } from "../projects/settings";
 import { fetchScopes, type Scopes, scopesCache } from "../pull-requests/sections";
 import { SearchField } from "../settings/archived-toolbar";
+import { HOME } from "../shell/tab-store";
 import { useStored } from "./sidebar";
 import { newFolder, type PullPrefsPatch, restorePulls, setPullsPrefs, useSpaces } from "./spaces";
 import { normalizePullStates, PULL_FILTERS, PULL_PREFS, PULL_STATES, pullHosts } from "../../../shared/live-folders";
@@ -26,6 +28,9 @@ import type { PullFilter, PullFolderPrefs, PullState } from "../../../shared/spa
 
 const SPACE_SCOPE = "";
 const ALL_SCOPE = "all";
+
+/** Opens a pasted PR link directly in Peek, falling back to `openLink` where a window has no Peek host. */
+export const openPrInPeek = (url: string): void => void (openPeek(url, HOME, [url]) || openLink(url, { among: [url] }));
 
 /** Signed-in accounts and each project's connected repositories, cached across launches and refreshed on project changes. */
 export function useLiveScopes(on: boolean): Scopes | null {
@@ -154,7 +159,6 @@ export function PullsFilterForm({
         ? "Search, label:bug, or paste an MR link"
         : "Search, label:bug, or paste a PR link";
 
-  const showProject = connected.length > 0 || Boolean(prefs.project);
   const projectValue = prefs.project === ALL_SCOPE ? ALL_SCOPE : pickedProject ? pickedProject.id : SPACE_SCOPE;
   const projectOptions = [
     { value: SPACE_SCOPE, label: "This space" },
@@ -189,7 +193,7 @@ export function PullsFilterForm({
             const url = pastedPrUrl(value);
             if (url) {
               onClose?.();
-              openLink(url, { among: [url] });
+              openPrInPeek(url);
               return;
             }
             setTyped(value);
@@ -208,34 +212,30 @@ export function PullsFilterForm({
         })}
         {supportsDrafts && <SwitchFilterRow label="Show drafts" checked={prefs.includeDrafts} onChange={(includeDrafts) => onPatch({ includeDrafts })} />}
       </div>
-      {(showProject || showAccount) && (
-        <div className="flex flex-col gap-1 border-t border-divider pt-2">
-          {showProject && (
-            <FilterRow label="Project">
-              <Select
-                label="Project"
-                value={projectValue}
-                onChange={(next) => onPatch({ project: next === SPACE_SCOPE ? null : next })}
-                options={projectOptions}
-                container={container}
-                className="max-w-40"
-              />
-            </FilterRow>
-          )}
-          {showAccount && (
-            <FilterRow label="Account">
-              <Select
-                label="Account"
-                value={accountValue}
-                onChange={(next) => onPatch({ account: next === ALL_SCOPE ? null : next })}
-                options={accountOptions}
-                container={container}
-                className="max-w-40"
-              />
-            </FilterRow>
-          )}
-        </div>
-      )}
+      <div className="flex flex-col gap-1 border-t border-divider pt-2">
+        <FilterRow label="Project">
+          <Select
+            label="Project"
+            value={projectValue}
+            onChange={(next) => onPatch({ project: next === SPACE_SCOPE ? null : next })}
+            options={projectOptions}
+            container={container}
+            className="max-w-40"
+          />
+        </FilterRow>
+        {showAccount && (
+          <FilterRow label="Account">
+            <Select
+              label="Account"
+              value={accountValue}
+              onChange={(next) => onPatch({ account: next === ALL_SCOPE ? null : next })}
+              options={accountOptions}
+              container={container}
+              className="max-w-40"
+            />
+          </FilterRow>
+        )}
+      </div>
       {onRestore && dismissed > 0 && (
         <div className="border-t border-divider pt-2">
           <Button variant="ghost" size="sm" className="w-full justify-start" onClick={onRestore}>

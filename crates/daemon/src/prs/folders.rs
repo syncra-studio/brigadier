@@ -82,12 +82,11 @@ fn refresh(data: &Path) -> std::io::Result<()> {
             },
             None => (repos, false),
         };
-        let Some(query) = prefs.query_with(scope, unscoped) else {
-            return;
-        };
-        let key = (query, prefs.account);
-        if !queries.contains(&key) {
-            queries.push(key);
+        for query in prefs.queries_with(scope, unscoped) {
+            let key = (query, prefs.account.clone());
+            if !queries.contains(&key) {
+                queries.push(key);
+            }
         }
     };
     let mut kept_spaces = std::collections::HashSet::new();

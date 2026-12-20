@@ -22,7 +22,8 @@ import { isPullsFiltered, openPullsFilter, useLiveScopes } from "./live-pulls-fi
 import { pinPlace } from "./pin-store";
 import { stepIn } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
-import { inTrouble, livePulls, type LivePull, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
+import { inPullRepos, inTrouble, livePulls, type LivePull, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
+import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
 /*
@@ -52,18 +53,25 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
     return scopes.projects.filter((each) => inside.has(each.id)).flatMap((each) => each.repos);
   }, [scopes, prefs.project, prefs.filter, prefs.query, pickedProject, inside]);
   const query = on && scopes && scoped ? pullsQuery(prefs, repos, prefs.project === "all") : null;
-  const { found, again } = useLiveSearch(query, here, prefs.account ?? null);
+  const { found, again } = useLiveSearch(query, here);
   const pulls = useMemo(() => {
     const chats = on
-      ? (rows ?? []).filter((row) => {
-          if (!row.prs?.prs.length || row.archived || row.worker) return false;
-          if (prefs.project === "all") return true;
-          if (pickedProject) return row.project === pickedProject.id;
-          return ofRow(row) === space;
+      ? (rows ?? []).flatMap((row) => {
+          if (!row.prs?.prs.length || row.archived || row.worker) return [];
+          if (pickedProject) {
+            const prs = row.prs.prs.filter((pr) => {
+              const ref = pr.url && pastedRef(pr.url);
+              return Boolean(ref && inPullRepos(ref, pickedProject.repos));
+            });
+            return prs.length ? [{ ...row, prs: { ...row.prs, prs } }] : [];
+          }
+          if (prefs.project && prefs.project !== "all" && !scopes) return [];
+          if (prefs.project !== "all" && ofRow(row) !== space) return [];
+          return [row];
         })
       : [];
     return livePulls(chats, found?.prs ?? [], prefs);
-  }, [on, rows, found, prefs, space, ofRow, pickedProject]);
+  }, [on, rows, found, prefs, space, ofRow, pickedProject, scopes]);
   return {
     pulls,
     prefs,
