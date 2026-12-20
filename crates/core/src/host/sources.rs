@@ -195,52 +195,33 @@ pub(super) fn list(data: &Path) -> Vec<AccountSource> {
     out
 }
 
-/// Account entries for `host @ scopes`: bare logins when unique, `forge:host:login` when duplicated.
-pub(super) fn scope_accounts(data: &Path) -> Vec<String> {
+/// Build both menus from one scan. Each menu qualifies duplicate logins within its own list.
+pub(super) fn scope_accounts(data: &Path) -> (Vec<String>, Vec<String>) {
     let all = list(data);
-    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut counts = HashMap::<String, (usize, usize)>::new();
     for src in &all {
-        *counts.entry(src.login.to_ascii_lowercase()).or_insert(0) += 1;
+        let (total, github) = counts.entry(src.login.to_ascii_lowercase()).or_default();
+        *total += 1;
+        if src.forge == Forge::GitHub {
+            *github += 1;
+        }
     }
-    all.into_iter()
-        .map(|src| {
-            if counts
-                .get(&src.login.to_ascii_lowercase())
-                .copied()
-                .unwrap_or(0)
-                > 1
-            {
-                src.key()
-            } else {
-                src.login
-            }
-        })
-        .collect()
-}
-
-/// GitHub-only account entries for space and project pickers: bare logins when unique on
-/// `github.com`, `github:<host>:<login>` whenever exact host identity is needed.
-pub(super) fn github_scope_accounts(data: &Path) -> Vec<String> {
-    let mut all = Vec::new();
-    push_forge(data, Forge::GitHub, None, &mut all);
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for src in &all {
-        *counts.entry(src.login.to_ascii_lowercase()).or_insert(0) += 1;
+    let mut accounts = Vec::with_capacity(all.len());
+    let mut github = Vec::new();
+    for src in all {
+        let (total, on_github) = counts[&src.login.to_ascii_lowercase()];
+        if src.forge == Forge::GitHub {
+            github.push(
+                if on_github > 1 || !src.host.eq_ignore_ascii_case(super::github::HOST) {
+                    src.key()
+                } else {
+                    src.login.clone()
+                },
+            );
+        }
+        accounts.push(if total > 1 { src.key() } else { src.login });
     }
-    all.into_iter()
-        .map(|src| {
-            let dup = counts
-                .get(&src.login.to_ascii_lowercase())
-                .copied()
-                .unwrap_or(0)
-                > 1;
-            if dup || !src.host.eq_ignore_ascii_case(super::github::HOST) {
-                src.key()
-            } else {
-                src.login
-            }
-        })
-        .collect()
+    (accounts, github)
 }
 
 fn has_github_com_env() -> bool {

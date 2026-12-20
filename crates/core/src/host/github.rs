@@ -364,8 +364,7 @@ pub fn scopes(data: &Path) -> io::Result<Value> {
         .into_iter()
         .flatten()
         .collect();
-    let all_accounts = super::sources::scope_accounts(data);
-    let github_accounts = super::sources::github_scope_accounts(data);
+    let (all_accounts, github_accounts) = super::sources::scope_accounts(data);
     Ok(json!({
         "accounts": all_accounts,
         "githubAccounts": github_accounts,
