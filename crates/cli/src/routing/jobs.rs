@@ -125,9 +125,13 @@ pub(super) fn default_of(groups: &[Value], agent: Option<&str>) -> Option<Value>
 /// The default jobs: ranked from cached public benchmark scores matched to live catalogs,
 /// falling back to adapter defaults or fast/cheap capabilities offline or when unmeasured.
 pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
+    seeds_with(&[], groups)
+}
+
+fn seeds_with(rules: &[Value], groups: &[Value]) -> Vec<Value> {
     (SEEDED.iter())
         .map(|(job_id, name, line)| {
-            let entries = rank::rank_job(groups, job_id);
+            let entries = rank::rank_job(rules, groups, job_id);
             json!({
                 "id": job_id,
                 "name": name,
@@ -142,6 +146,7 @@ pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
 /// The jobs whole: the saved list, else carried rows + seeds, rebuilt until first save.
 pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
     let has_saved = saved["jobs"].is_array();
+    let rules = rules_of(saved);
     let mut jobs: Vec<Value> = match saved["jobs"].as_array() {
         Some(l) => l.clone(),
         None => (CARRIED.iter())
@@ -155,7 +160,7 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
                     "entries": entries
                 }))
             })
-            .chain(seeds(groups).into_iter().filter(|j| {
+            .chain(seeds_with(&rules, groups).into_iter().filter(|j| {
                 // A carried Quick row is the Quick actions job.
                 !(j["id"] == QUICK_ID && saved["rows"]["quick"].is_array())
             }))
@@ -172,7 +177,7 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         let (agent, id) = (str_of(old, "agent"), str_of(old, "model"));
         let now = renamed::renamed(saved, groups, agent, id);
         let first = json!({"agent": agent, "model": now.as_deref().unwrap_or(id)});
-        let entries = drawing(groups, &first);
+        let entries = drawing(&rules, groups, &first);
         jobs.push(json!({
             "id": IMAGES_ID,
             "name": IMAGES,
@@ -349,10 +354,10 @@ pub(super) fn refusal(jobs: &[Value]) -> String {
     )
 }
 
-/// Seeds the Images job from image-capable models: direct `text_to_image` score first, else
-/// capability fallback (`draws_first()` leading), keeping any saved legacy pick first.
-fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
-    rank::rank_drawing(groups, first)
+/// Seeds the Images job from allowed image-capable models: direct `text_to_image` score first,
+/// else capability fallback (`draws_first()` leading), keeping any saved legacy pick first.
+fn drawing(rules: &[Value], groups: &[Value], first: &Value) -> Vec<Value> {
+    rank::rank_drawing(rules, groups, first)
 }
 
 pub(super) use super::words::{and, one_model, reasons};

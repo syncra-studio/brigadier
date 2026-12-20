@@ -17,9 +17,10 @@ const SOURCE: &str = "lmarena-ai/leaderboard-dataset";
 const SOURCE_URL: &str = "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset";
 const API: &str = "https://datasets-server.huggingface.co/filter";
 const CACHE_FILE: &str = "benchmarks.json";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 
 const REFRESH_OK_MS: u64 = 24 * 3600 * 1000;
+const MAX_AGE_MS: u64 = 7 * REFRESH_OK_MS;
 const RETRY_FAIL: Duration = Duration::from_secs(30 * 60);
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: usize = 6;
@@ -28,25 +29,8 @@ const FETCH_SECS: u64 = 10;
 
 /// Non-identity tokens stripped when matching live catalog models to benchmark rows.
 const NOISE: &[&str] = &[
-    "preview",
-    "exp",
-    "experimental",
-    "instruct",
-    "chat",
-    "latest",
-    "free",
-    "thinking",
-    "auto",
-    "fast",
-    "it",
-    "fp8",
-    "fp16",
-    "bf16",
-    "int4",
-    "int8",
-    "nvfp4",
-    "gguf",
-    "mlx",
+    "preview", "exp", "experimental", "instruct", "chat", "latest", "free", "thinking", "auto",
+    "fast", "it", "fp8", "fp16", "bf16", "int4", "int8", "nvfp4", "gguf", "mlx",
 ];
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -56,12 +40,17 @@ pub(super) struct Board {
     url: String,
     published: String,
     fetched_ms: u64,
-    models: BTreeMap<String, Scores>,
+    models: BTreeMap<String, ModelScores>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct ModelScores {
+    org: String,
+    variants: BTreeMap<String, Scores>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Scores {
-    org: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     coding: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,14 +63,16 @@ struct Scores {
     text_to_image: Option<f64>,
 }
 
-#[derive(Clone, Copy)]
-enum Axis {
-    Coding,
-    HardPrompts,
-    Expert,
-    Overall,
-    TextToImage,
+/// Effort context for matching a catalog model against effort-tagged benchmark variants.
+pub(super) struct EffortCtx<'a> {
+    pub supported: &'a [String],
+    pub target: Option<&'a str>,
+    pub default: Option<&'a str>,
+    pub cap: Option<usize>,
 }
+
+#[derive(Clone, Copy)]
+enum Axis { Coding, HardPrompts, Expert, Overall, TextToImage }
 
 const AXES: [(Axis, &str, &str); 5] = [
     (Axis::Coding, "text", "coding"),
@@ -99,11 +90,10 @@ static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 /// Records the active data directory so `jobs::seeds` reads the right cache without changing its signature.
 pub(in crate::routing) fn use_dir(data: &Path) {
-    let mut guard = ACTIVE_DIR
+    *ACTIVE_DIR
         .get_or_init(Default::default)
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    *guard = Some(data.to_path_buf());
+        .unwrap_or_else(|e| e.into_inner()) = Some(data.to_path_buf());
 }
 
 pub(super) fn active_dir() -> PathBuf {
@@ -123,9 +113,7 @@ fn now_ms() -> u64 {
 
 fn file_stamp(path: &Path) -> Option<(u64, u64)> {
     let m = fs::metadata(path).ok()?;
-    let t = m
-        .modified()
-        .ok()
+    let t = (m.modified().ok())
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos() as u64);
     Some((t, m.len()))
@@ -136,7 +124,12 @@ pub(in crate::routing) fn stamp(data: &Path) -> u64 {
     file_stamp(&data.join(CACHE_FILE)).map_or(0, |(t, len)| t ^ len.rotate_left(17))
 }
 
-/// Non-blocking load of cached benchmark scores, memoized in memory by `(path, mtime, len)`.
+fn is_fresh(board: &Board) -> bool {
+    board.fetched_ms > 0 && now_ms().saturating_sub(board.fetched_ms) < MAX_AGE_MS
+}
+
+/// Non-blocking load of fresh cached benchmark scores, memoized in memory by `(path, mtime, len)`.
+/// Returns `None` once scores exceed `MAX_AGE_MS` so offline installs fall back cleanly.
 pub(super) fn load(data: &Path) -> Option<Board> {
     let path = data.join(CACHE_FILE);
     let (t, len) = file_stamp(&path)?;
@@ -145,30 +138,30 @@ pub(super) fn load(data: &Path) -> Option<Board> {
     if let Some((k, board)) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         && *k == key
     {
-        return Some(board.clone());
+        return is_fresh(board).then(|| board.clone());
     }
     let bytes = fs::read(&path).ok()?;
     let board: Board = serde_json::from_slice(&bytes).ok()?;
-    if board.version != FORMAT_VERSION || board.models.is_empty() {
+    if board.version != FORMAT_VERSION || board.models.is_empty() || !is_fresh(&board) {
         return None;
     }
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, board.clone()));
     Some(board)
 }
 
+fn maybe_lock_elapsed() -> bool {
+    LAST_TRY
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some_and(|at| at.elapsed() < RETRY_FAIL)
+}
+
 /// Triggers an asynchronous background refresh when cached scores are missing or older than 24 h.
 /// Never blocks the caller and backs off for 30 min after a failed/offline attempt.
 pub(in crate::routing) fn maybe_refresh(data: &Path) {
     use_dir(data);
-    if IN_FLIGHT.load(Ordering::Relaxed) {
-        return;
-    }
-    if let Some(at) = *LAST_TRY
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        && at.elapsed() < RETRY_FAIL
-    {
+    if IN_FLIGHT.load(Ordering::Relaxed) || maybe_lock_elapsed() {
         return;
     }
     if let Some(board) = load(data)
@@ -197,15 +190,8 @@ pub(in crate::routing) fn maybe_refresh(data: &Path) {
 
 fn fetch_json(url: &str) -> Option<Value> {
     let mut cmd = Command::new(brigadier_frames::curl());
-    cmd.args([
-        "-sSfL",
-        "--max-time",
-        &FETCH_SECS.to_string(),
-        "--max-filesize",
-        &MAX_BYTES.to_string(),
-        "--",
-        url,
-    ]);
+    let (secs, bytes) = (FETCH_SECS.to_string(), MAX_BYTES.to_string());
+    cmd.args(["-sSfL", "--max-time", &secs, "--max-filesize", &bytes, "--", url]);
     let out = adapters::setup::run(&mut cmd, FETCH_SECS + 5).ok()?;
     out.status
         .success()
@@ -217,7 +203,7 @@ fn fetch_axis(
     cfg: &str,
     cat: &str,
     axis: Axis,
-    models: &mut BTreeMap<String, Scores>,
+    models: &mut BTreeMap<String, ModelScores>,
     published: &mut String,
 ) -> bool {
     let mut off = 0usize;
@@ -242,6 +228,7 @@ fn fetch_axis(
             if key.is_empty() {
                 continue;
             }
+            let effort = extract_effort(name);
             if let Some(date) = row["leaderboard_publish_date"].as_str()
                 && date > published.as_str()
             {
@@ -252,12 +239,13 @@ fn fetch_axis(
             if entry.org.is_empty() && !org.is_empty() {
                 entry.org = org;
             }
+            let scores = entry.variants.entry(effort.to_string()).or_default();
             let slot = match axis {
-                Axis::Coding => &mut entry.coding,
-                Axis::HardPrompts => &mut entry.hard_prompts,
-                Axis::Expert => &mut entry.expert,
-                Axis::Overall => &mut entry.overall,
-                Axis::TextToImage => &mut entry.text_to_image,
+                Axis::Coding => &mut scores.coding,
+                Axis::HardPrompts => &mut scores.hard_prompts,
+                Axis::Expert => &mut scores.expert,
+                Axis::Overall => &mut scores.overall,
+                Axis::TextToImage => &mut scores.text_to_image,
             };
             if slot.is_none_or(|cur| rating > cur) {
                 *slot = Some(rating);
@@ -299,6 +287,33 @@ fn norm_org(org: &str) -> String {
         .collect()
 }
 
+/// Extracts a canonical effort label from parenthetical tags (e.g. `(Max)` -> `"max"`,
+/// `(High, 32K, 20251101)` -> `"high"`, `(Instant)` / `(Non-Thinking)` -> `"none"`,
+/// `(Thinking)` -> `"high"`); returns `""` when unlabelled.
+fn extract_effort(raw: &str) -> &'static str {
+    let (mut fallback, mut rest) = ("", raw);
+    while let Some(open) = rest.find(['(', '[']) {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find([')', ']']) else { break };
+        for tok in after[..close].split(|c: char| c == ',' || c == '/' || c.is_whitespace()) {
+            match tok.to_ascii_lowercase().as_str() {
+                "none" => return "none",
+                "minimal" => return "minimal",
+                "low" => return "low",
+                "medium" => return "medium",
+                "high" => return "high",
+                "xhigh" => return "xhigh",
+                "max" => return "max",
+                "non-thinking" | "non-reasoning" | "instant" => fallback = "none",
+                "thinking" | "reasoning" if fallback.is_empty() => fallback = "high",
+                _ => {}
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    fallback
+}
+
 fn strip_parens(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut depth = 0usize;
@@ -318,16 +333,11 @@ fn is_quant(s: &str) -> bool {
     b.len() >= 3
         && b[0] == b'q'
         && (b'2'..=b'8').contains(&b[1])
-        && (b[2] == b'_'
-            || b[2..]
-                .iter()
-                .all(|c| matches!(c, b'k' | b'm' | b's' | b'l' | b'0'..=b'9')))
+        && (b[2] == b'_' || b[2..].iter().all(|c| matches!(c, b'k' | b'm' | b's' | b'l' | b'0'..=b'9')))
 }
 
 fn is_date(s: &str) -> bool {
-    s.len() == 8
-        && s.bytes().all(|b| b.is_ascii_digit())
-        && (s.starts_with("202") || s.starts_with("203"))
+    s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()) && (s.starts_with("202") || s.starts_with("203"))
 }
 
 fn push_alnum_parts(seg: &str, out: &mut Vec<String>) {
@@ -378,18 +388,18 @@ fn canonical_key(raw: &str) -> String {
     tokens.join(" ")
 }
 
-fn match_scores<'a>(
+fn match_model<'a>(
     board: &'a Board,
     id: &str,
     name: &str,
     maker: Option<&str>,
-) -> Option<&'a Scores> {
+) -> Option<&'a ModelScores> {
     let keys = [canonical_key(name), canonical_key(id)];
     for k in &keys {
         if !k.is_empty()
-            && let Some(s) = board.models.get(k)
+            && let Some(m) = board.models.get(k)
         {
-            return Some(s);
+            return Some(m);
         }
     }
     // Match vendor-omitted display names (e.g. `"Opus 5.5"` with maker `"Anthropic"` -> `"claude opus 5 5"`).
@@ -397,30 +407,15 @@ fn match_scores<'a>(
     if org.is_empty() {
         return None;
     }
-    for k in &keys {
-        if !k.contains(' ') {
-            continue;
-        }
-        let found = board.models.iter().find_map(|(bk, scores)| {
+    keys.iter().filter(|k| k.contains(' ')).find_map(|k| {
+        board.models.iter().find_map(|(bk, m)| {
             let tail = bk.split_once(' ')?.1;
-            (scores.org == org && tail == k.as_str()).then_some(scores)
-        });
-        if found.is_some() {
-            return found;
-        }
-    }
-    None
+            (m.org == org && tail == k.as_str()).then_some(m)
+        })
+    })
 }
 
-/// Returns the comparable benchmark score for `job_id` if this model has one; never guesses.
-pub(super) fn job_score(
-    board: &Board,
-    job_id: &str,
-    id: &str,
-    name: &str,
-    maker: Option<&str>,
-) -> Option<f64> {
-    let s = match_scores(board, id, name, maker)?;
+fn axis_score(s: &Scores, job_id: &str) -> Option<f64> {
     match job_id {
         "code" => s.coding,
         "debug" | "web" => s.expert,
@@ -433,4 +428,63 @@ pub(super) fn job_score(
         "images" => s.text_to_image,
         _ => None,
     }
+}
+
+fn variant_allowed(vkey: &str, ctx: &EffortCtx<'_>) -> bool {
+    let (Some(cap_idx), false) = (ctx.cap, ctx.supported.is_empty()) else {
+        return true;
+    };
+    let want = if vkey.is_empty() { ctx.default.unwrap_or("medium") } else { vkey };
+    let Some(mapped) = adapters::map_effort(ctx.supported, want) else {
+        return false;
+    };
+    ctx.supported.iter().position(|e| e.as_str() == mapped).is_some_and(|i| i <= cap_idx)
+}
+
+/// Returns the comparable benchmark score for `job_id` at the model's effective/allowed effort;
+/// never guesses or uses a score from an effort above a saved cap.
+pub(super) fn job_score(
+    board: &Board,
+    job_id: &str,
+    id: &str,
+    name: &str,
+    maker: Option<&str>,
+    ctx: &EffortCtx<'_>,
+) -> Option<f64> {
+    let m = match_model(board, id, name, maker)?;
+    let avail: Vec<(&str, f64)> = m
+        .variants
+        .iter()
+        .filter(|(k, _)| variant_allowed(k, ctx))
+        .filter_map(|(k, s)| Some((k.as_str(), axis_score(s, job_id)?)))
+        .collect();
+    if avail.is_empty() {
+        return None;
+    }
+    let Some(target) = ctx.target else {
+        return avail
+            .iter()
+            .copied()
+            .find(|(k, _)| k.is_empty())
+            .or_else(|| {
+                avail
+                    .iter()
+                    .copied()
+                    .min_by_key(|(k, _)| adapters::canonical_effort_rank(k).unwrap_or(usize::MAX))
+            })
+            .map(|(_, s)| s);
+    };
+    let tr = adapters::canonical_effort_rank(target).unwrap_or(3);
+    avail
+        .iter()
+        .copied()
+        .find(|(k, _)| k.eq_ignore_ascii_case(target))
+        .or_else(|| avail.iter().copied().find(|(k, _)| k.is_empty()))
+        .or_else(|| {
+            avail.iter().copied().min_by_key(|(k, _)| {
+                let r = adapters::canonical_effort_rank(k).unwrap_or(3);
+                (r.abs_diff(tr), r)
+            })
+        })
+        .map(|(_, s)| s)
 }
