@@ -375,7 +375,7 @@ export const USAGE_WORDS = {
   ringAccounts: "Accounts and usage limits",
   accounts: "Accounts",
   automatic: "Automatic",
-  automaticLine: (name: string) => `Starts on the account in use, ${name} now`,
+  automaticLine: (name: string) => `Starts on ${name} now`,
 } as const;
 
 /** The fallback a reply's two switches make. */
@@ -423,7 +423,7 @@ export function standing(agent: Agent, accounts: SwitchAgent | undefined, page =
     ? `${multiLogins} ${multiLogins === 1 ? "login" : "logins"}`
     : signedIn > 0 && `${signedIn} ${signedIn === 1 ? "account" : "accounts"}`;
   const active = usableAccounts.length > 1 ? inUseOf(accounts) : undefined;
-  const activeTag = active ? `${accountName(active)} in use` : null;
+  const activeTag = active ? `new chats on ${accountName(active)}` : null;
   if (agent.enabled === false) return { tone: "off", line: page ? OFF_NOTE : ["Off", count, versionText(agent)].filter(Boolean).join(" · ") };
   if (state === "checking") return { tone: "off", line: "Checking…" };
   if (state === "running") return { tone: "off", line: { install: "Installing…", update: "Updating…", "sign-in": "Signing in…" }[agent.setup!.action] };
