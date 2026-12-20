@@ -263,7 +263,7 @@ fn id(dir: &Path) -> String {
 /// Its last port if still free, else the first free one of the session's block (`BRIGADIER_PORT`
 /// to +9) none of its other previews holds, else any the system gives.
 fn port(dir: &Path, name: &str, last: Option<u16>) -> io::Result<u16> {
-    let free = |p: u16| TcpListener::bind(("127.0.0.1", p)).is_ok();
+    let free = core::ports::free;
     if let Some(p) = last.filter(|p| free(*p)) {
         return Ok(p);
     }

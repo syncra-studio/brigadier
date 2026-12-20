@@ -75,9 +75,23 @@ pub fn refused(
             .or_else(|| (file == "git").then(|| b.git(&at, &words)).flatten())
             .or_else(|| b.changes(&at, file, &words))
     };
-    let shell = (!command.is_empty())
-        .then(|| started(command, &found, 0, false))
-        .flatten();
+    // Each part's redirections, read before `started` drops a leading one or a part `&>` cuts.
+    let mut at = b.cwd.clone();
+    let wrote = super::parts(command, false).into_iter().find_map(|words| {
+        if words.first().is_some_and(|w| w == "cd") {
+            at = words
+                .get(1)
+                .and_then(|w| path(&at, w))
+                .unwrap_or(at.clone());
+            return None;
+        }
+        redirected(&at, &words).find(|p| b.other(p))
+    });
+    let shell = (wrote.map(|p| b.outside(&p))).or_else(|| {
+        (!command.is_empty())
+            .then(|| started(command, &found, 0, false))
+            .flatten()
+    });
     shell.or_else(|| {
         let tool = input["tool_name"].as_str().unwrap_or_default();
         (files(tool, &input["tool_input"]).into_iter())
@@ -196,9 +210,13 @@ impl Bounds {
                 "config" => args
                     .iter()
                     .any(|a| a.starts_with("--get") || a == "--list" || a == "-l"),
-                "worktree" | "stash" | "reflog" => args
+                "worktree" | "reflog" => args
                     .first()
                     .is_none_or(|a| matches!(a.as_str(), "list" | "show")),
+                // A bare `git stash` is `git stash push`.
+                "stash" => args
+                    .first()
+                    .is_some_and(|a| matches!(a.as_str(), "list" | "show")),
                 "remote" => args
                     .first()
                     .is_none_or(|a| matches!(a.as_str(), "-v" | "show" | "get-url")),
@@ -216,8 +234,13 @@ impl Bounds {
 
     /// A program that changes a path it names in another's worktree.
     fn changes(&self, at: &Path, file: &str, words: &[String]) -> Option<String> {
+        // The word after a lone redirection (`> f`, `< f`) is its file, not one it names.
+        let mut after = false;
         let named: Vec<&String> = (words.iter())
-            .filter(|w| !w.starts_with('-') && redirection(w).is_none())
+            .filter(|w| {
+                let file = std::mem::replace(&mut after, redirection(w) == Some(true));
+                !file && !w.starts_with('-') && redirection(w).is_none()
+            })
             .collect();
         let inplace = matches!(file, "sed" | "perl")
             && (words.iter())
