@@ -128,8 +128,11 @@ function useWorkerApprovals(session: string): { workers: Approval[]; seen: Set<s
   const [found, setFound] = useState<ReadonlyMap<string, { at: number; approvals: Approval[] }>>(new Map());
   const asked = useRef(new Map<string, number>());
   useEffect(() => {
+    // A worker no longer asking, or gone, drops what was read of it: a later ask isn't shown its answered cards.
+    const asking = new Set(workers.filter(([, at]) => at).map(([id]) => id));
+    setFound((was) => ([...was.keys()].every((id) => asking.has(id)) ? was : new Map([...was].filter(([id]) => asking.has(id)))));
+    for (const id of asked.current.keys()) if (!asking.has(id)) asked.current.delete(id);
     for (const [id, at, title] of workers) {
-      if (!at) asked.current.delete(id);
       if (!at || asked.current.get(id) === at) continue;
       asked.current.set(id, at);
       // A worker whose read failed keeps the cards last read for it, until its row changes and it is read again.

@@ -123,10 +123,12 @@ export function answerWith(
   options?: { request?: string; onStale?: () => void },
 ): boolean {
   const question = openCards.get(session)?.question;
-  const takes = options?.request ? question?.id === options.request : question && standing(session, question).some((given) => given !== null);
+  // A worker's card is kept under the worker, as its files are.
+  const target = (question as Partial<FromWorker> | undefined)?.session ?? session;
+  const takes = options?.request ? question?.id === options.request : question && standing(target, question).some((given) => given !== null);
   if (!question || !takes) return false;
-  void send(run, (question as Partial<FromWorker>).session ?? session, { request: question, answers: withMessage(session, question, message) }, options?.onStale, session).then(
-    () => forgetCard(session, question),
+  void send(run, target, { request: question, answers: withMessage(target, question, message) }, options?.onStale, session).then(
+    () => forgetCard(target, question),
     (cause: Error) => onRefused?.(cause.message),
   );
   return true;
@@ -163,7 +165,7 @@ function useWorkerAsks(owner: string): Asked {
         if (asked.current.get(row.id) !== row.updated) return;
         const session: Pick<Session, "approvals" | "questions"> | null = reply.ok ? reply.session : null;
         const approvals = (session?.approvals ?? []).map((each) => ({ ...each, ...tag }));
-        const questions = (session?.questions ?? []).map((each) => ({ ...each, ...tag }));
+        const questions = (session?.questions ?? []).map((each) => ({ ...each, ...tag, title: each.title ? `${each.title} · ${row.title}` : row.title }));
         setFound((was) => new Map(was).set(row.id, { approvals, questions }));
       });
     }
@@ -267,6 +269,7 @@ function Questions({ id, run, waiting, night, ...takes }: QuestionsProps) {
     return () => void openCards.delete(id);
   });
   if (!question) return null;
+  const target = "session" in question ? question.session : id;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
   // The other decisions waiting, a step away, under either card.
   const steps = questions.length > 1 && (
@@ -287,13 +290,13 @@ function Questions({ id, run, waiting, night, ...takes }: QuestionsProps) {
     <RailItem variant="decision" label={night ? NIGHT_WORDS.beforeYouGo : WAITING_FOR_YOU}>
       <QuestionCard
         key={question.id}
-        session={id}
+        session={target}
         run={run}
         {...takes}
         question={question}
         error={error(question.id)}
         dismiss={dismiss(question.id)}
-        onAnswer={(answers) => send(run, "session" in question ? question.session : id, { request: question, answers }, undefined, id)}
+        onAnswer={(answers) => send(run, target, { request: question, answers }, undefined, id)}
         onDismiss={() => setAside(true)}
         footer={
           <>
