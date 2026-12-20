@@ -12,6 +12,7 @@ import { openLibrary } from "../sidebar/library";
 import { spaceHere } from "../sidebar/here";
 import { draftSpace } from "../sidebar/spaces";
 import { setProfile, store, useProfile } from "./api";
+import { pauseLoopMarks } from "./mark";
 import { boxOf, hideHomeMark, homeMark, lights, type MarkAt, place, type Side, Stage, useTarget, wake } from "./tour-stage";
 
 type Beat = {
@@ -107,9 +108,18 @@ export function TourHost({ home }: { home: boolean }) {
   const { box: target, ready } = useTarget(beat ? (beat.target ?? "") : undefined);
   const [mark, setMark] = useState<MarkAt>(() => ({ x: innerWidth / 2, y: innerHeight / 2, size: 112 }));
   const [moment, setMoment] = useState<"dark" | "lit" | "wake" | undefined>();
+  const [lit, setLit] = useState(false);
   const [ending, setEnding] = useState<MarkAt | null>(null);
+  const markRef = useRef(mark);
   const sidebarRef = useRef(sidebar);
   sidebarRef.current = sidebar;
+
+  // Pause Home's background mark while the tour is open so it doesn't force 120 Hz GPU re-blurring behind the veil.
+  useEffect(() => {
+    if (now === null) return;
+    pauseLoopMarks(true);
+    return () => pauseLoopMarks(false);
+  }, [now === null]);
 
   // On first landing, once: no offer, it starts by itself and is seen from then on.
   useEffect(() => {
@@ -162,9 +172,10 @@ export function TourHost({ home }: { home: boolean }) {
     [
       [0, () => setMoment("dark")],
       [250, () => setMoment("lit")],
-      [900, lights],
+      [900, () => (lights(), setLit(true))],
       [2000, () => ((film = wake()), setMoment("wake"))],
       [2300, () => (hideHomeMark(2000), setMark(homeAt()))],
+      [3950, () => setLit(false)],
       [4300, () => at.get() === "film" && at.set(from(0))],
     ],
     now === "film",
@@ -172,7 +183,12 @@ export function TourHost({ home }: { home: boolean }) {
   useLayoutEffect(() => {
     if (now !== "film") setMoment(undefined);
     if (now !== "end") setEnding(null);
-    if (now === null) setMark({ x: innerWidth / 2, y: innerHeight / 2, size: 112 });
+    if (now !== "film" && now !== "end") setLit(false);
+    if (now === null) {
+      const centre = { x: innerWidth / 2, y: innerHeight / 2, size: 112 };
+      markRef.current = centre;
+      setMark(centre);
+    }
     // Home first: the film's mark glides onto Home's own.
     if (now === "film") (document.activeElement as HTMLElement | null)?.blur();
   }, [now]);
@@ -181,7 +197,7 @@ export function TourHost({ home }: { home: boolean }) {
   useTimeline(
     [
       [0, () => (setEnding(homeAt()), hideHomeMark(3200))],
-      [900, lights],
+      [900, () => (lights(), setLit(true))],
       [3200, close],
     ],
     now === "end",
@@ -198,9 +214,8 @@ export function TourHost({ home }: { home: boolean }) {
   }, [now]);
   const placed = place(target, beat?.side ?? "right");
   // The mark and the line come with the light, once the part rests; till then the mark waits where it was.
-  useLayoutEffect(() => {
-    if (beat && ready) setMark(placed.mark);
-  }, [now, ready, target?.left, target?.top, target?.width, target?.height]);
+  const shownMark = now === "film" ? mark : beat && ready ? placed.mark : markRef.current;
+  markRef.current = shownMark;
 
   // A step the user does lets the app's shortcuts through; one only shown holds them, as the film and ending do.
   const asking = Boolean(beat?.done);
@@ -231,10 +246,10 @@ export function TourHost({ home }: { home: boolean }) {
   if (now === null) return null;
   if (now === "end") {
     const composer = document.querySelector(".home-composer")?.getBoundingClientRect();
-    const markAt = ending ?? mark;
+    const markAt = ending ?? markRef.current;
     const say = composer && markAt.home ? { left: composer.left + composer.width / 2, top: composer.bottom + 40, centre: true } : { left: innerWidth / 2, top: markAt.y + markAt.size / 2 + 24, centre: true };
     const name = profile?.name.trim();
-    return <Stage spot={null} veil={false} asking={false} mark={markAt} say={say} title={name ? `Your move, ${name}.` : "Your move."} sayKey="end" stop={null} stops={STOPS} onNext={close} onSkip={skip} />;
+    return <Stage spot={null} veil={false} asking={false} lit={lit} mark={markAt} say={say} title={name ? `Your move, ${name}.` : "Your move."} sayKey="end" stop={null} stops={STOPS} onNext={close} onSkip={skip} />;
   }
   return (
     <Stage
@@ -243,7 +258,8 @@ export function TourHost({ home }: { home: boolean }) {
       veil={beat !== null}
       asking={asking}
       tint={beat ? STOPS[beat.stop]!.tint : undefined}
-      mark={mark}
+      lit={lit}
+      mark={shownMark}
       say={beat && ready ? placed.say : null}
       title={beat?.title}
       line={beat?.line}

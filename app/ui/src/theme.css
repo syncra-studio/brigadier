@@ -3890,37 +3890,40 @@
   /* Never slides between parts: it goes out where it is and comes up on the next, a touch larger settling in. */
   opacity: 0;
   scale: 1.02;
+  will-change: scale, opacity;
   transition:
     opacity 0.2s,
-    scale 0.2s,
-    border-color 0.6s,
-    box-shadow 0.6s;
+    scale 0.2s;
   .tour[data-veil] &[data-on] {
     opacity: 1;
     scale: 1;
     transition:
       opacity 0.6s var(--intro-ease),
-      scale 0.7s var(--intro-ease),
-      border-color 0.6s,
-      box-shadow 0.6s;
+      scale 0.7s var(--intro-ease);
   }
 }
 .tour-mark {
-  left: calc(attr(data-x px, 0px) - attr(data-size px, 0px) / 2);
-  top: calc(attr(data-y px, 0px) - attr(data-size px, 0px) / 2);
-  width: attr(data-size px, 0px);
-  height: attr(data-size px, 0px);
+  /* Fixed 112px box placed and sized via transform so gliding between stops stays on the GPU compositor (0 layouts). */
+  left: 0;
+  top: 0;
+  width: 112px;
+  height: 112px;
+  transform: translate3d(calc(attr(data-x px, 0px) - 56px), calc(attr(data-y px, 0px) - 56px), 0) scale(calc(attr(data-size type(<number>), 112) / 112));
+  will-change: transform;
   transition:
-    left 1s var(--intro-ease),
-    top 1s var(--intro-ease),
-    width 1s var(--intro-ease),
-    height 1s var(--intro-ease),
+    transform 1s var(--intro-ease),
     color 0.45s ease,
-    opacity 0.5s,
-    filter 0.6s;
+    opacity 0.5s;
+  .tour[data-film] & {
+    transition:
+      transform 1s var(--intro-ease),
+      color 0.45s ease,
+      opacity 0.5s,
+      filter 0.6s;
+  }
   &[data-tint] {
     color: var(--tint-hue);
-    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--tint-hue) 66%, transparent));
+    filter: drop-shadow(0 0 38px color-mix(in srgb, var(--tint-hue) 66%, transparent));
   }
   &[data-home] {
     color: var(--color-foreground);
@@ -3974,6 +3977,7 @@
   justify-content: center;
   align-items: center;
   gap: 0.5rem;
+  contain: layout style;
   font-size: 0.8125rem;
   color: var(--color-intro-subtitle);
   transition: opacity 0.4s;
