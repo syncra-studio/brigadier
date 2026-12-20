@@ -5067,7 +5067,7 @@
 }
 /* Where a played page sits in the tab, under Play's toolbar (data-top, its height, and data-device, from
    mockup/play.tsx): Desktop edge to edge; Tablet and Phone at their own width, centred on the dark stage, which a press
-   goes back from. Measured from the size container around it (the stage, or the play layer over it). */
+   goes back from. Measured from the stage, the size container around it. */
 .play-spot {
   --pt: attr(data-top px, 0px);
   --pw: 100cqw;
@@ -5084,17 +5084,6 @@
   &[data-device="phone"] {
     --pw: min(390px, 100cqw);
   }
-}
-.play-layer {
-  container-type: size;
-}
-/* Play's pick layer, over the page. */
-.play-page {
-  position: absolute;
-  left: var(--pl);
-  top: var(--pt);
-  width: var(--pw);
-  height: var(--ph);
 }
 /* The played frame's own box, lifted out of the camera to that place at 1:1, so its page never loads again. */
 .frame-played {

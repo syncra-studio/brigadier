@@ -60,10 +60,9 @@ function remember(session: string, frame: string, spots: { selector: string; rec
   seen.set(key, map);
 }
 
-/** The named things under a point of a frame's page, outermost first. One ask at a time: a newer point waits for it.
- * Play shows the frame's own page, so it asks that page too; only the board's answers are remembered. */
+/** The named things under a point of a frame's page, outermost first. One ask at a time: a newer point waits for it. */
 const asking = new Map<string, { busy: boolean; next: [number, number] | null; done: ((chain: Spot[]) => void)[] }>();
-export function chainAt(session: string, frame: string, point: [number, number], play = false): Promise<Spot[]> {
+export function chainAt(session: string, frame: string, point: [number, number]): Promise<Spot[]> {
   const name = pageName(session, frame);
   const line = asking.get(name) ?? { busy: false, next: null, done: [] };
   asking.set(name, line);
@@ -79,7 +78,7 @@ export function chainAt(session: string, frame: string, point: [number, number],
         line.next = null;
         const said = await ask(name, { at });
         const chain = said?.chain ?? [];
-        if (!play) remember(session, frame, chain);
+        remember(session, frame, chain);
         waiting.forEach((each) => each(chain));
       }
       line.busy = false;

@@ -15,7 +15,7 @@ export type View = {
   selection: Chip[];
   /** Lit from outside the canvas: a chip, a row, a named thing in a reply. */
   hover: Chip | null;
-  play: { frame: string; device: Device; pick: boolean } | null;
+  play: { frame: string; device: Device } | null;
   /** The finding whose comparison is open. */
   compare: number | null;
   /** The minichat's size and where it was dragged to, from its home at the bottom centre; kept per session, the same in Play. */
@@ -111,8 +111,8 @@ export const useView = <T>(pick: (view: View) => T) => useViewOf(useSession(), p
 export const onBoards = subscribe;
 
 /**
- * A pick on the canvas, for the minichat's input: `replace` swaps the chip nothing was typed after (or puts one at the
- * caret), `add` always puts a new one at the caret, `drop` takes the untyped-after chip out.
+ * A pick on the canvas, for the minichat's input: `add` puts a new chip at the caret, every click; `replace` (a double
+ * click going deeper) swaps the chip it just added, nothing typed after it; `drop` takes that chip out.
  */
 export type PickHow = "replace" | "add" | "drop";
 type Picker = (chip: Chip | null, how: PickHow) => void;
@@ -123,20 +123,16 @@ export function onPick(session: string, picker: Picker) {
   (waiting.get(session) ?? []).splice(0).forEach(([chip, how]) => picker(chip, how));
   return () => void (pickers.get(session) === picker && pickers.delete(session));
 }
-/** A pick for the input alone (play, where the canvas isn't shown). */
-export function pickOnly(session: string, chip: Chip | null, how: PickHow) {
+/** The input gets the pick's chip; the canvas selects it alone, or with the others when `more` (Shift). */
+export function pickEl(session: string, chip: Chip | null, how: PickHow, more = false) {
+  setView(session, (view) => ({
+    selection: !chip ? [] : more ? (view.selection.some((each) => sameChip(each, chip)) ? view.selection : [...view.selection, chip]) : [chip],
+  }));
   const picker = pickers.get(session);
   if (picker) return picker(chip, how);
   const queue = waiting.get(session) ?? [];
   queue.push([chip, how]);
   waiting.set(session, queue);
-}
-/** The canvas selection follows the pick, and the input gets its chip. */
-export function pickEl(session: string, chip: Chip | null, how: PickHow) {
-  setView(session, (view) => ({
-    selection: !chip ? [] : how === "add" ? (view.selection.some((each) => sameChip(each, chip)) ? view.selection : [...view.selection, chip]) : [chip],
-  }));
-  pickOnly(session, chip, how);
 }
 
 /** Once a direction is picked, the others are dimmed: not picked, outlined or hovered. */

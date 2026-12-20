@@ -182,7 +182,7 @@ export function $dropChip(node: ChipNode): void {
   node.remove();
 }
 
-/** A board pick in the field: `replace` swaps the pending chip (or puts one at the caret), `add` always inserts, `drop` removes the pending one. */
+/** A board pick in the field: `add` always inserts, `replace` swaps the chip just picked (or puts one at the caret), `drop` removes that one. */
 export function $pickChip(chip: Chip | null, how: "replace" | "add" | "drop", pending: NodeKey | null, caret: RangeSelection | null): NodeKey | null {
   const was = pending ? $getNodeByKey(pending) : null;
   if (how === "drop" || !chip) {

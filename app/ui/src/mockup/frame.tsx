@@ -13,7 +13,7 @@ import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } fr
 import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "./page";
 
 /** Plays a frame: its own live page fills the tab, so it keeps its state and never loads again. */
-export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false } });
+export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop" } });
 /** Back to the canvas, at once: Back, Escape and the dark edge around the page all come here. */
 export const closePlay = (session: string) => setView(session, { play: null });
 /** Whether a frame can be played right now: drawn to its end, not dimmed, its page or picture there. */
@@ -139,7 +139,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
               if (e.detail === 0 && handOpen && playable) openPlay(session, f.id);
               return;
             }
-            pickEl(session, wholeFrame(f), e.shiftKey ? "add" : "replace");
+            if (e.detail < 2) pickEl(session, wholeFrame(f), "add", e.shiftKey);
           }}
           onDoubleClick={() => {
             if (tool !== "hand" && playable) openPlay(session, f.id);
