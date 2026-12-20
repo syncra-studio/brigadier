@@ -36,7 +36,7 @@ const MAC = window.brigadier?.platform === "darwin";
 const URL_MAX = 8192;
 const ROOT = "brigadier-peek";
 
-type Shell = Window["brigadierShell"] & { peekGuest(guest: number, on: boolean): void };
+type Shell = Window["brigadierShell"] & { peekOpen(on: boolean): void; peekGuest(guest: number, on: boolean): void };
 
 /** The page Peek shows now, or the link it opens while that has none. */
 function addressOf(now: Peek): string {
@@ -59,6 +59,9 @@ function toTab(): void {
   const now = peek.get();
   if (!now) return;
   const { id, owner } = now;
+  const page = browserPage(id);
+  // One that couldn't open goes, so its tab opens it afresh.
+  if (page && !page.ready && !page.loading) closeBrowserPage(id);
   const open = () => {
     // The one way a tab takes a page that is open already: as a driven one, then the user's.
     driveTab(owner, id, addressOf(now), "peek");
@@ -188,6 +191,7 @@ function PeekCard({ now }: { now: Peek }) {
     const had = document.activeElement;
     const under = [...document.querySelectorAll<HTMLElement>("body > [data-base-ui-portal]")].filter((each) => each !== root.current && !each.inert);
     card.current!.focus();
+    (window.brigadierShell as Shell).peekOpen(true);
     document.documentElement.toggleAttribute("data-peek", true);
     for (const each of under) {
       each.inert = true;
@@ -200,6 +204,7 @@ function PeekCard({ now }: { now: Peek }) {
     document.addEventListener("focusin", hold, true);
     return () => {
       document.removeEventListener("focusin", hold, true);
+      (window.brigadierShell as Shell).peekOpen(false);
       document.documentElement.toggleAttribute("data-peek", false);
       for (const each of under) {
         each.inert = false;
