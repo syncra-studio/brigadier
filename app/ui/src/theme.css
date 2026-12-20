@@ -4513,7 +4513,9 @@
   transform-origin: 0 0;
   --z: attr(data-z type(<number>), 1);
   --inv: calc(1 / var(--z));
-  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
+  --cx: attr(data-x px, 0px);
+  --cy: attr(data-y px, 0px);
+  transform: translate(var(--cx), var(--cy)) scale(var(--z));
 }
 /* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
    stay 20 to 40 screen px apart, never a crowd. */
@@ -4523,9 +4525,16 @@
   background-image: radial-gradient(circle, var(--color-marker) 1px, transparent 1.5px);
   background-size: var(--dot-gap) var(--dot-gap);
   background-position: attr(data-x px, 0px) attr(data-y px, 0px);
-  transition: opacity 300ms;
-  &[data-hidden] {
-    opacity: 0;
+  /* Its size is what a played page fills (.play-spot). */
+  container-type: size;
+  /* Playing, only the played page shows, on the plain dark stage. */
+  &[data-playing] {
+    background-image: none;
+    & > :not(.board-world),
+    & .frame-wrap:not(.frame-played),
+    & .frame-played > :not(.frame-box) {
+      visibility: hidden;
+    }
   }
 }
 /* A thing over the canvas at a screen place: outlines, flashes, wipes. */
@@ -4553,6 +4562,8 @@
   left: 0;
   top: 0;
   --fw: attr(data-w px, 1280px);
+  --fx: attr(data-x px, 0px);
+  --fy: attr(data-y px, 0px);
   width: var(--fw);
   height: attr(data-h px, 900px);
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px));
@@ -5100,28 +5111,63 @@
 .minichat-working {
   box-shadow: inset 0 0 0 2px var(--color-ring);
 }
+/* Where a played page sits in the tab, below Play's bar, by device: the desktop fills the width but for a dark edge to
+   click back by; tablet and phone at their own width, centred. Measured from the size container around it (the stage,
+   or the play layer over it). */
+.play-spot {
+  --pt: 56px;
+  --pl: 12px;
+  --pw: calc(100cqw - 24px);
+  --ph: calc(100cqh - 68px);
+  &[data-device="tablet"],
+  &[data-device="phone"] {
+    --pt: 68px;
+    --ph: calc(100cqh - 92px);
+    --pl: calc((100cqw - var(--pw)) / 2);
+  }
+  &[data-device="tablet"] {
+    --pw: min(834px, 100cqw - 48px);
+  }
+  &[data-device="phone"] {
+    --pw: min(390px, 100cqw - 48px);
+  }
+}
+.play-layer {
+  container-type: size;
+}
+/* Play's pick layer, over the page. */
 .play-page {
-  width: 100%;
+  position: absolute;
+  left: var(--pl);
+  top: var(--pt);
+  width: var(--pw);
+  height: var(--ph);
+}
+/* The played frame's own box, lifted out of the camera to that place at 1:1, so its page never loads again. */
+.frame-played {
+  opacity: 1;
+  transition: none;
+  & > .frame-box {
+    inset: auto;
+    left: calc((var(--pl) - var(--cx)) / var(--z) - var(--fx));
+    top: calc((var(--pt) - var(--cy)) / var(--z) - var(--fy));
+    width: var(--pw);
+    height: var(--ph);
+    transform: scale(var(--inv));
+    transform-origin: 0 0;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--color-border);
+    cursor: default;
+  }
+  &[data-device="tablet"] > .frame-box,
+  &[data-device="phone"] > .frame-box {
+    border-radius: 18px;
+  }
   & .frame-page {
     pointer-events: auto;
   }
   [data-dragging] & .frame-page {
     pointer-events: none;
-  }
-  transition: width 400ms cubic-bezier(0.22, 1, 0.36, 1);
-  &[data-device="tablet"],
-  &[data-device="phone"] {
-    max-width: calc(100% - 48px);
-    margin-top: 24px;
-    height: calc(100% - 48px);
-    border-radius: 18px;
-    box-shadow: 0 0 0 1px var(--color-border);
-  }
-  &[data-device="tablet"] {
-    width: 834px;
-  }
-  &[data-device="phone"] {
-    width: 390px;
   }
 }
 /* The card's small picture of the board: a frame's sections as bars. */

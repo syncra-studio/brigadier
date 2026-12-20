@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Board, BoardFrame } from "../../../shared/mockup";
+import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { Comment, Cursor, Expand, HandRaised, Minus, Plus } from "../icons";
 import { BoardSession, boardOf, dimmed, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
@@ -27,7 +28,7 @@ import {
   type Cam,
   type Rect,
 } from "./engine";
-import { canPlay, FrameView, openPlay } from "./frame";
+import { canPlay, closePlay, FrameView, openPlay } from "./frame";
 import { Minichat } from "./minichat";
 import { follow, worldRect } from "./motion";
 import { chainAt, type Spot } from "./page";
@@ -39,16 +40,15 @@ let home: Cam | null = null;
 export function fit(board: Board | null, animate = true) {
   if (!board?.frames.length) return;
   const chosen = board.frames.find((f) => f.id === board.picked);
-  if (chosen) {
-    home = camFor({ x: chosen.x, y: chosen.y - 60, w: chosen.w * 2 + 120, h: chosen.h + 60 }, 40, 1);
-    return animateCam(home, animate ? 600 : 1);
-  }
-  const x = Math.min(...board.frames.map((f) => f.x));
-  const y = Math.min(...board.frames.map((f) => f.y)) - 60;
-  const w = Math.max(...board.frames.map((f) => f.x + f.w)) - x;
-  const h = Math.max(...board.frames.map((f) => f.y + f.h)) - y;
-  home = camFor({ x, y, w, h });
-  animateCam(home, animate ? 220 : 1);
+  const built = board.frames.filter((f) => f.kind === "built");
+  // Before its build joins the board, room for it beside the pick.
+  const frames = !chosen ? board.frames : built.length ? [chosen, ...built] : [chosen, { ...chosen, x: chosen.x + chosen.w + 120 }];
+  const x = Math.min(...frames.map((f) => f.x));
+  const y = Math.min(...frames.map((f) => f.y)) - 60;
+  const w = Math.max(...frames.map((f) => f.x + f.w)) - x;
+  const h = Math.max(...frames.map((f) => f.y + f.h)) - y;
+  home = chosen ? camFor({ x, y, w, h }, 40, 1) : camFor({ x, y, w, h });
+  animateCam(home, animate ? (chosen ? 600 : 220) : 1);
 }
 function zoomTo100() {
   const r = stageEl()!.getBoundingClientRect();
@@ -197,8 +197,6 @@ function Canvas({ active }: { active: boolean }) {
   const [hover, setHover] = useState<{ chip: Chip; rect: Rect } | null>(null);
   const [space, setSpace] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [playFrom, setPlayFrom] = useState<DOMRect | null>(null);
-  const [closing, setClosing] = useState(false);
   // The ancestors of the last pick, for a click to stay at the depth drilled into.
   const drilled = useRef<string[]>([]);
   const fitted = useRef(false);
@@ -250,18 +248,13 @@ function Canvas({ active }: { active: boolean }) {
     setView(session, (view) => ({ selection: view.selection.filter((chip) => !dimmed(board, chip.frame)), hover: view.hover && dimmed(board, view.hover.frame) ? null : view.hover }));
     fit(board);
   }, [chosen, session, active]);
-  // A frame played: it grows from where it sits on the canvas.
-  useLayoutEffect(() => {
-    if (!play) return;
-    setPlayFrom(stage.current?.querySelector(`[data-frame="${CSS.escape(play.frame)}"]`)?.getBoundingClientRect() ?? null);
-  }, [play?.frame]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Wheel: pan; pinch or ⌘ zooms to the pointer.
   useEffect(() => {
     const el = stage.current!;
     const wheel = (e: WheelEvent) => {
       if ((e.target as Element).closest("[data-scrolls]")) return;
       e.preventDefault();
+      if (viewOf(session).play) return;
       stopMomentum();
       wheelMoved.current = true;
       const r = el.getBoundingClientRect();
@@ -271,7 +264,7 @@ function Canvas({ active }: { active: boolean }) {
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, []);
+  }, [session]);
 
   // Keys, while this tab shows.
   useEffect(() => {
@@ -382,6 +375,11 @@ function Canvas({ active }: { active: boolean }) {
   };
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
+    // In play the stage's only part to press is the dark edge around the page: back to the canvas, unless a menu is open.
+    if (play) {
+      if (e.button === 0 && !(e.target as Element).closest(".frame-box") && !document.querySelector(OVERLAYS)) closePlay(session);
+      return;
+    }
     stopMomentum();
     if (pan || e.button === 1) return panFrom(e);
     const hit = frameAt(boardOf(session), e.clientX, e.clientY);
@@ -410,7 +408,7 @@ function Canvas({ active }: { active: boolean }) {
     });
   };
   const onDoubleClick = (e: React.MouseEvent) => {
-    if (tool !== "select" || pan) return;
+    if (tool !== "select" || pan || play) return;
     const hit = frameAt(boardOf(session), e.clientX, e.clientY);
     const sel = viewOf(session).selection[0];
     if (!hit || !sel || sel.frame !== hit.frame.id) return;
@@ -423,7 +421,7 @@ function Canvas({ active }: { active: boolean }) {
     });
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (pan || dragging || tool !== "select") return void (hover && setHover(null));
+    if (pan || dragging || tool !== "select" || play) return void (hover && setHover(null));
     const hit = frameAt(boardOf(session), e.clientX, e.clientY);
     if (!hit) return void (hover && setHover(null));
     const deepest = e.metaKey || e.ctrlKey;
@@ -440,8 +438,11 @@ function Canvas({ active }: { active: boolean }) {
     <div className="absolute inset-0 overflow-clip">
       <div
         ref={stage}
-        className={cx("board-stage absolute inset-0 bg-mockup-stage", pan && (dragging ? "cursor-grabbing" : "cursor-grab"), tool === "comment" && !pan && "cursor-crosshair")}
-        data-hidden={(play && !closing) || undefined}
+        className={cx(
+          "board-stage absolute inset-0 bg-mockup-stage",
+          play ? "cursor-pointer" : pan ? (dragging ? "cursor-grabbing" : "cursor-grab") : tool === "comment" && "cursor-crosshair",
+        )}
+        data-playing={!!play || undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerLeave={() => setHover(null)}
@@ -466,18 +467,7 @@ function Canvas({ active }: { active: boolean }) {
         <ToolRail />
         <ZoomPill />
       </div>
-      {play && (
-        <PlayLayer
-          key={play.frame}
-          from={playFrom}
-          onLeaving={() => setClosing(true)}
-          onGone={() => {
-            setClosing(false);
-            setView(session, { play: null });
-            setPlayFrom(null);
-          }}
-        />
-      )}
+      {play && <PlayLayer key={play.frame} />}
       <Minichat active={active} />
     </div>
   );

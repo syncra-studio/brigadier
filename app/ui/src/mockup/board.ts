@@ -15,7 +15,7 @@ export type View = {
   selection: Chip[];
   /** Lit from outside the canvas: a chip, a row, a named thing in a reply. */
   hover: Chip | null;
-  play: { frame: string; device: Device; pick: boolean; key: number } | null;
+  play: { frame: string; device: Device; pick: boolean } | null;
   /** The finding whose comparison is open. */
   compare: number | null;
   /** The minichat's size and where it was dragged to, from its home at the bottom centre; kept per session. */
