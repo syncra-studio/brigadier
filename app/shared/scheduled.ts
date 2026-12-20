@@ -78,6 +78,22 @@ export const SCHEDULE_WORDS = {
   schedule: "Schedule",
   save: "Save",
   view: "View",
+  change: "Change",
+  /** New schedule's tab, one step at a time: what it does, then what the composer lacks. */
+  what: "What should each run do?",
+  askOften: "How often?",
+  askDay: "Which day?",
+  askTime: "What time?",
+  custom: "Custom",
+  otherTime: "Other…",
+  next: "Continue",
+  making: "Scheduling…",
+  alwaysCopy: "A schedule works in a new copy each run.",
+  /** A schedule in short, on its card and its page. */
+  settings: "Settings",
+  away: "If I'm away",
+  awayOf: (minutes: number) => (minutes ? `Decides itself after ${minutes} min` : "Waits for me"),
+  overnight: "Overnight",
   /** The prompt is needed before the schedule can be made. */
   prompt: "Write what each run should do first.",
   /** Rust refuses a start that carries files: said as soon as one is added, before Save. */
@@ -104,6 +120,10 @@ export const OFTEN: { value: When["kind"]; label: string; repeat: string }[] = [
   { value: "monthly", label: "Monthly", repeat: "Every month" },
 ];
 
+/** The first question's answers, the rest under Custom; and the times the last one offers. */
+export const ASK_OFTEN: When["kind"][] = ["daily", "weekdays", "weekly"];
+export const ASK_TIMES = ["08:00", "09:00", "12:00", "18:00"];
+
 /** How many hours apart an `every` runs, from midnight. */
 export const EVERY_HOURS = [2, 3, 4, 6, 8, 12];
 
@@ -113,7 +133,7 @@ export const dayOfMonth = (day: number) => `${day}${[11, 12, 13].includes(day % 
 /** The days as a week is read, Monday first: each one's number in `days` (0 is Sunday), its letter and its name. */
 export const DAYS = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, letter: "SMTWTFS"[day]!, name: ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][day]! }));
 
-/** Six to start from, while there are none: each opens the form with its prompt and time. One that looks at its last run runs on in one chat. */
+/** Six to start from, while there are none: each opens New schedule with its prompt and time. One that looks at its last run runs on in one chat. */
 export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; when: When; same?: boolean }[] = [
   { name: "Morning summary", line: "Every morning, what changed since yesterday", prompt: "Sum up what changed on the main branch since yesterday, in a few lines.", when: { kind: "daily", time: "09:00" } },
   { name: "Triage issues", line: "On weekdays, label new issues", prompt: "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top.", when: { kind: "weekdays", time: "09:00" } },

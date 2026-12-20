@@ -134,7 +134,7 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   // A live folder's open is this phone's alone, and starts folded; any other's is Rust's, the same everywhere.
   const own = folders.filter((f) => f.mac === mac).map((f) => (f.live ? { ...f, open: opened(`${mac}:${f.id}`) } : f));
   const more = expandedGroups.flatMap((key) => (key.startsWith(`${slideKey}|`) ? [key.slice(slideKey.length + 1)] : []));
-  const laid = lay(slide, null, more, { folders: own, within, folded: (project) => Boolean(project.folded) });
+  const laid = lay(slide, null, more, { folders: own, within, folded: (project) => Boolean(project.folded), hides: true });
 
   const row = (each: Listed, indent: number, badged: boolean, key?: string): Line => ({ kind: "row", key, row: each, indent, badged });
   const pullLines = (key: string, at: PullsAt[], indent: number): Line[] => {

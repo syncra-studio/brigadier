@@ -300,7 +300,7 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
   } else if (activeNote) {
     const label = activeNoteTitle || UNTITLED_NOTE;
     offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label));
-  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note") {
+  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && !(frontTab.kind === "schedule" && !frontTab.target)) {
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }

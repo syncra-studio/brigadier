@@ -23,6 +23,7 @@ const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ d
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
 const LazyMockupsTab = lazy(() => import("../mockup/list").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
+const LazyScheduleTab = lazy(() => import("../scheduled/tab").then((m) => ({ default: m.ScheduleTab })));
 import { TerminalPanel } from "../terminal/panel";
 import { onStrip } from "../terminal/dock";
 import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
@@ -132,6 +133,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                   <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
                 ) : tab.kind === "mockup" ? (
                   <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
+                ) : tab.kind === "schedule" ? (
+                  <LazyScheduleTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "mockups" ? (
                   <LazyMockupsTab owner={owner} />
                 ) : (

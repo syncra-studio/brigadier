@@ -55,6 +55,8 @@ export type OwnDraft = {
   /** The rest of the form, under its composer, with what the draft holds to pick from. */
   below: NonNullable<HomeProps["below"]>;
   submit: { current: (() => void) | null };
+  /** The whole composer as on New chat, its Send, place, level and model too; else the form draws those as rows. */
+  full?: boolean;
 };
 
 /** What a row tells of the model its session last ran on (1q's fold). */
@@ -285,7 +287,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         onAddProject={(path) => openAddProject(path, activeSpace())}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined}
-        onWorkIn={(next) => saveWorkIn(next)}
+        onWorkIn={(next) => (mine ? next !== "worktree" && void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn(next))}
         repo={repo}
         base={base}
         onBase={(branch) => id && set({ spot: { project: id, base: branch }, once: undefined, scratch: undefined })}
@@ -295,7 +297,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         onCarry={carryShown ? setCarry : undefined}
         worktree={worktree}
         worktreeName={once?.name}
-        onWorktree={(path) => saveWorkIn("existing", path)}
+        onWorktree={(path) => (mine ? void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn("existing", path))}
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
@@ -306,7 +308,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         sendHeld={mine?.held ?? lastSaid.current}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
-        level={agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine && SCHEDULE_WORDS.permissions} />}
+        level={agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine && !mine.full ? SCHEDULE_WORDS.permissions : undefined} />}
         asks={level === "ask"}
         overnight={draft.overnight === true}
         onOvernight={mine ? undefined : (overnight) => setHomeDraft({ overnight })}
@@ -331,6 +333,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         })}
         scheduleFrom={project ? from : null}
         submit={mine?.submit}
+        full={mine?.full}
         below={mine?.below}
       />
       <SetUpAgentDialog
