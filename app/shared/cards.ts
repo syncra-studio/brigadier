@@ -57,8 +57,6 @@ export function parseSecureForm(approval: PendingApproval): SecureMeta | null {
 /** One question of a round, as Rust sends it (msgs/w18-fields-4.md, boss D177). Its text passes as is. */
 export type QuestionItem = {
   text: string;
-  /** The set whose variants match this question's answers. */
-  mockup?: string;
   /** None: the field alone. */
   /** `field`: picked, it opens a field with this hint instead of answering, and the words typed are the answer (Other…). */
   options: { label: string; description?: string | null; letter?: string; name?: string; shot?: string | null; field?: string }[];
