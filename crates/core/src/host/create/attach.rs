@@ -27,24 +27,22 @@ impl Pr {
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = attached(&self.dir);
-        let has_legacy = all
-            .iter()
-            .any(|(r, _)| !r.as_deref().is_some_and(|s| hosted_slug(s.trim())));
-        let mut prs = if !on || has_legacy {
-            kept(&self.dir)
-        } else {
-            Value::Null
-        };
         let explicit = all.iter().any(|(r, n)| {
             *n == number
                 && r.as_deref()
                     .is_some_and(|s| s.trim().eq_ignore_ascii_case(&full))
         });
+        let need_kept = !on || (!explicit && all.iter().any(|(_, n)| *n == number));
+        let mut prs = if need_kept {
+            kept(&self.dir)
+        } else {
+            Value::Null
+        };
         let before = all.len();
         all.retain(|k| {
             k.1 != number
                 || !match k.0.as_deref().map(str::trim) {
-                    Some(r) if hosted_slug(r) => r.eq_ignore_ascii_case(&full),
+                    Some(r) if r.eq_ignore_ascii_case(&full) => true,
                     _ => !explicit && resolve_attached(k, &prs).as_deref() == Some(full.as_str()),
                 }
         });
@@ -103,9 +101,11 @@ pub(in super::super) fn resolved_attached(dir: &Path, kept: &Value) -> Vec<Key> 
         })
     };
     for (i, k) in all.iter().enumerate() {
-        let is_full = k.0.as_deref().is_some_and(|s| hosted_slug(s.trim()));
         if let Some(full) = resolve_attached(k, kept) {
-            if is_full {
+            let same =
+                k.0.as_deref()
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case(&full));
+            if same {
                 upgraded.push(k.clone());
             } else {
                 changed = true;
@@ -152,15 +152,16 @@ fn resolve_attached((other, n): &Key, kept: &Value) -> Option<String> {
     if *n == 0 {
         return None;
     }
-    let want = match other.as_deref().map(str::trim) {
-        Some(r) if hosted_slug(r) => return Some(r.to_ascii_lowercase()),
-        None => None,
-        Some(r) if slug(r) => Some(r),
+    let (want, hosted) = match other.as_deref().map(str::trim) {
+        None => (None, false),
+        Some(r) if hosted_slug(r) && !slug(r) => return Some(r.to_ascii_lowercase()),
+        Some(r) if slug(r) => (Some(r), hosted_slug(r)),
         _ => return None,
     };
     let scope = kept_repo(kept);
     let mut found: Option<String> = None;
-    for row in kept["prs"].as_array()? {
+    let mut ambiguous = false;
+    for row in kept["prs"].as_array().into_iter().flatten() {
         let Some((full, rn)) = row_ref(row, scope.as_ref()).and_then(|r| qualified(&r)) else {
             continue;
         };
@@ -179,6 +180,9 @@ fn resolve_attached((other, n): &Key, kept: &Value) -> Option<String> {
                 }
             }
             Some(p) => {
+                if hosted && full.eq_ignore_ascii_case(p) {
+                    return Some(full);
+                }
                 if !full
                     .split_once('/')
                     .is_some_and(|(_, rp)| rp.eq_ignore_ascii_case(p))
@@ -191,9 +195,18 @@ fn resolve_attached((other, n): &Key, kept: &Value) -> Option<String> {
             .as_ref()
             .is_some_and(|prev| prev.as_str() != full.as_str())
         {
-            return None;
+            ambiguous = true;
+            continue;
         }
         found = Some(full);
     }
-    found
+    if ambiguous {
+        return None;
+    }
+    found.or_else(|| {
+        hosted
+            .then_some(want)
+            .flatten()
+            .map(str::to_ascii_lowercase)
+    })
 }
