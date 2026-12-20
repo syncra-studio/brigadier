@@ -3,7 +3,7 @@
 mod checks;
 
 use super::prs::{Key, kept, mark, sort};
-use super::row::{Facts, failed_items, health, tally};
+use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo, cache, failed, setup, tool};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
@@ -145,8 +145,17 @@ pub(super) fn gl_view_state(mr: &Value) -> &'static str {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn fetch_checks(repo: &Repo, iid: u64) -> Vec<Value> {
     checks::fetch_checks(repo, iid)
+}
+
+pub(super) fn fetch_checks_for_mr(repo: &Repo, mr: &Value) -> ChecksRead {
+    checks::fetch_checks_for_mr(repo, mr)
+}
+
+pub(super) fn fetch_checks_for_iid(repo: &Repo, iid: u64) -> ChecksRead {
+    checks::fetch_checks_for_iid(repo, iid)
 }
 
 /// An open MR's merge state in the words every host's rows share.
@@ -426,10 +435,8 @@ pub(super) fn read_branch_and_touched(
                     let home = &home;
                     s.spawn(move || {
                         let (checks, err) = if gl_state(mr) == "open" {
-                            match checks::fetch_checks_for_mr(target, mr) {
-                                Ok(cs) => (cs, None),
-                                Err(why) => (None, Some(why)),
-                            }
+                            let read = checks::fetch_checks_for_mr(target, mr);
+                            (read.complete.then_some(read.items), read.error)
                         } else {
                             (None, None)
                         };
@@ -462,6 +469,9 @@ pub(super) fn read_branch_and_touched(
                 o["number"].as_u64().unwrap_or(0),
             ) == pk
         });
+        if let Some(was) = was {
+            carry_checks(p, was);
+        }
         if p["state"] == "open" || was.is_some_and(|o| o["live"] == true || o["state"] == "open") {
             p["live"] = true.into();
         }

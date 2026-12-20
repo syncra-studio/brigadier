@@ -4,7 +4,7 @@ mod checks;
 
 use super::bitbucket_auth::{BbAuth, api_json, credential, no_bb};
 use super::prs::{Key, kept, mark, sort};
-use super::row::{Facts, failed_items, health, tally};
+use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
@@ -58,10 +58,16 @@ pub(super) fn bb_review_decision(bb: &Value) -> Option<&'static str> {
 }
 
 /// Fetches commit build statuses for `sha` on Bitbucket and shapes them into check items.
+#[allow(dead_code)]
 pub(super) fn fetch_checks(auth: &BbAuth, repo: &Repo, sha: &str) -> Vec<Value> {
     checks::fetch_checks(auth, repo, sha)
 }
 
+pub(super) fn fetch_checks_for_pr(auth: &BbAuth, repo: &Repo, bb: &Value) -> ChecksRead {
+    checks::fetch_checks_for_pr(auth, repo, bb)
+}
+
+#[allow(dead_code)]
 pub(super) fn checks_from_statuses(val: &Value) -> Vec<Value> {
     checks::checks_from_statuses(val)
 }
@@ -333,10 +339,8 @@ pub(super) fn read_branch_and_touched(
                     let home = &home;
                     s.spawn(move || {
                         let (checks, err) = if bb_state(bb) == "open" {
-                            match checks::fetch_checks_for_pr(auth, target, bb) {
-                                Ok(cs) => (cs, None),
-                                Err(why) => (None, Some(why)),
-                            }
+                            let read = checks::fetch_checks_for_pr(auth, target, bb);
+                            (read.complete.then_some(read.items), read.error)
                         } else {
                             (None, None)
                         };
@@ -369,6 +373,9 @@ pub(super) fn read_branch_and_touched(
                 o["number"].as_u64().unwrap_or(0),
             ) == pk
         });
+        if let Some(was) = was {
+            carry_checks(p, was);
+        }
         if p["state"] == "open" || was.is_some_and(|o| o["live"] == true || o["state"] == "open") {
             p["live"] = true.into();
         }

@@ -4,6 +4,81 @@ use crate::adapters::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+/// Result of reading a PR/MR's checks: fetched items for display, whether the count is complete
+/// enough to trust for session rows, any API/transport error, and any detail-view problem note.
+pub(super) struct ChecksRead {
+    pub(super) items: Vec<Value>,
+    pub(super) complete: bool,
+    pub(super) error: Option<String>,
+    pub(super) problem: Option<String>,
+}
+
+impl ChecksRead {
+    pub(super) fn ok(items: Vec<Value>) -> Self {
+        Self {
+            items,
+            complete: true,
+            error: None,
+            problem: None,
+        }
+    }
+
+    pub(super) fn incomplete(items: Vec<Value>, problem: impl Into<String>) -> Self {
+        Self {
+            items,
+            complete: false,
+            error: None,
+            problem: Some(problem.into()),
+        }
+    }
+
+    pub(super) fn failed(why: String) -> Self {
+        Self::failed_with(Vec::new(), why)
+    }
+
+    pub(super) fn failed_with(items: Vec<Value>, why: String) -> Self {
+        Self {
+            items,
+            complete: false,
+            error: Some(why.clone()),
+            problem: Some(why),
+        }
+    }
+}
+
+/// Preserves prior same-head check fields on a fresh open row whose checks were unavailable,
+/// keeping all fresh merge/review facts and recomputing `health` from them.
+pub(super) fn carry_checks(row: &mut Value, was: &Value) {
+    if row["state"] != "open" || !row["failed"].is_null() || was["failed"].is_null() {
+        return;
+    }
+    if !row["head"].as_str().is_some_and(|h| !h.is_empty()) || was["head"] != row["head"] {
+        return;
+    }
+    for field in [
+        "failed",
+        "running",
+        "passed",
+        "cancelled",
+        "skipped",
+        "checks",
+        "failedChecks",
+        "failedCheckItems",
+    ] {
+        row[field] = was[field].clone();
+    }
+    let count = |field: &str| row[field].as_u64().map(|n| n as usize);
+    let next = health(&Facts {
+        failed: count("failed"),
+        running: count("running"),
+        cancelled: count("cancelled"),
+        conflicts: row["mergeState"] == "dirty" || row["mergeable"] == false,
+        changes: row["review"] == "changes_requested",
+        behind: row["mergeState"] == "behind",
+    });
+    row["health"] = next.into();
+}
+
 /// Whether two git commit hashes refer to the same commit (handles short Bitbucket hashes).
 pub(super) fn same_commit(a: &str, b: &str) -> bool {
     if a.len() < 7 || b.len() < 7 {
@@ -28,7 +103,12 @@ fn checks_of_opt(pr: &Value) -> Option<Vec<Value>> {
     }
     let rollup = commit.get("statusCheckRollup")?;
     if rollup.is_null() {
-        return None;
+        let settled = matches!(pr["mergeable"].as_str(), Some("MERGEABLE" | "CONFLICTING"))
+            && matches!(
+                pr["mergeStateStatus"].as_str(),
+                Some("CLEAN" | "HAS_HOOKS" | "BEHIND" | "DIRTY" | "DRAFT")
+            );
+        return settled.then(Vec::new);
     }
     let nodes = rollup["contexts"]["nodes"].as_array()?;
     let mut incomplete = false;

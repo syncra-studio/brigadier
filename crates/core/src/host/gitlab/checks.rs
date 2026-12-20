@@ -1,6 +1,6 @@
 //! GitLab (`glab`) MR pipeline check reads, SHA freshness, and retry deduplication [D1030].
 
-use super::super::row::same_commit;
+use super::super::row::{ChecksRead, same_commit};
 use super::super::{GH_SECS, Repo, split_pr_url};
 use super::glab_json;
 use crate::adapters::{encode, iso_ms};
@@ -123,35 +123,47 @@ fn pipeline_check(pipe: &Value, bucket: &'static str, state: &'static str) -> Va
     })
 }
 
-/// Fetches MR pipeline checks: `Ok(Some(items))` when checks are read (empty = genuinely zero),
-/// `Ok(None)` when stale/unavailable for the MR's current head, `Err` on API/parse failure.
-fn fetch_checks_opt(
-    repo: &Repo,
-    iid: u64,
-    mr: Option<&Value>,
-) -> Result<Option<Vec<Value>>, String> {
+/// Fetches MR pipeline checks, preserving fetched items while carrying completeness and any
+/// transport error or partial/stale problem note.
+fn fetch_checks_read(repo: &Repo, iid: u64, mr: Option<&Value>) -> ChecksRead {
     let enc = encode(&repo.path);
     let pipe_ep = format!("projects/{enc}/merge_requests/{iid}/pipelines?per_page=5");
-    let pipes = glab_json(&repo.host, "GET", &pipe_ep, None, GH_SECS)?;
+    let pipes = match glab_json(&repo.host, "GET", &pipe_ep, None, GH_SECS) {
+        Ok(v) => v,
+        Err(why) => return ChecksRead::failed(why),
+    };
     let Some(arr) = pipes.as_array() else {
-        return Err("Invalid pipeline list from GitLab.".into());
+        return ChecksRead::failed("Invalid pipeline list from GitLab.".into());
     };
     if arr.is_empty() {
         if mr.is_some_and(mr_checks_pending) {
-            return Ok(None);
+            return ChecksRead::incomplete(
+                Vec::new(),
+                "Checks for the latest commit aren't ready yet.",
+            );
         }
-        return Ok(Some(Vec::new()));
+        return ChecksRead::ok(Vec::new());
     }
     let Some(pipe) = arr.iter().max_by_key(|p| p["id"].as_u64().unwrap_or(0)) else {
-        return Ok(None);
+        return ChecksRead::incomplete(
+            Vec::new(),
+            "Checks for the latest commit aren't ready yet.",
+        );
     };
     let Some(pid) = pipe["id"].as_u64() else {
-        return Err("Invalid pipeline object from GitLab.".into());
+        return ChecksRead::failed("Invalid pipeline object from GitLab.".into());
     };
-    if let Some(mr) = mr
-        && !pipeline_matches_mr(repo, &enc, iid, mr, pipe, pid)?
-    {
-        return Ok(None);
+    if let Some(mr) = mr {
+        match pipeline_matches_mr(repo, &enc, iid, mr, pipe, pid) {
+            Ok(true) => {}
+            Ok(false) => {
+                return ChecksRead::incomplete(
+                    Vec::new(),
+                    "Checks for the latest commit aren't ready yet.",
+                );
+            }
+            Err(why) => return ChecksRead::failed(why),
+        }
     }
     let pipe_proj = pipe["project_id"]
         .as_u64()
@@ -159,9 +171,12 @@ fn fetch_checks_opt(
         .unwrap_or_else(|| enc.clone());
     let jobs_ep =
         format!("projects/{pipe_proj}/pipelines/{pid}/jobs?include_retried=false&per_page=100");
-    let jobs = glab_json(&repo.host, "GET", &jobs_ep, None, GH_SECS)?;
+    let jobs = match glab_json(&repo.host, "GET", &jobs_ep, None, GH_SECS) {
+        Ok(v) => v,
+        Err(why) => return ChecksRead::failed(why),
+    };
     let Some(job_arr) = jobs.as_array() else {
-        return Err("Invalid pipeline jobs from GitLab.".into());
+        return ChecksRead::failed("Invalid pipeline jobs from GitLab.".into());
     };
     let mut raw: Vec<&Value> = job_arr.iter().collect();
     raw.sort_by(|a, b| {
@@ -185,17 +200,37 @@ fn fetch_checks_opt(
         })
         .map(job_check)
         .collect();
-    // Reconcile pipeline status so empty/bridge/YAML-error/just-created pipelines aren't false Ready.
-    match pipe["status"].as_str().unwrap_or("") {
-        "failed" if !items.iter().any(|c| c["bucket"] == "fail") => {
-            items.push(pipeline_check(pipe, "fail", "failed"));
+    // Reconcile pipeline status: running jobs outrank an earlier terminal snapshot (retries), and
+    // any remaining disagreement is revalidated before synthesizing a pipeline-level failure.
+    let has_fail = items.iter().any(|c| c["bucket"] == "fail");
+    let has_cancel = items.iter().any(|c| c["bucket"] == "cancel");
+    let has_pending = items.iter().any(|c| c["bucket"] == "pending");
+    let mut pipe = pipe.clone();
+    let mut status = pipe["status"].as_str().unwrap_or("").to_string();
+    let stale_terminal = match status.as_str() {
+        "failed" => !has_fail,
+        "canceled" => !has_fail && !has_cancel,
+        _ => false,
+    };
+    if stale_terminal && !has_pending {
+        let single_ep = format!("projects/{pipe_proj}/pipelines/{pid}");
+        match glab_json(&repo.host, "GET", &single_ep, None, GH_SECS) {
+            Ok(fresh) if fresh.is_object() => {
+                status = fresh["status"].as_str().unwrap_or("").to_string();
+                pipe = fresh;
+            }
+            Ok(_) => {
+                return ChecksRead::incomplete(items, "Invalid pipeline status from GitLab.");
+            }
+            Err(why) => return ChecksRead::failed_with(items, why),
         }
-        "canceled"
-            if !items
-                .iter()
-                .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "cancel"))) =>
-        {
-            items.push(pipeline_check(pipe, "cancel", "failed"));
+    }
+    match status.as_str() {
+        "failed" if !has_fail && !has_pending => {
+            items.push(pipeline_check(&pipe, "fail", "failed"));
+        }
+        "canceled" if !has_fail && !has_cancel && !has_pending => {
+            items.push(pipeline_check(&pipe, "cancel", "failed"));
         }
         "running"
         | "pending"
@@ -204,29 +239,36 @@ fn fetch_checks_opt(
         | "preparing"
         | "scheduled"
         | "canceling"
-            if !items.iter().any(|c| c["bucket"] == "pending") =>
+            if !has_pending =>
         {
-            items.push(pipeline_check(pipe, "pending", "running"));
+            items.push(pipeline_check(&pipe, "pending", "running"));
         }
         "success" | "skipped" | "manual" => {}
-        _ if items.is_empty() => return Ok(None),
+        _ if items.is_empty() => {
+            return ChecksRead::incomplete(items, "Pipeline checks aren't ready yet.");
+        }
         _ => {}
     }
-    Ok(Some(items))
+    ChecksRead::ok(items)
 }
 
-pub(super) fn fetch_checks_for_mr(repo: &Repo, mr: &Value) -> Result<Option<Vec<Value>>, String> {
+pub(super) fn fetch_checks_for_mr(repo: &Repo, mr: &Value) -> ChecksRead {
     let Some(iid) = mr["iid"].as_u64() else {
-        return Ok(None);
+        return ChecksRead::incomplete(
+            Vec::new(),
+            "Merge request ID is missing; checks weren't read.",
+        );
     };
-    fetch_checks_opt(repo, iid, Some(mr))
+    fetch_checks_read(repo, iid, Some(mr))
 }
 
+pub(super) fn fetch_checks_for_iid(repo: &Repo, iid: u64) -> ChecksRead {
+    fetch_checks_read(repo, iid, None)
+}
+
+#[allow(dead_code)]
 pub(super) fn fetch_checks(repo: &Repo, iid: u64) -> Vec<Value> {
-    fetch_checks_opt(repo, iid, None)
-        .ok()
-        .flatten()
-        .unwrap_or_default()
+    fetch_checks_read(repo, iid, None).items
 }
 
 fn gl_same_repo(mr: &Value) -> Option<bool> {

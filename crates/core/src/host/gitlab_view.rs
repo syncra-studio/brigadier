@@ -1,7 +1,8 @@
 //! GitLab (`glab`) MR detail view [D1030].
 
 use super::gitlab::{
-    fetch_checks, gl_merge_state, gl_state, gl_view_state, glab_json, row_from_gl, viewer,
+    fetch_checks_for_iid, fetch_checks_for_mr, gl_merge_state, gl_state, gl_view_state, glab_json,
+    row_from_gl, viewer,
 };
 use super::row::{Facts, status};
 use super::view::{keep, kept_path, now_ms};
@@ -51,43 +52,45 @@ fn shape_awards(awards: &[Value], viewer: Option<&str>) -> Vec<Value> {
 pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io::Result<Value> {
     let enc = encode(&repo.path);
     let base_ep = format!("projects/{enc}/merge_requests/{number}");
-    let (mr_res, commits_res, discs_res, approvals_res, checks, me, awards_res) =
-        thread::scope(|s| {
-            let d = s.spawn(|| glab_json(&repo.host, "GET", &base_ep, None, GH_SECS));
-            let c = s.spawn(|| {
-                let ep = format!("{base_ep}/commits?per_page=100");
-                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
-            });
-            let ds = s.spawn(|| {
-                let ep = format!("{base_ep}/discussions?per_page=100");
-                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
-            });
-            let ap = s.spawn(|| {
-                let ep = format!("{base_ep}/approvals");
-                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
-            });
-            let ch = s.spawn(|| fetch_checks(repo, number));
-            let vw = s.spawn(|| viewer(&repo.host));
-            let aw = s.spawn(|| {
-                let ep = format!("{base_ep}/award_emoji?per_page=100");
-                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
-            });
-            (
-                d.join().unwrap_or_else(|_| Err("MR read stopped.".into())),
-                c.join()
-                    .unwrap_or_else(|_| Err("Commits read stopped.".into())),
-                ds.join()
-                    .unwrap_or_else(|_| Err("Discussions read stopped.".into())),
-                ap.join()
-                    .unwrap_or_else(|_| Err("Approvals read stopped.".into())),
-                ch.join().unwrap_or_default(),
-                vw.join().unwrap_or_default(),
-                aw.join()
-                    .unwrap_or_else(|_| Err("Awards read stopped.".into())),
-            )
+    let (mr_res, commits_res, discs_res, approvals_res, me, awards_res) = thread::scope(|s| {
+        let d = s.spawn(|| glab_json(&repo.host, "GET", &base_ep, None, GH_SECS));
+        let c = s.spawn(|| {
+            let ep = format!("{base_ep}/commits?per_page=100");
+            glab_json(&repo.host, "GET", &ep, None, GH_SECS)
         });
+        let ds = s.spawn(|| {
+            let ep = format!("{base_ep}/discussions?per_page=100");
+            glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+        });
+        let ap = s.spawn(|| {
+            let ep = format!("{base_ep}/approvals");
+            glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+        });
+        let vw = s.spawn(|| viewer(&repo.host));
+        let aw = s.spawn(|| {
+            let ep = format!("{base_ep}/award_emoji?per_page=100");
+            glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+        });
+        (
+            d.join().unwrap_or_else(|_| Err("MR read stopped.".into())),
+            c.join()
+                .unwrap_or_else(|_| Err("Commits read stopped.".into())),
+            ds.join()
+                .unwrap_or_else(|_| Err("Discussions read stopped.".into())),
+            ap.join()
+                .unwrap_or_else(|_| Err("Approvals read stopped.".into())),
+            vw.join().unwrap_or_default(),
+            aw.join()
+                .unwrap_or_else(|_| Err("Awards read stopped.".into())),
+        )
+    });
 
     let mr = mr_res.map_err(io::Error::other)?;
+    let checks = if gl_state(&mr) == "open" {
+        fetch_checks_for_mr(repo, &mr)
+    } else {
+        fetch_checks_for_iid(repo, number)
+    };
     let head_sha = mr["sha"]
         .as_str()
         .or_else(|| mr["diff_refs"]["head_sha"].as_str())
@@ -298,17 +301,30 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     timeline.sort_by_key(|t| t["atMs"].as_u64());
 
     let state = gl_view_state(&mr);
-    let failed = checks.iter().filter(|c| c["state"] == "failed").count();
-    let running = checks.iter().filter(|c| c["state"] == "running").count();
-    let conflicts = mr["has_conflicts"] == true;
+    let failed = checks
+        .items
+        .iter()
+        .filter(|c| c["state"] == "failed")
+        .count();
+    let running = checks
+        .items
+        .iter()
+        .filter(|c| c["state"] == "running")
+        .count();
     let merge_state = gl_merge_state(&mr);
+    let conflicts = merge_state == Some("dirty");
     let facts = Facts {
-        failed: Some(failed),
-        running: Some(running),
+        failed: (checks.complete || failed > 0).then_some(failed),
+        running: (checks.complete || running > 0).then_some(running),
         cancelled: None,
         conflicts,
         changes: false,
         behind: merge_state == Some("behind"),
+    };
+    let problem = if gl_state(&mr) == "open" {
+        checks.problem.or(checks.error)
+    } else {
+        checks.error
     };
     let status = status(state, &facts, false);
     let blocked = failed > 0 || conflicts;
@@ -327,6 +343,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
     let check_items: Vec<Value> = checks
+        .items
         .iter()
         .map(|c| {
             json!({
@@ -375,7 +392,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
             "branch": (!branch.is_empty()).then(|| format!("{repo_url}/-/tree/{}", encode(branch))),
         },
         "checkedAtMs": now_ms(),
-        "problem": null,
+        "problem": problem,
         "additions": null,
         "deletions": null,
         "files": files_count,
@@ -389,7 +406,8 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         "drafts": [],
     });
     keep(&kept_path(&pr.dir, other, number, "json"), &view);
-    let row_checks = (gl_state(&mr) == "open").then_some(checks.as_slice());
+    let row_checks =
+        (gl_state(&mr) == "open" && checks.complete).then_some(checks.items.as_slice());
     pr.keep_row_value(row_from_gl(&mr, row_checks), json!(head_sha), mine);
     Ok(view)
 }

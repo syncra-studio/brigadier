@@ -1,27 +1,24 @@
 //! Bitbucket Cloud PR build status reads, deduplication, and fork/branch matching [D1030].
 
 use super::super::bitbucket_auth::{BbAuth, api_json};
-use super::super::row::same_commit;
+use super::super::row::{ChecksRead, same_commit};
 use super::super::{GH_SECS, Repo, split_pr_url};
 use crate::adapters::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+#[allow(dead_code)]
 pub(super) fn fetch_checks(auth: &BbAuth, repo: &Repo, sha: &str) -> Vec<Value> {
-    fetch_checks_at(auth, &repo.host, &repo.path, sha)
-        .ok()
-        .flatten()
-        .unwrap_or_default()
+    fetch_checks_at(auth, &repo.host, &repo.path, sha).items
 }
 
-pub(super) fn fetch_checks_for_pr(
-    auth: &BbAuth,
-    repo: &Repo,
-    bb: &Value,
-) -> Result<Option<Vec<Value>>, String> {
+pub(super) fn fetch_checks_for_pr(auth: &BbAuth, repo: &Repo, bb: &Value) -> ChecksRead {
     let sha = bb["source"]["commit"]["hash"].as_str().unwrap_or("");
     if sha.is_empty() {
-        return Ok(None);
+        return ChecksRead::incomplete(
+            Vec::new(),
+            "Head commit isn't available yet; checks weren't read.",
+        );
     }
     let source_repo = bb["source"]["repository"]["full_name"]
         .as_str()
@@ -29,27 +26,29 @@ pub(super) fn fetch_checks_for_pr(
     if let Some(src) = source_repo
         && !src.eq_ignore_ascii_case(&repo.path)
     {
-        match fetch_checks_at(auth, &repo.host, src, sha) {
-            Ok(res) => return Ok(res),
-            Err(_) => return fetch_checks_at(auth, &repo.host, &repo.path, sha),
+        let res = fetch_checks_at(auth, &repo.host, src, sha);
+        if res.error.is_none() || !res.items.is_empty() {
+            return res;
         }
+        return fetch_checks_at(auth, &repo.host, &repo.path, sha);
     }
     fetch_checks_at(auth, &repo.host, &repo.path, sha)
 }
 
-fn fetch_checks_at(
-    auth: &BbAuth,
-    host: &str,
-    repo_path: &str,
-    sha: &str,
-) -> Result<Option<Vec<Value>>, String> {
+fn fetch_checks_at(auth: &BbAuth, host: &str, repo_path: &str, sha: &str) -> ChecksRead {
     if sha.is_empty() {
-        return Ok(None);
+        return ChecksRead::incomplete(
+            Vec::new(),
+            "Head commit isn't available yet; checks weren't read.",
+        );
     }
     let path = format!("repositories/{repo_path}/commit/{sha}/statuses?pagelen=50");
-    let first = api_json(auth, host, "GET", &path, None, GH_SECS)?;
+    let first = match api_json(auth, host, "GET", &path, None, GH_SECS) {
+        Ok(v) => v,
+        Err(why) => return ChecksRead::failed(why),
+    };
     let Some(first_values) = first["values"].as_array() else {
-        return Err("Invalid commit statuses from Bitbucket.".into());
+        return ChecksRead::failed("Invalid commit statuses from Bitbucket.".into());
     };
     let mut raw: Vec<Value> = first_values.clone();
     let mut truncated = false;
@@ -58,34 +57,30 @@ fn fetch_checks_at(
         match api_json(auth, host, "GET", &page2_path, None, GH_SECS) {
             Ok(second) => {
                 let Some(more) = second["values"].as_array() else {
-                    return Err("Invalid commit statuses from Bitbucket.".into());
+                    return ChecksRead::failed_with(
+                        checks_from_status_slice(&raw),
+                        "Invalid commit statuses from Bitbucket.".into(),
+                    );
                 };
                 raw.extend(more.iter().cloned());
                 truncated = second["next"].as_str().is_some();
             }
             Err(why) => {
-                let items = checks_from_status_slice(&raw);
-                if items
-                    .iter()
-                    .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")))
-                {
-                    return Ok(Some(items));
-                }
-                return Err(why);
+                return ChecksRead::failed_with(checks_from_status_slice(&raw), why);
             }
         }
     }
     let items = checks_from_status_slice(&raw);
-    if truncated
-        && !items
-            .iter()
-            .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")))
-    {
-        return Ok(None);
+    if truncated {
+        return ChecksRead::incomplete(
+            items,
+            "Only the first 100 checks were read; remaining checks weren't loaded.",
+        );
     }
-    Ok(Some(items))
+    ChecksRead::ok(items)
 }
 
+#[allow(dead_code)]
 pub(super) fn checks_from_statuses(val: &Value) -> Vec<Value> {
     let Some(values) = val["values"].as_array() else {
         return Vec::new();
