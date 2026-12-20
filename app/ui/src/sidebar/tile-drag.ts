@@ -85,13 +85,18 @@ export function useTileDrag<T extends { id: string }>(
   const aim = useRef({ x: 0, y: 0 });
   const gone = useRef(false);
   const [lift, setLift] = useState<Lift<T> | null>(null);
-  // The slots' boxes and gap, read once per layout: a render or a resize moves them, a dragover doesn't.
+  // The slots' boxes and gap, read once per layout: a render, a resize or a scroll moves them, a dragover doesn't.
   const boxes = useRef<{ all: DOMRect[]; half: number } | null>(null);
   useLayoutEffect(() => void (boxes.current = null));
   useEffect(() => {
     const moved = () => void (boxes.current = null);
     addEventListener("resize", moved);
-    return () => removeEventListener("resize", moved);
+    // The strip's own scroll or the list's round the tiles: scrolls don't bubble, so caught on the way down.
+    addEventListener("scroll", moved, { capture: true, passive: true });
+    return () => {
+      removeEventListener("resize", moved);
+      removeEventListener("scroll", moved, { capture: true });
+    };
   }, []);
   const from = lift ? items.findIndex((each) => each.id === lift.id) : -1;
   const moving = lift?.item ?? items[from];
