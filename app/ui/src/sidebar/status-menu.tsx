@@ -192,11 +192,11 @@ export function MinimalSubmenus({ usage, awake, fallback, close }: { usage: Usag
                   {details}
                 </Menu.Item>
               )}
-              {group.rows.length > 1 && (
+              {(group.rows.length > 1 || (!focused.picked && !focused.disabled)) && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuRadioGroup
-                    value={focused.id}
+                    value={focused.picked ? focused.id : null}
                     onValueChange={(id) => {
                       const row = group.rows.find((each) => each.id === id);
                       if (row && !row.picked && !row.disabled) use(row);
