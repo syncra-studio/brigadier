@@ -168,9 +168,13 @@ pub(crate) fn plan(
             jobs::migrated_legacy(&all, ran).or_else(|| jobs::migrated_legacy(&all, &head.ran))
         })
         .flatten();
+    let order = head.ran["default_order"].as_array().filter(|_| {
+        job.is_some() && legacy.is_none() && !read(&data.join(FILE))["jobs"].is_array()
+    });
     let entries = legacy
         .map(|(lid, gen1)| jobs::legacy_entries(&groups, lid, gen1))
         .filter(|e| !e.is_empty())
+        .or_else(|| order.cloned())
         .unwrap_or_else(|| {
             job.and_then(|j| j["entries"].as_array().cloned())
                 .unwrap_or_default()
@@ -222,7 +226,7 @@ pub(crate) fn plan(
         f
     };
     let label = format!("Retry {ladder} of 2");
-    let (step, flags, label, ask) = if temporary {
+    let (step, mut flags, label, ask) = if temporary {
         let e = ran["effort"].as_str().map(String::from);
         ("same", same(e), format!("Retry {n} on the same pick"), None)
     } else if let Some(e) = more().filter(|_| rung == 0) {
@@ -260,6 +264,9 @@ pub(crate) fn plan(
             Some(why),
         )
     };
+    if let Some(entries) = order {
+        flags.push(("job-order", json!(entries).to_string()));
+    }
     let over = json!({"retry": label, "failed": failed});
     let note = format!(
         "The last try ({id}) failed: {failed}. {}",

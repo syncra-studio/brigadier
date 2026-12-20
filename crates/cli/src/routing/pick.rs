@@ -89,19 +89,28 @@ pub(crate) fn resolve(
     let mut own_why: Vec<(String, &str)> = vec![];
     // The switch's reviewers already tried, for the next one's why line.
     let mut tried: Vec<String> = vec![];
+    let source = if images {
+        jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
+    } else {
+        job.as_ref()
+    };
+    // A score refresh may change the defaults between attempts. Explicit edits still win.
+    let automatic =
+        source.is_some() && review.is_none() && !read(&data.join(FILE))["jobs"].is_array();
+    let order = automatic
+        .then(|| flags("job-order"))
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok());
+    let entries = order
+        .as_ref()
+        .or_else(|| source?.get("entries")?.as_array());
     let list = match &model {
         Some(m) => {
             let a = agent.clone().unwrap_or(mine);
             vec![json!({"agent": a, "model": m, "effort": null})]
         }
         None => {
-            let own = match images {
-                true => {
-                    jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
-                }
-                false => job.as_ref(),
-            };
-            let mut list = (own.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default();
+            let mut list = entries.cloned().unwrap_or_default();
             // A retry's next step: the entries after the one that ran [D350].
             if let Some(ran) =
                 flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
@@ -230,6 +239,9 @@ pub(crate) fn resolve(
         };
         if images {
             pick.ran["images"] = true.into();
+        }
+        if automatic && let Some(entries) = entries {
+            pick.ran["default_order"] = json!(entries);
         }
         if e["same_company"] == true {
             pick.ran["same_company"] = true.into();
