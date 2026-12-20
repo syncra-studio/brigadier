@@ -200,18 +200,23 @@ const CommentPin = ({ pin }: { pin: BoardPin }) => (
   </Anchor>
 );
 
+/** A pin's popover: near the canvas's right edge it opens to the pin's left, so it's never cut off. */
+function usePopSide() {
+  const pop = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const edge = stageEl()?.getBoundingClientRect().right ?? Infinity;
+    pop.current?.toggleAttribute("data-left", pop.current.getBoundingClientRect().right > edge);
+  }, []);
+  return pop;
+}
+
 /** A comment being written where the comment tool clicked. */
 function Draft() {
   const session = useSession();
   const draft = useView((view) => view.draft)!;
   const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
   const [text, setText] = useState("");
-  const pop = useRef<HTMLDivElement>(null);
-  // Near the canvas's right edge it opens to the pin's left, so it's never cut off.
-  useLayoutEffect(() => {
-    const edge = stageEl()?.getBoundingClientRect().right ?? Infinity;
-    pop.current?.toggleAttribute("data-left", pop.current.getBoundingClientRect().right > edge);
-  }, []);
+  const pop = usePopSide();
   const drop = () => setView(session, { draft: null });
   const send = () => {
     if (!text.trim()) return;
@@ -293,8 +298,9 @@ function Compare({ pin }: { pin: BoardPin }) {
   const mockup = board.frames.find((f) => f.id === board.picked);
   const built = board.frames.find((f) => f.id === pin.frame);
   const selector = pin.el?.selector ?? "";
+  const pop = usePopSide();
   return (
-    <div className="pin-pop compare-pop border border-popover-edge bg-popover">
+    <div ref={pop} className="pin-pop compare-pop border border-popover-edge bg-popover">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 text-sm">{pin.text}</span>
         <button className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>

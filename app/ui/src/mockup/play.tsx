@@ -57,6 +57,8 @@ export function PlayLayer() {
   });
   useEffect(() => {
     if (!play.pick) setPicks(0);
+    // A page that was clicked keeps the keyboard, and its Esc never comes here: picking takes it back.
+    else if (document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
   }, [play.pick]);
   // The played frame's box is set where this layer's page goes (theme's .play-spot): under the toolbar and the picking
   // banner, whose height is told here.
