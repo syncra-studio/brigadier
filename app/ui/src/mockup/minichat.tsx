@@ -28,6 +28,7 @@ import { NamedQueue, useQueue } from "../session/queue";
 import { go, SentBubbles, sendOp, useOnItsWay, useSending } from "../session/sent";
 import { newId } from "../session/store";
 import { useTurn } from "../session/turn";
+import { useOvernight } from "../sessions/overnight";
 import { Thread, type ThreadHandle } from "../thread/thread";
 import { header } from "../../../shared/board";
 import { modelScope } from "../../../shared/session/model";
@@ -200,6 +201,7 @@ function Chat({ id, offline, thread }: { id: string; offline: boolean; thread: R
 /** What waits on the user, over the input as in the Chat tab: the board's lines, notices, the queue and questions. */
 function Rail({ id, board, offline, running, stopping }: { id: string; board: Board; offline: boolean; running: boolean; stopping: boolean }) {
   const row: ComposerRow | undefined = useRow(id);
+  const night = useOvernight(id, row);
   const { card, resume, resuming } = useQueue({ id, row, source: answeringSource, run: daemonRun, offline, running, stopping });
   return (
     <ComposerRail>
@@ -211,7 +213,7 @@ function Rail({ id, board, offline, running, stopping }: { id: string; board: Bo
       <SessionNotices id={id} offline={offline} source={answeringSource} run={daemonRun} onResume={resuming || stopping ? undefined : resume} />
       {/* A queued message is edited in the Chat tab: this field has no files or commands to give back. */}
       <NamedQueue {...card} canEdit={false} onEdit={() => {}} />
-      <SessionQuestions id={id} run={daemonRun} source={answeringSource} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} />
+      <SessionQuestions id={id} run={daemonRun} source={answeringSource} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
     </ComposerRail>
   );
 }

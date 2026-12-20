@@ -293,15 +293,11 @@ fn compose_on(
                     agent += &fs::read_to_string(path)?;
                 }
             }
-            // An element picked on the Mockups board, in place among the words.
             (Some("element"), _) => agent += &chips::element(part),
             _ => agent += label,
         }
     }
-    // Who on the board already has it, steered as it was sent: the lead only answers.
-    if let Some(told) = parts["board"].as_array() {
-        notes.push(chips::board(told));
-    }
+    notes.extend(chips::board(&parts["board"]));
     if let Some(lead) = lead {
         agent = format!("{lead} {}", agent.trim_start());
     }

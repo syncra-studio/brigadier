@@ -10,6 +10,7 @@ mod designers;
 mod detect;
 mod files;
 mod gate;
+mod lead;
 mod lines;
 mod live;
 mod setup;

@@ -117,11 +117,7 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
         made.push(f.id.clone());
     }
     let _ = board::update(dir, |b| {
-        for f in b
-            .frames
-            .iter_mut()
-            .filter(|f| made.contains(&f.id))
-        {
+        for f in b.frames.iter_mut().filter(|f| made.contains(&f.id)) {
             (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
             let own = s.map(|s| folder(s, &f.id).join("index.html"));
             f.path = own.map(|p| p.to_string_lossy().into_owned());

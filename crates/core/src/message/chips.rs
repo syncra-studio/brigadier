@@ -33,20 +33,20 @@ pub fn element(part: &Value) -> String {
 
 /// Who on the Mockups board already has a message that names its elements (`[{"name", "frame"}]`),
 /// so the lead never sends it on.
-pub(super) fn board(told: &[Value]) -> String {
-    let who: Vec<String> = (told.iter())
+pub(super) fn board(told: &Value) -> Option<String> {
+    let who: Vec<String> = (told.as_array()?.iter())
         .map(|t| {
             let of = |k: &str| t[k].as_str().unwrap_or("");
             format!("{} ({})", of("name"), of("frame"))
         })
         .collect();
     if who.is_empty() {
-        return "[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Nobody live draws that frame, so only you have this message.]".into();
+        return Some("[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Nobody live draws that frame, so only you have this message.]".into());
     }
-    format!(
+    Some(format!(
         "[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Brigadier already gave this message to {}, who change their page now: don't pass it on. Answer the user in a line, or answer their question.]",
         who.join(" and ")
-    )
+    ))
 }
 
 /// A chip from another agent's list (`run:<agent>:<name>`, "From <agent> · runs there"): what
