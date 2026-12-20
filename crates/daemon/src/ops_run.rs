@@ -3,9 +3,10 @@
 
 use super::git;
 use super::lists::publish;
+use super::prs;
 use super::store::Store;
 use super::{Shared, lock};
-use brigadier_core::{check_id, session_dir};
+use brigadier_core::{check_id, host, session_dir};
 use serde_json::{Value, json};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -191,5 +192,124 @@ pub(super) fn execute(
     {
         brigadier::queue::wake::now();
     }
+    sync_prs(data, args, &reply, state);
     reply
+}
+
+/// Whether `id` names an unarchived session or one of its folder-chat repo claims (`<sid>@<repo>`).
+fn active_session(data: &Path, state: &Shared, id: &str) -> bool {
+    let owner = id.split_once('@').map_or(id, |(sid, _)| sid);
+    if owner.is_empty() || check_id(owner).is_err() {
+        return false;
+    }
+    let s = lock(state);
+    if s.ready {
+        s.rows
+            .get(owner)
+            .is_some_and(|row| row["archived"].is_null())
+    } else {
+        let dir = session_dir(data, owner);
+        dir.is_dir() && !dir.join("archived").exists()
+    }
+}
+
+/// Unarchived sessions currently listing the qualified PR ref `canonical` (`host/owner/name#n`).
+fn sessions_with_pr(state: &Shared, canonical: &str) -> Vec<String> {
+    let s = lock(state);
+    (s.rows.iter())
+        .filter(|(_, row)| row["archived"].is_null())
+        .filter(|(_, row)| {
+            row["prs"]["prs"].as_array().into_iter().flatten().any(|p| {
+                p["url"]
+                    .as_str()
+                    .and_then(host::ref_of)
+                    .is_some_and(|r| r.eq_ignore_ascii_case(canonical))
+            })
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// Triggers one coalesced PR refresh (or an immediate index wake when files were already written)
+/// after successful PR or branch mutations.
+fn sync_prs(data: &Path, args: &[String], reply: &Value, state: &Shared) {
+    if reply["ok"] != true {
+        return;
+    }
+    match args.first().map(String::as_str) {
+        Some("host") => {
+            let id = args.get(1).map(String::as_str).unwrap_or("");
+            let verb = args.get(2).map(String::as_str).unwrap_or("");
+            match verb {
+                // Already wrote `prs.json` or `pr-watch.json`: publish at once without re-fetching.
+                "list" | "detach" => brigadier::queue::wake::now(),
+                "view" if args.get(4).map(String::as_str) != Some("kept") => {
+                    brigadier::queue::wake::now();
+                }
+                "watch" if matches!(args.get(3).map(String::as_str), Some("on" | "off")) => {
+                    if reply["prWatch"]["enabled"] != true {
+                        prs::clear_watch(data, state, id);
+                    }
+                    brigadier::queue::wake::now();
+                }
+                "create" if reply["written"] != false && reply["rebased"] != true => {
+                    if active_session(data, state, id) {
+                        prs::changed(data, id);
+                        git::turned(data, &[id]);
+                    }
+                }
+                "attach" => {
+                    if active_session(data, state, id) {
+                        prs::changed(data, id);
+                    }
+                }
+                "merge" | "close" | "reopen" | "draft" | "ready" | "update-branch"
+                | "automerge" | "review" | "reviewers" | "resolve" | "unresolve" | "rerun"
+                | "edit"
+                    if verb != "edit" || args.iter().any(|a| a == "--title") =>
+                {
+                    let mut targets: Vec<String> = Vec::new();
+                    if active_session(data, state, id) {
+                        targets.push(id.to_string());
+                    }
+                    let raw_ref = if verb == "rerun" {
+                        args.windows(2)
+                            .find(|w| w[0] == "--pr")
+                            .map(|w| w[1].as_str())
+                    } else {
+                        args.get(3).map(String::as_str)
+                    };
+                    if let Some((at, n)) = raw_ref.and_then(host::qualified) {
+                        let canonical = format!("{at}#{n}");
+                        for sid in sessions_with_pr(state, &canonical) {
+                            let covered = targets.iter().any(|t| {
+                                t == &sid
+                                    || t.split_once('@').is_some_and(|(o, _)| o == sid.as_str())
+                            });
+                            if !covered {
+                                targets.push(sid);
+                            }
+                        }
+                    }
+                    for target in targets {
+                        prs::changed(data, &target);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some("source") if args.get(1).map(String::as_str) != Some("--project") => {
+            let id = args.get(1).map(String::as_str).unwrap_or("");
+            let verb = args.get(2).map(String::as_str).unwrap_or("");
+            let mutated = matches!(
+                verb,
+                "switch" | "create" | "use-branch" | "switch-back" | "restore-checkout"
+            ) || (verb == "update" && reply["why"].is_null());
+            if mutated && active_session(data, state, id) {
+                prs::changed(data, id);
+                git::turned(data, &[id]);
+            }
+        }
+        _ => {}
+    }
 }
