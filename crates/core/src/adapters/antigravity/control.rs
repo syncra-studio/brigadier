@@ -100,10 +100,10 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
     ]
 }
 
-/// A worker's `--settings` for this run only, never saved: an ask rule on each folder it mustn't
-/// change, so agy's Auto asks Brigadier before an edit there and the worker guard judges it. agy's
-/// own flag, not `acp`'s, so it goes first. Shortcut: a shell command writing there isn't caught;
-/// agy's `command` rules match a command's leading words, not the paths it names.
+/// A worker's `--settings` for this run, never saved: an ask rule on each folder it mustn't change,
+/// so agy asks before an edit there and the guard judges it, with `request-review` over the user's
+/// `always-proceed`, which skips ask rules. agy's own flag, before `acp`. Shortcut: a shell command
+/// writing there isn't caught; agy's `command` rules match a command's leading words, not paths.
 pub fn guard_flags(spec: &Spec) -> Vec<String> {
     let ask: Vec<String> = (fences(&spec.dir).iter())
         .map(|f| format!("write_file({})", f.display()))
@@ -111,7 +111,7 @@ pub fn guard_flags(spec: &Spec) -> Vec<String> {
     if ask.is_empty() {
         return vec![];
     }
-    let settings = json!({"permissions": {"ask": ask}});
+    let settings = json!({"toolPermission": "request-review", "permissions": {"ask": ask}});
     vec!["--settings".into(), settings.to_string()]
 }
 
