@@ -39,9 +39,16 @@ struct Pending {
 /// Per-checkout queue: at most one check thread runs in a checkout at a time; new merges append
 /// without waiting.
 static QUEUE: Mutex<Option<HashMap<PathBuf, Pending>>> = Mutex::new(None);
+/// Checks already reported failing per canonical checkout: check name -> commit where it first
+/// failed. Kept until the check passes or HEAD moves off that commit's lineage.
+static BROKEN: Mutex<Option<HashMap<PathBuf, HashMap<String, String>>>> = Mutex::new(None);
 
 fn queue() -> MutexGuard<'static, Option<HashMap<PathBuf, Pending>>> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn broken() -> MutexGuard<'static, Option<HashMap<PathBuf, HashMap<String, String>>>> {
+    BROKEN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 struct Guard {
@@ -132,6 +139,9 @@ fn run(key: PathBuf) {
         };
         let lead_dir = core::session_dir(&data, &lead);
         if core::session::retired(&lead_dir).is_some() || super::super::closing(&data, &lead) {
+            if let Some(map) = broken().as_mut() {
+                map.remove(&key);
+            }
             suspects.clear();
             continue;
         }
@@ -154,10 +164,16 @@ fn run(key: PathBuf) {
                     break;
                 }
             }
-            if !arrived {
-                suspects.clear();
+            if arrived {
+                continue;
             }
-            continue;
+            // No new merge arrived. Drop waiting merges only when HEAD no longer contains the
+            // last merge commit (e.g. switched branch or reset); if the lead committed on top of
+            // it, check HEAD now with the same suspects.
+            if into::git(&to, &["merge-base", "--is-ancestor", &target, &head_before]).is_none() {
+                suspects.clear();
+                continue;
+            }
         }
         let mut by: Vec<String> = super::super::below(&data, &lead)
             .into_iter()
@@ -165,16 +181,59 @@ fn run(key: PathBuf) {
             .collect();
         by.push(lead);
         let failed = crate::check::broke(Path::new(&to), &by, &lead_dir);
-        // If HEAD moved while the check ran (e.g. another merge landed mid-check), discard the
-        // potentially torn result and keep `suspects` so the next iteration checks the new HEAD.
-        if into::git(&to, &["rev-parse", "HEAD"]).as_deref() != Some(target.as_str()) {
+        // If HEAD moved while the check ran (e.g. another merge or lead commit landed mid-check),
+        // discard the potentially torn result and keep `suspects` so the next iteration checks the
+        // new HEAD.
+        if into::git(&to, &["rev-parse", "HEAD"]).as_deref() != Some(head_before.as_str()) {
             continue;
         }
-        if !failed.is_empty() {
-            report(&data, &to, &repo, &target, &suspects, &failed);
+        let fresh = newly_failed(&key, &to, &head_before, failed);
+        if !fresh.is_empty() {
+            report(&data, &to, &repo, &head_before, &suspects, &fresh);
         }
         suspects.clear();
     }
+}
+
+/// Updates the checkout's failing-check set at `head` and returns only checks not already reported
+/// failing on an ancestor of `head`.
+fn newly_failed(
+    key: &Path,
+    to: &str,
+    head: &str,
+    failed: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let prev: HashMap<String, String> = broken()
+        .as_ref()
+        .and_then(|m| m.get(key))
+        .cloned()
+        .unwrap_or_default();
+    let mut still: HashMap<String, String> = HashMap::new();
+    let mut ancestors: HashMap<String, bool> = HashMap::new();
+    let mut fresh = vec![];
+    for (name, end) in failed {
+        if let Some(at) = prev.get(&name).filter(|at| {
+            *ancestors.entry((*at).clone()).or_insert_with(|| {
+                at.as_str() == head
+                    || into::git(to, &["merge-base", "--is-ancestor", at, head]).is_some()
+            })
+        }) {
+            still.insert(name, at.clone());
+        } else {
+            still.insert(name.clone(), head.to_string());
+            fresh.push((name, end));
+        }
+    }
+    let mut b = broken();
+    if still.is_empty() {
+        if let Some(map) = b.as_mut() {
+            map.remove(key);
+        }
+    } else {
+        b.get_or_insert_with(HashMap::new)
+            .insert(key.to_path_buf(), still);
+    }
+    fresh
 }
 
 /// Sends one failure note to the lead naming which merge(s) broke which check(s).
