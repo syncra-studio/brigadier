@@ -307,14 +307,14 @@ export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly 
   return entries.sort((a, b) => rank(b) - rank(a));
 }
 
-/** The default account's words, the one the user chose (`use`); while it's full, `full` on its row, `here` on `nowOn`'s. */
+/** The default account's words, the one the user chose (`use`); while new chats start elsewhere, `away` on its row, `here` on `nowOn`'s. */
 export const DEFAULT = {
   aside: "New chats start on your default account",
   badge: "Default",
   title: (scoped: boolean) => (scoped ? "New chats start on this account. A model with a limit of its own can start on another." : "New chats start on this account"),
   make: "Make default", makeTitle: "Start new chats on this account",
-  full: (resets: string | null, to: string) => `Full${resets ? `, ${resets.charAt(0).toLowerCase()}${resets.slice(1)}` : ""} · new chats start on ${to} until then`,
-  here: (from: string) => `New chats start here until ${from} resets`,
+  away: (full: boolean, resets: string | null, to: string) => `${!full ? "New" : resets ? `Full, ${resets.charAt(0).toLowerCase()}${resets.slice(1)} · new` : "Full · new"} chats start on ${to} ${full && resets ? "until then" : "for now"}`,
+  here: (from: string | null) => `New chats start here ${from ? `until ${from} resets` : "for now"}`,
 };
 
 /** When a full account has room again, from what Rust keeps of it: its limit mark, else its latest full general window's reset; null while it has room. */

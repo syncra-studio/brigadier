@@ -155,8 +155,9 @@ export function AccountRows({
   const nowIn = inUseOf(accounts);
   const scoped = byModel(accounts);
   const chosen = list?.find((each) => each.id === pickedId);
-  // The default is full and new chats start on another meanwhile: both rows say so, from Rust's `use` and `now`.
-  const full = chosen && nowIn && nowIn.id !== chosen.id && isBurned(chosen, now);
+  // New chats start on another account than the default meanwhile: both rows say so, from Rust's `use` and `now`; "Full" only where its usage says so.
+  const moved = Boolean(chosen && nowIn && nowIn.id !== chosen.id);
+  const full = moved && isBurned(chosen, now);
   const fullTill = full ? fullUntil(chosen, now) : null;
   const defaultOpenKey = (() => {
     const active = rows.find((each) => each.id === activeId);
@@ -211,12 +212,12 @@ export function AccountRows({
             const rowKey = each.id || each.name;
             const isOneHomeLogin = oneHome && each.id.startsWith("login:");
             const isChosen = Boolean(list) && each.id === pickedId;
-            const note = !full || !chosen || !nowIn
+            const note = !moved || !chosen || !nowIn
               ? undefined
               : isChosen
-                ? DEFAULT.full(fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn))
+                ? DEFAULT.away(full, fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn))
                 : each.id === nowIn.id
-                  ? DEFAULT.here(accountName(chosen))
+                  ? DEFAULT.here(full ? accountName(chosen) : null)
                   : undefined;
             return (
               <AccountRow

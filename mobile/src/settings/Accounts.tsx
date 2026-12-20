@@ -53,7 +53,8 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const now = Date.now();
   const nowIn = inUseOf(mine);
   const chosen = kept?.list.find((each) => each.id === kept.use);
-  const full = chosen && nowIn && nowIn.id !== chosen.id && isBurned(chosen, now);
+  const moved = Boolean(chosen && nowIn && nowIn.id !== chosen.id);
+  const full = moved && isBurned(chosen, now);
   const fullTill = full ? fullUntil(chosen, now) : null;
   const singleUsage = !kept && mine?.usage ? activeLimits(mine.usage, now) : [];
   return (
@@ -63,7 +64,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
         {rows.map((account) => {
           const synthetic = account.id.startsWith("login:");
           const isChosen = !synthetic && account.id === chosen?.id;
-          const note = !full || !chosen || !nowIn ? null : isChosen ? DEFAULT.full(fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(accountName(chosen)) : null;
+          const note = !moved || !chosen || !nowIn ? null : isChosen ? DEFAULT.away(full, fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(full ? accountName(chosen) : null) : null;
           const limited = account.limited_until !== null && now < account.limited_until;
           const limits = account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
           const key = account.id || account.name;
