@@ -225,14 +225,7 @@ impl Thread {
                 self.changed_items.insert(at);
             }
         }
-        // A line written while it was cut (a model picked mid-turn) is in the block it carries on:
-        // with no turn of its own the view would split the block there and draw its header twice.
-        for at in o.from..self.items.len() {
-            if self.items[at]["turnId"] == "" {
-                self.items[at]["turnId"] = o.id.as_str().into();
-                self.changed_items.insert(at);
-            }
-        }
+        self.lines_rejoined(o.from, &o.id);
         // A Stop of the turn that carries it on draws its own line.
         o.stop = (None, false);
         let turn = &mut self.turns[o.at];
