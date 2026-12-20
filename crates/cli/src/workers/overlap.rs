@@ -1,7 +1,7 @@
 //! The overlap radar: each live worker's changed files, its commits since it forked from its base
 //! and its uncommitted ones, kept in `files.json` in its folder; a folder chat's claimed repos'
 //! too, each path under its repo's name. Read by its row, refreshed off the index's thread at most
-//! every 2 s, and written only when it changed, which redraws the row, and each sibling's (a
+//! every 10 s, and written only when it changed, which redraws the row, and each sibling's (a
 //! worker of the same lead) whose overlaps with it changed. Its row's overlaps are the files a
 //! sibling touches too, over both whole lists; the row shows at most `MOST` of each.
 
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const FILE: &str = "files.json";
-const TTL: Duration = Duration::from_secs(2);
+const TTL: Duration = Duration::from_secs(10);
 /// The most files, and overlaps, one worker's row lists.
 const MOST: usize = 200;
 
@@ -195,8 +195,8 @@ pub(super) fn facts(dir: &Path, l: &Link, kind: &str) -> Value {
         "files": files.iter().take(MOST).collect::<Vec<_>>()})
 }
 
-/// Lead `parent`'s live workers' files, as last kept: read once a second at most, so a pass over
-/// its rows reads each once.
+/// Lead `parent`'s live workers' files, as last kept: read every 5 s at most, so a pass over
+/// its rows reads each once, and again once one's files change.
 fn family(data: &Path, parent: &str) -> Family {
     let mut kept = FAMILY.lock().unwrap_or_else(|e| e.into_inner());
     let kept = kept.get_or_insert_with(HashMap::new);

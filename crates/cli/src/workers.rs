@@ -45,11 +45,12 @@ use brigadier_core as core;
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 /// A worker's reservation, in its parent's `workers/` folder: all its making needs, so a restart
 /// makes the same worker under the same id and never a second one [D54].
@@ -145,13 +146,52 @@ pub(crate) fn save(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     write_json(&dir.join(format!("{}.json", r.wid)), r)
 }
 
-/// A session's own workers, oldest first.
+/// Each session's workers as last read, with its folder's time then.
+type Kept = HashMap<PathBuf, (SystemTime, Arc<Vec<Record>>)>;
+static RECORDS: Mutex<Option<Kept>> = Mutex::new(None);
+
+/// A session's own workers, oldest first. Kept until its folder's time moves, as every write there
+/// is a rename: the daemon's passes ask for a family's many times a second.
 pub(crate) fn records(data: &Path, pid: &str) -> Vec<Record> {
-    let mut all: Vec<Record> = (fs::read_dir(records_dir(data, pid)).into_iter().flatten())
-        .flatten()
-        .filter_map(|e| read_json(&e.path()))
-        .collect();
+    let dir = records_dir(data, pid);
+    let Ok(at) = fs::metadata(&dir).and_then(|m| m.modified()) else {
+        return vec![];
+    };
+    let mut kept = RECORDS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, all)) = (kept.as_ref())
+        .and_then(|k| k.get(&dir))
+        .filter(|(was, _)| *was == at)
+    {
+        let all = all.clone();
+        drop(kept);
+        return all.to_vec();
+    }
+    drop(kept);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return vec![];
+    };
+    let mut all: Vec<Record> = vec![];
+    let mut complete = true;
+    for entry in entries {
+        if let Ok(e) = entry {
+            let path = e.path();
+            if path.extension().is_none_or(|x| x != "json") {
+                continue;
+            }
+            if let Some(r) = read_json(&path) {
+                all.push(r);
+                continue;
+            }
+        }
+        complete = false;
+    }
     all.sort_by_key(|r| r.at);
+    // A folder written just now may be again in the same tick of a coarse file clock.
+    if complete && at.elapsed().is_ok_and(|t| t > Duration::from_secs(1)) {
+        kept = RECORDS.lock().unwrap_or_else(|e| e.into_inner());
+        kept.get_or_insert_with(HashMap::new)
+            .insert(dir, (at, Arc::new(all.clone())));
+    }
     all
 }
 

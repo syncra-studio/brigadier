@@ -433,23 +433,29 @@ fn stop(p: &Preview) -> io::Result<()> {
     Ok(())
 }
 
-/// Ends the session's previews as its task ends, each one not being started or stopped now.
-pub(crate) fn end_all(dir: &Path) {
+/// Ends the session's previews as its task ends, each one not being started or stopped now; with
+/// `closed`, only the daemon of those whose app is gone, their record kept for a restart.
+pub(crate) fn end_all(dir: &Path, closed: bool) {
     let at = core::background::tmp(dir).join("previews");
     let Ok(all) = fs::read_dir(&at) else {
         return;
     };
     for path in all.flatten().map(|e| e.path()) {
-        let Some(name) = (path.extension().is_some_and(|x| x == "json"))
-            .then(|| path.file_stem())
-            .flatten()
-        else {
+        if path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let Ok(Some(_held)) = take_lock(&path.with_extension("lock")) else {
             continue;
         };
-        let lock = at.join(name).with_extension("lock");
-        let Ok(Some(_held)) = take_lock(&lock) else {
+        if closed {
+            if let Some(p) = read(&path)
+                && procs::same(p.pid, p.start_us).is_none()
+                && group(&p).is_empty()
+            {
+                copy::end_daemon(&p.log.with_extension("data"));
+            }
             continue;
-        };
+        }
         if let Some(p) = read(&path)
             && let Err(e) = stop(&p)
         {

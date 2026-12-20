@@ -176,9 +176,9 @@ export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 /**
  * One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id;
  * `copy`, a Brigadier test copy's data folder: its app, daemon and hosts are this one job; `task`, the id the agent's CLI gave a
- * command or watch it sent to the background.
+ * command or watch it sent to the background; `under`, its agent still holds it, where the rest is what a command left behind.
  */
-export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string };
+export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string; under?: boolean };
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 /** The CLI's words that stop session `session`'s job: a `!` command by its id, else its process, a test copy with its data. */
@@ -188,8 +188,8 @@ export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 /** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
 export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>
   job.pid > 0 && (Boolean(job.copy) || job.apps.length > 0 || job.ports.length > 0);
-/** Active ephemeral background work (watch/monitor, background command, or plain process without ports/apps), shown in the live work strip. */
-export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
+/** What the agent or the user put in the background, shown in the live work strip; a process a command merely left behind is only in the history. */
+export const isActiveBackground = (job: Job): boolean => !isQuietService(job) && Boolean(job.under || job.task || job.command);
 
 /**
  * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions, the night starting

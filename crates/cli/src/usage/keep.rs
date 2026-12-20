@@ -1,9 +1,10 @@
 //! The daemon keeps every account's check current, so Providers, the sidebar's Usage and the
 //! picker read `usage.json` at once and are right when they do [D213]. An account is checked again
 //! once its last check is old (`IN_USE` for the one new work starts on, which the sidebar shows,
-//! and the computer's login, `OTHER` for the rest), a turn on it ended since, or one of its windows reset since: use spent
-//! outside Brigadier (the CLI in a terminal) has no event, so only a check finds it. Each agent's
-//! own card (installed, signed in, its models: `agents --cached`) is checked again every `OTHER`.
+//! and the computer's login, if it has limits to show, `OTHER` for the rest), a turn on it ended
+//! since, or one of its windows reset since: use spent outside Brigadier (the CLI in a terminal)
+//! has no event, so only a check finds it. Each agent's own card (installed, signed in, its
+//! models: `agents --cached`) is checked again every `OTHER`.
 
 use super::{key, load};
 use crate::{accounts, settings};
@@ -149,11 +150,11 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
                     (e["usable_at"].as_u64().unwrap_or(0)).max(tried.get(&k).copied().unwrap_or(0));
                 let turn_ended = ended.get(&k).is_some_and(|&t| t > last);
                 if enabled || turn_ended {
-                    let every = if id == base || id == routed || id.is_empty() {
-                        IN_USE
-                    } else {
-                        OTHER
-                    };
+                    // One that works and has no windows has no use to keep current.
+                    let unmetered =
+                        e["usable"] == true && e["windows"].as_array().is_none_or(|w| w.is_empty());
+                    let used = id == base || id == routed || id.is_empty();
+                    let every = if used && !unmetered { IN_USE } else { OTHER };
                     let reset = (e["windows"].as_array().into_iter().flatten())
                         .filter_map(|w| w["resets"].as_u64())
                         .any(|r| r > last && r <= now);

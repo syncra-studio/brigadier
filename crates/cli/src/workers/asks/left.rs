@@ -1,6 +1,6 @@
 //! What a finished worker left running is ended by itself, once its parent has its result and
-//! nothing holds it; a mockup's only once it's picked and its tab closed. What can't be ended stays
-//! on its lead's card.
+//! nothing holds it; a mockup's only once it's picked, or its chat went on to later ones, and its
+//! tab closed.
 //! Its agent's process is closed once nothing has run in it for a while: the next message starts it
 //! again on the same conversation, its worktree, freed with it, back first. Its worktree's build
 //! output goes at once. A picked mockup's worktree stays whole till the mockup ends.
@@ -68,7 +68,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
             if !holds(&data, &wid) {
-                crate::preview::end_all(&core::session_dir(&data, &wid));
+                crate::preview::end_all(&core::session_dir(&data, &wid), false);
             }
         });
     }
@@ -353,13 +353,16 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
 }
 
 /// Whether a mockup it drew still needs its server and worktree: one with a live page open in a
-/// tab on its parent's chat, or its latest set there not picked yet.
+/// tab on its parent's chat, or its latest set there not picked yet, unless the chat showed another
+/// over `IDLE` later: the user went on without a pick, and its options stay as pictures.
 fn holds(data: &Path, wid: &str) -> bool {
     let Some(l) = link(data, wid) else {
         return false;
     };
     let parent = core::session_dir(data, &l.parent);
-    let mine: Vec<_> = (core::mockup::all(&parent).into_iter())
+    let all = core::mockup::all(&parent);
+    let newest = all.iter().map(|m| m.at).max().unwrap_or(0);
+    let mine: Vec<_> = (all.into_iter())
         .filter(|m| m.worker.as_deref() == Some(wid))
         .collect();
     let live: Vec<_> = mine
@@ -371,7 +374,10 @@ fn holds(data: &Path, wid: &str) -> bool {
     }
     let open = |m: &&core::mockup::Mockup| crate::tabs::mockup_open(data, &l.parent, &m.id);
     live.iter().any(open)
-        || unpicked(&parent).is_none_or(|ids| mine.last().is_some_and(|m| ids.contains(&m.id)))
+        || mine.last().is_some_and(|m| {
+            newest - m.at < IDLE.as_millis() as u64
+                && unpicked(&parent).is_none_or(|ids| ids.contains(&m.id))
+        })
 }
 
 /// The mockups on `parent`'s chat not picked yet, worked out again only once its log moved: a long
