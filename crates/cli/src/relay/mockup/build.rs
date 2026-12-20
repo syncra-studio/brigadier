@@ -66,7 +66,7 @@ pub(super) fn pick(
         .filter(|a| {
             a.role == "designer"
                 && a.frame != frame
-                && matches!(a.state.as_str(), "working" | "idle")
+                && matches!(a.state.as_str(), "working" | "idle" | "waiting")
         })
         .map(|a| a.id.clone()));
     for a in b.agents.iter_mut().filter(|a| stop.contains(&a.id)) {

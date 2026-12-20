@@ -56,6 +56,8 @@ export function statusWords(status: BoardStatus): string {
       return `Building ${status.name}`;
     case "reviewing":
       return "Reviewing the build";
+    case "waiting":
+      return status.line;
     case "deciding":
       return `Findings to decide · ${status.open} open`;
     case "ready":
@@ -76,13 +78,17 @@ export function header(board: Board): [string, string] {
 
 /** The board's row opened: its directions, or once one is picked the build and its review, each with its state. */
 export function boardLines(board: Board): { id: string; color?: string; name: string; word: string; failed: boolean }[] {
-  if (!board.picked) return directions(board).map((f) => ({ id: f.id, color: agentOf(board, f.id)?.color, name: f.name, word: FRAME_STATE[f.state], failed: f.state === "failed" }));
+  if (!board.picked)
+    return directions(board).map((f) => {
+      const agent = agentOf(board, f.id);
+      return { id: f.id, color: agent?.color, name: f.name, word: agent?.state === "waiting" ? agent.line : FRAME_STATE[f.state], failed: f.state === "failed" };
+    });
   const built = board.frames.findLast((f) => f.kind === "built");
   const builder = roleOf(board, "builder");
   const reviewer = roleOf(board, "reviewer");
   // Building as `boardStatus` has it: a finding being fixed is the build at work again.
   const building = !built || built.state === "drawing" || builder?.state === "working" || board.pins.some((p) => p.kind === "finding" && p.state === "working");
-  const build = { id: "build", color: builder?.color, name: "Build", word: building ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed" };
+  const build = { id: "build", color: builder?.color, name: "Build", word: builder?.state === "waiting" ? builder.line : building ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed" };
   const review = reviewer && { id: "review", color: reviewer.color, name: "Review", word: agentState(reviewer) ?? "Comparing", failed: reviewer.state === "failed" };
   return review ? [build, review] : [build];
 }
@@ -95,6 +101,7 @@ export const FRAME_STATE: Record<BoardFrame["state"], string> = { drawing: "Draw
 /** An agent's state once it isn't working (null while it is). */
 export function agentState(agent: BoardAgent): string | null {
   if (agent.state === "working") return null;
+  if (agent.state === "waiting") return agent.line;
   if (agent.state === "failed") return "Failed";
   if (agent.state === "stopped") return "Stopped";
   return agent.role === "builder" ? "Built" : agent.role === "reviewer" ? "Done" : "Ready";

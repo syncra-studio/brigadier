@@ -69,7 +69,7 @@ pub struct Agent {
     pub name: String,
     pub model: String,
     pub color: String,
-    /// `working`, `idle`, `failed` or `stopped`.
+    /// `working`, `idle`, `waiting` (held at its usage limit), `failed` or `stopped`.
     pub state: String,
     pub line: String,
 }

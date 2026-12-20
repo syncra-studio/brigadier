@@ -7,9 +7,9 @@ use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// Whether an agent can still hear: working or between turns.
+/// Whether an agent can still hear: working, between turns or held at its limit.
 fn live(state: &str) -> bool {
-    matches!(state, "working" | "idle")
+    matches!(state, "working" | "idle" | "waiting")
 }
 
 /// The live agent drawing or building frame `frame`.

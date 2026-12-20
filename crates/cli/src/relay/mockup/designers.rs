@@ -58,6 +58,10 @@ pub(super) fn start(
         b.add_agent(wid, "designer", frame, &name, &model);
         Ok(())
     })?;
+    // Its job out of quota from the start: it waits as one held mid-turn does.
+    if reply["held"].is_string() {
+        held(data, wid, None);
+    }
     Ok(wid.to_string())
 }
 
@@ -107,6 +111,34 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
         if let Some(f) = b.frame_mut(frame) {
             (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
         }
+        Ok(())
+    });
+}
+
+/// A board agent held at its usage limit, on the user's call or the reset: it waits, its line
+/// saying so, with the reset when known, till its turn goes on.
+pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
+    let Some(l) = workers::link(data, wid) else {
+        return;
+    };
+    let dir = core::session_dir(data, &l.parent);
+    if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
+        return;
+    }
+    let line = match resets {
+        Some(at) => format!("Waiting for a usage limit · resets {}", workers::row::clock(at)),
+        None => "Waiting for a usage limit".into(),
+    };
+    let _ = board::update(&dir, |b| {
+        let a = (b.agent_mut(wid))
+            .filter(|a| match a.state.as_str() {
+                "working" | "idle" => true,
+                // Its reset, once its card knows it.
+                "waiting" => resets.is_some(),
+                _ => false,
+            })
+            .ok_or("")?;
+        (a.state, a.line) = ("waiting".into(), line);
         Ok(())
     });
 }

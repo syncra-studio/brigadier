@@ -9,9 +9,9 @@ import { SessionOfThread } from "../accounts/limit";
 import { AgentCursor } from "../browser/tab-icon";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { Check } from "../icons";
+import { Check, SidebarClock } from "../icons";
 import { openTab } from "../shell/tab-store";
-import { SidebarMark } from "../sidebar/row";
+import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { act } from "./acts";
 import { boardOf, setView, useBoardOf, useViewOf } from "./board";
 import { flyOn } from "./engine";
@@ -21,7 +21,7 @@ import { pinPoint } from "./motion";
 export const openBoard = (session: string) => void openTab(session, "mockups");
 
 /** On the Mockups tab, the session tabs' own marks: a spinner while it draws or builds, an agent's cursor while the build
- *  is reviewed, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
+ *  is reviewed, a usage limit's grey clock while it waits on one, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
 export function BoardTabMark({ session, selected }: { session: string; selected: boolean }) {
   const phase = useBoardOf(session, (b) => (b ? boardStatus(b).phase : null));
   const words = useBoardOf(session, (b) => (b ? statusWords(boardStatus(b)) : ""));
@@ -31,6 +31,12 @@ export function BoardTabMark({ session, selected }: { session: string; selected:
   }, [selected, unseen, session]);
   if (phase === "reviewing") return <AgentCursor />;
   if (phase === "drawing" || phase === "building") return <SidebarMark mark="working" label={words} />;
+  if (phase === "waiting")
+    return (
+      <span role="img" aria-label={words} className={ROW_SLOT}>
+        <SidebarClock className="size-icon-md text-muted-foreground" />
+      </span>
+    );
   return unseen && !selected ? <SidebarMark mark="unread" label={words} /> : null;
 }
 
@@ -181,9 +187,9 @@ export const BOARD_ROW = "board";
  *  standing for its designers, builder and reviewer. */
 export function boardRow(board: Board | null): Worker | null {
   const status = board && boardStatus(board);
-  if (!board || !status || !(statusWorks(status) || statusWaits(status))) return null;
+  if (!board || !status || !(statusWorks(status) || statusWaits(status) || status.phase === "waiting")) return null;
   const word = statusWords(status);
-  return { id: BOARD_ROW, name: BOARD_NAME, kind: statusWorks(status) ? "working" : "needsYou", word, now: word, startedAt: board.startedAt };
+  return { id: BOARD_ROW, name: BOARD_NAME, kind: statusWorks(status) ? "working" : status.phase === "waiting" ? "limit" : "needsYou", word, now: word, startedAt: board.startedAt };
 }
 
 /** The board's row opened: its directions, or the build and its review, each with its state. */

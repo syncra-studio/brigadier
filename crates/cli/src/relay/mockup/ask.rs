@@ -165,7 +165,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
             "stop" => {
                 let live: Vec<String> = (b.agents.iter())
-                    .filter(|a| a.state == "working" || a.state == "idle")
+                    .filter(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting"))
                     .map(|a| a.id.clone())
                     .collect();
                 for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
