@@ -28,13 +28,13 @@ fn system(name: &str) -> PathBuf {
 }
 
 /// Whether an enabled rule lets phones in to this gateway: inbound, allow, on the Private profile
-/// (or every one), for the gateway's AppContainer. Read from the rules' fields, not words shown,
+/// (or every one), for the gateway's AppContainer, on a network that isn't Public. Read from the rules' fields, not words shown,
 /// which are the system's language.
 /// Its output is UTF-8, as it is read, whatever the system's code page. None when PowerShell
 /// couldn't say: the last answer stands, so a slow or failed read never flips the page.
 pub(super) fn allowed() -> Option<bool> {
     let script = format!(
-        "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; \
+        "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; {PUBLIC} \
          Get-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue | Where-Object {{ \
          $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and \
          (([int]$_.Profile -eq 0) -or ([int]$_.Profile -band 2)) }} \
@@ -67,12 +67,30 @@ pub(super) fn present() -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// Exits 0 when the network carrying the internet is Public in Windows: the Private-only rule
+/// [D132] doesn't cover it, so phones stay out whatever the rule says.
+/// shortcut: only the internet-carrying network is read, upgrade if a phone's LAN has no internet.
+const PUBLIC: &str = "if (Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { \
+    [int]$_.NetworkCategory -eq 0 -and [int]$_.IPv4Connectivity -eq 4 }) { exit 0 };";
+
 fn shell() -> PathBuf {
     system(r"WindowsPowerShell\v1.0\powershell.exe")
 }
 
 /// Adds the rule through the elevation prompt, waiting for the owner's answer and PowerShell's.
 pub(super) fn allow() -> Result<(), String> {
+    let public = brigadier_frames::spawn::windowless(shell())
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!("{PUBLIC} exit 1"),
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if public {
+        return Err("Windows calls this network Public: set it to Private in Settings › Network & internet.".into());
+    }
     let package = super::container::package().map_err(|e| e.to_string())?;
     ask(&format!(
         "New-NetFirewallRule -DisplayName '{RULE}' -Direction Inbound -Action Allow -Enabled True \
