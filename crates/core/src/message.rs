@@ -208,8 +208,7 @@ fn compose_on(
     }
     let data = data_of(spec);
     notes::freeze(&data, &spec.dir, &mut parts)?;
-    let mut mentioned = vec![];
-    let (mut agent, mut notes) = (String::new(), vec![]);
+    let (mut agent, mut notes, mut mentioned) = (String::new(), vec![], vec![]);
     let mut lead: Option<String> = None;
     let file = |id: &str| file_in(&sent(&spec.dir), id);
     for part in parts["parts"].as_array().into_iter().flatten() {
