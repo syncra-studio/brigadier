@@ -62,7 +62,7 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
             dir: dir.clone(),
             call: call.clone(),
             said: said.into(),
-            works: running,
+            works: running && w["kind"] == "working",
         };
         if !running {
             None
