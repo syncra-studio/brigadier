@@ -121,13 +121,14 @@ pub(super) fn sessions(
     }
     let budget = core::agent::budget::status();
     if let Some(b) = budget
-        && (b.out > 0 || b.waiting > 0)
+        && (b.out > 0 || b.waiting > 0 || b.checks > 0)
     {
         head += &format!(
-            "Builds: {} of {} cores handed out, {} waiting\n",
+            "Builds: {} of {} cores handed out, {} waiting, {} waiting for a free core\n",
             b.out,
             b.total,
             n(b.waiting, "compile"),
+            n(b.checks, "check"),
         );
     }
     // A review of your own work or plan, which has no worker row to go under [D48].

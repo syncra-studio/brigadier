@@ -10,6 +10,8 @@ mod inner;
 #[cfg(unix)]
 mod pool;
 #[cfg(unix)]
+mod queue;
+#[cfg(unix)]
 mod unix;
 
 use std::path::Path;
@@ -28,6 +30,33 @@ pub struct Status {
     pub out: usize,
     pub total: usize,
     pub waiting: usize,
+    /// Checks and preview starts waiting for a free core.
+    pub checks: usize,
+}
+
+/// Held while a check or preview start that took its turn runs: the next in line counts it.
+pub struct Turn {
+    #[cfg(unix)]
+    _held: Option<queue::Entry>,
+}
+
+/// Before a check or preview start runs `cmd`: waits in arrival order while the daemon measures
+/// every core busy with tools other than Rust or `pressed` says memory is short, saying so on
+/// stderr, then lets it run unchanged. Never for cargo, whose each rustc the pool gates already.
+/// Runs at once when no other check or preview start runs, without the daemon's pool, and after
+/// five minutes. Hold the turn while it runs.
+pub fn turn(cmd: &str, pressed: &dyn Fn() -> bool) -> Turn {
+    #[cfg(unix)]
+    {
+        Turn {
+            _held: queue::wait(cmd, pressed),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (cmd, pressed);
+        Turn {}
+    }
 }
 
 /// Fast path at the very top of `brigadier`'s `main`: if invoked as `RUSTC_WRAPPER`, acquires a

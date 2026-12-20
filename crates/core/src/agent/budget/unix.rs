@@ -444,5 +444,6 @@ pub(super) fn status() -> Option<Status> {
         out: out.max(held_now).min(state_total),
         total: state_total,
         waiting: waiting_now,
+        checks: super::queue::waiting(),
     })
 }

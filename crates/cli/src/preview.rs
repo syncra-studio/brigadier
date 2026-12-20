@@ -20,6 +20,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub(crate) use copy::end_all;
+pub(crate) use memory::critical;
 pub(crate) use pages::serves;
 use pages::url;
 pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
@@ -211,6 +212,8 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         );
     }
     copy::fits(&data, name)?;
+    // Its turn while every core is busy with other builds, held till it has started.
+    let _turn = core::agent::budget::turn(&command, &critical);
     let pressure = memory::critical_copies(dir);
     // Its port picked and its record kept under the session's one lock, so two names starting at
     // once never pick the same; let go before the wait for it to answer. Its leading `.` keeps
