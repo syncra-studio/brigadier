@@ -5,7 +5,8 @@ import { loopback } from "./mockupCheck";
  * What the board's canvas reads of a frame's live page, another origin's: main runs one fixed, read-only script in
  * that frame alone. `at` answers the named things under a point, outermost first, for picking. `find` answers where
  * picked things are now. `watch` waits up to a second for the page to change, then answers where it changed since
- * `seq`, which flies its designer's cursor there, and whether the page shows an error instead of itself. Places are CSS pixels from the top left of the page's window.
+ * `seq`, which flies its designer's cursor there. Both also say whether the page shows an error instead of itself.
+ * Places are CSS pixels from the top left of the page's window.
  */
 type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
 type Rect = [number, number, number, number];
@@ -73,7 +74,7 @@ const SCRIPT = `(async (ask) => {
     if (document.querySelector("vite-error-overlay, #webpack-dev-server-client-overlay")) return true;
     if (document.querySelector("nextjs-portal")?.shadowRoot?.querySelector("[data-nextjs-dialog]")) return true;
     const text = (document.body?.innerText ?? "").trim();
-    return text.length < 400 && /^(cannot (get|find)|internal server error|not found|bad gateway|404|500|502|503)\b/i.test(text);
+    return text.length < 400 && /^(cannot (get|find)|internal server error|not found|bad gateway|404|500|502|503)\\b/i.test(text);
   };
 
   if (ask.at) {
@@ -91,7 +92,7 @@ const SCRIPT = `(async (ask) => {
     }
     return { chain: chain.slice(0, 12), height: height() };
   }
-  if (ask.find) return { rects: find(ask.find), height: height() };
+  if (ask.find) return { rects: find(ask.find), height: height(), broken: broken() };
 
   const { page, seq } = ask.watch;
   if (page === me.page && seq >= me.seq) await new Promise((woke) => { me.wake = woke; setTimeout(woke, 1000); });
@@ -132,7 +133,7 @@ async function ask(top: Electron.WebFrameMain, name: string, question: Ask) {
   const height = Number.isFinite(said.height) ? Number(said.height) : 0;
   const rects = Array.isArray(said.rects) ? said.rects.map(rect) : [];
   if ("at" in question) return { chain: spots(said.chain), height };
-  if ("find" in question) return { rects, height };
+  if ("find" in question) return { rects, height, broken: said.broken === true };
   return { page: String(said.page), seq: Number(said.seq) || 0, changed: spots(said.changed), rects, height, broken: said.broken === true };
 }
 

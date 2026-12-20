@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Board, BoardLevel, BoardPart as Part } from "../../../shared/mockup";
 import { Button } from "../components/button";
+import { cx } from "../components/cx";
 import { ComposerPill } from "../components/composer/composer";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, MenuRow } from "../components/menu";
@@ -54,10 +55,11 @@ function ExperimentMenu({ level }: { level: BoardLevel }) {
   );
 }
 
-/** Keeps the minichat inside the canvas: the place nearest `at` where all of it shows, 8px in. */
+/** Keeps the minichat inside the canvas: the place nearest `at` where all of it shows, 8px in; a hidden canvas moves nothing. */
 function inside(el: HTMLElement, at: { x: number; y: number }) {
   const r = (el.firstElementChild ?? el).getBoundingClientRect();
   const p = el.parentElement!.getBoundingClientRect();
+  if (!p.width) return at;
   const now = { x: Number(el.dataset.x) || 0, y: Number(el.dataset.y) || 0 };
   const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(Math.max(v, lo), Math.max(lo, hi)));
   return {
@@ -71,6 +73,10 @@ function dragFrom(session: string, el: HTMLElement | null, e: React.PointerEvent
   if (!el || e.button !== 0 || (e.target as Element).closest("button:not([data-drag]), input, [contenteditable]")) return;
   const from = { x: e.clientX, y: e.clientY, at: { x: Number(el.dataset.x) || 0, y: Number(el.dataset.y) || 0 } };
   let moved = false;
+  // A played page under it would take the moves and the release: it ignores the pointer until the drag ends.
+  const canvas = el.parentElement!;
+  canvas.toggleAttribute("data-dragging", true);
+  e.currentTarget.setPointerCapture(e.pointerId);
   const move = (m: PointerEvent) => {
     const dx = m.clientX - from.x;
     const dy = m.clientY - from.y;
@@ -78,14 +84,17 @@ function dragFrom(session: string, el: HTMLElement | null, e: React.PointerEvent
     moved = true;
     put(el, inside(el, { x: from.at.x + dx, y: from.at.y + dy }));
   };
-  const up = () => {
+  const up = (u: PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    canvas.toggleAttribute("data-dragging", false);
     if (moved) setMinichat(session, { x: Number(el.dataset.x) || 0, y: Number(el.dataset.y) || 0 });
-    else click?.();
+    else if (u.type === "pointerup") click?.();
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 }
 
 /** The folded minichat: the agents' dots, a mark while they work, and how many lines came since it was open. */
@@ -174,22 +183,23 @@ export function Minichat() {
   const phase = board.phase;
   const shipped = phase === "shipped";
   const tall = size === "tall";
+  const folded = size === "circle";
   return (
     <div ref={box} data-minichat={size} className="minichat-place pointer-events-none absolute z-30" onPointerDown={(e) => e.stopPropagation()}>
-      {size === "circle" ? (
-        <Circle board={board} onPress={(e) => dragFrom(session, box.current, e, () => resize("card"))} />
-      ) : (
-        <div data-size={size} className="minichat-card pointer-events-auto glass flex flex-col rounded-overlay">
-          <div className="flex h-9 shrink-0 cursor-grab items-center gap-2 ps-3.5 pe-1.5 active:cursor-grabbing" onPointerDown={(e) => dragFrom(session, box.current, e)}>
-            <span className="truncate text-sm font-medium">{title}</span>
-            {count && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{count}</span>}
-            <TooltipIconButton tooltip={tall ? "Smaller" : "Taller"} side="top" size="icon-sm" className="ms-auto text-muted-foreground" onClick={() => resize(tall ? "card" : "tall")}>
-              <Expand />
-            </TooltipIconButton>
-            <TooltipIconButton tooltip="Fold" side="top" size="icon-sm" className="text-muted-foreground" onClick={() => resize("circle")}>
-              <ChevronDown />
-            </TooltipIconButton>
-          </div>
+      {folded && <Circle board={board} onPress={(e) => dragFrom(session, box.current, e, () => resize("card"))} />}
+      {/* Folded, the card only hides: what's typed in its field stays. */}
+      <div data-size={size} className={cx("minichat-card pointer-events-auto glass flex-col rounded-overlay", folded ? "hidden" : "flex")}>
+        <div className="flex h-9 shrink-0 cursor-grab items-center gap-2 ps-3.5 pe-1.5 active:cursor-grabbing" onPointerDown={(e) => dragFrom(session, box.current, e)}>
+          <span className="truncate text-sm font-medium">{title}</span>
+          {count && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{count}</span>}
+          <TooltipIconButton tooltip={tall ? "Smaller" : "Taller"} side="top" size="icon-sm" className="ms-auto text-muted-foreground" onClick={() => resize(tall ? "card" : "tall")}>
+            <Expand />
+          </TooltipIconButton>
+          <TooltipIconButton tooltip="Fold" side="top" size="icon-sm" className="text-muted-foreground" onClick={() => resize("circle")}>
+            <ChevronDown />
+          </TooltipIconButton>
+        </div>
+        {!folded && (
           <div data-scrolls className="flex min-h-0 flex-col gap-2 overflow-y-auto px-1.5">
             {rows.length > 0 && (
               <div className="flex flex-col">
@@ -202,36 +212,36 @@ export function Minichat() {
             <Comments board={board} />
             <Review board={board} />
           </div>
-          {/* The place to type: the composer's own field, as it shows on glass. */}
-          <div className="m-1.5 flex min-h-10 shrink-0 cursor-text items-end gap-1.5 rounded-composer bg-fill p-1 ps-3 shadow-composer" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
-            <Field ref={input} onChange={setParts} onSubmit={submit} placeholder={placeholder(board, tool, hasChip)} />
-            {(phase === "designing" || phase === "designed") && <ExperimentMenu level={board.level} />}
-            {(phase === "reviewing" || phase === "reviewed" || shipped) && (
-              <Button size="sm" variant={shipped ? "ghost" : "default"} onClick={() => act(session, { verb: "ship" })} disabled={shipped}>
-                {shipped ? (
-                  <>
-                    <Check />
-                    Shipped
-                  </>
-                ) : (
-                  "Ship"
-                )}
-              </Button>
-            )}
-            <Tooltip>
-              <TooltipTrigger
-                delay={0}
-                render={
-                  <Button size="icon-round" aria-label={stops ? "Stop all" : "Send"} data-state={stops ? "stop" : "send"} disabled={!stops && empty} onClick={stops ? () => act(session, { verb: "stop" }) : submit}>
-                    {stops ? <Stop className="size-icon-sm" /> : <ArrowUp />}
-                  </Button>
-                }
-              />
-              <TooltipContent>{stops ? "Stop all" : anyBusy ? "Queue" : "Send"}</TooltipContent>
-            </Tooltip>
-          </div>
+        )}
+        {/* The place to type: the composer's own field, as it shows on glass. */}
+        <div className="m-1.5 flex min-h-10 shrink-0 cursor-text items-end gap-1.5 rounded-composer bg-fill p-1 ps-3 shadow-composer" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
+          <Field ref={input} onChange={setParts} onSubmit={submit} placeholder={placeholder(board, tool, hasChip)} />
+          {(phase === "designing" || phase === "designed") && <ExperimentMenu level={board.level} />}
+          {(phase === "reviewing" || phase === "reviewed" || shipped) && (
+            <Button size="sm" variant={shipped ? "ghost" : "default"} onClick={() => act(session, { verb: "ship" })} disabled={shipped}>
+              {shipped ? (
+                <>
+                  <Check />
+                  Shipped
+                </>
+              ) : (
+                "Ship"
+              )}
+            </Button>
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              delay={0}
+              render={
+                <Button size="icon-round" aria-label={stops ? "Stop all" : "Send"} data-state={stops ? "stop" : "send"} disabled={!stops && empty} onClick={stops ? () => act(session, { verb: "stop" }) : submit}>
+                  {stops ? <Stop className="size-icon-sm" /> : <ArrowUp />}
+                </Button>
+              }
+            />
+            <TooltipContent>{stops ? "Stop all" : anyBusy ? "Queue" : "Send"}</TooltipContent>
+          </Tooltip>
         </div>
-      )}
+      </div>
     </div>
   );
 }

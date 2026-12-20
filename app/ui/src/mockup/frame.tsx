@@ -10,7 +10,7 @@ import { act } from "./acts";
 import { stageEl } from "./engine";
 import { agentOf, frameTag } from "../../../shared/board";
 import { pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
-import { findIn, pageName, seenRect } from "./page";
+import { findIn, isBroken, pageName, seenRect } from "./page";
 
 /** Plays a frame: the canvas morphs it into the play layer. */
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 }, playChat: "circle" });
@@ -19,10 +19,11 @@ export const openPlay = (session: string, frame: string) => setView(session, { p
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
 
 /**
- * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded, or while
- * it shows an error, it stays hidden behind what it showed before.
+ * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded and shown
+ * it isn't an error, it stays hidden behind what it showed before.
  */
 export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name?: string; reload?: number }) {
+  const session = useSession();
   const gone = useView((view) => !!view.gone[frame.id]);
   const broken = useView((view) => !!view.broken[frame.id]);
   const key = `${frame.url}:${reload}`;
@@ -31,14 +32,18 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   const hidden = loaded !== key || broken;
   return (
     <>
-      {hidden && <Waiting shot={broken ? null : frame.shot} />}
+      {hidden && <Waiting shot={frame.shot} />}
       <iframe
         key={key}
         name={name}
         src={frame.url}
         title={frame.name}
         tabIndex={-1}
-        onLoad={() => setLoaded(key)}
+        onLoad={async (e) => {
+          const page = e.currentTarget;
+          if (name && (await isBroken(name))) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
+          if (page.isConnected) setLoaded(key);
+        }}
         data-hidden={hidden || undefined}
         sandbox={frame.url.startsWith("mockup:") || frame.url.startsWith("data:") ? "allow-scripts allow-forms" : "allow-scripts allow-forms allow-same-origin"}
         className="frame-page bg-background"

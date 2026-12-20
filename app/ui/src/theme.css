@@ -5037,6 +5037,9 @@
   & .frame-page {
     pointer-events: auto;
   }
+  [data-dragging] & .frame-page {
+    pointer-events: none;
+  }
   transition: width 400ms cubic-bezier(0.22, 1, 0.36, 1);
   &[data-device="tablet"],
   &[data-device="phone"] {

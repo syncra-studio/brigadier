@@ -62,6 +62,15 @@ export async function findIn(session: string, frame: string, selectors: string[]
   return rects;
 }
 
+/** A watch with no page to ask rests a second, or until that page loads. */
+const resting = new Map<string, () => void>();
+const rest = (name: string) => new Promise<void>((wake) => (resting.set(name, wake), setTimeout(wake, 1000)));
+/** Whether a page that just loaded shows an error instead of itself; its watch goes on at once. */
+export async function isBroken(name: string): Promise<boolean> {
+  resting.get(name)?.();
+  return !!(await ask(name, { find: [] }))?.broken;
+}
+
 export type Watched = { changed: Spot[]; gone: boolean; broken: boolean };
 /**
  * Follows a frame's page while `alive` says so: each answer says where it changed since the last, and keeps the rects of
@@ -77,12 +86,12 @@ export function watchPage(session: string, frame: string, wanted: () => string[]
       const said = await ask(name, { watch: { page, seq, find } });
       if (!alive()) return;
       if (!said) {
-        await new Promise((wait) => setTimeout(wait, 1000));
+        await rest(name);
         continue;
       }
       if (said.gone) {
         told({ changed: [], gone: true, broken: false });
-        await new Promise((wait) => setTimeout(wait, 1000));
+        await rest(name);
         continue;
       }
       remember(session, frame, find.map((selector, index) => ({ selector, rect: said.rects?.[index] ?? null })));
