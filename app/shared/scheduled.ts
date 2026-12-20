@@ -8,8 +8,6 @@ export const SCHEDULE_WORDS = {
   edit: "Edit schedule",
   none: "Nothing scheduled",
   noneLine: "Give an agent a prompt and a time. Pick one to start from, or write your own.",
-  /** The composer's Schedule, in its tip. */
-  chipLine: "Give an agent a prompt and a time. It starts a new chat each run.",
   schedules: "Schedules",
   search: "Search",
   noMatch: "No matches",
@@ -68,8 +66,6 @@ export const SCHEDULE_WORDS = {
   newChat: "New chat",
   sameChat: "Same chat",
   permissions: "Permissions",
-  /** Under Home's when: where its runs work, as the picker beside it speaks of the chat's. */
-  from: (branch: string) => `Each run works in a new copy of ${branch}.`,
   /** The form's line on Ask. */
   asks: "On Ask, a run stops at its first edit or command and waits for you.",
   /** The raised hand on a schedule. */
@@ -79,8 +75,9 @@ export const SCHEDULE_WORDS = {
   save: "Save",
   view: "View",
   change: "Change",
-  /** New schedule's tab, one step at a time: what it does, then what the composer lacks. */
-  what: "What should each run do?",
+  /** New schedule's tab, one step at a time: what it does, then what the composer lacks. Over its composer till the steps start. */
+  what: "Schedule a recurring task",
+  whatLine: "Say what an agent should do and when. It runs on its own to fetch updates, send reminders or flag what you missed.",
   askOften: "How often?",
   askDay: "Which day?",
   askTime: "What time?",
@@ -98,7 +95,6 @@ export const SCHEDULE_WORDS = {
   prompt: "Write what each run should do first.",
   /** Rust refuses a start that carries files: said as soon as one is added, before Save. */
   files: "A scheduled chat can't carry attached files. Remove them to save it.",
-  scheduled: (first: string | null) => (first ? `Scheduled. First run ${first}.` : "Scheduled."),
   failed: (error: string) => `Couldn't change the schedule: ${error}`,
   loadFailed: "Couldn't load the schedules.",
   pickMinute: "Pick a minute from 0 to 59.",

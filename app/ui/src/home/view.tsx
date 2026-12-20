@@ -26,9 +26,9 @@ import { QuickButtons } from "./quick-buttons";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
 import { OvernightMoon } from "../sessions/overnight-parts";
+import { glideOver } from "../scheduled/route";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
-import { ScheduleChip, type Timing } from "../scheduled/chip";
 
 /** Inside ⌘T's New chat bar: the composer alone, `end` before its buttons. */
 export const InBar = createContext<{ end: ReactNode } | null>(null);
@@ -97,10 +97,6 @@ export type HomeProps = {
   onSend: (text: string, parts?: string) => void;
   /** Changed to put the cursor back in the field (⌘N on Home). */
   focus?: number;
-  /** Home's Schedule beside the moon: the draft as a schedule, `done` once it's made, which empties the field. */
-  onSchedule?: (text: string, parts: string | undefined, timing: Timing, done: () => void) => void;
-  /** The branch a schedule's runs start from, which its popover says. */
-  scheduleFrom?: string | null;
   /** A draft of its own in a form (New schedule): the composer alone, no Send; the form's button calls this. */
   submit?: { current: (() => void) | null };
   /** That form's composer whole, with its Send and the line under it. */
@@ -172,7 +168,7 @@ export function HomeView(props: HomeProps) {
           return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
         }),
   );
-  const send = (parts: Draft["parts"], when?: Timing) => {
+  const send = (parts: Draft["parts"]) => {
     const tiles = files.tiles();
     if (isEmpty({ parts, attachmentIds: tiles })) return;
     // Said in a toast: text under the composer would move it [D388].
@@ -180,8 +176,7 @@ export function HomeView(props: HomeProps) {
     if (waits) return void showToast(waits);
     setRefused(null);
     // Emptied as it goes: the commander's bar stays up a moment, and its tiles leaving would save its words back.
-    if (!when) return void (props.onSend(plainText(parts).trim(), payload(parts, tiles)), props.submit || (field.current?.set([]), setEmpty(true)), files.sent());
-    props.onSchedule?.(plainText(parts).trim(), payload(parts, tiles), when, () => (field.current?.set([]), setEmpty(true), files.sent()));
+    props.onSend(plainText(parts).trim(), payload(parts, tiles)), props.submit || (field.current?.set([]), setEmpty(true)), files.sent();
   };
   useEffect(() => void (props.submit && (props.submit.current = () => send(field.current?.parts() ?? []))));
   // In the bar, a frame on: the dialog puts focus back on itself as the search field leaves.
@@ -227,7 +222,6 @@ export function HomeView(props: HomeProps) {
   );
   // Home's and the bar's: one slim field, the moon in it, where and how under it.
   const night = level && props.onOvernight && <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} />;
-  const chip = props.onSchedule && <ScheduleChip enabled={!empty} from={props.scheduleFrom} onSchedule={(timing) => send(field.current?.parts() ?? [], timing)} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
       <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
@@ -311,7 +305,7 @@ export function HomeView(props: HomeProps) {
       onDrop={files.onDrop}
       tiles={files.tilesRow}
       plus={extras.plus}
-      status={<>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</>}
+      status={<>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{night && <PillDivider />}</>}
       line={(!props.submit || props.full) && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
           {where}
@@ -349,7 +343,7 @@ export function HomeView(props: HomeProps) {
     return (
       <>
         {/* Its column's gutters taken back, so it lines up with the rows below. */}
-        <div className="home-composer -mx-6.5 -mb-3">{composer}</div>
+        <div ref={props.full ? glideOver : undefined} className="home-composer -mx-6.5 -mb-3">{composer}</div>
         {props.below({ ...props, pickerModel, modelDisabled, asked: chooseAsked })}
       </>
     );
