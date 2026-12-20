@@ -18,10 +18,10 @@ mod talk;
 mod words;
 
 pub(crate) use app::{NO_TABS, OFF, board_page, no_tab, off, tab};
-pub use app::{Watch, app};
+pub use app::{Watch, app, started};
 use brigadier_core::board::{Agent, Board};
 pub(crate) use cmd::run as agent;
-pub(crate) use designers::{ended, held};
+pub(crate) use designers::{ended, held, moved};
 pub(crate) use lines::pass as lines;
 pub(crate) use live::woken;
 pub(crate) use talk::hear;

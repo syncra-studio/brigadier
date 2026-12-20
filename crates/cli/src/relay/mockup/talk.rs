@@ -59,6 +59,10 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let mut told: Vec<Value> = Vec::new();
     let mut fresh: Vec<String> = Vec::new();
     let heard = board::update(&dir, |b| {
+        // A finished board's agents are done: the lead alone hears it.
+        if b.phase == "shipped" {
+            return Err(String::new());
+        }
         for frame in frames {
             if told.iter().any(|t| t["frame"] == frame) {
                 continue;
@@ -67,6 +71,8 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
             match live_on(b, frame) {
                 // The lead itself, when it builds, hears it as its own message.
                 Some(wid) if wid == session => continue,
+                // One held at its limit takes nothing till its card is answered: the lead hears it.
+                Some(wid) if b.agent(&wid).is_some_and(|a| a.state == "waiting") => continue,
                 Some(wid) => {
                     // Tried again, one that has it starts no turn: its state stays.
                     if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
@@ -128,6 +134,9 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
         "From the lead, for the user: {words}\n(Change your page for it now, then `brigadier mockup done`.)"
     );
     let (_, (ids, names, fresh)) = board::update(&dir, |b| {
+        if b.phase == "shipped" {
+            return Err("The board is finished: its agents are done.".to_string());
+        }
         let ids: Vec<String> = match to {
             "all" => designers(b),
             frame => (live_on(b, frame).into_iter())
@@ -139,6 +148,12 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
             let name = b.frame(to).map_or(to.to_string(), |f| f.name.clone());
             return Ok((ids, vec![name], Some(to.to_string())));
         }
+        // One held at its limit takes nothing till the user answers its card.
+        let held = |id: &String| b.agent(id).is_some_and(|a| a.state == "waiting");
+        if !ids.is_empty() && ids.iter().all(held) {
+            return Err("Held at its usage limit: it waits till the user answers its card.".into());
+        }
+        let ids: Vec<String> = ids.iter().filter(|id| !held(id)).cloned().collect();
         if ids.is_empty() {
             return Err(format!(
                 "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."

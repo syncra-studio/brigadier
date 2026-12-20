@@ -5,6 +5,7 @@ use super::{talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
+use serde_json::Value;
 use std::path::Path;
 
 /// Starts the designer of direction `frame`, and puts it on the board; with `change`, on its page
@@ -54,19 +55,15 @@ pub(super) fn start(
         .to_string();
     let dir = core::session_dir(data, owner);
     let name = f.name.clone();
-    // Its job out of quota from the start: it waits as one held mid-turn does, its reset from its
-    // record, set before `ours` returns.
-    let resets = (reply["held"].is_string())
-        .then(|| workers::record(data, owner, wid).map(|r| r.hold["resets"].as_u64()))
-        .map(Option::flatten);
+    let held = held_at_start(data, owner, wid, &reply);
     let added = board::update(&dir, |b| {
         // Its frame failed while it started (its page server didn't): it goes, as that one's did.
         if let Some(f) = b.frame(frame).filter(|f| f.state == "failed") {
             return Err(f.step.clone().unwrap_or_default());
         }
         b.add_agent(wid, "designer", frame, &name, &model);
-        if let (Some(resets), Some(a)) = (resets, b.agent_mut(wid)) {
-            (a.state, a.line) = ("waiting".into(), waits(resets));
+        if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
+            (a.state, a.line) = ("waiting".into(), line);
         }
         Ok(())
     });
@@ -183,6 +180,33 @@ pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
         (a.state, a.line) = ("waiting".into(), line);
         Ok(())
     });
+}
+
+/// A board agent moved to another model, on a limit or the user's call: the model its board shows,
+/// as its start named it.
+pub(crate) fn moved(data: &Path, wid: &str, ran: &Value) {
+    let (Some(model), Some(l)) = (
+        ran["model"].as_str().or(ran["agent"].as_str()),
+        workers::link(data, wid),
+    ) else {
+        return;
+    };
+    let dir = core::session_dir(data, &l.parent);
+    if board::read(&dir).is_none_or(|b| b.agent(wid).is_none_or(|a| a.model == model)) {
+        return;
+    }
+    let _ = board::update(&dir, |b| {
+        let a = b.agent_mut(wid).ok_or("")?;
+        a.model = model.into();
+        Ok(())
+    });
+}
+
+/// A board agent whose job was out of quota from the start: its waiting line, as one held mid-turn
+/// has, its reset from its record, set before `ours` returns.
+pub(super) fn held_at_start(data: &Path, owner: &str, wid: &str, reply: &Value) -> Option<String> {
+    (reply["held"].is_string())
+        .then(|| waits(workers::record(data, owner, wid).and_then(|r| r.hold["resets"].as_u64())))
 }
 
 /// A held agent's line, with its reset when known.

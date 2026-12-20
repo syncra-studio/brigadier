@@ -1,6 +1,7 @@
 //! What the app reads and asks of a session's board, and its push with the thread.
 
-use super::ask;
+use super::{ask, live};
+use crate::sessions::servers;
 use brigadier_core::board;
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -32,6 +33,31 @@ pub(crate) fn off(data: &Path) {
             let _ = crate::tabs::run(data, &["tabs", &s, "close", id].map(String::from));
         }
     }
+}
+
+/// At the daemon's start: each designing board's page error watch, gone with the last daemon,
+/// back on its server's log while that server still answers.
+pub fn started(data: &Path) {
+    let data = data.to_path_buf();
+    std::thread::spawn(move || {
+        for owner in core::sessions(&data) {
+            let dir = core::session_dir(&data, &owner);
+            let designs = |b: &board::Board| matches!(b.phase.as_str(), "designing" | "designed");
+            let Some(b) = board::read(&dir).filter(designs) else {
+                continue;
+            };
+            let up = (b.frames.iter()).any(|f| {
+                f.kind == "direction"
+                    && f.url.starts_with("http")
+                    && servers::answers(servers::origin(&f.url))
+            });
+            let log = core::background::temp(&dir).join(format!("previews/{}.log", live::SERVER));
+            if up && log.is_file() {
+                let data = data.clone();
+                std::thread::spawn(move || live::watch(&data, &dir, &owner, &log));
+            }
+        }
+    });
 }
 
 /// Why a lead or worker isn't given a tab of a page the board already shows.

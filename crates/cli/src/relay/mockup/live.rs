@@ -156,17 +156,21 @@ pub(super) fn planned(data: &Path, dir: &Path, b: &Board, frame: &str, sections:
 /// Always, where its files aren't known here.
 fn changed(f: &Frame) -> bool {
     let folder = f.path.as_deref().and_then(|p| Path::new(p).parent());
-    let Some(folder) = folder else {
-        return true;
-    };
-    let newest = (fs::read_dir(folder).into_iter().flatten().flatten())
-        .filter_map(|e| e.metadata().ok()?.modified().ok())
-        .max();
-    let Some(newest) = newest else {
+    let Some((folder, newest)) = folder.and_then(|d| Some((d, newest(d)?))) else {
         return true;
     };
     let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
     stamps.insert(folder.into(), newest) != Some(newest)
+}
+
+/// The newest change in `folder`, its subfolders' too.
+fn newest(folder: &Path) -> Option<SystemTime> {
+    (fs::read_dir(folder).into_iter().flatten().flatten())
+        .filter_map(|e| match e.file_type().ok()?.is_dir() {
+            true => newest(&e.path()),
+            false => e.metadata().ok()?.modified().ok(),
+        })
+        .max()
 }
 
 /// Err: the last step announced, or the sketch after the plan, left the page as it was.
@@ -284,7 +288,7 @@ fn serve(data: &Path, owner: &str, s: Shared) {
 
 /// While the board designs, a build error the server logs for a direction's page goes to its
 /// frame and its designer at once.
-fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
+pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     let mut from = fs::metadata(log).map_or(0, |m| m.len());
     let marker = format!("{}/", setup::FOLDER);
     let started = board::read(dir).map(|b| b.started_at);
