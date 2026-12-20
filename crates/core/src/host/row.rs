@@ -4,12 +4,41 @@ use crate::adapters::iso_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-/// A PR's checks from its head commit's rollup, bucketed and deduplicated as `gh pr checks` does:
-/// only the newest run of each name, workflow and event, a status context by its name.
-pub(super) fn checks_of(pr: &Value) -> Vec<Value> {
-    let nodes = &pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
-    let mut all: Vec<Value> = (nodes.as_array().into_iter().flatten())
-        .map(|c| match c["__typename"].as_str() {
+/// Whether two git commit hashes refer to the same commit (handles short Bitbucket hashes).
+pub(super) fn same_commit(a: &str, b: &str) -> bool {
+    if a.len() < 7 || b.len() < 7 {
+        return false;
+    }
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    long.get(..short.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(short))
+}
+
+/// A PR's checks from its head commit's rollup, or None when the rollup is absent, null, stale,
+/// or incomplete; bucketed and deduplicated as `gh pr checks` does (newest run per name, workflow
+/// and event, with queued retries ahead of older completed runs).
+fn checks_of_opt(pr: &Value) -> Option<Vec<Value>> {
+    let commit = pr["commits"]["nodes"].as_array()?.first()?.get("commit")?;
+    if let (Some(head), Some(oid)) = (
+        pr["headRefOid"].as_str().filter(|s| !s.is_empty()),
+        commit["oid"].as_str().filter(|s| !s.is_empty()),
+    ) && !same_commit(head, oid)
+    {
+        return None;
+    }
+    let rollup = commit.get("statusCheckRollup")?;
+    if rollup.is_null() {
+        return None;
+    }
+    let nodes = rollup["contexts"]["nodes"].as_array()?;
+    let mut incomplete = false;
+    let mut all: Vec<Value> = Vec::with_capacity(nodes.len());
+    for c in nodes {
+        if !c.is_object() {
+            incomplete = true;
+            continue;
+        }
+        all.push(match c["__typename"].as_str() {
             Some("CheckRun") => {
                 let state = match c["status"].as_str() {
                     Some("COMPLETED") => &c["conclusion"],
@@ -22,12 +51,33 @@ pub(super) fn checks_of(pr: &Value) -> Vec<Value> {
             }
             _ => json!({"name": c["context"], "bucket": bucket(&c["state"]), "workflow": "", "event": "",
                 "startedAt": c["createdAt"], "completedAt": c["createdAt"], "link": c["targetUrl"]}),
-        })
-        .collect();
-    all.sort_by(|a, b| b["startedAt"].as_str().cmp(&a["startedAt"].as_str()));
+        });
+    }
+    all.sort_by(|a, b| check_sort_key(b).cmp(&check_sort_key(a)));
     let mut seen = BTreeSet::new();
     all.retain(|c| seen.insert(format!("{}\0{}\0{}", c["name"], c["workflow"], c["event"])));
-    all
+    if incomplete
+        && !all
+            .iter()
+            .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")))
+    {
+        return None;
+    }
+    Some(all)
+}
+
+fn check_sort_key(c: &Value) -> (bool, Option<&str>, Option<&str>) {
+    (
+        c["startedAt"].is_null() && c["bucket"] == "pending",
+        c["startedAt"].as_str(),
+        c["completedAt"].as_str(),
+    )
+}
+
+/// A PR's checks from its head commit's rollup, bucketed and deduplicated as `gh pr checks` does:
+/// only the newest run of each name, workflow and event, a status context by its name.
+pub(super) fn checks_of(pr: &Value) -> Vec<Value> {
+    checks_of_opt(pr).unwrap_or_default()
 }
 
 /// gh's bucket for a check's state or conclusion.
@@ -62,7 +112,7 @@ pub(super) fn health(pr: &Facts) -> &'static str {
         _ if some(pr.running) => "running",
         _ if pr.behind => "behind",
         _ if some(pr.cancelled) => "cancelled",
-        _ if pr.failed.is_none() => "unknown",
+        _ if pr.failed.is_none() || pr.running.is_none() => "unknown",
         _ => "ready",
     }
 }
@@ -105,7 +155,7 @@ pub(super) fn failed_items(checks: &[Value]) -> Vec<Value> {
 
 /// A PR's row as `prs.json` keeps it; an open one's checks counted, a closed one's not asked.
 pub(super) fn row(pr: &Value) -> Value {
-    let checks = (pr["state"] == "OPEN").then(|| checks_of(pr));
+    let checks = (pr["state"] == "OPEN").then(|| checks_of_opt(pr)).flatten();
     let checks = checks.as_deref();
     let count =
         |bucket: &str| checks.map(|checks| checks.iter().filter(|c| c["bucket"] == bucket).count());
