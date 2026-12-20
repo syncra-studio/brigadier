@@ -25,6 +25,30 @@ pub(super) fn tool(id: &str) -> &'static str {
     }
 }
 
+/// An element of a Mockups board's frame, as an agent reads it.
+pub fn element(part: &Value) -> String {
+    let of = |k: &str| part[k].as_str().unwrap_or("");
+    format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
+}
+
+/// Who on the Mockups board already has a message that names its elements (`[{"name", "frame"}]`),
+/// so the lead never sends it on.
+pub(super) fn board(told: &[Value]) -> String {
+    let who: Vec<String> = (told.iter())
+        .map(|t| {
+            let of = |k: &str| t[k].as_str().unwrap_or("");
+            format!("{} ({})", of("name"), of("frame"))
+        })
+        .collect();
+    if who.is_empty() {
+        return "[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Nobody live draws that frame, so only you have this message.]".into();
+    }
+    format!(
+        "[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Brigadier already gave this message to {}, who change their page now: don't pass it on. Answer the user in a line, or answer their question.]",
+        who.join(" and ")
+    )
+}
+
 /// A chip from another agent's list (`run:<agent>:<name>`, "From <agent> · runs there"): what
 /// asks this agent to run it there, so it shows as its `brigadier skill run` row [D54, D60].
 pub(super) fn elsewhere(part: &Value) -> Option<String> {

@@ -11,7 +11,7 @@ pub mod notes;
 pub use again::again;
 
 use crate::{Spec, check_id, data_of, session_dir};
-pub use chips::{kept, typed_in};
+pub use chips::{element, kept, typed_in};
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -293,8 +293,14 @@ fn compose_on(
                     agent += &fs::read_to_string(path)?;
                 }
             }
+            // An element picked on the Mockups board, in place among the words.
+            (Some("element"), _) => agent += &chips::element(part),
             _ => agent += label,
         }
+    }
+    // Who on the board already has it, steered as it was sent: the lead only answers.
+    if let Some(told) = parts["board"].as_array() {
+        notes.push(chips::board(told));
     }
     if let Some(lead) = lead {
         agent = format!("{lead} {}", agent.trim_start());

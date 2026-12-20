@@ -1,6 +1,6 @@
 // The Mockups board's cards in the thread, after the desktop's mockup/board-card.tsx: the live card (its frames, as
 // one calm row: no timer, no spinners) and the review card. Tapping either opens the board's sheet; the phone only reads it.
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { agentOf, FRAME_STATE, header, REVIEW_TITLE, reviewLine, roleOf } from "../../../../app/shared/board";
 import type { Board, BoardFrame } from "../../../../app/shared/mockup";
@@ -87,6 +87,20 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   return item.card === "live" ? <LiveCard board={board} onOpen={onOpen} /> : <ReviewCard board={board} onOpen={onOpen} />;
 }
 
+/** What one of the board's agents said as it ended: one quiet line, whole on a tap. */
+export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={s.said}>
+      <View style={[s.dot, { backgroundColor: groupColor(item.color) }]} />
+      <Text style={[s.line, s.fill]} numberOfLines={open ? undefined : 1}>
+        <Text style={s.nameText}>{item.name}  </Text>
+        {item.text}
+      </Text>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
   card: { marginTop: space(3), padding: space(3), gap: space(3), borderRadius: radius.surface, backgroundColor: color.fillSubtle, borderWidth: 1, borderColor: color.border },
   row: { flexDirection: "row", alignItems: "center", gap: space(3) },
@@ -94,6 +108,7 @@ const s = StyleSheet.create({
   title: { ...text.sm, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
   count: { ...text.xs, color: color.quietForeground, flexShrink: 1 },
   open: { ...text.sm, color: color.link },
+  said: { flexDirection: "row", alignItems: "baseline", gap: space(2), marginTop: space(2) },
   fill: { flex: 1 },
   tiles: { flexDirection: "row", gap: space(2) },
   tile: { flex: 1, gap: space(1), minWidth: 0 },

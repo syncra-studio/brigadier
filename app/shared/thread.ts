@@ -329,6 +329,8 @@ export type Item = Base &
     | { kind: "team_still"; workers: string[] }
     /** The Mockups board's card: `live` as its designers start, `review` as its reviewer does (Rust's board). */
     | { kind: "board"; card: "live" | "review" }
+    /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
+    | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
     | {
         kind: "peer";

@@ -33,44 +33,8 @@ import {
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef } from "react";
 
 import type { BoardPart as Part } from "../../../shared/mockup";
-import { cx } from "../components/cx";
-import { Cursor, X } from "../icons";
-import { onPick, pickEl, setView, useBoard, useSession, viewOf, type Chip } from "./board";
-import { flyTo } from "./engine";
-import { worldRect } from "./motion";
-
-/** A picked element's chip, as the minichat has always drawn it. Hover lights its element; in a sent message a click flies there. */
-export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () => void; fly?: boolean }) {
-  const session = useSession();
-  const frame = useBoard((board) => board?.frames.find((each) => each.id === chip.frame)?.name ?? "");
-  return (
-    <span
-      data-slot="el-chip"
-      className={cx("inline-flex h-5 max-w-40 shrink-0 items-center gap-1 rounded-badge bg-fill px-1.5 align-middle text-xs text-foreground", fly && "cursor-pointer")}
-      title={chip.selector ? `${frame} · ${chip.name}` : frame}
-      onMouseEnter={() => setView(session, { hover: chip })}
-      onMouseLeave={() => setView(session, { hover: null })}
-      onClick={
-        fly
-          ? () => {
-              if (viewOf(session).play) return;
-              setView(session, { hover: null });
-              const rect = worldRect(session, chip);
-              if (rect) flyTo(rect);
-            }
-          : undefined
-      }
-    >
-      <Cursor className="size-3 shrink-0 text-ring" />
-      <span className="truncate">{chip.selector ? chip.name : frame || chip.name}</span>
-      {onRemove && (
-        <button aria-label="Remove" className="text-faint-foreground hover:text-foreground" onClick={onRemove}>
-          <X className="size-2.5" />
-        </button>
-      )}
-    </span>
-  );
-}
+import { onPick, pickEl, setView, useSession, type Chip } from "./board";
+import { ChipView } from "./chip-view";
 
 /** A chip in the field: its ✕ takes it out as Backspace would. */
 function FieldChip({ chip, nodeKey }: { chip: Chip; nodeKey: NodeKey }) {
@@ -304,7 +268,7 @@ export function Field({ ref, placeholder, onChange, onSubmit }: { ref: Ref<Field
         <PlainTextPlugin
           contentEditable={
             <ContentEditable
-              aria-label="Ask the designers"
+              aria-label="Message"
               aria-placeholder={placeholder}
               placeholder={<div className="pointer-events-none absolute inset-0 truncate py-1.5 text-faint-foreground select-none">{placeholder}</div>}
               className="caret-primary py-1.5 break-words whitespace-pre-wrap outline-none"

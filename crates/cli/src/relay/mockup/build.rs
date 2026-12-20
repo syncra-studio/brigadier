@@ -1,7 +1,7 @@
 //! Build: the picked direction, an empty Built frame beside it, and the reviewed build's phase.
 
 use super::{cmd, gate, live, words};
-use brigadier_core::board::{self, Board, El, Frame, GAP, Part, Pin};
+use brigadier_core::board::{self, Agent, Board, El, Frame, GAP, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::json;
@@ -63,7 +63,6 @@ pub(super) fn pick(
         (o.state, o.step) = ("stopped".into(), None);
     }
     (b.picked, b.phase) = (Some(frame.into()), "building".into());
-    b.say("you", vec![Part::Words(format!("Build {}", f.name))], at);
     let page = f.path.as_deref().unwrap_or(&f.url);
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
@@ -197,20 +196,21 @@ pub(super) fn built(
                     .unwrap_or("");
                 b.add_agent(wid, "reviewer", &fid, "Reviewer", model);
             }
-            None => {
-                let why = reply["error"].as_str().unwrap_or("no reason given");
-                b.say(
-                    "brigadier",
-                    vec![Part::Words(format!("The reviewer didn't start: {why}"))],
-                    now_ms(),
-                );
-                b.phase = "reviewed".into();
-            }
+            None => b.phase = "reviewed".into(),
         }
         Ok(())
     });
     if started.is_some() {
         super::card(data, owner, "review");
+    } else {
+        let why = reply["error"].as_str().unwrap_or("no reason given");
+        let reviewer = Agent {
+            name: "Reviewer".into(),
+            color: "grey".into(),
+            frame: fid,
+            ..Agent::default()
+        };
+        super::line(data, owner, &reviewer, &format!("Didn't start: {why}"));
     }
     Ok("The build is on the board beside its mockup. A reviewer compares them and pins what differs; the user sends you the ones to fix.".into())
 }
@@ -260,11 +260,6 @@ pub(super) fn finding(
             kind: "finding".into(),
             state: "open".into(),
         });
-        b.say(
-            me,
-            vec![Part::Words(format!("Finding {n}: {text}"))],
-            now_ms(),
-        );
         if let Some(a) = b.agent_mut(me) {
             a.line = format!("Pinned finding {n}");
         }

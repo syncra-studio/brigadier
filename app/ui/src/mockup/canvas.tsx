@@ -267,7 +267,7 @@ function Canvas({ active }: { active: boolean }) {
   // Keys, while this tab shows.
   useEffect(() => {
     if (!active) return;
-    const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.("input, textarea, [contenteditable]");
+    const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.("input, textarea, [contenteditable], [data-minichat]");
     const down = (e: KeyboardEvent) => {
       const view = viewOf(session);
       if (view.play) return;
@@ -423,7 +423,7 @@ function Canvas({ active }: { active: boolean }) {
           }}
         />
       )}
-      <Minichat />
+      <Minichat active={active} />
     </div>
   );
 }

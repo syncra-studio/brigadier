@@ -104,9 +104,10 @@ const send = (run: Runner, session: string, answer: Omit<Answer, "state">, onSta
   });
 
 // Each session's question card shown while it can take words (not held, not stale), and what brings it back from aside.
-const openCards = new Map<string, { question: PendingQuestion; show: () => void }>();
+// More than one while the Mockups board shows the same chat: each takes out only its own.
+const openCards = new Map<string, Set<{ question: PendingQuestion; show: () => void }>>();
 /** The question card in `session` that waits on the user and can take words now, if one does. */
-export const openQuestion = (session: string) => openCards.get(session) ?? null;
+export const openQuestion = (session: string) => [...(openCards.get(session) ?? [])].at(-1) ?? null;
 
 /**
  * A message sent while the open card has answers given on it goes as that card's answer, in its open question, so they
@@ -121,7 +122,7 @@ export function answerWith(
   onRefused?: (error: string) => void,
   options?: { request?: string; onStale?: () => void },
 ): boolean {
-  const question = openCards.get(session)?.question;
+  const question = openQuestion(session)?.question;
   const takes = options?.request ? question?.id === options.request : question && standing(session, question).some((given) => given !== null);
   if (!question || !takes) return false;
   void send(run, session, { request: question, answers: withMessage(session, question, message) }, options?.onStale).then(
@@ -246,8 +247,10 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
   const taking = question && !question.held && !dismiss(question.id) ? question : null;
   useEffect(() => {
     if (!taking) return;
-    openCards.set(id, { question: taking, show: () => setAside(false) });
-    return () => void openCards.delete(id);
+    const mine = { question: taking, show: () => setAside(false) };
+    const cards = openCards.get(id) ?? new Set();
+    openCards.set(id, cards.add(mine));
+    return () => void cards.delete(mine);
   });
   if (!question) return null;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;

@@ -69,6 +69,7 @@ function InlineCode({ text }: { text: string }) {
 
 /** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
 function ChipWord({ chip }: { chip: Named }) {
+  if (chip.kind === "element") return <Text style={{ color: chipTone(chip) }}>{chip.label}</Text>;
   const command = chip.kind === "command";
   const name = command || ["note", "chat", "tab", "plugin"].includes(chip.type) ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1);
   return (

@@ -1,5 +1,5 @@
 //! A session's Mockups board: the directions its designers draw as live pages, the frame built from
-//! the picked one, the user's comments and the reviewer's findings, and the board's minichat. Kept in
+//! the picked one, and the user's comments and the reviewer's findings. Kept in
 //! `sessions/<id>/board/` (`board.json`, under `board.lock`) and pushed with the session's thread.
 //! Only Rust writes it; its shape is app/shared/mockup.ts's `Board`, field for field.
 
@@ -90,25 +90,6 @@ pub struct Pin {
     pub state: String,
 }
 
-/// A minichat line's part: its words, or an element in place among them.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-#[serde(untagged)]
-pub enum Part {
-    Words(String),
-    El(El),
-}
-
-#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
-#[serde(default)]
-pub struct Line {
-    pub id: u32,
-    pub who: String,
-    pub parts: Vec<Part>,
-    pub at: u64,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub queued: bool,
-}
-
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Board {
@@ -120,7 +101,6 @@ pub struct Board {
     pub frames: Vec<Frame>,
     pub agents: Vec<Agent>,
     pub pins: Vec<Pin>,
-    pub chat: Vec<Line>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<String>,
     pub started_at: u64,
@@ -129,16 +109,6 @@ pub struct Board {
     /// The lead's brief, which each designer starts from and a retry starts from again.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub brief: String,
-}
-
-impl Part {
-    /// How an agent reads it: the words, or the element as its name, selector and frame.
-    pub fn read(&self) -> String {
-        match self {
-            Part::Words(w) => w.clone(),
-            Part::El(e) => format!("[{} `{}` in {}]", e.name, e.selector, e.frame),
-        }
-    }
 }
 
 impl Board {
@@ -198,7 +168,7 @@ impl Board {
     }
 
     /// An agent on the board, with the next colour no other agent has. One taking over a frame's
-    /// role (a retry) takes its old row's place, colour and chat lines.
+    /// role (a retry) takes its old row's place and colour.
     pub fn add_agent(&mut self, id: &str, role: &str, frame: &str, name: &str, model: &str) {
         let old = (self.agents.iter())
             .position(|a| a.id == id || (a.role == role && a.frame == frame))
@@ -212,13 +182,6 @@ impl Board {
                 .unwrap_or(&COLORS[0])
                 .to_string(),
         };
-        for l in self
-            .chat
-            .iter_mut()
-            .filter(|l| old.as_ref().is_some_and(|a| a.id == l.who))
-        {
-            l.who = id.into();
-        }
         self.agents.retain(|a| a.id != id);
         self.agents.push(Agent {
             id: id.into(),
@@ -230,20 +193,6 @@ impl Board {
             state: "working".into(),
             line: "Starting".into(),
         });
-    }
-
-    /// A minichat line: the user's (`you`) or an agent's.
-    pub fn say(&mut self, who: &str, parts: Vec<Part>, at: u64) -> u32 {
-        let id = self.chat.iter().map(|l| l.id).max().unwrap_or(0) + 1;
-        let line = Line {
-            id,
-            who: who.into(),
-            parts,
-            at,
-            queued: false,
-        };
-        self.chat.push(line);
-        id
     }
 
     /// Findings on the build: how many, fixed and kept, for the thread card's last line.

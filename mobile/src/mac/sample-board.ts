@@ -47,13 +47,7 @@ function boardAt(phase: Board["phase"]): Board {
     );
     if (at >= 4) pins.push({ n: 4, frame: "f4", x: 200, y: 170, el: null, text: "Footer links use the old grey", kind: "finding", state: "kept" });
   }
-  const chat: Board["chat"] = [
-    { id: 1, who: "you", parts: ["Make the ", el("f1", "Start button"), " bigger"], at: now - 90_000 },
-    { id: 2, who: "d1", parts: at === 0 ? ["On it: the ", el("f1", "Start button"), " next"] : ["Done: the ", el("f1", "Start button"), " is 48px tall now"], at: now - 60_000 },
-  ];
-  // Pending: what the user sent waits its turn while the designers draw.
-  if (designing) chat.push({ id: 3, who: "you", parts: ["Try a darker ", el("f2", "Header")], at: now - 5_000, queued: true });
-  return { session: "s1", title: "New pricing page", phase, level: 1, frames, agents, pins, chat, picked: at >= 2 ? "f1" : null, startedAt: now - 4 * 60_000 - 12_000, endedAt: at === 5 ? now - 30_000 : null };
+  return { session: "s1", title: "New pricing page", phase, level: 1, frames, agents, pins, picked: at >= 2 ? "f1" : null, startedAt: now - 4 * 60_000 - 12_000, endedAt: at === 5 ? now - 30_000 : null };
 }
 
 export function loadBoard(screen: string) {

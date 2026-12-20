@@ -5009,6 +5009,23 @@
   max-width: calc(100% - 2rem);
   max-height: calc(100vh - 10rem);
   box-shadow: var(--shadow-mockup-control);
+  /* Glass on glass stacks into a dark slab: its strips and cards are fields of it, what's under showing through. */
+  & [data-slot="composer-rail-item"],
+  & [data-slot="approval-slot"] {
+    background-color: var(--color-fill);
+    backdrop-filter: none;
+  }
+  & [data-slot="scroll-fade"] {
+    display: none;
+  }
+}
+/* The chat's share of the card; it gives way when a question or a long draft needs the room. */
+.minichat-thread {
+  height: 18rem;
+  min-height: 0;
+  [data-size="tall"] > & {
+    height: min(36rem, 60vh);
+  }
 }
 .minichat-circle {
   box-shadow: var(--shadow-mockup-control);
@@ -5018,21 +5035,6 @@
 }
 .minichat-working {
   box-shadow: inset 0 0 0 2px var(--color-ring);
-}
-.minichat-log-tall {
-  max-height: min(28rem, 50vh);
-}
-.minichat-log[data-cut] {
-  mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
-}
-.board-link {
-  text-decoration-color: color-mix(in srgb, var(--color-link) 40%, transparent);
-  &:hover {
-    text-decoration-color: var(--color-link);
-  }
-}
-.minichat-bubble {
-  max-width: 85%;
 }
 .play-page {
   width: 100%;

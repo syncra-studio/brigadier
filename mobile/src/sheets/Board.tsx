@@ -1,10 +1,10 @@
 // A session's Mockups board, read only, from its thread's cards or its tab: each frame's picture to swipe between,
-// its agents, its pins and its minichat. The phone's link carries none of the board's asks yet, so changing it stays
+// its agents and its pins. Its chat is the thread itself. The phone's link carries none of the board's asks yet, so changing it stays
 // on the computer; no live canvas, cursors or element picking here.
 import { useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { agentOf, agentState, FRAME_STATE, frameName, frameTag, header, pinState } from "../../../app/shared/board";
-import type { Board, BoardLine } from "../../../app/shared/mockup";
+import type { Board } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import Link from "../../modules/link";
 import { Spinning } from "../Loader";
@@ -50,18 +50,6 @@ function Frames({ board }: { board: Board }) {
       )}
       {board.frames.length > 1 && <Text style={[st.note, s.page]}>{`${Math.min(at, board.frames.length - 1) + 1} of ${board.frames.length}`}</Text>}
     </View>
-  );
-}
-
-function ChatLine({ board, line }: { board: Board; line: BoardLine }) {
-  const agent = board.agents.find((a) => a.id === line.who);
-  return (
-    <Line icon={<View style={[s.dot, { backgroundColor: line.who === "you" ? color.foreground : groupColor(agent?.color) }]} />} end={line.queued ? <Text style={st.note}>Queued</Text> : undefined}>
-      <Text style={st.body}>
-        <Text style={s.who}>{line.who === "you" ? "You" : (agent?.name ?? line.who)}  </Text>
-        {line.parts.map((part, i) => (typeof part === "string" ? part : <Text key={i} style={s.chip}>{` ${part.name} `}</Text>))}
-      </Text>
-    </Line>
   );
 }
 
@@ -111,9 +99,7 @@ export function BoardSheet({ id, onClose }: { id: string; onClose: () => void })
           ))}
         </Card>
       )}
-      {board.chat.length > 0 && <Text style={group.heading}>Chat</Text>}
-      {board.chat.length > 0 && <Card>{board.chat.map((line) => <ChatLine key={line.id} board={board} line={line} />)}</Card>}
-      <Text style={[st.note, s.center]}>Read only on iPhone. Message, build, fix and ship on your computer.</Text>
+      <Text style={[st.note, s.center]}>Ask for changes in the chat. Build, fix and ship on your computer.</Text>
     </Sheet>
   );
 }
@@ -124,8 +110,6 @@ const s = StyleSheet.create({
   meta: { paddingHorizontal: space(1), gap: 2 },
   page: { textAlign: "center", marginTop: space(2) },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  who: { fontWeight: fontWeight.semibold },
-  chip: { ...text.sm, color: color.link, backgroundColor: color.fill },
   pin: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   pinN: { ...text.xs, fontWeight: fontWeight.semibold, color: color.background },
   fill: { flex: 1 },

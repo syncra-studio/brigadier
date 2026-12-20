@@ -11,11 +11,13 @@ import { type Chip as PanelChip, withChips } from "./chips";
  * A chip in the text. A mention keeps what it names (`label`: the path or title it shows; a note's as it was sent,
  * Rust's own `kept`, so one put back is sent as that), a command, tool, skill,
  * MCP server or prompt its id and its `/name`; an image or a long paste keeps its stored attachment's id. Taking a chip out of the text never deletes that attachment:
- * it goes when the draft holding it is sent or cleared, so undo can bring the chip back.
+ * it goes when the draft holding it is sent or cleared, so undo can bring the chip back. An element is one of a frame's page on
+ * the Mockups board, by its name there; an empty selector is the whole frame.
  */
 export type Chip =
   | { kind: "mention"; id: string; type: "file" | "folder" | "chat" | "worker" | "tab" | "note" | "plugin"; label: string }
   | { kind: "command"; id: string; type: "command" | "tool" | "skill" | "mcp" | "prompt"; label: string }
+  | { kind: "element"; frame: string; selector: string; label: string }
   | { kind: "image"; attachmentId: string }
   /** `preview`: the paste's first words, for its chip. */
   | { kind: "paste"; attachmentId: string; preview?: string };
