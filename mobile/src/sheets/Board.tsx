@@ -28,7 +28,7 @@ function Frames({ board }: { board: Board }) {
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {width > 0 && (
-        <ScrollView horizontal pagingEnabled contentOffset={{ x: start * width, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
+        <ScrollView horizontal pagingEnabled contentOffset={{ x: at * width, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
           {board.frames.map((f, i) => {
             const picture = pictures[i];
             const step = f.state === "drawing" ? [f.step, f.of ? `${f.drawn} of ${f.of}` : ""].filter(Boolean).join(", ") : "";
