@@ -14,12 +14,12 @@ import { branchLabel } from "../home/branch";
 import { HomeDraft } from "../home/home";
 import { type HomeDraft as DraftState, spaceProject } from "../home/start";
 import type { FormDraft } from "../home/view";
-import { ArrowRotateCw, ChevronDown } from "../icons";
+import { ChevronDown } from "../icons";
 import { ChevronUp } from "../icons/thread";
 import { store } from "../onboarding/api";
+import { PAGE_LOOKS, pageIcon } from "../sidebar/pins-look";
 import { dropTiles } from "../session/files";
 import { replaceTab, tabAnywhere } from "../shell/tab-store";
-import { spring, SPRINGS } from "../sidebar/motion";
 import { MODEL_WORDS, OVERNIGHT_WORDS } from "../../../shared/session/composer";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import { ASK_OFTEN, ASK_TIMES, DAYS, OFTEN, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
@@ -215,8 +215,8 @@ export function NewSchedule({ id, active }: { id: string; active: boolean }) {
             below: (from) => (
               <div className="scroll-gutter-both order-first -mx-6.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-6.5">
                 {step === "write" ? (
-                  <div ref={appear} className="m-auto max-w-card-narrow">
-                    <EmptyState variant="centered" icon={ArrowRotateCw} title={W.what} detail={W.whatLine} />
+                  <div className="m-auto max-w-card-narrow">
+                    <EmptyState variant="centered" icon={ScheduledTile} title={W.what} detail={W.whatLine} />
                   </div>
                 ) : (
                   <div className="mx-auto mt-auto flex w-full max-w-card-one-row flex-col gap-4 pt-10 pb-4">{question(from)}</div>
@@ -230,8 +230,8 @@ export function NewSchedule({ id, active }: { id: string; active: boolean }) {
   );
 }
 
-/** What it does fades in as it shows, the composer gliding to its foot meanwhile. */
-const appear = (el: HTMLElement | null) => void el?.animate([{ opacity: 0 }, {}], spring(SPRINGS.space));
+/** The Scheduled favorite's own tile, drawn still: one look for the page wherever it shows. */
+const ScheduledTile = () => <span aria-hidden className="sidebar-tile pointer-events-none aspect-square">{pageIcon("scheduled", PAGE_LOOKS.scheduled.ink)}</span>;
 
 /** Puts the cursor on what `ref` holds as it shows and as `nudge` goes up: a frame on, past the composer taking it. */
 function useCursor(nudge: number) {

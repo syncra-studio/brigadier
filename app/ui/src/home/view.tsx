@@ -26,7 +26,6 @@ import { QuickButtons } from "./quick-buttons";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
 import { OvernightMoon } from "../sessions/overnight-parts";
-import { glideOver } from "../scheduled/route";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
 
@@ -343,7 +342,7 @@ export function HomeView(props: HomeProps) {
     return (
       <>
         {/* Its column's gutters taken back, so it lines up with the rows below. */}
-        <div ref={props.full ? glideOver : undefined} className="home-composer -mx-6.5 -mb-3">{composer}</div>
+        <div className="home-composer -mx-6.5 -mb-3">{composer}</div>
         {props.below({ ...props, pickerModel, modelDisabled, asked: chooseAsked })}
       </>
     );
