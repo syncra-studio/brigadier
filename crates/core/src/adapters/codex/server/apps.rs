@@ -8,13 +8,25 @@ use super::super::super::reach::{Hold, Reach, SignIn};
 use super::super::super::{Adapter, base_env, home_path, probe_as};
 use crate::Spec;
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The server the login's apps come through.
 const APPS: &str = "codex_apps";
+/// Proposed: how long an account's apps as read stay good, so a list or a move rarely starts Codex.
+const FRESH: Duration = Duration::from_secs(5 * 60);
+/// Proposed: the most a list waits for them; a read past it fills them in for the next one.
+const WAIT: Duration = Duration::from_secs(10);
+/// Proposed: the most a read of them takes.
+const READ: Duration = Duration::from_secs(60);
+
+/// Each account's apps ("" the computer's login): as last read, when, and a read on its way.
+static LISTED: Mutex<BTreeMap<String, (Vec<String>, Option<Instant>, bool)>> =
+    Mutex::new(BTreeMap::new());
 
 struct Server {
     child: Child,
@@ -89,23 +101,28 @@ impl Server {
         }
     }
 
+    /// The apps connected, on and callable on this account, by name.
+    fn apps(&mut self, until: Instant) -> Result<BTreeSet<String>, String> {
+        let all = self.ask("mcpServerStatus/list", json!({}), until)?;
+        let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
+        Ok((apps.and_then(|s| s["tools"].as_object()))
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, _)| Some(k.split_once('.')?.0.to_string()))
+            .collect())
+    }
+
     /// The connected app a library server is: by its name, else one its url's host names (a
     /// server added as `slack-work` at mcp.slack.com is Codex's `slack`).
     fn app(&mut self, name: &str, host: &str, until: Instant) -> Result<Option<String>, String> {
-        let all = self.ask("mcpServerStatus/list", json!({}), until)?;
-        let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
-        let names: std::collections::BTreeSet<&str> = (apps.and_then(|s| s["tools"].as_object()))
-            .into_iter()
-            .flatten()
-            .filter_map(|(k, _)| Some(k.split_once('.')?.0))
-            .collect();
+        let names = self.apps(until)?;
         let by_host = || {
             names
                 .iter()
-                .filter(|a| host.contains(**a))
+                .filter(|a| host.contains(a.as_str()))
                 .max_by_key(|a| a.len())
         };
-        Ok((names.get(name).or_else(by_host)).map(|a| a.to_string()))
+        Ok((names.get(name).or_else(by_host)).cloned())
     }
 
     /// The tools of app `name` on this account: (own name, the tool as listed).
@@ -215,5 +232,39 @@ impl Reach for super::super::Codex {
             true => Err(out),
             false => Ok(out),
         }
+    }
+
+    /// The apps connected and on for the account, read at most once per `FRESH` and waited for
+    /// at most `WAIT`: signed out, missing or slow, none [D60].
+    fn connectors(&self, spec: Option<&Spec>) -> Vec<String> {
+        if self.exe().is_none() {
+            return vec![];
+        }
+        let spec = spec.cloned().unwrap_or_default();
+        let key = spec.account.clone().unwrap_or_default();
+        let listed = || LISTED.lock().unwrap_or_else(|e| e.into_inner());
+        let before = {
+            let mut all = listed();
+            let (names, at, reading) = all.entry(key.clone()).or_default();
+            if *reading || at.is_some_and(|at| at.elapsed() < FRESH) {
+                return names.clone();
+            }
+            *reading = true;
+            names.clone()
+        };
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let until = Instant::now() + READ;
+            let read = Server::open(&spec, until).and_then(|mut s| s.apps(until));
+            let mut all = listed();
+            let (names, at, reading) = all.entry(key).or_default();
+            // A failed read keeps the last names till the next.
+            if let Ok(read) = read {
+                *names = read.into_iter().collect();
+            }
+            (*at, *reading) = (Some(Instant::now()), false);
+            let _ = tx.send(names.clone());
+        });
+        rx.recv_timeout(WAIT).unwrap_or(before)
     }
 }
