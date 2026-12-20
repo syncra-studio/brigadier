@@ -51,7 +51,7 @@ pub(super) fn save_review(
 }
 
 /// Follows a turn id across carried-on turns (rebirth or limit switch), as `result::reported` does.
-fn carried<'a>(f: &'a Fold, mut id: &'a str) -> String {
+pub(super) fn carried<'a>(f: &'a Fold, mut id: &'a str) -> String {
     while let Some(next) = f.carried.get(id) {
         id = next;
     }
@@ -246,6 +246,18 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
             let fix = l.review["fix"].as_str().unwrap_or("");
             let fix_turn = carried(f, fix);
             if result::holds(f, &fix_turn) || result::wakes(f) {
+                return;
+            }
+            // A fix turn at a usage limit moves on or holds for the user's call, never stuck.
+            let ended_stop = l.last["how"] == "stopped"
+                && f.end(&fix_turn)
+                    .is_some_and(|e| l.last["at"].as_u64().is_some_and(|at| at >= e.at));
+            if f.hold.is_some()
+                || (!ended_stop
+                    && f.limit.is_some()
+                    && !l.ran["label"].is_null()
+                    && super::moves(&l))
+            {
                 return;
             }
             if !fix.is_empty() && f.cids.contains_key(&fix_turn) {

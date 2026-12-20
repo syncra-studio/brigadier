@@ -217,6 +217,9 @@ pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std
     if !l.report.iter().any(|r| r == cid) {
         l.report.push(cid.into());
     }
+    if l.review["state"] == "sent" && super::review::same_turn(f, l.review["fix"].as_str(), turn) {
+        l.review["fix"] = cid.into();
+    }
     write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }
 
@@ -294,7 +297,12 @@ pub(crate) fn finishing(data: &Path, wid: &str, l: &Link, f: &Fold) -> bool {
         return false;
     }
     let moves = !l.ran["label"].is_null() && super::review::moves(l);
-    let limited = |t: &str| moves && f.end(t).is_some_and(|e| e.how == "limited");
+    let ended_stop = |t: &str| {
+        l.last["how"] == "stopped"
+            && f.end(t)
+                .is_some_and(|e| l.last["at"].as_u64().is_some_and(|at| at >= e.at))
+    };
+    let limited = |t: &str| moves && !ended_stop(t) && f.end(t).is_some_and(|e| e.how == "limited");
     let unwritten = |t: &String| {
         !path_of(data, &l.parent, wid, t).exists()
             || !unsaid(data, l, wid, f, t, false, false).is_empty()
