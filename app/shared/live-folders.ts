@@ -97,7 +97,6 @@ export type PullsFound = { query: string; okAt: number | null; error: string | n
 
 const STALE_MS = 5 * 60_000;
 const KEPT_COALESCE_MS = 2_000;
-const PAGE_SIZE = 30;
 /** How often a folder showing looks for a newer kept read. */
 export const LOOK_MS = 60_000;
 
@@ -125,19 +124,19 @@ export function dedupPrRows(sources: { prs: PrRow[]; at: number; rowAt?: Readonl
 }
 
 function normalizeUnit(u: string, raw: PullsFound, was?: PullsFound, wasRowAt?: Readonly<Record<string, number>>, continuation = false) {
-  if ((raw.error || raw.authIssue) && !raw.prs.length && was?.prs.length) {
-    return { found: { query: u, okAt: raw.okAt ?? was.okAt, error: raw.error ?? null, prs: was.prs, next: raw.next ?? was.next ?? null, authIssue: raw.authIssue ?? null }, rowAt: { ...(wasRowAt ?? {}) }, keptPrev: true };
+  if ((raw.error || raw.authIssue) && was?.prs.length) {
+    return { found: { query: u, okAt: was.okAt ?? raw.okAt ?? null, error: raw.error ?? null, prs: was.prs, next: was.next ?? null, authIssue: raw.authIssue ?? null }, rowAt: { ...(wasRowAt ?? {}) } };
   }
   const newAt = raw.okAt ?? (continuation ? Date.now() : 0);
-  const sources = continuation && was?.prs.length
-    ? (() => {
-        const prevBy = new Map(was.prs.map((pr) => [normPullRef(pr.ref, pr.url), pr]));
-        const fetched = raw.prs.filter((pr, i) => { const prev = prevBy.get(normPullRef(pr.ref, pr.url)); return !(prev && i < was.prs.length && samePrRow(prev, pr)); });
-        return [{ prs: was.prs, at: was.okAt ?? 0, rowAt: wasRowAt }, { prs: fetched, at: newAt }];
-      })()
-    : [{ prs: raw.prs, at: newAt }];
-  const { prs, rowAt } = dedupPrRows(sources);
-  return { found: { query: u, okAt: raw.okAt ?? null, error: raw.error ?? null, prs, next: raw.next || null, authIssue: raw.authIssue ?? null }, rowAt, keptPrev: false };
+  const prevBy = continuation && was?.prs.length ? new Map(was.prs.map((pr) => [normPullRef(pr.ref, pr.url), pr])) : null;
+  const carryAt = prevBy
+    ? Object.fromEntries(raw.prs.flatMap((pr) => {
+        const k = normPullRef(pr.ref, pr.url), prev = prevBy.get(k);
+        return prev && samePrRow(prev, pr) ? [[k, wasRowAt?.[k] ?? was!.okAt ?? 0]] : [];
+      }))
+    : undefined;
+  const { prs, rowAt } = dedupPrRows([{ prs: raw.prs, at: newAt, rowAt: carryAt }]);
+  return { found: { query: u, okAt: raw.okAt ?? null, error: raw.error ?? null, prs, next: raw.next || null, authIssue: raw.authIssue ?? null }, rowAt };
 }
 
 /** Merges 1..N per-state units into one `PullsFound` (preserving `next`, errors, per-row timestamps, and newest rows). */
@@ -151,7 +150,7 @@ export function mergePullUnits(cacheKey: string, unitKeys: string[], units: Read
   return { found, loaded, allOk, hasMore, rowAt };
 }
 
-type UnitMeta = { kept?: boolean; live?: boolean; more?: string; pendingAgain?: boolean; paged?: boolean; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
+type UnitMeta = { kept?: boolean; live?: boolean; more?: string; pendingAgain?: boolean; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
 
 /** One computer's folder searches, keyed per individual `(query, account)` unit so overlapping multi-state folders share reads and `--after` pagination. */
 export function pullReads(run: Runner) {
@@ -175,14 +174,9 @@ export function pullReads(run: Runner) {
     const was = units.get(u), m = of(u);
     if (!reply.ok || !raw) setUnit(u, { ...(was ?? { query: u, okAt: null, prs: [], next: cursor ?? null }), error: String(reply.error ?? "It failed"), authIssue: null });
     else {
-      const { found: norm, rowAt, keptPrev } = normalizeUnit(u, raw, was, unitRowAt.get(u), Boolean(cursor));
-      if (cursor) {
-        setUnit(u, { ...norm, okAt: norm.okAt ?? was?.okAt ?? null, next: !norm.error && norm.next === cursor ? null : norm.next }, rowAt);
-        if (!keptPrev && !norm.error && !norm.authIssue) m.paged = true;
-      } else if (!(was?.okAt != null && norm.okAt != null && norm.okAt < was.okAt)) {
-        setUnit(u, norm, rowAt);
-        if (!keptPrev) m.paged = false;
-      }
+      const { found: norm, rowAt } = normalizeUnit(u, raw, was, unitRowAt.get(u), Boolean(cursor));
+      if (cursor) setUnit(u, { ...norm, okAt: norm.okAt ?? was?.okAt ?? null, next: !norm.error && !norm.authIssue && norm.next === cursor ? null : norm.next }, rowAt);
+      else if (!(was?.okAt != null && norm.okAt != null && norm.okAt < was.okAt)) setUnit(u, norm, rowAt);
     }
     m.landed = reqSeq;
   };
@@ -217,25 +211,17 @@ export function pullReads(run: Runner) {
         if (m.live || m.more || m.pendingAgain) return;
         m.lookedAt = doneAt;
         if (raw) {
-          const truncated = Boolean(raw.next) && Boolean(was) && (Boolean(m.paged) || was!.prs.length > PAGE_SIZE) && was!.prs.length >= raw.prs.length;
-          if (truncated && was) {
-            if (((raw.error ?? null) !== was.error || !sameIssue(raw.authIssue, was.authIssue)) && (reqSeq >= (m.fresh ?? 0) || (raw.okAt ?? 0) > (was.okAt ?? 0))) {
-              setUnit(u, { ...was, error: raw.error ?? null, authIssue: raw.authIssue ?? null });
-              changed.push(u);
-            }
-          } else {
-            const { found: norm, rowAt, keptPrev } = normalizeUnit(u, raw, was, unitRowAt.get(u));
-            const fresher = !was || (norm.okAt ?? 0) > (was.okAt ?? 0) || (norm.okAt != null && norm.okAt === was.okAt && norm.prs.length > was.prs.length);
-            const errChange = !was?.okAt && !norm.okAt && (norm.error !== was?.error || !sameIssue(norm.authIssue, was?.authIssue));
-            if ((fresher || errChange) && (reqSeq >= (m.fresh ?? 0) || (norm.okAt ?? 0) > (was?.okAt ?? 0))) {
-              setUnit(u, norm, rowAt);
-              if (!keptPrev && !norm.next && !norm.error && !norm.authIssue) m.paged = false;
-              changed.push(u);
-            }
+          const { found: norm, rowAt } = normalizeUnit(u, raw, was, unitRowAt.get(u));
+          const newerRaw = (raw.okAt ?? 0) > (was?.okAt ?? 0);
+          const fresher = !was || (norm.okAt ?? 0) > (was.okAt ?? 0) || (norm.okAt != null && norm.okAt === was.okAt && norm.prs.length > was.prs.length);
+          const errChange = (norm.error !== was?.error || !sameIssue(norm.authIssue, was?.authIssue)) && (raw.okAt ?? 0) >= (was?.okAt ?? 0);
+          if ((fresher || errChange) && (reqSeq >= Math.max(m.fresh ?? 0, m.landed ?? 0) || newerRaw)) {
+            setUnit(u, norm, rowAt);
+            changed.push(u);
           }
         }
         const cur = units.get(u);
-        if (!m.paged && (cur?.prs.length ?? 0) <= PAGE_SIZE && doneAt - Math.max(cur?.okAt ?? 0, m.tried ?? 0) > STALE_MS) stale.push(query);
+        if (doneAt - Math.max(cur?.okAt ?? 0, m.tried ?? 0) > STALE_MS) stale.push(query);
       });
       emit(changed);
       for (const q of stale) readLive(q, acct, false);
@@ -243,7 +229,11 @@ export function pullReads(run: Runner) {
   };
   const track = (spec: string, account?: string | null) => {
     const p = parsePullRead(spec, account), unitKeys = p.queries.map((q) => pullReadKey(q, p.account));
-    if (unitKeys.length > 1 && !views.has(p.key)) views.set(p.key, unitKeys);
+    if (unitKeys.length > 1 && !views.has(p.key)) {
+      views.set(p.key, unitKeys);
+      const m = mergePullUnits(p.key, unitKeys, units, unitRowAt);
+      if (m.found && (m.loaded || m.found.prs.length > 0)) all.set({ ...all.get(), [p.key]: m.found });
+    }
     return p;
   };
   const more = (spec: string, account?: string | null): boolean => {
@@ -332,9 +322,10 @@ function over(old: LivePull, now: LivePull, exactFailed = false): LivePull {
   return { ...old, ...said, checks, failed, running, failedCheckItems };
 }
 
-/** Two reads of one pull request: the newer one's word (updatedAtMs, then readAt tie-break), what it doesn't say from the other. */
-const merged = (a: LivePull, b: LivePull, aAt = 0, bAt = 0) =>
-  (b.updatedAtMs ?? 0) > (a.updatedAtMs ?? 0) || ((b.updatedAtMs ?? 0) === (a.updatedAtMs ?? 0) && bAt > aAt) ? over(a, b) : over(b, a);
+/** Whether `b` is newer than `a` (`updatedAtMs`, then read-time tie-break when both read times are known). */
+const newerRead = (a: LivePull, b: LivePull, aAt = 0, bAt = 0) =>
+  (b.updatedAtMs ?? 0) > (a.updatedAtMs ?? 0) || ((b.updatedAtMs ?? 0) === (a.updatedAtMs ?? 0) && aAt > 0 && bAt > 0 && bAt > aAt);
+const merged = (a: LivePull, b: LivePull, aAt = 0, bAt = 0) => (newerRead(a, b, aAt, bAt) ? over(a, b) : over(b, a));
 
 /**
  * A search's rows read at `foundAt`, each with the newer word on it a chat's read (`chats`) has, as a live folder merges
@@ -347,9 +338,10 @@ export function freshRows(found: PrRow[], foundAt: number | null, chats: Pick<Ro
     for (const pr of row.prs?.prs ?? [])
       ofChat(pr, row.id).forEach((read) => {
         const pull = { ...read, checks: pr.checks?.all ? MARKS[pr.checks.mark] : null };
-        const key = normPullRef(pull.ref, pull.url), was = newer.get(key);
-        newer.set(key, was ? merged(was, pull, chatAt.get(key) ?? 0, at) : pull);
-        chatAt.set(key, Math.max(chatAt.get(key) ?? 0, at));
+        const key = normPullRef(pull.ref, pull.url), was = newer.get(key), wasAt = chatAt.get(key) ?? 0;
+        const take = !was || newerRead(was, pull, wasAt, at);
+        newer.set(key, !was ? pull : take ? over(was, pull) : over(pull, was));
+        chatAt.set(key, take ? at : wasAt);
       });
   }
   const pages = new Map(seen.map((each) => [normPullRef(each.row.ref, each.row.url), each]));
@@ -438,8 +430,11 @@ export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], pref
   const by = new Map<string, LivePull>(), readAt = new Map<string, number>();
   const put = (key: string, pull: LivePull, at: number, addIfNew: boolean) => {
     const was = by.get(key);
-    if (was) (by.set(key, merged(was, pull, readAt.get(key) ?? 0, at)), readAt.set(key, Math.max(readAt.get(key) ?? 0, at)));
-    else if (addIfNew) (by.set(key, pull), readAt.set(key, at));
+    if (was) {
+      const wasAt = readAt.get(key) ?? 0, take = newerRead(was, pull, wasAt, at);
+      by.set(key, take ? over(was, pull) : over(pull, was));
+      readAt.set(key, take ? at : wasAt);
+    } else if (addIfNew) (by.set(key, pull), readAt.set(key, at));
   };
   for (const pr of found) { const p = ofSearch(pr, prefs.filter === "review"); const k = normPullRef(p.ref, p.url); put(k, p, extra?.rowAt?.[k] ?? 0, true); }
   if (!accountScoped) {
