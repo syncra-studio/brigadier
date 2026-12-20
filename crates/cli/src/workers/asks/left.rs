@@ -102,7 +102,9 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     }
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let running = row["background"].as_array().is_some_and(|l| !l.is_empty());
-    if finished && !running && row["archived"].is_null() {
+    // A failed one may be tried again: its build output stays till it's idle past `IDLE`.
+    let retried = row["worker"]["kind"] == "failed" && quiet < IDLE.as_millis() as u64;
+    if finished && !running && !retried && row["archived"].is_null() {
         unbuild(data, wid, &row["items"], quiet < IDLE.as_millis() as u64);
     }
     let idle = finished && row["child"] == true && !running && row["queue"].is_null();
@@ -164,12 +166,18 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
     });
 }
 
-/// Whether its build output may go, by its record: its result says it finished, as one stopped,
-/// failed or waiting for an answer may go on, and nothing waits on it.
+/// Whether its build output may go, by its record: its result says it finished, stopped or failed
+/// (setup runs again if it goes on), not waiting for an answer, and nothing waits on it.
 pub fn ready(data: &Path, wid: &str) -> bool {
     let dir = core::session_dir(data, wid);
+    let ended = |l: &Link| {
+        matches!(
+            l.last["how"].as_str(),
+            Some("finished" | "stopped" | "failed")
+        )
+    };
     matches!(core::session::lifecycle(&dir), (None, Value::Null))
-        && link(data, wid).is_some_and(|l| l.last["how"] == "finished" && is_over(data, wid, &l))
+        && link(data, wid).is_some_and(|l| ended(&l) && is_over(data, wid, &l))
 }
 
 /// Whether the parent's turn that took its result is over: that turn may start a review of it,

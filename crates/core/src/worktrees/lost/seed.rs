@@ -69,6 +69,9 @@ pub(super) const REBUILT: &[&str] = &[
     ".mypy_cache",
     ".ruff_cache",
     ".gradle",
+    ".expo",
+    ".wrangler",
+    "Pods",
 ];
 
 /// Their tools check each file against its sources, so any commit's do: cargo builds the project's
@@ -119,8 +122,8 @@ const BUILD_MANIFESTS: &[&str] = &[
     "pubspec.yaml",
 ];
 
-/// A `target`, `node_modules`, `dist`, `build`, `out`, or `coverage` folder is the tool's only
-/// beside its manifest, else maybe anyone's folder.
+/// A `target`, `node_modules`, `Pods`, `dist`, `build`, `out`, or `coverage` folder is the tool's
+/// only beside its manifest, else maybe anyone's folder.
 pub(super) fn made_by_tool(dir: &Path) -> bool {
     let Some(up) = dir.parent() else {
         return false;
@@ -128,6 +131,7 @@ pub(super) fn made_by_tool(dir: &Path) -> bool {
     match dir.file_name().and_then(|n| n.to_str()) {
         Some("target") => up.join("Cargo.toml").is_file(),
         Some("node_modules") => up.join("package.json").is_file(),
+        Some("Pods") => up.join("Podfile").is_file(),
         Some("dist" | "build" | "out" | "coverage") => {
             BUILD_MANIFESTS.iter().any(|m| up.join(m).is_file())
         }

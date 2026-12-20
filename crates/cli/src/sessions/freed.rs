@@ -59,20 +59,12 @@ pub(super) fn name(data: &Path, id: &str, named: Option<Vec<String>>) -> io::Res
 pub(super) fn archive(data: &Path, id: &str, new: bool) -> Vec<String> {
     let mut stayed = vec![];
     let record = named_at(data, id);
-    // A torn record names none: each then keeps what it would lose.
-    let named: Vec<String> = (fs::read(&record).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
     let all = procs::all();
     let gone = finished(data, id, &all);
     // Each before the one its folder is based on the branch of.
     for wid in gone.iter().rev() {
-        // Its confirm named what it loses; one done since, or later, was never asked about.
-        let guard = match named.contains(wid) {
-            true => Guard::Named,
-            false => Guard::Lossless,
-        };
-        if let Err(e) = one(data, wid, guard, true) {
+        // Its folder goes with its chat's archive, its work kept on its branch, asked about or not.
+        if let Err(e) = one(data, wid, Guard::Named, true) {
             let dir = core::session_dir(data, wid);
             let title =
                 core::load(data, wid).map_or(dir.display().to_string(), |s| core::share::title(&s));
