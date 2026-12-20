@@ -60,8 +60,9 @@ pub(super) fn start(
     let name = f.name.clone();
     let held = held_at_start(data, owner, wid, &reply);
     let added = board::update(&dir, |b| {
-        // Its frame failed while it started (its page server didn't): it goes, as that one's did.
-        if let Some(f) = b.frame(frame).filter(|f| f.state == "failed") {
+        // Its frame failed while it started (its page server didn't), or was stopped (Stop, or
+        // another picked): it goes, as that one's did.
+        if let Some(f) = b.frame(frame).filter(|f| matches!(f.state.as_str(), "failed" | "stopped")) {
             return Err(f.step.clone().unwrap_or_default());
         }
         b.add_agent(wid, "designer", frame, &name, &model);
@@ -131,11 +132,11 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     }
 }
 
-/// A frame whose designer didn't start says why.
+/// A frame whose designer didn't start says why; one stopped meanwhile stays so.
 pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     let dir = core::session_dir(data, owner);
     let _ = board::update(&dir, |b| {
-        if let Some(f) = b.frame_mut(frame) {
+        if let Some(f) = b.frame_mut(frame).filter(|f| f.state != "stopped") {
             (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
         }
         super::designed(b);

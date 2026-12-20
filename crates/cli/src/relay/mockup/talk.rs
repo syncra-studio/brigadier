@@ -5,7 +5,9 @@ use crate::attach::book::present;
 use brigadier_core::board::{self, Board, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Mutex;
 
 /// Whether an agent can still hear: working, between turns or held at its limit.
 fn live(state: &str) -> bool {
@@ -280,6 +282,15 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     });
 }
 
+/// The board's agents whose Stop is under way: till their stopped turns have reported, a Continue
+/// would land in a queue Stop holds, and their stopped end come after it.
+static STOPPING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Whether agent `wid`'s Stop is still under way.
+pub(super) fn stopping(wid: &str) -> bool {
+    STOPPING.lock().unwrap_or_else(|e| e.into_inner()).contains(wid)
+}
+
 /// The user's Stop of the board's agents, as the Agents tab's; once their turns have ended, the
 /// pages in `back` put back as they were when last whole.
 pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>) {
@@ -291,6 +302,7 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
     if ids.is_empty() && back.is_empty() {
         return;
     }
+    STOPPING.lock().unwrap_or_else(|e| e.into_inner()).extend(ids.iter().cloned());
     let (data, session) = (data.to_path_buf(), session.to_string());
     std::thread::spawn(move || {
         let args: Vec<String> = ["workers".into(), session.clone(), "stop".into()]
@@ -302,6 +314,10 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
         {
             eprintln!("brigadierd: board stop: {e}");
         }
+        for w in &ids {
+            let _ = crate::workers::write_ended(&data, w, false);
+        }
+        STOPPING.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| !ids.contains(w));
         super::kept::put_back(&data, &session, &back);
     });
 }

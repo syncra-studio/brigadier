@@ -204,9 +204,18 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
                     (a.state, a.line) = ("stopped".into(), "Stopped".into());
                 }
+                // A whole page its designer was changing, for a comment, goes back to that too.
+                let editing: Vec<String> = (b.agents.iter())
+                    .filter(|a| a.role == "designer" && live.contains(&a.id))
+                    .map(|a| a.frame.clone())
+                    .collect();
                 let mut back = Vec::new();
-                for f in b.frames.iter_mut().filter(|f| f.state == "drawing") {
-                    if f.kind == "built" {
+                for f in b.frames.iter_mut() {
+                    if f.state != "drawing" {
+                        if f.kind == "direction" && f.good && editing.contains(&f.id) {
+                            back.push(f.id.clone());
+                        }
+                    } else if f.kind == "built" {
                         (f.state, f.step) = ("stopped".into(), None);
                     } else if super::designers::halt(f) {
                         back.push(f.id.clone());
@@ -224,6 +233,9 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "continue" => {
                 let frame = frame_of(v)?;
                 let f = b.frame(&frame).ok_or_else(gone)?.clone();
+                if (b.agents.iter()).any(|a| a.frame == frame && talk::stopping(&a.id)) {
+                    return Err("It's still stopping: continue in a moment.".into());
+                }
                 // One stopped while held before its first turn never had its brief: a new one starts.
                 let ran = |w: &String| {
                     core::fold(&core::session_dir(data, w), true).is_ok_and(|f| !f.fold.cids.is_empty())
