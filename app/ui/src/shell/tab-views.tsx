@@ -20,7 +20,6 @@ import { SummarySlot } from "./summary-card";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
-const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
 const LazyMockupsTab = lazy(() => import("../mockup/canvas").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 import { TerminalPanel } from "../terminal/panel";
@@ -130,9 +129,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                   <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                   <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
-                ) : tab.kind === "mockup" ? (
-                  <LazyMockupTab owner={owner} tab={tab} active={tab.id === active} />
-                ) : tab.kind === "mockups" ? (
+                ) : tab.kind === "mockups" || tab.kind === "mockup" ? (
                   <LazyMockupsTab session={owner} active={tab.id === active} />
                 ) : (
                   // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].

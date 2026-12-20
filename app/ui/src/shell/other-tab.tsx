@@ -10,7 +10,6 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { useMockup } from "../mockup/live";
 import { BoardWorking } from "../mockup/board-card";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
@@ -102,9 +101,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const tabsProject = useTabsProject();
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
-  // A mockup by its title, its kind's name till it's read.
-  const mockup = useMockup(owner, tab.kind === "mockup" ? (tab.target ?? "") : "");
-  const name = tab.kind === "note" ? note : tab.kind === "mockup" ? (mockup?.title ? `${TAB_KINDS.mockup.name} · ${mockup.title}` : TAB_KINDS.mockup.name) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tabName(tab);
+  const name = tab.kind === "note" ? note : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab and a page not on the web, none.

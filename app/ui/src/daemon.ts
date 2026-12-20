@@ -6,7 +6,6 @@ import { type ModelPick, pickArgs } from "../../shared/session/model";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setBoard } from "./mockup/board";
-import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
 import { pruneTabs, syncTabs } from "./shell/tab-store";
@@ -239,7 +238,6 @@ export function openThread(id: string): void {
   const kept = left.get(id) ?? null;
   // The kept rows' own, so a send before the snapshot leaves an island (`latest`).
   [before, after, newerLater] = [kept?.before ?? null, kept?.after ?? null, false];
-  showMockups(id);
   setThread({ id, status: "loading" }, kept);
   watch(kept ? reachOf(kept) : reached[id]);
 }
@@ -252,7 +250,6 @@ function applyThread(frame: Record<string, any>): void {
   if (!session || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(reachOf(session));
   threadN = frame.n;
-  if (frame.mockups) setMockups(thread.id, frame.mockups);
   if ("board" in frame) setBoard(thread.id, frame.board);
   if (frame.tabs) syncTabs(thread.id);
   setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
@@ -359,7 +356,6 @@ function onFrame(frame: Record<string, any>): void {
   } else if (thread && frame.re === threadRe) {
     if (!frame.ok) return setThread({ id: thread.id, status: frame.error === "not_found" ? "missing" : "error", error: frame.error });
     const next: Session = frame.session;
-    setMockups(thread.id, frame.session.mockups);
     setBoard(thread.id, frame.session.board ?? null);
     itemAt = new Map(next.items.map((item, at) => [item.id, at]));
     threadN = frame.n;

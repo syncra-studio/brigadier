@@ -54,8 +54,6 @@ declare global {
       /** Offscreen thumbnail capture for a lightweight HTML mockup (mockupCheck.ts). */
       checkMockup(url: string, viewport?: "desktop" | "mobile"): Promise<{ ok: boolean; blank: boolean; fatal: string[]; errors: string[]; png: string | null }>;
       auditPage(req: Record<string, unknown>): Promise<Record<string, unknown>>;
-      captureRect?(rect: { x: number; y: number; width: number; height: number }): Promise<string | null>;
-      mockupPins?: import("../mockup/places").AskPins;
       /** A board frame's live page, by its iframe's name (main's browser/mockupBoard.ts). */
       mockupBoard?: import("../mockup/page").AskPage;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */

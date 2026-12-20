@@ -280,8 +280,6 @@
   /* A mockup's note pin (the old app's --marker, blue) and the stage its frames sit on, a step off the page. */
   --color-mockup-pin: oklch(0.63 0.18 259);
   --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
-  /* A variant's screenshot, on the white a page with no background of its own shows. */
-  --color-mockup-shot: var(--color-web-page);
   /* A device view's hardware (device/frame.tsx, run 20261203-1558-simulator D71): bezel, rim, side buttons, an
      iPhone's earpiece and home button, and the black of an island or a camera's cut-out. */
   --color-device-bezel: #0b0b0c;
@@ -514,13 +512,10 @@
   --spacing-rail-marker-height: 0.625rem;
   --spacing-rail-line: 0.375rem;
   --spacing-rail-line-hover: 1.625rem;
-  /* A mockup's tab (the old app's): a note's pin and the gap from it to the note's box, the box's width and heights,
-     the zoom menu. */
+  /* A note's pin (the old app's), and a note box's width and field height. */
   --spacing-mockup-marker: 1.875rem;
-  --spacing-mockup-marker-gap: 0.75rem;
   --spacing-mockup-note: 18.375rem;
   --spacing-mockup-note-input: 2.75rem;
-  --spacing-mockup-note-edit: 7.5rem;
   --spacing-rail-line-height: 0.125rem;
   --spacing-rail-fade: 2.5rem;
   --spacing-queue-max: 30dvh;
@@ -1475,27 +1470,13 @@
   width: attr(data-width px, auto);
   max-height: min(var(--spacing-command-list), attr(data-room px, var(--spacing-command-list)));
 }
-/* A mockup's pin, at fractions of its frame's width across and down (mockup/pins.tsx). */
-@utility mockup-at {
-  left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100cqw);
-}
-/* A mockup's live page, laid out at its saved picture's size and drawn to fill `device-point-plane`'s box in
-   `device-pips` (mockup/tab.tsx). */
-@utility mockup-page {
-  width: attr(data-width px, 100%);
-  height: attr(data-height px, 100%);
-  max-width: none;
-  transform-origin: 0 0;
-  scale: min(tan(atan2(100cqw, attr(data-width px, 1px))), tan(atan2(100cqh, attr(data-height px, 1px))));
-}
 /* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
    at most 62vh tall: the field and Send stay in view under it. */
 @utility feedback-shot {
   width: min(100% - --spacing(6), 62vw);
   margin-inline: auto;
 }
-/* What draws over a variant's live page, on its frame's box in the window (mockup/frame.tsx). */
+/* What draws over a picked page, on its box in the window (browser/pick-layer.tsx). */
 @utility mockup-over {
   left: attr(data-left px, 0px);
   top: attr(data-top px, 0px);
@@ -1645,7 +1626,7 @@
 @utility capture-banner-title {
   color: white;
 }
-/* A mockup's live phone area (mockup/tab.tsx), a size container its page scales to. */
+/* A device's live phone area (device/native.ts), a size container its page scales to. */
 @utility device-pips {
   container-type: size;
 }

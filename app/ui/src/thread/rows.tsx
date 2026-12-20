@@ -17,7 +17,6 @@ import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
 import { TeamRow } from "../workers/live";
 import { SubagentRow } from "../workers/subagents";
-import { LiveMockupRow } from "../mockup/live";
 import { A2uiRow } from "./a2ui";
 import type { Gap, Line } from "./lines";
 import "./markdown.css";
@@ -54,8 +53,6 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <TeamRow item={props.item} />
       ) : props.item.kind === "childAgent" ? (
         <SubagentRow items={props.batch ?? [props.item]} />
-      ) : props.item.kind === "mockup" ? (
-        <LiveMockupRow {...props.item} />
       ) : props.item.kind === "overnight" ? (
         <OvernightRow item={props.item} />
       ) : props.item.kind === "peer" ? (

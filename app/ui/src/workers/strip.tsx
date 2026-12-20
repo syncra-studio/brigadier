@@ -133,16 +133,14 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
 
 /**
  * One worker: `[g] Name · what it does · 1m 2s · +12 −3`: while it works its call at work, shimmering, else its
- * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A
- * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46]. A `subagent`'s
+ * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A `subagent`'s
  * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here. While its
  * `review` runs it reads "Reviewing · ‹model›" and its X ends the review.
  */
-const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, review: under, lone = false, act, icon, onOpen, busy, subagent = false }) => {
+const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; subagent?: boolean }> = ({ worker, review: under, lone = false, act, subagent = false }) => {
   const { open } = useContext(WorkersPanel);
   const review = reviewer(worker);
-  // A mockup's at work as its record says, as its tab's spinner [mockup-rebuild D7].
-  const working = busy ?? (worker.kind === "working" || Boolean(under));
+  const working = worker.kind === "working" || Boolean(under);
   return (
     <li>
       <div className="flex min-w-0 items-start">
@@ -150,18 +148,18 @@ const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; 
           type="button"
           data-slot="workers-strip-row"
           data-worker-state={worker.kind}
-          onClick={() => (onOpen ? onOpen() : open(worker.id))}
+          onClick={() => open(worker.id)}
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
-            {icon ?? <WorkerGlyph id={worker.id} outline={subagent} className="size-4 shrink-0" />}
+            <WorkerGlyph id={worker.id} outline={subagent} className="size-4 shrink-0" />
             {(subagent || review) && (
               <>
                 <span className={cx("shrink-0 text-tool-box-text", lone && BRIGHTENS)}>{subagent ? "Subagent" : "Review"}</span>
                 <span aria-hidden className="text-row-object">·</span>
               </>
             )}
-            <span className={cx(onOpen ? "max-w-1/2" : "max-w-1/3", "shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
+            <span className={cx("max-w-1/3 shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
             {worker.repos?.length ? (
               <>
                 <span aria-hidden className="text-row-object">·</span>
@@ -172,17 +170,12 @@ const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; 
             <span className={cx("min-w-0 flex-1 truncate", working ? "shimmer" : cx("text-row-foreground", lone && BRIGHTENS))}>
               {under ? reviewingWords(under) : working ? (worker.now ?? worker.word) : worker.word}
             </span>
-            {!onOpen && <RowTime worker={worker} />}
-            {!onOpen && (worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
+            <RowTime worker={worker} />
+            {(worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
           </span>
         </button>
         {/* Level with the first line, however many lines the row has. */}
         <span className="flex h-8 shrink-0 items-center">
-          {onOpen && (
-            <Button size="xs" variant="ghost" data-slot="mockup-strip-open" onClick={onOpen} className="text-row-foreground hover:text-foreground">
-              Open
-            </Button>
-          )}
           {!subagent && <WorkerControls worker={worker} review={under} act={act} />}
         </span>
       </div>

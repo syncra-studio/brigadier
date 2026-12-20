@@ -149,17 +149,6 @@ export function installMockupCheck(): void {
   handleFromApp("brigadier:mockup-check", (_event, url: string, viewport?: Viewport) =>
     check(String(url), viewport === "mobile" ? "mobile" : "desktop"),
   );
-  handleFromApp(
-    "brigadier:capture-rect",
-    async (event, rect: { x: number; y: number; width: number; height: number }) => {
-      const x = Math.max(0, Math.round(Number(rect?.x) || 0));
-      const y = Math.max(0, Math.round(Number(rect?.y) || 0));
-      const width = Math.max(1, Math.round(Number(rect?.width) || 0));
-      const height = Math.max(1, Math.round(Number(rect?.height) || 0));
-      const shot = await event.sender.capturePage({ x, y, width, height });
-      return shot.isEmpty() ? null : shot.toPNG().toString("base64");
-    },
-  );
 }
 
 /** The files an HTML option may load from beside it, as `brigadier mockup` copies them into its `assets/` (relay/mockup/mod.rs). */
