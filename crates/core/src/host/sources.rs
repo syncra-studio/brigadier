@@ -159,13 +159,34 @@ pub(super) fn github_pick_host(raw: &str) -> Option<&str> {
     }
 }
 
-/// First runnable signed-in login for `(forge, host)` from the shared source list.
-pub fn host_login(data: &Path, forge: &str, host: &str) -> Option<String> {
-    let want = Forge::parse(forge)?;
-    list(data)
-        .into_iter()
-        .find(|s| s.forge == want && s.host.eq_ignore_ascii_case(host))
-        .map(|s| s.login)
+/// The runnable signed-in login on `(forge, host)` matching `selected` (`forge:host:login`,
+/// `forge:login`, or bare `login`), or the sole runnable login on `(forge, host)` when `selected`
+/// is `None`. Never defaults to the first of several logins or replaces an unavailable selection.
+pub fn account_for_host(
+    data: &Path,
+    forge: &str,
+    host: &str,
+    selected: Option<&str>,
+) -> Option<String> {
+    let want_forge = Forge::parse(forge)?;
+    let host = host.trim();
+    if host.is_empty() {
+        return None;
+    }
+    let want_login = match selected {
+        Some(raw) => Some(login_for_host(raw, forge, host)?),
+        None => None,
+    };
+    let mut found = Vec::new();
+    push_forge(data, want_forge, Some(host), &mut found);
+    match want_login {
+        Some(want) => found
+            .into_iter()
+            .find(|src| src.login.eq_ignore_ascii_case(want))
+            .map(|src| src.login),
+        None if found.len() == 1 => found.into_iter().next().map(|src| src.login),
+        None => None,
+    }
 }
 
 fn ordered_hosts(mut hosts: Vec<String>, primary: &str) -> Vec<String> {
@@ -178,82 +199,105 @@ fn ordered_hosts(mut hosts: Vec<String>, primary: &str) -> Vec<String> {
     hosts
 }
 
-/// Every runnable signed-in forge account, honoring each CLI's actual host and user support.
-/// Both `host @ scopes` and `host @ search` derive from this list.
-pub(super) fn list(data: &Path) -> Vec<AccountSource> {
-    let mut out: Vec<AccountSource> = Vec::new();
-    let has = |out: &[AccountSource], forge: Forge, host: &str, login: &str| {
-        out.iter().any(|s| {
-            s.forge == forge
-                && s.host.eq_ignore_ascii_case(host)
-                && s.login.eq_ignore_ascii_case(login)
-        })
-    };
+fn has_source(out: &[AccountSource], forge: Forge, host: &str, login: &str) -> bool {
+    out.iter().any(|s| {
+        s.forge == forge && s.host.eq_ignore_ascii_case(host) && s.login.eq_ignore_ascii_case(login)
+    })
+}
 
-    if let Some(cli) = find_cli("gh") {
-        for host in ordered_hosts(accounts::hosts(&accounts::GH), super::github::HOST) {
-            for login in accounts::logins(&accounts::GH, &host) {
-                if !has(&out, Forge::GitHub, &host, &login) {
+fn push_forge(data: &Path, forge: Forge, only_host: Option<&str>, out: &mut Vec<AccountSource>) {
+    match forge {
+        Forge::GitHub => {
+            let Some(cli) = find_cli("gh") else {
+                return;
+            };
+            let hosts = match only_host {
+                Some(host) => vec![host.to_ascii_lowercase()],
+                None => ordered_hosts(accounts::hosts(&accounts::GH), super::github::HOST),
+            };
+            for host in hosts {
+                for login in accounts::logins(&accounts::GH, &host) {
+                    if !has_source(out, Forge::GitHub, &host, &login) {
+                        out.push(AccountSource {
+                            forge: Forge::GitHub,
+                            host: host.clone(),
+                            login,
+                            kind: SourceKind::GitHub { cli: cli.clone() },
+                        });
+                    }
+                }
+            }
+        }
+        Forge::GitLab => {
+            // `glab api --hostname <host>` authenticates as that host's single active account.
+            if find_cli("glab").is_none() {
+                return;
+            }
+            let hosts = match only_host {
+                Some(host) => vec![host.to_ascii_lowercase()],
+                None => ordered_hosts(accounts::hosts(&accounts::GLAB), "gitlab.com"),
+            };
+            for host in hosts {
+                if let Some(login) = accounts::logins(&accounts::GLAB, &host).into_iter().next()
+                    && !has_source(out, Forge::GitLab, &host, &login)
+                {
                     out.push(AccountSource {
-                        forge: Forge::GitHub,
-                        host: host.clone(),
+                        forge: Forge::GitLab,
+                        host,
                         login,
-                        kind: SourceKind::GitHub { cli: cli.clone() },
+                        kind: SourceKind::GitLab,
                     });
                 }
             }
         }
-    }
-
-    // `glab api --hostname <host>` authenticates as that host's single active account.
-    if find_cli("glab").is_some() {
-        for host in ordered_hosts(accounts::hosts(&accounts::GLAB), "gitlab.com") {
-            if let Some(login) = accounts::logins(&accounts::GLAB, &host).into_iter().next()
-                && !has(&out, Forge::GitLab, &host, &login)
+        Forge::Bitbucket => {
+            for acc in bitbucket_auth::accounts(data) {
+                let login = acc.login.trim().to_string();
+                if login.is_empty() {
+                    continue;
+                }
+                let host = match acc.host.trim() {
+                    "" => bitbucket_auth::HOST.to_string(),
+                    h => h.to_ascii_lowercase(),
+                };
+                if only_host.is_some_and(|want| !host.eq_ignore_ascii_case(want)) {
+                    continue;
+                }
+                if !has_source(out, Forge::Bitbucket, &host, &login) {
+                    out.push(AccountSource {
+                        forge: Forge::Bitbucket,
+                        host,
+                        login,
+                        kind: SourceKind::BitbucketToken(Box::new(acc)),
+                    });
+                }
+            }
+            // `bkt api` takes no host or user flag, so only its active Bitbucket Cloud login is runnable.
+            if only_host.is_none_or(|want| want.eq_ignore_ascii_case(bitbucket_auth::HOST))
+                && let Some(cli) = find_cli("bkt")
+                && let Some(login) = accounts::logins(&accounts::BKT, bitbucket_auth::HOST)
+                    .into_iter()
+                    .next()
+                && !has_source(out, Forge::Bitbucket, bitbucket_auth::HOST, &login)
             {
                 out.push(AccountSource {
-                    forge: Forge::GitLab,
-                    host,
+                    forge: Forge::Bitbucket,
+                    host: bitbucket_auth::HOST.into(),
                     login,
-                    kind: SourceKind::GitLab,
+                    kind: SourceKind::BitbucketBkt { cli },
                 });
             }
         }
     }
+}
 
-    for acc in bitbucket_auth::accounts(data) {
-        let login = acc.login.trim().to_string();
-        if login.is_empty() {
-            continue;
-        }
-        let host = match acc.host.trim() {
-            "" => bitbucket_auth::HOST.to_string(),
-            h => h.to_ascii_lowercase(),
-        };
-        if !has(&out, Forge::Bitbucket, &host, &login) {
-            out.push(AccountSource {
-                forge: Forge::Bitbucket,
-                host,
-                login,
-                kind: SourceKind::BitbucketToken(Box::new(acc)),
-            });
-        }
+/// Every runnable signed-in forge account, honoring each CLI's actual host and user support.
+/// Both `host @ scopes` and `host @ search` derive from this list.
+pub(super) fn list(data: &Path) -> Vec<AccountSource> {
+    let mut out = Vec::new();
+    for forge in [Forge::GitHub, Forge::GitLab, Forge::Bitbucket] {
+        push_forge(data, forge, None, &mut out);
     }
-    // `bkt api` takes no host or user flag, so only its active Bitbucket Cloud login is runnable.
-    if let Some(cli) = find_cli("bkt")
-        && let Some(login) = accounts::logins(&accounts::BKT, bitbucket_auth::HOST)
-            .into_iter()
-            .next()
-        && !has(&out, Forge::Bitbucket, bitbucket_auth::HOST, &login)
-    {
-        out.push(AccountSource {
-            forge: Forge::Bitbucket,
-            host: bitbucket_auth::HOST.into(),
-            login,
-            kind: SourceKind::BitbucketBkt { cli },
-        });
-    }
-
     out
 }
 
@@ -297,11 +341,21 @@ pub(super) fn resolve_search(
     account: Option<&str>,
     only: &mut String,
 ) -> Result<BTreeMap<String, ResolvedSource>, String> {
-    let all = list(data);
     let selected: Vec<AccountSource> = match account {
         Some(raw) => {
             let sel = parse_selector(raw);
-            let matched: Vec<AccountSource> = all
+            let mut candidates = Vec::new();
+            match sel {
+                Selector::Exact { forge, host, .. } => {
+                    push_forge(data, forge, Some(host), &mut candidates);
+                }
+                Selector::ForgeLogin { forge, .. } => {
+                    push_forge(data, forge, None, &mut candidates);
+                }
+                Selector::Bare(_) => candidates = list(data),
+                Selector::Invalid => {}
+            }
+            let matched: Vec<AccountSource> = candidates
                 .into_iter()
                 .filter(|src| match sel {
                     Selector::Exact { forge, host, login } => {
@@ -331,7 +385,7 @@ pub(super) fn resolve_search(
             }
             matched
         }
-        None => all,
+        None => list(data),
     };
 
     let mut sources: BTreeMap<String, ResolvedSource> = BTreeMap::new();
