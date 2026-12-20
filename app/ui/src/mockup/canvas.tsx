@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { Board, BoardFrame } from "../../../shared/mockup";
 import { cx } from "../components/cx";
 import { Comment, Cursor, Expand, HandRaised, Minus, Plus } from "../icons";
-import { BoardSession, boardOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
+import { BoardSession, boardOf, dimmed, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import {
   animateCam,
   attach,
@@ -32,9 +32,11 @@ import { follow, worldRect } from "./motion";
 import { chainAt, type Spot } from "./page";
 import { PlayLayer } from "./play";
 
-/** Every frame in view, labels too. */
+/** Every frame in view, labels too; once a direction is picked, it and its build beside it. */
 export function fit(board: Board | null, animate = true) {
   if (!board?.frames.length) return;
+  const chosen = board.frames.find((f) => f.id === board.picked);
+  if (chosen) return void animateCam(camFor({ x: chosen.x, y: chosen.y - 60, w: chosen.w * 2 + 120, h: chosen.h + 60 }, 40, 1), animate ? 600 : 1);
   const x = Math.min(...board.frames.map((f) => f.x));
   const y = Math.min(...board.frames.map((f) => f.y)) - 60;
   const w = Math.max(...board.frames.map((f) => f.x + f.w)) - x;
@@ -51,7 +53,7 @@ function zoomTo100() {
 type Hit = { frame: BoardFrame; at: [number, number] };
 function frameAt(board: Board | null, cx: number, cy: number): Hit | null {
   const w = clientToWorld(cx, cy);
-  const f = board?.frames.findLast((each) => w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
+  const f = board?.frames.findLast((each) => !dimmed(board, each.id) && w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
   return f ? { frame: f, at: [w.x - f.x, w.y - f.y] } : null;
 }
 /** The named things under a point, outermost first, without the page's own full-size wrappers. */
@@ -106,8 +108,13 @@ function Cursors() {
             <path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z" />
           </svg>
           <span className="agent-pill">
-            {a.name} · {a.model}
+            {a.model ? `${a.name} · ${a.model}` : a.name}
           </span>
+          {a.state === "working" && a.line && (
+            <span className="agent-line">
+              <span className="shimmer">{a.line}</span>
+            </span>
+          )}
         </div>
       ))}
     </>
@@ -209,6 +216,17 @@ function Canvas({ active }: { active: boolean }) {
     fitted.current = true;
     fit(boardOf(session), false);
   }, [ids, session, active]);
+  // Build this: the others dim and drop out of the selection, and the camera flies to the pick and its build.
+  const chosen = useBoard((board) => board?.picked ?? "");
+  const shownPick = useRef(chosen);
+  useEffect(() => {
+    if (!active || shownPick.current === chosen) return;
+    shownPick.current = chosen;
+    const board = boardOf(session);
+    setHover(null);
+    setView(session, (view) => ({ selection: view.selection.filter((chip) => !dimmed(board, chip.frame)), hover: view.hover && dimmed(board, view.hover.frame) ? null : view.hover }));
+    fit(board);
+  }, [chosen, session, active]);
   // A frame played: it grows from where it sits on the canvas.
   useLayoutEffect(() => {
     if (!play) return;
@@ -349,7 +367,7 @@ function Canvas({ active }: { active: boolean }) {
   const picked = (chip: Chip) => selection.some((each) => each.frame === chip.frame && each.selector === chip.selector);
 
   return (
-    <div className="absolute inset-0 overflow-hidden">
+    <div className="absolute inset-0 overflow-clip">
       <div
         ref={stage}
         className={cx("board-stage absolute inset-0 bg-mockup-stage", pan && (dragging ? "cursor-grabbing" : "cursor-grab"), tool === "comment" && !pan && "cursor-crosshair")}
@@ -367,7 +385,7 @@ function Canvas({ active }: { active: boolean }) {
               <FrameView key={id} id={id} />
             ))}
         </div>
-        <div ref={overlay} className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div ref={overlay} className="pointer-events-none absolute inset-0 overflow-clip">
           {hover && !picked(hover.chip) && <Outline key={`${hover.rect.x},${hover.rect.y},${hover.rect.w},${hover.rect.h}`} rect={() => hover.rect} kind="hover" />}
           {hoverChip && <ChipOutline key={`h:${hoverChip.frame}:${hoverChip.selector}`} chip={hoverChip} kind="hover" />}
           {selection.map((chip) => (

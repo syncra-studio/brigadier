@@ -4566,6 +4566,8 @@
 }
 .frame-dim {
   opacity: 0.35;
+  pointer-events: none;
+  transition: opacity 400ms ease-out;
 }
 .frame-slide {
   animation: frame-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -4582,9 +4584,15 @@
   border-radius: 6px;
   overflow: hidden;
 }
+/* A frame with nothing to show yet: the app's background, the quiet making look over it, its agent's colour around. */
 .frame-idle {
-  outline: calc(1.5px * var(--inv)) dashed color-mix(in srgb, var(--group) 55%, transparent);
-  background: color-mix(in srgb, var(--color-background) 40%, transparent);
+  background: var(--color-background);
+  box-shadow: 0 0 0 calc(1px * var(--inv)) color-mix(in srgb, var(--group) 45%, transparent);
+}
+.frame-making {
+  position: absolute;
+  inset: 0;
+  background-size: calc(12px * var(--inv)) calc(12px * var(--inv));
 }
 .frame-live {
   background: var(--color-background);
@@ -4607,6 +4615,10 @@
   contain: layout paint;
   object-fit: cover;
   object-position: top;
+  transition: opacity 300ms;
+  &[data-hidden] {
+    opacity: 0;
+  }
 }
 .frame-fail {
   position: absolute;
@@ -4625,15 +4637,43 @@
   white-space: nowrap;
   font-size: 11px;
   line-height: 16px;
-  & > div {
-    width: calc(var(--fw) * var(--z));
+}
+/* The header row is the frame's width on screen; as it narrows it drops whole items, never cutting words. */
+.frame-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  width: calc(var(--fw) * var(--z));
+  overflow: hidden;
+  container-type: inline-size;
+  & > * {
+    flex-shrink: 0;
+  }
+  /* The name gives way last, when nothing else is left to drop. */
+  & > .frame-name {
+    flex-shrink: 1;
   }
 }
-.frame-name,
-.frame-btn {
-  flex-shrink: 0;
+@container (width < 560px) {
+  .frame-row > .frame-level {
+    display: none;
+  }
+}
+@container (width < 250px) {
+  .frame-row .frame-word {
+    display: none;
+  }
+}
+@container (width < 220px) {
+  .frame-row > :is(.frame-state, .frame-play) {
+    display: none;
+  }
 }
 .frame-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--color-muted-foreground);
   cursor: default;
   &:hover {
@@ -4660,6 +4700,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   height: 20px;
   min-width: 20px;
   padding: 0 6px;
@@ -4739,6 +4780,23 @@
   box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
 }
 
+/* What the agent is doing now, under its name. */
+.agent-line {
+  position: absolute;
+  left: 14px;
+  top: 40px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--color-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
 /* Flashes, scan lines and wipes */
 .fx-flash-box {
   position: absolute;
@@ -4784,10 +4842,18 @@
   border-color: var(--group);
   box-shadow: 0 0 18px 2px color-mix(in srgb, var(--group) 50%, transparent);
 }
+/* An effect stays inside its frame (engine.ts writes the frame's edges), its label inside its box. */
+.fx-flash,
+.fx-wipe {
+  clip-path: inset(attr(data-ct px, -100vmax) attr(data-cr px, -100vmax) attr(data-cb px, -100vmax) attr(data-cl px, -100vmax));
+}
 .fx-gen {
   position: absolute;
-  left: -3px;
-  bottom: calc(100% + 6px);
+  left: 6px;
+  top: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 1px 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--group) 22%, var(--color-card));
@@ -4928,18 +4994,34 @@
   color: white;
   background: var(--color-ring);
 }
+/* The minichat's place: bottom centre, moved by where it was dragged. */
+.minichat-place {
+  inset-inline: 0;
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  translate: attr(data-x px, 0px) attr(data-y px, 0px);
+}
 .minichat-card {
   width: 32rem;
-  max-width: calc(100% - 8rem);
+  max-width: calc(100% - 2rem);
+  max-height: calc(100vh - 10rem);
   box-shadow: var(--shadow-mockup-control);
 }
-.minichat-fold {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 300ms ease-out;
-  &[data-open] {
-    grid-template-rows: 1fr;
+.minichat-circle {
+  box-shadow: var(--shadow-mockup-control);
+  &:active {
+    cursor: grabbing;
   }
+}
+.minichat-working {
+  box-shadow: inset 0 0 0 2px var(--color-ring);
+}
+.minichat-log-tall {
+  max-height: min(28rem, 50vh);
+}
+.minichat-log[data-cut] {
+  mask-image: linear-gradient(to bottom, transparent, black 1.5rem);
 }
 .board-link {
   text-decoration-color: color-mix(in srgb, var(--color-link) 40%, transparent);
@@ -4976,27 +5058,6 @@
   border-radius: 3px;
   &[data-drawing] {
     outline: 1px solid var(--group);
-  }
-  & > span:nth-child(7n + 1) {
-    width: 60%;
-  }
-  & > span:nth-child(7n + 2) {
-    width: 90%;
-  }
-  & > span:nth-child(7n + 3) {
-    width: 75%;
-  }
-  & > span:nth-child(7n + 4) {
-    width: 85%;
-  }
-  & > span:nth-child(7n + 5) {
-    width: 70%;
-  }
-  & > span:nth-child(7n + 6) {
-    width: 80%;
-  }
-  & > span:nth-child(7n) {
-    width: 50%;
   }
 }
 

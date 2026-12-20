@@ -20,6 +20,7 @@ import {
   $setSelection,
   COMMAND_PRIORITY_HIGH,
   DecoratorNode,
+  KEY_BACKSPACE_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
@@ -249,6 +250,21 @@ function Picks({ ref, onChange, onSubmit }: { ref: Ref<FieldHandle>; onChange: (
             if (!event || event.shiftKey || event.isComposing) return false;
             event.preventDefault();
             onSubmit();
+            return true;
+          },
+          COMMAND_PRIORITY_HIGH,
+        ),
+        // Backspace right after a chip takes the chip, not only the space put in after it.
+        editor.registerCommand(
+          KEY_BACKSPACE_COMMAND,
+          (event) => {
+            const at = $getSelection();
+            if (!$isRangeSelection(at) || !at.isCollapsed() || at.anchor.offset !== 1) return false;
+            const text = at.anchor.getNode();
+            const chip = text.getPreviousSibling();
+            if (!$isTextNode(text) || !text.getTextContent().startsWith(" ") || !$isElNode(chip)) return false;
+            event.preventDefault();
+            $drop(chip);
             return true;
           },
           COMMAND_PRIORITY_HIGH,

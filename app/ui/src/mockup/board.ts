@@ -2,7 +2,7 @@
 // holds: its tool, the picks, play, the open comparison and a comment being written.
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-import type { Board, BoardEl, BoardFrame } from "../../../shared/mockup";
+import type { Board, BoardAgent, BoardEl, BoardFrame } from "../../../shared/mockup";
 
 /** A picked thing of a frame's page; an empty selector is the whole frame. */
 export type Chip = BoardEl;
@@ -18,15 +18,53 @@ export type View = {
   play: { frame: string; device: Device; pick: boolean; key: number } | null;
   /** The finding whose comparison is open. */
   compare: number | null;
-  minichatOpen: boolean;
+  /** The minichat's size and where it was dragged to, from its home at the bottom centre; kept per session. */
+  minichat: Minichat;
+  /** Its size in play, a circle each time play opens. */
+  playChat: MinichatSize;
+  /** The newest chat line seen open: the circle counts the ones after it. */
+  seenChat: number;
   /** A comment pin placed and being written. */
   draft: { frame: string; x: number; y: number; el: Chip | null } | null;
   /** Frames whose page's server is gone: they show their picture. */
   gone: Record<string, boolean>;
+  /** Frames whose page shows an error instead of itself: they wait, quietly, for its fix. */
+  broken: Record<string, boolean>;
   /** Frames loaded again, for a page that changed without reloading itself. */
   reloads: Record<string, number>;
 };
-const fresh = (): View => ({ tool: "select", selection: [], hover: null, play: null, compare: null, minichatOpen: true, draft: null, gone: {}, reloads: {} });
+export type MinichatSize = "circle" | "card" | "tall";
+export type Minichat = { size: MinichatSize; x: number; y: number };
+const kept = (session: string) => `board.minichat.${session}`;
+function keptMinichat(session: string): Minichat {
+  try {
+    const was = JSON.parse(localStorage.getItem(kept(session)) ?? "null") as Minichat | null;
+    if (was && ["circle", "card", "tall"].includes(was.size) && Number.isFinite(was.x) && Number.isFinite(was.y)) return was;
+  } catch {}
+  return { size: "card", x: 0, y: 0 };
+}
+/** The minichat's size and place, kept for next time. */
+export function setMinichat(session: string, change: Partial<Minichat>) {
+  const view = viewOf(session);
+  if (view.play && change.size) setView(session, { playChat: change.size });
+  const next = { ...view.minichat, ...(view.play ? { ...change, size: view.minichat.size } : change) };
+  localStorage.setItem(kept(session), JSON.stringify(next));
+  setView(session, { minichat: next });
+}
+const fresh = (session: string): View => ({
+  tool: "select",
+  selection: [],
+  hover: null,
+  play: null,
+  compare: null,
+  minichat: keptMinichat(session),
+  playChat: "circle",
+  seenChat: 0,
+  draft: null,
+  gone: {},
+  broken: {},
+  reloads: {},
+});
 
 const boards = new Map<string, Board | null>();
 const views = new Map<string, View>();
@@ -34,16 +72,27 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
+/** The builder's stand-in, from the pick until the real one joins the board: the Built frame is never still. */
+export const standIn = (agent: BoardAgent) => agent.id.startsWith("stand-in:");
+function staffed(board: Board | null): Board | null {
+  const made = board?.phase === "building" && board.frames.find((f) => f.kind === "built" && f.state === "drawing");
+  if (!made || board.agents.some((a) => a.role === "builder")) return board;
+  const color = board.agents.find((a) => a.frame === board.picked)?.color ?? "blue";
+  return { ...board, agents: [...board.agents, { id: `stand-in:${board.session}`, role: "builder", frame: made.id, name: "Builder", model: "", color, state: "working", line: made.step ?? "" }] };
+}
+
+const pushed = new Map<string, Board | null>();
 /** Rust's push: a board, or null once there's none. Undefined is a frame that didn't carry one. */
 export function setBoard(session: string, board: Board | null | undefined): void {
-  if (board === undefined || boards.get(session) === board) return;
-  boards.set(session, board);
+  if (board === undefined || pushed.get(session) === board) return;
+  pushed.set(session, board);
+  boards.set(session, staffed(board));
   notify();
 }
 export const boardOf = (session: string): Board | null => boards.get(session) ?? null;
 export function viewOf(session: string): View {
   let view = views.get(session);
-  if (!view) views.set(session, (view = fresh()));
+  if (!view) views.set(session, (view = fresh(session)));
   return view;
 }
 export function setView(session: string, change: Partial<View> | ((view: View) => Partial<View>)): void {
@@ -94,3 +143,6 @@ export function pickEl(session: string, chip: Chip | null, how: PickHow) {
   }));
   pickOnly(session, chip, how);
 }
+
+/** Once a direction is picked, the others are dimmed: not picked, outlined or hovered. */
+export const dimmed = (board: Board | null, id: string) => !!board?.picked && id !== board.picked && board.frames.find((f) => f.id === id)?.kind === "direction";

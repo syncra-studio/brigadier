@@ -84,8 +84,15 @@ export function animateCam(to: Cam, dur = 220, ease = easeOutCubic) {
 export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
   const s = stageRect();
   const left = 64;
-  const bottom = 96;
-  const top = 44;
+  let bottom = 56;
+  let top = 44;
+  // Room for the minichat where it is now, at the edge it sits nearer, up to 45% of the stage.
+  const chat = stage?.parentElement?.querySelector("[data-minichat]")?.firstElementChild?.getBoundingClientRect();
+  if (chat?.height) {
+    const room = (px: number) => Math.min(s.height * 0.45, px + 12);
+    if (chat.top + chat.height / 2 > s.top + s.height / 2) bottom = Math.max(bottom, room(s.bottom - chat.top));
+    else top = Math.max(top, room(chat.bottom - s.top));
+  }
   const w = s.width - left - pad * 2;
   const h = s.height - bottom - top - pad * 2;
   const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
@@ -263,11 +270,15 @@ export function cursorOf(agent: string): Cursor {
 onTick((now) => cursors.forEach((cursor) => cursor.tick(now)));
 
 // ---------- flashes, wipes, scan lines ----------
-type Fx = { el: HTMLElement; rect: () => Rect; tick: (now: number) => boolean };
+/** `clip` is the frame it belongs to: nothing of it draws outside. */
+type Fx = { el: HTMLElement; rect: () => Rect; clip: () => Rect | null; tick: (now: number) => boolean };
 const effects = new Set<Fx>();
 onTick((now) => {
   for (const fx of effects) {
-    put(fx.el, placeOf(fx.rect()));
+    const r = placeOf(fx.rect());
+    const c = fx.clip();
+    const f = c ? placeOf(c) : null;
+    put(fx.el, f ? { ...r, ct: f.y - r.y, cr: r.x + r.w - f.x - f.w, cb: r.y + r.h - f.y - f.h, cl: f.x - r.x } : r);
     if (!fx.tick(now)) {
       fx.el.remove();
       effects.delete(fx);
@@ -287,7 +298,7 @@ function made(className: string, color: string, parent: HTMLElement) {
 }
 
 /** A box in the agent's colour shrinks in from +35px to +5px over 200ms, holds, fades 300ms; a read sweeps a scan line. */
-export function flash(rect: () => Rect, color: string, kind: "read" | "write"): Promise<void> {
+export function flash(rect: () => Rect, color: string, kind: "read" | "write", clip: () => Rect | null = () => null): Promise<void> {
   if (!overlay) return Promise.resolve();
   const el = made("fx-flash board-place", color, overlay);
   const box = made("fx-flash-box", color, el);
@@ -298,6 +309,7 @@ export function flash(rect: () => Rect, color: string, kind: "read" | "write"): 
     effects.add({
       el,
       rect,
+      clip,
       tick: (now) => {
         const t = now - t0;
         put(box, { off: 35 - 30 * easeOutCubic(Math.min(1, t / 200)) });
@@ -315,7 +327,7 @@ export function flash(rect: () => Rect, color: string, kind: "read" | "write"): 
  * A dashed box wipes open from the top-left over 520ms, then breathes with a "Generating: name" label until `close`,
  * which flashes it done (0.9s) and fades it.
  */
-export function wipe(rect: () => Rect, color: string, label?: string): { close: () => void } {
+export function wipe(rect: () => Rect, color: string, label?: string, clip: () => Rect | null = () => null): { close: () => void } {
   if (!overlay) return { close: () => {} };
   const el = made("fx-wipe board-place", color, overlay);
   const box = made("fx-wipe-box", color, el);
@@ -325,6 +337,7 @@ export function wipe(rect: () => Rect, color: string, label?: string): { close: 
   effects.add({
     el,
     rect,
+    clip,
     tick: (now) => {
       const t = Math.min(1, (now - t0) / 520);
       put(box, { e: easeOutCubic(t) });

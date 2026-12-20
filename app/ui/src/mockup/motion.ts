@@ -2,7 +2,7 @@
 // there with a write flash; the step Rust pushed shows as "Generating: <step>"; a look shows as a read scan.
 import type { Board, BoardFrame, BoardPin } from "../../../shared/mockup";
 import { boardOf, onBoards, setView, viewOf, type Chip } from "./board";
-import { cursorOf, flash, wipe, type Rect } from "./engine";
+import { cam, cursorOf, flash, wipe, type Rect } from "./engine";
 import { seenRect, watchPage, type Spot } from "./page";
 
 /** A frame's thing in world places: its page's rect moved by the frame's place. */
@@ -21,6 +21,15 @@ export function pinPoint(board: Board, pin: Pick<BoardPin, "frame" | "x" | "y">)
 
 /** Where a cursor rests on a thing: a little in from its top-left, as a hand would. */
 const spot = (r: Rect) => ({ x: r.x + Math.min(r.w * 0.3, 90), y: r.y + Math.min(r.h * 0.45, 30) });
+/** The rightmost place a cursor rests on a frame with its name and line still inside it, at this zoom. */
+const rightmost = (f: BoardFrame) => f.x + Math.max(48, f.w - 290 / cam.z);
+/** A page's rect kept inside its frame, at least `min` tall. */
+function inside(r: Rect, f: BoardFrame, min = 0): Rect {
+  const x = Math.max(8, Math.min(r.x, f.w - 48));
+  const y = Math.max(8, Math.min(r.y, f.h - Math.max(min, 48)));
+  return { x, y, w: Math.max(40, Math.min(r.x + r.w, f.w - 8) - x), h: Math.max(min, Math.min(r.y + r.h, f.h - 8) - y) };
+}
+const frameRect = (f: BoardFrame): Rect => ({ x: f.x, y: f.y, w: f.w, h: f.h });
 
 type Followed = {
   url: string;
@@ -53,20 +62,21 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
     const agent = board && drawer(board, frame.id);
     for (const { rect } of spots) {
       const [x, y, w, h] = rect;
-      if (y > frame.h || x > frame.w) continue;
+      if (y > frame.h || x > frame.w || y + h < 0) continue;
       seen.lowest = Math.max(seen.lowest, Math.min(frame.h, y + h));
       seen.since = seen.since ? union(seen.since, { x, y, w, h }) : { x, y, w, h };
     }
     if (!agent || !spots.length) return;
     // The deepest last change is where the hand was; the rest flash with it.
-    const last = spots.at(-1)!.rect;
-    const target = { x: frame.x + last[0], y: frame.y + last[1], w: last[2], h: last[3] };
+    const last = inside({ x: spots.at(-1)!.rect[0], y: spots.at(-1)!.rect[1], w: spots.at(-1)!.rect[2], h: spots.at(-1)!.rect[3] }, frame);
+    const target = { x: frame.x + last.x, y: frame.y + last.y, w: last.w, h: last.h };
     const cursor = cursorOf(agent.id);
     const to = spot(target);
-    void cursor.moveTo(to.x, to.y).then(() => cursor.squish());
+    void cursor.moveTo(Math.min(to.x, rightmost(frame)), to.y).then(() => cursor.squish());
     for (const { rect } of spots.slice(-3)) {
       const [x, y, w, h] = rect;
-      void flash(() => ({ x: (frameOf(frame.id)?.x ?? frame.x) + x, y: (frameOf(frame.id)?.y ?? frame.y) + y, w, h }), agent.color, "write");
+      const f = () => frameOf(frame.id) ?? frame;
+      void flash(() => ({ x: f().x + x, y: f().y + y, w, h }), agent.color, "write", () => frameRect(f()));
     }
   };
 
@@ -77,14 +87,17 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
   const start = (frame: BoardFrame) => {
     frames.get(frame.id)?.close?.();
     retry(frame.id);
-    const seen: Followed = { url: frame.url, step: null, close: null, since: null, lowest: 0, lookedAt: frame.lookedAt ?? null, at: frame.at, changedAt: 0 };
+    const was = frames.get(frame.id);
+    const seen: Followed = { url: frame.url, step: null, close: null, since: null, lowest: was?.lowest ?? 0, lookedAt: frame.lookedAt ?? null, at: frame.at, changedAt: 0 };
     frames.set(frame.id, seen);
+    if (!frame.url) return;
     watchPage(
       session,
       frame.id,
       () => wanted(frame.id),
-      ({ changed: spots, gone }) => {
+      ({ changed: spots, gone, broken }) => {
         if (viewOf(session).gone[frame.id] !== gone) setView(session, (view) => ({ gone: { ...view.gone, [frame.id]: gone } }));
+        if (!!viewOf(session).broken[frame.id] !== broken) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: broken } }));
         const now = frameOf(frame.id);
         if (now && spots.length) changed(now, seen, spots);
       },
@@ -97,7 +110,8 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
     if (!board || !alive) return;
     for (const frame of board.frames) {
       let seen = frames.get(frame.id);
-      if (frame.url && seen?.url !== frame.url) start(frame);
+      // Every frame is followed from the start; its page is watched once it has one.
+      if (!seen || seen.url !== frame.url) start(frame);
       seen = frames.get(frame.id);
       if (!seen) continue;
       const agent = drawer(board, frame.id);
@@ -112,9 +126,9 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
           const mine = seen;
           seen.close = wipe(() => {
             const f = frameOf(frame.id) ?? frame;
-            const r = mine.since ?? { x: 40, y: Math.min(mine.lowest + 24, f.h - 160), w: f.w - 80, h: 140 };
+            const r = inside(mine.since ?? { x: 40, y: mine.lowest + 24, w: f.w - 80, h: 140 }, f, 64);
             return { x: f.x + r.x, y: f.y + r.y, w: r.w, h: r.h };
-          }, agent.color, step).close;
+          }, agent.color, step, () => frameRect(frameOf(frame.id) ?? frame)).close;
         }
       }
       // A look: the agent reads the page.
@@ -124,7 +138,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
         if (looker && !first) {
           const cursor = cursorOf(looker.id);
           void cursor.moveTo(frame.x + frame.w * 0.3, frame.y + 60);
-          void flash(() => worldRect(session, { frame: frame.id, selector: "" }) ?? frame, looker.color, "read");
+          void flash(() => worldRect(session, { frame: frame.id, selector: "" }) ?? frame, looker.color, "read", () => frameRect(frameOf(frame.id) ?? frame));
         }
       }
       // A page without hot reload: changed on disk, but it drew nothing since, so it's loaded again.
@@ -143,7 +157,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
       const cursor = cursorOf(agent.id);
       if (on && !working.has(agent.id)) {
         const f = board.frames.find((each) => each.id === agent.frame);
-        if (f) cursor.show(f.x + 80, f.y - 120);
+        if (f) cursor.show(f.x + Math.min(f.w * 0.3, 240), f.y + 96);
       }
       if (!on && (working.has(agent.id) || cursor.active)) cursor.end();
       if (on) working.add(agent.id);
@@ -165,10 +179,24 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
     first = false;
   };
 
+  // While nothing new shows on a frame, its drawer's hand still works over where it draws next.
+  const roam = setInterval(() => {
+    const board = boardOf(session);
+    if (!board) return;
+    for (const frame of board.frames) {
+      const seen = frames.get(frame.id);
+      const agent = frame.state === "drawing" && drawer(board, frame.id);
+      if (!agent || !seen || Date.now() - seen.changedAt < 2500) continue;
+      const y = Math.min(frame.h - 96, Math.max(64, seen.lowest + 40 + Math.random() * 160));
+      void cursorOf(agent.id).moveTo(frame.x + 48 + Math.random() * (rightmost(frame) - frame.x - 48), frame.y + y);
+    }
+  }, 2600);
+
   update();
   const off = onBoards(update);
   return () => {
     alive = false;
+    clearInterval(roam);
     off();
     for (const seen of frames.values()) seen.close?.();
   };

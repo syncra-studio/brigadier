@@ -13,24 +13,38 @@ import { pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./bo
 import { findIn, pageName, seenRect } from "./page";
 
 /** Plays a frame: the canvas morphs it into the play layer. */
-export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 } });
+export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 }, playChat: "circle" });
 
-/** A frame's page: live while its server answers, else the picture last taken of it. */
+/** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
+const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
+
+/**
+ * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded, or while
+ * it shows an error, it stays hidden behind what it showed before.
+ */
 export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name?: string; reload?: number }) {
   const gone = useView((view) => !!view.gone[frame.id]);
-  if (frame.url && !gone)
-    return (
+  const broken = useView((view) => !!view.broken[frame.id]);
+  const key = `${frame.url}:${reload}`;
+  const [loaded, setLoaded] = useState("");
+  if (!frame.url || gone) return <Waiting shot={frame.shot} />;
+  const hidden = loaded !== key || broken;
+  return (
+    <>
+      {hidden && <Waiting shot={broken ? null : frame.shot} />}
       <iframe
-        key={`${frame.url}:${reload}`}
+        key={key}
         name={name}
         src={frame.url}
         title={frame.name}
         tabIndex={-1}
+        onLoad={() => setLoaded(key)}
+        data-hidden={hidden || undefined}
         sandbox={frame.url.startsWith("mockup:") || frame.url.startsWith("data:") ? "allow-scripts allow-forms" : "allow-scripts allow-forms allow-same-origin"}
         className="frame-page bg-background"
       />
-    );
-  return frame.shot ? <img src={frame.shot} alt="" className="frame-page" /> : null;
+    </>
+  );
 }
 
 export const FrameView = memo(function FrameView({ id }: { id: string }) {
@@ -41,7 +55,6 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
   const reload = useView((view) => view.reloads[id] ?? 0);
   if (!f) return null;
   const built = f.kind === "built";
-  const idle = !f.url && !f.shot;
   return (
     <div
       data-frame={id}
@@ -53,7 +66,9 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       className={cx("frame-wrap", built && "frame-slide", picked && id !== picked && !built && "frame-dim")}
     >
       <FrameLabel frame={f} />
-      <div className={cx("frame-box", idle ? "frame-idle" : "frame-live")}>{!idle && <FramePage frame={f} name={pageName(session, id)} reload={reload} />}</div>
+      <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle")}>
+        <FramePage frame={f} name={pageName(session, id)} reload={reload} />
+      </div>
       {f.state === "failed" && (
         <div className="frame-fail">
           <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
@@ -77,10 +92,11 @@ function FrameLabel({ frame: f }: { frame: BoardFrame }) {
   const picked = useBoard((board) => board?.picked ?? null);
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
+  const broken = useView((view) => !!view.broken[f.id]);
   const built = f.kind === "built";
   return (
     <div className="frame-label" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-2">
+      <div className="frame-row">
         <button
           className={cx("frame-name", selected && "text-ring")}
           onClick={(e) => pickEl(session, wholeFrame(f), e.shiftKey ? "add" : "replace")}
@@ -88,26 +104,29 @@ function FrameLabel({ frame: f }: { frame: BoardFrame }) {
         >
           {f.name}
         </button>
-        <span className="frame-tag block min-w-0 truncate">{frameTag(f)}</span>
-        {f.state === "drawing" && (
-          <span data-group-color={color} className="frame-tag frame-drawing">
-            Drawing
+        <span className="frame-tag frame-level">{frameTag(f)}</span>
+        {broken ? (
+          <span className="frame-tag frame-state">Fixing</span>
+        ) : f.state === "drawing" && (
+          <span data-group-color={color} className="frame-tag frame-state frame-drawing">
+            {built ? "Building" : "Drawing"}
           </span>
         )}
-        {f.state === "stopped" && <span className="frame-tag">Stopped</span>}
+        {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
         {picked === f.id && (
-          <span className="frame-tag frame-chosen">
+          <span className="frame-tag frame-state frame-chosen">
             <Check className="size-3" />
             Chosen
           </span>
         )}
         <span className="flex-1" />
-        {(f.url || f.shot) && (
-          <button className="frame-btn" aria-label={`Play ${f.name}`} onClick={() => openPlay(session, f.id)}>
+        {(f.url || f.shot) && !broken && (
+          <button className="frame-btn frame-play" aria-label={`Play ${f.name}`} onClick={() => openPlay(session, f.id)}>
             <Play className="size-3" />
+            <span className="frame-word">Play</span>
           </button>
         )}
-        {!built && f.state === "ready" && !picked && (
+        {!built && f.state === "ready" && !picked && !broken && (
           <button className="frame-btn frame-build" onClick={() => act(session, { verb: "build", frame: f.id })}>
             Build this
           </button>

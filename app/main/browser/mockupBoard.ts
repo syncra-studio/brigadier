@@ -5,7 +5,7 @@ import { loopback } from "./mockupCheck";
  * What the board's canvas reads of a frame's live page, another origin's: main runs one fixed, read-only script in
  * that frame alone. `at` answers the named things under a point, outermost first, for picking. `find` answers where
  * picked things are now. `watch` waits up to a second for the page to change, then answers where it changed since
- * `seq`, which flies its designer's cursor there. Places are CSS pixels from the top left of the page's window.
+ * `seq`, which flies its designer's cursor there, and whether the page shows an error instead of itself. Places are CSS pixels from the top left of the page's window.
  */
 type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
 type Rect = [number, number, number, number];
@@ -68,6 +68,13 @@ const SCRIPT = `(async (ask) => {
   };
   const find = (selectors) => selectors.map((selector) => { try { return rectOf(document.querySelector(selector)); } catch { return null; } });
   const height = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+  // A dev server's error overlay (Vite, Next, webpack), or a server's bare error page: not a picture worth showing.
+  const broken = () => {
+    if (document.querySelector("vite-error-overlay, #webpack-dev-server-client-overlay")) return true;
+    if (document.querySelector("nextjs-portal")?.shadowRoot?.querySelector("[data-nextjs-dialog]")) return true;
+    const text = (document.body?.innerText ?? "").trim();
+    return text.length < 400 && /^(cannot (get|find)|internal server error|not found|bad gateway|404|500|502|503)\b/i.test(text);
+  };
 
   if (ask.at) {
     let el = document.elementFromPoint(ask.at[0], ask.at[1]);
@@ -95,7 +102,7 @@ const SCRIPT = `(async (ask) => {
     const rect = el.isConnected && rectOf(el);
     if (rect && changed.length < 20) changed.push({ name: nameOf(el), selector: selectorOf(el), rect });
   }
-  return { page: me.page, seq: me.seq, changed, rects: find(ask.watch.find), height: height() };
+  return { page: me.page, seq: me.seq, changed, rects: find(ask.watch.find), height: height(), broken: broken() };
 })`;
 
 // The page may answer anything: only short words and whole numbers reach the app.
@@ -126,7 +133,7 @@ async function ask(top: Electron.WebFrameMain, name: string, question: Ask) {
   const rects = Array.isArray(said.rects) ? said.rects.map(rect) : [];
   if ("at" in question) return { chain: spots(said.chain), height };
   if ("find" in question) return { rects, height };
-  return { page: String(said.page), seq: Number(said.seq) || 0, changed: spots(said.changed), rects, height };
+  return { page: String(said.page), seq: Number(said.seq) || 0, changed: spots(said.changed), rects, height, broken: said.broken === true };
 }
 
 export function installMockupBoard(): void {

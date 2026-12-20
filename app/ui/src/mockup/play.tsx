@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { Segmented } from "../components/segmented";
 import { ArrowLeft, Cursor, Reload } from "../icons";
-import { pickOnly, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
+import { pickOnly, setMinichat, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
 import { FramePage } from "./frame";
 import { chainAt, pageName, type Spot } from "./page";
 
@@ -69,13 +69,12 @@ export function PlayLayer({ from, onLeaving, onGone }: { from: DOMRect | null; o
   return (
     <div ref={layer} className="absolute inset-0 z-20 flex flex-col">
       <div data-play-fade className="absolute inset-0 bg-mockup-stage" />
-      <div data-play-fade className="relative z-10 flex h-11 shrink-0 items-center gap-2 border-b border-divider bg-background px-3">
-        <Button size="sm" variant="ghost" onClick={() => void leave()}>
+      <div data-play-fade className="@container relative z-10 flex h-11 shrink-0 items-center gap-2 border-b border-divider bg-background px-3">
+        <Button size="sm" variant="ghost" aria-label="Back to canvas" className="shrink-0" onClick={() => void leave()}>
           <ArrowLeft />
-          Back to canvas
+          <span className="@max-xl:hidden">Back to canvas</span>
         </Button>
-        <span className="text-sm text-muted-foreground">{f.name}</span>
-        <span className="flex-1" />
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{f.name}</span>
         <Segmented<Device>
           label="Device"
           value={play.device}
@@ -86,14 +85,14 @@ export function PlayLayer({ from, onLeaving, onGone }: { from: DOMRect | null; o
             { value: "phone", label: "Phone" },
           ]}
           fill
-          className="w-auto"
+          className="w-auto! shrink-0"
         />
-        <Button size="icon-sm" variant="ghost" aria-label="Reload" onClick={() => change({ key: play.key + 1 })}>
+        <Button size="icon-sm" variant="ghost" aria-label="Reload" className="shrink-0" onClick={() => change({ key: play.key + 1 })}>
           <Reload />
         </Button>
-        <Button size="sm" variant={play.pick ? "secondary" : "ghost"} onClick={() => change({ pick: !play.pick })}>
+        <Button size="sm" variant={play.pick ? "secondary" : "ghost"} aria-label="Pick" className="shrink-0" onClick={() => change({ pick: !play.pick })}>
           <Cursor />
-          Pick
+          <span className="@max-lg:hidden">Pick</span>
         </Button>
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -108,7 +107,7 @@ export function PlayLayer({ from, onLeaving, onGone }: { from: DOMRect | null; o
                 const how = e.shiftKey ? "add" : "replace";
                 void pickAt(e).then((hit) => {
                   pickOnly(session, hit ? { frame: f.id, name: hit.name, selector: hit.selector } : { frame: f.id, name: f.name, selector: "" }, how);
-                  setView(session, { minichatOpen: true });
+                  setMinichat(session, { size: "card" });
                 });
               }}
             />

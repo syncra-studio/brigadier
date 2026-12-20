@@ -6,7 +6,7 @@ import type { BoardEl } from "../../../shared/mockup";
 export type Rect = [number, number, number, number];
 export type Spot = { name: string; selector: string; rect: Rect };
 export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
-export type PageAnswer = { gone?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number };
+export type PageAnswer = { gone?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean };
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
 /** Each frame's iframe is named for it, so main finds that frame's page alone. */
@@ -62,10 +62,10 @@ export async function findIn(session: string, frame: string, selectors: string[]
   return rects;
 }
 
-export type Watched = { changed: Spot[]; gone: boolean };
+export type Watched = { changed: Spot[]; gone: boolean; broken: boolean };
 /**
  * Follows a frame's page while `alive` says so: each answer says where it changed since the last, and keeps the rects of
- * the things `wanted` names fresh. A page that went away says so once a second.
+ * the things `wanted` names fresh, and says whether it shows an error. A page that went away says so once a second.
  */
 export function watchPage(session: string, frame: string, wanted: () => string[], told: (seen: Watched) => void, alive: () => boolean) {
   const name = pageName(session, frame);
@@ -81,7 +81,7 @@ export function watchPage(session: string, frame: string, wanted: () => string[]
         continue;
       }
       if (said.gone) {
-        told({ changed: [], gone: true });
+        told({ changed: [], gone: true, broken: false });
         await new Promise((wait) => setTimeout(wait, 1000));
         continue;
       }
@@ -90,7 +90,7 @@ export function watchPage(session: string, frame: string, wanted: () => string[]
       const fresh = said.page === page;
       page = said.page ?? "";
       seq = said.seq ?? 0;
-      told({ changed: fresh ? (said.changed ?? []) : [], gone: false });
+      told({ changed: fresh ? (said.changed ?? []) : [], gone: false, broken: !!said.broken });
     }
   })();
 }

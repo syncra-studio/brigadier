@@ -1,14 +1,12 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
-import { useContext, useEffect, useState } from "react";
+import { useContext, type ReactNode } from "react";
 
-import { agentOf, boardBuilt as built, boardClock, boardWorking as working, cardTitle, directions, frameName, REVIEW_TITLE, reviewLine, roleOf } from "../../../shared/board";
+import { agentOf, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, REVIEW_TITLE, roleOf } from "../../../shared/board";
 import type { Board, BoardAgent } from "../../../shared/mockup";
 import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { Check, Spinner, Warning } from "../icons";
-import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { act } from "./acts";
 import { useBoardOf } from "./board";
@@ -22,104 +20,103 @@ export function BoardWorking({ session }: { session: string }) {
   return on ? <span className="board-working board-breathe ms-0.5 size-1.5 shrink-0 rounded-full" /> : null;
 }
 
-function useClock(from: number, until: number | null | undefined) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (until) return;
-    const id = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [until]);
-  return boardClock(from, until);
-}
-
-/** A small live picture of the canvas: each frame's sections fill in as they're drawn. */
-function Thumb({ board, session }: { board: Board; session: string }) {
+/** A small picture of the board: each frame's last picture as it arrives, the quiet making look while it has none. */
+function Thumb({ board }: { board: Board }) {
+  const shown = board.picked ? board.frames.filter((f) => f.id === board.picked || f.kind === "built") : board.frames;
   return (
-    <button onClick={() => openBoard(session)} aria-label="Open the canvas" className="flex h-20 w-36 shrink-0 items-center justify-center gap-1 rounded-control bg-mockup-stage p-2">
-      {board.frames.map((f) => {
-        const of = Math.min(7, Math.max(f.of ?? 0, f.drawn, 1));
-        const agent = agentOf(board, f.id);
-        return (
-          <span
-            key={f.id}
-            data-group-color={agent?.color}
-            data-drawing={f.state === "drawing" || undefined}
-            className={cx("board-thumb-frame flex h-12 flex-1 flex-col gap-0.5 bg-background p-1 transition-opacity", board.picked && f.kind === "direction" && f.id !== board.picked && "opacity-35")}
-          >
-            {Array.from({ length: of }, (_, i) => (
-              <span key={i} className={cx("h-1 rounded-full transition-opacity duration-500", i < f.drawn ? "bg-fill" : "opacity-0")} />
-            ))}
-          </span>
-        );
-      })}
-    </button>
+    <span className="flex h-14 w-32 shrink-0 items-center gap-1 rounded-control bg-mockup-stage p-1.5">
+      {shown.map((f) => (
+        <span key={f.id} data-group-color={agentOf(board, f.id)?.color} data-drawing={f.state === "drawing" || undefined} className="board-thumb-frame relative h-full min-w-0 flex-1 overflow-hidden bg-background">
+          {f.shot ? <img src={f.shot} alt="" className="size-full object-cover object-top" /> : <span className="absolute inset-0 image-making" />}
+        </span>
+      ))}
+    </span>
   );
 }
 
-function Row({ agent, failed, ready, wide }: { agent: BoardAgent; failed?: boolean; ready?: boolean; wide?: boolean }) {
+/** A direction or the build as its dot, its name and a word for its state. */
+function Who({ color, name, word, failed }: { color?: string; name: string; word: string; failed?: boolean }) {
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <span data-group-color={agent.color} className="board-dot size-1.5 shrink-0 rounded-full" />
-      {wide || <span className="w-20 shrink-0 truncate">{agent.name}</span>}
-      <span className={cx("min-w-0 flex-1 truncate", failed ? "text-destructive" : "text-quiet-foreground")}>{agent.line || "Waiting"}</span>
-      {agent.state === "working" ? <Spinner className="size-3 text-muted-foreground" /> : failed ? <Warning className="size-3 text-destructive" /> : ready ? <Check className="size-3 text-faint-foreground" /> : null}
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span data-group-color={color} className="board-dot size-1.5 shrink-0 rounded-full" />
+      <span className="truncate text-foreground">{name}</span>
+      <span className={cx("shrink-0", failed ? "text-destructive" : "text-faint-foreground")}>{word}</span>
+    </span>
+  );
+}
+
+/** The card's frame: one calm row the whole of which opens the board. */
+function Card({ session, board, title, count, children, end }: { session: string; board: Board; title: string; count: string; children: ReactNode; end?: ReactNode }) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => openBoard(session)}
+      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), openBoard(session))}
+      className="msg-in flex cursor-pointer items-center gap-3 rounded-thread border border-code-card-edge bg-code-card p-2 pe-3 transition-colors hover:bg-fill-subtle focus-visible:focus-ring"
+    >
+      <Thumb board={board} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate text-sm font-medium">{title}</span>
+          <span className="shrink-0 text-xs text-faint-foreground">{count}</span>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">{children}</div>
+      </div>
+      {end}
+      <Button size="xs" variant="ghost" onClick={(e) => (e.stopPropagation(), openBoard(session))}>
+        Open
+      </Button>
     </div>
   );
 }
 
-/** The thread's card for the board: its frames drawing, then the build. */
+/** The thread's card for the board: its directions drawing, then the build. */
 export function LiveCard({ session }: { session: string }) {
   const board = useBoardOf(session, (b) => b);
-  const clock = useClock(board?.startedAt ?? Date.now(), board && (board.endedAt ?? (built(board) ? Date.now() : null)));
   if (!board) return null;
   const dirs = directions(board);
-  const title = cardTitle(board);
-  const builder = roleOf(board, "builder");
+  if (board.picked) {
+    const chosen = board.frames.find((f) => f.id === board.picked);
+    const make = board.frames.find((f) => f.kind === "built");
+    const builder = roleOf(board, "builder");
+    const done = built(board);
+    return (
+      <Card session={session} board={board} title={cardTitle(board)} count={done ? "Ready to review" : builder?.line || "Starting"}>
+        {chosen && <Who color={agentOf(board, chosen.id)?.color} name={chosen.name} word="Chosen" />}
+        <Who color={builder?.color ?? (make && agentOf(board, make.id)?.color)} name="Build" word={done || make?.state === "ready" ? "Ready" : make?.state === "failed" ? "Failed" : "Building"} failed={make?.state === "failed"} />
+      </Card>
+    );
+  }
+  const ready = dirs.filter((f) => f.state === "ready").length;
   return (
-    <div className="msg-in rounded-surface border border-border bg-fill-subtle p-3">
-      <div className="flex gap-3">
-        <Thumb board={board} session={session} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <Grid className="size-icon-sm text-muted-foreground" />
-            <span className="text-sm font-medium">{title}</span>
-            <span className="text-xs text-faint-foreground tabular-nums">{clock}</span>
-            <span className="flex-1" />
-            <Button size="xs" variant="ghost" onClick={() => openBoard(session)}>
-              {working(board) ? "Watch" : "Open"}
-            </Button>
-          </div>
-          {board.picked
-            ? builder && <Row agent={builder} wide />
-            : dirs.map((f) => {
-                const agent = agentOf(board, f.id);
-                return agent && <Row key={f.id} agent={agent} failed={f.state === "failed"} ready={f.state === "ready"} />;
-              })}
-        </div>
-      </div>
-    </div>
+    <Card session={session} board={board} title={cardTitle(board)} count={`${ready} of ${dirs.length} ready`}>
+      {dirs.map((f) => (
+        <Who key={f.id} color={agentOf(board, f.id)?.color} name={f.name} word={FRAME_STATE[f.state]} failed={f.state === "failed"} />
+      ))}
+    </Card>
   );
 }
 
-/** The thread's card for the review: its count of findings, and Ship. */
+/** The thread's card for the review: what it found, and Ship. */
 export function ReviewCard({ session }: { session: string }) {
   const board = useBoardOf(session, (b) => b);
   if (!board) return null;
+  const found = board.pins.filter((p) => p.kind === "finding");
+  const fixed = found.filter((p) => p.state === "done").length;
+  const kept = found.filter((p) => p.state === "kept").length;
   const shipped = board.phase === "shipped";
+  const reviewer = roleOf(board, "reviewer");
+  const ship = (
+    <Button size="xs" variant={shipped ? "ghost" : "secondary"} disabled={shipped || board.phase === "reviewing"} onClick={(e) => (e.stopPropagation(), act(session, { verb: "ship" }))}>
+      {shipped ? "Shipped" : "Ship"}
+    </Button>
+  );
   return (
-    <div className="msg-in flex items-center gap-3 rounded-surface border border-border bg-fill-subtle p-3">
-      <span data-group-color={roleOf(board, "reviewer")?.color} className="board-dot size-2 rounded-full" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-sm font-medium">{REVIEW_TITLE}</span>
-        <span className="text-xs text-quiet-foreground">{reviewLine(board)}</span>
-      </div>
-      <Button size="xs" variant="ghost" onClick={() => openBoard(session)}>
-        Open
-      </Button>
-      <Button size="xs" variant={shipped ? "ghost" : "secondary"} disabled={shipped || board.phase === "reviewing"} onClick={() => act(session, { verb: "ship" })}>
-        {shipped ? "Shipped" : "Ship"}
-      </Button>
-    </div>
+    <Card session={session} board={board} title={REVIEW_TITLE} count={found.length ? `${found.length} found` : ""} end={ship}>
+      <Who color={reviewer?.color} name="Review" word={board.phase === "reviewing" ? "Comparing" : "Done"} />
+      {found.length > 0 && <span className="text-faint-foreground">{`${fixed} fixed, ${kept} kept`}</span>}
+    </Card>
   );
 }
 
