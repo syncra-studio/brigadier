@@ -167,9 +167,11 @@ pub(in crate::workers) fn started(data: &Path, me: &str, r: &Record, receipt: &s
     }
 }
 
-/// Whether worker `wid` of `pid` is a connector's helper: no worker row or note draws it [D215].
+/// Whether worker `wid` of `pid` is a connector's helper or a board agent: no worker row or note
+/// draws it [D215].
 pub(crate) fn helper_of(data: &Path, pid: &str, wid: &str) -> bool {
-    record(data, pid, wid).is_some_and(|r| r.asked["skill"]["connector"].is_string())
+    record(data, pid, wid)
+        .is_some_and(|r| r.asked["skill"]["connector"].is_string() || r.asked["board"].is_string())
 }
 
 /// The chat ends, as what its turns left running does [D100]: its kept helpers close, the next

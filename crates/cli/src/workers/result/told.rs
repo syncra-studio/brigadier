@@ -36,7 +36,8 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
     {
         return;
     }
-    let Some(l) = link(data, wid) else {
+    // A board agent's are the board's: neither in its parent's thread nor with its next input.
+    let Some(l) = link(data, wid).filter(|l| !l.asked["board"].is_string()) else {
         return;
     };
     let Ok(f) = core::fold(&core::session_dir(data, wid), true) else {
@@ -61,13 +62,9 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
         // Its row first, the parent's host started for it; the record once the row is in, so a
         // crash between repeats the row at worst, never the parent's line. Not in: next pass.
         let note = json!({"event": "worker", "phase": "messaged", "ids": [wid], "text": text});
-        // A board agent's are the board's: none in its parent's thread.
-        let shown = match l.asked["board"].is_string() {
-            true => Ok(Value::Null),
-            false => core::load(data, &l.parent)
-                .and_then(|spec| owner::ensure(data, &spec))
-                .and_then(|_| owner::call(data, &l.parent, json!({"op": "note", "data": note}))),
-        };
+        let shown = core::load(data, &l.parent)
+            .and_then(|spec| owner::ensure(data, &spec))
+            .and_then(|_| owner::call(data, &l.parent, json!({"op": "note", "data": note})));
         let kept = shown.and_then(|_| fs::create_dir_all(dir_of(data, &l.parent)));
         if kept.and_then(|()| write_json(&path, &res)).is_err() {
             SEEN.lock()

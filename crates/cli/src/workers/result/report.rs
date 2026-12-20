@@ -408,7 +408,8 @@ pub(in crate::workers) fn write_as(
         // A stopped task's result never wakes the parent: it goes with its next turn [D314]. A
         // connector's helper's is never sent: its caller reads its log [D215].
         state: match how {
-            _ if direct || board => "quiet",
+            _ if board => "taken",
+            _ if direct => "quiet",
             _ if tries || crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
             _ if review::ours(l) => "review",
             "stopped" => "held",
