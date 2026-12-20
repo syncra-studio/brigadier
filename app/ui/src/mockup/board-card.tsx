@@ -10,7 +10,7 @@ import { Check, Spinner, Warning } from "../icons";
 import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { act } from "./acts";
-import { directions, frameName, useBoardOf } from "./board";
+import { agentOf, directions, frameName, useBoardOf } from "./board";
 
 /** The board's tab, brought to the front. */
 export const openBoard = (session: string) => void openTab(session, "mockups");
@@ -42,7 +42,7 @@ function Thumb({ board, session }: { board: Board; session: string }) {
     <button onClick={() => openBoard(session)} aria-label="Open the canvas" className="flex h-20 w-36 shrink-0 items-center justify-center gap-1 rounded-control bg-mockup-stage p-2">
       {board.frames.map((f) => {
         const of = Math.min(7, Math.max(f.of ?? 0, f.drawn, 1));
-        const agent = board.agents.find((a) => a.frame === f.id);
+        const agent = agentOf(board, f.id);
         return (
           <span
             key={f.id}
@@ -104,7 +104,7 @@ export function LiveCard({ session }: { session: string }) {
           {board.picked
             ? builder && <Row agent={builder} wide />
             : dirs.map((f) => {
-                const agent = board.agents.find((a) => a.frame === f.id && a.role === "designer");
+                const agent = agentOf(board, f.id);
                 return agent && <Row key={f.id} agent={agent} failed={f.state === "failed"} ready={f.state === "ready"} />;
               })}
         </div>

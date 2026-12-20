@@ -70,7 +70,13 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
     }
   };
 
+  // A new page, or one written again: its server is asked afresh, and a drawing step's box moves to it.
+  const retry = (frame: string) => {
+    if (viewOf(session).gone[frame]) setView(session, (view) => ({ gone: { ...view.gone, [frame]: false } }));
+  };
   const start = (frame: BoardFrame) => {
+    frames.get(frame.id)?.close?.();
+    retry(frame.id);
     const seen: Followed = { url: frame.url, step: null, close: null, since: null, lowest: 0, lookedAt: frame.lookedAt ?? null, at: frame.at, changedAt: 0 };
     frames.set(frame.id, seen);
     watchPage(
@@ -124,6 +130,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
       // A page without hot reload: changed on disk, but it drew nothing since, so it's loaded again.
       if (frame.at !== seen.at) {
         seen.at = frame.at;
+        retry(frame.id);
         const asked = Date.now();
         setTimeout(() => {
           if (alive && seen.changedAt < asked) setView(session, (view) => ({ reloads: { ...view.reloads, [frame.id]: (view.reloads[frame.id] ?? 0) + 1 } }));
@@ -138,7 +145,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
         const f = board.frames.find((each) => each.id === agent.frame);
         if (f) cursor.show(f.x + 80, f.y - 120);
       }
-      if (!on && working.has(agent.id)) cursor.end();
+      if (!on && (working.has(agent.id) || cursor.active)) cursor.end();
       if (on) working.add(agent.id);
       else working.delete(agent.id);
     }

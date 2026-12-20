@@ -4878,6 +4878,11 @@
   position: relative;
   overflow: hidden;
   height: attr(data-h px, 80px);
+  --pw: attr(data-pw px, 1280px);
+  --ph: attr(data-ph px, 900px);
+  --k: attr(data-k type(<number>), 1);
+  --x: attr(data-x px, 0px);
+  --y: attr(data-y px, 0px);
   & > * {
     position: absolute;
     top: 0;
@@ -4885,10 +4890,10 @@
     border: 0;
     pointer-events: none;
     transform-origin: 0 0;
-    width: attr(data-pw px, 1280px);
-    height: attr(data-ph px, 900px);
+    width: var(--pw);
+    height: var(--ph);
     max-width: none;
-    transform: scale(attr(data-k type(<number>), 1)) translate(attr(data-x px, 0px), attr(data-y px, 0px));
+    transform: scale(var(--k)) translate(var(--x), var(--y));
   }
 }
 

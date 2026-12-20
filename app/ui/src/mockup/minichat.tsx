@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowUp, Check, ChevronDown, Spinner } from "../icons";
 import { Stop } from "../icons/thread";
 import { act } from "./acts";
-import { boardOf, directions, frameName, pickEl, setView, useBoard, useSession, useView, viewOf } from "./board";
+import { agentOf, boardOf, directions, frameName, pickEl, setView, useBoard, useSession, useView, viewOf } from "./board";
 import { flyTo } from "./engine";
 import { ChipView, Field, type FieldHandle } from "./field";
 import { pinPoint, worldRect } from "./motion";
@@ -307,8 +307,8 @@ function ExperimentMenu({ level }: { level: BoardLevel }) {
   );
 }
 
-/** Once a direction is picked, only the build and the review are worth a row. */
-const rowsOf = (board: Board) => board.agents.filter((a) => !board.picked || a.role !== "designer");
+/** A direction's latest designer; once one is picked, only the build and the review are worth a row. */
+const rowsOf = (board: Board) => board.agents.filter((a) => a.role !== "designer" || (!board.picked && agentOf(board, a.frame) === a));
 
 export function Minichat() {
   const session = useSession();
