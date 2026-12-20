@@ -433,45 +433,35 @@ pub(crate) fn asked(asked: &Value, ran: &Value) -> Option<String> {
     differs.then(|| format!("Asked for {}", words.join(" · ")))
 }
 
-/// The entries on other agents in the first job holding `agent`'s `model`, in the user's order,
-/// each one the user allows at the effort the rules let it run: the session limit switch's order
-/// [D2028, D376]. Those after it first; at the job's end, those above it, which the user ranks
-/// higher, so never a silent downgrade. Routing naming none, why, in words (proposed).
+/// Lead backups in the user's order, independent of the model chosen for the chat.
+/// A full legacy table may have no room for the new job.
 pub(crate) fn after(
     data: &Path,
     agent: &str,
-    model: &str,
+    session: &str,
 ) -> Result<Vec<(String, String, Option<String>)>, String> {
-    let groups = groups(data, None);
+    let groups = groups(data, Some(session));
     let t = table(data, &groups);
-    let rules = t["rules"].as_array().cloned().unwrap_or_default();
-    let it = |e: &Value| e["agent"] == agent && e["model"] == model;
-    let named = (model_of(&groups, agent, model).and_then(|m| m["name"].as_str()))
-        .unwrap_or(model)
-        .to_string();
-    let all_jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let Some(job) = jobs::startable(all_jobs)
-        .chain(all_jobs.iter().filter(|j| j["id"] == jobs::REVIEW_ID))
-        .find(|j| j["entries"].as_array().is_some_and(|l| l.iter().any(it)))
-    else {
-        return Err(format!(
-            "{named} is in no job in Settings › Routing, so no agent comes next. Add it to a job there."
-        ));
-    };
-    let list = job["entries"].as_array().cloned().unwrap_or_default();
-    let at = list.iter().position(it).unwrap_or(0);
-    let found: Vec<_> = (list[at + 1..].iter().chain(&list[..at]))
+    let rules = t["rules"].as_array().map_or(&[][..], Vec::as_slice);
+    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    let job = jobs::by_id(all, "orchestrate")
+        .or_else(|| jobs::by_id(all, jobs::CODE_ID))
+        .ok_or("Choose backup models for the lead in Settings › Routing.")?;
+    let found: Vec<_> = job["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter(|e| e["agent"] != agent)
         .filter_map(|e| {
             let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
-            let m = allowed(data, &groups, &rules, a, id).ok()?;
-            let (effort, _) = effort_of(&rules, a, m, e["effort"].as_str()).ok()?;
+            let m = allowed(data, &groups, rules, a, id).ok()?;
+            let (effort, _) = effort_of(rules, a, m, e["effort"].as_str()).ok()?;
             Some((a.to_string(), id.to_string(), effort))
         })
         .collect();
     if found.is_empty() {
         return Err(format!(
-            "{} in Settings › Routing has no model of another agent you allow, so no agent comes next.",
+            "No other agent is eligible. Add an allowed model from another agent to {} in Settings › Routing.",
             job["name"].as_str().unwrap_or("Its job")
         ));
     }

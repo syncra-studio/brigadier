@@ -319,7 +319,7 @@ fn attempt(
         own = target.is_some() && !left;
         if target.is_none() && v["agents"] == true {
             kind = "agents";
-            match pick_agent(data, &v, b, &now, &spec.cwd, &mut room) {
+            match pick_agent(data, &v, b, id, &spec.cwd, &mut room) {
                 Ok(t) => target = t,
                 Err(why) => why_none = Some(why),
             }
@@ -457,6 +457,7 @@ pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 pub fn switch_settings(data: &Path) -> Value {
     let mut v = load(data);
     (v["limited"], v["limited_at"]) = (Value::Null, Value::Null);
+    v["routing"] = crate::routing::stamp(data).into();
     v
 }
 
