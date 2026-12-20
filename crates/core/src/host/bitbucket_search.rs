@@ -1,125 +1,150 @@
 //! Bitbucket Cloud PR search, workspace users, PR stack, default branch, and `.gitattributes` [D1030].
 
-use super::bitbucket::{bb_login, bb_review_decision, bb_state, bb_view_state};
+mod filter;
+mod paging;
+
+use self::filter::{Identity, MISSING_IDENTITY, bb_base_qs, resolve_identity};
+use super::bitbucket::{bb_login, bb_view_state};
 use super::bitbucket_auth::{BbAccount, BbAuth, api_json, api_raw, credential, no_bb};
-use super::query::{self, RepoFilter, Role, State};
+use super::query::{self, RepoFilter, Role};
 use super::view::{kept_view, parse_gitattributes};
 use super::{GH_SECS, Pr, Repo, err};
 use crate::adapters::encode;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
+use std::thread;
 
-const PAGE: usize = 30;
+const MAX_UNSCOPED_WORKSPACES: usize = 50;
+const MAX_UNSCOPED_REPOS: usize = 20;
 
-fn search_node(bb: &Value) -> Value {
-    let state = match bb_state(bb) {
-        "merged" => "MERGED",
-        "closed" => "CLOSED",
-        _ => "OPEN",
+fn push_err(errors: &mut Vec<String>, msg: String) {
+    if !msg.is_empty() && !errors.iter().any(|e| e == &msg) {
+        errors.push(msg);
+    }
+}
+
+fn record_outcome(
+    i: usize,
+    outcome: paging::EndpointOutcome,
+    data: &mut Value,
+    errors: &mut Vec<String>,
+    ok_count: &mut usize,
+) {
+    if let Some(why) = outcome.error {
+        data[format!("e{i}")] = why.clone().into();
+        push_err(errors, why);
+    }
+    if let Some(page) = outcome.page {
+        *ok_count += 1;
+        data[format!("l{i}")] = page;
+    }
+}
+
+fn record_error(i: usize, why: String, data: &mut Value, errors: &mut Vec<String>) {
+    data[format!("e{i}")] = why.clone().into();
+    push_err(errors, why);
+}
+
+fn missing_id_error(id_err: &Option<String>) -> String {
+    id_err
+        .clone()
+        .unwrap_or_else(|| MISSING_IDENTITY.to_string())
+}
+
+fn run_endpoints(
+    auth: &BbAuth,
+    host: &str,
+    parsed: &query::SearchQuery,
+    id: &Identity,
+    endpoints: &[String],
+    author_scoped: bool,
+    after: Option<&str>,
+) -> paging::EndpointOutcome {
+    let base_qs = bb_base_qs(parsed, id, !author_scoped);
+    let ctx = paging::SearchCtx {
+        auth,
+        host,
+        base_qs: &base_qs,
+        parsed,
+        id,
+        skip_author_check: author_scoped,
     };
-    let author = bb_login(&bb["author"]);
-    json!({
-        "number": bb["id"],
-        "url": bb["links"]["html"]["href"],
-        "title": bb["title"],
-        "state": state,
-        "isDraft": bb["draft"] == true,
-        "headRefName": bb["source"]["branch"]["name"],
-        "baseRefName": bb["destination"]["branch"]["name"],
-        "createdAt": bb["created_on"],
-        "updatedAt": bb["updated_on"],
-        "mergedAt": (state == "MERGED").then(|| bb["updated_on"].clone()),
-        "reviewDecision": bb_review_decision(bb),
-        "additions": null,
-        "deletions": null,
-        "author": {"login": author},
-        "commits": {"nodes": []},
-        "comments": {"totalCount": bb["comment_count"].as_u64().unwrap_or(0)},
-    })
+    paging::search_endpoints(&ctx, endpoints, after)
 }
 
-fn bb_state_params(state: State) -> &'static str {
-    match state {
-        State::Open => "state=OPEN",
-        State::Merged => "state=MERGED",
-        State::Closed => "state=DECLINED&state=SUPERSEDED",
-        State::All => "state=OPEN&state=MERGED&state=DECLINED",
+fn list_workspaces(auth: &BbAuth, host: &str) -> Result<Vec<String>, String> {
+    let ep = format!("user/workspaces?pagelen={MAX_UNSCOPED_WORKSPACES}");
+    let val = api_json(auth, host, "GET", &ep, None, GH_SECS)?;
+    if val["next"].is_string() {
+        return Err(
+            "Bitbucket account has too many workspaces for an unscoped search; narrow to a project or space."
+                .into(),
+        );
     }
+    Ok(paging::dedup_paths(
+        val["values"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item["workspace"]["slug"].as_str().map(String::from)),
+    ))
 }
 
-fn matches_query(
-    bb: &Value,
-    q: &query::SearchQuery,
-    viewer: Option<&str>,
-    account_id: Option<&str>,
-) -> bool {
-    if let Some(d) = q.draft
-        && (bb["draft"] == true) != d
-    {
-        return false;
+fn list_unscoped_repos(
+    auth: &BbAuth,
+    host: &str,
+    workspaces: &[String],
+) -> Result<Vec<String>, String> {
+    if workspaces.is_empty() {
+        return Ok(Vec::new());
     }
-    if !q.text.is_empty() {
-        let needle = q.text.to_ascii_lowercase();
-        let hay = format!(
-            "{} {} {}",
-            bb["title"].as_str().unwrap_or(""),
-            bb["source"]["branch"]["name"].as_str().unwrap_or(""),
-            bb["id"]
-        )
-        .to_ascii_lowercase();
-        if !needle.split_whitespace().all(|w| hay.contains(w)) {
-            return false;
+    let limit = MAX_UNSCOPED_REPOS + 1;
+    let results: Vec<Result<Value, String>> = thread::scope(|s| {
+        let mut out = Vec::with_capacity(workspaces.len());
+        for chunk in workspaces.chunks(paging::MAX_CONCURRENT) {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|ws| {
+                    let ep = format!(
+                        "repositories/{}?sort=-updated_on&pagelen={limit}",
+                        encode(ws)
+                    );
+                    s.spawn(move || api_json(auth, host, "GET", &ep, None, GH_SECS))
+                })
+                .collect();
+            for h in handles {
+                out.push(
+                    h.join()
+                        .unwrap_or_else(|_| Err("The Bitbucket repository list stopped.".into())),
+                );
+            }
+        }
+        out
+    });
+    let mut raw_paths = Vec::new();
+    for res in results {
+        let val = res?;
+        if val["next"].is_string() {
+            return Err(
+                "Bitbucket Cloud has too many repositories for an unscoped search; narrow to a project or space."
+                    .into(),
+            );
+        }
+        for r in val["values"].as_array().into_iter().flatten() {
+            if let Some(full) = r["full_name"].as_str() {
+                raw_paths.push(full.to_string());
+            }
         }
     }
-    let is_me = |u: &Value| {
-        if let Some(aid) = account_id.filter(|s| !s.is_empty())
-            && u["account_id"].as_str() == Some(aid)
-        {
-            return true;
-        }
-        viewer.is_some_and(|v| bb_login(u).is_some_and(|l| l.eq_ignore_ascii_case(v)))
-    };
-    match q.role {
-        Role::Authored => is_me(&bb["author"]),
-        Role::ReviewRequested | Role::TeamReviewRequested => {
-            !is_me(&bb["author"])
-                && (bb["reviewers"].as_array().into_iter().flatten().any(is_me)
-                    || bb["participants"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|p| p["role"] == "REVIEWER" && is_me(&p["user"])))
-        }
-        Role::Involves | Role::Any => true,
+    let repos = paging::dedup_paths(raw_paths);
+    if repos.len() > MAX_UNSCOPED_REPOS {
+        return Err(
+            "Bitbucket Cloud has too many repositories for an unscoped search; narrow to a project or space."
+                .into(),
+        );
     }
-}
-
-fn build_search_page(nodes: Vec<Value>, page: usize, skip: usize, has_next: bool) -> Value {
-    let remaining: Vec<Value> = nodes.into_iter().skip(skip).collect();
-    let edges: Vec<Value> = (0..remaining.len())
-        .map(|j| json!({"cursor": format!("p{page}:{}", skip + j)}))
-        .collect();
-    json!({
-        "nodes": remaining,
-        "edges": edges,
-        "pageInfo": {
-            "hasNextPage": has_next,
-            "endCursor": has_next.then(|| (page + 1).to_string())
-        }
-    })
-}
-
-fn parse_cursor(after: Option<&str>) -> (usize, usize) {
-    let Some(s) = after else { return (1, 0) };
-    let rest = s.strip_prefix('p').unwrap_or(s);
-    if let Some((p, idx)) = rest.split_once(':') {
-        let page = p.parse::<usize>().ok().filter(|&n| n >= 1).unwrap_or(1);
-        let skip = idx.parse::<usize>().map(|i| i + 1).unwrap_or(0);
-        return (page, skip);
-    }
-    let page = rest.parse::<usize>().ok().filter(|&n| n >= 1).unwrap_or(1);
-    (page, 0)
+    Ok(repos)
 }
 
 /// Repo-scoped Bitbucket PR search for the PR tab / folder project.
@@ -129,51 +154,33 @@ pub(super) fn search_repos(
     queries: &[&str],
     after: Option<&str>,
 ) -> Result<(Value, Option<String>), String> {
-    let host = &repos[0].host;
-    let auth = credential(&pr.data, host, pr.pick(repos[0])).ok_or_else(no_bb)?;
-    let viewer = auth.viewer().map(String::from);
-    let account_id = match &auth {
-        BbAuth::Token(a) if !a.account_id.is_empty() => Some(a.account_id.clone()),
-        _ => None,
+    let Some(first) = repos.first() else {
+        return Err("No Bitbucket repositories to search.".into());
     };
-    let (page, skip) = parse_cursor(after);
+    let host = &first.host;
+    let auth = credential(&pr.data, host, pr.pick(first)).ok_or_else(no_bb)?;
+    let endpoints: Vec<String> = paging::dedup_paths(repos.iter().map(|r| r.path.clone()))
+        .into_iter()
+        .map(|p| format!("repositories/{p}/pullrequests"))
+        .collect();
+    let parsed_queries: Vec<query::SearchQuery> = queries.iter().map(|q| query::parse(q)).collect();
+    let need_id = parsed_queries.iter().any(|q| q.role != Role::Any);
+    let (id, id_err) = resolve_identity(&auth, None, host, need_id);
     let mut data = json!({});
     let mut errors = Vec::new();
     let mut ok_count = 0usize;
-    for (i, raw_q) in queries.iter().enumerate() {
-        let parsed = query::parse(raw_q);
-        let state_p = bb_state_params(parsed.state);
-        let mut all_nodes = Vec::new();
-        let mut has_next = false;
-        let mut q_err = None;
-        for r in repos {
-            let path = format!(
-                "repositories/{}/pullrequests?{state_p}&pagelen={PAGE}&page={page}",
-                r.path
-            );
-            match api_json(&auth, &r.host, "GET", &path, None, GH_SECS) {
-                Ok(val) => {
-                    if val["next"].is_string() {
-                        has_next = true;
-                    }
-                    for bb in val["values"].as_array().into_iter().flatten() {
-                        if matches_query(bb, &parsed, viewer.as_deref(), account_id.as_deref()) {
-                            all_nodes.push(search_node(bb));
-                        }
-                    }
-                }
-                Err(e) => q_err = Some(e),
-            }
+    for (i, parsed) in parsed_queries.iter().enumerate() {
+        if parsed.role != Role::Any && id.is_empty() {
+            record_error(i, missing_id_error(&id_err), &mut data, &mut errors);
+            continue;
         }
-        if all_nodes.is_empty()
-            && let Some(e) = q_err
-        {
-            data[format!("e{i}")] = e.clone().into();
-            errors.push(e);
-        } else {
+        if parsed.role == Role::TeamReviewRequested {
             ok_count += 1;
-            data[format!("l{i}")] = build_search_page(all_nodes, page, skip, has_next);
+            data[format!("l{i}")] = paging::empty_page();
+            continue;
         }
+        let outcome = run_endpoints(&auth, host, parsed, &id, &endpoints, false, after);
+        record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
     }
     if ok_count == 0 && !queries.is_empty() {
         return Err(errors.join("\n"));
@@ -181,7 +188,7 @@ pub(super) fn search_repos(
     Ok((data, (!errors.is_empty()).then(|| errors.join("\n"))))
 }
 
-/// Account-wide Bitbucket `@` inbox search via `/2.0/pullrequests/{selected_user}`.
+/// Account-wide Bitbucket `@` inbox search via workspace/repository REST 2.0 endpoints.
 pub(super) fn search_account(
     auth: &BbAuth,
     account: Option<&BbAccount>,
@@ -189,85 +196,86 @@ pub(super) fn search_account(
     queries: &[&str],
     after: Option<&str>,
 ) -> Result<(Value, Option<String>), String> {
-    let selected = account
-        .map(|a| {
-            if !a.account_id.is_empty() {
-                a.account_id.as_str()
-            } else if !a.uuid.is_empty() {
-                a.uuid.as_str()
-            } else {
-                a.login.as_str()
-            }
+    let parsed_queries: Vec<(query::SearchQuery, RepoFilter)> = queries
+        .iter()
+        .map(|raw_q| {
+            let parsed = query::parse(raw_q);
+            let filter = query::repo_filters_for_host(&parsed.repos, host);
+            (parsed, filter)
         })
-        .or_else(|| auth.viewer())
-        .unwrap_or("");
-    let viewer = account.map(|a| a.login.as_str()).or_else(|| auth.viewer());
-    let account_id = account
-        .map(|a| a.account_id.as_str())
-        .filter(|s| !s.is_empty());
-    let (page, skip) = parse_cursor(after);
+        .collect();
+    let need_id = parsed_queries
+        .iter()
+        .any(|(q, filter)| *filter != RepoFilter::NoneMatch && q.role != Role::Any);
+    let (id, id_err) = resolve_identity(auth, account, host, need_id);
+    let mut cached_workspaces: Option<Result<Vec<String>, String>> = None;
+    let mut cached_unscoped_repos: Option<Result<Vec<String>, String>> = None;
     let mut data = json!({});
     let mut errors = Vec::new();
     let mut ok_count = 0usize;
-    for (i, raw_q) in queries.iter().enumerate() {
-        let parsed = query::parse(raw_q);
-        match query::repo_filters_for_host(&parsed.repos, host) {
-            RepoFilter::NoneMatch => {
-                ok_count += 1;
-                data[format!("l{i}")] = build_search_page(Vec::new(), page, 0, false);
-                continue;
-            }
-            RepoFilter::Only(paths) => {
-                let state_p = bb_state_params(parsed.state);
-                let mut nodes = Vec::new();
-                let mut has_next = false;
-                for p in &paths {
-                    let ep = format!(
-                        "repositories/{p}/pullrequests?{state_p}&pagelen={PAGE}&page={page}"
-                    );
-                    if let Ok(val) = api_json(auth, host, "GET", &ep, None, GH_SECS) {
-                        if val["next"].is_string() {
-                            has_next = true;
-                        }
-                        for bb in val["values"].as_array().into_iter().flatten() {
-                            if matches_query(bb, &parsed, viewer, account_id) {
-                                nodes.push(search_node(bb));
-                            }
-                        }
-                    }
-                }
-                ok_count += 1;
-                data[format!("l{i}")] = build_search_page(nodes, page, skip, has_next);
-                continue;
-            }
-            RepoFilter::All => {}
-        }
-        if selected.is_empty() {
+    for (i, (parsed, filter)) in parsed_queries.iter().enumerate() {
+        if *filter == RepoFilter::NoneMatch {
             ok_count += 1;
-            data[format!("l{i}")] = build_search_page(Vec::new(), page, 0, false);
+            data[format!("l{i}")] = paging::empty_page();
             continue;
         }
-        let state_p = bb_state_params(parsed.state);
-        let ep = format!(
-            "pullrequests/{}?{state_p}&pagelen={PAGE}&page={page}",
-            encode(selected)
-        );
-        match api_json(auth, host, "GET", &ep, None, GH_SECS) {
-            Ok(val) => {
-                ok_count += 1;
-                let has_next = val["next"].is_string();
-                let nodes: Vec<Value> = val["values"]
-                    .as_array()
+        if parsed.role != Role::Any && id.is_empty() {
+            record_error(i, missing_id_error(&id_err), &mut data, &mut errors);
+            continue;
+        }
+        if parsed.role == Role::TeamReviewRequested {
+            ok_count += 1;
+            data[format!("l{i}")] = paging::empty_page();
+            continue;
+        }
+        match filter {
+            RepoFilter::NoneMatch => continue,
+            RepoFilter::Only(raw_paths) => {
+                let endpoints: Vec<String> = paging::dedup_paths(raw_paths.iter().cloned())
                     .into_iter()
-                    .flatten()
-                    .filter(|bb| matches_query(bb, &parsed, viewer, account_id))
-                    .map(search_node)
+                    .map(|p| format!("repositories/{p}/pullrequests"))
                     .collect();
-                data[format!("l{i}")] = build_search_page(nodes, page, skip, has_next);
+                let outcome = run_endpoints(auth, host, parsed, &id, &endpoints, false, after);
+                record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
             }
-            Err(e) => {
-                data[format!("e{i}")] = e.clone().into();
-                errors.push(e);
+            RepoFilter::All => {
+                let ws_res = cached_workspaces.get_or_insert_with(|| list_workspaces(auth, host));
+                let workspaces = match ws_res {
+                    Ok(ws) => ws,
+                    Err(e) => {
+                        record_error(i, e.clone(), &mut data, &mut errors);
+                        continue;
+                    }
+                };
+                if parsed.role == Role::Authored {
+                    let Some(selected) = id.selected() else {
+                        record_error(i, missing_id_error(&id_err), &mut data, &mut errors);
+                        continue;
+                    };
+                    let enc_user = encode(selected);
+                    let endpoints: Vec<String> = workspaces
+                        .iter()
+                        .map(|ws| format!("workspaces/{}/pullrequests/{enc_user}", encode(ws)))
+                        .collect();
+                    let outcome = run_endpoints(auth, host, parsed, &id, &endpoints, true, after);
+                    record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
+                } else {
+                    let repos_res = cached_unscoped_repos
+                        .get_or_insert_with(|| list_unscoped_repos(auth, host, workspaces));
+                    let repo_paths = match repos_res {
+                        Ok(list) => list,
+                        Err(e) => {
+                            record_error(i, e.clone(), &mut data, &mut errors);
+                            continue;
+                        }
+                    };
+                    let endpoints: Vec<String> = repo_paths
+                        .iter()
+                        .map(|p| format!("repositories/{p}/pullrequests"))
+                        .collect();
+                    let outcome = run_endpoints(auth, host, parsed, &id, &endpoints, false, after);
+                    record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
+                }
             }
         }
     }
