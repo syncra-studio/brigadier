@@ -14,6 +14,13 @@ impl Thread {
     /// work as a subagent's does [D115, D118].
     pub(super) fn team_row(&mut self, row: Value) {
         self.break_group();
+        // The first result continues the block that dispatched the work, even after a reply.
+        if (row["word"] == "started" || row["type"] == "messaged")
+            && let Some(o) = self.open.as_mut().or(self.ended.as_mut())
+            && !o.quiet
+        {
+            o.woken = true;
+        }
         let at = self.add(row);
         self.late_row(at);
     }

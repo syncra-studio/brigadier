@@ -93,7 +93,7 @@ struct Open {
     /// It replied, asked or showed a mockup: its agent waking on its own no longer carries it on.
     #[serde(default)]
     spoke: bool,
-    /// A worker's result opened it, no user's message in it since: the next result carries it on.
+    /// It dispatched work or received a result since the last user message. Results carry it on.
     #[serde(default)]
     woken: bool,
 }
