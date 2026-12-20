@@ -76,7 +76,9 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
     <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
       {/* The main card, the terminal panel under it, a gap between as beside the side. */}
       <div className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5", expanded && "hidden")}>
-        <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background", expanded && "hidden")}>
+        {/* Its round corners by clip-path too: under the content card's clip-path, a glass popup over it (the Browser's
+            suggestions) drops the rounded overflow clip, and its top corners turn square. */}
+        <div data-slot="page-surface" className={cx("relative flex min-h-0 min-w-0 flex-1 overflow-clip rounded-content-card bg-background [clip-path:inset(0_round_var(--radius-content-card))]", expanded && "hidden")}>
           <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 space-tint">
             <SummarySlot owner={owner}>{children}</SummarySlot>
           </div>
