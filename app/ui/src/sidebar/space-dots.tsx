@@ -1,4 +1,4 @@
-import { type DragEvent, useEffect, useLayoutEffect, useRef, useState, type WheelEvent } from "react";
+import { type DragEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -25,51 +25,23 @@ export type FootProps = {
 /** A dot's slot: as wide as the dot's hit, the strip a whole number of them. At most five show; the rest scroll. */
 const SLOT = 16;
 const MOST = 5;
-/** Floating, the strip's centre this far above the row's top. */
-const LIFT = -9;
 
 /**
- * Each space as a dot, the showing one lit, a blue one where something needs you, a full one where an agent works. In the
- * row it sits centred in the room between Usage and +; while an update pill takes that room it glides up and floats just
- * above. Five at most; with more the strip scrolls a dot at a time, keeping the showing space in view, and fades at the
- * edge with more. Each takes a click, right-click menu, drag to reorder, a chat or project dropped on one.
+ * Each space as a dot, the showing one lit, a blue one where something needs you, a full one where an agent works.
+ * Stationary and centred in the foot row. Five at most; with more the strip scrolls a dot at a time, keeping the showing
+ * space in view, and fades at the edge with more. Each takes a click, right-click menu, drag to reorder, a chat or
+ * project dropped on one.
  */
-export function SpaceDots({ spaces, current, draft, active, onSpace, onChat, onProject, float }: FootProps & { float: boolean }) {
+export function SpaceDots({ spaces, current, draft, active, onSpace, onChat, onProject }: FootProps) {
   const drag = useSpaceDrag(spaces);
-  const [place, setPlace] = useState<{ x: number; y: number; n: number } | null>(null);
   const [moved, setMoved] = useState(false);
+  useEffect(() => setMoved(true), []);
   const count = drag.shown.length;
   const at = drag.shown.findIndex((each) => each.id === current);
 
-  // Where it sits: measured off the row's own buttons, again whenever one of them changes width.
-  useLayoutEffect(() => {
-    const el = drag.nav.current?.closest<HTMLElement>(".sidebar-foot");
-    if (!el) return;
-    // In the foot's own layout pixels (it is the buttons' offset parent).
-    const measure = () => {
-      const usage = el.querySelector<HTMLElement>("[data-usage]");
-      const plus = el.querySelector<HTMLElement>(".sidebar-plus-btn");
-      if (!usage || !plus) return;
-      const most = Math.min(MOST, count);
-      if (float) return setPlace({ x: el.offsetWidth / 2, y: LIFT, n: most });
-      const start = usage.offsetLeft + usage.offsetWidth;
-      const room = plus.offsetLeft - start - 8;
-      setPlace({ x: (start + plus.offsetLeft) / 2, y: el.offsetHeight / 2, n: Math.max(1, Math.min(most, Math.floor(room / SLOT))) });
-    };
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    el.querySelectorAll(".sidebar-foot-button").forEach((each) => watch.observe(each));
-    return () => watch.disconnect();
-  }, [float, count]);
-  // Placed once without motion, then every move glides.
-  useEffect(() => {
-    if (place && !moved) requestAnimationFrame(() => setMoved(true));
-  }, [place, moved]);
-
   // The showing space kept in view with one neighbour either side where there is one, never under a faded edge: the
   // strip moves only as far as it must.
-  const n = place?.n ?? MOST;
+  const n = Math.min(MOST, count);
   useEffect(() => {
     const nav = drag.nav.current;
     if (!nav || at < 0) return;
@@ -137,17 +109,7 @@ export function SpaceDots({ spaces, current, draft, active, onSpace, onChat, onP
   };
 
   return (
-    <div
-      className="sidebar-dots"
-      data-float={float || undefined}
-      hidden={!place}
-      data-x={place?.x}
-      data-y={place?.y}
-      data-shows={n}
-      data-moved={moved || undefined}
-      onDragOverCapture={onDragOverCapture}
-      {...drag.zone}
-    >
+    <div className="sidebar-dots" data-shows={n} onDragOverCapture={onDragOverCapture} {...drag.zone}>
       <div ref={drag.nav} onWheel={onWheel} className="sidebar-dots-track hide-scrollbar scroll-edge-fade-x">
         {drag.shown.map((each) => {
           const pressed = each.id === current;

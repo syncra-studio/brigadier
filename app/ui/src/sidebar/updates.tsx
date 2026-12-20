@@ -17,8 +17,8 @@ import { MB } from "../settings/general";
 import { Line, MENU, SettingsLink } from "./foot-menus";
 
 /*
- * Updates, a pill or two at the sidebar's foot while something has one: the agents whose own updater has a newer version,
- * as Rust found it, and Brigadier's own; folded into one where the foot is narrow. Each one's menu has a row per update.
+ * Updates, a compact pill or two gliding up centred above the sidebar's foot while something has one: the agents whose
+ * own updater has a newer version, as Rust found it, and Brigadier's own. Each one's menu has a row per update.
  * The agents are checked a minute after launch and every six hours, as the old app did; Update runs the agent's own, as
  * its page's does. Brigadier's own shows once main finds it: Download fetches it, its bytes counted, then Restart, which
  * waits while an agent uses the computer or waits in line for it (app/main/update.ts) [D2003, D1].
@@ -128,8 +128,9 @@ function itemOf(agent: Agent, skipped: readonly string[], failed: string | undef
   };
 }
 
-/** How long an item takes to grow in or shrink away. */
-export const ITEM_MS = 200;
+/** How long an item takes to grow in or shrink away, and how long the floating bar glides (--duration-fold). */
+const ITEM_MS = 200;
+const FLOAT_MS = 300;
 
 /** Something only sometimes there: it grows and fades in, and shrinks and fades out, so its neighbours glide. */
 function BarItem({ show, children }: { show: boolean; children: ReactNode }) {
@@ -261,10 +262,10 @@ export function useUpdates() {
 type Updates = ReturnType<typeof useUpdates>;
 
 /** An update pill: one height, corner, fill and type; an icon then a short value; its tip above. */
-function Pill({ tip, open, kind, bare, lit, tone: ink, className, children, ...props }: { tip: string; open: boolean; kind: string; bare?: boolean; lit?: boolean; tone?: string; className?: string; children: ReactNode } & Record<string, unknown>) {
+function Pill({ tip, open, kind, lit, tone: ink, className, children, ...props }: { tip: string; open: boolean; kind: string; lit?: boolean; tone?: string; className?: string; children: ReactNode } & Record<string, unknown>) {
   return (
     <Tooltip disabled={open}>
-      <TooltipTrigger render={<PopoverTrigger render={<button type="button" aria-label={tip} data-kind={kind} data-bare={bare || undefined} data-lit={lit || undefined} className={cx("sidebar-update-pill focus-visible:focus-ring", ink, className)} {...props} />} />}>
+      <TooltipTrigger render={<PopoverTrigger render={<button type="button" aria-label={tip} data-kind={kind} data-lit={lit || undefined} className={cx("sidebar-update-pill focus-visible:focus-ring", ink, className)} {...props} />} />}>
         {children}
       </TooltipTrigger>
       <TooltipContent side="top">{tip}</TooltipContent>
@@ -272,34 +273,32 @@ function Pill({ tip, open, kind, bare, lit, tone: ink, className, children, ...p
   );
 }
 
-/** A pill's value: `part` says which step of the squeeze drops it. */
-const Value = ({ part, children }: { part: "marks" | "lead"; children: ReactNode }) => (
-  <span className="sidebar-update-value" data-part={part}>
-    {children}
-  </span>
-);
+const Value = ({ children }: { children: ReactNode }) => <span className="sidebar-update-value">{children}</span>;
 
-/** Both pills; at the last squeeze step they show as one (the row's CSS picks which). */
+/** Compact update pills gliding up centred above the foot row while an update waits. */
 export function UpdatePills({ updates }: { updates: Updates }) {
-  const { app, tools } = updates;
-  const all = [...(app ? [app] : []), ...tools];
+  const waiting = updates.app !== null || updates.tools.length > 0;
+  const last = useRef(updates);
+  if (waiting) last.current = updates;
+  const [kept, setKept] = useState(waiting);
+  useEffect(() => {
+    if (waiting) return setKept(true);
+    const timer = setTimeout(() => setKept(false), FLOAT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!waiting && (!kept || instant)) return null;
+  const { app, tools } = waiting ? updates : last.current;
   return (
-    <>
-      <span className="sidebar-update-split contents">
-        <UpdatePill items={tools} updates={updates} kind="tools" />
-        <UpdatePill items={app ? [app] : []} updates={updates} kind="app" />
-      </span>
-      {app && tools.length > 0 && (
-        <span className="sidebar-update-folded contents">
-          <UpdatePill items={all} updates={updates} kind="all" />
-        </span>
-      )}
-    </>
+    <div className="sidebar-updates-float" data-leaving={!waiting || undefined} inert={!waiting}>
+      <UpdatePill items={tools} updates={updates} kind="tools" leaving={!waiting} />
+      <UpdatePill items={app ? [app] : []} updates={updates} kind="app" leaving={!waiting} />
+    </div>
   );
 }
 
 /** One update pill, there only while something waits: the download mark and what waits (agents' marks, or Brigadier's). */
-function UpdatePill({ items, updates, kind }: { items: UpdateItem[]; updates: Updates; kind: "tools" | "app" | "all" }) {
+function UpdatePill({ items, updates, kind, leaving }: { items: UpdateItem[]; updates: Updates; kind: "tools" | "app"; leaving: boolean }) {
   const [open, setOpen] = useState(false);
   // Kept while it leaves, so it doesn't empty as it goes.
   const last = useRef(items);
@@ -307,22 +306,22 @@ function UpdatePill({ items, updates, kind }: { items: UpdateItem[]; updates: Up
   const shown = items.length > 0 ? items : last.current;
   const empty = items.length === 0;
   useEffect(() => {
-    if (empty && open) setOpen(false);
-  }, [empty, open]);
+    if ((empty || leaving) && open) setOpen(false);
+  }, [empty, leaving, open]);
   if (shown.length === 0) return null;
   const busy = shown.some((item) => item.progress.type === "updating");
   const failed = shown.some((item) => item.progress.type === "failed");
   const restart = shown.some((item) => item.action.type === "restart");
   const percent = shown.map((item) => (item.progress.type === "updating" && item.progress.percent !== undefined && item.progress.percent < 100 ? Math.floor(item.progress.percent) : null)).find((each) => each !== null) ?? null;
-  const tip = kind === "all" ? `${shown.length} updates waiting` : kind === "app" ? appTip(shown[0]!, percent) : toolsTip(shown);
+  const tip = kind === "app" ? appTip(shown[0]!, percent) : toolsTip(shown);
   const lead = busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />;
   return (
     <BarItem show={!empty}>
       <Popover open={open} onOpenChange={setOpen}>
-        <Pill kind={kind} open={open} bare={kind === "all"} tip={tip} aria-busy={busy || undefined} lit={restart} tone={failed ? "text-destructive" : undefined}>
-          {kind === "app" && !(busy && percent !== null) ? <Value part="lead">{lead}</Value> : lead}
+        <Pill kind={kind} open={open} tip={tip} aria-busy={busy || undefined} lit={restart} tone={failed ? "text-destructive" : undefined}>
+          {lead}
           {kind === "tools" && (
-            <Value part="marks">
+            <Value>
               <span className="sidebar-update-marks">
                 {shown.slice(0, 2).map((item) => (
                   <Glyph key={item.target} item={item} pixels={12} className="size-3 shrink-0" />
@@ -331,7 +330,7 @@ function UpdatePill({ items, updates, kind }: { items: UpdateItem[]; updates: Up
               </span>
             </Value>
           )}
-          {kind === "app" && (busy && percent !== null ? <Value part="marks">{percent}%</Value> : <Glyph item={shown[0]!} pixels={12} className="size-3 shrink-0" />)}
+          {kind === "app" && (busy && percent !== null ? <Value>{percent}%</Value> : <Glyph item={shown[0]!} pixels={12} className="size-3 shrink-0" />)}
         </Pill>
         <PopoverContent side="top" align="start" padded={false} className={MENU}>
           <UpdatesMenu items={shown} live={items} updates={updates} close={() => setOpen(false)} />
