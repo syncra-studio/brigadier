@@ -2,12 +2,12 @@
 //! a page of 30 at a time with Load more, each query's last read kept in
 //! `pr/search.json` in the session's folder so the tab paints it at once [D207].
 
-use super::bitbucket_auth::{self, BbAccount, BbAuth};
 use super::cache::auth_issue;
 use super::prs::mark;
 use super::query::{merge, search_row};
+use super::sources::{ResolvedSource, resolve_search};
 use super::view::{keep, read_kept};
-use super::{Gh, Kind, Pr, Repo, accounts, err, find_cli, gh, graphql, token};
+use super::{Gh, Kind, Pr, Repo, accounts, err, gh, graphql};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -267,114 +267,19 @@ impl Pr {
         after: Option<&str>,
         only: &mut String,
     ) -> Result<(Value, Option<String>), String> {
-        enum Source {
-            GitHub(Gh, Repo),
-            GitLab(String, String),
-            Bitbucket(Box<(BbAuth, Option<BbAccount>, String)>),
-        }
-        let wanted = |forge: &str, login: &str| {
-            self.account.as_deref().is_none_or(|one| {
-                one.eq_ignore_ascii_case(login)
-                    || one.eq_ignore_ascii_case(&format!("{forge}:{login}"))
-            })
-        };
-        let mut sources: BTreeMap<String, Source> = BTreeMap::new();
-        if let Some(path) = find_cli("gh") {
-            let host = "github.com";
-            let home = Repo {
-                kind: Kind::GitHub,
-                host: host.into(),
-                path: String::new(),
-            };
-            for login in accounts::logins(&accounts::GH, host) {
-                if wanted("github", &login)
-                    && let Some(tok) = token(&path, host, &login)
-                {
-                    let key = format!("github:{login}");
-                    let g = Gh::new(path.clone(), host, Some(login), Some(tok));
-                    sources.insert(key, Source::GitHub(g, home.clone()));
-                }
-            }
-        }
-        if find_cli("glab").is_some() {
-            let mut gl_hosts = accounts::hosts(&accounts::GLAB);
-            if !gl_hosts
-                .iter()
-                .any(|h| h.eq_ignore_ascii_case("gitlab.com"))
-            {
-                gl_hosts.push("gitlab.com".into());
-            }
-            for host in gl_hosts {
-                for login in accounts::logins(&accounts::GLAB, &host) {
-                    if wanted("gitlab", &login) {
-                        sources.insert(
-                            format!("gitlab:{host}:{login}"),
-                            Source::GitLab(host.clone(), login),
-                        );
-                    }
-                }
-            }
-        }
-        let bb_accs = bitbucket_auth::accounts(&self.data);
-        if !bb_accs.is_empty() {
-            for acc in bb_accs {
-                if wanted("bitbucket", &acc.login) {
-                    let key = format!("bitbucket:{}", acc.login);
-                    let host = acc.host.clone();
-                    sources.insert(
-                        key,
-                        Source::Bitbucket(Box::new((BbAuth::Token(acc.clone()), Some(acc), host))),
-                    );
-                }
-            }
-        } else if let Some(bkt) = find_cli("bkt") {
-            for login in accounts::logins(&accounts::BKT, bitbucket_auth::HOST) {
-                if wanted("bitbucket", &login) {
-                    let key = format!("bitbucket:{login}");
-                    sources.insert(
-                        key,
-                        Source::Bitbucket(Box::new((
-                            BbAuth::Bkt(bkt.clone(), Some(login)),
-                            None,
-                            bitbucket_auth::HOST.into(),
-                        ))),
-                    );
-                }
-            }
-        }
-        if sources.is_empty() {
-            if let Some(one) = &self.account {
-                return Err(format!("No signed-in forge account found for {one}."));
-            }
-            let has_gh_env = std::env::var_os("GH_TOKEN").is_some()
-                || std::env::var_os("GITHUB_TOKEN").is_some();
-            if has_gh_env && let Some(path) = find_cli("gh") {
-                let home = Repo {
-                    kind: Kind::GitHub,
-                    host: "github.com".into(),
-                    path: String::new(),
-                };
-                sources.insert(
-                    String::new(),
-                    Source::GitHub(Gh::new(path, "github.com", None, None), home),
-                );
-            } else {
-                return Err("Connect GitHub, GitLab, or Bitbucket to load pull requests.".into());
-            }
-        }
-        if let (Some(one), 1) = (sources.values().next(), sources.len()) {
-            only.clone_from(match one {
-                Source::GitHub(_, Repo { host, .. }) | Source::GitLab(host, _) => host,
-                Source::Bitbucket(bb) => &bb.2,
-            });
-        }
+        let sources = resolve_search(&self.data, self.account.as_deref(), only)?;
         let keys: Vec<String> = sources.keys().cloned().collect();
         let read = |key: &str, cursor: Option<&str>, many: bool| match &sources[key] {
-            Source::GitHub(g, home) => self.search_as(g, home, "is:pr", queries, cursor, many),
-            Source::GitLab(host, login) => {
+            ResolvedSource::GitHub(g, home) => {
+                self.search_as(g, home, "is:pr", queries, cursor, many)
+            }
+            ResolvedSource::GitHubSignedOut { host, login } => Err(format!(
+                "The GitHub account @{login} is signed out. Sign in with gh auth login --hostname {host}."
+            )),
+            ResolvedSource::GitLab { host, login } => {
                 super::gitlab_search::search_account(host, login, queries, cursor)
             }
-            Source::Bitbucket(bb) => {
+            ResolvedSource::Bitbucket(bb) => {
                 let (auth, acc, host) = bb.as_ref();
                 super::bitbucket_search::search_account(auth, acc.as_ref(), host, queries, cursor)
             }

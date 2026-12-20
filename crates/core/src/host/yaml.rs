@@ -103,6 +103,14 @@ fn flow_children(flow: &str) -> Vec<(String, String)> {
     out
 }
 
+fn same_path(over: &[(usize, String)], want: &[&str]) -> bool {
+    over.len() == want.len()
+        && over
+            .iter()
+            .zip(want)
+            .all(|((_, p), w)| p.eq_ignore_ascii_case(w))
+}
+
 /// The keys and values right under `path` in a YAML file of nested maps, as gh, glab and bkt write.
 pub(super) fn children(text: &str, path: &[&str]) -> Vec<(String, String)> {
     let (mut over, mut out, mut flow_depth) = (Vec::<(usize, String)>::new(), vec![], 0usize);
@@ -128,21 +136,14 @@ pub(super) fn children(text: &str, path: &[&str]) -> Vec<(String, String)> {
             over.pop();
         }
         let k = plain(key);
-        let at_path = over
-            .iter()
-            .map(|(_, p)| p.as_str())
-            .eq(path.iter().copied());
-        if at_path {
+        if same_path(&over, path) {
             out.push((k.clone(), plain(value)));
         }
         if value.is_empty() {
             over.push((indent, k));
         } else if value.starts_with('{') && value.ends_with('}') {
             let child_matches = path.len() == over.len() + 1
-                && over
-                    .iter()
-                    .map(|(_, p)| p.as_str())
-                    .eq(path[..over.len()].iter().copied())
+                && same_path(&over, &path[..over.len()])
                 && path[over.len()].eq_ignore_ascii_case(&k);
             if child_matches {
                 out.extend(flow_children(value));

@@ -34,6 +34,7 @@ mod repo;
 mod review;
 mod row;
 mod search;
+mod sources;
 mod timeline;
 mod touched;
 mod view;
@@ -59,6 +60,7 @@ pub(crate) use repo::Kind;
 pub use repo::{Repo, pr_ref, project_of, repo};
 use repo::{hosted_slug, slug, split_pr_url};
 pub use search::{kept_key, kept_search, search_waits};
+pub use sources::{host_login, login_for_host};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -123,12 +125,13 @@ impl Gh {
     fn command(&self) -> std::process::Command {
         let mut command = tool(&self.path);
         if let Some(token) = &self.token {
-            let key = if self.host == "github.com" {
-                "GH_TOKEN"
-            } else {
-                "GH_ENTERPRISE_TOKEN"
-            };
-            command.env(key, token);
+            command
+                .env_remove("GH_TOKEN")
+                .env_remove("GITHUB_TOKEN")
+                .env_remove("GH_ENTERPRISE_TOKEN")
+                .env_remove("GITHUB_ENTERPRISE_TOKEN")
+                .env_remove("GH_HOST")
+                .env(accounts::token_key(&self.host), token);
         }
         command
     }
@@ -151,15 +154,21 @@ fn gh(repo: &Repo, pick: Option<&str>) -> Option<Gh> {
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
         .cloned();
-    let pick = pick.map(|login| Some(login.to_string()));
+    let pick = pick
+        .and_then(|raw| sources::github_login_for(raw, &repo.host))
+        .map(|login| Some(login.to_string()));
     let others = std::iter::once_with(|| others(&repo.host)).flatten();
-    let mut tried = Vec::new();
+    let mut tried: Vec<Option<String>> = Vec::new();
     for user in (pick.clone().into_iter())
         .chain(last.clone())
         .chain([None])
         .chain(others.map(Some))
     {
-        if tried.contains(&user) {
+        if tried.iter().any(|t| match (t, &user) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            (None, None) => true,
+            _ => false,
+        }) {
             continue;
         }
         tried.push(user.clone());
@@ -226,6 +235,16 @@ fn forget(repo: &Repo) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&repo.key());
+}
+
+/// The explicit login last recorded as reading `repo`, without probing or spawning `gh`.
+pub(super) fn remembered_login(repo: &Repo) -> Option<String> {
+    READER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&repo.key())
+        .cloned()
+        .flatten()
 }
 
 /// The accounts gh has signed in for `host` other than its active one, which it lists first.
