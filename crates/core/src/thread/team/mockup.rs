@@ -24,7 +24,65 @@ fn build_pick(text: &str) -> Option<(String, &str)> {
     (key.len() == 1 && matches!(key.as_bytes()[0], b'A'..=b'F')).then(|| (key.to_string(), title))
 }
 
+fn same_option(option: &Value, variant: &Value, named: bool) -> bool {
+    let (Some(label), Some(key), Some(name)) = (
+        option["label"].as_str(),
+        variant["key"].as_str(),
+        variant["name"].as_str(),
+    ) else {
+        return false;
+    };
+    let label = label.to_lowercase().replace("(recommended)", "");
+    let label = label.trim();
+    let name = name.to_lowercase();
+    !name.is_empty()
+        && ((named && label == name)
+            || label
+                .strip_prefix(&key.to_lowercase())
+                .and_then(|s| s.strip_prefix(['.', ')', '·', ':', ' ']))
+                .is_some_and(|s| s.trim() == name))
+}
+
 impl Thread {
+    /// A new agent can ask about a set long after its card scrolled away. Decorate only
+    /// the displayed question, leaving the labels and the agent's request intact.
+    pub(in crate::thread) fn show_variants(&self, request: &mut Value) {
+        let Some(items) = request.get_mut("items").and_then(Value::as_array_mut) else {
+            return;
+        };
+        for question in items {
+            let text = question["text"].as_str().unwrap_or("").to_lowercase();
+            let Some(options) = question.get_mut("options").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            if options.len() < 2 || options.iter().any(|o| !o["shot"].is_null()) {
+                continue;
+            }
+            // Match every label, including its letter unless the question names the set.
+            let mut sets = self.mockups.iter().filter_map(|(id, mark)| {
+                let row = self.items.get(*self.named.get(&format!("mockup:{id}"))?)?;
+                let variants = row["mockup"]["items"].as_array()?;
+                let named = !mark.title.is_empty() && text.contains(&mark.title.to_lowercase());
+                (variants.len() == options.len()
+                    && options
+                        .iter()
+                        .zip(variants)
+                        .all(|(o, v)| same_option(o, v, named)))
+                .then_some((id, variants))
+            });
+            let Some((id, variants)) = sets.next() else {
+                continue;
+            };
+            if sets.next().is_some() {
+                continue;
+            }
+            for (option, variant) in options.iter_mut().zip(variants) {
+                option["shot"] = variant["shot"].clone();
+            }
+            question["mockup"] = id.clone().into();
+        }
+    }
+
     /// Each mockup card's row and pick, by mockup id, for the session's mockup list.
     pub fn mockup_marks(&self) -> &[(String, MockupMark)] {
         &self.mockups
@@ -71,6 +129,7 @@ impl Thread {
 
     pub(in crate::thread) fn mockup_row(&mut self, item: &Value) {
         if item["mockup"].is_object() {
+            self.pending_changed |= !self.pending.is_empty();
             // A set drawn again (`--replace`) keeps its one card where it was, updated in place.
             let mid = item["mockup"]["id"].as_str().unwrap_or("");
             let key = format!("mockup:{mid}");

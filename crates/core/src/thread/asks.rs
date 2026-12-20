@@ -470,6 +470,9 @@ impl Thread {
                 .filter(|&&at| matches!(self.items[at]["to"].as_str(), None | Some("review")))
                 .map(|&at| {
                     let mut r = self.items[at]["request"].clone();
+                    if kind == "question" && r["held"] != true {
+                        self.show_variants(&mut r);
+                    }
                     // The card names the subagent that asks [w43 #16].
                     if let Some(a) = self.agent_of(at) {
                         r["agent"] = self.items[a]["title"].clone();
