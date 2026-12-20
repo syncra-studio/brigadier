@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 /// Flags that take a value.
 const VALUES: [&str; 6] = ["--title", "--direction", "--level", "--of", "--el", "--dir"];
 const NAME_MAX: usize = 60;
+pub(super) const NONE: &str = "This chat has no Mockups board.";
 
 struct Args<'a> {
     words: Vec<&'a str>,
@@ -84,7 +85,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     let done = match verb {
         "list" => board::read(&dir)
             .map(|b| b.listing())
-            .ok_or_else(|| "This chat has no Mockups board.".into()),
+            .ok_or_else(|| NONE.into()),
         "start" if me == owner => start(data, &owner, rest, &a),
         "stop" if me == owner => super::ask::run(data, &owner, "stop", &json!({}))
             .map(|_| "Stopped the board's agents.".into())
@@ -94,6 +95,8 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             Ok(spec) => return setup::run(&spec.dir, Path::new(&spec.cwd), a.value("--dir")),
             Err(_) => Err("Could not load your session.".into()),
         },
+        "built" => super::build::built(data, &owner, me, rest),
+        "finding" => super::build::finding(&dir, me, rest, a.value("--el")),
         "section" => section(&dir, me, rest, a.value("--of")),
         "page" => page(data, &owner, me, rest),
         "look" => look(&dir, me, rest),
@@ -203,6 +206,7 @@ fn start(data: &Path, owner: &str, brief: Option<&str>, a: &Args) -> Result<Stri
             }
         }
     }
+    super::card(data, owner, "live");
     Ok(format!(
         "Started the Mockups board \"{title}\" in a tab beside the user's chat:\n{}\nThe designers are the board's, not your workers: their results don't come to you, and the user talks to them there. When the user picks a direction to build, you get the build as their message. End your turn.",
         lines.join("\n")
@@ -247,7 +251,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
         .filter(|s| !s.is_empty())
         .ok_or("Pass the page: `brigadier mockup page <localhost address or .html file>`.")?;
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or("This chat has no Mockups board.")?;
+    let b = board::read(&dir).ok_or(NONE)?;
     let (_, frame) = mine(&b, me)?;
     let at = now_ms();
     let (url, path) = if gate::loopback(src) {
@@ -294,7 +298,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
 
 /// A frame's picture, or a localhost page's, as the user sees it: its file, to read.
 fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
-    let b = board::read(dir).ok_or("This chat has no Mockups board.")?;
+    let b = board::read(dir).ok_or(NONE)?;
     let (_, own) = mine(&b, me)?;
     let built = || {
         b.frames
@@ -352,7 +356,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
 /// The render gate: the designer's page drew, and its picture is kept for the phone and the build.
 fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or("This chat has no Mockups board.")?;
+    let b = board::read(&dir).ok_or(NONE)?;
     let (_, frame) = mine(&b, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
     if f.url.is_empty() {
@@ -375,13 +379,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         )
     };
     let (png, warnings) = gate::capture(&f.url, f.w < 600.0).map_err(refused)?;
-    let at = now_ms();
-    let att = format!("board-{frame}");
-    let to = dir.join("attachments").join(&att);
-    fs::create_dir_all(&to)
-        .and_then(|_| core::write_atomic(&to.join(format!("{frame}.png")), &png))
-        .map_err(|e| format!("Could not save its picture: {e}"))?;
-    let shot = format!("/attachment/{owner}/{att}?v={at}");
+    let (shot, file) = keep(&dir, owner, &frame, &png)?;
     as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         (f.state, f.shot, f.step) = ("ready".into(), Some(shot.clone()), None);
@@ -399,8 +397,26 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     };
     Ok(format!(
         "Frame {frame} is ready on the board. Its picture: {}.{warn}",
-        to.join(format!("{frame}.png")).display()
+        file.display()
     ))
+}
+
+/// A frame's picture kept as the session's attachment, for the phone and the reviewer: its address and file.
+pub(super) fn keep(
+    dir: &Path,
+    owner: &str,
+    frame: &str,
+    png: &[u8],
+) -> Result<(String, PathBuf), String> {
+    let att = format!("board-{frame}");
+    let file = dir
+        .join("attachments")
+        .join(&att)
+        .join(format!("{frame}.png"));
+    (file.parent().map_or(Ok(()), fs::create_dir_all))
+        .and_then(|_| core::write_atomic(&file, png))
+        .map_err(|e| format!("Could not save its picture: {e}"))?;
+    Ok((format!("/attachment/{owner}/{att}?v={}", now_ms()), file))
 }
 
 fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<String, String> {

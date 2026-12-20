@@ -60,3 +60,16 @@ Your last message each time goes into the board's chat, under your name: one or 
         level(lvl)
     )
 }
+
+/// The reviewer's brief: the build against its mockup.
+pub(super) fn reviewer(name: &str, mockup: &str, picture: &str, built: &str) -> String {
+    format!(
+        "Review a build against its mockup on the Mockups board. The mockup \"{name}\" is {mockup}; its picture is {picture}. The built screen runs at {built}.
+
+1. `brigadier mockup look built` takes the build's picture; read both pictures.
+2. Compare them: layout, words, components, colours, spacing, states. Only what differs from the mockup counts, never your own taste.
+3. Pin each difference on the build where it shows: `brigadier mockup finding \"<x>,<y>|<what differs>\"`, x,y on the build's page. Add --el \"<selector>\" when you know the element.
+
+Never use `brigadier browser` or `brigadier show`. Change no files. Your last message goes into the board's chat: one plain sentence on how close the build is."
+    )
+}

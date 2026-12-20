@@ -268,6 +268,9 @@ pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
                         scope: json!({"all": true}),
                     },
                 )?;
+                if !on && id == "mockups" {
+                    crate::relay::mockup::off(data);
+                }
             }
             Ok(true)
         }
@@ -306,6 +309,7 @@ pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
                 scope: json!({"all": true}),
             };
             mods::save_state(&mods::mod_dir(data, "mockups"), &off)?;
+            crate::relay::mockup::off(data);
             Ok(true)
         }
         "voice" => {

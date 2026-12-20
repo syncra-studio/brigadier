@@ -23,6 +23,19 @@ pub(crate) fn tab(data: &Path, kind: &str) -> io::Result<()> {
     }
 }
 
+/// Mockups turned off: every board's open tab closes.
+pub(crate) fn off(data: &Path) {
+    let boards = core::sessions(data).into_iter();
+    for s in boards.filter(|s| board::path(&core::session_dir(data, s)).exists()) {
+        let open = crate::tabs::run(data, &["tabs".into(), s.clone()]).unwrap_or_default();
+        for t in (open["tabs"].as_array().into_iter().flatten()).filter(|t| t["kind"] == "mockups")
+        {
+            let id = t["id"].as_str().unwrap_or_default();
+            let _ = crate::tabs::run(data, &["tabs", &s, "close", id].map(String::from));
+        }
+    }
+}
+
 /// Whether `me` is one of a board's designers or its reviewer.
 pub(crate) fn on_board(data: &Path, me: &str) -> bool {
     crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string())
