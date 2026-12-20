@@ -281,24 +281,36 @@ fn clone_windows_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// After `target` is cloned from `src`, its source mtimes into `dst` when both are on one HEAD:
-/// all but the files either changed, and the folders holding them, so Cargo rebuilds only what
-/// differs even beside a lead with edits. `max_dst_mtime` as `sync_source_mtimes` takes it.
+/// After `target` is cloned from `src`, its source mtimes into `dst`, on any commit: all but the
+/// files that differ and the folders holding them, which turn newer than any build in it, so Cargo
+/// rebuilds just what differs. `max_dst_mtime` as `sync_source_mtimes` takes it.
 pub(super) fn sync_built(
     src: &Path,
     dst: &Path,
     max_dst_mtime: Option<std::time::SystemTime>,
 ) -> io::Result<()> {
-    if super::git(src, &["rev-parse", "HEAD"])? != super::git(dst, &["rev-parse", "HEAD"])? {
-        return Ok(());
-    }
-    let changed = |d: &Path| super::git(d, &["diff", "--name-only", "--no-renames", "-z", "HEAD"]);
-    let (a, b) = (changed(src)?, changed(dst)?);
+    let head = super::git(src, &["rev-parse", "HEAD"])?;
+    let changed = |d: &Path, since: &str| {
+        let diff = ["diff", "--name-only", "--no-renames", "-z", since, "--"];
+        super::git(d, &diff)
+    };
+    let (a, b) = (changed(src, "HEAD")?, changed(dst, head.trim())?);
     let skip: Vec<&Path> = (a.split('\0').chain(b.split('\0')))
         .filter(|p| !p.is_empty())
         .map(Path::new)
         .collect();
-    sync_except(src, dst, max_dst_mtime, &skip)
+    sync_except(src, dst, max_dst_mtime, &skip)?;
+    let differ: std::collections::BTreeSet<&Path> = (skip.iter().flat_map(|p| p.ancestors()))
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect();
+    let now = std::time::SystemTime::now();
+    for at in differ.iter().map(|p| dst.join(p)) {
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if !meta.is_symlink() => set_time(&at, &meta, now, max_dst_mtime),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Copies tracked source file and parent directory mtimes from `src` to `dst` so Cargo/build
@@ -345,22 +357,28 @@ fn sync_except(
         let Ok(time) = src_meta.modified() else {
             continue;
         };
-        if let Ok(dst_time) = dst_meta.modified() {
-            if dst_time == time {
-                continue;
-            }
-            if max_dst_mtime.is_some_and(|cut| dst_time > cut) {
-                continue;
-            }
-        }
-        #[cfg(unix)]
-        let file = fs::File::open(&to);
-        #[cfg(windows)]
-        let file = match dst_meta.is_dir() {
-            true => fs::File::open(&to),
-            false => fs::File::options().write(true).open(&to),
-        };
-        let _ = file.and_then(|f| f.set_modified(time));
+        set_time(&to, &dst_meta, time, max_dst_mtime);
     }
     Ok(())
+}
+
+/// Gives `at`, whose metadata is `meta`, the mtime `time`, but where it's newer than `max`.
+fn set_time(
+    at: &Path,
+    meta: &fs::Metadata,
+    time: std::time::SystemTime,
+    max: Option<std::time::SystemTime>,
+) {
+    let skip = |t| t == time || max.is_some_and(|cut| t > cut);
+    if meta.modified().is_ok_and(skip) {
+        return;
+    }
+    #[cfg(unix)]
+    let file = fs::File::open(at);
+    #[cfg(windows)]
+    let file = match meta.is_dir() {
+        true => fs::File::open(at),
+        false => fs::File::options().write(true).open(at),
+    };
+    let _ = file.and_then(|f| f.set_modified(time));
 }
