@@ -17,7 +17,7 @@ fn steer(r: &Value) -> bool {
 
 /// A row above the turn's work that opens it: its message and the lines about the model or limit
 /// it runs on. A worker's result is the first step of its wake turn's work [D151], never above it.
-fn opening(r: &Value) -> bool {
+pub(super) fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
         "line" => matches!(
