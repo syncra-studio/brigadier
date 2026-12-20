@@ -1,0 +1,336 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
+
+import { Button } from "../components/button";
+import { CopyButton } from "../components/copy-button";
+import { EmptyState } from "../components/empty-state";
+import { TooltipIconButton } from "../components/icon-button";
+import { ChevronDown, ChevronUp, Expand, Spinner, Warning, X } from "../icons";
+import { errorText } from "../onboarding/api";
+import { closeSheets } from "../palette/places";
+import { HOME, driveTab, selectTab, tabOpenAnywhere, userTab } from "../shell/tab-store";
+import { keysOf, matches } from "../shortcuts";
+import { shownAddress, webAddress } from "./address";
+import { followLayout } from "./follow";
+import { showPage } from "./hole";
+import { browserKey, stepZoom } from "./keys";
+import { type BrowserBounds, focusPage, go, guestOf, placePage } from "./layer";
+import { onHome } from "./links";
+import { browserPage, closeBrowserPage, dismissBlocked, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
+import { PasskeyPrompt } from "./passkey-prompt";
+import { pageShows } from "./pause";
+import { type Peek, peek, peekHost } from "./peek";
+import { OsRefusedNotice, PermissionPrompt } from "./permission";
+import { pinTab } from "./profiles";
+import { SavePrompt } from "./save-prompt";
+import { SiteInfo } from "./site-info";
+import { Banner, NavigationCapsule } from "./toolbar-parts";
+
+/*
+ * Peek's card: a page in the tabs' own <webview> layer, on the user's browser profile, shown through a hole as a tab's is
+ * (hole.ts). It lies over every dialog, so the theme cuts the same hole in those and in its own backdrop (data-peek-*).
+ */
+
+const MAC = window.brigadier?.platform === "darwin";
+/** The longest address Rust keeps for a tab (tabs.rs's URL_MAX). */
+const URL_MAX = 8192;
+const ROOT = "brigadier-peek";
+
+type Shell = Window["brigadierShell"] & { peekOpen(on: boolean): void; peekGuest(guest: number, on: boolean): void };
+
+/** The page Peek shows now, or the link it opens while that has none. */
+function addressOf(now: Peek): string {
+  const url = browserPage(now.id)?.url ?? "";
+  return /^https?:/i.test(url) && url.length <= URL_MAX ? url : now.url;
+}
+
+const close = () => peek.set(null);
+
+function step(by: 1 | -1): void {
+  const now = peek.get();
+  const url = now?.among[now.at + by];
+  if (!now || url === undefined) return;
+  peek.set({ ...now, url, at: now.at + by });
+  focusPage(now.id);
+}
+
+/** Peek's page goes on as a browser tab, live: Home's, or the chat's it was opened in. */
+function toTab(): void {
+  const now = peek.get();
+  if (!now) return;
+  const { id, owner } = now;
+  const page = browserPage(id);
+  // One that couldn't open goes, so its tab opens it afresh.
+  if (page && !page.ready && !page.loading) closeBrowserPage(id);
+  const open = () => {
+    // The one way a tab takes a page that is open already: as a driven one, then the user's.
+    driveTab(owner, id, addressOf(now), "peek");
+    userTab(owner, id);
+    selectTab(owner, id);
+  };
+  if (owner === HOME) onHome(open);
+  else open();
+  void pinTab(owner, id).catch(() => {});
+  closeSheets();
+  // Peek lets go of the page before its tab places it.
+  flushSync(close);
+}
+
+function act(id: string, action: string): void {
+  try {
+    go(id, action);
+    focusPage(id);
+  } catch {
+    // The page is still coming, or just went.
+  }
+}
+
+const LAYERS = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-slot=popover-content]";
+/** A menu or popover over Peek has the keys: an open one, or a page's question while the keyboard is in it. */
+function covered(root: HTMLElement, target: Node | null): boolean {
+  return [...document.querySelectorAll(LAYERS)].some(
+    (layer) => !root.contains(layer) && root.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING && (layer.contains(target) || !layer.matches("[data-above-page]")),
+  );
+}
+
+/** Tab goes round Peek's own buttons, never to the app under it. */
+function tabRound(root: HTMLElement, back: boolean): void {
+  const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled)")].filter((each) => !each.closest("[inert]"));
+  const at = stops.indexOf(document.activeElement as HTMLElement);
+  stops.at(at < 0 ? (back ? -1 : 0) : (at + (back ? -1 : 1)) % stops.length)?.focus();
+}
+
+// Every key while Peek is open, ahead of the app's own listeners (this one is added first, as the app loads): the app
+// under it hears none. Keys of no use here keep their own meaning (⌘C, the menu's, Enter on a button).
+window.addEventListener("keydown", (event) => {
+  const now = peek.get();
+  const root = document.getElementById(ROOT);
+  if (!now || !root || covered(root, event.target as Node | null)) return;
+  event.stopImmediatePropagation();
+  const { id } = now;
+  const key = browserKey(event, MAC);
+  const zoom = browserPage(id)?.ready ? (browserPage(id)?.zoom ?? 1) : null;
+  if (matches(event, "peek-close")) close();
+  else if (matches(event, "peek-tab")) toTab();
+  else if (matches(event, "peek-copy")) root.querySelector<HTMLElement>("[data-peek-copy]")?.click();
+  else if (matches(event, "peek-next")) step(1);
+  else if (matches(event, "peek-previous")) step(-1);
+  else if (matches(event, "back")) act(id, "back");
+  else if (matches(event, "forward")) act(id, "forward");
+  else if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) tabRound(root, event.shiftKey);
+  else if (key === "back" || key === "forward" || key === "reload" || key === "force-reload") act(id, key);
+  else if (key === "zoom-in" && zoom) zoomPage(id, stepZoom(zoom, 1));
+  else if (key === "zoom-out" && zoom) zoomPage(id, stepZoom(zoom, -1));
+  else if (key === "zoom-reset" && zoom) zoomPage(id, 1);
+  else return;
+  event.preventDefault();
+}, true);
+
+// ⌘W, ⌘[ and ⌘] come as the menu's commands from its page. Closed a moment later, so the app's own listeners to the
+// same command still find Peek open and leave what's under it alone.
+window.brigadier?.onMenu((command) => {
+  const now = peek.get();
+  if (!now) return;
+  if (command === "close-tab") setTimeout(close);
+  else if (command === "back" || command === "forward") act(now.id, command);
+});
+
+function isPeeks(guest: number): boolean {
+  const now = peek.get();
+  try {
+    return now !== null && guestOf(now.id) === guest;
+  } catch {
+    return false;
+  }
+}
+window.brigadierShell?.onGuestEscape(({ from }) => {
+  const root = document.getElementById(ROOT);
+  // Esc on a video in full screen ends that.
+  if (isPeeks(from) && root && !document.fullscreenElement && !covered(root, null)) close();
+});
+// A page's new tab opens beside its own, so Peek's becomes one first. Heard before pages.ts opens that tab: this listener
+// is added as the app loads, the layer's only after (main.tsx's installTabLayer).
+window.brigadierShell?.onGuestPopup(({ from }) => void (isPeeks(from) && toTab()));
+
+export function PeekHost() {
+  const now = peek.use();
+  useEffect(() => {
+    peekHost.on = Boolean(window.brigadier);
+    return () => void (peekHost.on = false);
+  }, []);
+  return now && createPortal(<PeekCard key={now.id} now={now} />, document.body);
+}
+
+function PeekCard({ now }: { now: Peek }) {
+  const { id, owner, among, at } = now;
+  const page = useBrowserPage(id);
+  const ready = page?.ready === true;
+  const root = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const address = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  /** Why the page couldn't be made; null while it can. */
+  const [broken, setBroken] = useState<string | null>(null);
+  const opened = useRef("");
+
+  const open = () => {
+    const box = area.current!.getBoundingClientRect();
+    opened.current = now.url;
+    setBroken(null);
+    openPage(owner, id, now.url, { x: box.left, y: box.top, width: box.width, height: box.height }).catch((error: unknown) => setBroken(errorText(error)));
+  };
+  // Stepped to another link while the page is still being made: it goes there once it is.
+  useEffect(() => {
+    if (opened.current !== now.url && (!opened.current || ready || broken !== null)) open();
+  }, [now.url, ready, broken]);
+  // After the effects below have let the page go: its tab keeps it, if it became one.
+  useEffect(() => () => void (tabOpenAnywhere(id) || closeBrowserPage(id)), [id]);
+
+  // The dialogs it lies over stay as they are, out of reach, and cut where its page shows; the keyboard stays in it.
+  useLayoutEffect(() => {
+    const had = document.activeElement;
+    const under = [...document.querySelectorAll<HTMLElement>("body > [data-base-ui-portal]")].filter((each) => each !== root.current && !each.inert);
+    card.current!.focus();
+    (window.brigadierShell as Shell).peekOpen(true);
+    document.documentElement.toggleAttribute("data-peek", true);
+    for (const each of under) {
+      each.inert = true;
+      each.toggleAttribute("data-above-page", true);
+      each.toggleAttribute("data-under-peek", true);
+    }
+    const hold = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.closest("#root")) queueMicrotask(() => card.current?.focus());
+    };
+    document.addEventListener("focusin", hold, true);
+    return () => {
+      document.removeEventListener("focusin", hold, true);
+      (window.brigadierShell as Shell).peekOpen(false);
+      document.documentElement.toggleAttribute("data-peek", false);
+      for (const each of under) {
+        each.inert = false;
+        each.toggleAttribute("data-above-page", false);
+        each.toggleAttribute("data-under-peek", false);
+      }
+      if (had instanceof HTMLElement && had.isConnected) had.focus();
+    };
+  }, []);
+
+  // The page over its area, as a tab's (tab.tsx), and its edges for the theme to cut.
+  useLayoutEffect(() => {
+    const element = area.current;
+    const view = document.querySelector<HTMLElement>(`webview[data-tab="${CSS.escape(id)}"]`);
+    if (!ready || !element || !view) return;
+    const guest = guestOf(id);
+    const edges = document.documentElement.dataset;
+    let placed = "";
+    const place = (bounds: BrowserBounds | null) => {
+      const key = JSON.stringify(bounds);
+      if (key === placed) return;
+      placed = key;
+      edges.peekLeft = String(bounds?.x ?? 0);
+      edges.peekTop = String(bounds?.y ?? 0);
+      edges.peekRight = String(bounds ? bounds.x + bounds.width : 0);
+      edges.peekBottom = String(bounds ? bounds.y + bounds.height : 0);
+      placePage(id, bounds);
+      showPage(id, bounds);
+      pageShows(id, bounds !== null);
+    };
+    const stop = followLayout(() => [element], () => {
+      const { left: x, top: y, width, height } = element.getBoundingClientRect();
+      place(width > 0 && height > 0 ? { x, y, width, height } : null);
+    });
+    view.toggleAttribute("data-peek", true);
+    view.addEventListener("close", close);
+    (window.brigadierShell as Shell).peekGuest(guest, true);
+    syncZoom(id);
+    focusPage(id);
+    return () => {
+      stop();
+      place(null);
+      view.toggleAttribute("data-peek", false);
+      view.removeEventListener("close", close);
+      (window.brigadierShell as Shell).peekGuest(guest, false);
+    };
+  }, [id, ready]);
+
+  const url = page?.url || now.url;
+  return (
+    <div ref={root} id={ROOT} data-base-ui-portal="" className="pointer-events-none fixed inset-0 z-popup flex justify-center px-14 pt-titlebar pb-8">
+      <div
+        aria-hidden
+        data-slot="peek-backdrop"
+        className="pointer-events-auto absolute inset-0 bg-dialog-backdrop backdrop-motion starting:opacity-0"
+        onClick={(event) => {
+          // The card's edge is see-through to clicks, as its page is. A second click of a double click opened Peek, it isn't one outside.
+          const { left, right, top, bottom } = card.current!.getBoundingClientRect();
+          const inside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+          if (!inside && event.detail < 2) close();
+        }}
+      />
+      <div className="relative h-full w-full max-w-7xl transition-opacity duration-150 starting:opacity-0">
+        {/* Its border covers the page's square corners. */}
+        <div ref={card} role="dialog" aria-modal aria-label="Peek" data-above-page tabIndex={-1} className="flex h-full w-full flex-col overflow-hidden rounded-overlay border-6 border-popover shadow-overlay outline-none">
+          <div className="pointer-events-auto flex h-panel-header shrink-0 items-center gap-1.5 bg-popover px-2">
+            <NavigationCapsule disabled={!ready} canGoBack={page?.canGoBack === true} canGoForward={page?.canGoForward === true} loading={page?.loading === true} onAct={(action) => act(id, action)} />
+            <div ref={address} title={url} className="group/address flex h-control-md min-w-0 flex-1 items-center gap-1.5 text-sm">
+              <SiteInfo url={url} />
+              <span className="shrink-0">{shownAddress(url, false)}</span>
+              <span className="min-w-0 truncate text-muted-foreground">{page?.title}</span>
+            </div>
+            <PermissionPrompt id={id} asking={page?.asking} anchor={address} />
+            <OsRefusedNotice id={id} refused={page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
+          </div>
+          {page?.crashed && (
+            <div className="pointer-events-auto bg-popover">
+              <Banner slot="browser-crashed" text="This page stopped responding and had to close.">
+                <Button size="sm" onClick={() => act(id, "reload")}>Reload page</Button>
+              </Banner>
+            </div>
+          )}
+          {page?.blocked && (
+            <div className="pointer-events-auto bg-popover">
+              <Banner text={<>This can't open here: <span className="text-muted-foreground">{page.blocked}</span></>} onDismiss={() => dismissBlocked(id)}>
+                {webAddress(page.blocked) && <Button size="sm" variant="ghost" onClick={() => window.brigadier?.openLink(page.blocked!)}>Open in external browser</Button>}
+              </Banner>
+            </div>
+          )}
+          <div ref={area} className="relative min-h-0 flex-1">
+            {!ready && (
+              <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">
+                {broken === null ? (
+                  <Spinner role="status" aria-label="Opening the page" className="size-icon-lg animate-spin text-muted-foreground" />
+                ) : (
+                  <>
+                    <EmptyState as="div" variant="centered" icon={Warning} title="This page couldn't open" detail={broken} />
+                    <Button size="sm" variant="outline" onClick={open}>Try again</Button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          {ready && <SavePrompt tab={id} anchor={area} />}
+          {ready && <PasskeyPrompt tab={id} anchor={area} />}
+        </div>
+        <div role="toolbar" aria-label="Peek" aria-orientation="vertical" className="pointer-events-auto absolute start-full top-0 ms-2 flex flex-col gap-1 rounded-capsule p-1 glass">
+          <TooltipIconButton tooltip="Close" shortcut={keysOf("peek-close")[0]} side="left" size="icon-md" onClick={close}>
+            <X />
+          </TooltipIconButton>
+          <TooltipIconButton tooltip="Open as tab" shortcut={keysOf("peek-tab")[0]} side="left" size="icon-md" onClick={toTab}>
+            <Expand />
+          </TooltipIconButton>
+          <CopyButton text={addressOf(now)} tooltip="Copy link" shortcut={keysOf("peek-copy")[0]} side="left" size="icon-md" data-peek-copy="" />
+          {among.length > 1 && (
+            <>
+              <TooltipIconButton tooltip="Previous page" shortcut={keysOf("peek-previous")[0]} side="left" size="icon-md" disabled={at === 0} onClick={() => step(-1)}>
+                <ChevronUp />
+              </TooltipIconButton>
+              <TooltipIconButton tooltip="Next page" shortcut={keysOf("peek-next")[0]} side="left" size="icon-md" disabled={at === among.length - 1} onClick={() => step(1)}>
+                <ChevronDown />
+              </TooltipIconButton>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

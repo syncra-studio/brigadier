@@ -227,7 +227,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
   // Native NSEvent scroll phases for the sidebar's and Back and Forward's swipes [D3110].
   forwardScrollWheel(window);
   // A reload starts with no tab bar until the new page says so.
-  window.webContents.on("did-navigate", () => closesTab.delete(window.webContents));
+  window.webContents.on("did-navigate", () => void (closesTab.delete(window.webContents), peekOpen.delete(window.webContents)));
   if (hold) holdForIntro(window, themeBackground, introColours);
   else {
     // One that never paints still shows, once.
@@ -331,6 +331,9 @@ ipcMain.on("haptic", (_event, pattern: "generic" | "alignment" | "level") => pan
 // The windows whose ⌘W closes a tab (the tab bar says so) [D360].
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
+// The windows with Peek open, which ⌘W closes first (browser/peek-view.tsx).
+const peekOpen = new WeakSet<Electron.WebContents>();
+ipcMain.on("peek-open", (event, on: boolean) => void (on ? peekOpen.add(event.sender) : peekOpen.delete(event.sender)));
 
 /** What a menu or a device's window asks of the app: the front main window comes forward and does it; with none, a new one does. */
 function toMain(command: string, args?: string[]): void {
@@ -358,7 +361,7 @@ function setMenu(): void {
     else if (!main) openWindow();
     else if (introSeen(dataDir)) tell(main, "new-window");
   };
-  const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && closesTab.has(window.webContents) ? tell(window, "close-tab") : window?.close());
+  const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && (closesTab.has(window.webContents) || peekOpen.has(window.webContents)) ? tell(window, "close-tab") : window?.close());
   const openFolder = async (window: BrowserWindow | undefined) => {
     const paths = await pickFolders(window ?? null, { multi: true });
     if (paths.length > 0) tell(window, "open-folders", paths);
@@ -394,7 +397,7 @@ function setMenu(): void {
           { type: "separator" },
           // Off the Mac there's no app menu: Settings… is here, on the same key.
           ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
-          // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
+          // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab with no Peek) ⌘W closes the window.
           { label: "Close", accelerator: keysOf("close"), click: (_item, window) => closeTabOrWindow(window as BrowserWindow | undefined) },
           ...(process.platform === "darwin" ? [] : [{ label: process.platform === "win32" ? "Exit" : "Quit", accelerator: process.platform === "win32" ? undefined : "Ctrl+Q", click: () => void askQuit() }]),
         ],

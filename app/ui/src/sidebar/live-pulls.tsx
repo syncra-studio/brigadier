@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
-import { openLink } from "../browser/links";
+import { openLink, swapped } from "../browser/links";
 import { useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
 import { Branch, Chat, Check, Comment, ExternalLink, Eye, EyeOff, Filter, Pencil, SidebarSpinner, Warning, XCircleFilled } from "../icons";
 import { StateIcon } from "../landing/pr-parts";
@@ -12,7 +12,7 @@ import type { PullRequest } from "../landing/pull-requests";
 import { store } from "../onboarding/api";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { openReview } from "../pull-requests/review";
-import { openPrPage, prPageHash } from "../pull-requests/route";
+import { prPageHash } from "../pull-requests/route";
 import { fetchScopes, type Scopes, scopesCache, useLiveSearch } from "../pull-requests/sections";
 import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
@@ -66,20 +66,21 @@ const TroubleMark = ({ pulls }: { pulls: LivePull[] }) =>
 
 /** A folder's rows: its pull requests, or that there are none, over why the last read failed. */
 function pullRows(id: string, depth: number, { pulls, again, stale, why, read }: Pulls): ReactNode[] {
+  const urls = pulls.map((pull) => pull.url);
   return [
-    ...pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} depth={depth} again={again} />),
+    ...pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} depth={depth} again={again} />),
     ...(pulls.length || !read || stale ? [] : [<QuietLine key="none" id={`none:${id}`} depth={depth}>No pull requests</QuietLine>]),
     ...(stale ? [<QuietLine key="stale" id={`stale:${id}`} depth={depth} title={why} onClick={again}>{stale}</QuietLine>] : []),
   ];
 }
 
-/** One: its state mark, title and what's most urgent about it; a click opens it as the Pull requests page does, resting on it, its card. */
-function PullRow({ id, pull, depth, again }: { id: string; pull: LivePull; depth: number; again: () => void }) {
+/** One: its state mark, title and what's most urgent about it; a click opens its page in Peek, which steps through the folder's (`urls`); resting on it, its card. */
+function PullRow({ id, pull, urls, depth, again }: { id: string; pull: LivePull; urls: string[]; depth: number; again: () => void }) {
   const badge = pullBadge(pull);
   return (
     <li data-flip={`p:${id}:${pull.ref}`}>
       <PrHoverCard refName={pull.ref} row={pull} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} again={again} close={close} />}>
-        <NavRow {...stepIn(depth)} onClick={() => openPrPage(pull)}>
+        <NavRow {...stepIn(depth)} onClick={(event) => openLink(pull.url, { swap: swapped(event), among: urls })}>
           <StateIcon state={pull.draft ? "draft" : pull.state} />
           <span className="min-w-0 flex-1 truncate">{pull.title}</span>
           <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
@@ -117,7 +118,7 @@ function PullFacts({ id, pull, pr, again, close }: { id: string; pull: LivePull;
         </span>
       )}
       {failing.slice(0, MOST_CHECKS).map((check) => (
-        <Button key={check.name} variant="link-blue" size="inline" disabled={!check.url} className="ms-4.5 max-w-full self-start" onClick={() => openLink(check.url!)}>
+        <Button key={check.name} variant="link-blue" size="inline" disabled={!check.url} className="ms-4.5 max-w-full self-start" onClick={() => (close(), openLink(check.url!, { among: failing.flatMap((each) => each.url ?? []) }))}>
           <span className="truncate">{check.name}</span>
         </Button>
       ))}
@@ -141,7 +142,7 @@ function PullFacts({ id, pull, pr, again, close }: { id: string; pull: LivePull;
         )}
         <Button variant="soft" size="xs" onClick={() => (close(), openReview(pull))}>Ask in chat</Button>
         <Button variant="soft" size="xs" onClick={() => (close(), touch(id), void dismissPull(id, { ...pull, sha }))}>Dismiss</Button>
-        <Button variant="soft" size="xs" onClick={() => openLink(pull.url)}>Open on {pr?.host ?? pull.ref.split("/")[0]}</Button>
+        <Button variant="soft" size="xs" onClick={() => (close(), openLink(pull.url, { among: [pull.url] }))}>Open on {pr?.host ?? pull.ref.split("/")[0]}</Button>
       </span>
     </>
   );

@@ -4399,6 +4399,41 @@
 :root[data-page-beneath] #root {
   clip-path: url(#brigadier-hole);
 }
+/* Peek (browser/peek-view.tsx): its page lies over the tabs' and no agent's frame over it. Its backdrop and the dialogs
+   it was opened over are cut where the page shows, whose edges it keeps on :root, as #root is by its hole. */
+#brigadier-tab-layer webview[data-peek] {
+  z-index: 1;
+}
+:root[data-peek] #brigadier-agent-layer {
+  display: none;
+}
+:root {
+  --peek-left: attr(data-peek-left px, 0px);
+  --peek-top: attr(data-peek-top px, 0px);
+  --peek-right: attr(data-peek-right px, 0px);
+  --peek-bottom: attr(data-peek-bottom px, 0px);
+}
+[data-slot="peek-backdrop"],
+[data-under-peek] {
+  clip-path: polygon(
+    evenodd,
+    0 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 0,
+    var(--peek-left) var(--peek-top),
+    var(--peek-right) var(--peek-top),
+    var(--peek-right) var(--peek-bottom),
+    var(--peek-left) var(--peek-bottom),
+    var(--peek-left) var(--peek-top)
+  );
+}
+[data-under-peek] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-popup);
+}
 #brigadier-hole-svg {
   position: fixed;
   width: 0;
