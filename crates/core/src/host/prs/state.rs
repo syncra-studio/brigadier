@@ -96,6 +96,22 @@ pub(in super::super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -
     scoped_key((other, n), repo, chat)
 }
 
+/// Normalizes watch keys for `repo`: attached keys stay host-qualified (`key_for_repo`), while
+/// already host-scoped touched keys use `scoped_key` so dotted GitLab groups stay intact.
+pub(super) fn watch_keys<'a>(
+    repo: &'a Repo,
+    found: &'a [Key],
+    attached: &'a [Key],
+) -> impl Iterator<Item = Key> + 'a {
+    let att = attached
+        .iter()
+        .filter_map(move |k| key_for_repo(k.clone(), repo, false));
+    let fnd = found
+        .iter()
+        .filter_map(move |k| scoped_key(k.clone(), repo, false));
+    att.chain(fnd)
+}
+
 /// Extracts `row`'s normalized key under `repo`, rejecting cross-host rows and stale own-repo rows
 /// whose URL points at a different repository after a remote change.
 pub(in super::super) fn row_key_for_repo(row: &Value, repo: &Repo, chat: bool) -> Option<Key> {

@@ -1,8 +1,8 @@
 //! Persistence, freshness guards, and in-memory polling caches for per-session `prs.json`.
 
 use super::state::{
-    CLOSED_RECHECK, CLOSED_RECHECK_MS, MAX_MEM_CACHE, is_older_row, key_for_repo, preserve_checks,
-    row_body_eq, row_key_for_repo, row_ref, rows_body_eq, same_scope, scope_key,
+    CLOSED_RECHECK, CLOSED_RECHECK_MS, MAX_MEM_CACHE, is_older_row, preserve_checks, row_body_eq,
+    row_key_for_repo, row_ref, rows_body_eq, same_scope, scope_key, watch_keys,
 };
 use super::{Key, Read, kept, mark, sort};
 use crate::git;
@@ -63,10 +63,7 @@ impl Pr {
         if kept_rows.iter().any(|(_, p)| p["state"] == "open") {
             return true;
         }
-        attached.iter().chain(found).any(|k| {
-            let Some(norm) = key_for_repo(k.clone(), repo, false) else {
-                return false;
-            };
+        watch_keys(repo, found, attached).any(|norm| {
             !kept_rows.iter().any(|(ok, _)| *ok == norm)
                 && !UNRESOLVED
                     .lock()
@@ -98,10 +95,7 @@ impl Pr {
         if pr_key.0.is_some() {
             return None;
         }
-        let known = |k: &Key| {
-            let Some(norm) = key_for_repo(k.clone(), repo, false) else {
-                return true;
-            };
+        let known = |norm: Key| {
             rows.iter()
                 .any(|p| row_key_for_repo(p, repo, false).as_ref() == Some(&norm))
         };
@@ -115,7 +109,7 @@ impl Pr {
             && pr["cancelled"].as_u64().unwrap_or(0) == 0
             && pr["health"] != "unknown"
             && (pr["updatedAtMs"].as_u64()).is_some_and(|at| at + SETTLED_MS < now_ms())
-            && found.iter().chain(attached).all(known)
+            && watch_keys(repo, found, attached).all(known)
             && self.local_head().as_deref() == was["head"].as_str();
         let path = format!("repos/{}/pulls/{}", repo.path, pr_key.1);
         (settled && gh_api::unchanged(gh, repo, &path)).then(|| rows.clone())
@@ -404,11 +398,7 @@ impl Pr {
             map.remove(&(self.dir.clone(), scope.clone(), k.clone()));
         }
         let now = Instant::now();
-        for k in found
-            .iter()
-            .chain(attached)
-            .filter_map(|k| key_for_repo(k.clone(), repo, false))
-        {
+        for k in watch_keys(repo, found, attached) {
             if !got.contains(&k) && map.len() < MAX_MEM_CACHE {
                 map.insert((self.dir.clone(), scope.clone(), k), now);
             }
