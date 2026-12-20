@@ -1,5 +1,5 @@
 // The agents' work as the canvas shows it, from what really happens: a frame's page changes and its agent's cursor flies
-// there with a write flash; the step Rust pushed shows as "Generating: <step>"; a look shows as a read scan.
+// there with a write flash; the step Rust pushed shows as "Generating: <step>", unless it's already the line by the cursor; a look shows as a read scan.
 import type { Board, BoardFrame, BoardPin } from "../../../shared/mockup";
 import { boardOf, onBoards, setView, viewOf, type Chip } from "./board";
 import { cam, cursorOf, flash, wipe, type Rect } from "./engine";
@@ -128,7 +128,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
             const f = frameOf(frame.id) ?? frame;
             const r = inside(mine.since ?? { x: 40, y: mine.lowest + 24, w: f.w - 80, h: 140 }, f, 64);
             return { x: f.x + r.x, y: f.y + r.y, w: r.w, h: r.h };
-          }, agent.color, step, () => frameRect(frameOf(frame.id) ?? frame)).close;
+          }, agent.color, step === agent.line ? undefined : step, () => frameRect(frameOf(frame.id) ?? frame)).close;
         }
       }
       // A look: the agent reads the page.
