@@ -195,7 +195,10 @@ impl Adapter for Antigravity {
             "antigravity".into(),
             exe.display().to_string(),
         ];
-        argv.extend(worker::run_flags(spec));
+        match worker::run_flags(spec, resume) {
+            Ok(flags) => argv.extend(flags),
+            Err(err) => argv.extend(["--setup-error".into(), err]),
+        }
         Launch {
             argv,
             env: control::env(spec, &exe),

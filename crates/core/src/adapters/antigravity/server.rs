@@ -109,6 +109,18 @@ pub(super) struct State {
 pub(super) type Shared = Arc<Mutex<State>>;
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    if args.get(1).map(String::as_str) == Some("--setup-error") {
+        let err = args
+            .get(2)
+            .cloned()
+            .unwrap_or_else(|| "Antigravity worker setup failed".into());
+        if let Some(Ok(line)) = io::stdin().lock().lines().next()
+            && let Ok(c) = serde_json::from_str::<Value>(&line)
+        {
+            reply(c["id"].as_str().unwrap_or(""), Some(err.clone()), None);
+        }
+        return Err(err);
+    }
     let exe = args
         .first()
         .ok_or("usage: brigadier helper antigravity <agy>")?;
