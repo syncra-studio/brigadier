@@ -35,7 +35,10 @@ pub struct Status {
 }
 
 /// Held while a check or preview start that took its turn runs: the next in line counts it.
-pub struct Turn(#[cfg(unix)] Option<queue::Entry>);
+pub struct Turn {
+    #[cfg(unix)]
+    _held: Option<queue::Entry>,
+}
 
 /// Before a check or preview start runs `cmd`: waits in arrival order while the daemon measures
 /// every core busy with tools other than Rust or `pressed` says memory is short, saying so on
@@ -45,12 +48,14 @@ pub struct Turn(#[cfg(unix)] Option<queue::Entry>);
 pub fn turn(cmd: &str, pressed: &dyn Fn() -> bool) -> Turn {
     #[cfg(unix)]
     {
-        Turn(queue::wait(cmd, pressed))
+        Turn {
+            _held: queue::wait(cmd, pressed),
+        }
     }
     #[cfg(not(unix))]
     {
         let _ = (cmd, pressed);
-        Turn()
+        Turn {}
     }
 }
 
