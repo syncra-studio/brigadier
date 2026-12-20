@@ -1,54 +1,55 @@
-//! Quick actions and Drive apps & devices, two jobs where one was: an untouched old combined seed
-//! splits into both, and the finder look-ups and driving resolve their job through.
+//! Default job instructions, job lookup for driving/look-ups, per-worker instruction resolution,
+//! and routing table validation.
 
 use super::*;
+use std::collections::BTreeSet;
 
-/// The old combined seeds `(name, for)` as they shipped: only these split, a changed one stays.
-const OLD: [(&str, &str); 2] = [
-    (
-        "Quick actions",
-        "Fast, small steps: computer use, a lookup, a one-line edit.",
-    ),
-    (
-        "Drive apps & quick actions",
-        "Driving the browser, simulators, and computer use, plus fast lookups and small actions.",
-    ),
-];
+const NAME: usize = 40;
+const LINE: usize = 160;
+const INSTRUCTIONS: usize = 2000;
 
-/// Splits an untouched old combined job into Drive apps & devices, on the seeded driving models,
-/// and Quick actions right after it, keeping its own fast entries; the user's next save keeps both.
-pub(super) fn split(jobs: &mut Vec<Value>, groups: &[Value]) {
-    let old = |j: &Value| {
-        (OLD.iter()).any(|(n, f)| str_of(j, "name").eq_ignore_ascii_case(n) && j["for"] == *f)
-    };
-    let Some(at) = jobs.iter().position(old) else {
-        return;
-    };
-    let seeded = seeds(groups);
-    let seed = |id: &str| seeded.iter().find(|j| j["id"] == id).cloned();
-    let (Some(mut drive), Some(mut quick)) = (seed(DRIVE_ID), seed(QUICK_ID)) else {
-        return;
-    };
-    let taken = (jobs.iter().enumerate()).any(|(i, j)| {
-        let same = |s: &Value| j["id"] == s["id"] || j["name"] == s["name"];
-        i != at && (same(&drive) || same(&quick))
-    });
-    let work = (jobs.iter())
-        .filter(|j| j["id"] != IMAGES_ID && j["name"] != IMAGES)
-        .count();
-    if taken || work >= MOST {
-        return;
+/// Default instructions shipped for each built-in job; custom jobs start empty.
+pub(super) fn default_instructions(id: &str) -> &'static str {
+    match id {
+        CODE_ID => {
+            "Read the relevant code and callers before editing so changes fit existing patterns. Make the smallest complete change that solves the brief, keep edits strictly within your assigned files, and make no unasked refactors or extras. Verify edge cases, run the requested checks, and report any caveats or unchecked paths plainly."
+        }
+        DEBUG_ID => {
+            "Trace the problem in the codebase, logs, and runtime state first to confirm the real root cause before proposing fixes; verify every claim directly in files or command output instead of guessing. When external APIs, libraries, platform behavior, or architectural solutions matter, research the web broadly across multiple angles and compare real options. Use your provider's native read-only subagents in parallel for independent codebase audits and web research when available, and check their evidence yourself before relying on it. Cite exact file paths, line numbers, and reliable primary sources with links. Return concrete, actionable fixes with tradeoffs, and state clearly what is still uncertain or unverified. Make no unasked edits."
+        }
+        QUICK_ID => {
+            "Keep actions fast, focused, and minimal. For browser, simulator, or desktop driving, inspect the live UI state before acting, follow the exact steps requested, and report what you actually observed with evidence. For lookups, small edits, or simple checks, answer directly without broad exploration or unasked changes."
+        }
+        ORCHESTRATE_ID => {
+            "Verify assumptions against the actual codebase and constraints before designing. Use your provider's native read-only subagents in parallel for independent codebase audits or research when available, and verify their findings yourself. Produce a clear, concrete plan with exact file ownership, shared interfaces, risks, and verification steps. Surface genuine product or architecture tradeoffs and unknowns plainly, and make no unasked code edits."
+        }
+        REVIEW_ID => {
+            "Focus on real bugs, regressions, security issues, data loss, and missing requirements introduced by the change. Verify every claim against the code, its callers, and current docs rather than guessing; use native read-only subagents in parallel for large diffs when available and check their evidence yourself. Make no edits, and report zero findings when none meet the bar."
+        }
+        IMAGES_ID => {
+            "Follow the brief's visual requirements, composition, aspect ratio, and style accurately. Save generated or edited images to the requested paths, inspect the result when possible to catch obvious artifacts, and make no unasked edits outside the requested image files."
+        }
+        _ => "",
     }
-    quick["entries"] = jobs[at]["entries"].clone();
-    if drive["entries"].as_array().is_none_or(Vec::is_empty) {
-        drive["entries"] = quick["entries"].clone();
+}
+
+/// Fills missing `"instructions"` on built-in jobs without overwriting explicit clearing (`""`) or
+/// stamping empty strings onto legacy jobs whose migration may still be pending.
+pub(super) fn fill_instructions(jobs: &mut [Value]) {
+    for j in jobs.iter_mut() {
+        if j.get("instructions").is_some_and(Value::is_string) {
+            continue;
+        }
+        let text = default_instructions(str_of(j, "id"));
+        if !text.is_empty() {
+            j["instructions"] = text.into();
+        }
     }
-    jobs[at] = drive;
-    jobs.insert(at + 1, quick);
 }
 
 /// The job whose name or line names the first of `words` that one names, custom jobs before the
-/// seeded ones; else the built-in that does that work: `drive` for driving, `quick` for look-ups.
+/// seeded ones; else the built-in that does that work: preserved `drive` or `quick` for driving,
+/// `quick` for look-ups.
 pub(in crate::routing) fn job_of<'a>(jobs: &'a [Value], words: &[&str]) -> Option<&'a Value> {
     let all = custom_first(jobs);
     let says = |j: &Value, w: &str| {
@@ -60,9 +61,151 @@ pub(in crate::routing) fn job_of<'a>(jobs: &'a [Value], words: &[&str]) -> Optio
         .find_map(|w| all.iter().find(|j| says(j, w)).copied())
         .or_else(|| {
             if any(&["computer", "simulator", "emulator", "browser"]) {
-                by_id(jobs, DRIVE_ID)
+                by_id(jobs, DRIVE_ID).or_else(|| by_id(jobs, QUICK_ID))
             } else {
                 any(&["lookup", "look-up", "quick"]).then(|| by_id(jobs, QUICK_ID))?
             }
         })
+}
+
+/// The worker's own job `(name, instructions)` from its `ran` record, or None when it has no job
+/// or its job's instructions are empty/cleared.
+pub(in crate::routing) fn instructions_of(data: &Path, ran: &Value) -> Option<(String, String)> {
+    let images = ran["images"] == true;
+    let job_id = ran["job_id"].as_str().filter(|s| !s.is_empty());
+    let job_name = ran["job"].as_str().filter(|s| !s.is_empty());
+    if !images && job_id.is_none() && job_name.is_none() {
+        return None;
+    }
+    let t = crate::routing::current(data);
+    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    let job = if images {
+        by_id(all, IMAGES_ID).or_else(|| named(all, IMAGES))
+    } else if let Some(id) = job_id {
+        by_id_or_alias(all, id)
+    } else {
+        job_name.and_then(|name| named(all, name))
+    }?;
+    let text = str_of(job, "instructions").trim();
+    (!text.is_empty()).then(|| (str_of(job, "name").to_string(), text.to_string()))
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= NAME
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// Validates a new job list: limits, unique names/IDs, editable instructions, and built-in jobs.
+pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String> {
+    if jobs
+        .iter()
+        .filter(|j| j["id"] != IMAGES_ID && j["name"] != IMAGES)
+        .count()
+        > MOST
+    {
+        return Err(format!("You can have up to {MOST} jobs."));
+    }
+    let mut seen_names: Vec<String> = vec![];
+    let mut seen_ids: BTreeSet<String> = BTreeSet::new();
+    let mut out = vec![];
+    for j in jobs {
+        let name = str_of(j, "name").trim();
+        let line = str_of(j, "for").trim();
+        if name.is_empty() {
+            return Err("A job needs a name.".into());
+        }
+        if name.chars().count() > NAME {
+            return Err(format!(
+                "A job's name is at most {NAME} characters: {name:?} is longer."
+            ));
+        }
+        let raw_id = str_of(j, "id").trim();
+        let id = if valid_id(raw_id) {
+            raw_id.to_string()
+        } else {
+            let inferred = legacy_id(name);
+            if is_builtin_id(&inferred) && !seen_ids.contains(&inferred) {
+                inferred
+            } else {
+                format!("job-{}", &adapters::uuid()[..8])
+            }
+        };
+        let legacy_blank = matches!(id.as_str(), WEB_ID | DRIVE_ID)
+            && by_id(now, &id).is_some_and(|o| str_of(o, "for").trim().is_empty());
+        if !is_builtin_id(&id) && line.is_empty() && !legacy_blank {
+            return Err(format!(
+                "Say what {name:?} is for so agents know when to pick it."
+            ));
+        }
+        if line.chars().count() > LINE {
+            return Err(format!(
+                "A job's \"use this for\" is at most {LINE} characters: {name}'s is longer."
+            ));
+        }
+        if seen_names.contains(&name.to_lowercase()) {
+            return Err(format!(
+                "You have two jobs named {name:?}. Give each its own name."
+            ));
+        }
+        if !seen_ids.insert(id.clone()) {
+            return Err(format!("Duplicate job id {id:?}."));
+        }
+        seen_names.push(name.to_lowercase());
+        let entries = j["entries"].as_array().cloned().unwrap_or_default();
+        let old = by_id(now, &id).or_else(|| named(now, name));
+        let instructions = match j.get("instructions") {
+            Some(Value::String(s)) => {
+                let s = s.trim();
+                if s.chars().count() > INSTRUCTIONS {
+                    return Err(format!(
+                        "A job's instructions are at most {INSTRUCTIONS} characters: {name}'s are longer."
+                    ));
+                }
+                Some(s.to_string())
+            }
+            Some(Value::Null) => Some(String::new()),
+            Some(_) => return Err(format!("A job's instructions must be text: {name}'s aren't.")),
+            None => old.and_then(|o| o["instructions"].as_str()).map(String::from),
+        };
+        let was_empty = old.is_some_and(|o| o["entries"].as_array().is_none_or(Vec::is_empty));
+        if id != IMAGES_ID && entries.is_empty() && !was_empty {
+            return Err(format!("Add at least one model to {name:?}."));
+        }
+        let mut job = json!({"id": id, "name": name, "for": line, "entries": entries});
+        if let Some(instructions) = instructions {
+            job["instructions"] = instructions.into();
+        }
+        out.push(job);
+    }
+    if !out.iter().any(|j| j["id"] == REVIEW_ID) {
+        return Err(format!(
+            "The {REVIEW} job stays: reviews run on it. You can reorder and change its models, not rename or delete it."
+        ));
+    }
+    if !out.iter().any(|j| j["id"] == IMAGES_ID) {
+        return Err(format!(
+            "The {IMAGES} job stays: image work runs on it. You can reorder and change its models, not rename or delete it."
+        ));
+    }
+    for old in now.iter().filter(|j| is_builtin_id(str_of(j, "id"))) {
+        let oid = str_of(old, "id");
+        let oname = str_of(old, "name");
+        match out.iter().find(|j| j["id"] == oid) {
+            None => {
+                return Err(format!(
+                    "The {oname} job stays: it's one of the default jobs. You can reorder it and change its description, instructions and models, not delete it."
+                ));
+            }
+            Some(kept) if str_of(kept, "name") != oname => {
+                return Err(format!(
+                    "The {oname} job keeps its name: you can reorder it and change its description, instructions and models."
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(out)
 }

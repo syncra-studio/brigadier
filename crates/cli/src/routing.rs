@@ -52,8 +52,8 @@ fn read(path: &Path) -> Value {
 }
 
 /// The job whose name or line names the first of `words` that one names (custom jobs checked
-/// before seeded defaults), falling back to built-in `drive` for driving and `quick` for look-ups,
-/// else a list of the real jobs to pick from; None when the user has none.
+/// before seeded defaults), falling back to preserved `drive` or built-in `quick` for driving and
+/// `quick` for look-ups, else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
@@ -230,13 +230,15 @@ pub(crate) fn current(data: &Path) -> Value {
     table(data, &groups(data, None))
 }
 
-/// A lead's look-up model and startable jobs at launch. Every launch carries the rules' check [D376].
+/// A lead's look-up model and startable jobs, or a worker's own job instructions, at launch.
+/// Every launch carries the rules' check [D376].
 pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
     spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
     (spec.told.computer, spec.told.simulators) =
         (crate::computer::on(data), crate::mods::simulators_on(data));
+    let link = crate::workers::link(data, &spec.id);
     if !spec.naked {
         let t = current(data);
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
@@ -245,10 +247,11 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         spec.told.rule_lines = rules::lines(data);
         spec.told.drive = job_for(data, &["browser", "simulator", "computer"]);
         sync::seed_told(data, &spec.id, all);
+    } else if let Some(l) = link.as_ref().filter(|l| l.asked["skill"].is_null()) {
+        spec.told.job = jobs::instructions_of(data, &l.ran);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
-    spec.review = review_on(data)
-        && crate::workers::link(data, &spec.id).is_none_or(|l| l.review["of"].is_null());
+    spec.review = review_on(data) && link.is_none_or(|l| l.review["of"].is_null());
     spec
 }
 

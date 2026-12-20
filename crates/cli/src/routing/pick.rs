@@ -106,8 +106,7 @@ pub(crate) fn resolve(
             if let Some(ran) =
                 flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
             {
-                let same = |e: &Value| e["agent"] == ran["agent"] && e["model"] == ran["model"];
-                list.drain(..list.iter().position(same).map_or(0, |i| i + 1));
+                list = jobs::after_entries(&groups, list, &ran);
             }
             if let Some(authors) = review {
                 // Never on its author's agent [D385] nor of its company, nor of one that can't be
@@ -381,19 +380,12 @@ pub(crate) fn next(
         .or(spec.model.clone())
         .unwrap_or_default();
     let all = t["jobs"].as_array().cloned().unwrap_or_default();
-    let job = l.ran["job_id"]
-        .as_str()
-        .and_then(|id| jobs::by_id(&all, id))
-        .or_else(|| (l.ran["job"].as_str()).and_then(|j| jobs::named(&all, j)));
     let images = l.ran["images"] == true;
-    let list = match job {
-        _ if images => jobs::by_id(&all, jobs::IMAGES_ID)
-            .or_else(|| jobs::named(&all, jobs::IMAGES))
-            .and_then(|j| j["entries"].as_array().cloned())
-            .unwrap_or_default(),
-        Some(j) => j["entries"].as_array().cloned().unwrap_or_default(),
-        None => vec![],
+    let job = match l.ran["job_id"].as_str().filter(|s| !s.is_empty()) {
+        Some(id) => jobs::by_id_or_alias(&all, id),
+        None => l.ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
     };
+    let list = jobs::chain_entries(&all, &groups, &l.ran, job, images);
     let job_id = job.map(|j| str_of(j, "id").to_string());
     let job = job.map(|j| str_of(j, "name").to_string());
     let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
