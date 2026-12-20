@@ -203,12 +203,12 @@ function Canvas({ active }: { active: boolean }) {
       detach(session);
     };
   }, [session, active]);
-  // First open fits the frames once there are some; reopened, the camera is where it was left.
+  // First shown, it fits the frames once there are some; reopened, the camera is where it was left.
   useEffect(() => {
-    if (fitted.current || !ids) return;
+    if (!active || fitted.current || !ids) return;
     fitted.current = true;
     fit(boardOf(session), false);
-  }, [ids, session]);
+  }, [ids, session, active]);
   // A frame played: it grows from where it sits on the canvas.
   useLayoutEffect(() => {
     if (!play) return;
