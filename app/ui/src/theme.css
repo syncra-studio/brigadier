@@ -2403,9 +2403,12 @@
     @apply focus-ring;
   }
 }
-/* The sidebar's foot (sidebar/bottom.tsx): one stationary row, update pills floating above while waiting. */
+/* The sidebar's foot (sidebar/bottom.tsx): one stationary row floating over the list's bottom, which scrolls under it;
+   update pills float above while waiting. 8px in from the column's sides, as wide as the rows' hover. */
 @utility sidebar-foot {
-  position: relative;
+  position: absolute;
+  inset-inline: calc(var(--spacing) * 2);
+  bottom: 0;
   /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
   & .sidebar-status-icon {
     width: calc(var(--spacing) * 6.5);
@@ -2495,50 +2498,53 @@
     box-shadow: inset 0 0 0 1.5px var(--color-link);
   }
 }
-/* The sidebar list's edge fades (edge-fade-sidebar's, the bottom one taller). At the bottom the rows dissolve along a
-   smoothstep, gone at the list's foot, so the foot row reads as part of the ground, not a strip under it. While update
-   pills float, --foot-float lifts the fade above them and adds scroll room so the last row and space create/settings
-   pages clear the pills; one mask layer, no dead gap when pills hide. */
+/* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
+   foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The
+   rows dissolve into the ground behind the foot along a smoothstep, gone at the window's edge: a mask, so what shows
+   through is the ground itself, any space's tint. While there's more to scroll the fade rises a row or so above the
+   foot (edge-fade-sidebar's --edge-bottom); at the end, and in a short list, it stays in the empty room. */
 @property --foot-float {
   syntax: "<length>";
   inherits: true;
   initial-value: 0px;
 }
+.sidebar-column {
+  position: relative;
+}
 .sidebar-column > :first-child {
   --foot-float: 0px;
+  /* Through the column's bottom padding, to the window's edge. */
+  margin-bottom: calc(var(--spacing) * -3.5);
   transition: --foot-float var(--duration-fold) var(--ease-sidebar);
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
 }
 .sidebar-column:has(> [data-float]) > :first-child {
-  /* Clears the 22px floating pills (20px above the list bottom) with a 4px cushion. */
+  /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
   --foot-float: 1.5rem;
 }
 .sidebar-column :is([data-space-list], [data-space-page]) {
-  padding-bottom: calc(var(--foot-float) * 1.25);
+  --foot-room: calc(var(--spacing) * 13.5 + var(--foot-float) * 1.25);
+  padding-bottom: var(--foot-room);
 }
 .sidebar-column [data-space-list] {
-  /* Three rows' height. */
-  --edge-size-bottom: 6rem;
-  scroll-padding-bottom: calc(var(--edge-size-bottom) + var(--foot-float));
-  clip-path: inset(0 0 min(var(--foot-float), 45%) 0);
-  /* The bottom fade: as tall as is left to scroll, up to --edge-size-bottom, and clear at the list's foot. */
-  --fade-end: calc(100% - min(var(--foot-float), 45%));
-  --fade-size: min(var(--edge-bottom), 50%);
+  --edge-size-bottom: 3rem;
+  scroll-padding-bottom: calc(var(--foot-room) + var(--edge-size-bottom));
+  --fade-size: min(var(--foot-room) + var(--edge-bottom), 50%);
   mask-image: linear-gradient(
     to bottom,
     transparent,
-    black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-float) * 1.25 - var(--spacing-nav-row))),
-    black calc(var(--fade-end) - var(--fade-size)),
-    rgb(0 0 0 / 0.9) calc(var(--fade-end) - var(--fade-size) * 0.8),
-    rgb(0 0 0 / 0.65) calc(var(--fade-end) - var(--fade-size) * 0.6),
-    rgb(0 0 0 / 0.35) calc(var(--fade-end) - var(--fade-size) * 0.4),
-    rgb(0 0 0 / 0.1) calc(var(--fade-end) - var(--fade-size) * 0.2),
-    transparent var(--fade-end)
+    black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-room) - var(--spacing-nav-row))),
+    black calc(100% - var(--fade-size)),
+    rgb(0 0 0 / 0.9) calc(100% - var(--fade-size) * 0.8),
+    rgb(0 0 0 / 0.65) calc(100% - var(--fade-size) * 0.6),
+    rgb(0 0 0 / 0.35) calc(100% - var(--fade-size) * 0.4),
+    rgb(0 0 0 / 0.1) calc(100% - var(--fade-size) * 0.2),
+    transparent
   );
 }
-/* The update pills, centred over the list just above the foot row: gliding up as they fade in, down as they leave. */
+/* The update pills, centred over the list just above the foot row's dots: gliding up as they fade in, down as they leave. */
 @utility sidebar-updates-float {
   position: absolute;
   inset-inline: 0;
