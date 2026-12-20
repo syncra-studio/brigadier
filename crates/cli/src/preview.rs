@@ -197,10 +197,11 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     }
     copy::fits(&data, name)?;
     // Its port picked and its record kept under the session's one lock, so two names starting at
-    // once never pick the same; let go before the wait for it to answer.
+    // once never pick the same; let go before the wait for it to answer. Its leading `.` keeps
+    // it apart from any name's own lock.
     let mut picking = OpenOptions::new();
     let picking =
-        (picking.create(true).truncate(false).write(true)).open(at.join("previews.lock"))?;
+        (picking.create(true).truncate(false).write(true)).open(at.join(".previews.lock"))?;
     picking.lock()?;
     let port = port(dir, name, was.as_ref().map(|p| p.port))?;
     let log = at.join(format!("{name}.log"));
