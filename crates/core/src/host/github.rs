@@ -365,5 +365,10 @@ pub fn scopes(data: &Path) -> io::Result<Value> {
         .flatten()
         .collect();
     let all_accounts = super::sources::scope_accounts(data);
-    Ok(json!({"accounts": all_accounts, "projects": projects}))
+    let github_accounts = super::sources::github_scope_accounts(data);
+    Ok(json!({
+        "accounts": all_accounts,
+        "githubAccounts": github_accounts,
+        "projects": projects,
+    }))
 }
