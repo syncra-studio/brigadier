@@ -54,14 +54,18 @@ pub(super) fn start(
         .to_string();
     let dir = core::session_dir(data, owner);
     let name = f.name.clone();
+    // Its job out of quota from the start: it waits as one held mid-turn does, its reset from its
+    // record, set before `ours` returns.
+    let resets = (reply["held"].is_string())
+        .then(|| workers::record(data, owner, wid).map(|r| r.hold["resets"].as_u64()))
+        .map(Option::flatten);
     board::update(&dir, |b| {
         b.add_agent(wid, "designer", frame, &name, &model);
+        if let (Some(resets), Some(a)) = (resets, b.agent_mut(wid)) {
+            (a.state, a.line) = ("waiting".into(), waits(resets));
+        }
         Ok(())
     })?;
-    // Its job out of quota from the start: it waits as one held mid-turn does.
-    if reply["held"].is_string() {
-        held(data, wid, None);
-    }
     Ok(wid.to_string())
 }
 
@@ -125,10 +129,7 @@ pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
     if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
         return;
     }
-    let line = match resets {
-        Some(at) => format!("Waiting for a usage limit · resets {}", workers::row::clock(at)),
-        None => "Waiting for a usage limit".into(),
-    };
+    let line = waits(resets);
     let _ = board::update(&dir, |b| {
         let a = (b.agent_mut(wid))
             .filter(|a| match a.state.as_str() {
@@ -141,6 +142,17 @@ pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
         (a.state, a.line) = ("waiting".into(), line);
         Ok(())
     });
+}
+
+/// A held agent's line, with its reset when known.
+fn waits(resets: Option<u64>) -> String {
+    match resets {
+        Some(at) => format!(
+            "Waiting for a usage limit · resets {}",
+            workers::row::clock(at)
+        ),
+        None => "Waiting for a usage limit".into(),
+    }
 }
 
 /// A board agent's turn ended: its state and line, its frame's if it never finished, and, when it

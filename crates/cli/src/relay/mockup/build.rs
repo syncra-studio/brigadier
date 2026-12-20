@@ -349,7 +349,8 @@ pub(super) fn finding(
 
 /// The review is over once its reviewer is done and no finding is still open or being fixed.
 pub(super) fn reviewed(b: &mut Board) {
-    let busy = (b.agents.iter()).any(|a| a.role == "reviewer" && a.state == "working");
+    let busy = (b.agents.iter())
+        .any(|a| a.role == "reviewer" && matches!(a.state.as_str(), "working" | "waiting"));
     let open = (b.pins.iter())
         .any(|p| p.kind == "finding" && matches!(p.state.as_str(), "open" | "working"));
     if b.phase == "reviewing" && !busy && !open {
