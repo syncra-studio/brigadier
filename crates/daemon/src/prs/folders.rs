@@ -3,10 +3,10 @@
 //! `host @ search … --kept`.
 
 use crate::Shared;
-use brigadier_core::{folder, host, os, projects, spaces};
+use brigadier_core::{host, projects, spaces};
 use brigadier_frames::log::now_ms;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -14,18 +14,6 @@ use std::time::{Duration, Instant};
 const SHOWN: Duration = Duration::from_secs(3 * 60);
 /// Skip re-fetching a query whose kept read succeeded recently (below `STALE_MS - SHOWN`).
 const FRESH: Duration = Duration::from_secs(90);
-/// Max age for cached per-project repo slugs; local `.git` edits invalidate sooner via stamp.
-const REPOS_TTL: Duration = Duration::from_secs(15 * 60);
-/// Bounded query batch size per account, matching the PR page's own concurrency.
-const BATCH: usize = 4;
-
-struct CachedRepos {
-    stamp: String,
-    at: Instant,
-    repos: Vec<String>,
-}
-
-static REPO_CACHE: Mutex<Option<HashMap<String, CachedRepos>>> = Mutex::new(None);
 
 fn has_subs(state: &Shared) -> bool {
     !state
@@ -75,90 +63,85 @@ fn live_pr_folders_on(data: &Path) -> bool {
         .unwrap_or(true)
 }
 
-fn file_stamp(path: &Path) -> String {
-    std::fs::metadata(path).map_or_else(|_| "-".into(), |m| os::stamp(&m))
+fn unquote(s: &str) -> &str {
+    s.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+        .unwrap_or(s)
 }
 
-fn git_dir_of(dir: &Path) -> Option<PathBuf> {
-    if !dir.is_dir() {
-        return None;
-    }
-    for ancestor in dir.ancestors() {
-        let dot = ancestor.join(".git");
-        if dot.is_dir() {
-            return Some(dot);
+fn tokenize(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote = None;
+    for ch in input.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => {
+                quote = None;
+                cur.push(c);
+            }
+            (Some(_), c) => cur.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(ch);
+                cur.push(ch);
+            }
+            (None, c) if c.is_whitespace() => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            (None, c) => cur.push(c),
         }
-        if dot.is_file() {
-            let text = std::fs::read_to_string(&dot).ok()?;
-            let raw = text.trim().strip_prefix("gitdir:")?.trim();
-            return Some(ancestor.join(raw));
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Whether `query` (searched as `account`) will contact `host`, matching `host::query`'s `repo:`
+/// filtering so one forge's rate limit only backs off later queries that need that source.
+fn query_needs_host(query: &str, account: Option<&str>, host: &str) -> bool {
+    if host.is_empty() {
+        return true;
+    }
+    let host = host.to_ascii_lowercase();
+    if let Some(acc) = account {
+        let acc_lc = acc.to_ascii_lowercase();
+        if acc_lc.starts_with("github:") && host != "github.com" {
+            return false;
+        }
+        if acc_lc.starts_with("gitlab:") && (host == "github.com" || host == "bitbucket.org") {
+            return false;
+        }
+        if acc_lc.starts_with("bitbucket:") && (host == "github.com" || host == "gitlab.com") {
+            return false;
         }
     }
-    None
-}
-
-fn git_stamp(git_dir: &Path) -> String {
-    let head = file_stamp(&git_dir.join("HEAD"));
-    let own = file_stamp(&git_dir.join("config"));
-    let wt = file_stamp(&git_dir.join("config.worktree"));
-    let common = std::fs::read_to_string(git_dir.join("commondir"))
-        .ok()
-        .map(|s| file_stamp(&git_dir.join(s.trim()).join("config")))
-        .unwrap_or_default();
-    format!("{head}|{own}|{wt}|{common}")
-}
-
-fn project_stamp(project: &projects::Project) -> String {
-    let home = Path::new(&project.folder);
-    if project.kind == folder::KIND {
-        let mut out = format!("folder|{}", project.folder);
-        for name in folder::repos(home) {
-            let g = git_dir_of(&home.join(&name))
-                .map(|d| git_stamp(&d))
-                .unwrap_or_else(|| "-".into());
-            out.push('\n');
-            out.push_str(&name);
-            out.push('=');
-            out.push_str(&g);
-        }
-        return out;
-    }
-    let g = git_dir_of(home)
-        .map(|d| git_stamp(&d))
-        .unwrap_or_else(|| "-".into());
-    format!("repo|{}|{g}", project.folder)
-}
-
-fn prune_repo_cache(list: &[projects::Project]) {
-    let mut guard = REPO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(map) = guard.as_mut() {
-        map.retain(|id, _| list.iter().any(|p| p.id == *id));
-    }
-}
-
-fn cached_project_repos(data: &Path, project: &projects::Project) -> Vec<String> {
-    let stamp = project_stamp(project);
-    {
-        let guard = REPO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(entry) = guard.as_ref().and_then(|m| m.get(&project.id))
-            && entry.stamp == stamp
-            && entry.at.elapsed() < REPOS_TTL
+    let mut saw_repo = false;
+    let mut matched = false;
+    for tok in tokenize(query) {
+        if let Some((k, v)) = tok.split_once(':')
+            && k.eq_ignore_ascii_case("repo")
         {
-            return entry.repos.clone();
+            let val = unquote(v).trim_matches('/');
+            if let Some((h, rest)) = val.split_once('/')
+                && !h.is_empty()
+                && !rest.is_empty()
+            {
+                saw_repo = true;
+                let repo_host = if (h.contains('.') || h.contains(':')) && rest.contains('/') {
+                    h
+                } else {
+                    "github.com"
+                };
+                if repo_host.eq_ignore_ascii_case(&host) {
+                    matched = true;
+                }
+            }
         }
     }
-    let repos = host::project_repos(data, &project.id);
-    let mut guard = REPO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let map = guard.get_or_insert_with(HashMap::new);
-    map.insert(
-        project.id.clone(),
-        CachedRepos {
-            stamp,
-            at: Instant::now(),
-            repos: repos.clone(),
-        },
-    );
-    repos
+    !saw_repo || matched
 }
 
 fn is_fresh(kept: &serde_json::Value, now: u64, fresh_ms: u64) -> bool {
@@ -176,7 +159,7 @@ fn is_rate_limited(kept: &serde_json::Value, now: u64) -> bool {
 }
 
 fn refresh(data: &Path, state: &Shared) -> std::io::Result<()> {
-    if !has_subs(state) || host::search_waits() {
+    if !has_subs(state) {
         return Ok(());
     }
     let saved = spaces::read(data)?;
@@ -215,7 +198,6 @@ fn refresh(data: &Path, state: &Shared) -> std::io::Result<()> {
     let mut all_repos: Vec<String> = Vec::new();
     if needs_repos {
         let list = projects::list(data).unwrap_or_default();
-        prune_repo_cache(&list);
         let project_ids: HashSet<&str> = list.iter().map(|p| p.id.as_str()).collect();
         let mut need_all = false;
         let mut needed_projects: HashSet<&str> = HashSet::new();
@@ -245,7 +227,7 @@ fn refresh(data: &Path, state: &Shared) -> std::io::Result<()> {
             if !need_all && !want_project && !want_space {
                 continue;
             }
-            let repos = cached_project_repos(data, p);
+            let repos = host::project_repos(data, &p.id);
             if want_space {
                 by_space
                     .entry(space.to_string())
@@ -307,18 +289,32 @@ fn refresh(data: &Path, state: &Shared) -> std::io::Result<()> {
     for (account, queries) in by_account {
         let mut pr = host::pr(data, host::REVIEW)?;
         pr.account = account;
-        for chunk in queries.chunks(BATCH) {
-            // Stop once every window/phone leaves, or what's left of the hour's reads is the user's own.
-            if !has_subs(state) || host::search_waits() {
+        let mut limited_hosts: HashSet<String> = HashSet::new();
+        for query in queries {
+            // Stop once every window/phone leaves; back off only queries that need a rate-limited source.
+            if !has_subs(state) {
                 return Ok(());
             }
-            let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
-            let found = pr.search(&refs, None)?;
-            if found
-                .iter()
-                .any(|entry| entry["authIssue"]["kind"] == "rate_limited")
+            if host::search_waits() && query_needs_host(&query, pr.account.as_deref(), "github.com")
             {
-                break;
+                continue;
+            }
+            if limited_hosts
+                .iter()
+                .any(|host| query_needs_host(&query, pr.account.as_deref(), host))
+            {
+                continue;
+            }
+            // Search one query at a time so one query's partial error never attaches to another folder.
+            let found = pr.search(&[query.as_str()], None)?;
+            if let Some(entry) = found.first()
+                && entry["authIssue"]["kind"] == "rate_limited"
+            {
+                let host = entry["authIssue"]["host"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                limited_hosts.insert(host);
             }
         }
     }

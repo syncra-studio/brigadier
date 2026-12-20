@@ -1,7 +1,7 @@
 //! The remote a branch pushes to and its URL, as git itself would pick them [D1030, D1060].
 
 use super::{Checkout, read};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -24,10 +24,17 @@ struct ConfigSnapshot {
 static CONFIG_CACHE: Mutex<Option<HashMap<PathBuf, ConfigSnapshot>>> = Mutex::new(None);
 const REMOTE_TTL: Duration = Duration::from_secs(30);
 
-/// Local config file stamps (including a worktree's common config) so changes invalidate the cache.
+/// Local HEAD and config file stamps (including a worktree's common config) so branch switches,
+/// detached HEAD transitions (`includeIf.onbranch`), and local config edits invalidate the cache.
 fn config_stamp(checkout: &Checkout) -> String {
     let stamp_of =
         |p: PathBuf| fs::metadata(p).map_or_else(|_| "-".into(), |m| crate::os::stamp(&m));
+    let head_path = checkout.git_dir.join("HEAD");
+    let head = fs::read_link(&head_path)
+        .ok()
+        .map(|p| format!("link:{}", p.to_string_lossy()))
+        .or_else(|| fs::read_to_string(&head_path).ok())
+        .map_or_else(|| "-".into(), |s| s.trim().to_string());
     let own = stamp_of(checkout.git_dir.join("config"));
     let wt = stamp_of(checkout.git_dir.join("config.worktree"));
     let common = fs::read_to_string(checkout.git_dir.join("commondir"))
@@ -35,7 +42,7 @@ fn config_stamp(checkout: &Checkout) -> String {
         .map(|s| checkout.git_dir.join(s.trim()).join("config"))
         .map(stamp_of)
         .unwrap_or_default();
-    format!("{own}|{wt}|{common}")
+    format!("{head}|{own}|{wt}|{common}")
 }
 
 fn load_config(checkout: &Checkout) -> io::Result<ConfigSnapshot> {
@@ -69,14 +76,9 @@ fn read_config(checkout: &Checkout, stamp: String) -> io::Result<ConfigSnapshot>
     let mut push_default = None;
     let mut branch_push_remotes = HashMap::new();
     let mut branch_remotes = HashMap::new();
-    let mut found_remotes: Vec<String> = Vec::new();
+    let mut found_remotes: BTreeSet<String> = BTreeSet::new();
     let mut pushurls = HashMap::new();
     let mut urls = HashMap::new();
-    let add_remote = |remotes: &mut Vec<String>, name: &str| {
-        if !remotes.iter().any(|r| r == name) {
-            remotes.push(name.to_string());
-        }
-    };
     for entry in out.split(|&b| b == 0) {
         if entry.is_empty() {
             continue;
@@ -111,17 +113,17 @@ fn read_config(checkout: &Checkout, stamp: String) -> io::Result<ConfigSnapshot>
             if let Some(name) = rest.strip_suffix(".pushurl")
                 && !name.is_empty()
             {
-                add_remote(&mut found_remotes, name);
+                found_remotes.insert(name.to_string());
                 pushurls.insert(name.to_string(), v.to_string());
             } else if let Some(name) = rest.strip_suffix(".url")
                 && !name.is_empty()
             {
-                add_remote(&mut found_remotes, name);
+                found_remotes.insert(name.to_string());
                 urls.insert(name.to_string(), v.to_string());
             } else if let Some(name) = rest.strip_suffix(".fetch")
                 && !name.is_empty()
             {
-                add_remote(&mut found_remotes, name);
+                found_remotes.insert(name.to_string());
             }
         }
     }
@@ -134,7 +136,7 @@ fn read_config(checkout: &Checkout, stamp: String) -> io::Result<ConfigSnapshot>
         if found_remotes.is_empty() || non_empty_dir("remotes") || non_empty_dir("branches") {
             list_remotes(checkout)?
         } else {
-            found_remotes
+            found_remotes.into_iter().collect()
         };
     Ok(ConfigSnapshot {
         stamp,
