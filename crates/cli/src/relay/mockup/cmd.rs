@@ -352,8 +352,9 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         f.drawn += u32::from(f.step.is_some());
         (f.state, f.shot, f.step, f.error) = ("ready".into(), Some(shot.clone()), None, None);
+        // Its page is done though its turn still ends: no cursor, no "drawing", nothing to stop.
         if let Some(a) = b.agent_mut(me) {
-            a.line = "Ready".into();
+            (a.state, a.line) = ("idle".into(), "Ready".into());
         }
         super::designed(b);
         Ok(())

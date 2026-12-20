@@ -16,8 +16,9 @@ import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false }, playChat: "circle" });
 /** Back to the canvas, at once: Back, Escape and the dark edge around the page all come here. */
 export const closePlay = (session: string) => setView(session, { play: null });
-/** Whether a frame can be played right now: same eligibility as Play, excluding dimmed frames. */
-export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) => !dimmed(board, frame.id) && !!(frame.url || frame.shot) && !broken[frame.id];
+/** Whether a frame can be played right now: drawn to its end, not dimmed, its page or picture there. */
+export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
+  frame.state !== "drawing" && !dimmed(board, frame.id) && !!(frame.url || frame.shot) && !broken[frame.id];
 
 /** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
@@ -81,7 +82,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const played = useView((view) => view.play?.frame === id);
   if (!f) return null;
   const built = f.kind === "built";
-  const playable = !dim && !!(f.url || f.shot) && !broken;
+  const playable = f.state !== "drawing" && !dim && !!(f.url || f.shot) && !broken;
   return (
     <div
       data-frame={id}
@@ -162,7 +163,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
           </span>
         )}
         <span className="flex-1" />
-        {(f.url || f.shot) && !broken && (
+        {f.state !== "drawing" && (f.url || f.shot) && !broken && (
           <button className="frame-btn frame-play cursor-pointer" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
             <Play className="size-3" />
             <span className="frame-word">Play</span>
