@@ -40,7 +40,7 @@ export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () =>
       <Cursor className="size-3 shrink-0 text-ring" />
       <span className="truncate">{chip.selector ? chip.name : frame || chip.name}</span>
       {onRemove && (
-        <button aria-label="Remove" className="text-faint-foreground hover:text-foreground" onClick={onRemove}>
+        <button aria-label="Remove" className="text-faint-foreground hover:text-foreground" onClick={() => (setView(session, { hover: null }), onRemove())}>
           <X className="size-2.5" />
         </button>
       )}

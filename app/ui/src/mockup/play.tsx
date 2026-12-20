@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
+import { OVERLAYS } from "../components/composer/decision-parts";
 import { Segmented } from "../components/segmented";
 import { ArrowLeft, Cursor, Reload } from "../icons";
 import { pickOnly, setMinichat, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
@@ -50,13 +51,17 @@ export function PlayLayer({ from, onLeaving, onGone }: { from: DOMRect | null; o
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // Hidden tabs must not react to Escape, and open popovers/menus/dialogs or the minichat take it first.
+      if (!layer.current?.checkVisibility() || layer.current.closest("[inert]")) return;
+      if (document.querySelector(OVERLAYS)) return;
+      if ((e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]")) return;
       e.stopPropagation();
       if (viewOf(session).play?.pick) change({ pick: false });
       else void leave();
     };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
   });
   // The deepest named thing under the pointer, from the page itself.
   const pickAt = async (e: { clientX: number; clientY: number }) => {

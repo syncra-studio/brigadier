@@ -139,8 +139,8 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
       const el = scroller();
       const handle = list.current;
       const inside = event.target instanceof Node && box.current?.contains(event.target);
-      // A thread behind another tab (inert) leaves the keys alone.
-      if (!way || !el || !handle || typing(event.target) || box.current?.closest("[inert]") || !(inside || document.activeElement === document.body)) return;
+      // A thread behind another tab (inert), or in a minichat without focus, leaves the keys alone.
+      if (!way || !el || !handle || typing(event.target) || box.current?.closest("[inert]") || !(inside || (!box.current?.closest("[data-minichat]") && document.activeElement === document.body))) return;
       // Row tops: a message at rest is its row's top at the view's.
       const line = el.scrollTop;
       const offsets = now.current.map((entry) => ({ id: entry.id, at: handle.getItemOffset(entry.index) }));

@@ -8,30 +8,11 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { $createListItemNode, $createListNode, $isListItemNode, $isListNode, ListItemNode, ListNode } from "@lexical/list";
 import { mergeRegister } from "@lexical/utils";
 import {
-  $createParagraphNode,
-  $addUpdateTag,
-  $createTextNode,
-  $getRoot,
-  $getSelection,
-  $hasUpdateTag,
-  $isElementNode,
-  $isLineBreakNode,
-  $isRangeSelection,
-  COMMAND_PRIORITY_NORMAL,
-  type ElementNode,
-  COPY_COMMAND,
-  CUT_COMMAND,
-  INSERT_LINE_BREAK_COMMAND,
-  INSERT_PARAGRAPH_COMMAND,
-  KEY_ARROW_UP_COMMAND,
-  KEY_BACKSPACE_COMMAND,
-  KEY_DOWN_COMMAND,
-  KEY_ENTER_COMMAND,
-  KEY_ESCAPE_COMMAND,
-  LineBreakNode,
-  PASTE_COMMAND,
-  type RangeSelection,
-  TextNode,
+  $addUpdateTag, $createParagraphNode, $createTextNode, $getNodeByKey, $getRoot, $getSelection, $hasUpdateTag,
+  $isElementNode, $isLineBreakNode, $isRangeSelection, COMMAND_PRIORITY_NORMAL, COPY_COMMAND, CUT_COMMAND,
+  INSERT_LINE_BREAK_COMMAND, INSERT_PARAGRAPH_COMMAND, KEY_ARROW_UP_COMMAND, KEY_BACKSPACE_COMMAND,
+  KEY_DOWN_COMMAND, KEY_ENTER_COMMAND, KEY_ESCAPE_COMMAND, LineBreakNode, PASTE_COMMAND, TextNode,
+  type ElementNode, type NodeKey, type RangeSelection,
 } from "lexical";
 import { type Ref, type RefObject, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from "react";
 
@@ -40,7 +21,7 @@ import { matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { type AttachFn, copyChips, NAMESPACE, pasteAttachments, pasteChips } from "./clipboard";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "./attachments";
-import { $insertChip, $insertWords, $isChipNode, ChipContext, ChipNode, type OpenKind } from "./chip";
+import { $backspaceElementChip, $dropChip, $insertChip, $insertWords, $isChipNode, $pickChip, ChipContext, ChipNode, type OpenKind } from "./chip";
 import { type Chip, type Draft, EMPTY_DRAFT, isEmpty, plainText } from "./draft";
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
@@ -58,6 +39,8 @@ export type ComposerFieldHandle = {
   /** Shows `parts` in place of what's there (a pulled queued message, an emptied field after a send). */
   set(parts: Parts): void;
   insert(chip: Chip): void;
+  /** A board pick (`replace`/`add`/`drop`), or `keep` to commit any pending chip without changing text. Returns false if a nonempty shell command blocks it. */
+  pick(chip: Chip | null, how: "replace" | "add" | "drop" | "keep"): boolean;
   /** Words at the caret, as dictation puts them, keeping what's there. */
   type(text: string): void;
   focus(): void;
@@ -204,6 +187,8 @@ type FieldProps = {
   onSubmitNew?: () => void;
   /** Esc in the field; without it Esc is left to the page (the send button's stop). */
   onEscape?: () => void;
+  /** Esc while a pending board pick sits in the field: drops it and clears canvas selection. */
+  onDropPick?: () => void;
   /** The keyboard left the field (not for one of its own menus). */
   onLeave?: () => void;
   /** ↑ in an empty field: pulls the last queued message back; true when it did. */
@@ -339,6 +324,7 @@ function Keys({
   onSubmit,
   onSubmitNew,
   onEscape,
+  onDropPick,
   onPullQueued,
   onAttach,
   shell = false,
@@ -347,10 +333,12 @@ function Keys({
 }: Omit<FieldProps, "initial" | "placeholder" | "label" | "mentions" | "commands" | "attachments" | "onOpen"> & { mode: RefObject<boolean>; setMode: (on: boolean) => void }) {
   const [editor] = useLexicalComposerContext();
   const caret = useRef<RangeSelection | null>(null); // the field's last caret, for a pick from the +, which takes the focus
+  const pending = useRef<NodeKey | null>(null); // a board pick nothing was typed after: replaced by the next plain pick, dropped by Esc
   // What's typed, a command's with its `!`.
   const read = () => (!shell ? $read() : mode.current ? asShell($read()) : asWords($read()));
   const changed = useEffectEvent(() => onChange?.(editor.getEditorState().read(read)));
   const write = (parts: Parts, select = true) => {
+    pending.current = null;
     $addUpdateTag(SET);
     setMode(shell && isShell(parts));
     $write(mode.current ? bare(parts) : parts, select);
@@ -374,6 +362,10 @@ function Keys({
     queueMicrotask(changed);
     return true;
   });
+  const backspace = useEffectEvent((event: KeyboardEvent) => {
+    if ($backspaceElementChip()) return event.preventDefault(), (pending.current = null), true;
+    return leave(event);
+  });
   const submit = useEffectEvent((event: KeyboardEvent | null) => {
     if (!event || event.isComposing || !onSubmit) return false;
     const action = enterAction(event);
@@ -389,6 +381,13 @@ function Keys({
   const escape = useEffectEvent((event: KeyboardEvent) => {
     // In a command Esc never reaches the agent's Stop.
     if (mode.current) return event.preventDefault(), leave(event), true;
+    const picked = pending.current ? $getNodeByKey(pending.current) : null;
+    if ($isChipNode(picked)) {
+      event.preventDefault();
+      if (onDropPick) onDropPick();
+      else ($dropChip(picked), (pending.current = null));
+      return true;
+    }
     if (!onEscape) return false;
     event.preventDefault();
     onEscape();
@@ -405,8 +404,20 @@ function Keys({
     () => ({
       parts: () => editor.read(read),
       set: (parts) => editor.update(() => write(parts)),
-      insert: (chip) => editor.update(() => $insertChip(chip, caret.current)),
-      type: (text) => editor.update(() => $insertWords(text, caret.current)),
+      insert: (chip) => editor.update(() => void $insertChip(chip, caret.current)),
+      pick: (chip, how) => {
+        if (how === "keep") return (pending.current = null), true;
+        if (chip && how !== "drop" && mode.current && editor.read(() => Boolean($getRoot().getTextContent()))) return false;
+        editor.update(() => {
+          if (chip && how !== "drop" && mode.current) setMode(false);
+          pending.current = $pickChip(chip, how, pending.current, caret.current);
+        });
+        return true;
+      },
+      type: (text) => {
+        if (text) pending.current = null;
+        editor.update(() => $insertWords(text, caret.current));
+      },
       focus: () => editor.focus(),
     }),
     [editor, shell],
@@ -433,6 +444,8 @@ function Keys({
       const paste = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v";
       const char = event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey && !(matches(event, "answer") && document.activeElement?.closest("[data-action=question]"));
       if (!(char || paste) || event.defaultPrevented || event.isComposing || !root?.checkVisibility() || root.closest("[inert]")) return;
+      // On the Mockups canvas, single-letter tools (V/H/C) stay the canvas's unless focus is inside the minichat.
+      if (root.closest("[data-minichat]") && !document.activeElement?.closest("[data-minichat]")) return;
       // A focused sidebar row's U and E are its triage keys.
       if (document.activeElement?.closest("[data-row-id]") && (matches(event, "mark-unread") || matches(event, "archive-next"))) return;
       // The model picker takes the letters typed in it [D92]; a Device screen sends its keys to the device.
@@ -445,27 +458,30 @@ function Keys({
     return () => removeEventListener("keydown", onKeyDown, true);
   }, [editor, size]);
 
-  useEffect(
-    () =>
-      mergeRegister(
-        registerArrowKeys(editor),
-        editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
-          editorState.read(() => { const selection = $getSelection(); if ($isRangeSelection(selection)) caret.current = selection.clone(); });
-          if (dirtyElements.size > 0 || dirtyLeaves.size > 0) changed();
-        }),
-        editor.registerCommand(COPY_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
-        editor.registerCommand(CUT_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
-        editor.registerCommand(PASTE_COMMAND, paste, COMMAND_PRIORITY_NORMAL),
-        // Enter and Space on a chip's own button (its ✕, reached by Tab) press it rather than send.
-        editor.registerCommand(KEY_DOWN_COMMAND, (event) => (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement, COMMAND_PRIORITY_NORMAL),
-        editor.registerNodeTransform(TextNode, (node) => enter(node)),
-        editor.registerCommand(KEY_BACKSPACE_COMMAND, leave, COMMAND_PRIORITY_NORMAL),
-        editor.registerCommand(KEY_DOWN_COMMAND, (event) => event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "u" && leave(event), COMMAND_PRIORITY_NORMAL),
-        editor.registerCommand(KEY_ENTER_COMMAND, submit, COMMAND_PRIORITY_NORMAL),
-        editor.registerCommand(KEY_ESCAPE_COMMAND, escape, COMMAND_PRIORITY_NORMAL),
-        editor.registerCommand(KEY_ARROW_UP_COMMAND, pull, COMMAND_PRIORITY_NORMAL),
-      ),
-    [editor],
-  );
+  useEffect(() => {
+    const keep = () => void (pending.current = null);
+    return mergeRegister(
+      registerArrowKeys(editor),
+      editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
+        editorState.read(() => { const selection = $getSelection(); if ($isRangeSelection(selection)) caret.current = selection.clone(); });
+        if (dirtyElements.size > 0 || dirtyLeaves.size > 0) changed();
+      }),
+      editor.registerCommand(COPY_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(CUT_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(PASTE_COMMAND, paste, COMMAND_PRIORITY_NORMAL),
+      // Enter and Space on a chip's own button (its ✕, reached by Tab) press it rather than send; typing keeps any pending board pick.
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => {
+        if (!["Escape", "Shift", "Meta", "Alt", "Control"].includes(event.key)) pending.current = null;
+        return (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement;
+      }, COMMAND_PRIORITY_NORMAL),
+      editor.registerRootListener((root, old) => (old?.removeEventListener("mousedown", keep), root?.addEventListener("mousedown", keep))),
+      editor.registerNodeTransform(TextNode, (node) => enter(node)),
+      editor.registerCommand(KEY_BACKSPACE_COMMAND, backspace, COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "u" && leave(event), COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(KEY_ENTER_COMMAND, submit, COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(KEY_ESCAPE_COMMAND, escape, COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(KEY_ARROW_UP_COMMAND, pull, COMMAND_PRIORITY_NORMAL),
+    );
+  }, [editor]);
   return null;
 }

@@ -5,7 +5,7 @@ import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../co
 import { asWords, commandOf, isShell } from "../../../shared/shell";
 import { picksCommand } from "../../../shared/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
-import { PausedSendDialog } from "../components/composer/rail";
+import { PausedSendDialog, RailItem } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
@@ -34,6 +34,9 @@ import { useTurn } from "./turn";
 import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeOver } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
+import { act as boardAct } from "../mockup/acts";
+import { onPick, pickEl, setMinichat, standIn, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
+import { rowsOf, Strips } from "../mockup/minichat-rows";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -67,6 +70,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const typed = useRef(initial?.parts ?? []);
   const files = useComposerFiles({ owner: id, run, field, backend: row?.backend, project: null, images: takesImages(row?.backend, row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
   const [stopError, setStopError] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const editing = useMemo(() => pulledRef(id), [id]);
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
@@ -81,11 +85,38 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const { daemon } = useDaemonStatus();
   const toRow = useRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
+  const onBoard = useSession() === id && !worker;
+  const board = useBoardOf(id, (each) => (onBoard ? each : null));
+  const boardTool = useViewOf(id, (view) => (onBoard ? view.tool : null));
+  const boardBusy = Boolean(board?.agents.some((a) => a.state === "working" && !standIn(a)));
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
   useEffect(() => {
     if (hadKeyboard) field.current?.focus();
     hadKeyboard = false;
   }, []);
+  useEffect(() => {
+    if (worker) return;
+    return onPick(id, (chip, how) => {
+      const picked = field.current?.pick(chip ? { kind: "element", frame: chip.frame, selector: chip.selector, label: chip.name } : null, how);
+      if (picked === false) {
+        setPickError("Can’t add a picked element to a shell command. Clear or send the command first.");
+        const view = viewOf(id);
+        if ((view.play ? view.playChat : view.minichat.size) === "circle") setMinichat(id, { size: "card" });
+        return;
+      }
+      setPickError(null);
+      if (!chip || how === "drop") return;
+      const view = viewOf(id);
+      if ((view.play ? view.playChat : view.minichat.size) === "circle") setMinichat(id, { size: "card" });
+      requestAnimationFrame(() => field.current?.focus());
+    });
+  }, [id, worker]);
+  useEffect(() => {
+    if (!shell) setPickError(null);
+  }, [shell]);
+  useEffect(() => {
+    if (!onBoard) field.current?.pick(null, "keep");
+  }, [onBoard]);
   const draftIn = useRef(false); // Rust's draft is in the field.
   // Emptied, its To and a question about sending it go with it: the next message isn't the worker's, nor this one again.
   const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, (pulled) => (setEmpty(true), setAsking(null), pulled.to && setTo((now) => (now === pulled.to ? null : now))));
@@ -326,18 +357,35 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   };
   useEffect(() => () => putBack.current(), []);
   const stop = () => {
+    if (boardBusy) boardAct(id, { verb: "stop" });
+    if (!(busy || waits)) return;
     setStopError(null);
     const shown = showStop(id);
     void run(["stop", id]).then((reply) => (shown(reply.ok === true), !reply.ok && setStopError(failure(reply))));
   };
   // On the notice strip, never inside the composer [D83]; with rows queued, the queue card says it.
   useRefusal(id, "composer", stopError ?? (items.length === 0 ? error : null), () => (setStopError(null), setError(null)));
+  useRefusal(id, "pick", pickError, () => setPickError(null));
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
+  const boardHint = board
+    ? boardTool === "comment"
+      ? "Click a frame to leave a comment"
+      : board.phase === "reviewing" || board.phase === "reviewed"
+        ? "Ask about the build…"
+        : board.phase === "shipped"
+          ? "Ask for more changes…"
+          : "Ask about the mockups…"
+    : undefined;
 
   return (
     <SharedComposer
       rail={
         <>
+          {board && (rowsOf(board).length > 0 || board.pins.length > 0) && (
+            <RailItem label="Board">
+              <Strips board={board} />
+            </RailItem>
+          )}
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
@@ -367,7 +415,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       }
       model={model}
       voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
-      send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={turning || sending || (commands && !empty)} canStop={(busy || waits) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={turning || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
           waiting={asking === null ? null : items.length}
@@ -396,7 +444,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       <ComposerField
         ref={field}
         initial={initial}
-        placeholder={toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night, busy, asked) ?? placeholder)}
+        placeholder={toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night, busy, asked) ?? boardHint ?? placeholder)}
         attachments={files.attachments}
         onAttach={files.attach}
         mentions={{ ...files.mentions, onDirect: setTo }}
@@ -407,6 +455,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           setEmpty(blank(parts));
         }}
         onSubmit={submit} shell={!toWorker && !worker}
+        onDropPick={onBoard ? () => pickEl(id, null, "drop") : undefined}
         onLeave={() => putBack.current()}
         onSubmitNew={inProject ? submitNew : undefined}
         commands={extras.commands}
