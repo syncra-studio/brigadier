@@ -5034,6 +5034,10 @@
   width: 36rem;
   max-width: calc(100% - 1.5rem);
   max-height: 100%;
+  /* Open, as tall as today's card, or the room on its side of the bar. */
+  &[data-open] {
+    height: min(32rem, attr(data-room px, 32rem));
+  }
   /* Closed, the bar: only the composer, which alone takes the pointer. */
   &:not([data-open]) div:has(~ div > [data-slot="composer"]) {
     display: none;

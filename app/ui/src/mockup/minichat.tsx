@@ -228,7 +228,7 @@ export function Minichat({ active }: { active: boolean }) {
           data-open={open ? "" : undefined}
           data-scrolls
           onPointerDownCapture={openUp}
-          style={open ? { height: `min(32rem, ${open.room}px)` } : undefined}
+          data-room={open ? Math.round(open.room) : undefined}
           className={cx("minichat-card relative flex-col overflow-clip", open && "pointer-events-auto space-tint rounded-overlay shadow-overlay", folded ? "hidden" : "flex")}
         >
           {open ? (
