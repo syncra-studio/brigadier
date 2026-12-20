@@ -63,6 +63,14 @@ impl Thread {
         self.kept_as(row, None)
     }
 
+    /// A board's Review card it has already, since its Live card: a build switched or built again
+    /// draws from the same board.
+    pub(super) fn reviewed(&self, item: &Value) -> bool {
+        let last =
+            |c: &str| (self.items.iter()).rposition(|r| r["kind"] == "board" && r["card"] == c);
+        item["event"] == "board" && item["card"] == "review" && last("review") > last("live")
+    }
+
     /// Its kind keeps it out of the work fold; it ends the run of steps before it.
     pub(super) fn kept_as(&mut self, row: Value, id: Option<String>) -> usize {
         self.break_group();
