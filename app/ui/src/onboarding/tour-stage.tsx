@@ -122,6 +122,9 @@ function ringOf(box: Box | null): Box {
   return { left, top, width: Math.min(box.left + box.width + 4, innerWidth - 1) - left, height: Math.min(box.top + box.height + 4, innerHeight - 1) - top, radius: box.radius + 4 };
 }
 
+/** A ring's box closed to its middle: the hole gone, in place. */
+const shutOf = (box: Box): Box => ({ left: box.left + box.width / 2, top: box.top + box.height / 2, width: 0, height: 0, radius: 0 });
+
 /** The window with a rounded hole at `r`, even-odd, so the veil dims and blurs everything else. */
 function hole({ left: x, top: y, width: w, height: h, radius }: Box): string {
   const r = Math.min(radius, w / 2, h / 2);
@@ -195,30 +198,29 @@ export type StageProps = {
 };
 
 export function Stage({ film, spot, veil, asking, tint, lit, mark, say, title, line, sayKey, stop, stops, onNext, onSkip }: StageProps) {
-  // The light never travels: the last part's goes out where it is, the next comes up on its own part; a part that
-  // resizes is followed exactly. Keep the hole static on the veil and fade a patch over it (compositor-only opacity)
-  // rather than animating clip-path: path() over a full-window backdrop-filter every frame.
+  // The light never travels: the last part's goes out where it is (its hole closing to its middle), the next comes up
+  // on its own part; a part that resizes is followed exactly.
   const [held, setHeld] = useState<{ spot: Box; tint?: number } | null>(() => (spot ? { spot, tint } : null));
   if (spot && (spot !== held?.spot || tint !== held?.tint)) setHeld({ spot, tint });
-  else if (!spot && held && (!veil || say)) setHeld(null);
-  const shownBox = spot ?? held?.spot ?? null;
-  const ring = ringOf(shownBox);
+  const ring = ringOf(spot ?? held?.spot ?? null);
   const ringTint = spot ? tint : held?.tint;
-  const patchRef = useRef<HTMLDivElement>(null);
+  const veilRef = useRef<HTMLDivElement>(null);
   const was = useRef(spot);
   useLayoutEffect(() => {
     const from = was.current;
     was.current = spot;
     if (reduced() || Boolean(from) === Boolean(spot)) return;
-    patchRef.current?.animate({ opacity: spot ? [1, 0] : [0, 1] }, { duration: spot ? 700 : 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    const open = hole(ringOf(spot ?? from));
+    const shut = hole(shutOf(ringOf(spot ?? from)));
+    const frames = [`path(evenodd, "${open}")`, `path(evenodd, "${shut}")`];
+    veilRef.current?.animate({ clipPath: spot ? frames.reverse() : frames }, { duration: spot ? 700 : 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }, [spot]);
   return createPortal(
     <div role="dialog" aria-modal="false" aria-label="Tour" data-slot="tour" data-film={film} data-veil={veil || undefined} className="tour app-no-drag">
       {film && <div className="tour-ground" onClick={onNext} />}
-      <div className="tour-veil" data-hole={shownBox ? hole(ring) : undefined} onClick={onNext} />
-      {shownBox && <div ref={patchRef} aria-hidden className="tour-patch" data-shut={!spot || undefined} data-left={ring.left} data-top={ring.top} data-width={ring.width} data-height={ring.height} data-r={ring.radius} />}
-      {/* Shown, not asked: the whole window takes the click, the lit part too. */}
-      {veil && !asking && !film && <div className="tour-catch" onClick={onNext} />}
+      <div ref={veilRef} className="tour-veil" data-hole={hole(spot ? ring : shutOf(ring))} onClick={onNext} />
+      {/* Shown, not asked: the whole window takes the click; while switching to an asked part, hold stray clicks so they don't fall through the closing hole. */}
+      {veil && !film && (!asking || !spot) && <div className="tour-catch" onClick={asking ? undefined : onNext} />}
       <div aria-hidden className="tour-ring" data-on={(veil && spot !== null) || undefined} data-tint={ringTint} data-left={ring.left} data-top={ring.top} data-width={ring.width} data-height={ring.height} data-r={ring.radius} />
       <div aria-hidden className="tour-mark" data-tint={tint} data-home={mark.home || undefined} data-x={mark.x} data-y={mark.y} data-size={mark.size}>
         <IntroMark clock={markClock} settled={false} loop keepRunning still={reduced() || !lit} className="block size-full overflow-visible" />
@@ -254,9 +256,8 @@ export function Stage({ film, spot, veil, asking, tint, lit, mark, say, title, l
 export function wake(): Animation[] {
   if (reduced()) return [];
   const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
-  // Opacity and transform only: filter: blur() on the whole sidebar and content card forces a full-window offscreen raster pass each frame.
   const rise = (selector: string, from: Keyframe, delay: number, duration = 900) =>
-    [...document.querySelectorAll(selector)].map((element) => element.animate([{ opacity: 0, ...from }, { opacity: 1, transform: "none" }], { duration, delay, easing: ease, fill: "backwards" }));
+    [...document.querySelectorAll(selector)].map((element) => element.animate([{ opacity: 0, filter: "blur(6px)", ...from }, { opacity: 1, filter: "blur(0px)", transform: "none" }], { duration, delay, easing: ease, fill: "backwards" }));
   return [...rise('[data-slot="sidebar-panel"]', { transform: "translateX(-22px)" }, 0), ...rise(".content-card", { transform: "translateY(26px) scale(0.985)" }, 160), ...rise(".home-composer", { transform: "translateY(12px)" }, 1100, 700)];
 }
 

@@ -3864,27 +3864,12 @@
   inset: 0;
   background: color-mix(in srgb, var(--color-intro-bg-2) 62%, transparent);
   backdrop-filter: blur(8px) saturate(0.8);
+  clip-path: path(evenodd, attr(data-hole));
   opacity: 0;
   transition: opacity 0.7s var(--intro-ease);
-  &[data-hole] {
-    clip-path: path(evenodd, attr(data-hole));
-  }
   .tour[data-veil] & {
     opacity: 1;
     pointer-events: auto;
-  }
-}
-.tour-patch {
-  left: attr(data-left px, 0px);
-  top: attr(data-top px, 0px);
-  width: attr(data-width px, 0px);
-  height: attr(data-height px, 0px);
-  border-radius: attr(data-r px, 0px);
-  background: color-mix(in srgb, var(--color-intro-bg-2) 62%, transparent);
-  opacity: 0;
-  will-change: opacity;
-  .tour[data-veil] &[data-shut] {
-    opacity: 1;
   }
 }
 .tour-catch {
