@@ -271,9 +271,15 @@ pub(super) fn built(
     let dir = core::session_dir(data, owner);
     let b = board::read(&dir).ok_or(cmd::NONE)?;
     earlier(data, me, &b)?;
+    if b.phase == "shipped" {
+        return Err("The review is finished: the board can't change now.".into());
+    }
     let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
     let fid =
         fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
+    if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
+        return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
+    }
     let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).cloned();
     let picked = picked.ok_or("The picked direction is gone.")?;
     if mockup_page(&b, url) {
@@ -282,14 +288,23 @@ pub(super) fn built(
     let png = screen(url, picked.w < 600.0).map_err(|e| {
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
-    let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     board::update(&dir, |b| {
+        // Again here: the build may have switched, stopped or shipped while its screen was taken.
+        earlier(data, me, b)?;
+        if b.phase == "shipped" {
+            return Err("The review is finished: the board can't change now.".into());
+        }
+        let f = b.frame(&fid).ok_or("The Built frame is gone.")?;
+        if f.state == "stopped" {
+            return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
+        }
+        let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
         let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
         (f.url, f.shot, f.state, f.step, f.at) = (
             url.into(),
-            Some(shot.clone()),
+            Some(shot),
             "ready".into(),
             None,
             now_ms(),

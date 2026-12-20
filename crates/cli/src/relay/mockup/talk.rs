@@ -382,7 +382,7 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         }
-        STOPPING.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| !ids.contains(w));
         super::kept::put_back(&data, &session, &back);
+        STOPPING.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| !ids.contains(w));
     });
 }

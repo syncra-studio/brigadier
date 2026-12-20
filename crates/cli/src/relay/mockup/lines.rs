@@ -23,11 +23,11 @@ static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
 static TICK: Once = Once::new();
 const MAX: usize = 60;
 
-/// Whether an agent's line stays on its end: its page is ready, or its build or last fix is in.
+/// Whether an agent's line stays on its end: its page is ready, or its build, review or last fix is in.
 fn ended(a: &Agent) -> bool {
     match a.role.as_str() {
         "designer" => a.line == "Ready",
-        "builder" => a.state == "idle",
+        "builder" | "reviewer" => a.state == "idle",
         _ => false,
     }
 }
@@ -48,6 +48,7 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
         return;
     }
     held_builder(data, &dir, parent, id, row, w);
+    let running = row["running"] == true;
     let now = &w["now"];
     // A call's file comes after its start: its line then says it.
     let call = (now["id"].as_str()).map(|c| format!("{c} {}", now["input"].as_str().unwrap_or("")));
@@ -61,9 +62,11 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
             dir: dir.clone(),
             call: call.clone(),
             said: said.into(),
-            works: w["kind"] == "working",
+            works: running,
         };
-        if spoke && !said.is_empty() {
+        if !running {
+            None
+        } else if spoke && !said.is_empty() {
             Some(sentence(said))
         } else if called && !call.is_empty() {
             words(now)

@@ -110,6 +110,7 @@ pub(in crate::workers) fn write_as(
     error: Option<&str>,
     of: Of,
 ) -> io::Result<()> {
+    let _writing = super::Writing::enter(wid);
     let (board, direct) = (l.asked["board"].is_string(), of.direct);
     let dir = core::session_dir(data, wid);
     let spec = core::load(data, wid).ok();
