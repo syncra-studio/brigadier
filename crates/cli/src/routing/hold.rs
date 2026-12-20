@@ -66,8 +66,6 @@ pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
         return Ok(());
     }
     let (id, told) = draw(data, wid, hold)?;
-    let resets = hold["resets"].as_u64().filter(|_| hold["guessed"] != true);
-    crate::relay::mockup::held(data, wid, resets);
     workers::told_held(data, wid, &id, &told)
 }
 
