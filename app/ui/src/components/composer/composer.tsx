@@ -155,12 +155,13 @@ export function SharedComposer({
   send,
   after,
   shell,
+  isolated,
   line,
   children,
   ...card
-}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean }) {
+}: Pick<ComponentProps<"div">, "onDragOver" | "onDrop" | "children"> & Partial<Record<"rail" | "above" | "tiles" | "plus" | "level" | "status" | "model" | "voice" | "send" | "after" | "line", ReactNode>> & { hidden?: boolean; /** A shell command is typed: nothing attached, no permission or model pick. */ shell?: boolean; /** Thread composer on an opaque ground: isolates its glass strips from the thread tail above. */ isolated?: boolean }) {
   return (
-    <Composer isolated={!line}>
+    <Composer isolated={isolated}>
       <ComposerRail>{rail}</ComposerRail>
       {above}
       <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", !line && "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>

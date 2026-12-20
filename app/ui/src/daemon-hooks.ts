@@ -49,21 +49,16 @@ function flush(): void {
   for (const listeners of now) for (const listener of listeners) listener();
 }
 if (typeof document !== "undefined") {
-  let shimmerOff: ReturnType<typeof setTimeout> | undefined;
-  let shimmerLoop: ReturnType<typeof setInterval> | undefined;
+  const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const clearShimmer = () => {
-    clearTimeout(shimmerOff);
-    shimmerOff = undefined;
-    document.documentElement.removeAttribute("data-shimmer");
+    for (const el of document.querySelectorAll("[data-shimmer]")) el.removeAttribute("data-shimmer");
   };
   const pulseShimmer = () => {
-    if (document.hidden || !document.hasFocus() || !document.querySelector(".shimmer")) return;
-    document.documentElement.setAttribute("data-shimmer", "");
-    clearTimeout(shimmerOff);
-    shimmerOff = setTimeout(() => {
-      shimmerOff = undefined;
-      document.documentElement.removeAttribute("data-shimmer");
-    }, 1050);
+    if (document.hidden || !document.hasFocus() || reduced()) return;
+    for (const el of document.querySelectorAll(".shimmer")) if (!el.hasAttribute("data-shimmer")) el.setAttribute("data-shimmer", "");
+  };
+  const endShimmer = (event: AnimationEvent) => {
+    if (event.animationName === "shimmer" && event.target instanceof Element) event.target.removeAttribute("data-shimmer");
   };
   const syncWindow = () => {
     const hidden = document.hidden;
@@ -75,8 +70,10 @@ if (typeof document !== "undefined") {
   syncWindow();
   setTimeout(() => {
     pulseShimmer();
-    shimmerLoop = setInterval(pulseShimmer, 4000);
+    setInterval(pulseShimmer, 4000);
   }, 600);
+  document.addEventListener("animationend", endShimmer);
+  document.addEventListener("animationcancel", endShimmer);
   window.addEventListener("focus", syncWindow);
   window.addEventListener("blur", syncWindow);
   document.addEventListener("visibilitychange", () => {
@@ -86,7 +83,6 @@ if (typeof document !== "undefined") {
     heldDirty.clear();
     flush();
   });
-  void shimmerLoop;
 }
 
 /** Listeners by key, told only of their own key's changes. `deferWhenHidden` pauses UI-only updates while the window is hidden. */
@@ -319,7 +315,7 @@ export function useRowsOf(ids: readonly string[]): (Row | undefined)[] {
   const key = ids.join(" ");
   const last = useRef<{ key: string; rows: (Row | undefined)[] }>(undefined);
   const subscribe = useCallback((listener: () => void) => {
-    const offs = key.split(" ").map((id) => rowsById.on(id, listener));
+    const offs = key ? key.split(" ").map((id) => rowsById.on(id, listener)) : [];
     return () => offs.forEach((off) => off());
   }, [key]);
   return useSyncExternalStore(subscribe, () => {

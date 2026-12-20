@@ -103,7 +103,7 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
               </ThreadDrop>
               </DrawBoundary>
               {/* A follow-up waits for the start to land, never sent to a session Rust hasn't made [D30]. */}
-              {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} placeholder={docked ? "Ask about this pull request" : undefined} blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
+              {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} isolated={!docked} placeholder={docked ? "Ask about this pull request" : undefined} blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
             </div>
           )}
         </div>

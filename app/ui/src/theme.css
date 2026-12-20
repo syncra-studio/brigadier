@@ -991,7 +991,7 @@
   animation: none;
   contain: paint;
   @media (prefers-reduced-motion: no-preference) {
-    :root[data-shimmer] & {
+    &[data-shimmer] {
       animation: var(--animate-shimmer);
     }
   }

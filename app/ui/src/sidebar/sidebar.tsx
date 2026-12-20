@@ -211,7 +211,16 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const library = useRef<HTMLDivElement>(null);
   useLibrarySwipe(library);
   // Rows moving to their place or coming in inside the active space; not as the space changes or on unrelated row ticks.
-  const glideKey = `${current.id}\0${order.map((each) => each.id).join(",")}\0${laid[spaceAt]!.folders.map((f) => f.folder.id).join(",")}\0${laid[spaceAt]!.groups.map((g) => g.key).join(",")}`;
+  const activeLaid = laid[spaceAt]!;
+  const glideKey = [
+    current.id,
+    shown === undefined ? "1" : "0",
+    order.map((each) => each.id).join(","),
+    activeLaid.pinned.map((each) => each.id).join(","),
+    activeLaid.folders.map((f) => f.folder.id).join(","),
+    activeLaid.groups.map((g) => g.key).join(","),
+    activeLaid.sections.filter(([, items]) => items.length > 0).map(([title, items]) => `${title}:${items.map((each) => each.id).join(",")}`).join("|"),
+  ].join("\0");
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
     if (el) glide(el, current.id);
