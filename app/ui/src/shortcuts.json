@@ -67,5 +67,12 @@
   { "id": "find-next", "keys": ["CmdOrCtrl+G"], "name": "Find next", "line": "Go to the next match in the chat" },
   { "id": "find-previous", "keys": ["CmdOrCtrl+Shift+G"], "name": "Find previous", "line": "Go to the previous match in the chat" },
   { "id": "go-to-line", "keys": ["Ctrl+G"], "name": "Go to line", "line": "Jump to a line of the file in front" },
-  { "id": "comment", "keys": ["CmdOrCtrl+Enter"], "name": "Comment", "line": "Add the comment on the picked lines", "where": "In a comment on a file" }
+  { "id": "comment", "keys": ["CmdOrCtrl+Enter"], "name": "Comment", "line": "Add the comment on the picked lines", "where": "In a comment on a file" },
+
+  { "id": "peek", "keys": ["Shift+Click"], "name": "Peek", "line": "Open any link in Peek, a page floating over the app" },
+  { "id": "peek-close", "keys": ["Esc", "CmdOrCtrl+W"], "name": "Close Peek", "line": "Close the page, as a click outside it does", "where": "In Peek" },
+  { "id": "peek-tab", "keys": ["CmdOrCtrl+O"], "name": "Open as tab", "line": "Turn the page into a browser tab", "where": "In Peek" },
+  { "id": "peek-copy", "keys": ["CmdOrCtrl+Shift+C"], "other": ["Alt+Shift+C"], "name": "Copy link", "line": "Copy the page's link", "where": "In Peek" },
+  { "id": "peek-next", "keys": ["CmdOrCtrl+Alt+Down"], "name": "Next page", "line": "Show the next page of the list it was opened from", "where": "In Peek" },
+  { "id": "peek-previous", "keys": ["CmdOrCtrl+Alt+Up"], "name": "Previous page", "line": "Show the page before it in the list", "where": "In Peek" }
 ]

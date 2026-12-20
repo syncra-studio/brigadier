@@ -55,6 +55,7 @@ import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
 import { installLinks } from "./browser/links";
+import { PeekHost } from "./browser/peek-view";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
@@ -491,6 +492,7 @@ createRoot(document.getElementById("root")!).render(
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />
         <PrDialogHost />
+        <PeekHost />
       </>
     )}
   </TooltipProvider>,

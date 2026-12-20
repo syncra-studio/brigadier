@@ -176,6 +176,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   guestFavicon: (id: number, href: string) => ipcRenderer.invoke("brigadier:guest-favicon", id, href),
   siteFavicon: (profileId: string, href: string) => ipcRenderer.invoke("brigadier:site-favicon", profileId, href),
   tabSeen: (guest: number, seen: boolean) => ipcRenderer.send("brigadier:tab-seen", guest, seen),
+  peekGuest: (guest: number, on: boolean) => ipcRenderer.send("brigadier:peek-guest", guest, on),
   onGuestPopup: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-popup", (_event, details) => listener(details)),
   onGuestWindow: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-window", (_event, details) => listener(details)),
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),

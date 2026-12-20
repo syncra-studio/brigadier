@@ -2,7 +2,9 @@
 // shortcuts that run the browser, its tabs and the app around them are taken here, before the page, and go on as the
 // menu's items do. Every other key stays the page's: ⌘B, ⌘/ or ⌘S in an editor, ⌘← in a field, typing.
 // One the page leaves unhandled still reaches the app menu.
-import type { Input, WebContents } from "electron";
+import { type Input, ipcMain, type WebContents, webContents } from "electron";
+
+import { fromAppPage } from "./appPage";
 
 type Press = Pick<Input, "type" | "key" | "code" | "meta" | "control" | "alt" | "shift" | "isComposing">;
 
@@ -36,8 +38,8 @@ function typed({ key, code, alt }: Press): string {
   return place ?? key.toLowerCase();
 }
 
-/** The name of a press the app takes ahead of the page; null for one the page keeps. */
-export function guestKey(press: Press, mac = process.platform === "darwin"): string | null {
+/** The name of a press the app takes ahead of the page; null for one the page keeps. `peek`: the page is Peek's, whose ⌘O makes it a tab. */
+export function guestKey(press: Press, mac = process.platform === "darwin", peek = false): string | null {
   if (press.type !== "keyDown" || press.isComposing) return null;
   const { meta, control, alt, shift } = press;
   // ⌃1–9 show a space; Alt+1–9 off macOS, where Ctrl+1–9 show a chat.
@@ -54,15 +56,29 @@ export function guestKey(press: Press, mac = process.platform === "darwin"): str
   if (press.code === "KeyC" && shift && !control && (mac ? meta && !alt : alt && !meta)) return "copy-current";
   const primary = mac ? meta && !control : control && !meta;
   if (!primary) return null;
+  if (peek && !alt && !shift && typed(press) === "o") return "peek-tab";
   const table = alt ? (shift ? null : COMMAND_ALT) : shift ? COMMAND_SHIFT : COMMAND;
   return table?.[typed(press)] ?? null;
+}
+
+/** The pages Peek shows now: ⌘O is any other page's own. */
+const peeks = new WeakSet<WebContents>();
+
+/** The app's page tells which of its guests is Peek's (the UI's browser/peek-view.tsx). */
+export function installPeekKeys(): void {
+  ipcMain.on("brigadier:peek-guest", (event, id: unknown, on: unknown) => {
+    const guest = typeof id === "number" ? webContents.fromId(id) : undefined;
+    if (!fromAppPage(event) || !guest || guest.hostWebContents?.id !== event.sender.id) return;
+    if (on === true) peeks.add(guest);
+    else peeks.delete(guest);
+  });
 }
 
 export function installGuestKeys(guest: WebContents): void {
   guest.on("before-input-event", (event, input) => {
     // Not taken: the page's own Esc still happens; the find bar only hears of it.
     if (input.type === "keyDown" && input.key === "Escape") guest.hostWebContents?.send("brigadier:guest-escape", { from: guest.id });
-    const key = guestKey(input);
+    const key = guestKey(input, undefined, peeks.has(guest));
     if (!key) return;
     event.preventDefault();
     // Sent first: what the shortcut does may be to put the keyboard in a field of the app (the layer's takeKeyboard).
