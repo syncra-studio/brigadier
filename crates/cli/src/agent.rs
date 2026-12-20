@@ -357,6 +357,8 @@ pub fn run(
                 call.has("--user"),
             ))
         }
+        // A worker talks only within its own family [D65 Q6].
+        "send" if let Some(no) = workers::outside(data, me, id) => Err(no),
         "send" => {
             let row = rows()
                 .into_iter()

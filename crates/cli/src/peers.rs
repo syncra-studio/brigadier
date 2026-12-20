@@ -156,10 +156,6 @@ pub fn send(
     if to == me {
         return refused("That's you. `brigadier sessions` lists the others.");
     }
-    // A worker talks only within its own family [D65 Q6].
-    if let Some(no) = workers::outside(data, me, to) {
-        return refused(no["error"].as_str().unwrap_or_default());
-    }
     if !matches!(row["archived"], Value::Null | Value::Bool(false)) {
         return refused(&format!(
             "{to} is archived. Only the user can bring it back."

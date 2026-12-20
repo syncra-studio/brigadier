@@ -84,10 +84,15 @@ pub(super) fn land(data: &Path, wid: &str) -> Result<State, String> {
     }
     let dir = core::session_dir(data, wid);
     if core::worktrees::merged(&dir).unwrap_or(false) {
-        return Ok(State {
+        let s = State {
             state: "merged".into(),
-            ..read(&dir)
-        });
+            by: "user".into(),
+            at: log::now_ms(),
+            ..State::default()
+        };
+        save(&dir, &s);
+        landed(data, &dir, wid);
+        return Ok(s);
     }
     let s = attempt(data, wid, "user");
     match s.state.as_str() {
@@ -219,14 +224,20 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     if by != "pass" || (before.state, &before.note) != (s.state.clone(), &s.note) {
         save(&dir, &s);
     }
-    if state == "merged"
-        && let Ok(_queue) = crate::queue::hold(&dir)
+    if state == "merged" {
+        landed(data, &dir, wid);
+    }
+    s
+}
+
+/// Its worker.json marked landed and merged.
+fn landed(data: &Path, dir: &Path, wid: &str) {
+    if let Ok(_queue) = crate::queue::hold(dir)
         && let Some(mut l) = link(data, wid)
     {
         (l.last["landed"], l.last["merged"]) = (true.into(), true.into());
         let _ = write_json(&dir.join("worker.json"), &l);
     }
-    s
 }
 
 /// `path` locked: waited on when `wait`, else only taken when free.
