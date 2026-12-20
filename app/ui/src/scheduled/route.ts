@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
+import { setHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { HOME, openTab } from "../shell/tab-store";
 import type { When } from "../../../shared/schedules";
@@ -40,6 +41,8 @@ export function newSchedule(): void {
   newScheduleFrom();
 }
 export function newScheduleFrom(seed?: Seed): void {
+  // A PR's review draft holds Home's tabs while it shows: Home's own take this one.
+  setHomeDraft({ review: undefined });
   const id = openTab(HOME, "schedule");
   if (seed) seeds.set(id, seed);
   window.location.hash = "";
