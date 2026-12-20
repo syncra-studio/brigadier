@@ -77,8 +77,13 @@ pub(super) fn start(
     Ok(wid.to_string())
 }
 
-/// A direction drawn again from its brief by a new designer, its last one gone.
+/// A direction drawn again from its brief by a new designer, its last one gone, its page's server
+/// up.
 pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
+    // Still on its starter: the page server didn't start, so it starts again.
+    if b.frame(frame).is_some_and(|f| f.url.starts_with("mockup://")) {
+        super::live::open(data, owner);
+    }
     if let Err(e) = start(data, owner, b, frame, None) {
         unstarted(data, owner, frame, &e);
     }
