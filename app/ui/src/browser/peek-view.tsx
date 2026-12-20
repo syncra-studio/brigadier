@@ -22,6 +22,7 @@ import { pageShows } from "./pause";
 import { type Peek, peek, peekHost } from "./peek";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { pinTab } from "./profiles";
+import { PrAccessBanner } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
 import { SiteInfo } from "./site-info";
 import { Banner, NavigationCapsule } from "./toolbar-parts";
@@ -294,6 +295,7 @@ function PeekCard({ now }: { now: Peek }) {
               </Banner>
             </div>
           )}
+          <PrAccessBanner id={id} owner={owner} peek onBeforeImport={close} />
           <div ref={area} className="relative min-h-0 flex-1">
             {!ready && (
               <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">

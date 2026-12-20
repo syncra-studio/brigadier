@@ -1,5 +1,5 @@
 //! `pins [add <json> | remove <id> | order <id>...]`: the sidebar's pinned places (app pages, web
-//! pages, notes, sessions, tabs, live folders, Settings and Extensions pages, devices and PRs), kept in
+//! pages, notes, sessions, tabs, live folders, Settings and Extensions pages and devices), kept in
 //! `pins.json` in the data folder across every project. Every change answers the whole list with a
 //! `rev` that only grows so the app reconciles by id.
 
@@ -73,12 +73,6 @@ pub enum Pin {
         device: String,
         label: String,
     },
-    Pr {
-        id: String,
-        #[serde(rename = "ref")]
-        pr: String,
-        label: String,
-    },
 }
 
 impl Pin {
@@ -91,8 +85,7 @@ impl Pin {
             | Pin::Tab { id, .. }
             | Pin::Folder { id, .. }
             | Pin::Settings { id, .. }
-            | Pin::Device { id, .. }
-            | Pin::Pr { id, .. } => id,
+            | Pin::Device { id, .. } => id,
         }
     }
 
@@ -105,8 +98,7 @@ impl Pin {
             | Pin::Tab { label, .. }
             | Pin::Folder { label, .. }
             | Pin::Settings { label, .. }
-            | Pin::Device { label, .. }
-            | Pin::Pr { label, .. } => Some(label),
+            | Pin::Device { label, .. } => Some(label),
         }
     }
 
@@ -131,7 +123,6 @@ impl Pin {
             Pin::Folder { folder, .. } => folder.clone(),
             Pin::Settings { route, .. } => route.clone(),
             Pin::Device { device, .. } => device.clone(),
-            Pin::Pr { pr, .. } => pr.to_lowercase(),
         }
     }
 
@@ -161,7 +152,7 @@ struct Kept {
 fn defaults() -> Saved {
     Saved {
         rev: 0,
-        pins: ["notes", "pulls", "scheduled", "extensions"]
+        pins: ["notes", "scheduled", "extensions"]
             .map(|page| Pin::Page {
                 id: format!("page:{page}"),
                 page: page.into(),
@@ -181,7 +172,7 @@ fn read(data: &Path) -> io::Result<Saved> {
             let pins = kept
                 .pins
                 .into_iter()
-                .filter_map(|p| validate(serde_json::from_value(p).ok()?).ok())
+                .filter_map(|p| validate(serde_json::from_value(pull_to_page(data, p)?).ok()?).ok())
                 .filter(|p| !matches!(p, Pin::Folder { folder, .. } if !live.contains(folder)))
                 .collect();
             Ok(Saved {
@@ -192,6 +183,21 @@ fn read(data: &Path) -> io::Result<Saved> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(defaults()),
         Err(e) => Err(e),
     }
+}
+
+/// A pin saved on a pull request, when Brigadier had its own view of one: its host's page now, or
+/// None where nothing can place it any more. Any other is as it was.
+fn pull_to_page(data: &Path, pin: Value) -> Option<Value> {
+    let said = |key: &str| pin[key].as_str().filter(|s| !s.is_empty());
+    let (id, target) = match (said("kind"), said("tabKind")) {
+        (Some("pr"), _) => (None, said("ref")),
+        (Some("tab"), Some("pr")) => (said("owner").or(said("project")), said("target")),
+        _ => return Some(pin),
+    };
+    let url = crate::host::link::link(data, id.unwrap_or(core::host::REVIEW), target?)?;
+    Some(
+        json!({"kind": "web", "id": pin["id"], "url": url, "label": pin["label"].as_str().unwrap_or_default()}),
+    )
 }
 
 /// The live folders' ids: only those are favorites, a plain folder staying in its list.

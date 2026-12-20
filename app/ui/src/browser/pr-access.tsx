@@ -1,0 +1,115 @@
+import { useEffect, useState } from "react";
+
+import { Button } from "../components/button";
+import { ask, useOnline } from "../daemon";
+import { store } from "../onboarding/api";
+import { openBrowserSettings } from "../settings/browser-parts";
+import { HOME, useTabsProject } from "../shell/tab-store";
+import { Banner } from "./toolbar-parts";
+
+/** PR/MR access failure observed on a guest page (main's browser/prAccess.ts). */
+export type PrAccessIssue = {
+  prUrl: string;
+  host: string;
+  reason: "denied" | "sign-in";
+};
+
+type HostAccount = { host: string | null; account: string | null };
+
+const issues = store<Record<string, PrAccessIssue>>({});
+const accounts = new Map<string, HostAccount>();
+
+export const usePrAccess = (id: string): PrAccessIssue | undefined => issues.use()[id];
+
+export function prAccessSeen(tab: string, issue: PrAccessIssue | null): void {
+  const now = issues.get();
+  if (!issue) {
+    if (!(tab in now)) return;
+    const { [tab]: _gone, ...rest } = now;
+    issues.set(rest);
+    return;
+  }
+  const prev = now[tab];
+  if (prev && prev.prUrl === issue.prUrl && prev.host === issue.host && prev.reason === issue.reason) return;
+  issues.set({ ...now, [tab]: issue });
+}
+
+export const forgetPrAccess = (tab: string): void => prAccessSeen(tab, null);
+
+/** Resolves the host name and connected account for `prUrl` from Rust's local host configs. */
+function useConnectedAccount(who: string, prUrl: string | undefined): HostAccount | null {
+  const online = useOnline();
+  const key = prUrl ? `${who}\0${prUrl}` : "";
+  const [found, setFound] = useState<{ key: string; value: HostAccount } | null>(() => {
+    const cached = key ? accounts.get(key) : undefined;
+    return cached ? { key, value: cached } : null;
+  });
+  useEffect(() => {
+    if (!key || !prUrl || !online) return;
+    const cached = accounts.get(key);
+    if (cached) return setFound({ key, value: cached });
+    let live = true;
+    ask({ op: "run", args: ["host", who, "account", prUrl] }, (reply) => {
+      if (!live || !reply.ok) return;
+      const value: HostAccount = {
+        host: typeof reply.host === "string" ? reply.host : null,
+        account: typeof reply.account === "string" ? reply.account : null,
+      };
+      accounts.set(key, value);
+      setFound({ key, value });
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, who, prUrl, online]);
+  return found && found.key === key ? found.value : null;
+}
+
+/**
+ * Calm hint in Peek's or a Browser tab's own bar when a GitHub, GitLab or Bitbucket PR page
+ * cannot be viewed: suggests signing in or importing sign-ins from the daily browser, naming
+ * the connected host account where known.
+ */
+export function PrAccessBanner({ id, owner, peek, onBeforeImport }: { id: string; owner: string; peek?: boolean; onBeforeImport?: () => void }) {
+  const issue = usePrAccess(id);
+  const homeProject = useTabsProject();
+  const who = owner === HOME ? (homeProject ?? "@") : owner;
+  const connected = useConnectedAccount(who, issue?.prUrl);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!issue && dismissed !== null) setDismissed(null);
+  }, [issue, dismissed]);
+
+  if (!issue || dismissed === issue.prUrl) return null;
+  const host = connected?.host || issue.host;
+  const account = connected?.account;
+  const text =
+    issue.reason === "sign-in" ? (
+      <>
+        Sign in to {host} in Brigadier’s browser to view this pull request
+        {account ? <> (connected as <span className="font-medium">{account}</span>)</> : null}, or import sign-ins from your daily browser.
+      </>
+    ) : (
+      <>
+        Can’t view this pull request? You may be signed out of {host} in Brigadier’s browser, or signed in as another account
+        {account ? <> than <span className="font-medium">{account}</span></> : null}.
+      </>
+    );
+
+  const banner = (
+    <Banner slot="browser-pr-access" text={text} onDismiss={() => setDismissed(issue.prUrl)}>
+      <Button
+        size="sm"
+        variant="soft"
+        onClick={() => {
+          onBeforeImport?.();
+          openBrowserSettings("import");
+        }}
+      >
+        Import from browser
+      </Button>
+    </Banner>
+  );
+  return peek ? <div className="pointer-events-auto bg-popover">{banner}</div> : banner;
+}

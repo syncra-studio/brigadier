@@ -7,6 +7,7 @@
 mod group;
 mod home;
 mod list;
+mod pulls;
 mod read;
 pub(crate) mod target;
 pub(crate) mod terminal;
@@ -27,16 +28,14 @@ use std::path::{Path, PathBuf};
 use target::{check_target, relative};
 
 const CHAT: &str = "chat";
-/// The old app's New tab chooser, and a terminal, its shell on its own host (`terminal`) [D315]; a pull request with its
-/// number, or `list` for the session's PRs [D205]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
+/// The old app's New tab chooser, and a terminal, its shell on its own host (`terminal`) [D315]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; a mockup, by its worker [D2066]; the session's Mockups list; the one Agents tab, `workers` on a worker or
 /// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one.
-const KINDS: [&str; 15] = [
+const KINDS: [&str; 14] = [
     "new",
     "terminal",
-    "pr",
     "review",
     "attachment",
     "background",
@@ -61,7 +60,7 @@ struct Tab {
     kind: String,
     /// The tab it was opened from: where a close goes back to.
     opener: String,
-    /// What a file or PR tab shows: its file's path, or the PR's number.
+    /// What it shows, as its kind names it: a file tab's path, a browser tab's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<String>,
     /// A file tab's line last asked for, and whether it's the preview the next file opened takes
@@ -149,8 +148,9 @@ fn lock(data: &Path, id: &str) -> io::Result<File> {
 }
 
 /// None yet, or not readable as tabs: only the Chat tab, which is never lost.
-fn read(path: &Path) -> Tabs {
-    let mut tabs: Tabs = crate::workers::read_json(path).unwrap_or_default();
+fn read(data: &Path, id: &str) -> Tabs {
+    let mut tabs: Tabs = crate::workers::read_json(&file(data, id)).unwrap_or_default();
+    tabs.pulls_to_pages(data, id);
     // A saved tab of a kind this build no longer draws would crash the app: it's dropped [D30].
     let known = |t: &Tab| t.kind == FILE || KINDS.contains(&t.kind.as_str());
     tabs.tabs.retain(known);
@@ -218,7 +218,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let path = file(data, id);
     let Some(op) = args.get(2).map(String::as_str) else {
         // Groups as a change would leave them: a strip saved before groups had drivers, no colours.
-        let mut tabs = read(&path);
+        let mut tabs = read(data, id);
         tabs.regroup(id);
         return Ok(state(&tabs));
     };
@@ -246,7 +246,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         allowed(kind)?;
         Ok::<_, io::Error>(kind.to_string())
     };
-    let was = read(&path);
+    let was = read(data, id);
     let mut now = was.clone();
     now.reveal = None;
     match op {

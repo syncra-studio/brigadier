@@ -26,10 +26,9 @@ let homeKey = HOME;
 let homeAt: string | null = null;
 export const own = (owner: string) => (owner === HOME ? homeKey : owner);
 export const notify = (): void => listeners.forEach((listener) => listener());
-/** `key`: tabs of a draft in no project kept apart from Chats', a PR's review chat's [D162]. */
-export function setHomeTabs(project: string | null, key?: string): void {
+export function setHomeTabs(project: string | null): void {
   homeAt = project;
-  homeKey = key ?? (project ? `${HOME}:${project}` : HOME);
+  homeKey = project ? `${HOME}:${project}` : HOME;
   for (const listener of listeners) listener();
 }
 /** The project Home's tabs are its draft's, or null for Chats'. */

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ask, useDaemonStatus, useOnline, useRows } from "../daemon";
+import { ask, useDaemon, useDaemonStatus, useOnline, useRows } from "../daemon";
 import { store } from "../onboarding/api";
+import { useStored } from "../sidebar/sidebar";
 import { freshRows, type LivePull, LOOK_MS, prRowOf, type PullHostKind, pullReadKey, pullReads, type PullsFound } from "../../../shared/live-folders";
 import type { PullRequest } from "../../../shared/pull-requests";
 import type { PrRow } from "./route";
@@ -200,4 +201,32 @@ export function fetchScopes(fresh = false): Promise<Scopes | null> {
     });
   }
   return scopesPending;
+}
+
+/** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
+export function useScopes(): Scopes | null {
+  const { daemon, projects } = useDaemon();
+  // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
+  const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);
+  // Read again as projects come, past the cache when the last read missed one, as the live folders do.
+  const ids = (projects ?? []).map((each) => each.id).join(" ");
+  const shown = scopesCache?.value ?? scopes;
+  const fresh = !!shown && (projects ?? []).some((each) => !shown.projects.some((one) => one.id === each.id));
+  useEffect(() => {
+    if (!daemon) return;
+    if (!fresh && scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) {
+      if (scopes !== scopesCache.value) setScopes(scopesCache.value);
+      return;
+    }
+    let live = true;
+    void fetchScopes(fresh).then((next) => {
+      if (!live) return;
+      // Unread, the menus offer All alone and the search still goes.
+      setScopes(next ?? scopes ?? { accounts: [], projects: [] });
+    });
+    return () => {
+      live = false;
+    };
+  }, [daemon, ids]);
+  return shown;
 }

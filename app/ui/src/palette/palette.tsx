@@ -8,7 +8,6 @@ import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
 import { MenuRow } from "../components/menu";
 import { ask, useDaemonProjects, useOnline, useRow, useRows } from "../daemon";
-import { prInFront } from "../pull-requests/route";
 import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
 import { setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
@@ -348,14 +347,12 @@ function ModeHint({ mode, onSwitch }: { mode: Mode; onSwitch: () => void }) {
 }
 
 /** New session: Home's composer alone on the space's draft, its last picked project, which a pick here keeps for it and
- *  Home. A PR's review draft under it comes back as it closes, while its page still shows it. */
+ *  Home. */
 function NewSession({ hint }: { hint: ReactNode }) {
-  const was = useHomeDraft().review;
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
-    setHomeDraft({ project: spaceProject(), review: undefined });
+    setHomeDraft({ project: spaceProject() });
     setReady(true);
-    return () => void (was && prInFront() === was && setHomeDraft({ review: was }));
   }, []);
   const ends = { end: <>{hint}<Kbd>esc</Kbd></> };
   return ready && (

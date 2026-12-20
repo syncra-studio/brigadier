@@ -4,6 +4,7 @@
 import type { WebContents, WebFrameMain } from "electron";
 
 import { isCaptchaFrame, isGoogleRejected, signInStop, stopForAddress, type SignInStop } from "./browserSignInRules";
+import { watchPrAccess } from "./prAccess";
 
 /** The world the agent's script has (browserAgentSecrets.ts): the page can't reach it. */
 const AGENT_WORLD = 1010;
@@ -64,6 +65,10 @@ export function watchSignIn(contents: WebContents, tab: WebContents): void {
   // Not at did-navigate: a tab's first load gets there before the app's page can tell which tab this is.
   contents.on("did-finish-load", address);
   contents.on("did-navigate-in-page", address);
+  if (contents === tab) {
+    const hasField = () => contents.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: FIELDS }]).then(Boolean, () => false);
+    watchPrAccess(contents, hasField, tell);
+  }
 
   let due: ReturnType<typeof setTimeout> | null = null;
   const lookSoon = () => {

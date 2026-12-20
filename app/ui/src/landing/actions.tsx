@@ -95,7 +95,7 @@ function How({ owner, run }: { owner: string; run: Run }) {
       <>
         Pull request{" "}
         {run.pr !== null && (
-          <button type="button" className="cursor-pointer text-link hover:underline focus-visible:focus-ring" onClick={() => openPr(owner, { number: run.pr! })}>
+          <button type="button" className="cursor-pointer text-link hover:underline focus-visible:focus-ring" onClick={() => openPr(owner, { url: run.url.replace(/\/actions\/.*$/, `/pull/${run.pr}`) })}>
             #{run.pr}
           </button>
         )}

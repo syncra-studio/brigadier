@@ -1,0 +1,106 @@
+//! Where a pull request is on its host's own site: what a saved tab or favorite of the view
+//! Brigadier once had of one opens now.
+
+use brigadier_core::git::{self, Target, push};
+use brigadier_core::host::{self, Repo};
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// The page of `target` as `id`'s tab named it: `n`, `owner/name#n` on the same server or
+/// `host/owner/name#n`; `list`, its repository's pull requests. None when nothing says where.
+pub(crate) fn link(data: &Path, id: &str, target: &str) -> Option<String> {
+    let dir = host::dir(data, id);
+    let pr = host::pr_ref(target);
+    if pr.is_none() && target != "list" {
+        return None;
+    }
+    if let Some((other, n)) = &pr {
+        let page = host::kept_view(&dir, other.as_deref(), *n);
+        let kept = host::kept(&dir);
+        let row = (kept["prs"].as_array().into_iter().flatten())
+            .find(|p| p["number"] == *n && p["repo"].as_str() == other.as_deref());
+        let said = page["url"].as_str().or(row.and_then(|p| p["url"].as_str()));
+        if let Some(url) = said.filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
+            return Some(url.into());
+        }
+    }
+    let (repo, at) = match (host::qualified(target), &pr) {
+        (Some((at, _)), _) => (host::repo(&format!("https://{at}")), at),
+        (None, Some((Some(other), _))) => {
+            let own = own(data, id)?;
+            let at = format!("{}/{other}", own.key().split('/').next()?);
+            (Some(own), at)
+        }
+        _ => {
+            let own = own(data, id)?;
+            let at = own.key();
+            (Some(own), at)
+        }
+    };
+    let n = pr.map(|(_, n)| n.to_string()).unwrap_or_default();
+    let page = match repo.as_ref().map(Repo::name) {
+        Some("GitLab") => format!("/-/merge_requests/{n}"),
+        Some("Bitbucket") => format!("/pull-requests/{n}"),
+        Some(_) if n.is_empty() => "/pulls".into(),
+        Some(_) => format!("/pull/{n}"),
+        // A server no account names any more: the repository's own page, which every host has there.
+        None => String::new(),
+    };
+    Some(format!("https://{at}{}", page.trim_end_matches('/')))
+}
+
+/// The repository `id`'s checkout pushes to: a session's, else a project's.
+fn own(data: &Path, id: &str) -> Option<Repo> {
+    let target = match brigadier_core::projects::get(data, id) {
+        Ok(_) => Target::Project(id),
+        Err(_) => Target::session(id),
+    };
+    let checkout = git::checkout(data, &target).ok()?;
+    let branch = git::sync::branch(&checkout).unwrap_or_default();
+    let remote = push::remote(&checkout, &branch).ok()?;
+    host::repo(&push::url(&checkout, &remote).ok()?)
+}
+
+/// The host name and connected account for a PR link `url` as `id` (a session, project or `@`)
+/// knows them, read from local CLI configs and Keychain alone: no network.
+pub(crate) fn account(data: &Path, id: &str, url: &str) -> Value {
+    let at = host::ref_of(url)
+        .and_then(|r| host::qualified(&r))
+        .map(|(at, _)| at);
+    let repo = at
+        .as_deref()
+        .and_then(|at| host::repo(&format!("https://{at}")))
+        .or_else(|| host::repo(url));
+    let Some(repo) = repo else {
+        return json!({"ok": true, "host": Value::Null, "account": Value::Null});
+    };
+    let name = repo.name();
+    let key = repo.key();
+    let server = key.split('/').next().unwrap_or("");
+    let project_account = at.as_deref().and_then(|at| {
+        let own = host::named(data, id, at).ok().and_then(|pr| pr.account);
+        if own.is_some() {
+            return own;
+        }
+        let path = at.split_once('/').map(|(_, p)| p)?;
+        let project = host::project_of(data, path)?;
+        host::named(data, &project, at)
+            .ok()
+            .and_then(|pr| pr.account)
+    });
+    let account = project_account.or_else(|| match name {
+        "GitHub" => host::accounts::logins(&host::accounts::GH, server)
+            .into_iter()
+            .next(),
+        "GitLab" => host::accounts::logins(&host::accounts::GLAB, server)
+            .into_iter()
+            .next(),
+        "Bitbucket" => host::bitbucket_logins(data).into_iter().next().or_else(|| {
+            host::accounts::logins(&host::accounts::BKT, server)
+                .into_iter()
+                .next()
+        }),
+        _ => None,
+    });
+    json!({"ok": true, "host": name, "account": account})
+}

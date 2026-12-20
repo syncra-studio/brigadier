@@ -32,6 +32,7 @@ import { BrowserDeviceBar } from "./device-sizes";
 import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
 import { BrowserAutofillButton } from "./autofill";
 import { PasskeyPrompt } from "./passkey-prompt";
+import { PrAccessBanner } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
 
 /**
@@ -463,6 +464,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           </Button>
         </Banner>
       )}
+      <PrAccessBanner id={id} owner={owner} />
       <BrowserPickBar id={id} owner={owner} />
       <BrowserDeviceBar id={id} />
       {page?.blocked && (

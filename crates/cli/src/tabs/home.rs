@@ -24,7 +24,7 @@ pub fn carry(data: &Path, to: &str) -> io::Result<()> {
     let _home = lock(data, &key)?;
     let _one = lock(data, to)?;
     let from = file(data, &key);
-    let mut home = read(&from);
+    let mut home = read(data, &key);
     if home.tabs.is_empty() {
         return Ok(());
     }
@@ -46,7 +46,7 @@ pub fn back(data: &Path, spec: &core::Spec) -> io::Result<()> {
     let _home = lock(data, &key)?;
     let _one = lock(data, &spec.id)?;
     let (mine, theirs) = (file(data, &spec.id), file(data, &key));
-    let (mut from, mut home) = (read(&mine), read(&theirs));
+    let (mut from, mut home) = (read(data, &spec.id), read(data, &key));
     if from.tabs.is_empty() {
         return Ok(());
     }
@@ -70,7 +70,7 @@ pub(super) fn take(data: &Path, to: &str, from: &str, ids: &[String]) -> io::Res
     }
     let _home = lock(data, to)?;
     let (mine, theirs) = (file(data, to), file(data, from));
-    let (mut now, mut left) = (read(&mine), read(&theirs));
+    let (mut now, mut left) = (read(data, to), read(data, from));
     let (taken, kept): (Vec<_>, _) = (left.tabs.into_iter()).partition(|t| ids.contains(&t.id));
     left.tabs = kept;
     let had = now.clone();

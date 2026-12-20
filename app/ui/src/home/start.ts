@@ -19,8 +19,7 @@ import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { forkArgs } from "../../../shared/session/fork";
 import { flushChips } from "../panel/chips";
-import { carryHome, CHAT, dropTabs, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
-import { prName, reviewChats, showPr } from "../pull-requests/route";
+import { carryHome, CHAT, dropTabs, HOME, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
@@ -62,18 +61,14 @@ export type HomeDraft = {
   once?: { project: string; worktree: string; name: string };
   /** Existing worktree picked here with none to work in yet, for that project: shown till one is, never saved without one. */
   existing?: string;
-  /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
-  review?: string;
   /** No checkout picked here, for that project: a draft of its own's (a schedule's) only. */
   scratch?: string;
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
 const FRESH: HomeDraft = { project: null, focus: 0 };
-/** Review chats' draft and tabs, one for every PR not yet asked about; in no project [D162]. */
-const REVIEW_DRAFT = `${HOME_DRAFT}:review`;
 /** Where a draft's words and tabs are kept: each project has one, and Chats one. */
-export const draftKey = (d: Pick<HomeDraft, "project" | "review"> = draft.get()) => (d.review ? REVIEW_DRAFT : d.project ? `${HOME_DRAFT}:${d.project}` : HOME_DRAFT);
+export const draftKey = (d: Pick<HomeDraft, "project"> = draft.get()) => (d.project ? `${HOME_DRAFT}:${d.project}` : HOME_DRAFT);
 const draft = store<HomeDraft>({ ...FRESH, project: localStorage.getItem(LAST) || null });
 queueMicrotask(() => setHomeTabs(draft.get().project));
 export const useHomeDraft = draft.use;
@@ -89,14 +84,13 @@ export function setHomeDraft(change: Partial<HomeDraft>): void {
   const [from, to] = [draftKey(now), draftKey(next)];
   if (from === to) return draft.set(next);
   kept.set(from, now);
-  // The review chat's draft holds the project of the one it was opened over, which comes back after it.
   draft.set({ ...(kept.get(to) ?? FRESH), ...change, project: next.project, focus: next.focus });
-  setHomeTabs(next.review ? null : next.project, next.review && REVIEW_DRAFT);
+  setHomeTabs(next.project);
 }
 
 /** `project`'s draft, or Chats', as it was left, with the cursor in the field [D184]. */
 export function newSession(project: string | null): void {
-  setHomeDraft({ project, review: undefined, focus: draft.get().focus + 1 });
+  setHomeDraft({ project, focus: draft.get().focus + 1 });
   window.location.hash = "";
 }
 
@@ -119,7 +113,7 @@ function moveWords(from: string, to: string): void {
 }
 
 /** A tab that shows the same in any project, or none: files, terminals and the like read their draft's. */
-const anywhere = (tab: Tab, project: string | null) => tab.kind === "new" || tab.kind === "browser" || tab.kind === "attachment" || (tab.kind === "note" && project === null) || (tab.kind === "pr" && isRef(tab.target));
+const anywhere = (tab: Tab, project: string | null) => tab.kind === "new" || tab.kind === "browser" || tab.kind === "attachment" || (tab.kind === "note" && project === null);
 
 /**
  * A draft's own project picker: another project's draft, or Chats'. What's typed here goes along when that one is
@@ -305,7 +299,7 @@ async function restore(key: string): Promise<void> {
   await loadDraft(daemonRun, key);
   for (const each of goingOf(key).filter((one) => one.kind === "start" && one.op[1] && !get(one.op[1]))) {
     // One whose session couldn't go is named by its session alone: its words are its draft's, its project its key's.
-    const project = flagOf(each.op, "--project") ?? (key === REVIEW_DRAFT || key === HOME_DRAFT ? null : key.slice(HOME_DRAFT.length + 1));
+    const project = flagOf(each.op, "--project") ?? (key === HOME_DRAFT ? null : key.slice(HOME_DRAFT.length + 1));
     const entry: Starting = { id: each.op[1], cid: each.cid, project, text: flagOf(each.op, "--text") ?? plainText(each.draft.parts), parts: flagOf(each.op, "--parts") ?? JSON.stringify(each.draft), title: "", args: each.op, sent: each.at, asking: false, draft: key, error: each.stuck ?? UNCONFIRMED, maybe: each.reached !== false, left: each.left };
     add(entry);
     // Rust's short title is the app's alone, gone with a reload: asked again [D186].
@@ -316,7 +310,7 @@ async function restore(key: string): Promise<void> {
 
 export { sessionId };
 /** Where a project's session works: `base` for a new worktree, `worktree` for an existing one; `scratch`, in no checkout. */
-export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; review?: string; carry?: boolean; scratch?: boolean };
+export type Place = { workIn: WorkIn; base: string | null; worktree: string | null; carry?: boolean; scratch?: boolean };
 
 const placeArgs = ({ workIn, base, worktree, carry, scratch }: Place): string[] =>
   scratch ? ["--scratch"] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carry ? ["--carry-changes"] : [])];
@@ -337,12 +331,11 @@ export function startArgs(project: string | null, place: Place, model: ModelChoi
 /** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
 export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
   // The chat opened while its words were typed, where it's this one's [D202].
-  const id = takeWarm(place.workIn === "worktree" && !place.review ? project : null, model, level, account) ?? sessionId();
+  const id = takeWarm(place.workIn === "worktree" ? project : null, model, level, account) ?? sessionId();
   const cid = newId();
   const key = draftKey();
-  const link = place.review && `\n\n${prUrl(place.review)}`;
-  const args = ["start", id, ...startArgs(project, place, model, text + (link || ""), level, link && parts ? withLink(parts, link) : parts, overnight, account), "--cid", cid, "--home", key, ...(place.review ? [] : ["--carry-tabs"])];
-  const entry: Starting = { id, cid, project, model, text, parts, title: place.review ? reviewTitle(place.review) : "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }), ...(place.review && { then: reviewStarted(id, place.review) }) };
+  const args = ["start", id, ...startArgs(project, place, model, text, level, parts, overnight, account), "--cid", cid, "--home", key, "--carry-tabs"];
+  const entry: Starting = { id, cid, project, model, text, parts, title: "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }) };
   add(entry);
   // Kept before the field empties, with the draft it came from and the revision then, so a reload loses nothing.
   const words: Draft = parts ? JSON.parse(parts) : { parts: [text], attachmentIds: [] };
@@ -354,33 +347,11 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   keepDraft(daemonRun, key, EMPTY_DRAFT);
   holdRuns(id);
   const kept = keepSpace(); // A new space is kept by its first chat, before the chat opens and starts in it.
-  if (!place.review) keepPick(project);
-  if (place.review) showPr(place.review); else window.location.hash = `#thread/${encodeURIComponent(id)}`;
+  keepPick(project);
+  window.location.hash = `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => void kept.then(() => runStart(entry)));
-  if (!place.review) {
-    carryViews(key, id);
-    carryPanel(key, id);
-  }
-}
-
-export const reviewTitle = (ref: string) => `Reviewing ${prName(ref)}`;
-// shortcut: the PR rides in the first message as its link, not a PR chip; a chip once the composer's PR chips exist [D171].
-const prUrl = (ref: string) => ref.replace(/^([^#]+)#(\d+)$/, "https://$1/pull/$2");
-// Rust builds the prompt from the parts when there are any, so the link goes in them too.
-function withLink(parts: string, link: string): string {
-  const draft = JSON.parse(parts) as Draft;
-  return JSON.stringify({ ...draft, parts: [...draft.parts, link] });
-}
-
-/** A review chat stays on the Pull Requests page as the PR's, its PR tab carried from the draft's, then kept by Rust [D162]. */
-function reviewStarted(id: string, ref: string): () => void {
-  reviewChats.set({ ...reviewChats.get(), [ref]: id });
-  return () => {
-    // Named as a review chat, not after its first message.
-    ask({ op: "run", args: ["rename", id, reviewTitle(ref)] }, () => {});
-    openTab(id, "pr", ref);
-    openThread(id);
-  };
+  carryViews(key, id);
+  carryPanel(key, id);
 }
 
 /** Forks session `source` at answer `at` and opens the fork at once, pending, under the title Rust gives it [D30, D1063]. */
@@ -450,7 +421,7 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   const openHasTurn = useSyncExternalStore(watchOpen ? threadSource.subscribe : NOOP, watchOpen ? () => { const s = threadSource.get(); return Boolean(s?.items.length && s.turns.some((turn) => turn.id === openPending.cid)); } : NO_TURN);
   useEffect(() => { if (daemon) for (const entry of pending.values()) if (entry.unknown && !entry.asking) retry(entry.id); }, [daemon]);
   // Every Home draft's starts, once read: after a reload, its rows come from Rust's book and the app's copies [C65].
-  const keys = [HOME_DRAFT, REVIEW_DRAFT, ...(projects ?? []).map((each) => keyOf(each.id))].join("\n");
+  const keys = [HOME_DRAFT, ...(projects ?? []).map((each) => keyOf(each.id))].join("\n");
   useEffect(() => { if (daemon) for (const key of keys.split("\n")) void restore(key); }, [daemon, keys]);
   // Delivered, taken in by Rust's row and, when open, in its thread: nothing left to show from here.
   useEffect(() => {

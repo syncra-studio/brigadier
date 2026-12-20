@@ -1,6 +1,4 @@
 import { onboarding } from "../onboarding/api";
-import { liveReviewChat, openPrPage, pastedRef, prInFront } from "../pull-requests/route";
-import { setHomeDraft } from "../home/start";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { HOME, openTab } from "../shell/tab-store";
@@ -29,25 +27,19 @@ function localUrl(url: string): boolean {
 /** The click asked for the other place: ⌘ on a Mac, Ctrl elsewhere. */
 export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean => (MAC ? event.metaKey : event.ctrlKey);
 
-/** What's in front to hold a Browser tab: the open session, or Home, whose tabs (Pull requests…) are its own [D656].
+/** What's in front to hold a Browser tab: the open session, or Home, whose tabs are its own [D656].
  *  Onboarding has neither, so its links and sign-in pages open in the default browser. */
 function sessionInFront(): string | null {
   if (onboarding()) return null;
   // Settings' sheet would cover the tab.
   if (settingsOpen()) return null;
-  // A PR open on the Pull Requests page shows its review chat's tabs once there is one [D162]; the page's own tabs are PRs,
-  // so with no chat a link goes to Home's tabs, which `openLink` then shows.
-  const pr = prInFront();
-  if (pr !== null) return (pr && liveReviewChat(pr)) || HOME;
   const { hash } = window.location;
   if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
   return HOME;
 }
 
-/** Puts a tab on Home with `open`, and Home in front to show it, from wherever the user is (Pull Requests…). */
+/** Puts a tab on Home with `open`, and Home in front to show it, from wherever the user is. */
 export function onHome(open: () => void): void {
-  // A PR's review draft holds Home's tabs while it shows: Home's own take the tab, else it goes as the draft does.
-  if (prInFront() !== null) setHomeDraft({ review: undefined });
   open();
   window.location.hash = "";
 }
@@ -85,12 +77,6 @@ export function installLinks(): void {
     event.preventDefault();
     const swap = swapped(event);
     if (link.closest(OUTSIDE)) return openLink(link.href, { swap, among: [link.href] });
-    // A PR's link opens its tab in the chat in front; ⌘-click or Shift-click its page [D162].
-    const pr = !swap && !event.shiftKey && pastedRef(link.href);
-    // On the Pull Requests page it's one of the page's own tabs.
-    if (pr && prInFront() !== null) return void openPrPage(pr);
-    const owner = sessionInFront();
-    if (pr && owner && owner !== HOME) return void openTab(owner, "pr", pr);
     openLink(link.href, { swap });
   });
 }

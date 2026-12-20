@@ -10,14 +10,13 @@ import { toPanel, useDeviceName, useViews } from "../device/views";
 import { Chat } from "../icons/thread";
 import { Phone } from "../icons/settings";
 import { showProject } from "../projects/store";
-import { prName, prPageHash, prPageOf } from "../pull-requests/route";
 import { settingsPage } from "../settings/pages";
 import { tabName } from "../shell/other-tab";
 import { ProjectBadge, SidebarMark } from "./row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemonProjects, useDaemonSpaces, useRow, useRows } from "../daemon";
 import { newSession, useHomeDraft } from "../home/start";
-import { Folder as FolderIcon, Globe, PullRequestOpen } from "../icons";
+import { Folder as FolderIcon, Globe } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
 import { deletedNotes, notesPageOf, openNote } from "../notes/route";
@@ -148,9 +147,6 @@ function PinTile({
   } else if (pin.kind === "device") {
     fullLabel = liveDevice || pin.label;
     icon = <Phone className="text-group-indigo" />;
-  } else if (pin.kind === "pr") {
-    fullLabel = pin.label;
-    icon = <PullRequestOpen className="text-group-green" />;
   } else {
     const title = liveNoteTitle || pin.label || UNTITLED_NOTE;
     const emoji = liveNoteEmoji ?? pin.emoji ?? null;
@@ -206,7 +202,6 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const extensions = sheet.use();
   const extensionsOpen = extensions.open;
   const extensionRoute = extensionsOpen && extensions.detail ? `plugins/${encodeURIComponent(extensions.detail)}` : null;
-  const frontPr = prPageOf(hash) || null;
 
   const inTabsView = hash === "" || hash.startsWith("#thread/");
   const tabs = useTabs(inTabsView ? (active ?? HOME) : "");
@@ -226,13 +221,11 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
 
   const currentAppPage: AppPagePinId | null = extensionsOpen
     ? "extensions"
-    : hash.startsWith("#pull-requests")
-        ? "pulls"
-        : hash.startsWith("#scheduled")
-          ? "scheduled"
-          : openNoteOnPage !== null
-            ? "notes"
-            : null;
+    : hash.startsWith("#scheduled")
+      ? "scheduled"
+      : openNoteOnPage !== null
+        ? "notes"
+        : null;
 
   const owner = active ?? "";
   const isLit = (pin: Pin): boolean => {
@@ -242,7 +235,6 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     if (pin.kind === "session") return inTabsView && active === pin.session && !frontTab;
     if (pin.kind === "tab") return frontTab !== undefined && pin.owner === owner && pin.project === (active ? "" : homeProject) && (frontTab.id === pin.tab || (frontTab.kind === pin.tabKind && frontTab.target !== undefined && frontTab.target === pin.target));
     if (pin.kind === "settings") return extensionRoute === pin.route;
-    if (pin.kind === "pr") return frontPr?.toLowerCase() === pin.ref.toLowerCase();
     return false;
   };
 
@@ -267,13 +259,13 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     }
     else if (pin.kind === "settings") openSettingsRoute(pin.route);
     else if (pin.kind === "device") (bootOnShow.add(pin.device), toPanel(pin.device));
-    else if (pin.kind === "folder") {
+    else {
       // Its space, with it and the folders it's in open.
       const folder = spaces.folders.find((each) => each.id === pin.folder);
       if (!folder) return;
       setSpaceHere(folder.space);
       for (let at: typeof folder | undefined = folder; at; at = spaces.folders.find((each) => each.id === at!.parent)) if (!at.open) openFolder(at, true);
-    } else window.location.hash = prPageHash(pin.ref);
+    }
   };
 
   const { nav, lift, laid, out, zone, tileDrag } = usePinDrag(pins);
@@ -291,7 +283,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     return fallback;
   };
 
-  // What's in front, each offered once till it's pinned: the front tab's page, note or tab, the PR, extension or
+  // What's in front, each offered once till it's pinned: the front tab's page, note or tab, the extension or
   // device shown, the session, then the app page.
   const offers: Offer[] = [];
   if (frontWebUrl && /^https?:\/\//i.test(frontWebUrl)) {
@@ -305,7 +297,6 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }
-  if (frontPr) offers.push(offerOf({ kind: "pr", ref: frontPr, label: prName(frontPr) }, prName(frontPr)));
   if (extensionRoute) {
     const label = extensions.detail!.replace(/^[^:]*:/, "").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
     offers.push(offerOf({ kind: "settings", route: extensionRoute, label }, label));

@@ -12,7 +12,6 @@ import { store } from "../onboarding/api";
 import { showProject } from "../projects/store";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
-import { prPageOf, prTabOf } from "../pull-requests/route";
 import { scheduledPageOf, waitingOf } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
@@ -25,8 +24,8 @@ import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-s
  * A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read); a file
  * tab's file too, as a preview tab takes the next file in place.
  */
-type Place = { hash: string; project?: string | null; review?: string; tab?: string; file?: string };
-const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null, review: place.review }) : "");
+type Place = { hash: string; project?: string | null; tab?: string; file?: string };
+const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
 const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : null);
 // A tab not known yet is the same as any: the place is the page until its tabs are read.
 const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && a.file === b.file));
@@ -59,8 +58,6 @@ function reachable(place: Place, rows: SessionRow[] | undefined, projects: reado
   if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   const note = notesPageOf(place.hash);
   if (note && deletedNotes.has(note.note)) return false;
-  const pr = prPageOf(place.hash);
-  if (pr && !prTabOf(pr)) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
   return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab && (tab.kind !== "file" || tab.target === place.file));
 }
@@ -76,7 +73,7 @@ function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined, proje
 function land(place: Place, index: number): void {
   history.set({ ...history.get(), at: index });
   landing = { place, at: performance.now() };
-  if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null, review: place.review });
+  if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null });
   // Its project's Home is in that project's space.
   if (place.hash === "" && place.project) showProject(place.project, false);
   const owner = ownerOf(place);
@@ -92,7 +89,7 @@ const MOUSE_FORWARD = 4;
 const TWIN_MS = 300;
 let lastPress: { from: "mouse" | "app"; side: -1 | 1; at: number } | null = null;
 // An empty listbox is no menu: a note's editor keeps one, Lexical's typeahead anchor, while its / menu is shut [D291]. A
-// page's sheet (Pull Requests', Notes') is the page, but over the tabs, so it blocks theirs.
+// page's sheet (Notes', Scheduled's) is the page, but over the tabs, so it blocks theirs.
 const MENUS = '[role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';
 export const blocked = (but = "[data-page]") => document.querySelector(`[role="dialog"]:not(${but}), ${MENUS}`) !== null;
 export const tabsBlocked = () => document.querySelector(`[role="dialog"], ${MENUS}`) !== null;
@@ -109,7 +106,7 @@ const PHASE_BEGAN = 1;
 const PHASE_CHANGED = 4;
 const PHASE_ENDED = 8;
 const PHASE_CANCELLED = 16;
-/** Where the app's own swipe goes: the main area, and a page's sheet over it (Pull requests, Notes, Scheduled). */
+/** Where the app's own swipe goes: the main area, and a page's sheet over it (Notes, Scheduled). */
 const SWIPED = ".content-card, [data-page]";
 /** What's under the pointer inside `top`'s shadow root, where a diff's code scrolls, or `top`. */
 function within(top: Element, x: number, y: number): Element {
@@ -148,11 +145,10 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const { active, tabs } = useTabs(owner);
   const read = useTabsRead(owner) && owner !== "";
   const file = tabs.find((tab) => tab.id === active && tab.kind === "file")?.target;
-  const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
+  const here: Place = { hash, ...(onHome && { project: draft.project }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
   const hereKey = JSON.stringify(here);
-  // A PR's review draft is its page's, never a place of Home's, which waits under it.
   // ⌘K's composer moves no place: its draft is the space's, under the glass.
-  useEffect(() => void (here.review || document.querySelector(".commander-composer") || record(here)), [hereKey]);
+  useEffect(() => void (document.querySelector(".commander-composer") || record(here)), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
   const { projects } = useDaemon();
@@ -167,10 +163,9 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const step = (delta: -1 | 1) => {
     if (!blocked()) (delta === -1 ? stepBack : stepForward)();
   };
-  // The PR list, a PR, Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
-  // and ⌘W leaves the list, Notes or Scheduled for the place before it, off this page, or Home; with a PR open it goes back to the list.
-  const tabless = prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
-  const leaves = prPageOf(hash) === "" || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
+  // Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
+  // and ⌘W leaves the page for the place before it, or Home.
+  const tabless = notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
   const goTo = (at: number | null) => at !== null && (land(history.get().places[at]!, at), true);
   const toSession = (side: -1 | 1) => goTo(nextOf(side, here, rows, projects, (place) => place.hash.startsWith("#thread/")));
   const leave = () => {
@@ -184,8 +179,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   // Swiping's arrow at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
   // The listeners below are added once, so a lift is never missed; they read the latest render here.
-  const latest = useRef({ step, press, toggleSidebar, up, forward, tabless, leaves, toSession, leave });
-  latest.current = { step, press, toggleSidebar, up, forward, tabless, leaves, toSession, leave };
+  const latest = useRef({ step, press, toggleSidebar, up, forward, tabless, toSession, leave });
+  latest.current = { step, press, toggleSidebar, up, forward, tabless, toSession, leave };
   useEffect(() => {
     const step = (delta: -1 | 1) => latest.current.step(delta);
     const press = (from: "mouse" | "app", side: -1 | 1) => latest.current.press(from, side);
@@ -246,7 +241,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     };
     const offMenu = window.brigadier?.onMenu((command) => {
       if (command === "toggle-sidebar") latest.current.toggleSidebar();
-      if (command === "close-tab" && latest.current.leaves && !blocked()) latest.current.leave();
+      if (command === "close-tab" && latest.current.tabless && !blocked()) latest.current.leave();
       if (command === "back") step(-1);
       if (command === "forward") step(1);
       if (command === "browser-backward") press("app", -1);

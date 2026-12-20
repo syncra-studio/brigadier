@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Pencil } from "../icons";
 import { SimpleSmile } from "../icons/note";
 import type { Project } from "../projects/projects";
 import { Login, Profile } from "../projects/settings";
-import { useScopes } from "../pull-requests/inbox";
+import { useScopes } from "../pull-requests/sections";
 import { ProjectBadge } from "./row";
 import { IconPopover, LookDot, lookName, ThemePanel } from "./space-look";
 import { SpaceMark } from "./space-mark";

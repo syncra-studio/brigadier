@@ -8,7 +8,6 @@ import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { view } from "../daemon";
 import { openFeedback } from "../feedback/state";
 import { store } from "../onboarding/api";
-import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
 import { scheduledPageOf } from "../scheduled/route";
 import { matches } from "../shortcuts";
@@ -37,8 +36,8 @@ export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: fal
 // A device's own window has neither this sheet nor Extensions': it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
 
-// The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
-const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null && scheduledPageOf(hash) === null && settingsPageOf(hash) === null;
+// The app's place: the last chat or New chat, neither Notes nor Scheduled [D296].
+const inApp = (hash: string) => notesPageOf(hash) === null && scheduledPageOf(hash) === null && settingsPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
   if (inApp(window.location.hash)) app = window.location.hash;
@@ -80,7 +79,7 @@ export function openSettings(page: SettingsPageId = "general", row?: string, det
 /** From a device's window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
 export const toApp = (command: "settings" | "feedback", ...args: string[]) => window.brigadier?.toMain(command, args);
 
-/** The app's place under the Pull Requests and Notes sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
+/** The app's place under the Notes or Scheduled sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
 export function appPlace(): string {
   const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
   return id === null || view.rows?.some((row) => row.id === id) ? app : "";

@@ -4,11 +4,10 @@ import { type ComponentProps, createContext, type ReactElement, type ReactNode, 
 import { SessionOfThread } from "../accounts/limit";
 import { ChipContext, ComposerChip, type OpenKind } from "../components/composer/chip";
 import type { Chip } from "../components/composer/draft";
+import { openLink, swapped } from "../browser/links";
 import { ask, useFolderChat, useRow } from "../daemon";
 import { STATE_WORDS } from "../landing/pr-words";
-import { openPr } from "../panel/open";
 import { PrHoverCard } from "../pull-requests/hover-card";
-import { pastedRef } from "../pull-requests/route";
 import type { Pr } from "../panel/types";
 import { openChip, useListedCommands } from "../session/commands";
 import { daemonRun } from "../session/composer";
@@ -22,6 +21,7 @@ import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { urlOf } from "../session/files";
 import { pathsSeen, refPaths, sawPaths, subscribePaths } from "../../../shared/markdown";
+import { pastedRef } from "../../../shared/prs";
 import { commandsByLabel, hitOf, lineOf, prNumber, SESSION_ID } from "../../../shared/refs";
 
 // Each read of an image's copy gets its own address: the copy's may hold a newer picture.
@@ -141,7 +141,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       const number = prNumber(word);
       if (number !== null) {
         const hits = prs?.filter((pr) => pr.number === number) ?? [];
-        return hits.length === 1 ? <PrRef owner={owner} pr={hits[0]!} /> : null;
+        return hits.length === 1 ? <PrRef pr={hits[0]!} /> : null;
       }
       const command = byLabel.get(word);
       if (command) return chip({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
@@ -219,13 +219,13 @@ function ImageHoverCard({ owner, at, children }: { owner: string; at: string; ch
   );
 }
 
-/** A PR the session knows, as its card row: the state's icon and colour, the number, opening its tab [D251]. */
-function PrRef({ owner, pr }: { owner: string; pr: Pr }) {
+/** A PR the session knows, as its card row: the state's icon and colour, the number, opening its page in the chat in front [D251]. */
+function PrRef({ pr }: { pr: Pr }) {
   const state = pr.state === "open" && pr.draft ? "draft" : pr.state;
   const { Icon, tint } = PR_LOOK[state];
   const ref = pr.url && pastedRef(pr.url);
   const link = (
-    <button type="button" data-slot="composer-chip" title={ref ? undefined : `${pr.title} · ${STATE_WORDS[state]}`} onClick={() => openPr(owner, pr)} className="inline cursor-pointer rounded-xs text-link focus-visible:focus-ring">
+    <button type="button" data-slot="composer-chip" title={ref ? undefined : `${pr.title} · ${STATE_WORDS[state]}`} onClick={(event) => pr.url && openLink(pr.url, { swap: swapped(event) })} className="inline cursor-pointer rounded-xs text-link focus-visible:focus-ring">
       <Icon className={`mr-0.5 inline-block size-icon-sm align-icon ${tint}`} />#{pr.number}
     </button>
   );
