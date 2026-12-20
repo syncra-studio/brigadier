@@ -11,8 +11,7 @@ use std::time::SystemTime;
 
 pub(crate) const OFF: &str = "Mockups is off in Settings › Plugins.";
 /// Why a board agent can't open a tab: they show in front of the user.
-pub(crate) const NO_TABS: &str =
-    "You draw on the Mockups board: `brigadier mockup look` shows you a page.";
+pub(crate) const NO_TABS: &str = "Your work shows on the Mockups board, so no tab opened: `brigadier mockup look` shows you your frame's page, or `brigadier mockup look <its local address>` another.";
 
 /// Whether a tab of `kind` may open: the board's only while Mockups is on.
 pub(crate) fn tab(data: &Path, kind: &str) -> io::Result<()> {
@@ -35,9 +34,47 @@ pub(crate) fn off(data: &Path) {
     }
 }
 
-/// Whether `me` is one of a board's designers or its reviewer.
-pub(crate) fn on_board(data: &Path, me: &str) -> bool {
-    crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string())
+/// Why a lead or worker isn't given a tab of a page the board already shows.
+const IN_MOCKUPS: &str = "This page is on the Mockups board, so no browser tab opened. `brigadier mockup look <frame>` gives you its picture; `brigadier mockup list` has the frames.";
+
+/// Why `me`'s `brigadier browser|show …` (`args`) opens no tab, if it doesn't: a designer or the
+/// reviewer opens none; anyone, no `browser open|navigate` of a page the board has (`board_page`),
+/// except a lead or worker the user asked in their own words (`--asked`). `show` checks its own.
+pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static str> {
+    let named = crate::routing::asked::without_asked(args);
+    let words: Vec<&str> = named.iter().take(2).map(String::as_str).collect();
+    let board = crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string());
+    match words[..] {
+        ["browser" | "show", ..] if board => return Some(NO_TABS),
+        ["browser", "open" | "navigate"] => {}
+        _ => return None,
+    }
+    let url = named[2..].iter().find(|a| a.contains("://"))?;
+    let no = board_page(data, me, url)?;
+    let asked = crate::routing::asked::user_asked(&core::session_dir(data, me), args);
+    (no == NO_TABS || !asked).then_some(no)
+}
+
+/// Why `me` gets no tab of `url`, if it doesn't: an agent of the board (its builder too, who joins
+/// by `mockup building`) gets no local page, as its work shows on the board; anyone else in the
+/// chat, none of a page a frame shows, whatever its `index.html`, query or anchor.
+pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static str> {
+    let owner = crate::workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent);
+    let b =
+        board::read(&core::session_dir(data, &owner)).filter(|_| crate::mods::mockups_on(data))?;
+    let at = page(url)?;
+    if b.agent(me).is_some() {
+        return Some(NO_TABS);
+    }
+    (b.frames.iter().any(|f| page(&f.url).as_ref() == Some(&at))).then_some(IN_MOCKUPS)
+}
+
+/// A local address as one page: its port and path, without `index.html`, query or anchor.
+fn page(url: &str) -> Option<(u16, String)> {
+    let (_, _, port, path) = super::gate::parts(url.trim())?;
+    let path = path.split('?').next().unwrap_or("");
+    let path = path.strip_suffix("index.html").unwrap_or(path);
+    Some((port, path.trim_end_matches('/').to_string()))
 }
 
 /// App & mobile RPC:
