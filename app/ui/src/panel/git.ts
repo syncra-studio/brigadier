@@ -205,9 +205,10 @@ function watch(target: Target, tries = 0): void {
     if (!reply.ok) {
       readTruth();
       const err = String(reply.error);
-      // Only retry briefly when the checkout folder isn't there yet (e.g. a fork's worktree still being created).
-      const transient = err === "not_found" || /isn't there|not found/i.test(err);
-      if (err !== "disconnected" && transient && !git.head && tries < 10) return void setTimeout(() => re === mine && git.target === target && watch(target, tries + 1), 1000);
+      // A busy checkout can outlast the request timer. Keep the last read while retrying.
+      const missing = !git.head && (err === "not_found" || /isn't there|not found/i.test(err));
+      const retries = missing ? 10 : err === "timeout" ? 2 : 0;
+      if (tries < retries) return void setTimeout(() => re === mine && git.target === target && watch(target, tries + 1), 1000);
       return set({ error: err === "disconnected" ? git.error : err });
     }
     n = reply.n;
