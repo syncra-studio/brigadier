@@ -304,12 +304,16 @@ fn freshness(pr: &Value) -> (Option<u64>, Option<u64>, Option<u64>) {
 
 /// Merge at most one page across hosts/accounts, keeping each source's last consumed cursor.
 pub(super) fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value, page: usize) -> Value {
+    struct SourceItem<'a> {
+        pr: &'a Value,
+        raw_idx: usize,
+        cursor: Option<&'a str>,
+        id: Option<String>,
+    }
+
     let prev_obj = cursors.as_object();
-    // Each source keeps `(cursor, normalized_id, consumed)` per valid PR row plus its prior cursor.
-    let mut sources: Vec<(Vec<(Option<&str>, Option<String>, bool)>, Option<&str>)> =
-        Vec::with_capacity(lists.len());
-    let mut rows: Vec<(usize, usize, usize, &Value)> = Vec::new();
-    for (s, (host, list)) in lists.iter().enumerate() {
+    let mut sources = Vec::with_capacity(lists.len());
+    for (host, list) in lists {
         let mut items = Vec::new();
         for (raw_idx, pr) in list["nodes"]
             .as_array()
@@ -322,8 +326,12 @@ pub(super) fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value, page
                 .get(raw_idx)
                 .and_then(|e| e["cursor"].as_str())
                 .filter(|c| !c.is_empty());
-            rows.push((s, items.len(), raw_idx, pr));
-            items.push((cursor, pr_identity(pr), false));
+            items.push(SourceItem {
+                pr,
+                raw_idx,
+                cursor,
+                id: pr_identity(pr),
+            });
         }
         let prev = prev_obj.and_then(|m| m.get(*host)).and_then(Value::as_str);
         sources.push((items, prev));
@@ -336,37 +344,62 @@ pub(super) fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value, page
         .strip_suffix("-asc")
         .or_else(|| sort.strip_suffix("-desc"))
         .unwrap_or(sort);
-    rows.sort_by(|a, b| {
-        let order = sort_key(a.3, by, a.2).cmp(&sort_key(b.3, by, b.2));
-        if ascending { order } else { order.reverse() }
-    });
 
+    // K-way merge from each source's head so every source consumes a contiguous prefix,
+    // preventing both dropped earlier rows and replayed later rows across pages.
+    let keep_newest =
+        |seen: &BTreeMap<String, usize>, item: &SourceItem<'_>, nodes: &mut [(Value, usize)]| {
+            let Some(&idx) = item.id.as_ref().and_then(|id| seen.get(id)) else {
+                return false;
+            };
+            if freshness(item.pr) > freshness(&nodes[idx].0) {
+                nodes[idx] = (item.pr.clone(), item.raw_idx);
+            }
+            true
+        };
+    let mut pos = vec![0usize; sources.len()];
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    let mut nodes: Vec<Value> = Vec::new();
-    for &(s, pos, _, pr) in &rows {
-        let existing = sources[s].0[pos]
-            .1
-            .as_ref()
-            .and_then(|id| seen.get(id))
-            .copied();
-        if let Some(idx) = existing {
-            if freshness(pr) > freshness(&nodes[idx]) {
-                nodes[idx] = pr.clone();
-            }
-            if nodes.len() < page {
-                sources[s].0[pos].2 = true;
-            }
+    let mut nodes: Vec<(Value, usize)> = Vec::new();
+    while nodes.len() < page {
+        let best = (0..sources.len())
+            .filter(|&s| pos[s] < sources[s].0.len())
+            .max_by(|&a, &b| {
+                let ia = &sources[a].0[pos[a]];
+                let ib = &sources[b].0[pos[b]];
+                let order = sort_key(ia.pr, by, ia.raw_idx).cmp(&sort_key(ib.pr, by, ib.raw_idx));
+                let ranked = if ascending { order.reverse() } else { order };
+                ranked.then_with(|| b.cmp(&a))
+            });
+        let Some(s) = best else {
+            break;
+        };
+        let item = &sources[s].0[pos[s]];
+        pos[s] += 1;
+        if keep_newest(&seen, item, &mut nodes) {
             continue;
         }
-        if nodes.len() == page {
-            continue;
-        }
-        sources[s].0[pos].2 = true;
-        if let Some(id) = sources[s].0[pos].1.clone() {
+        if let Some(id) = item.id.clone() {
             seen.insert(id, nodes.len());
         }
-        nodes.push(pr.clone());
+        nodes.push((item.pr.clone(), item.raw_idx));
     }
+
+    for (s, (items, _)) in sources.iter().enumerate() {
+        // Consume immediately following duplicates already in `nodes` so next page won't repeat them.
+        while pos[s] < items.len() && keep_newest(&seen, &items[pos[s]], &mut nodes) {
+            pos[s] += 1;
+        }
+        // Keep the newest copy if a duplicate appears deeper in the fetched page.
+        for item in &items[pos[s]..] {
+            keep_newest(&seen, item, &mut nodes);
+        }
+    }
+
+    nodes.sort_by(|a, b| {
+        let order = sort_key(&a.0, by, a.1).cmp(&sort_key(&b.0, by, b.1));
+        if ascending { order } else { order.reverse() }
+    });
+    let nodes: Vec<Value> = nodes.into_iter().map(|(pr, _)| pr).collect();
 
     let mut next: serde_json::Map<String, Value> = prev_obj
         .into_iter()
@@ -380,13 +413,7 @@ pub(super) fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value, page
     let mut made_progress = false;
     for (s, (host, list)) in lists.iter().enumerate() {
         let (items, prev) = &sources[s];
-        // Consume immediately following duplicates already in `nodes` so next page won't repeat them.
-        let mut p = 0;
-        while p < items.len()
-            && (items[p].2 || items[p].1.as_ref().is_some_and(|id| seen.contains_key(id)))
-        {
-            p += 1;
-        }
+        let p = pos[s];
         let prev_val = prev_obj
             .and_then(|m| m.get(*host))
             .filter(|v| v.is_null() || v.is_string())
@@ -403,7 +430,7 @@ pub(super) fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value, page
             made_progress = true;
         } else if let Some(ec) = (0..p)
             .rev()
-            .find_map(|i| items[i].0.filter(|c| Some(*c) != *prev))
+            .find_map(|i| items[i].cursor.filter(|c| Some(*c) != *prev))
         {
             next.insert((*host).into(), Value::String(ec.into()));
             made_progress = true;
@@ -412,20 +439,6 @@ pub(super) fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value, page
         }
     }
 
-    // If out-of-order rows left every prefix at 0, advance any source that emitted rows; else stop.
-    if !made_progress {
-        for (s, (host, _)) in lists.iter().enumerate() {
-            let (items, prev) = &sources[s];
-            let edge = (0..items.len())
-                .rev()
-                .filter(|&i| items[i].2)
-                .find_map(|i| items[i].0.filter(|c| Some(*c) != *prev));
-            if let Some(ec) = edge {
-                next.insert((*host).into(), Value::String(ec.into()));
-                made_progress = true;
-            }
-        }
-    }
     if !made_progress {
         next.clear();
     }
