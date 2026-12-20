@@ -19,7 +19,7 @@ function scrollsSideways(from: EventTarget | null, dx: number): boolean {
     const { overflowX, overscrollBehaviorX } = getComputedStyle(at);
     const scrolls = overflowX === "auto" || overflowX === "scroll" || (at === document.scrollingElement && overflowX !== "hidden" && overflowX !== "clip");
     if (scrolls && (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1)) return true;
-    if ((scrolls || at === document.body) && overscrollBehaviorX !== "auto") return true;
+    if ((scrolls || at === document.body || at === document.documentElement) && overscrollBehaviorX !== "auto") return true;
     const root = at.getRootNode();
     at = at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }

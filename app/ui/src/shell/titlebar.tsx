@@ -329,7 +329,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     <>
       {/* Outside #root, which is cut away over a tab's page (browser/hole.ts), and over a page's sheet. */}
       {createPortal(
-        <div ref={arrow} aria-hidden className="swipe-round z-60!" data-side="back">
+        <div ref={arrow} aria-hidden className="swipe-round z-60!" data-side="back" data-swipe="0">
           <ChevronLeft className="swipe-back" />
           <ChevronRight className="swipe-forward" />
         </div>,
