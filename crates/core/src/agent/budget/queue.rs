@@ -17,7 +17,7 @@ const MOST: Duration = Duration::from_secs(300);
 const POLL: Duration = Duration::from_millis(500);
 /// A measure older than this is none: the pool isn't measuring.
 const FRESH_MS: u64 = 3000;
-/// A measure must be this much newer than the last start, so that start's CPU shows in it.
+/// A measure this much newer than the last start shows that start's CPU.
 const SETTLE_MS: u64 = 2000;
 /// With no fresh measure this long into the wait, no pool measures (an older daemon): run.
 const UNMEASURED: Duration = Duration::from_secs(6);
@@ -170,15 +170,21 @@ pub(super) fn wait(cmd: &str, pressed: &dyn Fn() -> bool) -> Option<Entry> {
     let mut said: Option<(String, Instant)> = None;
     loop {
         let ahead = live(&queue).iter().filter(|n| **n < name).count();
-        let others = !live(&run).is_empty();
+        let running = live(&run).len();
+        let others = running > 0;
         let now = now_ms();
         let go_ms = fs::read_to_string(dir.join("go"))
             .ok()
             .and_then(|t| t.trim().parse().ok());
         let fresh = measure(&dir).filter(|m| now.saturating_sub(m.2) <= FRESH_MS);
-        let settled = fresh.filter(|m| go_ms.is_none_or(|g: u64| m.2 >= g + SETTLE_MS));
+        // A measure from before the last start's CPU shows counts each running check a core more,
+        // so checks start together while cores are clearly free and one at a time when they aren't.
+        let unseen = |at: u64| go_ms.is_some_and(|g: u64| at < g + SETTLE_MS);
+        let room = |(busy, total, at): (usize, usize, u64)| {
+            busy + if unseen(at) { running } else { 0 } < total
+        };
         let pressing = ahead == 0 && others && pressed();
-        let free = settled.is_some_and(|(busy, total, _)| busy < total) && !pressing;
+        let free = fresh.is_some_and(room) && !pressing;
         let floor = begun.elapsed() >= MOST
             || !lock_held(&pool)
             || (fresh.is_none() && begun.elapsed() >= UNMEASURED);
