@@ -23,14 +23,6 @@ pub(super) fn app(session: &Path, cwd: &Path) -> Option<App> {
     (chosen(session, cwd).and_then(|root| detect_at(&root, cwd))).or_else(|| detect_app(cwd))
 }
 
-/// The fixtures folder already in the folder `--dir` gave, else in the app, else in `cwd`.
-pub(super) fn existing(session: &Path, cwd: &Path, app: Option<&App>) -> Option<PathBuf> {
-    let roots = [chosen(session, cwd), app.map(|a| a.root.clone())];
-    (roots.into_iter().flatten().chain([cwd.to_path_buf()]))
-        .map(|root| root.join(FOLDER))
-        .find(|p| p.is_dir())
-}
-
 pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
     let app = match dir {
         Some(d) => detect_at(&cwd.join(d), cwd),
@@ -104,7 +96,6 @@ fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
         }
         (None, None) => String::new(),
     };
-    text += super::words::STEPS;
     Ok(json!({
         "ok": true,
         "fixtures": fixtures,

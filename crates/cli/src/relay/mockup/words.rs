@@ -1,41 +1,62 @@
-//! What an agent reads about `brigadier mockup`.
-
-/// From the fixtures folder to a posted set.
-pub(super) const STEPS: &str = "Next:
-1. Start the app's dev server: `brigadier preview web -- '<its dev command, on $PORT>'`.
-2. Build each option as a page in the fixtures folder that mounts the app's real components, with its real theme, fonts, icons and providers. Use made-up data, never a redrawn copy of a component. Where the router needs a file of its own, add a route that imports the page, and don't commit it.
-3. Open the real app's closest screen and your page side by side in `brigadier browser`, and take a screenshot of both. Fix every difference you didn't mean: colors, fonts, spacing, components.
-4. Post the pages' localhost URLs: `brigadier mockup --title \"<name>\" --option \"<name>|<why>|http://localhost:<port>/<page>\"…`. Leave the server running.";
+//! What an agent reads about `brigadier mockup`: its help, and the designer's, builder's and
+//! reviewer's briefs.
 
 /// Agent help text for `brigadier help mockup`.
-pub const HELP: &str = "brigadier mockup setup [--dir <app folder>] [--json]
-brigadier mockup --title \"<short name>\" --option \"<name>|<why>|<localhost URL or file>\"… [--viewport desktop|mobile] [--recommended A] [--fixtures <folder>] [--standalone] [--replace <id>] [--json]
-brigadier mockup --title \"<short name>\" --file <file> [--name \"<name>\"] [--why \"<line>\"] [--viewport desktop|mobile] [--standalone] [--json]
-brigadier mockup list [--json]
+pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"… [--level 0|1|2]
+brigadier mockup [list]
+brigadier mockup stop
+brigadier mockup built <localhost address>
 
-Shows 1 to 6 mockup options inline in the chat and in a Preview/Compare tab. In a project that has an app, each option is a live page of that app's real components on its dev server, so it looks like the app because it is the app.
+The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Never for a small fix.
 
-How to draw one:
-1. `brigadier mockup setup` finds the app's UI kit and theme and makes its mockup-fixtures folder, kept out of git. With Tailwind 4 it also writes mockup.css there: the app's theme plus `@source \"./\";`, without which your pages' classes are missing. Import it in each page. --dir names the app's folder when it isn't found.
-2. `brigadier preview web -- '<the app's dev command, on $PORT>'` starts its dev server.
-3. Build each option as a page in that folder that mounts the app's real components, with its real theme, fonts, icons and providers. Use made-up data, never a redrawn copy of a component.
-4. Open the real app's closest screen and your page side by side in `brigadier browser`, and take a screenshot of both. Fix every difference you didn't mean: tokens, fonts, spacing, components. Post only once they match.
-5. Post the localhost URLs with `brigadier mockup`. Leave the server running: a worker's stays up until the user picks an option and closes its tab. Each option is also kept as a picture for when the server stops.
+start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them, and their results don't come to you. The user talks to them on the board.
+list: the board as it stands, each frame with its agent and pins.
+stop: stops every agent on the board.
+built: when the user picks a direction to build, you get the build as the user's message. Whoever builds it runs `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
 
-What is refused:
-- An .html file where the project has a UI kit. --standalone lets it through, only for a greenfield screen or when the user asked for a new look that leaves the app's design behind.
-- A page that is blank, fails to load or shows an error overlay, and a PNG that is one color. Fix the page and post again. Other console errors are only warnings.
-- A web address that isn't http(s)://localhost, 127.0.0.1 or [::1].
+The board's designers have commands of their own, in their brief.";
 
-With no app to draw on, an option may be a .html file (no network) or an image (.png, .jpg, .webp, .gif, .svg). The stylesheets, scripts, images and fonts beside an .html option go with it, so it may load them by name.
+/// The ladder of levels, as a designer reads it.
+fn level(level: u8) -> &'static str {
+    match level {
+        0 => "Level 0: use only the project's own components, theme, icons and fonts. Nothing new.",
+        1 => {
+            "Level 1: use the project's own components, and add new pieces where they help, made in the project's style from its own tokens."
+        }
+        _ => "Level 2: a new look. You may leave the project's current design behind.",
+    }
+}
 
---replace <id> redraws a set already posted, in place under its id (`brigadier mockup list` has them), instead of posting a new one.
+/// A designer's brief: one direction of the board's.
+pub(super) fn designer(
+    board: &str,
+    brief: &str,
+    name: &str,
+    why: Option<&str>,
+    lvl: u8,
+    frame: &str,
+) -> String {
+    let why = why.map_or(String::new(), |w| format!(" ({w})"));
+    format!(
+        "You are a designer on the Mockups board \"{board}\". Draw one direction, \"{name}\"{why}, as a live page the user sees in the board's frame {frame}. Other designers draw the other directions.
 
-When to use:
-- When the user asks for mockups or options (or uses /mockup): draw 2-3 that truly differ. A lead gives them to one worker.
-- On a big new screen or major redesign: ask first with your normal question tool (\"Sketch 2-3 options first\" vs \"Just build it\").
-- Never for small fixes or routine features in an existing design: build those directly and preview with `brigadier show <url>`.
+The brief:
+{brief}
 
-Each --option takes \"<name>|<why>|<URL or path>\" (or \"<name>|<URL or path>\" or \"<URL or path>\"). Post each set as soon as it is ready. Don't hold finished sets back to show several at once.
+{}
 
-The user annotates with numbered pins or replies in chat; then either post a revised mockup or build the chosen option into the real app from its page or file.";
+How:
+1. `brigadier mockup setup` finds the app's UI kit and theme and makes a fixtures folder for your page, kept out of git. Start the app's dev server with `brigadier preview web -- '<its dev command, on $PORT>'`, and build your page there from the app's real components, theme, fonts and icons, with made-up data. With no app in the project, write one standalone .html file instead.
+2. As soon as the page loads, show it: `brigadier mockup page <its localhost address, or the .html file>`. The user watches it fill in.
+3. Before each section, announce it: `brigadier mockup section \"<section>\" --of <how many sections in all>`.
+4. To see your page, or the real app's closest screen, as the user does: `brigadier mockup look [<frame id or localhost address>]`. Read the picture it names. Fix what you didn't mean.
+5. Finish with `brigadier mockup done`. It checks the page drew and keeps its picture. A refusal says why: fix it and run it again.
+
+Never use `brigadier browser` or `brigadier show`: they open tabs in front of the user. Leave your dev server running.
+
+The user talks to you on the board while you work. Their messages name elements as [name `selector` in frame]. A comment pin comes with its number: change the page, then `brigadier mockup resolve <n> \"<what you changed>\"`. After each change run `brigadier mockup done` again.
+
+Your last message each time goes into the board's chat, under your name: one or two plain sentences on what you drew or changed. Don't commit.",
+        level(lvl)
+    )
+}

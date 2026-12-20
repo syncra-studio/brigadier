@@ -175,7 +175,9 @@ impl Board {
     /// A new direction's empty frame, right of the last one, being drawn.
     pub fn add_direction(&mut self, name: &str, why: Option<String>, at: u64) -> String {
         let id = self.next_frame();
-        let x = (self.frames.iter()).map(|f| f.x + f.w + GAP).fold(0.0, f64::max);
+        let x = (self.frames.iter())
+            .map(|f| f.x + f.w + GAP)
+            .fold(0.0, f64::max);
         self.frames.push(Frame {
             id: id.clone(),
             name: name.into(),
@@ -195,7 +197,11 @@ impl Board {
     /// An agent on the board, with the next colour no other agent has.
     pub fn add_agent(&mut self, id: &str, role: &str, frame: &str, name: &str, model: &str) {
         let used = |c: &&&str| self.agents.iter().filter(|a| a.color == **c).count();
-        let color = COLORS.iter().min_by_key(used).unwrap_or(&COLORS[0]).to_string();
+        let color = COLORS
+            .iter()
+            .min_by_key(used)
+            .unwrap_or(&COLORS[0])
+            .to_string();
         self.agents.retain(|a| a.id != id);
         self.agents.push(Agent {
             id: id.into(),
@@ -212,7 +218,13 @@ impl Board {
     /// A minichat line: the user's (`you`) or an agent's.
     pub fn say(&mut self, who: &str, parts: Vec<Part>, at: u64) -> u32 {
         let id = self.chat.iter().map(|l| l.id).max().unwrap_or(0) + 1;
-        let line = Line { id, who: who.into(), parts, at, queued: false };
+        let line = Line {
+            id,
+            who: who.into(),
+            parts,
+            at,
+            queued: false,
+        };
         self.chat.push(line);
         id
     }
@@ -226,16 +238,38 @@ impl Board {
 
     /// The board as an agent reads it: each frame, its agent and its pins under it.
     pub fn listing(&self) -> String {
-        let mut out = format!("Mockups board \"{}\" · {} · level {}", self.title, self.phase, self.level);
+        let mut out = format!(
+            "Mockups board \"{}\" · {} · level {}",
+            self.title, self.phase, self.level
+        );
         for f in &self.frames {
-            let picked = if self.picked.as_deref() == Some(&f.id) { " · picked" } else { "" };
-            let src = f.path.as_deref().unwrap_or(if f.url.is_empty() { "no page yet" } else { &f.url });
-            out += &format!("\n{} · {} ({}) · {}{picked} · {src}", f.id, f.name, f.kind, f.state);
+            let picked = if self.picked.as_deref() == Some(&f.id) {
+                " · picked"
+            } else {
+                ""
+            };
+            let src = f.path.as_deref().unwrap_or(if f.url.is_empty() {
+                "no page yet"
+            } else {
+                &f.url
+            });
+            out += &format!(
+                "\n{} · {} ({}) · {}{picked} · {src}",
+                f.id, f.name, f.kind, f.state
+            );
             for a in self.agents.iter().filter(|a| a.frame == f.id) {
                 out += &format!("\n  {} {} · {} · {}", a.role, a.id, a.state, a.line);
             }
             for p in self.pins.iter().filter(|p| p.frame == f.id) {
-                out += &format!("\n  {} {} ({}) at {},{}: {}", p.kind, p.n, p.state, p.x.round(), p.y.round(), p.text);
+                out += &format!(
+                    "\n  {} {} ({}) at {},{}: {}",
+                    p.kind,
+                    p.n,
+                    p.state,
+                    p.x.round(),
+                    p.y.round(),
+                    p.text
+                );
             }
         }
         out

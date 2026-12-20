@@ -110,7 +110,7 @@ pub(in crate::workers) fn write_as(
     error: Option<&str>,
     of: Of,
 ) -> io::Result<()> {
-    let direct = of.direct;
+    let (board, direct) = (l.asked["board"].is_string(), of.direct);
     let dir = core::session_dir(data, wid);
     let spec = core::load(data, wid).ok();
     let cwd = spec.as_ref().map_or(String::new(), |s| s.cwd.clone());
@@ -298,6 +298,7 @@ pub(in crate::workers) fn write_as(
     let own = last_by(data, wid, &said, until).or_else(turns);
     let batch = (!of.late).then(|| review::batch(l).or(held)).flatten();
     let last = batch.or_else(|| own.clone());
+    board.then(|| crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref()));
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
@@ -407,7 +408,7 @@ pub(in crate::workers) fn write_as(
         // A stopped task's result never wakes the parent: it goes with its next turn [D314]. A
         // connector's helper's is never sent: its caller reads its log [D215].
         state: match how {
-            _ if direct => "quiet",
+            _ if direct || board => "quiet",
             _ if tries || crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
             _ if review::ours(l) => "review",
             "stopped" => "held",
@@ -449,7 +450,7 @@ pub(in crate::workers) fn write_as(
         write_json(&link_path, &l)?;
         drop(lock);
         // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].
-        if spec.is_some() && !direct {
+        if spec.is_some() && !direct && !board {
             let end = json!({"event": "outcome", "phase": "end", "how": how, "commits": commits, "at": res.at, "temporary": why.is_some(), "reason": why, "cause": cause});
             let _ = owner::call(data, wid, json!({"op": "note", "data": end}));
         }
@@ -458,7 +459,7 @@ pub(in crate::workers) fn write_as(
     // goes to the work it reviewed [D115, D456], and a turn the user started's, its words quiet
     // [D303]. A stopped one's waits for the parent's next turn: its log says it holds no block [D314].
     let note = match res.state.as_str() {
-        s if tries || matches!(s, "review" | "quiet") => {
+        s if !board && (tries || matches!(s, "review" | "quiet")) => {
             json!({"event": "worker", "phase": "result", "result": take::said(data, &l.parent, &res)})
         }
         "held" => json!({"event": "worker", "phase": "held", "ids": [wid]}),

@@ -11,7 +11,10 @@ fn refuse(why: &str) -> io::Error {
 }
 
 pub(super) fn is_builtin(id: &str) -> bool {
-    matches!(id, "mockups" | "voice" | "computer-use" | "simulators" | "connections")
+    matches!(
+        id,
+        "mockups" | "voice" | "computer-use" | "simulators" | "connections"
+    )
 }
 
 /// All first-party integrations offered on this platform, with live status.
@@ -298,7 +301,10 @@ pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
     match id {
         // Built into the app: removing it turns it off.
         "mockups" => {
-            let off = State { on: false, scope: json!({"all": true}) };
+            let off = State {
+                on: false,
+                scope: json!({"all": true}),
+            };
             mods::save_state(&mods::mod_dir(data, "mockups"), &off)?;
             Ok(true)
         }
