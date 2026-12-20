@@ -34,8 +34,12 @@ pub(super) fn bounded(spec: &Spec) -> Vec<(String, String)> {
 }
 
 /// A worker's host, and so its agent and all it runs, at a lower priority than the user's apps and
-/// Brigadier's own windows, so many parallel workers never starve them. Best effort.
+/// Brigadier's own windows, so many parallel workers never starve them. Best effort;
+/// any other session's host keeps its own.
 pub fn lower(dir: &Path) {
+    if !dir.join("worker.json").exists() {
+        return;
+    }
     let owner: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("owner.json")).unwrap_or_default())
             .unwrap_or_default();

@@ -463,6 +463,11 @@ fn shell(command: &str) -> ! {
         .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::browser::opens(command))?)
+        .or_else(|| {
+            let (none, cwd) = (serde_json::Value::Null, env::current_dir().ok());
+            let refused = brigadier_core::adapters::guard::worker::refused;
+            (!hook).then(|| refused(&none, command, session.as_deref(), cwd.as_deref()))?
+        })
     {
         eprintln!("{why}");
         process::exit(1);

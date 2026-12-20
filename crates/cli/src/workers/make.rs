@@ -421,7 +421,6 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         None => fs::create_dir_all(&cwd)?,
     }
     owner::ensure(data, &spec)?;
-    core::agent::lower(&dir);
     // Its row out of quota: it waits on the user's call, its brief unsent [D2028].
     if !r.hold.is_null() {
         return crate::routing::ask(data, &r.wid, &r.hold);
