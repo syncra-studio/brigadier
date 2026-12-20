@@ -28,6 +28,7 @@ import { openSettingsRoute, settingsPageOf } from "../settings/shell";
 import { useWaitingRuns } from "../scheduled/store";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
+import { LiveFolderTile } from "./live-tile";
 import { usePinDrag } from "./pin-drag";
 import { PAGE_LOOKS, pageIcon, SETTINGS_INKS, tabIcon } from "./pins-look";
 import { heldAs } from "./held";
@@ -183,7 +184,7 @@ function PinTile({
  * The sidebar's favorites: as many to a row as fit, filling the width. Places come in by drag (pin-drag.ts), ⌘K or a
  * context menu.
  */
-export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
+export function Pins({ active, rows, row }: { active: string | null; rows: SessionRow[] | undefined; row?: (each: SessionRow, badged: boolean, indent?: number) => ReactNode }) {
   usePinsFromRust();
   const every = { rows: useRows(), projects: useDaemonProjects(), folders: useDaemonSpaces().folders };
   const spaces = useSpaces();
@@ -325,19 +326,36 @@ export function Pins({ active, rows }: { active: string | null; rows: SessionRow
       {...zone}
     >
       {/* One taken off the grid stays, hidden, so its drag's end still comes. */}
-      {(out ? [...laid, out] : laid).map((pin) => (
-        <PinTile
-          key={pin.id}
-          pin={pin}
-          lit={isLit(pin)}
-          active={active}
-          liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
-          lifted={lift?.id === pin.id}
-          hidden={pin === out}
-          onOpen={() => openPin(pin)}
-          drag={tileDrag(pin)}
-        />
-      ))}
+      {(out ? [...laid, out] : laid).map((pin) => {
+        const liveFolder = pin.kind === "folder" ? spaces.folders.find((each) => each.id === pin.folder && each.live) : undefined;
+        if (pin.kind === "folder" && liveFolder) {
+          return (
+            <LiveFolderTile
+              key={pin.id}
+              pin={pin}
+              folder={liveFolder}
+              lifted={lift?.id === pin.id}
+              hidden={pin === out}
+              drag={tileDrag(pin)}
+              rows={rows}
+              row={row}
+            />
+          );
+        }
+        return (
+          <PinTile
+            key={pin.id}
+            pin={pin}
+            lit={isLit(pin)}
+            active={active}
+            liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
+            lifted={lift?.id === pin.id}
+            hidden={pin === out}
+            onOpen={() => openPin(pin)}
+            drag={tileDrag(pin)}
+          />
+        );
+      })}
     </nav>
   );
 }

@@ -319,6 +319,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 spot: Spot,
                 #[serde(default)]
                 live: Option<Live>,
+                #[serde(default)]
+                prefs: Option<spaces::PullFolderPrefs>,
             }
             let mut new: New = parse(arg(args, 2)?, "folder")?;
             spaces::check_id(&new.id)?;
@@ -333,6 +335,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             if let Some(p) = &new.spot.project {
                 projects::get(data, p)?;
             }
+            let mut prefs = new.prefs.filter(|_| new.live == Some(Live::Pulls));
+            if let Some(p) = &mut prefs {
+                p.clean()?;
+            }
             spaces::change(data, |s| {
                 if s.folder(&new.id).is_some() {
                     return err(format!("folder id {} is taken", new.id));
@@ -340,11 +346,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 if let Some(p) = &new.spot.project {
                     new.spot.space = s.of_project(p).to_string();
                 }
-                let space = &new.spot.space;
                 if (s.folders.iter()).any(|f| {
-                    f.live.is_some()
-                        && f.live == new.live
-                        && (new.live != Some(Live::Pulls) || &f.space == space)
+                    f.live.is_some() && f.live == new.live && new.live != Some(Live::Pulls)
                 }) {
                     return err("That live folder is there already.");
                 }
@@ -367,6 +370,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         s.chats.insert(run.clone(), f.space.clone());
                     }
                     s.within.insert(run, f.id.clone());
+                }
+                if let Some(p) = prefs
+                    && p != spaces::PullFolderPrefs::default()
+                {
+                    s.pull_prefs.insert(f.id.clone(), p);
                 }
                 s.folders.push(f);
                 Ok(())

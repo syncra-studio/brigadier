@@ -13,7 +13,7 @@ use std::{fs, io};
 mod check;
 mod pulls;
 pub use check::{check_id, check_look, name};
-pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs};
+pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs, PullState};
 
 const FILE: &str = "spaces.json";
 /// The Inbox's id, as the app names it: no space can have it.
@@ -476,6 +476,12 @@ pub fn drop_project(data: &Path, id: &str) -> io::Result<()> {
         s.projects.remove(id);
         s.folded.remove(id);
         s.folders.retain(|f| f.project.as_deref() != Some(id));
+        for prefs in s.pull_prefs.values_mut() {
+            if prefs.project.as_deref() == Some(id) {
+                prefs.project = None;
+            }
+        }
+        s.pull_prefs.retain(|_, p| *p != PullFolderPrefs::default());
         Ok(())
     })
     .map(drop)

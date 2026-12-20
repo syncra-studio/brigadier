@@ -23,7 +23,9 @@ import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
 import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
+import { openLink } from "../browser/links";
 import { ADD_WORDS } from "../../../shared/projects";
+import { pastedPrUrl } from "../../../shared/prs";
 import type { Hit } from "../../../shared/rows";
 import { type Command, useCommands } from "./commands";
 import { closeSheets, openChat, openHome, usePlaces } from "./places";
@@ -277,17 +279,14 @@ function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, 
   const choose = (result: Result) =>
     result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand(result.command) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
   return (
-    <Autocomplete.Root
-      open
-      inline
-      items={groups}
-      filter={null}
-      value={q}
-      // Only typing changes the query: picking a row doesn't type its title in as the palette closes.
-      onValueChange={(value, details) => details.reason === "input-change" && setQ(value)}
-      itemToStringValue={(result: Result) => result.id}
-      autoHighlight="always"
-      keepHighlight
+    <Autocomplete.Root open inline items={groups} filter={null} value={q} itemToStringValue={(result: Result) => result.id} autoHighlight="always" keepHighlight
+      // Only typing changes the query; a pasted PR link opens in Peek at once.
+      onValueChange={(value, details) => {
+        if (details.reason !== "input-change") return;
+        const pr = !only && pastedPrUrl(value);
+        if (pr) (closeSearch(), openLink(pr, { among: [pr] }));
+        else setQ(value);
+      }}
     >
       <div className="flex h-15 items-center gap-3 border-b border-divider px-5">
         <MagnifyingGlassSmSearch className="size-icon-lg shrink-0 text-muted-foreground" />

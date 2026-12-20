@@ -37,7 +37,7 @@ function rowOf(tile: HTMLElement): HTMLElement {
  */
 function follow(event: DragEvent, el: HTMLElement) {
   const tile = el.matches(".sidebar-tiles > [data-tile-slot]") ? (el.firstElementChild as HTMLElement | null) : null;
-  const row = el.matches("li[data-row-id]") || (el.matches("[data-folder-head]") && el.closest("li[data-live]")) ? el.querySelector<HTMLElement>("[data-nav-row]") : null;
+  const row = el.matches("li[data-row-id]") || (el.matches("[data-folder-head]") && el.closest("[data-live]")) ? el.querySelector<HTMLElement>("[data-nav-row]") : null;
   const taken = tile ?? row;
   const over = taken && event.dataTransfer && layer();
   if (!taken || !over) return;

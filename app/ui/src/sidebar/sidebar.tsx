@@ -16,6 +16,7 @@ import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
 import { LabelAsk } from "./labels";
+import { LivePullsEditor } from "./live";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
@@ -154,7 +155,12 @@ export function AppSidebar({
   }, [edited, editing]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen)), [slides, active, more, seen]);
+  // A favorite live folder lives in the grid alone, leaving its space list, like a favorite chat.
+  const laid = useMemo(() => {
+    const favoriteFolders = new Set(pins.flatMap((pin) => (pin.kind === "folder" ? [pin.folder] : [])));
+    const listedSeen = favoriteFolders.size ? { ...seen, folders: seen.folders.filter((folder) => !favoriteFolders.has(folder.id)) } : seen;
+    return slides.map((each) => lay(each, active, more, listedSeen));
+  }, [slides, active, more, seen, pins]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -356,7 +362,7 @@ export function AppSidebar({
           <div className="grid min-h-0 flex-1 grid-rows-1">
             <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "undrawn")}>
               <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
-              <Pins active={active} rows={shown} />
+              <Pins active={active} rows={shown} row={row} />
               <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
                 {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
                 <div className="sidebar-slides flex min-w-0 flex-1">
@@ -427,6 +433,7 @@ export function AppSidebar({
         }}
       />
       <LabelAsk />
+      <LivePullsEditor />
       <ProjectAsk />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>

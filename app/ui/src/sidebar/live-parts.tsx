@@ -1,14 +1,16 @@
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { RowAction, RowActionsSlot } from "../components/row-action";
 import { spacingPx } from "../components/tooltip";
-import { Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
+import { DotsHorizontal, Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
-import { stepIn } from "./row";
+import { HIDE_ON_HOVER, stepIn } from "./row";
 import { foldLive, openLive } from "./spaces";
 import { store } from "../onboarding/api";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
@@ -158,7 +160,7 @@ export const autoShown = store<string[]>([]);
  * for the first time; folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
  * deleted does, but comes as new only once what fills it (`ready`) had it hidden, not as that loads.
  */
-export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
+export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, onDragStart, onDragEnd, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number; mark?: ReactNode; menu: ReactNode; onDragStart?: (event: DragEvent) => void; onDragEnd?: () => void; children: ReactNode }) {
   const head = useRef<HTMLDivElement>(null);
   const key = `${kind}:${space}`;
   const open = openLive.use().includes(key);
@@ -184,18 +186,47 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
   }, [shown, key]);
   return (
     shown && (
-      <section aria-label={title} className="flex flex-col">
+      <section aria-label={title} data-live={onDragStart ? "" : undefined} className="flex flex-col">
         <Popover open={peek} onOpenChange={onOpenChange}>
           <ContextMenu>
-            <ContextMenuTrigger render={<PopoverTrigger openOnHover delay={350} nativeButton={false} render={<div ref={head} data-flip={`auto:${kind}`} onPointerLeave={onPointerLeave} className="group/row" />} />}>
-              <NavRow aria-expanded={open} onClick={toggle}>
+            <ContextMenuTrigger
+              render={
+                <PopoverTrigger
+                  openOnHover
+                  delay={350}
+                  nativeButton={false}
+                  render={
+                    <div
+                      ref={head}
+                      data-folder-head={onDragStart ? "" : undefined}
+                      data-auto-pulls={kind === "pulls" ? space : undefined}
+                      data-flip={`auto:${kind}`}
+                      draggable={Boolean(onDragStart)}
+                      onDragStart={onDragStart}
+                      onDragEnd={onDragEnd}
+                      onPointerLeave={onPointerLeave}
+                      className="group/row relative"
+                    />
+                  }
+                />
+              }
+            >
+              <NavRow aria-expanded={open} onClick={toggle} className="group-hover/row:pe-8 group-has-data-popup-open/row:pe-8">
                 <LiveIcon live={{ kind }} open={open} />
                 <span className="min-w-0 flex-1 truncate">{title}</span>
-                <span className="me-0.5 flex shrink-0 items-center gap-1">
+                <span className={cx("me-0.5 flex shrink-0 items-center gap-1", HIDE_ON_HOVER)}>
                   <Count>{count}</Count>
                   {!open && mark}
                 </span>
               </NavRow>
+              <RowActionsSlot thread className="end-1">
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
+                    <DotsHorizontal />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">{menu}</DropdownMenuContent>
+                </DropdownMenu>
+              </RowActionsSlot>
             </ContextMenuTrigger>
             <ContextMenuContent>{menu}</ContextMenuContent>
           </ContextMenu>
