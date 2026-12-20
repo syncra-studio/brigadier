@@ -39,6 +39,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   const session = useSession();
   const gone = useView((view) => !!view.gone[frame.id]);
   const broken = useView((view) => !!view.broken[frame.id]);
+  const fixingErr = useBoard((board) => fixing(board, frame));
   const blank = useBlankPage(name);
   const key = `${frame.url}:${reload}`;
   const [loaded, setLoaded] = useState("");
@@ -60,7 +61,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   );
   if (gone && loaded) setLoaded("");
   if (!frame.url || gone) return <Waiting shot={frame.shot} />;
-  const hidden = loaded !== key || broken || blank || !!frame.error;
+  const hidden = loaded !== key || broken || blank || fixingErr;
   return (
     <>
       {hidden && <Waiting shot={frame.shot} />}
