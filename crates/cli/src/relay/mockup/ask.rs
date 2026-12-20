@@ -113,7 +113,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "fix" | "keep" => {
                 let n = v["n"].as_u64().ok_or("n must be a finding's number.")? as u32;
                 let builder = (b.agents.iter().rev())
-                    .find(|a| a.role == "builder")
+                    .find(|a| a.role == "builder" && a.id != b.session)
                     .map(|a| a.id.clone());
                 let pin = (b.pins.iter_mut())
                     .find(|p| p.n == n && p.kind == "finding")

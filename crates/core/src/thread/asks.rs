@@ -92,6 +92,11 @@ impl Thread {
         if item["event"] == "mockup" {
             return self.mockup_row(item);
         }
+        // The Mockups board's card: drawn from the board itself, "live" or "review".
+        if item["event"] == "board" {
+            self.kept_row(json!({"kind": "board", "card": item["card"]}));
+            return;
+        }
         let r = &item["request"];
         if item["phase"] == "asked" {
             let q = &r["items"][0];

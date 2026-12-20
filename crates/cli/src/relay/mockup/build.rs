@@ -1,6 +1,11 @@
 //! Build: the picked direction, an empty Built frame beside it, and the reviewed build's phase.
 
-use brigadier_core::board::{Board, Frame, GAP, Part};
+use super::{cmd, gate, words};
+use brigadier_core::board::{self, Board, El, Frame, GAP, Part, Pin};
+use brigadier_core::{self as core};
+use brigadier_frames::log::now_ms;
+use serde_json::json;
+use std::path::Path;
 
 /// Picks `frame` to build: an empty Built frame goes right beside it, pushing the frames after it
 /// along. Returns the lead's build request, as the owner's message, and the other designers to stop.
@@ -65,6 +70,152 @@ pub(super) fn pick(b: &mut Board, frame: &str, at: u64) -> Result<(String, Vec<S
         f.name
     );
     Ok((line, stop))
+}
+
+/// The builder's `built <address>`: the built screen in its frame, and a reviewer started on the
+/// owner's Review job, of another company than the builder, to compare it with the mockup.
+pub(super) fn built(
+    data: &Path,
+    owner: &str,
+    me: &str,
+    url: Option<&str>,
+) -> Result<String, String> {
+    let url = (url.map(str::trim)).filter(|u| gate::loopback(u)).ok_or(
+        "Pass the built screen's local address: `brigadier mockup built http://localhost:<port>/<page>`.",
+    )?;
+    let dir = core::session_dir(data, owner);
+    let b = board::read(&dir).ok_or(cmd::NONE)?;
+    let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
+    let fid =
+        fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
+    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).cloned();
+    let picked = picked.ok_or("The picked direction is gone.")?;
+    let (png, _) = gate::capture(url, picked.w < 600.0).map_err(|e| {
+        format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
+    })?;
+    let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
+    // Who built it, so the reviewer comes from another company.
+    let spec = core::load(data, me).map_err(|e| e.to_string())?;
+    let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
+    let author = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
+    board::update(&dir, |b| {
+        let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
+        (f.url, f.shot, f.state, f.step, f.at) = (
+            url.into(),
+            Some(shot.clone()),
+            "ready".into(),
+            None,
+            now_ms(),
+        );
+        if b.agent(me).is_none() {
+            b.add_agent(me, "builder", &fid, "Builder", &model);
+        }
+        if let Some(a) = b.agent_mut(me) {
+            (a.state, a.line) = ("working".into(), "Built".into());
+        }
+        b.phase = "reviewing".into();
+        Ok(())
+    })?;
+    let picture = dir.join(format!("attachments/board-{0}/{0}.png", picked.id));
+    let brief = words::reviewer(
+        &picked.name,
+        &picked.url,
+        &picture.display().to_string(),
+        url,
+    );
+    let title = format!("Review {}", picked.name);
+    let authors = json!([author]).to_string();
+    let flags = |k: &str| match k {
+        "--title" => Some(title.clone()),
+        "board" => Some("reviewer".into()),
+        "authors" => Some(authors.clone()),
+        _ => None,
+    };
+    let reply = crate::workers::ours(data, owner, &brief, &flags);
+    let started = reply["id"].as_str().filter(|_| reply["ok"] == true);
+    let _ = board::update(&dir, |b| {
+        match started {
+            Some(wid) => {
+                let model = reply["model"]
+                    .as_str()
+                    .or(reply["agent"].as_str())
+                    .unwrap_or("");
+                b.add_agent(wid, "reviewer", &fid, "Reviewer", model);
+            }
+            None => {
+                let why = reply["error"].as_str().unwrap_or("no reason given");
+                b.say(
+                    "brigadier",
+                    vec![Part::Words(format!("The reviewer didn't start: {why}"))],
+                    now_ms(),
+                );
+                b.phase = "reviewed".into();
+            }
+        }
+        Ok(())
+    });
+    if started.is_some() {
+        super::card(data, owner, "review");
+    }
+    Ok("The build is on the board beside its mockup. A reviewer compares them and pins what differs; the user sends you the ones to fix.".into())
+}
+
+/// The reviewer's `finding "<x>,<y>|<what differs>" [--el <selector>]`: a numbered pin on the build.
+pub(super) fn finding(
+    dir: &Path,
+    me: &str,
+    raw: Option<&str>,
+    el: Option<&str>,
+) -> Result<String, String> {
+    let raw = raw.unwrap_or("");
+    let parsed = raw.split_once('|').and_then(|(at, text)| {
+        let (x, y) = at.split_once(',')?;
+        Some((
+            x.trim().parse::<f64>().ok()?,
+            y.trim().parse::<f64>().ok()?,
+            text.trim(),
+        ))
+    });
+    let Some((x, y, text)) =
+        parsed.filter(|(x, y, t)| x.is_finite() && y.is_finite() && !t.is_empty())
+    else {
+        return Err(format!(
+            "Invalid finding {raw:?}. Use \"<x>,<y>|<what differs>\", x,y on the build's page."
+        ));
+    };
+    board::update(dir, |b| {
+        let a = b
+            .agent(me)
+            .filter(|a| a.role == "reviewer")
+            .ok_or("Only the board's reviewer pins findings.")?;
+        let frame = a.frame.clone();
+        let el = el.map(|s| El {
+            frame: frame.clone(),
+            name: s.into(),
+            selector: s.into(),
+        });
+        let n = b.next_pin();
+        b.pins.push(Pin {
+            n,
+            frame,
+            x,
+            y,
+            el,
+            text: text.into(),
+            kind: "finding".into(),
+            state: "open".into(),
+        });
+        b.say(
+            me,
+            vec![Part::Words(format!("Finding {n}: {text}"))],
+            now_ms(),
+        );
+        if let Some(a) = b.agent_mut(me) {
+            a.line = format!("Pinned finding {n}");
+        }
+        Ok(format!("Finding {n} is pinned on the build."))
+    })
+    .map(|(_, t)| t)
 }
 
 /// The review is over once its reviewer is done and no finding is still open or being fixed.

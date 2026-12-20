@@ -15,12 +15,18 @@ mod setup;
 mod talk;
 mod words;
 
-pub(crate) use app::{NO_TABS, OFF, on_board, tab};
+pub(crate) use app::{NO_TABS, OFF, off, on_board, tab};
 pub use app::{Watch, app};
 use brigadier_core::board::Board;
 pub(crate) use cmd::run as agent;
 pub(crate) use designers::ended;
 pub use words::HELP;
+
+/// A card in the owner's thread for the board: "live" once it starts, "review" once its reviewer does.
+fn card(data: &std::path::Path, owner: &str, card: &str) {
+    let note = serde_json::json!({"op": "note", "data": {"event": "board", "card": card}});
+    let _ = crate::owner::call(data, owner, note);
+}
 
 /// Every direction drawn, failed or stopped: the board's designing is over.
 fn designed(b: &mut Board) {
