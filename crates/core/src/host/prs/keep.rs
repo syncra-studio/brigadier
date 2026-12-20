@@ -219,8 +219,8 @@ impl Pr {
             None => return,
         }
         sort(rows);
-        if next["repo"].is_null() {
-            next["repo"] = scope_key(repo, self.chat()).into();
+        if next["repo"].is_null() && !self.chat() {
+            next["repo"] = scope_key(repo, false).into();
         }
         self.save(&next);
     }
@@ -229,11 +229,10 @@ impl Pr {
         const OK_AT_REFRESH_MS: u64 = 10 * 60 * 1000;
         let _ = take_started(&self.dir);
         let old = kept(&self.dir);
-        let scope = self.repo.as_ref().map(|r| scope_key(r, self.chat()));
-        let same_repo = self
-            .repo
-            .as_ref()
-            .is_none_or(|r| same_scope(&old, r, self.chat()));
+        // A folder chat combines all its hosts. Its selected repo only identifies a possible error.
+        let repo = self.repo.as_ref().filter(|_| !self.chat());
+        let scope = repo.map(|r| scope_key(r, false));
+        let same_repo = repo.is_none_or(|r| same_scope(&old, r, false));
         let same_branch = self.chat() || old["branch"] == *self.branch;
         if !old.is_null()
             && same_repo
@@ -244,40 +243,30 @@ impl Pr {
         }
         // The branch's local head, read even when the host can't be: new commits clear Merged.
         let head = (!self.chat()).then(|| self.local_head()).flatten();
+        let in_scope = |row: &Value| repo.is_none_or(|r| row_key_for_repo(row, r, false).is_some());
         let old_rows: Vec<&Value> = if same_repo {
             old["prs"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|p| {
-                    self.repo
-                        .as_ref()
-                        .is_none_or(|r| row_key_for_repo(p, r, self.chat()).is_some())
-                })
+                .filter(|p| in_scope(p))
                 .collect()
         } else {
             Vec::new()
         };
-        let find_old = |row: &Value| -> Option<&Value> {
-            let target = row_ref(row, self.repo.as_ref())?;
-            old_rows
-                .iter()
-                .copied()
-                .find(|o| row_ref(o, self.repo.as_ref()).as_deref() == Some(target.as_str()))
-        };
         let mut next = match read {
             Ok((rows, error)) => {
+                let previous: BTreeMap<_, _> = old_rows
+                    .into_iter()
+                    .filter_map(|row| Some((row_ref(row, repo)?, row)))
+                    .collect();
                 let mut rows: Vec<Value> = rows
                     .into_iter()
-                    .filter(|r| {
-                        self.repo
-                            .as_ref()
-                            .is_none_or(|repo| row_key_for_repo(r, repo, self.chat()).is_some())
-                    })
+                    .filter(in_scope)
                     .map(|mut row| {
-                        let was = find_old(&row);
-                        let was_fetched =
-                            was.and_then(|w| row_fetched_at(&self.dir, w, self.repo.as_ref()));
+                        let key = row_ref(&row, repo);
+                        let was = key.as_ref().and_then(|k| previous.get(k)).copied();
+                        let was_fetched = was.and_then(|w| row_fetched_at(&self.dir, w, repo));
                         if let Some(was) = was
                             && is_older_row(was, &row, Some(started_ms), was_fetched)
                         {
@@ -290,7 +279,7 @@ impl Pr {
                         {
                             row["viewedAtMs"] = was["viewedAtMs"].clone();
                         }
-                        if !unchanged && let Some(rref) = row_ref(&row, self.repo.as_ref()) {
+                        if !unchanged && let Some(rref) = key {
                             note_row_fetched(&self.dir, &rref, started_ms);
                         }
                         row

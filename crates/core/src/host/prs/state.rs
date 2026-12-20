@@ -32,6 +32,10 @@ pub(super) fn scope_key(repo: &Repo, chat: bool) -> String {
 
 /// Whether `kept` was written for `repo`'s scope (legacy files without `repo` are checked by URL).
 pub(super) fn same_scope(kept: &Value, repo: &Repo, chat: bool) -> bool {
+    // Older folder reads tagged the whole list with one host. Match each PR by URL instead.
+    if chat && kept["branch"] == "" {
+        return true;
+    }
     if let Some(was) = kept["repo"].as_str() {
         return was.eq_ignore_ascii_case(&scope_key(repo, chat));
     }
