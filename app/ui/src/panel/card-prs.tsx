@@ -8,23 +8,21 @@ import { ChevronDown, Comment, EyeOff, Link, PR_LOOK, X } from "../icons";
 import { Eye } from "../icons/settings";
 import { ago, STATE_WORDS } from "../landing/pr-words";
 import { useUpdateBranch, useWatch } from "../pull-requests/watch";
-import { openTab } from "../shell/tab-store";
 import { CardSection, RowMenu, WarnLine } from "./card";
 import { pastedRef, PR_WORDS } from "../../../shared/prs";
-import { prTarget } from "./open";
+import { openPr } from "./open";
 import { Line, Rows } from "./source/rows";
 import type { KeptPrs, Pr } from "./types";
 
 /**
- * A PR's row [D143]: its state's icon, "PR #n" and its title, its state word and age, opening its tab; on
+ * A PR's row [D143]: its state's icon, "PR #n" and its title, its state word and age, opening its page; on
  * hover its "…", with View (the same) and Copy link. One nothing can open or copy has neither. An open one says how many
  * of its threads are open and when it's behind its base, with Update branch, and Watch wakes the chat for it.
  */
 function PrRow({ owner, pr, nowMs }: { owner: string; pr: Pr; nowMs: number }) {
   const state = pr.state === "open" && pr.draft ? "draft" : pr.state;
   const { Icon, tint } = PR_LOOK[state];
-  const target = prTarget(owner, pr);
-  const view = target ? () => openTab(owner, "pr", target) : undefined;
+  const view = pr.url ? () => openPr(owner, pr) : undefined;
   const open = pr.state === "open";
   const ref = pr.url ? pastedRef(pr.url) : null;
   const behind = open && (pr.health === "behind" || pr.mergeState === "behind");

@@ -20,7 +20,7 @@ function useLastAnswer(chat: string | undefined, source: Source): string {
 }
 
 /**
- * A chat floating over a page at its bottom end: the Pull Requests page's review chat [D237] and a note's [D281]. It
+ * A chat floating over a page at its bottom end: a note's [D237, D281]. It
  * sends without leaving the page; its header folds it between the composer alone (compact) and its thread above the
  * composer (expanded), and "—" minimises it to a round button. `kept`: how it was left, and its setter. `actions`: the
  * page's own buttons in its header; `onRestore`: the round button was pressed.

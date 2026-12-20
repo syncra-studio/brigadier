@@ -1,27 +1,20 @@
-import { useEffect, useState } from "react";
-
-import { ask, useDaemon } from "../daemon";
-
-import { HOME_DRAFT } from "../session/draft";
+import { ask } from "../daemon";
+import { draftKey, newSession } from "../home/start";
+import { daemonRun } from "../session/composer";
+import { HOME_DRAFT, loadDraft } from "../session/draft";
 import { putBack } from "../session/side";
-import { liveReviewChat, openPrPage, type PrRow } from "./route";
+import type { PrRow } from "./route";
 
-export const ASK = "Review this pull request.";
+const ASK = "Review this pull request.";
 
-/** The row menu's Review [D161 D174]: the PR's review chat with the ask in its composer, nothing sent. */
+/** The row menu's Review [D161 D174]: a new chat in the project of the PR's repository [D198], the ask and the PR's link in its composer, nothing sent. */
 export function openReview(row: PrRow): void {
-  putBack(liveReviewChat(row.ref) ?? HOME_DRAFT, ASK, false);
-  openPrPage(row);
-}
-
-/** The project of the PR's repository, by its remote: undefined while asked, null when none [D198]. */
-export function useReviewProject(ref?: string): string | null | undefined {
-  const { daemon } = useDaemon();
-  const repo = ref?.split("#")[0]!.split("/").slice(1).join("/");
-  const [found, setFound] = useState<{ repo: string; id: string | null }>();
-  useEffect(() => {
-    if (!daemon || !repo) return;
-    ask({ op: "run", args: ["host", "@", "project", repo] }, (reply) => reply.error !== "disconnected" && setFound({ repo, id: reply.ok ? ((reply.project as string | null) ?? null) : null }));
-  }, [daemon, repo]);
-  return found && found.repo === repo ? found.id : undefined;
+  const repo = row.ref.split("#")[0]!.split("/").slice(1).join("/");
+  ask({ op: "run", args: ["host", "@", "project", repo] }, (reply) => {
+    const project = reply.ok ? ((reply.project as string | null) ?? null) : null;
+    void loadDraft(daemonRun, draftKey({ project })).finally(() => {
+      newSession(project);
+      putBack(HOME_DRAFT, `${ASK} ${row.url}`, true);
+    });
+  });
 }

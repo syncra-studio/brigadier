@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { type ListedSource, type RowTone, importSources, lastImportSources, rowView } from "../browser/imports";
+import { setPrImportReturn } from "../browser/pr-access";
 import { useProfiles } from "../browser/profiles";
 import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
@@ -150,9 +151,14 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
   const view = selected ? rowView(selected) : null;
   const busy = checking === "all" || checking === selected?.key;
 
+  const closePicker = () => {
+    setPrImportReturn(null);
+    onOpenChange(false);
+  };
+
   return (
     <>
-      <Dialog open={open && active === null} onOpenChange={(next) => !next && onOpenChange(false)}>
+      <Dialog open={open && active === null} onOpenChange={(next) => !next && closePicker()}>
         <DialogContent frame="max-w-onboarding gap-6 p-6" showCloseButton={false} {...enterPressesPrimary("import-picker")}>
           <DialogHeader className="flex-row items-start gap-4">
             <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -176,7 +182,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
             </div>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button variant="ghost" onClick={closePicker}>
               Cancel
             </Button>
             {selected && view && (
@@ -195,7 +201,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
         onClose={() => {
           setActive(null);
           // Done once something came over; back to the browsers when the flow was cancelled.
-          if (imported) onOpenChange(false);
+          if (imported) closePicker();
           setImported(false);
         }}
         onComplete={() => setImported(true)}

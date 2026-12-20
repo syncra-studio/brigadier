@@ -25,7 +25,7 @@ import { type DraftProject, type WorkIn } from "./pills";
 import { QuickButtons } from "./quick-buttons";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
-import { OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
+import { OvernightMoon } from "../sessions/overnight-parts";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
 import { ScheduleChip, type Timing } from "../scheduled/chip";
@@ -35,8 +35,6 @@ export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 
 export type HomeProps = {
-  /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
-  review?: string;
   /** undefined while the projects load. */
   projects: readonly DraftProject[] | undefined;
   project: DraftProject | null;
@@ -227,9 +225,8 @@ export function HomeView(props: HomeProps) {
       <WherePicker place={bar ? "bar" : props.full ? "schedule" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
     </div>
   );
-  // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
-  const slim = !props.review;
-  const night = level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
+  // Home's and the bar's: one slim field, the moon in it, where and how under it.
+  const night = level && props.onOvernight && <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} />;
   const chip = props.onSchedule && <ScheduleChip enabled={!empty} from={props.scheduleFrom} onSchedule={(timing) => send(field.current?.parts() ?? [], timing)} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
@@ -314,10 +311,8 @@ export function HomeView(props: HomeProps) {
       onDrop={files.onDrop}
       tiles={files.tilesRow}
       plus={extras.plus}
-      level={slim ? undefined : <>{level}{night}</>}
-      status={slim ? <>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</> : undefined}
-      model={slim ? undefined : modelPill}
-      line={slim && (!props.submit || props.full) && (
+      status={<>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</>}
+      line={(!props.submit || props.full) && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
           {where}
           {level}
@@ -331,7 +326,7 @@ export function HomeView(props: HomeProps) {
       <ComposerField
         ref={field}
         initial={props.initial}
-        placeholder={props.review ? "Ask about this pull request" : props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
+        placeholder={props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
         autoFocus
         attachments={files.attachments}
         onAttach={files.attach}
@@ -349,8 +344,7 @@ export function HomeView(props: HomeProps) {
       />
     </SharedComposer>
   );
-  // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
-  if (props.review || bar) return composer;
+  if (bar) return composer;
   if (props.below)
     return (
       <>

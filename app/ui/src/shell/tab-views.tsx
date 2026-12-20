@@ -7,10 +7,9 @@ import { FileViewer } from "../files/viewer";
 import { useHomeProject, useStart } from "../home/start";
 import { Actions } from "../landing/actions";
 import { HostOf } from "../landing/host";
-import { LivePrTab } from "../landing/live";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
-import { useDaemonProjects, useRow } from "../daemon";
+import { useRow } from "../daemon";
 import { BrowserPins, LocalServers, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
@@ -19,14 +18,13 @@ import { Side, useDevicesExpanded } from "./right-panel";
 import { SummarySlot } from "./summary-card";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
-const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
 const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
 const LazyMockupsTab = lazy(() => import("../mockup/list").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyScheduleTab = lazy(() => import("../scheduled/tab").then((m) => ({ default: m.ScheduleTab })));
 import { TerminalPanel } from "../terminal/panel";
 import { onStrip } from "../terminal/dock";
-import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
+import { CHAT, HOME, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
 // Where an older build kept each project's account.
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
@@ -48,20 +46,6 @@ function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boole
   );
 }
 
-/** The Pull Requests page's inbox as a tab, preset to the session's project and its GitHub account; a PR
- *  opens in its own tab [D314]. */
-function PrListTab({ owner, tab }: { owner: string; tab: Tab }) {
-  const projects = useDaemonProjects();
-  const row = useRow(owner);
-  const home = useHomeProject();
-  const id = owner === HOME ? home?.id : row?.project;
-  const account = projects?.find((each) => each.id === id)?.github_account ?? null;
-  // Preset once the project's known; the menus then keep what's picked here.
-  // shortcut: a closed tab's filters stay in localStorage (a few bytes each); keep them in Rust's tab record if that grows.
-  if ((owner !== HOME && !row) || !projects) return null;
-  return <LazyPrInbox tab={{ key: `pullRequests.tab.${tab.id}`, preset: id ? { project: id } : {}, account, open: (ref) => openTab(owner, "pr", ref) }} />;
-}
-
 /** A checkout file, read by Rust [D1002]. */
 function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const path = tab.target ?? "";
@@ -80,8 +64,6 @@ function useInProject(owner: string): boolean {
  * The page under the tab bar: the chat, which stays as it was (scrolled, its draft typed) under the open tabs, each
  * keeping its place too, with only the one in front showing: the main card. Beside it, the side's cards.
  */
-const REVIEW = "@";
-
 export function TabbedMain({ owner, archived, children }: { owner: string; archived: boolean; children: ReactNode }) {
   const { tabs, active } = useTabs(owner);
   // Home's tabs read the picked project's repository until the first message makes its session [D279].
@@ -106,17 +88,12 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
               inert={tab.id !== active}
               className={cx("absolute inset-0 flex flex-col", tab.id === active ? "space-tint" : "undrawn")}
             >
-              {/* On Home a PR named in full (`host/owner/name#n`) is read by the Pull Requests page's own owner, needing no checkout [D159]. */}
-              <HostOf.Provider key={host} value={owner === HOME && tab.kind === "pr" && isRef(tab.target) ? REVIEW : host}>
+              <HostOf.Provider key={host} value={host}>
                 <Suspense fallback={null}>
-                {tab.kind === "pr" && tab.target === "list" ? (
-                  <PrListTab owner={owner} tab={tab} />
-                ) : owner === HOME && !host && (tab.kind === "actions" || (tab.kind === "pr" && !isRef(tab.target))) ? (
+                {owner === HOME && !host && tab.kind === "actions" ? (
                   <EmptyState variant="centered" icon={TAB_KINDS[tab.kind].icon} title={TAB_KINDS[tab.kind].name} detail="Pick a project to read its repository" className="m-auto" />
                 ) : tab.kind === "file" ? (
                   <FileTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
-                ) : tab.kind === "pr" ? (
-                  <LivePrTab key={tab.target} owner={owner} target={tab.target ?? ""} />
                 ) : tab.kind === "review" ? (
                   <LazyReviewView owner={owner} target={tab.target} tab={tab.id} kept={tab.scope} active={tab.id === active} />
                 ) : tab.kind === "attachment" ? (

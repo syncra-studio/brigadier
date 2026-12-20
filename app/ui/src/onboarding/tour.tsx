@@ -44,7 +44,7 @@ const BEATS: readonly Beat[] = [
   // The Inbox and a space are always there, so there's always one to swipe to.
   { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's dot below it.", done: (from) => spaceHere() !== from },
   { stop: 3, target: ".sidebar-foot", side: "right", title: "Everything else sits at the foot.", line: "Settings, keep awake, usage, updates, a dot for each space, and + for anything new." },
-  { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals, web pages and pull requests, as tabs." },
+  { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals and web pages, as tabs." },
   { stop: 5, target: '[data-slot="composer-status-slot"]', side: "below", title: "Workers take it from there.", line: "Each in its own worktree, side by side. Live work shows what every one is doing." },
   { stop: 6, side: "below", title: "A rival checks the work.", line: "Another company's agent checks risky changes before they reach you." },
   { stop: 7, side: "below", title: "The chat never has to end.", line: "When the context fills, it renews and keeps your rules, the plan and every decision." },

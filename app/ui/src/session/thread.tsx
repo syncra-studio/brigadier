@@ -36,8 +36,7 @@ export function useRowHere(id: string | undefined): Row | undefined {
 }
 
 // One session's thread, straight from Rust's fold [D64, D65]; the view draws it, with no folding here.
-// Docked, it's the Pull Requests page's floating review chat: no tabs, its thread hidden while the dock is compact [D237].
-export function SessionThread({ id, docked }: { id: string; docked?: boolean }) {
+export function SessionThread({ id }: { id: string }) {
   const offline = useDaemonStatus().daemon === null;
   const row = useRowHere(id);
   const parent = useRow(row?.worker?.parent);
@@ -57,13 +56,14 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
   const starting = useStart(id);
   const missing = state?.status === "missing" && !starting;
   const sessionCtx = useMemo(() => ({ id, offline, reset: row?.reset }), [id, offline, row?.reset]);
-  const body = (
+  return (
+    <TabbedMain owner={id} archived={Boolean(row?.archived)}>
         <div className="flex min-h-0 flex-1">
           {missing ? (
             <EmptyState variant="centered" icon={Chat} title="This conversation isn’t available" detail="Brigadier has no conversation by this name. Pick another in the sidebar." className="m-auto" />
           ) : (
             <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", full && "reading-full", offline && "opacity-disabled")}>
-              {row?.schedule && !docked && <RunBar id={row.schedule} />}
+              {row?.schedule && <RunBar id={row.schedule} />}
               {/* A load error leaves the thread's place empty: its notice and Retry are on the composer's rail. */}
               {/* Fresh for each session [D490], keyed apart from the composer beside it: React loses one of two siblings sharing a key, and its rows stay on screen. */}
               <DrawBoundary key={`thread:${id}`} summary="This conversation couldn’t be shown" className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">
@@ -103,15 +103,10 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
               </ThreadDrop>
               </DrawBoundary>
               {/* A follow-up waits for the start to land, never sent to a session Rust hasn't made [D30]. */}
-              {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} placeholder={docked ? "Ask about this pull request" : undefined} blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
+              {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
             </div>
           )}
         </div>
-  );
-  if (docked) return body;
-  return (
-    <TabbedMain owner={id} archived={Boolean(row?.archived)}>
-      {body}
     </TabbedMain>
   );
 }

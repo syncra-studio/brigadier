@@ -1,6 +1,4 @@
 import { onboarding } from "../onboarding/api";
-import { liveReviewChat, openPrPage, pastedRef, prInFront } from "../pull-requests/route";
-import { setHomeDraft } from "../home/start";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
 import { HOME, openTab } from "../shell/tab-store";
@@ -14,6 +12,7 @@ import { HOME, openTab } from "../shell/tab-store";
 
 const MAC = window.brigadier?.platform === "darwin";
 
+import { isPrUrl } from "../../../shared/prs";
 import { isLocalHost } from "./address";
 import { openPeek } from "./peek";
 
@@ -29,25 +28,19 @@ function localUrl(url: string): boolean {
 /** The click asked for the other place: ⌘ on a Mac, Ctrl elsewhere. */
 export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean => (MAC ? event.metaKey : event.ctrlKey);
 
-/** What's in front to hold a Browser tab: the open session, or Home, whose tabs (Pull requests…) are its own [D656].
+/** What's in front to hold a Browser tab: the open session, or Home, whose tabs are its own [D656].
  *  Onboarding has neither, so its links and sign-in pages open in the default browser. */
 function sessionInFront(): string | null {
   if (onboarding()) return null;
   // Settings' sheet would cover the tab.
   if (settingsOpen()) return null;
-  // A PR open on the Pull Requests page shows its review chat's tabs once there is one [D162]; the page's own tabs are PRs,
-  // so with no chat a link goes to Home's tabs, which `openLink` then shows.
-  const pr = prInFront();
-  if (pr !== null) return (pr && liveReviewChat(pr)) || HOME;
   const { hash } = window.location;
   if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
   return HOME;
 }
 
-/** Puts a tab on Home with `open`, and Home in front to show it, from wherever the user is (Pull Requests…). */
+/** Puts a tab on Home with `open`, and Home in front to show it, from wherever the user is. */
 export function onHome(open: () => void): void {
-  // A PR's review draft holds Home's tabs while it shows: Home's own take the tab, else it goes as the draft does.
-  if (prInFront() !== null) setHomeDraft({ review: undefined });
   open();
   window.location.hash = "";
 }
@@ -56,14 +49,15 @@ export function onHome(open: () => void): void {
 const shifted = (): boolean => window.event instanceof MouseEvent && window.event.shiftKey;
 
 /**
- * Opens web link `url` where Settings › Browser says, or in the other place with `swap`. In Brigadier's browser it's a tab
- * of the chat in front (`session`: the one it belongs to), or Peek outside a chat. `among`: it's one of a list of links,
- * in their order, which Peek steps through; such a link is never a chat's.
+ * Opens web link `url` where Settings › Browser says, or in the other place with `swap`. Pull request links always default
+ * to Brigadier (a tab of the chat in front, or Peek outside a chat) under either preference, with `swap` overriding to the
+ * default browser and Shift opening in Peek from anywhere. `among`: it's one of a list of links, in their order, which
+ * Peek steps through; such a link is never a chat's. `inApp`: force the Brigadier default even for a custom PR host.
  */
-export function openLink(url: string, { swap = false, session, among }: { swap?: boolean; session?: string; among?: readonly string[] } = {}): void {
+export function openLink(url: string, { swap = false, session, among, inApp = false }: { swap?: boolean; session?: string; among?: readonly string[]; inApp?: boolean } = {}): void {
   if (!/^https?:\/\//i.test(url)) return;
   const settings = getSettings();
-  const chosen = localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "brigadier");
+  const chosen = inApp || isPrUrl(url) ? "brigadier" : localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "brigadier");
   const target = swap ? (chosen === "brigadier" ? "system" : "brigadier") : chosen;
   const owner = session ?? sessionInFront();
   const peeks = shifted() || (target === "brigadier" && (among !== undefined || owner === HOME || settingsOpen()));
@@ -85,12 +79,6 @@ export function installLinks(): void {
     event.preventDefault();
     const swap = swapped(event);
     if (link.closest(OUTSIDE)) return openLink(link.href, { swap, among: [link.href] });
-    // A PR's link opens its tab in the chat in front; ⌘-click or Shift-click its page [D162].
-    const pr = !swap && !event.shiftKey && pastedRef(link.href);
-    // On the Pull Requests page it's one of the page's own tabs.
-    if (pr && prInFront() !== null) return void openPrPage(pr);
-    const owner = sessionInFront();
-    if (pr && owner && owner !== HOME) return void openTab(owner, "pr", pr);
     openLink(link.href, { swap });
   });
 }

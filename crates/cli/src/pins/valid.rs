@@ -4,7 +4,7 @@ use super::Pin;
 use brigadier_core as core;
 use std::io;
 
-const PAGES: [&str; 4] = ["pulls", "notes", "extensions", "scheduled"];
+const PAGES: [&str; 3] = ["notes", "extensions", "scheduled"];
 const URL_MAX: usize = 8192;
 const ICON_MAX: usize = 16 * 1024;
 const ICON_PREFIX: &str = "data:image/png;base64,iVBORw0KGgo";
@@ -12,10 +12,9 @@ const LABEL_MAX: usize = 120;
 const EMOJI_MAX: usize = 32;
 const PLACE_MAX: usize = 512;
 // The session tab kinds a pin opens again; a browser tab and a note have pins of their own.
-const TAB_KINDS: [&str; 12] = [
+const TAB_KINDS: [&str; 11] = [
     "terminal",
     "file",
-    "pr",
     "review",
     "attachment",
     "background",
@@ -175,7 +174,6 @@ pub(super) fn validate(pin: Pin) -> io::Result<Pin> {
                     check_place("Settings page", route).map(|()| "Settings")?
                 }
                 Pin::Device { device, .. } => check_place("device", device).map(|()| "Device")?,
-                Pin::Pr { pr, .. } => check_place("pull request", pr).map(|()| "Pull request")?,
                 Pin::Page { .. } | Pin::Web { .. } | Pin::Note { .. } => unreachable!(),
             };
             if let Some(label) = pin.label_mut() {
