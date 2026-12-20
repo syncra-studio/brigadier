@@ -8,7 +8,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ChevronDown, ChevronUp, Expand, Spinner, Warning, X } from "../icons";
 import { errorText } from "../onboarding/api";
 import { closeSheets } from "../palette/places";
-import { HOME, driveTab, selectTab, tabOpenAnywhere, userTab } from "../shell/tab-store";
+import { HOME, driveTab, selectTab, setTabProfile, tabOpenAnywhere, userTab } from "../shell/tab-store";
 import { keysOf, matches } from "../shortcuts";
 import { shownAddress, webAddress } from "./address";
 import { followLayout } from "./follow";
@@ -68,11 +68,12 @@ function toTab(): void {
     const access = prAccessOf(id);
     driveTab(owner, id, access?.reason === "sign-in" ? access.prUrl : addressOf(now), "peek");
     userTab(owner, id);
+    if (now.profile) setTabProfile(owner, id, now.profile);
     selectTab(owner, id);
   };
   if (owner === HOME) onHome(open);
   else open();
-  void pinTab(owner, id).catch(() => {});
+  if (!now.profile) void pinTab(owner, id).catch(() => {});
   closeSheets();
   // Peek lets go of the page before its tab places it.
   flushSync(close);
@@ -179,7 +180,7 @@ function PeekCard({ now }: { now: Peek }) {
     const box = area.current!.getBoundingClientRect();
     opened.current = now.url;
     setBroken(null);
-    openPage(owner, id, now.url, { x: box.left, y: box.top, width: box.width, height: box.height }).catch((error: unknown) => setBroken(errorText(error)));
+    openPage(owner, id, now.url, { x: box.left, y: box.top, width: box.width, height: box.height }, false, now.profile).catch((error: unknown) => setBroken(errorText(error)));
   };
   // Stepped to another link while the page is still being made: it goes there once it is.
   useEffect(() => {
@@ -296,7 +297,7 @@ function PeekCard({ now }: { now: Peek }) {
               </Banner>
             </div>
           )}
-          <PrAccessBanner id={id} owner={owner} peek onBeforeImport={close} />
+          <PrAccessBanner id={id} owner={owner} account={now.account} peek onBeforeImport={close} />
           <div ref={area} className="relative min-h-0 flex-1">
             {!ready && (
               <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">

@@ -1,7 +1,7 @@
 import { counted, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp } from "../browser/imports";
 import { openPeek } from "../browser/peek";
 import { usePrImportReturn } from "../browser/pr-access";
-import { useProfileFor } from "../browser/profiles";
+import { reopenTabOnProfile } from "../browser/profiles";
 import { ProfileDisc } from "../browser/profile-mark";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -90,10 +90,9 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
     closeSettings();
     void (async () => {
       if (target.kind === "peek") {
-        await useProfileFor(target.owner, profileId);
-        openPeek(target.url, target.owner, target.among);
+        openPeek(target.url, target.owner, target.among, { account: target.account, profile: profileId });
       } else {
-        if (profileId !== first?.profile.id) await useProfileFor(target.owner, profileId, target.id, target.url);
+        await reopenTabOnProfile(target.owner, target.id, profileId, target.url);
         selectTab(target.owner, target.id);
         window.location.hash = target.owner === HOME ? "" : `#thread/${encodeURIComponent(target.owner)}`;
       }

@@ -173,7 +173,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let path = file(data, id);
     let Some(op) = args.get(2).map(String::as_str) else {
         // Groups as a change would leave them: a strip saved before groups had drivers, no colours.
-        let mut tabs = read(data, id);
+        let mut tabs = read::read_persisting(data, id);
         tabs.regroup(id);
         return Ok(state(&tabs));
     };
@@ -201,7 +201,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         allowed(kind)?;
         Ok::<_, io::Error>(kind.to_string())
     };
-    let was = read(data, id);
+    let (was, migrated) = read::read_migrated(data, id);
     let mut now = was.clone();
     now.reveal = None;
     match op {
@@ -446,7 +446,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     now.reveal = now.reveal.take().filter(|tab| *tab == now.active);
     now.regroup(id);
     // Brought to the front again, it's said again: the user may have hidden the panel since, or scrolled off its line.
-    if now != was || now.terminal.is_some() || now.reveal.is_some() {
+    if now != was || migrated || now.terminal.is_some() || now.reveal.is_some() {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);

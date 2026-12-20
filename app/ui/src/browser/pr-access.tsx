@@ -18,7 +18,7 @@ export type PrAccessIssue = {
 type HostAccount = { host: string | null; account: string | null };
 
 export type PrImportReturn =
-  | { kind: "peek"; owner: string; url: string; among: readonly string[] }
+  | { kind: "peek"; owner: string; url: string; among: readonly string[]; account?: string | null }
   | { kind: "tab"; owner: string; id: string; url: string };
 
 const issues = store<Record<string, PrAccessIssue>>({});
@@ -28,7 +28,6 @@ const accounts = new Map<string, HostAccount>();
 export const usePrAccess = (id: string): PrAccessIssue | undefined => issues.use()[id];
 export const prAccessOf = (id: string): PrAccessIssue | undefined => issues.get()[id];
 export const setPrImportReturn = (target: PrImportReturn | null): void => importReturn.set(target);
-export const getPrImportReturn = (): PrImportReturn | null => importReturn.get();
 export const usePrImportReturn = (): PrImportReturn | null => importReturn.use();
 
 export function prAccessSeen(tab: string, issue: PrAccessIssue | null): void {
@@ -47,9 +46,10 @@ export function prAccessSeen(tab: string, issue: PrAccessIssue | null): void {
 export const forgetPrAccess = (tab: string): void => prAccessSeen(tab, null);
 
 /** Resolves the host name and connected account for `prUrl` from Rust's local host configs. */
-function useConnectedAccount(who: string, prUrl: string | undefined): HostAccount | null {
+function useConnectedAccount(who: string, prUrl: string | undefined, preferred?: string | null): HostAccount | null {
   const online = useOnline();
-  const key = prUrl ? `${who}\0${prUrl}` : "";
+  const picked = preferred?.trim() || "";
+  const key = prUrl ? `${who}\0${prUrl}\0${picked}` : "";
   const [found, setFound] = useState<{ key: string; value: HostAccount } | null>(() => {
     const cached = key ? accounts.get(key) : undefined;
     return cached ? { key, value: cached } : null;
@@ -59,7 +59,8 @@ function useConnectedAccount(who: string, prUrl: string | undefined): HostAccoun
     const cached = accounts.get(key);
     if (cached) return setFound({ key, value: cached });
     let live = true;
-    ask({ op: "run", args: ["host", who, "account", prUrl] }, (reply) => {
+    const args = ["host", who, "account", prUrl, ...(picked ? ["--as", picked] : [])];
+    ask({ op: "run", args }, (reply) => {
       if (!live || !reply.ok) return;
       const value: HostAccount = {
         host: typeof reply.host === "string" ? reply.host : null,
@@ -71,7 +72,7 @@ function useConnectedAccount(who: string, prUrl: string | undefined): HostAccoun
     return () => {
       live = false;
     };
-  }, [key, who, prUrl, online]);
+  }, [key, who, prUrl, picked, online]);
   return found && found.key === key ? found.value : null;
 }
 
@@ -80,11 +81,23 @@ function useConnectedAccount(who: string, prUrl: string | undefined): HostAccoun
  * cannot be viewed: suggests signing in or importing sign-ins from the daily browser, naming
  * the connected host account where known.
  */
-export function PrAccessBanner({ id, owner, peek, onBeforeImport }: { id: string; owner: string; peek?: boolean; onBeforeImport?: () => void }) {
+export function PrAccessBanner({
+  id,
+  owner,
+  account: preferredAccount,
+  peek,
+  onBeforeImport,
+}: {
+  id: string;
+  owner: string;
+  account?: string | null;
+  peek?: boolean;
+  onBeforeImport?: () => void;
+}) {
   const issue = usePrAccess(id);
   const homeProject = useTabsProject();
-  const who = owner === HOME ? (homeProject ?? "@") : owner;
-  const connected = useConnectedAccount(who, issue?.prUrl);
+  const who = owner === HOME ? (peek ? "@" : (homeProject ?? "@")) : owner;
+  const connected = useConnectedAccount(who, issue?.prUrl, preferredAccount);
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   useEffect(() => {
@@ -115,7 +128,9 @@ export function PrAccessBanner({ id, owner, peek, onBeforeImport }: { id: string
         onClick={() => {
           const now = peek ? peekStore.get() : null;
           setPrImportReturn(
-            peek ? { kind: "peek", owner, url: issue.prUrl, among: now?.among ?? [issue.prUrl] } : { kind: "tab", owner, id, url: issue.prUrl },
+            peek
+              ? { kind: "peek", owner, url: issue.prUrl, among: now?.among ?? [issue.prUrl], account: preferredAccount ?? now?.account }
+              : { kind: "tab", owner, id, url: issue.prUrl },
           );
           onBeforeImport?.();
           openBrowserSettings("import");

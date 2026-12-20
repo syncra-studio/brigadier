@@ -67,8 +67,14 @@ fn own(data: &Path, id: &str) -> Option<Repo> {
 }
 
 /// The host name and connected account for a PR link `url` as `id` (a session, project or `@`)
-/// knows them, read from local CLI configs and Keychain alone: no network.
-pub(crate) fn account(data: &Path, id: &str, url: &str) -> Value {
+/// knows them, read from local CLI configs and Keychain alone: no network. `extra` may pass
+/// `--as <account>` from a live folder's account filter.
+pub(crate) fn account(data: &Path, id: &str, url: &str, extra: &[String]) -> Value {
+    let preferred = extra
+        .iter()
+        .position(|a| a == "--as")
+        .and_then(|p| extra.get(p + 1))
+        .map(String::as_str);
     let at = host::ref_of(url)
         .and_then(|r| host::qualified(&r))
         .map(|(at, _)| at);
@@ -82,30 +88,68 @@ pub(crate) fn account(data: &Path, id: &str, url: &str) -> Value {
     let name = repo.name();
     let key = repo.key();
     let server = key.split('/').next().unwrap_or("");
-    let project_account = at.as_deref().and_then(|at| {
-        let own = host::named(data, id, at).ok().and_then(|pr| pr.account);
-        if own.is_some() {
-            return own;
+    let logins = match name {
+        "GitHub" => host::accounts::logins(&host::accounts::GH, server),
+        "GitLab" => host::accounts::logins(&host::accounts::GLAB, server),
+        "Bitbucket" => {
+            let mut list = if server.eq_ignore_ascii_case("bitbucket.org") {
+                host::bitbucket_logins(data)
+            } else {
+                Vec::new()
+            };
+            for login in host::accounts::logins(&host::accounts::BKT, server) {
+                if !list.iter().any(|x| x.eq_ignore_ascii_case(&login)) {
+                    list.push(login);
+                }
+            }
+            list
         }
-        let path = at.split_once('/').map(|(_, p)| p)?;
-        let project = host::project_of(data, path)?;
-        host::named(data, &project, at)
-            .ok()
-            .and_then(|pr| pr.account)
-    });
-    let account = project_account.or_else(|| match name {
-        "GitHub" => host::accounts::logins(&host::accounts::GH, server)
-            .into_iter()
-            .next(),
-        "GitLab" => host::accounts::logins(&host::accounts::GLAB, server)
-            .into_iter()
-            .next(),
-        "Bitbucket" => host::bitbucket_logins(data).into_iter().next().or_else(|| {
-            host::accounts::logins(&host::accounts::BKT, server)
-                .into_iter()
-                .next()
-        }),
-        _ => None,
-    });
+        _ => Vec::new(),
+    };
+    let forge = name.to_ascii_lowercase();
+    let chosen = preferred
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|one| {
+            // Host-qualified `forge:login` (e.g. `github:work`) or plain login matching a signed-in
+            // account on this host and server; never speculate when the account isn't present here.
+            let login = match one.split_once(':') {
+                Some((prefix, rest)) if prefix.eq_ignore_ascii_case(&forge) && !rest.is_empty() => {
+                    rest
+                }
+                Some(_) => return None,
+                None => one,
+            };
+            logins
+                .iter()
+                .find(|l| l.eq_ignore_ascii_case(login))
+                .cloned()
+        });
+    let project_account = || {
+        let at = at.as_deref()?;
+        if let Some(own) = host::named(data, id, at).ok().and_then(|pr| pr.account) {
+            return Some(own);
+        }
+        // Match across local projects on both host and path (never path alone); omit if ambiguous.
+        let mut found: Option<String> = None;
+        for project in brigadier_core::projects::list(data).ok()? {
+            let Some(acct) = host::named(data, &project.id, at)
+                .ok()
+                .and_then(|pr| pr.account)
+            else {
+                continue;
+            };
+            match &found {
+                None => found = Some(acct),
+                Some(prev) if prev.eq_ignore_ascii_case(&acct) => {}
+                Some(_) => return None,
+            }
+        }
+        found
+    };
+    // Only fall back to the local CLI login when there is a single login for this server; with
+    // multiple accounts signed in and no folder/project pick, omit the name rather than guess.
+    let sole = || (logins.len() == 1).then(|| logins[0].clone());
+    let account = chosen.or_else(project_account).or_else(sole);
     json!({"ok": true, "host": name, "account": account})
 }

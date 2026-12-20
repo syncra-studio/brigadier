@@ -66,7 +66,7 @@ fn pr_run(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(json!({"ok": true, "project": host::project_of(data, arg(args, 3)?)}));
     }
     if arg(args, 2)? == "account" {
-        return Ok(link::account(data, id, arg(args, 3)?));
+        return Ok(link::account(data, id, arg(args, 3)?, &args[4..]));
     }
     if let Some(done) = actions(data, id, args)? {
         return Ok(done);

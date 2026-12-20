@@ -29,8 +29,9 @@ import type { PullFilter, PullFolderPrefs, PullState } from "../../../shared/spa
 const SPACE_SCOPE = "";
 const ALL_SCOPE = "all";
 
-/** Opens a PR link directly in Peek (with `among` for stepping), falling back to `openLink` where a window has no Peek host. */
-export const openPrInPeek = (url: string, among: readonly string[] = [url]): void => void (openPeek(url, HOME, among) || openLink(url, { among, inApp: true }));
+/** Opens a PR link directly in Peek (with `among` for stepping and optional folder `account`), falling back to `openLink` where a window has no Peek host. */
+export const openPrInPeek = (url: string, among: readonly string[] = [url], account?: string | null): void =>
+  void (openPeek(url, HOME, among, account ? { account } : undefined) || openLink(url, { among, inApp: true }));
 
 /** Signed-in accounts and each project's connected repositories, cached across launches and refreshed on project changes. */
 export function useLiveScopes(on: boolean): Scopes | null {

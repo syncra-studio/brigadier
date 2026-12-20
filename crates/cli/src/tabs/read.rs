@@ -8,8 +8,44 @@ use std::path::Path;
 
 /// None yet, or not readable as tabs: only the Chat tab, which is never lost.
 pub(super) fn read(data: &Path, id: &str) -> Tabs {
+    read_migrated(data, id).0
+}
+
+/// Reads `id`'s tabs and reports whether any legacy or deferred `pr` tab resolved on this read.
+pub(super) fn read_migrated(data: &Path, id: &str) -> (Tabs, bool) {
     let mut tabs: Tabs = crate::workers::read_json(&file(data, id)).unwrap_or_default();
-    tabs.pulls_to_pages(data, id);
+    let migrated = tabs.pulls_to_pages(data, id);
+    normalize(&mut tabs);
+    (tabs, migrated)
+}
+
+/// Reads `id`'s tabs and, when a legacy or deferred `pr` tab resolves, persists the migration under
+/// the tab lock with a bumped `rev` so the desktop accepts the newly visible tab.
+pub(super) fn read_persisting(data: &Path, id: &str) -> Tabs {
+    let path = file(data, id);
+    let mut tabs: Tabs = crate::workers::read_json(&path).unwrap_or_default();
+    if tabs.has_legacy_prs() {
+        let resolved = tabs.pulls_to_pages(data, id);
+        if resolved && let Ok(_one) = super::lock(data, id) {
+            if let Some(mut locked) = crate::workers::read_json::<Tabs>(&path) {
+                let resolved = locked.pulls_to_pages(data, id);
+                normalize(&mut locked);
+                if resolved {
+                    locked.regroup(id);
+                    locked.rev += 1;
+                    if super::write(&path, &locked).is_err() {
+                        locked.rev -= 1;
+                    }
+                }
+                return locked;
+            }
+        }
+    }
+    normalize(&mut tabs);
+    tabs
+}
+
+fn normalize(tabs: &mut Tabs) {
     // A saved tab of a kind this build no longer draws would crash the app: it's dropped [D30].
     let known = |t: &Tab| t.kind == FILE || KINDS.contains(&t.kind.as_str());
     tabs.tabs.retain(known);
@@ -55,7 +91,6 @@ pub(super) fn read(data: &Path, id: &str) -> Tabs {
             tab.driver = None;
         }
     }
-    tabs
 }
 
 /// Session `id`'s tabs as the phone lists them: the open ones in the strip's order, then those

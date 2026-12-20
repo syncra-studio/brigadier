@@ -170,14 +170,12 @@ export async function switchProfile(owner: string, profile: string, { keyboard =
   reopenPage(tab.id, keyboard);
 }
 
-/** Switches `owner` (and optionally `tabId`, restoring `url`) to `profile`, persisting the pick before returning. */
-export async function useProfileFor(owner: string, profile: string, tabId?: string, url?: string): Promise<void> {
+/** Moves one browser tab to `profile` (without changing its session's default profile) and reopens it at `url`. */
+export async function reopenTabOnProfile(owner: string, tabId: string, profile: string, url?: string): Promise<void> {
   if (!known(profile)) {
     await profilesRun(["list"]).catch(() => {});
     if (!known(profile)) return;
   }
-  await pickSession(owner, profile);
-  if (!tabId) return;
   const tab = tabsOf(owner).tabs.find((each) => each.id === tabId);
   if (tab?.kind !== "browser") return;
   const current = known(tab.profile);

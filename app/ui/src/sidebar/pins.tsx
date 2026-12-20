@@ -1,8 +1,10 @@
-import { type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { type MouseEvent, type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
+import { isPrUrl } from "../../../shared/prs";
 import { shownAddress } from "../browser/address";
+import { openLink, swapped } from "../browser/links";
 import { originOf, useBrowserPages } from "../browser/pages";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { bootOnShow } from "../device/live";
@@ -104,7 +106,7 @@ function PinTile({
   liveIcon: string | null;
   lifted: boolean;
   hidden: boolean;
-  onOpen: () => void;
+  onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
   drag: object;
 }) {
   const liveNoteTitle = useKnownNoteTitle(pin.kind === "note" ? pin.note : "");
@@ -238,10 +240,11 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     return false;
   };
 
-  const openPin = (pin: Pin): void => {
+  const openPin = (pin: Pin, event: MouseEvent<HTMLButtonElement>): void => {
     if (pin.kind === "page") openAppPage(pin.page);
     else if (pin.kind === "web") {
-      if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
+      if (isPrUrl(pin.url)) openLink(pin.url, { swap: swapped(event) });
+      else if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
       else (openTab(HOME, "browser", pin.url), (window.location.hash = ""));
     } else if (pin.kind === "note") openNote({ project: pin.project, note: pin.note });
     else if (pin.kind === "session") (selectTab(pin.session, CHAT), (window.location.hash = `#thread/${encodeURIComponent(pin.session)}`));
@@ -342,7 +345,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
             liveIcon={pin.kind === "web" && !pin.icon ? liveIconOf(pin.url) : null}
             lifted={lift?.id === pin.id}
             hidden={pin === out}
-            onOpen={() => openPin(pin)}
+            onOpen={(event) => openPin(pin, event)}
             drag={tileDrag(pin)}
           />
         );

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { type ListedSource, type RowTone, importSources, lastImportSources, rowView } from "../browser/imports";
-import { getPrImportReturn, setPrImportReturn } from "../browser/pr-access";
-import { useProfileFor, useProfiles } from "../browser/profiles";
+import { setPrImportReturn } from "../browser/pr-access";
+import { useProfiles } from "../browser/profiles";
 import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Button } from "../components/button";
@@ -204,12 +204,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
           if (imported) closePicker();
           setImported(false);
         }}
-        onComplete={(results) => {
-          setImported(true);
-          const ret = getPrImportReturn();
-          const first = results.find((result) => result.outcome.type === "done");
-          if (ret && first) void useProfileFor(ret.owner, first.profile.id, ret.kind === "tab" ? ret.id : undefined, ret.url);
-        }}
+        onComplete={() => setImported(true)}
         onRefresh={load}
       />
     </>
