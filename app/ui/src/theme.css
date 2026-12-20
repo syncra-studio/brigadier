@@ -4552,10 +4552,6 @@
   background: var(--group);
 }
 /* The Mockups tab's mark while its agents work. */
-.board-working {
-  background: var(--color-group-pink);
-}
-
 /* Frames */
 .frame-wrap {
   position: absolute;
@@ -5146,9 +5142,6 @@
 }
 .status-line {
   animation: msg-in 300ms ease-out both;
-}
-.board-breathe {
-  animation: board-breathe 1.6s ease-in-out infinite;
 }
 @keyframes board-breathe {
   50% {

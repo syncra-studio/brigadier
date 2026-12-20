@@ -1,6 +1,6 @@
 // The Mockups board's view rules and words, for both apps: its card's header line and counts, its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
-import type { Board, BoardAgent, BoardFrame, BoardPin } from "./mockup";
+import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
 /** Who's at work on a frame now, else who last was. */
 export const agentOf = (board: Board, frame: string) =>
@@ -12,10 +12,6 @@ export const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.f
 // A build the lead does itself has no agent of its own: its frame drawing is its work.
 export const boardWorking = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working") || board?.frames.some((f) => f.kind === "built" && f.state === "drawing"));
 export const boardBuilt = (board: Board) => board.phase === "reviewing" || board.phase === "reviewed" || board.phase === "shipped";
-
-const busy = (board: Board) => board.agents.filter((a) => a.role === "designer" && a.state === "working").length;
-/** Stopped all: nobody draws, and what was being drawn stays half done. */
-export const stoppedAll = (board: Board) => board.phase === "designing" && !busy(board) && directions(board).some((f) => f.state === "stopped");
 
 /** Time since the board started, `m:ss`, till it ended. */
 export function boardClock(from: number, until: number | null | undefined, now = Date.now()): string {
@@ -48,24 +44,45 @@ export function reviewLine(board: Board): string {
   return [ended, tally].filter(Boolean).join(" · ") || "No differences found";
 }
 
-/** The phase in words, with a muted count beside it. */
-export function header(board: Board): [string, string] {
-  const all = directions(board);
-  const dirs = `${all.length} ${all.length === 1 ? "direction" : "directions"}`;
-  const ready = all.filter((f) => f.state === "ready").length;
-  const failed = all.filter((f) => f.state === "failed").length;
-  const stopped = all.filter((f) => f.state === "stopped").length;
-  const of = `${ready} of ${all.length} ready${failed ? `, ${failed} failed` : ""}${stopped ? `, ${stopped} stopped` : ""}`;
-  switch (board.phase) {
-    case "designing":
-      return stoppedAll(board) ? ["Stopped", of] : [`Designing ${dirs}`, of];
-    case "designed":
-      return ready === all.length ? [`${dirs} ready`, busy(board) ? `${busy(board)} working` : ""] : [`Designed ${dirs}`, of];
+/** The board's name on its row over the composer. */
+export const BOARD_NAME = "Mockups";
+
+/** The board's status in words: its row, its minichat and the phone say the same. */
+export function statusWords(status: BoardStatus): string {
+  switch (status.phase) {
+    case "drawing":
+      return `Drawing · ${status.ready} of ${status.of} ready`;
     case "building":
-      return [`Building ${board.picked ? frameName(board, board.picked) : ""}`, ""];
-    default:
-      return [board.phase === "shipped" ? "Review finished" : "Review", reviewLine(board)];
+      return `Building ${status.name}`;
+    case "reviewing":
+      return "Reviewing the build";
+    case "deciding":
+      return `Findings to decide · ${status.open} open`;
+    case "ready":
+      return "Ready";
+    case "stopped":
+      return status.failed ? "Failed" : "Stopped";
+    case "finished":
+      return "Finished";
   }
+}
+
+/** The status in words, with the review's tally beside it once there is one. */
+export function header(board: Board): [string, string] {
+  const status = boardStatus(board);
+  const reviewed = status.phase === "reviewing" || status.phase === "deciding" || status.phase === "finished" || (status.phase === "ready" && board.picked);
+  return [statusWords(status), reviewed ? reviewLine(board) : ""];
+}
+
+/** The board's row opened: its directions, or once one is picked the build and its review, each with its state. */
+export function boardLines(board: Board): { id: string; color?: string; name: string; word: string; failed: boolean }[] {
+  if (!board.picked) return directions(board).map((f) => ({ id: f.id, color: agentOf(board, f.id)?.color, name: f.name, word: FRAME_STATE[f.state], failed: f.state === "failed" }));
+  const built = board.frames.findLast((f) => f.kind === "built");
+  const builder = roleOf(board, "builder");
+  const reviewer = roleOf(board, "reviewer");
+  const build = { id: "build", color: builder?.color, name: "Build", word: !built || built.state === "drawing" ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed" };
+  const review = reviewer && { id: "review", color: reviewer.color, name: "Review", word: agentState(reviewer) ?? "Comparing", failed: reviewer.state === "failed" };
+  return review ? [build, review] : [build];
 }
 
 const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;

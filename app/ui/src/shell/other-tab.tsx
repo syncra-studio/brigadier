@@ -10,7 +10,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { BoardWorking } from "../mockup/board-card";
+import { BoardTabMark } from "../mockup/board-card";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
 import { tabName } from "../../../shared/tabs";
@@ -122,7 +122,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
       id={tab.id}
       name={name}
       icon={<TabIcon owner={owner} tab={tab} />}
-      after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardWorking session={owner} />}
+      after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardTabMark session={owner} selected={selected} />}
       selected={selected}
       separator={separator}
       closing={closing}

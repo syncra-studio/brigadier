@@ -2,8 +2,8 @@
 // anywhere inside the tab by its header or as the bubble. One size and place, kept per session, on the canvas and in Play.
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { BoardLevel } from "../../../shared/mockup";
-import { boardWorking } from "../../../shared/board";
+import { boardStatus, statusWorks, type BoardLevel } from "../../../shared/mockup";
+import { statusWords } from "../../../shared/board";
 import { ComposerPill } from "../components/composer/composer";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
@@ -115,8 +115,8 @@ function repliesSince(session: string, seen: string | null) {
   return found;
 }
 
-/** The folded minichat: Brigadier's mark in colour, waving as Home's while the board or the lead works, and how many replies
- *  came since it was open. */
+/** The folded minichat: Brigadier's mark in colour, waving as Home's while the board works, and how many replies came
+ *  since it was open. */
 function Bubble({ working, onPress }: { working: boolean; onPress: (e: React.PointerEvent) => void }) {
   const session = useSession();
   const seen = useView((view) => view.seenReply);
@@ -191,12 +191,14 @@ export function Minichat({ active }: { active: boolean }) {
   }, [place, size, session, !board]);
   if (!board) return null;
   const tall = size === "tall";
+  const status = boardStatus(board);
   return (
     <div ref={box} data-minichat={size} className="minichat-place pointer-events-none absolute z-30" onPointerDown={(e) => e.stopPropagation()}>
-      {folded && <Bubble working={boardWorking(board) || row?.mark === "working"} onPress={(e) => dragFrom(session, box.current, e, () => resize("card"))} />}
+      {folded && <Bubble working={statusWorks(status)} onPress={(e) => dragFrom(session, box.current, e, () => resize("card"))} />}
       <div data-size={size} data-scrolls className={cx("minichat-card pointer-events-auto space-tint flex-col overflow-clip rounded-overlay shadow-overlay", folded ? "hidden" : "flex")}>
         <div className="flex h-9 shrink-0 cursor-grab items-center gap-1.5 ps-3.5 pe-1.5 active:cursor-grabbing" onPointerDown={(e) => dragFrom(session, box.current, e)}>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{row ? chatTitle(row) : ""}</span>
+          <span className="min-w-0 shrink truncate text-sm font-medium">{row ? chatTitle(row) : ""}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{statusWords(status)}</span>
           <div className="flex min-w-0 shrink items-center gap-1">
             {board.phase === "designed" && <ExperimentMenu level={board.level} />}
             <TooltipIconButton tooltip={tall ? "Smaller" : "Taller"} side="top" size="icon-sm" className="shrink-0 text-muted-foreground" onClick={() => resize(tall ? "card" : "tall")}>
