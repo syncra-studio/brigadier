@@ -1,3 +1,4 @@
+import { Menu } from "@base-ui/react/menu";
 import { useEffect } from "react";
 
 import { readAccounts, startOn } from "../accounts/api";
@@ -84,6 +85,23 @@ const NoLimits = ({ row, now }: { row: UsageAccount; now: number }) =>
     <span className="text-xs text-faint-foreground">No usage yet</span>
   );
 
+/** Accessible summary of a details-only provider submenu: account limit notice plus each meter and reset. */
+function detailsSummary(label: string, row: UsageAccount, limitedWords: string | null, showLimited: boolean, now: number) {
+  const parts = [label];
+  if (routedAway(row)) parts.push(PICK_FULL.line(row.nowName));
+  if (showLimited && limitedWords !== null) parts.push(`At limit, ${lower(limitedWords)}`);
+  if (row.limits.length === 0) {
+    parts.push(limitedWords !== null ? `At limit, ${lower(limitedWords)}` : "No usage yet");
+  } else {
+    for (const limit of row.limits) {
+      const state = limit.used >= 100 ? "at limit" : `${limit.used}%`;
+      const when = limit.resets !== null ? `, ${lower(resetsWords(limit.resets, now))}` : "";
+      parts.push(`${limit.name} ${state}${when}`);
+    }
+  }
+  return parts.join(". ");
+}
+
 /** Compact one-line summary of an account's tightest limit and reset, for account picker rows. */
 function accountSubline(row: UsageAccount, now: number) {
   if (routedAway(row)) return `Using ${row.nowName} for now`;
@@ -133,6 +151,24 @@ export function MinimalSubmenus({ usage, awake, fallback, close }: { usage: Usag
         const focused = group.picked;
         const used = group.used;
         const routed = routedAway(focused);
+        const limitedWords = focused.limited !== null ? resetsWords(focused.limited, usage.now) : null;
+        const showLimited =
+          limitedWords !== null &&
+          focused.limits.length > 0 &&
+          !focused.limits.some((limit) => limit.used >= 100 && limit.resets !== null && resetsWords(limit.resets, usage.now) === limitedWords);
+        const details = (
+          <>
+            <span className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+              <span className="truncate">{group.rows.length > 1 ? `${group.label} · ${focused.name}` : group.label}</span>
+            </span>
+            {routed && <span className="text-2xs text-warning">{PICK_FULL.line(focused.nowName)}</span>}
+            {showLimited && <span className="text-xs text-destructive tabular-nums">At limit · {lower(limitedWords)}</span>}
+            <NoLimits row={focused} now={usage.now} />
+            {focused.limits.map((limit) => (
+              <LimitMeter key={limit.name} row={focused} limit={limit} now={usage.now} />
+            ))}
+          </>
+        );
         return (
           <DropdownMenuSub key={group.agent}>
             <DropdownMenuSubTrigger>
@@ -145,19 +181,17 @@ export function MinimalSubmenus({ usage, awake, fallback, close }: { usage: Usag
               </span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent side="right" align="start" className="w-64 p-1.5">
-              <div className="flex flex-col gap-2 px-2 py-1">
-                <span className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
-                  <span className="truncate">{group.rows.length > 1 ? `${group.label} · ${focused.name}` : group.label}</span>
-                </span>
-                {routed && <span className="text-2xs text-warning">{PICK_FULL.line(focused.nowName)}</span>}
-                {focused.limited !== null && focused.limits.length > 0 && !focused.limits.some((limit) => limit.used >= 100) && (
-                  <span className="text-xs text-destructive tabular-nums">At limit · {lower(resetsWords(focused.limited, usage.now))}</span>
-                )}
-                <NoLimits row={focused} now={usage.now} />
-                {focused.limits.map((limit) => (
-                  <LimitMeter key={limit.name} row={focused} limit={limit} now={usage.now} />
-                ))}
-              </div>
+              {group.rows.length > 1 ? (
+                <div className="flex flex-col gap-2 px-2 py-1">{details}</div>
+              ) : (
+                <Menu.Item
+                  closeOnClick={false}
+                  aria-label={detailsSummary(group.label, focused, limitedWords, showLimited, usage.now)}
+                  className="flex flex-col gap-2 rounded-menu-item px-2 py-1 outline-none focus-visible:focus-ring"
+                >
+                  {details}
+                </Menu.Item>
+              )}
               {group.rows.length > 1 && (
                 <>
                   <DropdownMenuSeparator />
