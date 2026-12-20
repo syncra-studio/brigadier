@@ -24,7 +24,8 @@ type SpaceGesture = {
   p: number; damped: number; armed: boolean;
   /** As Arc, one swipe moves one step: the spaces it may reach, and whether New space is next. */
   lo: number; hi: number; toNew: boolean;
-  tintScrub: Animation | null; tintKey: string;
+  /** The space the swipe heads to and its tint, faded in over the ground as it goes. */
+  nextI: number; nextTint: string;
 };
 
 type NewStep = {
@@ -52,13 +53,19 @@ export function useSpaceSwipe(
   const bandAnim = useRef<Animation | null>(null);
   const arcAnim = useRef<Animation | null>(null);
   const edgeAnim = useRef<Animation | null>(null);
-  const tintAnim = useRef<Animation | null>(null);
+  // The ground's tint stays put while a space changes; the next one's fades in over it on .ground-next (theme.css frame-ground).
+  const groundAnim = useRef<Animation | null>(null);
+  const coverTint = useRef<Animation | null>(null);
+  const coverOp = useRef<Animation | null>(null);
+  const heldTint = useRef("");
+  const coverTo = useRef("");
   const mounted = useRef(false);
   const prevSpaceId = useRef(spaceId);
   const prevAt = useRef(at);
   const settledBySwipe = useRef<string | null>(null);
   const swipeOpened = useRef(false);
   const ground = () => area.current?.closest<HTMLElement>('[data-slot="sidebar-wrapper"]') ?? null;
+  const cover = () => ground()?.querySelector<HTMLElement>(":scope > .ground-next") ?? null;
   const frameAt = (p: number) => ({ translate: `${-p * 100}% 0` });
 
   /** Visual continuous space index right now, read from layout only on gesture/transition start. */
@@ -150,47 +157,76 @@ export function useSpaceSwipe(
       run.finished.then(done, done);
     }
   };
-  const scrubTint = (gesture: SpaceGesture, p: number) => {
+  const holdGround = (tint: string) => {
     const wrapper = ground();
     if (!wrapper) return;
-    const { count: n, tintOf: tint } = latest.current;
-    const max = Math.max(n - 1, 0);
-    const cp = clamp(p, 0, max);
-    const i0 = Math.floor(cp);
-    const i1 = Math.min(i0 + 1, max);
-    const key = `${i0}:${i1}`;
-    if (!gesture.tintScrub || gesture.tintKey !== key) {
-      gesture.tintScrub?.cancel();
-      gesture.tintScrub = wrapper.animate([{ "--tint": tint(i0) }, { "--tint": tint(i1) }], { duration: 1000, fill: "forwards" });
-      gesture.tintScrub.pause();
-      gesture.tintKey = key;
-    }
-    gesture.tintScrub.currentTime = (cp - i0) * 1000;
+    wrapper.setAttribute("data-swiping", "");
+    heldTint.current = tint;
+    holdAnim(groundAnim, wrapper, [{ "--tint": tint }, { "--tint": tint }]);
   };
-  const settleTintTo = (gesture: SpaceGesture | null, targetTint: string, how: Spring) => {
+  const coverAt = (tint: string, opacity: number) => {
+    const el = cover();
+    if (!el) return;
+    if (coverTo.current !== tint) {
+      coverTo.current = tint;
+      holdAnim(coverTint, el, [{ "--tint": tint }, { "--tint": tint }]);
+    }
+    holdAnim(coverOp, el, [{ opacity }, { opacity }]);
+  };
+  const coverOpacity = () => {
+    const el = cover();
+    return el && coverTo.current ? Number(getComputedStyle(el).opacity) || 0 : 0;
+  };
+  /** Holds the ground at what it shows now, the cover's tint part way over the held one, so the cover can start again. */
+  const rebase = () => {
     const wrapper = ground();
-    const tintNow = wrapper ? getComputedStyle(wrapper).getPropertyValue("--tint") : "";
-    gesture?.tintScrub?.cancel();
-    if (gesture) gesture.tintScrub = null;
-    tintAnim.current?.cancel();
-    tintAnim.current = null;
-    if (!wrapper || !tintNow || tintNow.trim() === targetTint.trim()) return void wrapper?.removeAttribute("data-swiping");
-    const run = wrapper.animate([{ "--tint": tintNow }, { "--tint": targetTint }], spring(how));
-    tintAnim.current = run;
-    const done = () => {
-      if (tintAnim.current !== run) return;
-      tintAnim.current = null;
-      wrapper.removeAttribute("data-swiping");
-    };
+    const w = coverOpacity();
+    if (!wrapper || w === 0) return;
+    groundAnim.current?.cancel();
+    const mix = wrapper.animate([{ "--tint": heldTint.current }, { "--tint": coverTo.current }], { duration: 1, fill: "forwards" });
+    mix.pause();
+    mix.currentTime = w;
+    groundAnim.current = mix;
+    heldTint.current = getComputedStyle(wrapper).getPropertyValue("--tint");
+  };
+  const dropTint = () => {
+    for (const ref of [groundAnim, coverTint, coverOp]) {
+      ref.current?.cancel();
+      ref.current = null;
+    }
+    heldTint.current = coverTo.current = "";
+    const wrapper = ground();
+    if (!wrapper) return;
+    // The ground takes its space's own tint while transitions are off, so none eases it after.
+    getComputedStyle(wrapper).getPropertyValue("--tint");
+    wrapper.removeAttribute("data-swiping");
+  };
+  const scrubTint = (gesture: SpaceGesture, p: number) => {
+    const max = Math.max(latest.current.count - 1, 0);
+    const base = Math.min(gesture.baseAt, max);
+    const cp = clamp(p, 0, max);
+    const next = cp >= base ? Math.min(base + 1, max) : base - 1;
+    if (gesture.nextI !== next) [gesture.nextI, gesture.nextTint] = [next, latest.current.tintOf(next)];
+    coverAt(gesture.nextTint, next === base ? 0 : clamp(Math.abs(cp - base)));
+  };
+  const settleTintTo = (to: string, how: Spring) => {
+    const el = cover();
+    if (!heldTint.current || !el) return dropTint();
+    const same = (a: string, b: string) => a.trim() === b.trim();
+    const back = same(to, heldTint.current);
+    if (!back && !same(to, coverTo.current)) {
+      rebase();
+      coverAt(to, 0);
+    }
+    const from = coverOpacity();
+    if (back && from === 0) return dropTint();
+    coverOp.current?.cancel();
+    const run = el.animate([{ opacity: from }, { opacity: back ? 0 : 1 }], { ...spring(how), fill: "forwards" });
+    coverOp.current = run;
+    const done = () => coverOp.current === run && dropTint();
     run.finished.then(done, done);
   };
-  const settleTint = (gesture: SpaceGesture | null, target: number, how: Spring) => settleTintTo(gesture, latest.current.tintOf(target), how);
-
-  const clearTint = useCallback(() => {
-    tintAnim.current?.cancel();
-    tintAnim.current = null;
-    ground()?.removeAttribute("data-swiping");
-  }, []);
+  const settleTint = (target: number, how: Spring) => settleTintTo(latest.current.tintOf(target), how);
 
   const abortWheel = useSideways(area, {
     start: () => {
@@ -198,17 +234,17 @@ export function useSpaceSwipe(
       const vp = viewport.current;
       const el = area.current;
       if (!cur.open || !vp || !el) return false;
-      const wrapper = ground();
-      tintAnim.current?.cancel();
-      tintAnim.current = null;
-      wrapper?.setAttribute("data-swiping", "");
+      const layer = cover();
+      if (heldTint.current) rebase();
+      else holdGround(cur.tintOf(cur.at));
+      if (layer) holdAnim(coverOp, layer, [{ opacity: 0 }, { opacity: 0 }]);
       const maxP = Math.max(cur.count - 1, 0);
       let startP = positionOf();
       if (!cur.newStep.open && startP > maxP + 0.01) startP = maxP;
       const slideW = vp.clientWidth || 1;
       const from = Math.round(startP);
       gestureRef.current = {
-        baseAt: cur.at, slideW, startP, p: startP, damped: 0, armed: false, tintScrub: null, tintKey: "",
+        baseAt: cur.at, slideW, startP, p: startP, damped: 0, armed: false, nextI: -1, nextTint: "",
         lo: clamp(from - 1, 0, maxP), hi: clamp(from + 1, 0, maxP), toNew: from >= maxP,
       };
       holdTrack(startP);
@@ -265,7 +301,7 @@ export function useSpaceSwipe(
         releaseBand(openNew);
         if (openNew) {
           holdTrack(gesture.p);
-          settleTintTo(gesture, cur.newStep.tint(), SPRINGS.swipe);
+          settleTintTo(cur.newStep.tint(), SPRINGS.swipe);
           swipeOpened.current = true;
           cur.newStep.onOpen();
           return;
@@ -286,7 +322,7 @@ export function useSpaceSwipe(
       }
       target = clamp(target, gesture.lo, gesture.hi);
       const slide = springTrack(gesture.p, target, SPRINGS.swipe);
-      settleTint(gesture, target, SPRINGS.swipe);
+      settleTint(target, SPRINGS.swipe);
       if (target !== cur.at) {
         settledBySwipe.current = cur.spaceIds[target] ?? null;
         // The space's own render waits till the slide runs by itself: begun in one frame, the render holds the slide back.
@@ -302,7 +338,7 @@ export function useSpaceSwipe(
       const cur = latest.current;
       releaseBand(false);
       springTrack(gesture.p, cur.at, SPRINGS.swipe);
-      settleTint(gesture, cur.at, SPRINGS.swipe);
+      settleTint(cur.at, SPRINGS.swipe);
     },
     step: (dir) => {
       const cur = latest.current;
@@ -330,7 +366,7 @@ export function useSpaceSwipe(
       if (!gesture) return;
       const to = targetAt ?? latest.current.at;
       springTrack(gesture.p, to, SPRINGS.space);
-      settleTint(gesture, to, SPRINGS.space);
+      settleTint(to, SPRINGS.space);
     },
     [abortWheel],
   );
@@ -350,11 +386,7 @@ export function useSpaceSwipe(
     settledBySwipe.current = null;
     if (prevSpaceId.current === spaceId) {
       if (prevAt.current !== at) {
-        const gesture = dropGesture();
-        if (gesture) {
-          gesture.tintScrub?.cancel();
-          ground()?.removeAttribute("data-swiping");
-        }
+        if (dropGesture()) dropTint();
         springTrack(at, at, null);
       }
       prevAt.current = at;
@@ -365,10 +397,13 @@ export function useSpaceSwipe(
     swipeOpened.current = false;
     const stillExists = spaceIds.includes(prevSpaceId.current);
     const how = fromSwipeOpen ? SPRINGS.swipe : stillExists ? SPRINGS.space : null;
+    // A click, shortcut or pick fades the tint the same way a swipe does; only a swipe already holds the old one.
+    if (how && !heldTint.current) holdGround(latest.current.tintOf(spaceIds.indexOf(prevSpaceId.current)));
     springTrack(wasDragging ? wasDragging.p : positionOf(), at, how);
-    if (wasDragging) settleTint(wasDragging, at, SPRINGS.space);
+    const settle = wasDragging ? SPRINGS.space : how;
+    if (settle) settleTint(at, settle);
     [prevSpaceId.current, prevAt.current] = [spaceId, at];
   }, [spaceId, at, count]);
 
-  return { cancel, clearTint };
+  return { cancel };
 }

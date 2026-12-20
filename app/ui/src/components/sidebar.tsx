@@ -128,6 +128,7 @@ export function SidebarProvider({
           className={cx("group/sidebar-wrapper sidebar-width-source flex h-full w-full overflow-clip", className)}
           {...props}
         >
+          <div aria-hidden className="ground-next" />
           {children}
         </div>
       </TooltipProvider>

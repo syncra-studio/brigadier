@@ -1935,8 +1935,11 @@
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
-  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat. */
-  &::before {
+  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat.
+     .ground-next is the next space's, faded in over it as a swipe goes (sidebar/swipe.ts): fading a layer costs a frame
+     nothing, where easing the ground's --tint restyles the whole window every frame. */
+  &::before,
+  & > .ground-next {
     content: "";
     position: absolute;
     inset: 0;
@@ -1949,7 +1952,11 @@
       color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
     );
   }
-  &[data-screen-hole]::before {
+  & > .ground-next {
+    opacity: 0;
+  }
+  &[data-screen-hole]::before,
+  &[data-screen-hole] > .ground-next {
     mask: var(--hole-bands);
   }
 }
