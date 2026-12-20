@@ -5282,6 +5282,8 @@ async function l2Drill() {
   startDaemon()
   const daemonLog = l2Watch()
   await sleep(1500)
+  // No model calls: the default jobs rank a real agent found on PATH ahead of the mock, so each is off here.
+  for (const a of ['claude', 'codex', 'opencode', 'antigravity']) cli(['settings', 'agent', a, 'off'])
   // Workers, who get no --opt, find the ledger in the data folder.
   fs.writeFileSync(`${DATA}/ledger`, '')
   const repo = gitRepo('l2')
