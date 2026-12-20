@@ -71,7 +71,7 @@ pub(super) fn start(
         Ok(())
     });
     if let Err(e) = added {
-        talk::stop(data, owner, &[wid.to_string()]);
+        talk::stop(data, owner, &[wid.to_string()], Vec::new());
         return Err(e);
     }
     Ok(wid.to_string())
@@ -164,7 +164,7 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
         Ok(live)
     });
     if let Ok((_, live)) = stopped {
-        talk::stop(data, owner, &live);
+        talk::stop(data, owner, &live, Vec::new());
     }
 }
 
