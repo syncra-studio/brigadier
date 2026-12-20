@@ -5,11 +5,21 @@ use brigadier_core::board;
 use brigadier_core::{self as core};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, Once};
+use std::time::{Duration, Instant};
 
-/// Each agent's newest call and words already on its line, by worker id.
-static SEEN: Mutex<BTreeMap<String, (String, String)>> = Mutex::new(BTreeMap::new());
+/// What an agent's line already says: its lead's folder, its running call, its words, and whether it works.
+#[derive(Default)]
+struct Seen {
+    dir: PathBuf,
+    call: String,
+    said: String,
+    works: bool,
+}
+/// By worker id.
+static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
+static TICK: Once = Once::new();
 const MAX: usize = 60;
 
 /// The daemon's pass over worker `id`'s changed row: its line on its lead's board, if it's on it.
@@ -30,8 +40,13 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     let line = {
         let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
         let last = seen.entry(id.into()).or_default();
-        let (called, spoke) = (last.0 != call, last.1 != said);
-        *last = (call.clone(), said.into());
+        let (called, spoke) = (last.call != call, last.said != said);
+        *last = Seen {
+            dir: dir.clone(),
+            call: call.clone(),
+            said: said.into(),
+            works: w["kind"] == "working",
+        };
         if spoke && !said.is_empty() {
             Some(sentence(said))
         } else if called && !call.is_empty() {
@@ -43,6 +58,7 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
             None
         }
     };
+    TICK.call_once(|| drop(std::thread::spawn(tick)));
     let Some(line) = line.filter(|l| !l.is_empty()) else {
         return;
     };
@@ -63,11 +79,75 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     });
 }
 
+/// A long step's line says how long it has run, every 10 s: the call it is on, else the part it thinks on.
+fn tick() {
+    let mut since: BTreeMap<String, (String, String, Instant)> = BTreeMap::new();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let on: Vec<(String, PathBuf, bool)> = (SEEN.lock())
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|(_, s)| s.works)
+            .map(|(id, s)| (id.clone(), s.dir.clone(), !s.call.is_empty()))
+            .collect();
+        since.retain(|id, _| on.iter().any(|(i, ..)| i == id));
+        for (id, dir, calls) in on {
+            let Some(b) = board::read(&dir) else {
+                continue;
+            };
+            let Some(a) = b.agent(&id).filter(|a| a.state == "working") else {
+                continue;
+            };
+            let f = b.frame(&a.frame);
+            if f.is_some_and(|f| f.state == "ready" && a.role == "designer") {
+                continue;
+            }
+            let at = (since.entry(id.clone()))
+                .or_insert_with(|| (a.line.clone(), a.line.clone(), Instant::now()));
+            if at.1 != a.line {
+                *at = (a.line.clone(), a.line.clone(), Instant::now());
+            }
+            let secs = at.2.elapsed().as_secs() / 10 * 10;
+            if secs == 0 {
+                continue;
+            }
+            let step = f.and_then(|f| f.step.as_deref());
+            let base = match (a.role.as_str(), step) {
+                _ if calls => at.0.clone(),
+                ("designer", Some(step)) => format!("Drawing {step}"),
+                ("designer", None) => "Planning its page".into(),
+                ("reviewer", _) => "Comparing the build".into(),
+                _ => "Building".into(),
+            };
+            let long = match secs {
+                0..60 => format!("{secs}s"),
+                _ => format!("{}m {}s", secs / 60, secs % 60),
+            };
+            let (was, line) = (a.line.clone(), format!("{base} · {long}"));
+            if line == was {
+                continue;
+            }
+            let wrote = board::update(&dir, |b| {
+                let a = b.agent_mut(&id).filter(|a| a.line == was).ok_or("")?;
+                a.line = line.clone();
+                Ok(())
+            });
+            if wrote.is_ok() {
+                at.1 = line;
+            }
+        }
+    }
+}
+
 /// A call as the board says it: what the agent said it does, else its kind and file.
 fn words(call: &Value) -> Option<String> {
     let s = |k: &str| call[k].as_str().unwrap_or("").trim();
     // The board's own commands set their agent's line themselves.
-    if s("input").contains("brigadier mockup") || s("command").contains("brigadier mockup") {
+    let own = |t: &str| {
+        let first = t.split_whitespace().next().unwrap_or("");
+        first.rsplit('/').next() == Some("brigadier") || t.contains("brigadier mockup")
+    };
+    if own(s("input")) || own(s("command")) {
         return None;
     }
     // A plain file name, never a frame folder, a glob or a piped command.
@@ -81,15 +161,17 @@ fn words(call: &Value) -> Option<String> {
             n.strip_prefix('f')
                 .is_some_and(|d| d.parse::<u32>().is_ok())
         };
-        match name.filter(|n| !n.is_empty() && !frame(n) && !n.contains(['*', '?'])) {
+        match name.filter(|n| !n.is_empty() && !frame(n) && !n.contains(['*', '?', '$', '{'])) {
             Some(n) => n.to_string(),
             None => "its files".into(),
         }
     };
     let line = match s("step") {
         "run" | "agent" if !s("description").is_empty() => s("description").to_string(),
+        "run" if s("command").contains("<<") => "Writing the code".into(),
         "run" => "Running a command".into(),
         "agent" => "Running a helper".into(),
+        "read" if s("input").ends_with(".png") => "Looking at a picture".into(),
         "read" => format!("Reading {}", file()),
         "edit" => format!("Editing {}", file()),
         "list" => format!("Looking through {}", file()),

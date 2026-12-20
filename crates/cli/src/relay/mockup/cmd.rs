@@ -116,7 +116,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
 }
 
 /// The caller's agent and frame on the board.
-fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
+pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
     (b.agent(me))
         .map(|a| (a.role.clone(), a.frame.clone()))
         .ok_or_else(|| "You aren't an agent on the Mockups board.".into())
@@ -235,7 +235,6 @@ fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, Str
     let b = board::read(dir).ok_or(NONE)?;
     let (_, frame) = mine(&b, me)?;
     live::planned(data, dir, &b, &frame, &names);
-    b.frame(&frame).map(live::changed);
     let n = names.len() as u32;
     as_agent(dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
@@ -251,27 +250,13 @@ fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, Str
     })
 }
 
-/// Err: the last step announced, or the sketch after the plan, left the page as it was.
-fn undrawn(dir: &Path, me: &str) -> Result<(), String> {
-    let b = board::read(dir).ok_or(NONE)?;
-    let (_, frame) = mine(&b, me)?;
-    let f = b.frame(&frame).ok_or("Your frame is gone.")?;
-    if live::changed(f) || f.of.is_none() || (f.step.is_none() && f.drawn > 0) {
-        return Ok(());
-    }
-    Err(match &f.step {
-        Some(step) => format!("Nothing on your page changed since you announced {step}. Draw it in its own edit first, then go on."),
-        None => "Your page is still the placeholders. Sketch the whole screen on it first, in one quick edit: plain boxes and the real words, before you read any code.".into(),
-    })
-}
-
 fn section(data: &Path, owner: &str, me: &str, name: Option<&str>) -> Result<String, String> {
     let name = name
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .ok_or("Name the section: `brigadier mockup section \"<section>\"`.")?;
     let dir = core::session_dir(data, owner);
-    undrawn(&dir, me)?;
+    live::undrawn(&dir, me)?;
     let (frame, said) = as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         if f.of.is_none() {
@@ -284,7 +269,7 @@ fn section(data: &Path, owner: &str, me: &str, name: Option<&str>) -> Result<Str
             (a.state, a.line) = ("working".into(), format!("Drawing {name}"));
         }
         let said = format!(
-            "Drawing {name} on the board: draw just it now, in edits of 60 lines or fewer, so it fills in as the user watches."
+            "Drawing {name} on the board: fill its box with its real words and rows now, then swap in the real components, one command per edit of 60 lines or fewer: the page stands still while you write."
         );
         Ok((frame.to_string(), said))
     })?;
@@ -415,7 +400,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         }
         _ => return Err(format!("A whole page in one step is refused. {PLAN}")),
     }
-    undrawn(&dir, me)?;
+    live::undrawn(&dir, me)?;
     if f.url.is_empty() {
         return Err(
             "Show your page first: `brigadier mockup page <localhost address or .html file>`."

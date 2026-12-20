@@ -1,6 +1,6 @@
 //! Build: the picked direction, an empty Built frame beside it, and the reviewed build's phase.
 
-use super::{cmd, gate, words};
+use super::{cmd, gate, live, words};
 use brigadier_core::board::{self, Board, El, Frame, GAP, Part, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -72,7 +72,7 @@ pub(super) fn pick(
         _ => "It is a new look.",
     };
     let line = format!(
-        "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}\n1. First, run `brigadier mockup building`: you join the board as its builder, and the user watches you there.\n2. Start the app's dev server with `brigadier preview`, and as soon as it answers run `brigadier mockup building <its localhost address of the screen>`: the board's Built frame shows it live as you build.\n3. Once the built screen runs, `brigadier mockup built <its address>`: a reviewer then compares it with the mockup and pins what differs on the board.",
+        "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}\n1. First, run `brigadier mockup building`: you join the board as its builder, and the user watches you there.\n2. Before you read any code: have the app's dev server up, the one that command names, else your own with `brigadier preview`, and run `brigadier mockup building <its localhost address of the screen>`. The board's Built frame shows it live as you build, so work in small edits that each leave the screen working.\n3. Once the built screen runs, `brigadier mockup built <its address>`: a reviewer then compares it with the mockup and pins what differs on the board.",
         f.name,
         picture.display()
     );
@@ -97,6 +97,7 @@ pub(super) fn building(
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     let dir = core::session_dir(data, owner);
+    let first = board::read(&dir).is_some_and(|b| b.agent(me).is_none());
     board::update(&dir, |b| {
         let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
         let fid =
@@ -121,6 +122,7 @@ pub(super) fn building(
     })?;
     Ok(match url {
         Some(u) => format!("The Built frame shows {u} live. Once the built screen runs, `brigadier mockup built <its address>`."),
+        None if first && live::build(data, owner, me) => "You're on the board as its builder. Brigadier is starting your app's dev server as your preview `web`, so start none of your own: `brigadier preview` has its address. It shows live in the Built frame; point the frame at the screen you build with `brigadier mockup building <its address>`.".into(),
         None => "You're on the board as its builder. As soon as your dev server answers, `brigadier mockup building <its address>`.".into(),
     })
 }
