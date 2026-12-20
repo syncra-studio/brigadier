@@ -228,7 +228,7 @@ pub(super) fn held_at_start(data: &Path, owner: &str, wid: &str, reply: &Value) 
 }
 
 /// A held agent's line, with its reset when known.
-fn waits(resets: Option<u64>) -> String {
+pub(super) fn waits(resets: Option<u64>) -> String {
     match resets {
         Some(at) => format!(
             "Waiting for a usage limit · resets {}",

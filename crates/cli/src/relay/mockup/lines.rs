@@ -1,10 +1,10 @@
 //! Each board agent's line as it works, from its first second: its own words, else its newest call, the
 //! board's own commands saying theirs.
 
-use brigadier_core::board::{self, Agent};
+use brigadier_core::board::{self, Agent, Board};
 use brigadier_core::{self as core};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ struct Seen {
 }
 /// By worker id.
 static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
+/// Lead sessions with a board that were working on the last pass.
+static LEAD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 static TICK: Once = Once::new();
 const MAX: usize = 60;
 
@@ -31,9 +33,14 @@ fn ended(a: &Agent) -> bool {
     }
 }
 
-/// The daemon's pass over worker `id`'s changed row: its line on its lead's board, if it's on it.
+/// The daemon's pass over session `id`'s changed row: a worker's line (or a held builder) on its
+/// lead's board, or a lead's ended turn settling findings it took over.
 pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     let w = &row["worker"];
+    if w.is_null() {
+        lead(data, id, row);
+        return;
+    }
     let Some(parent) = w["parent"].as_str() else {
         return;
     };
@@ -41,6 +48,7 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     if !board::path(&dir).exists() {
         return;
     }
+    held_builder(data, &dir, parent, id, row, w);
     let now = &w["now"];
     // A call's file comes after its start: its line then says it.
     let call = (now["id"].as_str()).map(|c| format!("{c} {}", now["input"].as_str().unwrap_or("")));
@@ -80,6 +88,129 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
             .filter(|a| a.line != line)
             .ok_or("")?;
         (a.state, a.line) = ("working".into(), line.clone());
+        Ok(())
+    });
+}
+
+/// Whether a lead session's turn is active (or waiting on an in-turn answer).
+fn lead_works(row: &Value) -> bool {
+    matches!(
+        row["state"].as_str(),
+        Some(
+            "working"
+                | "logged"
+                | "starting"
+                | "no_turn_started"
+                | "silent"
+                | "retrying"
+                | "checking"
+                | "stalled"
+                | "asking"
+                | "reconnecting"
+                | "unresponsive"
+                | "waiting_answer"
+        )
+    )
+}
+
+/// A lead fixing a finding itself (no builder reachable) that ends without `resolve`: once its turn
+/// leaves a working state, reopen any finding still in `working` if no builder is active.
+fn lead(data: &Path, id: &str, row: &Value) {
+    let dir = core::session_dir(data, id);
+    if !board::path(&dir).exists() {
+        return;
+    }
+    let now = lead_works(row);
+    let was = {
+        let mut lead = LEAD.lock().unwrap_or_else(|e| e.into_inner());
+        if now {
+            lead.insert(id.into());
+            false
+        } else {
+            lead.remove(id)
+        }
+    };
+    if !was {
+        return;
+    }
+    let stale = |b: &Board| {
+        let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
+        let builder = (b.agents.iter()).any(|a| {
+            a.role == "builder" && a.id != id && matches!(a.state.as_str(), "working" | "waiting")
+        });
+        fixing && !builder
+    };
+    if !board::read(&dir).is_some_and(|b| stale(&b)) {
+        return;
+    }
+    let _ = board::update(&dir, |b| {
+        if !stale(b) {
+            return Err(String::new());
+        }
+        for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
+            p.state = "open".into();
+        }
+        super::build::reviewed(b);
+        Ok(())
+    });
+}
+
+/// A builder started by the lead (`brigadier start`) isn't on the board until `brigadier mockup
+/// building`: if a usage limit holds it before its first turn, put it on the Built frame as waiting
+/// instead of leaving the board on Starting.
+fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w: &Value) {
+    let kind = w["kind"].as_str().unwrap_or("");
+    if !matches!(kind, "limit" | "needsYou") {
+        return;
+    }
+    let Some(brief) = w["brief"]
+        .as_str()
+        .filter(|b| b.contains("mockup from the Mockups board"))
+    else {
+        return;
+    };
+    let resets = if kind == "limit" {
+        w["due"]
+            .as_u64()
+            .filter(|&d| d > 0)
+            .or_else(|| row["resets"].as_u64().filter(|&d| d > 0))
+    } else if row["state"] == "waiting_answer" {
+        let Some(r) = crate::workers::record(data, parent, id)
+            .filter(|r| r.state == "held" && !r.hold.is_null() && r.hold["retry"] != true)
+        else {
+            return;
+        };
+        r.hold["resets"].as_u64().filter(|&d| d > 0)
+    } else {
+        return;
+    };
+    let target = |b: &Board| -> Option<String> {
+        if b.phase != "building" || b.agent(id).is_some() {
+            return None;
+        }
+        let picked = b.frame(b.picked.as_deref()?)?;
+        if !super::build::brief_for(brief, &picked.name) {
+            return None;
+        }
+        let built = (b.frames.iter().rev()).find(|f| f.kind == "built" && f.state == "drawing")?;
+        let has_builder = (b.agents.iter()).any(|a| {
+            a.frame == built.id
+                && a.role == "builder"
+                && matches!(a.state.as_str(), "working" | "idle" | "waiting")
+        });
+        (!has_builder).then(|| built.id.clone())
+    };
+    if board::read(dir).and_then(|b| target(&b)).is_none() {
+        return;
+    }
+    let model = w["model"].as_str().unwrap_or("");
+    let line = super::designers::waits(resets);
+    let _ = board::update(dir, |b| {
+        let fid = target(b).ok_or("")?;
+        b.add_agent(id, "builder", &fid, "Builder", model);
+        if let Some(a) = b.agent_mut(id) {
+            (a.state, a.line) = ("waiting".into(), line.clone());
+        }
         Ok(())
     });
 }

@@ -74,9 +74,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if b.picked.is_some() {
                     return Err("A direction is picked: the level only changes how they're drawn.".into());
                 }
-                if level == b.level {
-                    return Ok(Then::Nothing);
-                }
                 // Set with the first ask, then only between rounds: never under a designer mid-drawing.
                 if b.phase == "designing" {
                     return Err("The designers are still drawing: change it when they finish.".into());
@@ -250,13 +247,15 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     }
                     ("built", "stopped") if b.phase == "building" => {
                         match b.on(&frame, "builder").map(|a| a.id.clone()) {
-                            // The lead built it itself, or its builder never joined: the lead goes on.
-                            Some(w) if w != b.session => (Some(w), talk::go_on("builder")),
+                            // The lead built it itself, or its builder never ran: the lead goes on.
+                            Some(w) if w != b.session && ran(&w) => {
+                                (Some(w), talk::go_on("builder"))
+                            }
                             w => {
                                 let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).ok_or_else(gone)?;
                                 let line = match w {
-                                    Some(_) => talk::go_on("builder"),
-                                    None => super::build::order(picked, None, &dir),
+                                    Some(ref id) if id == &b.session => talk::go_on("builder"),
+                                    _ => super::build::order(picked, None, &dir),
                                 };
                                 let said = format!("Continue building {}", picked.name);
                                 let f = b.frame_mut(&frame).ok_or_else(gone)?;
