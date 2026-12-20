@@ -276,10 +276,10 @@ impl super::Pr {
     }
 }
 
-/// A project's supported repositories (`owner/name` on github.com, `host/path` on other hosts),
-/// as the Pull Requests page's Project menu scopes its search [D243, D1030].
-/// Read from each checkout's remote, as `pr()` needs a branch and a detached HEAD would read as none.
-pub fn project_repos(data: &Path, id: &str) -> Vec<String> {
+/// A project's supported repositories (`owner/name` on github.com, `host/path` on other hosts)
+/// and their host kinds (`"github"`, `"gitlab"`, `"bitbucket"`), read once from each checkout's
+/// remote [D243, D1030].
+fn project_scope(data: &Path, id: &str) -> (Vec<String>, Vec<String>) {
     let found: Vec<(Checkout, Repo)> = match crate::projects::get(data, id) {
         Ok(p) if p.kind == crate::folder::KIND => homes(data, &p),
         _ => (git::checkout(data, &Target::Project(id)).ok())
@@ -287,16 +287,30 @@ pub fn project_repos(data: &Path, id: &str) -> Vec<String> {
             .into_iter()
             .collect(),
     };
-    (found.into_iter().map(|(_, r)| r))
-        .filter(|r| r.supports_prs())
-        .map(|r| {
-            if r.kind == Kind::GitHub && r.host == HOST {
-                r.path
-            } else {
-                r.key()
-            }
-        })
-        .collect()
+    let (mut repos, mut hosts) = (Vec::new(), Vec::new());
+    for (_, r) in found {
+        if !r.supports_prs() {
+            continue;
+        }
+        let host = r.name().to_ascii_lowercase();
+        if !hosts.contains(&host) {
+            hosts.push(host);
+        }
+        let repo = if r.kind == Kind::GitHub && r.host == HOST {
+            r.path
+        } else {
+            r.key()
+        };
+        repos.push(repo);
+    }
+    (repos, hosts)
+}
+
+/// A project's supported repositories (`owner/name` on github.com, `host/path` on other hosts),
+/// as the Pull Requests page's Project menu scopes its search [D243, D1030].
+/// Read from each checkout's remote, as `pr()` needs a branch and a detached HEAD would read as none.
+pub fn project_repos(data: &Path, id: &str) -> Vec<String> {
+    project_scope(data, id).0
 }
 
 /// The Pull Requests page's Project and Account menus [D243, D1030]: accounts and each project's
@@ -315,8 +329,8 @@ pub fn scopes(data: &Path) -> io::Result<Value> {
                     let Some(p) = list.get(i) else {
                         break;
                     };
-                    let entry =
-                        json!({"id": p.id, "name": p.name, "repos": project_repos(data, &p.id)});
+                    let (repos, hosts) = project_scope(data, &p.id);
+                    let entry = json!({"id": p.id, "name": p.name, "repos": repos, "hosts": hosts});
                     results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(entry);
                 }
             });

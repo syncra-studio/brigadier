@@ -35,23 +35,16 @@ export function normalizePullStates(states?: readonly PullState[]): PullState[] 
 
 export type PullHostKind = "github" | "gitlab" | "bitbucket";
 
-/** Infers a repo's host kind from `project_repos`'s string (`owner/name` on github.com, `host/path` elsewhere). */
-export function pullHostKind(repo: string): PullHostKind | null {
-  const first = repo.split("/")[0]?.toLowerCase() ?? "";
-  if (!first) return null;
-  if (!first.includes(".") && !first.includes(":")) return "github";
-  if (first === "github.com" || first.endsWith(".ghe.com") || first.includes("github")) return "github";
-  if (first === "gitlab.com" || first.includes("gitlab")) return "gitlab";
-  if (first === "bitbucket.org" || first.includes("bitbucket")) return "bitbucket";
-  return null;
-}
+const PULL_HOSTS = new Set<string>(["github", "gitlab", "bitbucket"]);
 
-/** Which known git hosts `repos` span; empty when unknown or unscoped. */
-export function pullHosts(repos: readonly string[]): Set<PullHostKind> {
+/** Which known git hosts `projects` span, as reported by Rust's `host @ scopes`; empty when unknown or unscoped. */
+export function pullHosts(projects: readonly { hosts?: readonly string[] }[]): Set<PullHostKind> {
   const hosts = new Set<PullHostKind>();
-  for (const repo of repos) {
-    const kind = pullHostKind(repo);
-    if (kind) hosts.add(kind);
+  for (const project of projects) {
+    for (const host of project.hosts ?? []) {
+      const kind = host.toLowerCase();
+      if (PULL_HOSTS.has(kind)) hosts.add(kind as PullHostKind);
+    }
   }
   return hosts;
 }
