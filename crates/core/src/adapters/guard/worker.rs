@@ -97,6 +97,16 @@ pub fn refused(
     })
 }
 
+/// The folders the worker of session `session` mustn't change that hold none of its own, for a
+/// rule that can't carve its own out (Claude's deny rules).
+pub fn fenced(session: &Path) -> Vec<PathBuf> {
+    let Some(b) = bounds(session, None) else {
+        return vec![];
+    };
+    let mine = |o: &PathBuf| b.own.iter().any(|w| w.starts_with(o));
+    b.others.into_iter().filter(|o| !mine(o)).collect()
+}
+
 fn bounds(session: &Path, cwd: Option<&Path>) -> Option<Bounds> {
     let link: Value =
         serde_json::from_slice(&std::fs::read(session.join("worker.json")).ok()?).ok()?;
