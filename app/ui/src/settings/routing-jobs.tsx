@@ -66,7 +66,7 @@ export function Jobs({
   draft: Job | null;
   onEditing: (id: string | null) => void;
   onDraft: (job: Job | null) => void;
-  onSave: (jobs: Job[], target: string, optimistic?: boolean) => Promise<boolean>;
+  onSave: (apply: (jobs: Job[]) => Job[], target: string, optimistic?: boolean) => Promise<boolean>;
   onReview: (on: boolean) => Promise<boolean>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -86,31 +86,43 @@ export function Jobs({
     .map((group) => ({ ...group, models: group.models.filter((model) => model.draws) }))
     .filter((group) => !group.unavailable && group.models.length > 0);
 
-  const put = (id: string, next: Job, optimistic = true) =>
-    onSave(jobs.map((job) => (job.id === id ? next : job)), id, optimistic);
+  const patchJob = (id: string, update: (job: Job) => Job, optimistic = true) =>
+    onSave((cur) => cur.map((job) => (job.id === id ? update(job) : job)), id, optimistic);
 
   const moveWork = (id: string, to: number) => {
     const from = workJobs.findIndex((job) => job.id === id);
     if (from < 0 || from === to) return;
-    const reordered = [...workJobs];
-    const [moved] = reordered.splice(from, 1);
-    if (!moved) return;
-    reordered.splice(to, 0, moved);
-    void onSave([...reordered, ...systemJobs], "work");
+    void onSave((cur) => {
+      const work = cur.filter((job) => !isSystemJob(job));
+      const system = cur.filter(isSystemJob);
+      const idx = work.findIndex((job) => job.id === id);
+      if (idx < 0 || idx === to) return cur;
+      const [moved] = work.splice(idx, 1);
+      if (!moved) return cur;
+      work.splice(Math.min(to, work.length), 0, moved);
+      return [...work, ...system];
+    }, "work");
   };
 
   const add = async (job: Job) => {
     if (busy) return;
     setBusy(true);
-    const ok = await onSave([...workJobs, job, ...systemJobs], "draft", false);
+    const ok = await onSave((cur) => [...cur.filter((each) => !isSystemJob(each)), job, ...cur.filter(isSystemJob)], "draft", false);
     setBusy(false);
     if (ok) onDraft(null);
   };
 
-  const saveEdit = async (id: string, next: Job) => {
+  const saveEdit = async (id: string, next: Job, instructionsOnly = false) => {
     if (busy) return;
     setBusy(true);
-    const ok = await put(id, next, false);
+    const ok = await patchJob(
+      id,
+      (cur) =>
+        instructionsOnly
+          ? { ...cur, instructions: next.instructions }
+          : { ...cur, name: next.name, for: next.for, instructions: next.instructions },
+      false,
+    );
     setBusy(false);
     if (ok) onEditing(null);
   };
@@ -119,7 +131,7 @@ export function Jobs({
     if (!confirmDelete || busy) return;
     setBusy(true);
     const victim = confirmDelete;
-    const ok = await onSave(jobs.filter((job) => job.id !== victim.id), victim.id, false);
+    const ok = await onSave((cur) => cur.filter((job) => job.id !== victim.id), victim.id, false);
     setBusy(false);
     if (ok) {
       if (editing === victim.id) onEditing(null);
@@ -180,7 +192,7 @@ export function Jobs({
                 onCommit={(next) => void saveEdit(job.id, next)}
                 onCancel={() => onEditing(null)}
                 onDelete={() => setConfirmDelete(job)}
-                onEntries={(entries) => void put(job.id, { ...job, entries })}
+                onEntries={(entries) => void patchJob(job.id, (cur) => ({ ...cur, entries }))}
               />
             ))}
           </DragDropProvider>
@@ -278,7 +290,7 @@ export function Jobs({
                       instructionsOnly
                       error={systemError}
                       busy={busy}
-                      onCommit={(next) => void saveEdit(job.id, next)}
+                      onCommit={(next) => void saveEdit(job.id, next, true)}
                       onCancel={() => onEditing(null)}
                     />
                   ) : (
@@ -310,7 +322,7 @@ export function Jobs({
                     emptyHint={isImages ? "No enabled agent currently offers an image-generating model. Enable one in Providers." : undefined}
                     states={now?.[job.name]?.entries}
                     groups={isImages ? drawing : groups}
-                    onSave={(entries) => void put(job.id, { ...job, entries })}
+                    onSave={(entries) => void patchJob(job.id, (cur) => ({ ...cur, entries }))}
                   />
                 </div>
               </JobBlock>

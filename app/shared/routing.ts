@@ -142,6 +142,7 @@ export const FIXED_JOBS: Readonly<Record<string, string>> = {
 };
 
 /** Whether `job` is a built-in job whose name cannot be changed or deleted. */
-export const fixedReason = (job: Pick<Job, "id" | "name">): string | undefined =>
-  (Object.hasOwn(FIXED_JOBS, job.id) ? FIXED_JOBS[job.id] : undefined) ??
-  (Object.hasOwn(FIXED_JOBS, job.name) ? FIXED_JOBS[job.name] : undefined);
+export const fixedReason = (job: Pick<Job, "id" | "name">): string | undefined => {
+  const key = (job.id ?? "").trim() || job.name;
+  return Object.hasOwn(FIXED_JOBS, key) ? FIXED_JOBS[key] : undefined;
+};
