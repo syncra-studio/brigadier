@@ -14,7 +14,8 @@ mod state;
 use self::keep::{
     clear_dir_caches, is_recent_closed, note_closed_state, record_started, take_started,
 };
-use self::state::{dedup_key, key_for_repo, row_key_for_repo, same_scope, scope_key};
+use self::state::{dedup_key, scope_key};
+pub(super) use self::state::{key_for_repo, row_key_for_repo, row_ref, same_scope};
 use super::cache::waits;
 pub(super) use super::row::checks_of;
 use super::touched::touched;
@@ -53,7 +54,7 @@ impl Pr {
         }
         let was = kept(&self.dir);
         let found = self.touched();
-        let attached = super::create::attached(&self.dir);
+        let attached = super::create::attached_for(&self.dir, repo, self.chat(), &was);
         if !self.has_watch_work(&was, repo, &found, &attached) && !self.is_published() {
             return self.sync_moved_head(&was, repo);
         }
@@ -140,11 +141,12 @@ impl Pr {
                     .into_iter()
                     .filter_map(|k| key_for_repo(k, repo, self.chat())),
             )
-            .chain(
-                super::create::attached(&self.dir)
-                    .into_iter()
-                    .filter_map(|k| key_for_repo(k, repo, self.chat())),
-            )
+            .chain(super::create::attached_for(
+                &self.dir,
+                repo,
+                self.chat(),
+                &old_kept,
+            ))
             .collect();
         let now = now_ms();
         let reusable = |k: &Key| -> Option<&Value> {

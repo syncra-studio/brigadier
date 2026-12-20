@@ -3,7 +3,7 @@
 mod checks;
 
 use super::bitbucket_auth::{BbAuth, api_json, credential, no_bb};
-use super::prs::{Key, kept, mark, sort};
+use super::prs::{Key, kept, key_for_repo, mark, row_key_for_repo, same_scope, sort};
 use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo};
 use crate::adapters::{encode, iso_ms};
@@ -146,38 +146,34 @@ pub(super) fn read_branch_and_touched(
     let auth = credential(&pr.data, &repo.host, pr.account.as_deref()).ok_or_else(no_bb)?;
     let old = kept(&pr.dir);
     let chat = pr.branch.is_empty();
-    let web = format!("https://{}/", repo.host);
-    let old_rows: Vec<&Value> = old["prs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| !chat || p["url"].as_str().is_some_and(|u| u.starts_with(&web)))
-        .collect();
+    let scoped = same_scope(&old, repo, chat);
+    let old_rows: Vec<(Key, &Value)> = if scoped || chat {
+        old["prs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| scoped || p["url"].as_str().and_then(super::split_pr_url).is_some())
+            .filter_map(|p| row_key_for_repo(p, repo, chat).map(|k| (k, p)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let numbers: BTreeSet<Key> = old_rows
         .iter()
-        .filter(|p| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
-        .map(|p| {
-            (
-                p["repo"].as_str().map(str::to_ascii_lowercase),
-                p["number"].as_u64().unwrap_or(0),
-            )
-        })
+        .filter(|(_, p)| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
+        .map(|(k, _)| k.clone())
         .chain(
             found
                 .into_iter()
-                .map(|(r, n)| (r.map(|s| s.to_ascii_lowercase()), n)),
+                .filter_map(|k| key_for_repo(k, repo, chat)),
         )
-        .chain(super::create::attached(&pr.dir))
-        .filter(|(_, n)| *n > 0)
+        .chain(super::create::attached_for(&pr.dir, repo, chat, &old))
         .collect();
     let merged_was = |k: &Key| {
-        old_rows.iter().find(|p| {
-            (
-                p["repo"].as_str().map(str::to_ascii_lowercase),
-                p["number"].as_u64().unwrap_or(0),
-            ) == *k
-                && p["state"] == "merged"
-        })
+        old_rows
+            .iter()
+            .find(|(ok, p)| ok == k && p["state"] == "merged")
+            .map(|(_, p)| *p)
     };
 
     let (open_prs, merged_prs, mut missed) = if chat {
@@ -300,7 +296,7 @@ pub(super) fn read_branch_and_touched(
     let mut rows: Vec<Value> = Vec::new();
     for k in numbers.iter().rev() {
         if let Some(was) = merged_was(k) {
-            rows.push((*was).clone());
+            rows.push(was.clone());
             continue;
         }
         if let Some((_, res)) = fetched.iter().find(|(fk, _)| fk == k) {
@@ -313,14 +309,9 @@ pub(super) fn read_branch_and_touched(
                     raw_items.push((target, val.clone()));
                 }
                 Err(why) => {
-                    let was = old_rows.iter().find(|p| {
-                        (
-                            p["repo"].as_str().map(str::to_ascii_lowercase),
-                            p["number"].as_u64().unwrap_or(0),
-                        ) == *k
-                    });
+                    let was = old_rows.iter().find(|(ok, _)| ok == k).map(|(_, p)| *p);
                     if let Some(was) = was {
-                        rows.push((*was).clone());
+                        rows.push(was.clone());
                         missed.get_or_insert_with(|| why.clone());
                     }
                 }
@@ -363,16 +354,10 @@ pub(super) fn read_branch_and_touched(
         }
     }
     for p in &mut rows {
-        let pk = (
-            p["repo"].as_str().map(str::to_ascii_lowercase),
-            p["number"].as_u64().unwrap_or(0),
-        );
-        let was = old_rows.iter().find(|o| {
-            (
-                o["repo"].as_str().map(str::to_ascii_lowercase),
-                o["number"].as_u64().unwrap_or(0),
-            ) == pk
-        });
+        let pk = row_key_for_repo(p, repo, chat);
+        let was = pk
+            .as_ref()
+            .and_then(|pk| old_rows.iter().find(|(ok, _)| ok == pk).map(|(_, o)| *o));
         if let Some(was) = was {
             carry_checks(p, was);
         }

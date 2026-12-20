@@ -31,7 +31,7 @@ pub(super) fn scope_key(repo: &Repo, chat: bool) -> String {
 }
 
 /// Whether `kept` was written for `repo`'s scope (legacy files without `repo` are checked by URL).
-pub(super) fn same_scope(kept: &Value, repo: &Repo, chat: bool) -> bool {
+pub(in super::super) fn same_scope(kept: &Value, repo: &Repo, chat: bool) -> bool {
     // Older folder reads tagged the whole list with one host. Match each PR by URL instead.
     if chat && kept["branch"] == "" {
         return true;
@@ -54,7 +54,7 @@ pub(super) fn same_scope(kept: &Value, repo: &Repo, chat: bool) -> bool {
 }
 
 /// Normalizes a PR key for `repo`'s host and repository; drops invalid or cross-host keys.
-pub(super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -> Option<Key> {
+pub(in super::super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -> Option<Key> {
     if n == 0 {
         return None;
     }
@@ -85,7 +85,7 @@ pub(super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -> Option<K
 
 /// Extracts `row`'s normalized key under `repo`, rejecting cross-host rows and stale own-repo rows
 /// whose URL points at a different repository after a remote change.
-pub(super) fn row_key_for_repo(row: &Value, repo: &Repo, chat: bool) -> Option<Key> {
+pub(in super::super) fn row_key_for_repo(row: &Value, repo: &Repo, chat: bool) -> Option<Key> {
     if let Some((host, path, tail)) = row["url"].as_str().and_then(split_pr_url) {
         if !host.eq_ignore_ascii_case(&repo.host) {
             return None;
@@ -109,7 +109,7 @@ pub(super) fn row_key_for_repo(row: &Value, repo: &Repo, chat: bool) -> Option<K
 }
 
 /// Canonical lowercase `host/owner/name#n` identity for a PR row.
-pub(super) fn row_ref(row: &Value, fallback: Option<&Repo>) -> Option<String> {
+pub(in super::super) fn row_ref(row: &Value, fallback: Option<&Repo>) -> Option<String> {
     if let Some(r) = row["url"].as_str().and_then(ref_of) {
         return Some(r.to_ascii_lowercase());
     }
