@@ -139,7 +139,8 @@ pub(crate) fn ours(
         };
         let shown = retry.as_ref().is_some_and(|r| r.ask.is_some());
         let wid_ = if shown { "" } else { wid.as_str() };
-        let authors = review.as_ref().map(|r| r.authors.as_slice());
+        let board = flags("authors").and_then(|a| serde_json::from_str::<Vec<Value>>(&a).ok());
+        let authors = (review.as_ref().map(|r| r.authors.as_slice())).or(board.as_deref());
         let mut p = routing::resolve(data, me, &parent, &f, &picked, wid_, authors)?;
         if let Some(rt) = &retry {
             rt.apply(&mut p);
