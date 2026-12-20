@@ -38,8 +38,8 @@ pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
 pub(crate) use line::{live as live_line, now as review_now};
 pub(crate) use plan::{plan_gone, plan_held};
-pub(crate) use stale::is_fix;
 use stale::fix_turns;
+pub(crate) use stale::is_fix;
 pub(crate) use task::{elsewhere, plan};
 
 use super::{Link, git, link, records, refuse, result, write_json};
@@ -89,9 +89,10 @@ pub(super) fn same_turn(f: &Fold, recorded: Option<&str>, turn: &str) -> bool {
 /// Whether the turn a worker's limit cut, `f`'s last, was its review's fix turn, reported already:
 /// it isn't carried on, a message sent since goes next [D3026].
 pub(crate) fn fix_ended(l: &Link, f: &brigadier_core::fold::Fold) -> bool {
-    let cut = f.last.as_ref().and_then(|t| {
-        t[if t["origin"] == "agent" { "of" } else { "cid" }].as_str()
-    });
+    let cut = f
+        .last
+        .as_ref()
+        .and_then(|t| t[if t["origin"] == "agent" { "of" } else { "cid" }].as_str());
     l.review["state"] == "done" && cut.is_some_and(|c| is_fix(&l.review, f, c))
 }
 

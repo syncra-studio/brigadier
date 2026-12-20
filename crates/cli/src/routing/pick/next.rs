@@ -95,8 +95,13 @@ pub(crate) fn next(
             .filter(|e| !(e["agent"] == backend.as_str() && e["model"] == now.as_str()))
             .map(|e| (e, false)),
     );
-    let mut blocked: Vec<(&'static dyn adapters::Adapter, String, Option<String>, Value, bool)> =
-        vec![];
+    let mut blocked: Vec<(
+        &'static dyn adapters::Adapter,
+        String,
+        Option<String>,
+        Value,
+        bool,
+    )> = vec![];
     for (e, same) in tries {
         let (a, id) = (str_of(&e, "agent"), str_of(&e, "model"));
         let Ok(m) = allowed(data, &groups, &rules, a, id) else {
@@ -258,9 +263,9 @@ pub(crate) fn next(
         )
     } else if blocked_agent {
         let why = match &job {
-            Some(j) => format!(
-                "Automatic provider switching is off; {provider} in {j} is at its limit"
-            ),
+            Some(j) => {
+                format!("Automatic provider switching is off; {provider} in {j} is at its limit")
+            }
             None => format!(
                 "Automatic provider switching is off; {} is at its limit",
                 out[0]

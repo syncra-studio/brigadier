@@ -58,7 +58,8 @@ pub(super) fn other(
 /// [D2028, D342]: "Use ‹the first model with room in another job›" and "Wait until ‹reset›", only
 /// Wait with none [D388 Q7]. The parent keeps working; only the user settles it.
 pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
-    if core::fold(&core::session_dir(data, wid), true)?.fold.hold.is_some() {
+    let dir = core::session_dir(data, wid);
+    if core::fold(&dir, true)?.fold.hold.is_some() {
         return Ok(());
     }
     if let Some(at) = hold["resets"].as_u64().filter(|_| hold["wait"] == true) {
@@ -257,9 +258,17 @@ pub(crate) fn stops(r: &workers::Record, by: &str) -> bool {
 /// A stopped worker's hold card goes, by its id as its own answer's does, its wait with it. One
 /// the user ended before it ever ran has no turn to report: this is its one result [D364].
 pub(crate) fn stopped(data: &Path, wid: &str, by: &str) {
-    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else { return };
-    let Some(hold) = f.hold.filter(|_| by == "user") else { return };
-    let choice = if hold["retry"] == true { "Stop here" } else { "Stop" };
+    let Ok(f) = core::fold(&core::session_dir(data, wid), true).map(|f| f.fold) else {
+        return;
+    };
+    let Some(hold) = f.hold.filter(|_| by == "user") else {
+        return;
+    };
+    let choice = if hold["retry"] == true {
+        "Stop here"
+    } else {
+        "Stop"
+    };
     let note = json!({"event": "hold", "phase": "answered", "id": hold["id"], "choice": choice});
     let _ = owner::call(data, wid, json!({"op": "note", "data": note}));
     if f.cids.is_empty() {
@@ -321,9 +330,8 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             let _one = lock(data)?;
             let groups = groups(data, Some(wid));
             let rules = table(data, &groups)["rules"].clone();
-            let m = model_of(&groups, &backend, str_of(e, "model"))
-                .cloned()
-                .unwrap_or_default();
+            let id = str_of(e, "model");
+            let m = model_of(&groups, &backend, id).cloned().unwrap_or_default();
             // The card's effort within the user's rules, as any pick's [D338].
             let rules = rules.as_array().map_or(&[][..], Vec::as_slice);
             let (effort, capped) = match effort_of(rules, &backend, &m, e["effort"].as_str()) {
@@ -331,16 +339,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
                 Err(why) => return Ok(json!({"ok": false, "error": "invalid", "message": why})),
             };
             let base = account_for(data, &parent, &pf, &backend);
-            let placed = place(
-                data,
-                a,
-                str_of(e, "model"),
-                &base,
-                &spec.cwd,
-                wid,
-                &[],
-                true,
-            );
+            let placed = place(data, a, id, &base, &spec.cwd, wid, &[], true);
             if let (Err(at), Some(card)) = (&placed, card) {
                 let t = table(data, &groups);
                 let job = card["job"].as_str();
@@ -421,7 +420,8 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             // Only what this Use just placed: a wait goes on where it was, already told.
             let why = entry.and(ran["fell_back"].as_str()).map(String::from);
             set_ran(data, wid, ran)?;
-            accounts::told(data, wid, why.as_deref(), &format!("moved:{}", log::now_ms()))?;
+            let key = format!("moved:{}", log::now_ms());
+            accounts::told(data, wid, why.as_deref(), &key)?;
         }
         return Ok(reply);
     }
