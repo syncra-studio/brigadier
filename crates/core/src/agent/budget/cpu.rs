@@ -12,11 +12,11 @@ fn is_rust_comm(comm: &[u8]) -> bool {
     matches!(comm, b"rustc" | b"clippy-driver" | b"miri" | b"rustdoc")
 }
 
-/// Returns `(non_rust_cores, any_rustc_alive)` over `elapsed` since the previous snapshot.
+/// Returns active non-Rust CPU usage in cores over `elapsed` since the previous snapshot.
 pub(super) fn sample_non_rust_cpu(
     prev: &mut HashMap<(i32, u64), u64>,
     elapsed: Duration,
-) -> (f64, bool) {
+) -> f64 {
     let procs = sample_procs();
     let rust_pids: HashSet<i32> = procs.iter().filter(|p| p.4).map(|p| p.0).collect();
     let me = std::process::id() as i32;
@@ -36,7 +36,7 @@ pub(super) fn sample_non_rust_cpu(
         }
     }
     *prev = next;
-    (non_rust, !rust_pids.is_empty())
+    non_rust
 }
 
 #[cfg(target_os = "macos")]

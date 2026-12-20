@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(500);
 const CPU_SAMPLE: Duration = Duration::from_secs(1);
-/// Grace before reissuing a token missing with no live wrappers or rustc (avoids racing a brand-new
+/// Grace before reissuing a token missing with no live wrappers (avoids racing a brand-new
 /// wrapper between its FIFO read and `t<idx>` lock).
 const IDLE_LEAK_GRACE: Duration = Duration::from_secs(1);
 /// Safety net for a codegen token leaked by a killed rustc while another build keeps running.
@@ -70,9 +70,8 @@ struct Pool {
     held_back: Vec<usize>,
     unseen_since: Vec<Option<Instant>>,
     cpu_prev: HashMap<(i32, u64), u64>,
-    cpu_at: Instant,
+    cpu_at: Option<Instant>,
     want_hold: usize,
-    any_rustc: bool,
     last_state: Option<(usize, usize, usize)>,
 }
 
@@ -88,9 +87,7 @@ impl Pool {
         };
         let total = cores();
         ensure_token_files(&dir, total);
-        let fifo = ensure_fifo(&dir.join("fifo"))?;
-        let mut cpu_prev = HashMap::new();
-        let (_, any_rustc) = sample_non_rust_cpu(&mut cpu_prev, Duration::from_secs(1));
+        let (fifo, created) = ensure_fifo(&dir.join("fifo"))?;
         let mut pool = Self {
             dir,
             total,
@@ -98,32 +95,71 @@ impl Pool {
             fifo,
             held_back: Vec::new(),
             unseen_since: vec![None; total],
-            cpu_prev,
-            cpu_at: Instant::now(),
+            cpu_prev: HashMap::new(),
+            cpu_at: None,
             want_hold: 0,
-            any_rustc,
             last_state: None,
         };
-        pool.initial_fill();
+        pool.initial_fill(created);
         Ok(Some(pool))
     }
 
-    fn initial_fill(&mut self) {
-        let mut in_fifo = drain_fifo(&self.fifo, self.total);
-        for (idx, present) in in_fifo.iter_mut().enumerate().take(self.total) {
-            if *present {
-                continue;
+    fn reset_idle(&mut self) {
+        self.want_hold = 0;
+        self.cpu_prev.clear();
+        self.cpu_at = None;
+    }
+
+    fn initial_fill(&mut self, created: bool) {
+        self.held_back.clear();
+        self.unseen_since.fill(None);
+        self.reset_idle();
+        let mut in_fifo = if created {
+            [true; MAX_TOKENS]
+        } else {
+            drain_fifo(&self.fifo, self.total)
+        };
+        if !created {
+            let empty_fifo = !in_fifo[..self.total].contains(&true);
+            let mut wrapper_locked = 0usize;
+            let mut clean_missing = [false; MAX_TOKENS];
+            for idx in 0..self.total {
+                if in_fifo[idx] {
+                    continue;
+                }
+                match check_token_file(&self.dir, idx) {
+                    TokenFile::Locked => wrapper_locked += 1,
+                    TokenFile::Leaked => in_fifo[idx] = true,
+                    TokenFile::Clean => clean_missing[idx] = true,
+                }
             }
-            match check_token_file(&self.dir, idx) {
-                TokenFile::Locked => {}
-                TokenFile::Leaked => *present = true,
-                TokenFile::Clean if !self.any_rustc => *present = true,
-                TokenFile::Clean => self.unseen_since[idx] = Some(Instant::now()),
+            let now = Instant::now();
+            for idx in 0..self.total {
+                if !clean_missing[idx] {
+                    continue;
+                }
+                if wrapper_locked == 0 && empty_fifo {
+                    in_fifo[idx] = true;
+                } else {
+                    self.unseen_since[idx] = Some(now);
+                }
             }
         }
         write_tokens(&self.fifo, &in_fifo[..self.total]);
         let free = in_fifo[..self.total].iter().filter(|&&x| x).count();
         self.write_state(self.total.saturating_sub(free), 0);
+    }
+
+    fn finish_idle(&mut self, in_fifo: &mut [bool; MAX_TOKENS]) {
+        for idx in self.held_back.drain(..) {
+            if idx < self.total {
+                in_fifo[idx] = true;
+            }
+        }
+        self.unseen_since.fill(None);
+        self.reset_idle();
+        write_tokens(&self.fifo, &in_fifo[..self.total]);
+        self.write_state(0, 0);
     }
 
     fn tick(&mut self) -> bool {
@@ -133,20 +169,13 @@ impl Pool {
         let fifo_path = self.dir.join("fifo");
         if !same_file(&self.fifo, &fifo_path) {
             match ensure_fifo(&fifo_path) {
-                Ok(f) => {
+                Ok((f, created)) => {
                     self.fifo = f;
-                    self.initial_fill();
+                    self.initial_fill(created);
+                    return true;
                 }
                 Err(_) => return false,
             }
-        }
-        let elapsed = self.cpu_at.elapsed();
-        if elapsed >= CPU_SAMPLE {
-            let (non_rust, any_rustc) = sample_non_rust_cpu(&mut self.cpu_prev, elapsed);
-            self.cpu_at = Instant::now();
-            self.any_rustc = any_rustc;
-            self.want_hold =
-                (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
         }
         let waiters = count_waiters(&self.dir, true);
         let mut in_fifo = drain_fifo(&self.fifo, self.total);
@@ -156,6 +185,13 @@ impl Pool {
                 daemon_held[idx] = true;
                 in_fifo[idx] = false;
             }
+        }
+        let accounted = (0..self.total)
+            .filter(|&i| in_fifo[i] || daemon_held[i])
+            .count();
+        if accounted == self.total && waiters == 0 {
+            self.finish_idle(&mut in_fifo);
+            return true;
         }
         let now = Instant::now();
         let mut wrapper_locked = 0usize;
@@ -182,13 +218,18 @@ impl Pool {
             let Some(since) = self.unseen_since[idx] else {
                 continue;
             };
-            let idle_leak =
-                !self.any_rustc && wrapper_locked == 0 && since.elapsed() >= IDLE_LEAK_GRACE;
+            let idle_leak = wrapper_locked == 0 && since.elapsed() >= IDLE_LEAK_GRACE;
             let codegen_leak = waiters > 0 && since.elapsed() >= CODEGEN_LEAK_GRACE;
             if idle_leak || codegen_leak {
                 in_fifo[idx] = true;
                 self.unseen_since[idx] = None;
             }
+        }
+        let still_active =
+            wrapper_locked > 0 || waiters > 0 || self.unseen_since.iter().any(Option::is_some);
+        if !still_active {
+            self.finish_idle(&mut in_fifo);
+            return true;
         }
         while self.held_back.len() > self.want_hold {
             if let Some(idx) = self.held_back.pop() {
@@ -205,6 +246,19 @@ impl Pool {
         write_tokens(&self.fifo, &in_fifo[..self.total]);
         let free = in_fifo[..self.total].iter().filter(|&&x| x).count();
         self.write_state(self.total.saturating_sub(free), waiters);
+        let sample_elapsed = match self.cpu_at {
+            None => Some(CPU_SAMPLE),
+            Some(at) => {
+                let elapsed = at.elapsed();
+                (elapsed >= CPU_SAMPLE).then_some(elapsed)
+            }
+        };
+        if let Some(elapsed) = sample_elapsed {
+            let non_rust = sample_non_rust_cpu(&mut self.cpu_prev, elapsed);
+            self.cpu_at = Some(Instant::now());
+            self.want_hold =
+                (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
+        }
         true
     }
 
@@ -304,7 +358,8 @@ fn ensure_token_files(dir: &Path, total: usize) {
     }
 }
 
-fn ensure_fifo(path: &Path) -> io::Result<File> {
+fn ensure_fifo(path: &Path) -> io::Result<(File, bool)> {
+    let mut created = false;
     if !is_our_fifo(path) {
         let _ = fs::remove_file(path);
         let c = CString::new(path.as_os_str().as_bytes())
@@ -314,9 +369,12 @@ fn ensure_fifo(path: &Path) -> io::Result<File> {
             if err.kind() != io::ErrorKind::AlreadyExists {
                 return Err(err);
             }
+        } else {
+            created = true;
         }
     }
-    open_fifo(path).ok_or_else(|| io::Error::other("could not open budget fifo"))
+    let file = open_fifo(path).ok_or_else(|| io::Error::other("could not open budget fifo"))?;
+    Ok((file, created))
 }
 
 fn drain_fifo(fifo: &File, total: usize) -> [bool; MAX_TOKENS] {
