@@ -138,7 +138,11 @@ pub(super) fn lead(data: &Path, session: &str, words: &str) {
 
 /// The user's Stop of the board's agents, as the Agents tab's.
 pub(super) fn stop(data: &Path, session: &str, ids: &[String]) {
-    let ids: Vec<String> = ids.iter().filter(|w| !w.is_empty()).cloned().collect();
+    // The lead itself, when it built, is no worker of its own.
+    let ids: Vec<String> = (ids.iter())
+        .filter(|w| !w.is_empty() && *w != session)
+        .cloned()
+        .collect();
     if ids.is_empty() {
         return;
     }

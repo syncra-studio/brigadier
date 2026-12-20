@@ -192,7 +192,8 @@ pub(super) fn holds(
     f: &Fold,
     key: &str,
 ) -> Option<&'static str> {
-    let on = how == "finished" && routing::review_on(data);
+    // A board agent's page or findings are the board's: never a code review of its own.
+    let on = how == "finished" && routing::review_on(data) && !l.asked["board"].is_string();
     if l.review.is_null() && !on {
         return Some(how);
     }

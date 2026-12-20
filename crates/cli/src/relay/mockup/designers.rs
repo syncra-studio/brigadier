@@ -89,7 +89,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         {
             f.state = if how == "stopped" {
                 "stopped"
-            } else if f.url.is_empty() {
+            } else if how != "finished" || f.url.is_empty() {
                 "failed"
             } else {
                 "ready"
