@@ -164,7 +164,7 @@ export function useFold(key: string): [boolean, () => void] {
 }
 
 /**
- * A part's header (Dia's): its quiet name at its foot; pointed at, a chevron; a click folds what's under it, and folded
+ * A part's header: its quiet name at its foot; pointed at, a chevron; a click folds what's under it, and folded
  * it says how many (`count`). `tall` heads a view's list. `end` shows at its end while pointed at; `menu` is its right-click.
  */
 export function SectionHead({ label, open, count, tall = false, end, menu, onFold }: { label: string; open: boolean; count?: number; tall?: boolean; end?: ReactNode; menu?: ReactNode; onFold: () => void }) {

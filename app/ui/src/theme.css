@@ -120,7 +120,7 @@
   --color-fill-subtle: rgb(255 255 255 / 5.2%);
   --color-fill: rgb(255 255 255 / 7.8%);
   --color-fill-hover: rgb(255 255 255 / 12%);
-  /* The sidebar's favorites and rows, Dia's (owner's OK): a tile and hovered; a row hovered, and selected with its
+  /* The sidebar's favorites and rows, white washes (owner's OK): a tile and hovered; a row hovered, and selected with its
      top line. */
   --color-sidebar-tile: rgb(255 255 255 / 7.5%);
   --color-sidebar-tile-hover: rgb(255 255 255 / 11%);
@@ -2212,7 +2212,7 @@
   background-color: var(--color-fill);
   font-size: var(--text-xs);
 }
-/* The favorites under the pill (data-count tiles), as Dia's: 41 tall, none under 41 wide, 6 apart; as many to a row
+/* The favorites under the pill (data-count tiles): 41 tall, none under 41 wide, 6 apart; as many to a row
    as fit, in rows as even as they go (6 are 3 and 3, 7 are 4 and 3, 11 are 4, 4 and 3), the last row from the start
    at the same width. sidebar/tile-drag.ts moves each tile to its slot. */
 @utility sidebar-tiles {
@@ -2308,7 +2308,7 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* The sidebar's rows in Dia's colours: hovered (or its menu open), and selected with a light top line. */
+/* The sidebar's rows, filled with a wash: hovered (or its menu open), and selected, brighter with a light top line. */
 [data-sidebar="sidebar"] :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
   background-color: var(--color-sidebar-row-hover);
 }
@@ -2365,10 +2365,41 @@
     mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
   }
 }
-/* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as --held-x/y. */
+/* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as data-x/y. */
 @utility sidebar-held {
-  left: calc(var(--held-x) + var(--spacing) * 3);
-  top: calc(var(--held-y) - var(--spacing) * 8);
+  left: calc(attr(data-x type(<length>)) + var(--spacing) * 3);
+  top: calc(attr(data-y type(<length>)) - var(--spacing) * 8);
+}
+/* What a drag holds (sidebar/held.tsx): its layer at the pointer, data-translate, and none while that's out of the window. */
+@utility sidebar-held-at {
+  inset: 0 auto auto 0;
+  translate: attr(data-translate type(<length>+));
+  &[data-out] {
+    opacity: 0;
+  }
+}
+/* Its picture there, the size, place and corners it has as a tile or a row; each of the two fills it, over its own look
+   (so !important), and fades as its data-opacity says. The row's fill is its own, else a hovered row's. */
+@utility sidebar-held-picture {
+  left: attr(data-left type(<length>));
+  top: attr(data-top type(<length>));
+  width: attr(data-width type(<length>));
+  height: attr(data-height type(<length>));
+  border-radius: attr(data-border-radius type(<length>));
+  box-shadow: var(--shadow-sidebar-held);
+  & > * {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+  }
+  & > [data-opacity] {
+    opacity: attr(data-opacity type(<number>));
+  }
+  & > [data-fill] {
+    background-color: attr(data-fill type(<color>), var(--color-sidebar-row-hover)) !important;
+  }
 }
 /* The foot's Settings, Keep awake, Usage and + (oRRjI, aE7YA): an icon button, its size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
