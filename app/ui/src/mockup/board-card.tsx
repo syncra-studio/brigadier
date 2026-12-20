@@ -1,8 +1,9 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import type { Board, BoardAgent } from "../../../shared/mockup";
 import type { Worker } from "../../../shared/workers";
+import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Check, Spinner, Warning } from "../icons";
@@ -150,4 +151,11 @@ export function boardRow(board: Board | null): Worker | null {
   const reviewer = roleOf(board, "reviewer");
   const now = reviewer?.state === "working" ? `Review: ${reviewer.line}` : (roleOf(board, "builder")?.line ?? "");
   return { id: BOARD_ROW, name: `Build ${frameName(board, board.picked)}`, kind: "working", word: "Working", now, startedAt: board.startedAt };
+}
+
+/** A board's card in its thread, by the session the thread is. */
+export function BoardRow({ card }: { card: "live" | "review" }) {
+  const session = useContext(SessionOfThread)?.id;
+  if (!session) return null;
+  return card === "live" ? <LiveCard session={session} /> : <ReviewCard session={session} />;
 }

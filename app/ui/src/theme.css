@@ -4515,7 +4515,14 @@
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
 }
+/* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
+   stay 20 to 40 screen px apart, never a crowd. */
 .board-stage {
+  --z: attr(data-z type(<number>), 1);
+  --dot-gap: calc(20px * var(--z) * pow(2, round(up, log(1 / var(--z), 2), 1)));
+  background-image: radial-gradient(circle, var(--color-marker) 1px, transparent 1.5px);
+  background-size: var(--dot-gap) var(--dot-gap);
+  background-position: attr(data-x px, 0px) attr(data-y px, 0px);
   transition: opacity 300ms;
   &[data-hidden] {
     opacity: 0;

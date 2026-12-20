@@ -359,7 +359,8 @@ export function Minichat() {
             </div>
           </div>
         </div>
-        <div className="flex min-h-11 items-end gap-1.5 p-1.5 ps-3">
+        {/* The place to type: the composer's own field, as it shows on glass. */}
+        <div className="m-1.5 flex min-h-10 cursor-text items-end gap-1.5 rounded-composer bg-fill p-1 ps-3 shadow-composer" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
           {!open && rows.length > 0 && (
             <Tooltip>
               <TooltipTrigger

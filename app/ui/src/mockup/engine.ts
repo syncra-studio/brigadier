@@ -120,6 +120,7 @@ function loop(now: number) {
     else setCam({ x: cam.x + momentum.vx * dt, y: cam.y + momentum.vy * dt });
   }
   put(world, { x: cam.x, y: cam.y, z: cam.z });
+  put(stage, { x: cam.x, y: cam.y, z: cam.z });
   tickers.forEach((fn) => fn(now));
   requestAnimationFrame(loop);
 }
