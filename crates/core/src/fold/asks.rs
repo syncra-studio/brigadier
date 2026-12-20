@@ -179,14 +179,11 @@ impl Fold {
     }
 
     /// Who answers a request instead of the user: Brigadier, an exact repeat of a command allowed
-    /// for the session, as Codex's and OpenCode's helpers do [D389], a plain computer use call, or
-    /// any tool call its CLI asks about while it runs on Full access; or a worker's parent agent.
+    /// for the session, as Codex's and OpenCode's helpers do [D389], or a plain computer use call;
+    /// or a worker's parent agent.
     pub fn to(&self, item: &Value) -> Option<&'static str> {
         let r = &item["request"];
         let cwd = &r["cli"]["cwd"];
-        if r["call"] == true && self.given.as_ref().is_some_and(|g| g["level"] == "full") {
-            return Some("brigadier");
-        }
         // Or a plain `brigadier computer` call, which asks on its own card where it must [D31]; by
         // the line its CLI runs, as a card's may be cut to what matters of it.
         if r["grant"]["scope"] == "command"
