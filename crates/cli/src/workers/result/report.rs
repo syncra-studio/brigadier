@@ -298,7 +298,6 @@ pub(in crate::workers) fn write_as(
     let own = last_by(data, wid, &said, until).or_else(turns);
     let batch = (!of.late).then(|| review::batch(l).or(held)).flatten();
     let last = batch.or_else(|| own.clone());
-    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
@@ -377,14 +376,12 @@ pub(in crate::workers) fn write_as(
             ),
             &merge,
             commits,
-            last,
+            last.as_deref(),
         );
-    } else if let Some(mut last) = last {
-        if last.len() > super::LAST {
-            last.truncate(last.floor_char_boundary(super::LAST));
-            last += "\n[cut at 16 KB]";
-        }
-        text += &format!("Its words:\n{}\n", last.trim_end());
+    } else if let Some(s) = last.as_deref() {
+        let cut = s.len() > super::LAST;
+        let body = if cut { &s[..s.floor_char_boundary(super::LAST)] } else { s.trim_end() };
+        text += &format!("Its words:\n{body}{}\n", if cut { "\n[cut at 16 KB]" } else { "" });
     }
     if !direct && error.is_none() {
         // Its turn's screen recordings, from its own start, not its last wake's.
@@ -437,6 +434,7 @@ pub(in crate::workers) fn write_as(
         }
         write_json(&path, &res)?;
     }
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
     let lock = crate::queue::hold(&dir)?; // as every change to its link, so none is lost
@@ -472,7 +470,7 @@ pub(in crate::workers) fn write_as(
 }
 
 /// A turn the user started, told in at most 1 KB: how it ended, its merge, its last message cut to what's left, its `read` [D303].
-fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<String>) -> String {
+fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<&str>) -> String {
     let merge = match merge.split_once('=') {
         Some(("merged", base)) => format!("Merged into {base}: yes, {commits} commits.\n"),
         Some((_, base)) => format!("Merged into {base}: no, {commits} commits of its own.\n"),

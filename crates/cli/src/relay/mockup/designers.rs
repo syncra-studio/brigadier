@@ -18,6 +18,9 @@ pub(super) fn start(
     change: Option<&str>,
 ) -> Result<String, String> {
     let f = b.frame(frame).ok_or("That frame is gone.")?;
+    if f.state != "drawing" {
+        return Err(f.step.clone().unwrap_or_default());
+    }
     // With the board's own server it draws in the lead's tree: no worktree, no server to wait on.
     let shared = super::live::shared(data, owner);
     let folder =
@@ -60,9 +63,12 @@ pub(super) fn start(
     let name = f.name.clone();
     let held = held_at_start(data, owner, wid, &reply);
     let added = board::update(&dir, |b| {
-        // Its frame failed while it started (its page server didn't), or was stopped (Stop, or
-        // another picked): it goes, as that one's did.
-        if let Some(f) = b.frame(frame).filter(|f| matches!(f.state.as_str(), "failed" | "stopped")) {
+        // Its frame went away, failed, was stopped, or went back to ready (Stop, or another
+        // picked) while it started: it goes, as that one's did.
+        let Some(f) = b.frame(frame) else {
+            return Err(String::new());
+        };
+        if b.phase == "shipped" || f.state != "drawing" {
             return Err(f.step.clone().unwrap_or_default());
         }
         b.add_agent(wid, "designer", frame, &name, &model);
@@ -132,11 +138,11 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     }
 }
 
-/// A frame whose designer didn't start says why; one stopped meanwhile stays so.
+/// A frame whose designer didn't start says why; one no longer drawing stays so.
 pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     let dir = core::session_dir(data, owner);
     let _ = board::update(&dir, |b| {
-        if let Some(f) = b.frame_mut(frame).filter(|f| f.state != "stopped") {
+        if let Some(f) = b.frame_mut(frame).filter(|f| f.state == "drawing") {
             (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
         }
         super::designed(b);

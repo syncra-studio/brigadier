@@ -185,7 +185,7 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
 }
 
 /// Whether `wid`'s result is being written now: its archive waits, as the result reads its folder.
-pub(super) fn writing(wid: &str) -> bool {
+pub(crate) fn writing(wid: &str) -> bool {
     WRITING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
