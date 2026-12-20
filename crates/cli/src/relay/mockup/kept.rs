@@ -34,31 +34,32 @@ pub(super) fn forget(dir: &Path, frame: Option<&str>) {
 /// Frames stopped mid-change: each page as it was when last whole, its picture taken again.
 pub(super) fn put_back(data: &Path, owner: &str, frames: &[String]) {
     let dir = core::session_dir(data, owner);
-    let Some(b) = board::read(&dir) else {
-        return;
-    };
-    for f in frames.iter().filter_map(|id| b.frame(id)) {
-        let (from, page) = (kept(&dir, &f.id), f.path.as_deref().map(Path::new));
-        let Some(page) = page.and_then(Path::parent).filter(|_| from.is_dir()) else {
-            continue;
-        };
-        // What the change added goes; the rest is written over.
-        for e in fs::read_dir(page).into_iter().flatten().flatten() {
-            if !from.join(e.file_name()).exists() {
-                let p = e.path();
-                let _ = fs::remove_dir_all(&p).or_else(|_| fs::remove_file(&p));
+    for id in frames {
+        // Under the board's lock, only while still ready: never over a frame drawing again.
+        let restored = board::update(&dir, |b| {
+            let f = b.frame_mut(id).filter(|f| f.state == "ready").ok_or("")?;
+            let (from, page) = (kept(&dir, &f.id), f.path.as_deref().map(Path::new));
+            let Some(page) = page.and_then(Path::parent).filter(|_| from.is_dir()) else {
+                return Err(String::new());
+            };
+            // What the change added goes; the rest is written over.
+            for e in fs::read_dir(page).into_iter().flatten().flatten() {
+                if !from.join(e.file_name()).exists() {
+                    let p = e.path();
+                    let _ = fs::remove_dir_all(&p).or_else(|_| fs::remove_file(&p));
+                }
             }
-        }
-        if let Err(e) = copy(&from, page) {
-            eprintln!("brigadierd: board page {}: {e}", f.id);
-            continue;
-        }
-        // Loaded again: a page that threw mid-change doesn't hot-reload back.
-        let _ = board::update(&dir, |b| {
-            b.frame_mut(&f.id).ok_or("")?.at = brigadier_frames::log::now_ms();
+            if let Err(e) = copy(&from, page) {
+                eprintln!("brigadierd: board page {}: {e}", f.id);
+                return Err(String::new());
+            }
+            // Loaded again: a page that threw mid-change doesn't hot-reload back.
+            f.at = brigadier_frames::log::now_ms();
             Ok(())
         });
-        super::live::check(data, owner, &f.id);
+        if restored.is_ok() {
+            super::live::check(data, owner, id);
+        }
     }
 }
 
