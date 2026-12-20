@@ -198,8 +198,11 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 .filter(|id| !session_dir(&data, id).join("archived").exists())
                 .flat_map(|id| {
                     let claims = brigadier_core::folder::claims(&session_dir(&data, &id));
-                    let repos = claims.into_iter().map(|(name, _)| format!("{id}@{name}"));
-                    std::iter::once(id).chain(repos.collect::<Vec<_>>())
+                    let repos: Vec<_> = claims
+                        .into_iter()
+                        .map(|(name, _)| format!("{id}@{name}"))
+                        .collect();
+                    std::iter::once(id).chain(repos)
                 })
                 .collect();
             let active: HashSet<String> = ids.iter().cloned().collect();

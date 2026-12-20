@@ -107,10 +107,6 @@ impl Pr {
 
     /// The branch's live PR and every other one the session touched [D175, D256], in any repository on its
     /// server [D213], in one GraphQL read [D207].
-    pub(super) fn read(&self, gh: &Gh, found: Vec<Key>) -> Read {
-        self.read_inner(gh, found, true)
-    }
-
     fn read_inner(&self, gh: &Gh, found: Vec<Key>, force: bool) -> Read {
         let Some(repo) = self.repo.as_ref() else {
             return Err("This remote's host isn't one Brigadier knows.".into());
