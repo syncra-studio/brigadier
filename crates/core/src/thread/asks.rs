@@ -88,14 +88,15 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // The old mockup sets' notes: the Mockups board replaced them.
-        if item["event"] == "mockup" {
+        // The old mockup sets' notes, which the Mockups board replaced, and what one of the board's
+        // agents "said" as it simply ended, which the board shows: only its failures stay. The
+        // board's card is drawn from the board itself ("live" or "review").
+        let said = item["event"] == "board" && item["card"] == "said";
+        if item["event"] == "mockup" || (said && item["error"] != true) {
             return;
         }
-        // The Mockups board's card, drawn from the board itself ("live" or "review"), or the quiet
-        // line of what one of its agents "said" as it ended.
         if item["event"] == "board" {
-            self.kept_row(match item["card"] == "said" {
+            self.kept_row(match said {
                 true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
                 false => json!({"kind": "board", "card": item["card"]}),
             });

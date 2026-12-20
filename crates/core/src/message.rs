@@ -296,7 +296,7 @@ fn compose_on(
             _ => agent += label,
         }
     }
-    notes.extend(chips::board(&parts["board"]));
+    notes.extend(chips::board(&parts));
     if let Some(lead) = lead {
         agent = format!("{lead} {}", agent.trim_start());
     }

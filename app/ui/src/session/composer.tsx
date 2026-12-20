@@ -36,7 +36,7 @@ import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
 import { onPick, pickEl, setMinichat, standIn, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
-import { rowsOf, Strips } from "../mockup/minichat-rows";
+import { stripRowsOf, Strips } from "../mockup/minichat-rows";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -381,7 +381,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     <SharedComposer
       rail={
         <>
-          {board && (rowsOf(board).length > 0 || board.pins.length > 0) && (
+          {board && (stripRowsOf(board).length > 0 || board.pins.length > 0) && (
             <RailItem label="Board">
               <Strips board={board} />
             </RailItem>

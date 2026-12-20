@@ -133,7 +133,9 @@ export function boardRow(board: Board | null): Worker | null {
     return { id: BOARD_ROW, name: "Designers", kind: "working", word: "Designing", now, startedAt: board.startedAt };
   }
   const reviewer = roleOf(board, "reviewer");
-  const now = reviewer?.state === "working" ? `Review: ${reviewer.line}` : roleOf(board, "builder")?.line || "Building";
+  // The build's own worker has its row, with its controls; the lead building it, the turn's.
+  if (reviewer?.state !== "working") return null;
+  const now = `Review: ${reviewer.line}`;
   return { id: BOARD_ROW, name: `Build ${frameName(board, board.picked)}`, kind: "working", word: "Working", now, startedAt: board.startedAt };
 }
 

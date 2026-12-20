@@ -397,12 +397,11 @@ fn resolve(
     let n: u32 = n
         .and_then(|n| n.trim().trim_start_matches('#').parse().ok())
         .ok_or("Pass the pin's number: `brigadier mockup resolve <n> \"<what you changed>\"`.")?;
-    let what = what
-        .map(str::trim)
+    what.map(str::trim)
         .filter(|w| !w.is_empty())
         .ok_or("Say what you changed.")?;
     let dir = core::session_dir(data, owner);
-    let (said, builder) = as_agent(&dir, me, |b, role, _| {
+    as_agent(&dir, me, |b, _, _| {
         let pin = b
             .pins
             .iter_mut()
@@ -423,15 +422,6 @@ fn resolve(
             }
         }
         super::build::reviewed(b);
-        let builder = b.agent(me).filter(|_| role == "builder").cloned();
-        Ok((
-            format!("{kind} {n} is marked done on the board."),
-            builder.map(|a| (a, format!("{kind} {n}: {what}"))),
-        ))
-    })?;
-    // A designer's closing line says it as its turn ends; the builder's turn isn't the board's.
-    if let Some((a, line)) = builder.filter(|_| me != owner) {
-        super::line(data, owner, &a, &line);
-    }
-    Ok(said)
+        Ok(format!("{kind} {n} is marked done on the board."))
+    })
 }

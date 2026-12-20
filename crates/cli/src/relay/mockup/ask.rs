@@ -34,7 +34,8 @@ fn frame_of(v: &Value) -> Result<String, String> {
 /// What a verb does once the board is saved, beyond its steers.
 enum Then {
     Nothing,
-    Lead(String),
+    /// The user's click as the thread shows it, and the lead's brief.
+    Lead(String, String),
     Build(String, Vec<String>),
     Stop(Vec<String>),
     Retry(Vec<String>),
@@ -132,7 +133,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     let line = talk::fix(pin);
                     match builder {
                         Some(w) => tell.push((vec![w], line)),
-                        None => return Ok(Then::Lead(line)),
+                        None => return Ok(Then::Lead(format!("Fix finding {n}"), line)),
                     }
                 }
                 super::build::reviewed(b);
@@ -200,9 +201,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     match then {
         Then::Build(line, stop) => {
             talk::stop(data, session, &stop);
-            talk::lead(data, session, &line);
+            let name = (b.picked.as_deref()).and_then(|p| b.frame(p));
+            let said = name.map_or("Build this".into(), |f| format!("Build {}", f.name));
+            talk::lead(data, session, &said, &line);
         }
-        Then::Lead(line) => talk::lead(data, session, &line),
+        Then::Lead(said, line) => talk::lead(data, session, &said, &line),
         Then::Stop(live) => talk::stop(data, session, &live),
         Then::Retry(frames) => {
             for frame in &frames {
