@@ -114,7 +114,7 @@ export function ReviewCard({ session }: { session: string }) {
   );
   return (
     <Card session={session} board={board} title={REVIEW_TITLE} count="" end={finished ? <span className="shrink-0 text-xs text-faint-foreground">Finished</span> : over && finish}>
-      <Who color={reviewer?.color} name="Review" word={reviewer ? (agentState(reviewer) ?? "Comparing") : "Starting"} failed={reviewer?.state === "failed"} />
+      {reviewer && <Who color={reviewer.color} name="Review" word={agentState(reviewer) ?? "Comparing"} failed={reviewer.state === "failed"} />}
       <span className="text-faint-foreground">{reviewLine(board)}</span>
       {(over || finished) && <span className="basis-full text-faint-foreground">{finished ? "Live previews ended. Their pictures stay on the board." : "Finish review ends the live previews. Their pictures stay on the board."}</span>}
     </Card>
