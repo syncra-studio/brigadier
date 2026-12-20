@@ -182,21 +182,20 @@ const ASSETS: Record<string, string> = {
 };
 
 /**
- * Serves a session's HTML mockup at `mockup://<session>/<mid>/<key>` from `sessions/<session>/mockups/<mid>/<key>.html`,
- * and the files beside it at `mockup://<session>/<mid>/<name>` from that set's `assets/`, with a strict sandboxed
- * no-network CSP.
+ * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
+ * `sessions/<session>/board/<frame>/page.html`, and the files beside it at `mockup://<session>/<frame>/<name>`, with a
+ * strict sandboxed no-network CSP.
  */
 export function serveMockupPages(dataDir: string): void {
   const handler = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    const [, mid = "", name = "", ...rest] = url.pathname.split("/");
-    const page = /^[A-F]$/.test(name);
+    const [, frame = "", name = "", ...rest] = url.pathname.split("/");
+    const page = name === "page";
     const type = page ? "text/html; charset=utf-8" : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
-    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !/^m-\d{1,20}$/.test(mid)) {
+    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !/^f\d{1,9}$/.test(frame)) {
       return new Response(null, { status: 404 });
     }
-    const folder = path.join(dataDir, "sessions", url.host, "mockups", mid);
-    const file = page ? path.join(folder, `${name}.html`) : path.join(folder, "assets", name);
+    const file = path.join(dataDir, "sessions", url.host, "board", frame, page ? "page.html" : name);
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
     const headers = new Headers({ "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
