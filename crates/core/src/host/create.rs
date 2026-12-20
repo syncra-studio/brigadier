@@ -1,7 +1,9 @@
 //! The branch row's Create PR, Attach and Compare [D168, D169]: a session's branch made into a PR
 //! through the user's own gh, an existing PR tied to the session, and the host's compare page.
 
-use super::prs::{Key, kept};
+mod attach;
+
+pub(super) use self::attach::{attached_for, peek_resolved_attached, resolved_attached};
 use super::view::{keep, read_kept};
 use super::{GH_SECS, Kind, Pr, err, failed, gh, setup};
 use crate::git::branch;
@@ -181,41 +183,6 @@ impl Pr {
             0 => count(format!("remote.{}.url", self.remote)) == 1,
             n => n == 1,
         }
-    }
-
-    /// Ties PR `at#number` to the session, so its card lists it, or unties it (Undo) [D169]. Only a
-    /// PR on the session's own server: its card reads one server.
-    pub fn attach(&self, at: &str, number: u64, on: bool) -> io::Result<()> {
-        let Some(repo) = self.repo.as_ref() else {
-            return err("This remote's host isn't one Brigadier knows.");
-        };
-        let Some(path) = (at.split_once('/')).filter(|(h, _)| h.eq_ignore_ascii_case(&repo.host))
-        else {
-            return err(format!("Only a PR on {} can be attached here.", repo.host));
-        };
-        let key: Key = match path.1.eq_ignore_ascii_case(&repo.path) {
-            true => (None, number),
-            false => (Some(path.1.to_ascii_lowercase()), number),
-        };
-        let one = self.one();
-        let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let mut all = attached(&self.dir);
-        all.retain(|k| *k != key);
-        if on {
-            all.push(key);
-        } else {
-            // Its row goes with it; the next read brings it back only if the session touched it.
-            let mut prs = kept(&self.dir);
-            if let Some(rows) = prs["prs"].as_array_mut() {
-                rows.retain(|r| {
-                    let repo = r["repo"].as_str().map(str::to_ascii_lowercase);
-                    (repo, r["number"].as_u64().unwrap_or(0)) != key
-                });
-                self.save(&prs);
-            }
-        }
-        keep(&self.dir.join("attached.json"), &json!(all));
-        Ok(())
     }
 
     /// The base a PR of the session's lands into: its own, else the push remote's default branch as
@@ -458,9 +425,4 @@ impl Pr {
             }
         }
     }
-}
-
-/// The PRs tied to a session by Attach [D169].
-pub(super) fn attached(dir: &std::path::Path) -> Vec<Key> {
-    serde_json::from_value(read_kept(dir.join("attached.json"))).unwrap_or_default()
 }
