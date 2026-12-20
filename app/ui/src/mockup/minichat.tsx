@@ -195,7 +195,8 @@ export function Minichat({ active }: { active: boolean }) {
     };
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || box.current?.closest("[inert]") || document.querySelector(OVERLAYS)) return;
-      e.stopPropagation();
+      e.preventDefault();
+      e.stopImmediatePropagation();
       setOpen(null);
       if (document.activeElement instanceof HTMLElement && box.current?.contains(document.activeElement)) {
         document.activeElement.blur();

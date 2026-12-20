@@ -33,7 +33,7 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
       const field = button.current?.closest("[data-slot=composer-card]")?.querySelector<HTMLElement>("[contenteditable]");
       const active = document.activeElement;
       if (!stoppable) {
-        if (!(active instanceof HTMLElement && active.matches(TEXT_FIELD))) field?.focus();
+        if (!host && !(active instanceof HTMLElement && active.matches(TEXT_FIELD))) field?.focus();
         return;
       }
       if (field && active === field) field.blur();
