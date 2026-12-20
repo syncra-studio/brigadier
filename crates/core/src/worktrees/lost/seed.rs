@@ -286,11 +286,11 @@ fn clone_built(
             "target" => clone_target(&dir, &tmp, 0),
             _ => cow::clone_tree(&dir, &tmp, beside.is_some()),
         };
-        // One the agent made itself meanwhile stays its own; but a `target` no build holds, a
-        // command's that didn't wait for the copy, gives way to the warm one.
+        // One the agent made itself meanwhile stays its own, a `target` a build ran or runs in
+        // too; but one with no profile in it (`cargo metadata`'s) gives way to the warm one.
         let into = &mut || {
             fs::create_dir_all(at.parent().unwrap_or(to))?;
-            if name == "target" && at.is_dir() && !building(&at) {
+            if name == "target" && at.is_dir() && profiles(&at).is_empty() {
                 crate::os::trash::rename_with_retry(&at, &stage.join(format!("{cloned}.old")))?;
             }
             crate::os::trash::rename_with_retry(&tmp, &at)

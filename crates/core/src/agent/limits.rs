@@ -42,6 +42,13 @@ pub fn lower(dir: &Path) {
     let Some(pid) = owner["pid"].as_u64().filter(|p| *p > 1) else {
         return;
     };
+    // Only its live host: a stale record's pid may be another process's by now.
+    let start = owner["start_us"].as_u64().unwrap_or(0);
+    if !brigadier_frames::lock_held(&dir.join("owner.lock"))
+        || brigadier_frames::procs::same(pid as i32, start).is_none()
+    {
+        return;
+    }
     #[cfg(unix)]
     unsafe {
         let pid = pid as libc::id_t;

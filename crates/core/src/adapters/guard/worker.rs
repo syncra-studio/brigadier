@@ -3,7 +3,7 @@
 //! change to a worktree not its own (its lead's, a sibling's, the main checkout) are refused. It
 //! commits on its own branch; Brigadier lands it.
 
-use super::{BODY, redirection, started};
+use super::{BODY, redirection, scan};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -66,35 +66,31 @@ pub fn refused(
         let words: Vec<String> = words.filter(|w| !w.starts_with(BODY)).collect();
         let at = here.borrow().clone();
         if file == "cd" {
-            let to = words.first().and_then(|w| path(&at, w));
-            *here.borrow_mut() = to.unwrap_or(at);
+            // Past its options (`-P`, `-L`, `-e`, `-@`) and `--`, its folder.
+            let to = match words.iter().position(|w| w == "--") {
+                Some(end) => words.get(end + 1),
+                None => (words.iter()).find(|w| w.len() < 2 || !w.starts_with('-')),
+            };
+            *here.borrow_mut() = to.and_then(|w| path(&at, w)).unwrap_or(at);
             return None;
         }
-        let wrote = redirected(&at, &words).find(|p| b.other(p));
-        (wrote.map(|p| b.outside(&p)))
-            .or_else(|| (file == "git").then(|| b.git(&at, &words)).flatten())
+        (file == "git")
+            .then(|| b.git(&at, &words))
+            .flatten()
             .or_else(|| b.changes(&at, file, &words))
     };
-    // Each part's redirections, read before `started` drops a leading one or a part `&>` cuts.
-    let mut at = b.cwd.clone();
-    let wrote = super::parts(command, false).into_iter().find_map(|words| {
-        if words.first().is_some_and(|w| w == "cd") {
-            at = words
-                .get(1)
-                .and_then(|w| path(&at, w))
-                .unwrap_or(at.clone());
-            return None;
-        }
-        redirected(&at, &words).find(|p| b.other(p))
-    });
-    let shell = (wrote.map(|p| b.outside(&p))).or_else(|| {
-        (!command.is_empty())
-            .then(|| started(command, &found, 0, false))
-            .flatten()
-    });
+    // Each part's redirections, a nested shell's too, and a lone or leading one.
+    let writes = |_: &str, words: std::vec::IntoIter<String>| {
+        let words: Vec<String> = words.collect();
+        let wrote = redirected(&here.borrow(), &words).find(|p| b.other(p));
+        wrote.map(|p| b.outside(&p))
+    };
+    let shell = (!command.is_empty())
+        .then(|| scan(command, &found, Some(&writes), 0, false))
+        .flatten();
     shell.or_else(|| {
         let tool = input["tool_name"].as_str().unwrap_or_default();
-        (files(tool, &input["tool_input"]).into_iter())
+        (files(tool, input).into_iter())
             .filter_map(|f| path(&b.cwd, &f))
             .find(|p| b.other(p))
             .map(|p| b.outside(&p))
@@ -151,6 +147,7 @@ impl Bounds {
                 "-c" | "--namespace" | "--config-env" | "--exec-path" => {}
                 w => {
                     let set = (w.strip_prefix("--git-dir=")).or(w.strip_prefix("--work-tree="));
+                    let set = set.or(w.strip_prefix("-C").filter(|v| !v.is_empty()));
                     at = set.and_then(|v| path(&at, v)).unwrap_or(at);
                     i += 1;
                     continue;
@@ -223,7 +220,11 @@ impl Bounds {
                 _ => false,
             };
         if !reads && self.other(&at) {
-            return Some(self.outside(&at));
+            return Some(format!(
+                "Refused: `git {sub}` in {} changes a worktree not yours (your lead's, a sibling's or the main checkout). Don't run git in your lead's folder: commit on your own branch, in {}, and Brigadier merges it into your lead's automatically once you finish.",
+                at.display(),
+                self.cwd.display()
+            ));
         }
         // What it names to remove, move or restore: a worktree, or files in one.
         let names = !reads && matches!(sub, "worktree" | "restore" | "checkout" | "rm" | "mv");
@@ -274,9 +275,11 @@ fn redirected<'a>(at: &'a Path, words: &'a [String]) -> impl Iterator<Item = Pat
     })
 }
 
-/// The files a write tool names: Claude's, OpenCode's and Antigravity's file, and those a patch
-/// (Codex's `apply_patch`, OpenCode's) adds, updates, moves or deletes.
-fn files(tool: &str, input: &Value) -> Vec<String> {
+/// The files a write tool names: Claude's, OpenCode's and Antigravity's file (and the `locations`
+/// ACP gives it), and those a patch (Codex's `apply_patch`, OpenCode's) adds, updates, moves or
+/// deletes.
+fn files(tool: &str, call: &Value) -> Vec<String> {
+    let input = &call["tool_input"];
     let t = tool.to_lowercase();
     if ![
         "edit", "write", "patch", "replace", "create", "delete", "move",
@@ -293,10 +296,13 @@ fn files(tool: &str, input: &Value) -> Vec<String> {
         "path",
         "TargetFile",
         "Path",
+        "AbsolutePath",
     ];
     let mut all: Vec<String> = (keys.iter())
         .filter_map(|k| input[*k].as_str().map(String::from))
         .collect();
+    let located = call["locations"].as_array().into_iter().flatten();
+    all.extend(located.filter_map(|l| l["path"].as_str().map(String::from)));
     let patch = ["patchText", "patch", "input", "command"]
         .iter()
         .find_map(|k| input[*k].as_str());

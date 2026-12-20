@@ -311,6 +311,9 @@ pub(super) fn share_built(
         {
             return;
         }
+        // Its clone takes a place of its own, as the start that spawned it has let its go: on
+        // this thread, never twice on one.
+        let _gate = super::gate::hold();
         // An archive or delete meanwhile, under the same lock, leaves nothing made again.
         let place = |into: &mut dyn FnMut() -> io::Result<()>| {
             let _held = lock_beside(&dir)?;
