@@ -326,15 +326,15 @@ pub(super) fn row(
             outside(cx, a(2)?, None)?;
             *need = fresh::power("paths", args);
         }
-        // Archive, as the sidebar's (`sidebar/actions.ts`): its `--named` workers only narrow which
-        // of its finished workers lose their ignored files; lossless keeps them until delete.
-        "archive" if n == 3 || (n == 4 && a(2)? == "--named=" && a(3)? == "--lossless") => {
+        // Archive, as the sidebar's (`session/actions.ts`): its `--named` workers only narrow which
+        // of its finished workers lose their ignored files. Older phones still send `--lossless`.
+        "archive" if n <= 3 || (n == 4 && a(2)? == "--named=" && a(3)? == "--lossless") => {
             cx.visible(a(1)?)?;
-            match a(2)?.strip_prefix("--named=") {
-                Some("") => {}
-                Some(named) => ids(named)?,
-                None if a(2)? == "--check" => {}
-                None => return Err(REFUSED),
+            match args.get(2).map(|s| s.strip_prefix("--named=")) {
+                None | Some(Some("")) => {}
+                Some(Some(named)) => ids(named)?,
+                Some(None) if a(2)? == "--check" => {}
+                Some(None) => return Err(REFUSED),
             }
         }
         // Rust picks the branch's new name itself; `--branch` only pins the preview's (`-`: none).
@@ -348,10 +348,12 @@ pub(super) fn row(
                 _ => return Err(REFUSED),
             }
         }
-        // Delete's confirm reads whose workers it stops; the delete itself keeps the branch, as
-        // the desktop's, and is signed afresh.
+        // Delete's confirm reads whose workers it stops; the delete itself, signed afresh, drops
+        // the branch as the desktop's does. Older phones still send `--branch keep`.
         "delete" if n == 3 && a(2)? == "--check" => drop(cx.visible(a(1)?)?),
-        "delete" if n == 4 && a(2)? == "--branch" && a(3)? == "keep" => {
+        "delete"
+            if n == 2 || (n == 4 && a(2)? == "--branch" && matches!(a(3)?, "keep" | "delete")) =>
+        {
             cx.visible(a(1)?)?;
             *need = fresh::signed(args);
         }
