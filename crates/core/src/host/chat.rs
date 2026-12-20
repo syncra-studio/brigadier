@@ -2,98 +2,257 @@
 //! `prs.json`, and each repository it claimed's, kept beside the claim; its workers' never.
 
 use super::github::{HOST, hosted, picked};
-use super::prs::{kept, mark, sort};
+use super::prs::{kept, mark};
 use super::touched::{ran_in, touched};
 use super::{Kind, Pr, Repo, slug};
 use crate::{folder, git, load};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::time::SystemTime;
+
+/// Canonical lower-case PR identity: `host/owner/name#n` from its URL, else `<repo>#n` or `#n`.
+pub(super) fn pr_key(row: &Value) -> Option<String> {
+    if let Some(url) = row["url"].as_str()
+        && let Some(r) = super::ref_of(url)
+    {
+        return Some(r.to_ascii_lowercase());
+    }
+    let n = row["number"].as_u64()?;
+    match row["repo"].as_str().filter(|r| !r.is_empty()) {
+        Some(repo) => Some(format!("{}#{n}", repo.to_ascii_lowercase())),
+        None => Some(format!("#{n}")),
+    }
+}
+
+fn row_id(row: &Value) -> String {
+    pr_key(row).unwrap_or_else(|| {
+        row["url"]
+            .as_str()
+            .filter(|u| !u.is_empty())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_else(|| row.to_string())
+    })
+}
+
+fn row_freshness(row: &Value, list_ok_at: Option<i64>) -> (Option<i64>, Option<i64>) {
+    (
+        row["updatedAtMs"].as_i64(),
+        row["viewedAtMs"].as_i64().max(list_ok_at),
+    )
+}
+
+/// Deduplicates rows by full canonical PR identity (keeping the freshest read) and sorts open
+/// first, then newest updated, then by canonical identity.
+fn dedup_sort(items: impl IntoIterator<Item = (Value, Option<i64>)>) -> Vec<Value> {
+    let mut best: BTreeMap<String, ((Option<i64>, Option<i64>), Value)> = BTreeMap::new();
+    for (row, ok_at) in items {
+        let id = row_id(&row);
+        let fresh = row_freshness(&row, ok_at);
+        match best.get_mut(&id) {
+            Some((was, kept_row)) if fresh > *was => {
+                *was = fresh;
+                *kept_row = row;
+            }
+            Some(_) => {}
+            None => {
+                best.insert(id, (fresh, row));
+            }
+        }
+    }
+    let mut rows: Vec<(String, Value)> = best.into_iter().map(|(id, (_, row))| (id, row)).collect();
+    rows.sort_by(|(aid, a), (bid, b)| {
+        (
+            a["state"] != "open",
+            Reverse(a["updatedAtMs"].as_i64()),
+            aid,
+        )
+            .cmp(&(
+                b["state"] != "open",
+                Reverse(b["updatedAtMs"].as_i64()),
+                bid,
+            ))
+    });
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+fn host_matches(row: &Value, host: &str) -> bool {
+    row["url"]
+        .as_str()
+        .and_then(super::split_pr_url)
+        .is_some_and(|(h, _, _)| h.eq_ignore_ascii_case(host))
+}
 
 /// The watch's read of the PRs a folder chat's own commands looked at, in any repository on its
-/// server, named by the command: what `prs.json` now holds, or None for any other session, with no
-/// repository on GitHub, or before any such command.
-// shortcut: one server (github.com where a repository is on it) and one account that reads the
-// folder's repositories there; ask per server, or per account, when a folder spans several.
+/// folder's servers, named by the command: what `prs.json` now holds, or None for any other
+/// session, with no supported repository, or before any such command.
 pub fn chat(data: &Path, id: &str) -> Option<Value> {
     let spec = load(data, id).ok()?;
     let project = folder::of(&spec)?;
-    let home = Path::new(&project.folder);
-    // Walk the folder's repositories at most once lazily, caching visited repos across lookups.
-    let mut iter = (folder::repos(home).into_iter())
-        .filter_map(|r| Some(hosted(git::at(data, &home.join(r)).ok()?)?.1))
-        .filter(|r| r.supports_prs() && slug(&r.path));
-    let mut seen_repos: Vec<Repo> = Vec::new();
-    let mut find_repo = |pred: &dyn Fn(&Repo) -> bool| -> Option<Repo> {
-        if let Some(r) = seen_repos.iter().find(|r| pred(r)) {
-            return Some(r.clone());
-        }
-        for r in &mut iter {
-            let hit = pred(&r);
-            seen_repos.push(r);
-            if hit {
-                return seen_repos.last().cloned();
-            }
-        }
-        None
-    };
-    let server = find_repo(&|r| r.host == HOST).or_else(|| find_repo(&|_| true))?;
-    // A bare number's: the repository its command says it ran in, the folder's or the chat's copy.
-    let own = |input: &str| {
-        let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
-        let ours = [home, Path::new(&spec.cwd)];
-        (ours
-            .iter()
-            .any(|h| brigadier_frames::canonical(h).is_ok_and(|h| at.starts_with(h))))
-        .then_some(())?;
-        git::at(data, &at).ok()?;
-        let ask = |args: &[&str]| {
-            let out = git::read(&at, args, &AtomicBool::new(false)).ok()?;
-            Some(String::from_utf8_lossy(&out).trim().to_string())
-        };
-        // With several remotes gh asks which one it is: that's never in the row.
-        let remotes = ask(&["remote"])?;
-        let remote = Some(remotes).filter(|r| !r.is_empty() && !r.contains('\n'))?;
-        let set = ask(&["config", "--get", &format!("remote.{remote}.gh-resolved")]);
-        // gh reads where the remote fetches, which may not be where it pushes.
-        let url = ask(&["config", "--get", &format!("remote.{remote}.url")])?;
-        let repo = super::repo(&url).filter(|r| r.host == server.host && slug(&r.path))?;
-        set.is_none_or(|set| set == "base")
-            .then_some(Some(repo.path))
-    };
-    let found = touched(&spec.dir, &server.at(""), &own);
-    if found.is_empty() && kept(&spec.dir).is_null() {
+    let old = kept(&spec.dir);
+    let attached = super::create::attached(&spec.dir);
+    if old.is_null() && attached.is_empty() && !spec.dir.join("thread").join("rows").is_file() {
         return None;
     }
-    // Read as an account that sees one of the folder's it looked at, else the folder's first.
-    let named = |r: &Repo| {
-        let mut all = found.iter().filter_map(|(f, _)| f.as_deref());
-        r.host == server.host && all.any(|f| f.eq_ignore_ascii_case(&r.path))
-    };
-    let repo = find_repo(&named).unwrap_or(server);
-    let pr = Pr {
+    let home = Path::new(&project.folder);
+    let repos: Vec<Repo> = (folder::repos(home).into_iter())
+        .filter_map(|r| Some(hosted(git::at(data, &home.join(r)).ok()?)?.1))
+        .filter(|r| r.supports_prs() && slug(&r.path))
+        .collect();
+    if repos.is_empty() {
+        return None;
+    }
+    let mut servers: Vec<Repo> = Vec::new();
+    for r in &repos {
+        if !servers.iter().any(|s| s.host.eq_ignore_ascii_case(&r.host)) {
+            servers.push(r.clone());
+        }
+    }
+    if let Some(i) = servers.iter().position(|r| r.host == HOST) {
+        let gh = servers.remove(i);
+        servers.insert(0, gh);
+    }
+    let primary_host = servers[0].host.clone();
+    let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
+    let mut active = Vec::new();
+    for server in &servers {
+        // A bare number's: the repository its command says it ran in, the folder's or the chat's copy.
+        let own = |input: &str| {
+            let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
+            let ours = [home, Path::new(&spec.cwd)];
+            (ours
+                .iter()
+                .any(|h| brigadier_frames::canonical(h).is_ok_and(|h| at.starts_with(h))))
+            .then_some(())?;
+            git::at(data, &at).ok()?;
+            let ask = |args: &[&str]| {
+                let out = git::read(&at, args, &AtomicBool::new(false)).ok()?;
+                Some(String::from_utf8_lossy(&out).trim().to_string())
+            };
+            // With several remotes gh asks which one it is: that's never in the row.
+            let remotes = ask(&["remote"])?;
+            let remote = Some(remotes).filter(|r| !r.is_empty() && !r.contains('\n'))?;
+            let set = ask(&["config", "--get", &format!("remote.{remote}.gh-resolved")]);
+            // gh reads where the remote fetches, which may not be where it pushes.
+            let url = ask(&["config", "--get", &format!("remote.{remote}.url")])?;
+            let repo = super::repo(&url)
+                .filter(|r| r.host.eq_ignore_ascii_case(&server.host) && slug(&r.path))?;
+            set.is_none_or(|set| set == "base")
+                .then_some(Some(repo.path))
+        };
+        let found = touched(&spec.dir, &server.at(""), &own);
+        let has_old = old_rows.iter().any(|p| host_matches(p, &server.host));
+        let has_attached = attached.iter().any(|(r, _)| match r.as_deref() {
+            Some(path) if super::hosted_slug(path) => path
+                .split_once('/')
+                .is_some_and(|(h, _)| h.eq_ignore_ascii_case(&server.host)),
+            Some(_) => server.host.eq_ignore_ascii_case(&primary_host),
+            None => false,
+        });
+        if !found.is_empty() || has_old || has_attached {
+            active.push((server.clone(), found));
+        }
+    }
+    if active.is_empty() {
+        if old.is_null() {
+            return None;
+        }
+        active.push((servers[0].clone(), Vec::new()));
+    }
+    let base = Pr {
         id: id.into(),
         dir: spec.dir.clone(),
-        account: picked(data, &project.id, Some(&repo)),
         ..super::write::page(data)
     };
-    let one = pr.one();
+    let one = base.one();
     let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-    let pr = Pr {
-        repo: Some(repo.clone()),
-        ..pr
-    };
-    if super::cache::waits(&repo, pr.account.as_deref()) {
-        return None;
+    let old = kept(&spec.dir);
+    let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
+    let old_ok = old["okAt"].as_i64();
+    let read_at = Some(brigadier_frames::log::now_ms() as i64);
+    let mut rows: Vec<(Value, Option<i64>)> = Vec::new();
+    let mut any_ok = false;
+    let mut first_repo: Option<Repo> = None;
+    let mut failed: Option<(Repo, String)> = None;
+    for (server, found) in active {
+        // Read as an account that sees one of the folder's it looked at, else the server's first.
+        let repo = (repos.iter())
+            .find(|r| {
+                r.host.eq_ignore_ascii_case(&server.host)
+                    && found
+                        .iter()
+                        .filter_map(|(f, _)| f.as_deref())
+                        .any(|f| f.eq_ignore_ascii_case(&r.path))
+            })
+            .cloned()
+            .unwrap_or(server);
+        let account = (repo.kind == Kind::GitHub)
+            .then(|| picked(data, &project.id, Some(&repo)))
+            .flatten();
+        if super::cache::waits(&repo, account.as_deref()) {
+            rows.extend(
+                old_rows
+                    .iter()
+                    .filter(|p| host_matches(p, &repo.host))
+                    .map(|p| ((*p).clone(), old_ok)),
+            );
+            continue;
+        }
+        first_repo.get_or_insert_with(|| repo.clone());
+        let pr = Pr {
+            id: id.into(),
+            dir: spec.dir.clone(),
+            account,
+            repo: Some(repo.clone()),
+            ..super::write::page(data)
+        };
+        match pr.read_for(&repo, found) {
+            Ok((got, partial)) => {
+                any_ok = true;
+                rows.extend(got.into_iter().map(|r| (r, read_at)));
+                if let Some(e) = partial
+                    && failed.is_none()
+                {
+                    failed = Some((repo, e));
+                }
+            }
+            Err(e) => {
+                rows.extend(
+                    old_rows
+                        .iter()
+                        .filter(|p| host_matches(p, &repo.host))
+                        .map(|p| ((*p).clone(), old_ok)),
+                );
+                if failed.is_none() {
+                    failed = Some((repo, e));
+                }
+            }
+        }
     }
-    Some(pr.keep(pr.read_for(&repo, found)))
+    if !any_ok {
+        let (fail_repo, e) = failed?;
+        let pr = Pr {
+            repo: Some(fail_repo),
+            ..base
+        };
+        return Some(pr.keep(Err(e)));
+    }
+    let rows = dedup_sort(rows);
+    let (keep_repo, partial) = match failed {
+        Some((repo, e)) => (Some(repo), Some(e)),
+        None => (first_repo, None),
+    };
+    let pr = Pr {
+        repo: keep_repo,
+        ..base
+    };
+    Some(pr.keep(Ok((rows, partial))))
 }
 
 /// Every PR a session's card lists: its kept ones (`prs.json`) and, in a folder chat, those of each
-/// repository it claimed too, each once, as last read; why, of those that couldn't be.
+/// repository it claimed too, each once by canonical identity, as last read; why, of those that couldn't be.
 pub fn listed(dir: &Path) -> Value {
     let own = kept(dir);
     let claims: Vec<Value> = (folder::claims(dir).iter())
@@ -101,32 +260,69 @@ pub fn listed(dir: &Path) -> Value {
         .filter(|k| !k.is_null())
         .collect();
     if claims.is_empty() {
-        return own;
+        let Some(prs) = own["prs"].as_array() else {
+            return own;
+        };
+        let multi_host = own["branch"] == "" && spans_hosts(prs);
+        let scope = folder_scope();
+        let ok_at = own["okAt"].as_i64();
+        let rows = dedup_sort(prs.iter().cloned().map(|row| {
+            let row = if multi_host { mark(row, &scope) } else { row };
+            (row, ok_at)
+        }));
+        let mut out = own;
+        out["prs"] = rows.into();
+        return out;
     }
     let mut lists: Vec<Value> = std::iter::once(own)
         .filter(|k| !k.is_null())
         .chain(claims)
         .collect();
-    let failed = lists.iter().find(|k| !k["error"].is_null());
-    let of = failed.unwrap_or(&lists[0]).clone();
     lists.sort_by_key(|k| Reverse(k["okAt"].as_i64()));
-    let mut rows: Vec<Value> = (lists.iter())
-        .flat_map(|k| k["prs"].as_array().into_iter().flatten())
-        .map(|row| mark(row.clone(), &unnamed(row)))
-        .collect();
-    sort(&mut rows);
-    json!({"okAt": of["okAt"], "error": of["error"], "authIssue": of["authIssue"], "head": null, "prs": rows})
+    let failed = lists
+        .iter()
+        .find(|k| !k["authIssue"].is_null())
+        .or_else(|| lists.iter().find(|k| !k["error"].is_null()));
+    let scope = &folder_scope();
+    let rows = dedup_sort(lists.iter().flat_map(|k| {
+        let ok_at = k["okAt"].as_i64();
+        k["prs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(move |row| (mark(row.clone(), scope), ok_at))
+    }));
+    json!({
+        "okAt": lists[0]["okAt"],
+        "error": failed.map_or(Value::Null, |k| k["error"].clone()),
+        "authIssue": failed.map_or(Value::Null, |k| k["authIssue"].clone()),
+        "head": null,
+        "prs": rows,
+    })
 }
 
-/// No repository, on a row's own server: marked by it, the row names its own.
-fn unnamed(row: &Value) -> Repo {
-    let url = row["url"].as_str().unwrap_or("");
-    let host = url.split('/').nth(2).unwrap_or("");
+/// Reference scope for folder-chat rows: `github.com` rows keep `owner/name`, other hosts include `host/owner/name`.
+fn folder_scope() -> Repo {
     Repo {
         kind: Kind::GitHub,
-        host: host.into(),
+        host: HOST.into(),
         path: String::new(),
     }
+}
+
+fn spans_hosts(rows: &[Value]) -> bool {
+    let mut first: Option<&str> = None;
+    for row in rows {
+        let Some((host, _, _)) = row["url"].as_str().and_then(super::split_pr_url) else {
+            continue;
+        };
+        match first {
+            None => first = Some(host),
+            Some(h) if !h.eq_ignore_ascii_case(host) => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Why the host didn't give what it has: none when all it said is that there's no such PR or repository.
@@ -137,19 +333,13 @@ pub(super) fn refused(why: &str) -> Option<String> {
 }
 
 impl Pr {
-    /// Writes `prs.json` atomically. A claim's shows on its chat's row, read again as the chat's own folder changes.
+    /// Writes `prs.json` atomically.
     pub(super) fn save(&self, prs: &Value) {
         let path = self.dir.join("prs.json");
         if let Err(e) = fs::create_dir_all(&self.dir)
             .and_then(|()| crate::write_atomic(&path, prs.to_string().as_bytes()))
         {
             eprintln!("brigadier: keeping {}: {e}", path.display());
-            return;
-        }
-        if let Some((_, name)) = self.id.split_once('@')
-            && let Some(chat) = (self.dir.ancestors()).nth(Path::new(name).components().count() + 1)
-        {
-            let _ = fs::File::open(chat).and_then(|d| d.set_modified(SystemTime::now()));
         }
     }
 }
