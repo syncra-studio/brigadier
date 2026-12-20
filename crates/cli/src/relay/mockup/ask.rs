@@ -62,21 +62,24 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if level == b.level {
                     return Ok(Then::Nothing);
                 }
+                // Set with the first ask, then only between rounds: never under a designer mid-drawing.
+                if b.phase == "designing" {
+                    return Err("The designers are still drawing: change it when they finish.".into());
+                }
                 b.level = level;
                 // Each direction drawn again from the start at the new level, once: its live designer
-                // told, any other started afresh. One still starting reads it as it starts.
-                let dirs: Vec<(String, Option<String>, bool)> = (b.frames.iter())
+                // told, any other started afresh.
+                let dirs: Vec<(String, Option<String>)> = (b.frames.iter())
                     .filter(|f| f.kind == "direction")
-                    .map(|f| (f.id.clone(), talk::live_on(b, &f.id), f.state != "drawing"))
+                    .map(|f| (f.id.clone(), talk::live_on(b, &f.id)))
                     .collect();
                 let (mut told, mut again) = (Vec::new(), Vec::new());
-                for (id, agent, ended) in dirs {
+                for (id, agent) in dirs {
                     let f = b.frame_mut(&id).ok_or_else(gone)?;
                     f.level = level;
                     match agent {
                         Some(a) => told.push(a),
-                        None if ended => again.push(id),
-                        None => continue,
+                        None => again.push(id),
                     }
                     (f.state, f.step, f.drawn, f.of, f.error, f.at) =
                         ("drawing".into(), None, 0, None, None, at);

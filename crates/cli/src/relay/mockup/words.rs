@@ -12,9 +12,9 @@ brigadier mockup stop
 brigadier mockup building [<localhost address>]
 brigadier mockup built <localhost address>
 
-The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Never for a small fix.
+The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Ask on the same card how far the designers may stray from the user's design, and pass the answer as --level: Stay in my design (0), Mix in new ideas (1), Surprise me (2). Never for a small fix.
 
-start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
+start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The user can move it on the board only once a round is drawn, and every direction is then drawn again. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
 list: the board as it stands, each frame with its agent and pins.
 tell: gives one frame's designer or builder, or every designer, the user's change in your words.
 look: a frame's picture, to read. It is how you see any page on the board: never `brigadier browser` or `brigadier show` for them, which open tabs in front of the user.

@@ -21,11 +21,12 @@ import { rowsOf } from "./minichat-rows";
 export const EXPERIMENT = ["Stay in my design", "Mix in new ideas", "Surprise me"] as const;
 const LEVEL_DETAIL = ["Only your components", "Your components plus new pieces in your style", "A new look"] as const;
 
-/** How far the designers may stray: a quiet pill in the minichat header that opens the app's menu. */
+/** How far the designers may stray: a quiet pill in the minichat header that opens the app's menu. The lead asks it
+ * with the first round; here it shows only between rounds, never over a designer mid-drawing. */
 function ExperimentMenu({ level }: { level: BoardLevel }) {
   const session = useSession();
   // Shown picked at once; Rust redraws each direction at it, or says why not and the pick goes back.
-  const pick = (next: BoardLevel) => next !== level && act(session, { verb: "level", level: next }, (b) => ({ ...b, level: next }));
+  const pick = (next: BoardLevel) => next !== level && act(session, { verb: "level", level: next }, (b) => ({ ...b, level: next, phase: "designing" }));
   return (
     <DropdownMenu modal={false}>
       <Tooltip>
@@ -194,7 +195,7 @@ export function Minichat({ active }: { active: boolean }) {
           <span className="min-w-0 truncate text-sm font-medium">{title}</span>
           {count && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{count}</span>}
           <div className="ms-auto flex min-w-0 shrink items-center gap-1">
-            {(phase === "designing" || phase === "designed") && <ExperimentMenu level={board.level} />}
+            {phase === "designed" && <ExperimentMenu level={board.level} />}
             <TooltipIconButton tooltip={tall ? "Smaller" : "Taller"} side="top" size="icon-sm" className="shrink-0 text-muted-foreground" onClick={() => resize(tall ? "card" : "tall")}>
               <Expand />
             </TooltipIconButton>
