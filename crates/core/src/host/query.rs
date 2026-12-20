@@ -90,7 +90,7 @@ pub(super) fn parse(raw: &str) -> SearchQuery {
     let mut user_rev_req = false;
     let mut neg_user_rev_req = false;
     let mut involves = false;
-    let mut repos = Vec::new();
+    let mut repos = Vec::<String>::new();
     let mut labels = Vec::new();
     let mut words = Vec::new();
     let mut sort = None;
