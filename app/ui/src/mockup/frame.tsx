@@ -12,8 +12,10 @@ import { agentOf, frameTag } from "../../../shared/board";
 import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
 import { findIn, loadedPage, onReload, pageName, seenRect } from "./page";
 
-/** Plays a frame: the canvas morphs it into the play layer. */
-export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 }, playChat: "circle" });
+/** Plays a frame: its own live page fills the tab, so it keeps its state and never loads again. */
+export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false }, playChat: "circle" });
+/** Back to the canvas, at once: Back, Escape and the dark edge around the page all come here. */
+export const closePlay = (session: string) => setView(session, { play: null });
 /** Whether a frame can be played right now: same eligibility as Play, excluding dimmed frames. */
 export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) => !dimmed(board, frame.id) && !!(frame.url || frame.shot) && !broken[frame.id];
 
@@ -75,6 +77,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const dim = useBoard((board) => dimmed(board, id));
   const broken = useView((view) => !!view.broken[id]);
   const reload = useView((view) => view.reloads[id] ?? 0);
+  const played = useView((view) => (view.play?.frame === id ? view.play.device : undefined));
   if (!f) return null;
   const built = f.kind === "built";
   const playable = !dim && !!(f.url || f.shot) && !broken;
@@ -86,7 +89,8 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       data-w={f.w}
       data-h={f.h}
       data-group-color={color}
-      className={cx("frame-wrap", built && "frame-slide", dim && "frame-dim")}
+      data-device={played}
+      className={cx("frame-wrap", built && "frame-slide", dim && "frame-dim", played && "frame-played play-spot")}
     >
       <FrameLabel frame={f} handOpen={handOpen} playable={playable} />
       <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", handOpen && playable && "cursor-pointer")}>

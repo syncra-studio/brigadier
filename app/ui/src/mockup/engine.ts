@@ -83,20 +83,28 @@ export function animateCam(to: Cam, dur = 220, ease = easeOutCubic) {
 /** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for the chrome. */
 export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
   const s = stageRect();
-  const left = 64;
-  let bottom = 56;
-  let top = 44;
-  // Room for the minichat where it is now, at the edge it sits nearer, up to 45% of the stage.
+  // Clear of the tool rail at the left and the zoom pill below.
+  const dock = { left: 64, right: 0, top: 44, bottom: 56 };
+  const camIn = (e: typeof dock): Cam => {
+    const w = s.width - e.left - e.right - pad * 2;
+    const h = s.height - e.bottom - e.top - pad * 2;
+    const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
+    return { z, x: e.left + pad + (w - r.w * z) / 2 - r.x * z, y: e.top + pad + (h - r.h * z) / 2 - r.y * z };
+  };
   const chat = stage?.parentElement?.querySelector("[data-minichat]")?.firstElementChild?.getBoundingClientRect();
-  if (chat?.height) {
-    const room = (px: number) => Math.min(s.height * 0.45, px + 12);
-    if (chat.top + chat.height / 2 > s.top + s.height / 2) bottom = Math.max(bottom, room(s.bottom - chat.top));
-    else top = Math.max(top, room(chat.bottom - s.top));
-  }
-  const w = s.width - left - pad * 2;
-  const h = s.height - bottom - top - pad * 2;
-  const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
-  return { z, x: left + pad + (w - r.w * z) / 2 - r.x * z, y: top + pad + (h - r.h * z) / 2 - r.y * z };
+  if (!chat?.height) return camIn(dock);
+  // Room for the minichat where it is now (open or folded): above or below it, up to 45% of the stage, or beside it
+  // when it keeps to a side; whichever shows the frames bigger.
+  const room = (px: number) => Math.min(s.height * 0.45, px + 12);
+  const across =
+    chat.top + chat.height / 2 > s.top + s.height / 2
+      ? camIn({ ...dock, bottom: Math.max(dock.bottom, room(s.bottom - chat.top)) })
+      : camIn({ ...dock, top: Math.max(dock.top, room(chat.bottom - s.top)) });
+  const right = s.right - chat.left + 12;
+  const left = chat.right - s.left + 12;
+  const side =
+    right <= s.width * 0.45 ? camIn({ ...dock, right }) : left <= s.width * 0.45 ? camIn({ ...dock, left: Math.max(dock.left, left) }) : null;
+  return side && side.z > across.z ? side : across;
 }
 export function flyTo(r: Rect, maxZ = 0.9) {
   animateCam(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, maxZ), 420);
