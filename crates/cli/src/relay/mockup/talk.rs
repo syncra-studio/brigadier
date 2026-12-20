@@ -224,7 +224,15 @@ fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &str, cid: O
         std::thread::spawn(move || {
             let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
             args.extend(cid.into_iter().flat_map(|c| ["--cid".into(), c]));
-            if let Err(e) = crate::send::message(&data, &args, false) {
+            // Taken, or in its log or queue: it hears it. Else it was refused or never got in.
+            let heard = |v: Value| {
+                let r = v["result"].as_str();
+                let ok = v["ok"] == true
+                    || matches!(r, Some("delivered" | "logged" | "sent" | "queued"));
+                ok.then_some(()).ok_or_else(|| v.to_string())
+            };
+            let sent = crate::send::message(&data, &args, false);
+            if let Err(e) = sent.map_err(|e| e.to_string()).and_then(heard) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
                 if let Some(owner) = owner {
                     super::designers::unheard(&data, &owner, &wid, &words);

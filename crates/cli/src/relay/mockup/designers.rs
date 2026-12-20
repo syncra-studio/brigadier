@@ -139,17 +139,13 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         {
             // Only `done` makes a new page ready, its page checked; a change to a whole one that
             // ended without it leaves that page as it stands.
-            let drawn = f.drawn + u32::from(f.step.is_some());
-            let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && drawn >= of);
+            let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && f.drawn >= of);
             f.state = match how {
                 _ if whole => "ready",
                 "stopped" => "stopped",
                 _ => "failed",
             }
             .into();
-            if whole {
-                f.drawn = drawn;
-            }
             f.step = None;
         }
         // Its page ready, its row says so, not the last thing it was told.
