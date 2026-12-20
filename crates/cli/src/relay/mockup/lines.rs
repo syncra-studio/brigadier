@@ -1,7 +1,7 @@
 //! Each board agent's line as it works, from its first second: its own words, else its newest call, the
 //! board's own commands saying theirs.
 
-use brigadier_core::board;
+use brigadier_core::board::{self, Agent};
 use brigadier_core::{self as core};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -21,6 +21,15 @@ struct Seen {
 static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
 static TICK: Once = Once::new();
 const MAX: usize = 60;
+
+/// Whether an agent's line stays on its end: its page is ready, or its build or last fix is in.
+fn ended(a: &Agent) -> bool {
+    match a.role.as_str() {
+        "designer" => a.line == "Ready",
+        "builder" => a.state == "idle",
+        _ => false,
+    }
+}
 
 /// The daemon's pass over worker `id`'s changed row: its line on its lead's board, if it's on it.
 pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
@@ -64,13 +73,8 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     };
     let first = call.is_empty() && said.is_empty();
     let _ = board::update(&dir, |b| {
-        // A finished frame's line stays on its end.
-        let frame = b.agent(id).and_then(|a| b.frame(&a.frame));
-        if frame.is_some_and(|f| f.state == "ready") {
-            return Err(String::new());
-        }
         let a = (b.agent_mut(id))
-            .filter(|a| matches!(a.state.as_str(), "working" | "idle"))
+            .filter(|a| matches!(a.state.as_str(), "working" | "idle") && !ended(a))
             .filter(|a| !first || a.line == "Starting")
             .filter(|a| a.line != line)
             .ok_or("")?;
@@ -95,13 +99,12 @@ fn tick() {
             let Some(b) = board::read(&dir) else {
                 continue;
             };
-            let Some(a) = b.agent(&id).filter(|a| a.state == "working") else {
+            let Some(a) = b.agent(&id).filter(|a| a.state == "working" && !ended(a)) else {
                 continue;
             };
             let f = b.frame(&a.frame);
-            if f.is_some_and(|f| f.state == "ready" && a.role == "designer") {
-                continue;
-            }
+            // A ready page its designer changes: the line it was given.
+            let again = a.role == "designer" && f.is_some_and(|f| f.state == "ready");
             let at = (since.entry(id.clone()))
                 .or_insert_with(|| (a.line.clone(), a.line.clone(), Instant::now()));
             if at.1 != a.line {
@@ -113,7 +116,7 @@ fn tick() {
             }
             let step = f.and_then(|f| f.step.as_deref());
             let base = match (a.role.as_str(), step) {
-                _ if calls => at.0.clone(),
+                _ if calls || again => at.0.clone(),
                 ("designer", Some(step)) => format!("Drawing {step}"),
                 ("designer", None) => "Planning its page".into(),
                 ("reviewer", _) => "Comparing the build".into(),
