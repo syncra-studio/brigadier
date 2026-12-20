@@ -65,6 +65,9 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         st.session_id = sid.clone();
         st.session_dir = PathBuf::from(s(o, &["dir"]));
         st.fences = crate::adapters::antigravity::control::fences(&st.session_dir);
+        if let Some((exe, took)) = &st.guard {
+            crate::adapters::antigravity::control::note_guard(&st.session_dir, exe, *took);
+        }
         st.auto_available = auto_avail;
         st.current_mode = cur_mode;
         st.model = cur_model;

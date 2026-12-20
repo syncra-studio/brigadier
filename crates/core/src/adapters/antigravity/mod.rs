@@ -83,6 +83,10 @@ impl Adapter for Antigravity {
         true
     }
 
+    fn unguarded(&self, data: &Path) -> Option<String> {
+        control::unguarded(data, &self.exe()?)
+    }
+
     fn sign_in_args(&self, spec: &Spec) -> Vec<String> {
         control::account_flags(spec)
     }
@@ -194,8 +198,8 @@ impl Adapter for Antigravity {
             "antigravity".into(),
             exe.display().to_string(),
         ];
-        argv.extend(control::account_flags(spec));
         argv.extend(control::guard_flags(spec));
+        argv.extend(control::account_flags(spec));
         Launch {
             argv,
             env: control::env(spec, &exe),
