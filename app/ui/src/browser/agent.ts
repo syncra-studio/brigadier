@@ -197,8 +197,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
     const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
     if (pausedMine) return { result: "paused", tab: pausedMine.id };
-    // `anew` (hub.rs): only its own tab, loaded again, or a new one.
-    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
+    // `anew` (hub.rs): only its own tab, loaded again, or a new one. A worker never takes another worker's tab; the lead may.
+    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
     const current = there || op.new || wantSub ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
@@ -347,7 +347,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     case "click":
     case "type":
     case "press": {
-      const before = idsNow(owner);
+      const before = idsNow(owner, driver);
       const waited = waitFrom(tab);
       const started = Date.now();
       const ask = (yes: { url: string; for?: string[]; covered?: boolean } | null) => agentRun(tab, {
@@ -382,12 +382,12 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       }
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
-      const opened = [...idsNow(owner)].some((id) => !before.has(id));
+      const opened = [...idsNow(owner, driver)].some((id) => !before.has(id));
       const input = answer as { sentAt?: number; delayed?: boolean } | null;
       const key = String(op.key ?? "");
       const delayed = op.op === "press" ? [...key].length === 1 || ["Enter", "Space", "Backspace", "Delete"].includes(key) : input?.delayed !== false;
       const left = await settled(tab, input?.sentAt ?? started, delayed && !opened);
-      const after = withDialogs(await withPopups(await page(left, owner, driver), owner, before), answer);
+      const after = withDialogs(await withPopups(await page(left, owner, driver), owner, driver, before), answer);
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }
     case "eval": {

@@ -77,7 +77,7 @@ const changed = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 export const unseenBy = (id: string): string | undefined => unseen.get(id)?.driver;
 export const unseenOf = (driver: string): string[] => [...unseen].filter(([, by]) => by.driver === driver).map(([id]) => id);
-export const unseenIn = (owner: string): string[] => [...unseen].filter(([, by]) => by.owner === owner).map(([id]) => id);
+export const unseenProfile = (id: string): string | undefined => unseen.get(id)?.profile;
 export function addUnseen(id: string, entry: Unseen): void {
   unseen.set(id, entry);
   changed();
@@ -85,8 +85,18 @@ export function addUnseen(id: string, entry: Unseen): void {
 /** Driver `driver`'s latest offscreen page, for its Watch button. */
 export const useUnseenFor = (driver: string): string | null => useSyncExternalStore(subscribe, () => unseenOf(driver).at(-1) ?? null);
 
-/** A worker's offscreen page becomes a tab of its lead's, the same live page, still its agent's to drive. */
+/**
+ * A worker's offscreen page becomes a tab of its lead's, the same live page on the same partition, still its agent's to
+ * drive. Its other pages, as its popups, come with it: an agent with a tab has all its pages as tabs (agent.ts's `shown`).
+ */
 export function promoteUnseen(id: string, select: boolean): void {
+  const entry = unseen.get(id);
+  if (!entry) return;
+  for (const other of unseenOf(entry.driver)) if (other !== id) promote(other, false);
+  promote(id, select);
+}
+
+function promote(id: string, select: boolean): void {
   const entry = unseen.get(id);
   if (!entry) return;
   unseen.delete(id);
@@ -100,7 +110,10 @@ export function promoteUnseen(id: string, select: boolean): void {
 }
 
 /** Watch: the worker's offscreen pages become tabs, its latest in front, for the user to watch or take over. */
-export const watchUnseen = (driver: string): void => unseenOf(driver).forEach((id, at, all) => promoteUnseen(id, at === all.length - 1));
+export function watchUnseen(driver: string): void {
+  const latest = unseenOf(driver).at(-1);
+  if (latest) promoteUnseen(latest, true);
+}
 
 export function closeUnseen(id: string): void {
   unseen.delete(id);

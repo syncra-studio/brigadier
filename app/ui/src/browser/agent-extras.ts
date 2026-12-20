@@ -3,7 +3,7 @@
 import { run } from "../onboarding/api";
 import { allTabs, closeTab, type Tab, tabsOf } from "../shell/tab-store";
 import { errorOf, failed, type Result } from "./agent-answer";
-import { loaded, settled, unseenIn, wait } from "./agent-load";
+import { loaded, settled, unseenOf, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentRun, agentShown } from "./hands";
 import { applyDevice, changeDev, clearDevice, customDevice, deviceByName, devOf, type DeviceSize, fitScale, hiddenDeviceBounds } from "./dev";
@@ -128,13 +128,13 @@ export function backgroundBounds() {
 export const READ_MOST = 15_000;
 const WAIT_MOST_MS = 20_000;
 
-/** The session's browser tabs and the windows their pages opened. */
-export const idsNow = (owner: string) =>
-  new Set([...tabsOf(owner).tabs.filter((each) => each.kind === "browser").flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]), ...unseenIn(owner)]);
+/** Agent `driver`'s browser tabs, the windows their pages opened and its offscreen pages: never a sibling worker's. */
+export const idsNow = (owner: string, driver: string) =>
+  new Set([...tabsOf(owner).tabs.filter((each) => each.kind === "browser" && each.driver === driver).flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]), ...unseenOf(driver)]);
 
 /** The page after an action, naming the tabs and windows it opened: the agent goes on in them by their ids. */
-export async function withPopups(result: Result, owner: string, before: Set<string>): Promise<Result> {
-  const opened = [...idsNow(owner)].filter((id) => !before.has(id));
+export async function withPopups(result: Result, owner: string, driver: string, before: Set<string>): Promise<Result> {
+  const opened = [...idsNow(owner, driver)].filter((id) => !before.has(id));
   if (result.result !== "page" || !opened.length) return result;
   const read = result.page as { text: string };
   const browserTabs = tabsOf(owner).tabs.filter((each) => each.kind === "browser");
