@@ -273,10 +273,8 @@ pub(super) fn built(
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
     let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
-    // Who built it, so the reviewer comes from another company.
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
-    let author = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
     board::update(&dir, |b| {
         let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
         (f.url, f.shot, f.state, f.step, f.at) = (
@@ -295,6 +293,20 @@ pub(super) fn built(
         b.phase = "reviewing".into();
         Ok(())
     })?;
+    review(data, owner, me)
+}
+
+/// A reviewer started on the built screen, of another company than its builder `me`.
+pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, String> {
+    let dir = core::session_dir(data, owner);
+    let b = board::read(&dir).ok_or(cmd::NONE)?;
+    let built = (b.frames.iter().rev().find(|f| f.kind == "built")).ok_or("The Built frame is gone.")?;
+    let (fid, url) = (built.id.clone(), built.url.as_str());
+    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
+    let picked = picked.ok_or("The picked direction is gone.")?;
+    // Who built it, so the reviewer comes from another company.
+    let spec = core::load(data, me).map_err(|e| e.to_string())?;
+    let author = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", picked.id));
     let brief = words::reviewer(
         &picked.name,

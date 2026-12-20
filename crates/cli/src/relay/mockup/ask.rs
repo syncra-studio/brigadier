@@ -46,6 +46,8 @@ enum Then {
     Round(Vec<String>),
     /// A stopped frame's agent told to go on: (frame, its agent, the words); none, a new designer.
     Go(String, Option<String>, String),
+    /// A new reviewer, the stopped one never having had its brief: the builder's id.
+    Review(String),
     End,
 }
 
@@ -222,13 +224,17 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "continue" => {
                 let frame = frame_of(v)?;
                 let f = b.frame(&frame).ok_or_else(gone)?.clone();
+                // One stopped while held before its first turn never had its brief: a new one starts.
+                let ran = |w: &String| {
+                    core::fold(&core::session_dir(data, w), true).is_ok_and(|f| !f.fold.cids.is_empty())
+                };
                 let stopped = |b: &Board, role: &str| {
                     (b.on(&frame, role)).filter(|a| a.state == "stopped").map(|a| a.id.clone())
                 };
                 let (who, words) = match (f.kind.as_str(), f.state.as_str()) {
                     ("direction", "stopped") if b.picked.is_none() => {
                         b.phase = "designing".into();
-                        (stopped(b, "designer"), talk::go_on("designer"))
+                        (stopped(b, "designer").filter(ran), talk::go_on("designer"))
                     }
                     ("built", "stopped") if b.phase == "building" => {
                         match b.on(&frame, "builder").map(|a| a.id.clone()) {
@@ -252,6 +258,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     }
                     ("built", "ready") if stopped(b, "reviewer").is_some() && b.phase != "shipped" => {
                         b.phase = "reviewing".into();
+                        if !stopped(b, "reviewer").is_some_and(|w| ran(&w)) {
+                            let builder = b.on(&frame, "builder").map_or(b.session.clone(), |a| a.id.clone());
+                            return Ok(Then::Review(builder));
+                        }
                         (stopped(b, "reviewer"), talk::go_on("reviewer"))
                     }
                     _ => return Err("Nothing stopped there to continue.".into()),
@@ -312,9 +322,21 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             let (data, session) = (data.to_path_buf(), session.to_string());
             std::thread::spawn(move || {
                 for frame in &frames {
-                    if let Some(b) = board::read(&core::session_dir(&data, &session)) {
+                    // Not one stopped, or halted by a pick, since the round began.
+                    let b = board::read(&core::session_dir(&data, &session)).filter(|b| {
+                        b.picked.is_none() && b.frame(frame).is_some_and(|f| f.state == "drawing")
+                    });
+                    if let Some(b) = b {
                         super::designers::retry(&data, &session, &b, frame);
                     }
+                }
+            });
+        }
+        Then::Review(builder) => {
+            let (data, session) = (data.to_path_buf(), session.to_string());
+            std::thread::spawn(move || {
+                if let Err(e) = super::build::review(&data, &session, &builder) {
+                    eprintln!("brigadierd: board review: {e}");
                 }
             });
         }

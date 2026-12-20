@@ -111,7 +111,7 @@ pub(super) fn start(
     if board::read(&dir).is_some_and(|b| {
         b.agents
             .iter()
-            .any(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting"))
+            .any(|a| matches!(a.state.as_str(), "working" | "waiting"))
             && b.phase != "shipped"
     }) {
         return Err("A Mockups board is running in this chat: `brigadier mockup stop` stops its agents, then start again.".into());

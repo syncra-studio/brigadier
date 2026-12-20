@@ -53,6 +53,11 @@ pub(super) fn put_back(data: &Path, owner: &str, frames: &[String]) {
             eprintln!("brigadierd: board page {}: {e}", f.id);
             continue;
         }
+        // Loaded again: a page that threw mid-change doesn't hot-reload back.
+        let _ = board::update(&dir, |b| {
+            b.frame_mut(&f.id).ok_or("")?.at = brigadier_frames::log::now_ms();
+            Ok(())
+        });
         super::live::check(data, owner, &f.id);
     }
 }

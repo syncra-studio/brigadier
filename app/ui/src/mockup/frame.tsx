@@ -177,7 +177,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken }: { frame: BoardFram
         )}
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
         {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
-        {f.state === "stopped" && (
+        {f.state === "stopped" && (built || !picked) && (
           <button className="frame-btn cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
             Continue
           </button>
