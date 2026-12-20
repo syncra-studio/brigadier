@@ -73,16 +73,40 @@ fn exempt(data: &Path, dir: &Path, me: &str) -> bool {
     if crate::overnight::tries(data, me) || dir.join("mockup-app").exists() {
         return true;
     }
-    if let Ok(spec) = core::load(data, me)
-        && crate::relay::mockup::setup::has_fixtures(dir, Path::new(&spec.cwd))
-    {
+    let Some(link) = crate::workers::link(data, me) else {
+        return false;
+    };
+    if link.asked["board"].is_string() {
         return true;
     }
-    crate::workers::link(data, me).is_some_and(|l| {
-        core::mockup::all(&core::session_dir(data, &l.parent))
-            .iter()
-            .any(|m| m.worker.as_deref() == Some(me))
-    })
+    let Ok(view) = crate::relay::mockup::app(data, &["mockup".into(), link.parent]) else {
+        return false;
+    };
+    let Some(sets) = view["mockups"].as_array() else {
+        return view["board"]["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|a| a["id"] == me);
+    };
+    // Before the first set is posted, setup leaves an ignored folder in the worker's checkout.
+    sets.iter().any(|m| m["worker"] == me)
+        || core::load(data, me).is_ok_and(|spec| {
+            Path::new(&spec.cwd).join("mockup-fixtures").is_dir()
+                || crate::workers::git(
+                    &spec.cwd,
+                    &[
+                        "ls-files",
+                        "--others",
+                        "--ignored",
+                        "--exclude-standard",
+                        "--directory",
+                        "--",
+                        ":(glob)**/mockup-fixtures/**",
+                    ],
+                )
+                .is_some_and(|s| !s.is_empty())
+        })
 }
 
 /// Task lead `(lead_dir, lead_id)` when `dir` is a non-exempt worker that should borrow its lead's

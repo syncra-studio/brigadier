@@ -31,12 +31,6 @@ pub(super) fn existing(session: &Path, cwd: &Path, app: Option<&App>) -> Option<
         .find(|p| p.is_dir())
 }
 
-/// Whether `session` has set up a live `mockup-fixtures` folder in `cwd`.
-pub(crate) fn has_fixtures(session: &Path, cwd: &Path) -> bool {
-    let app = app(session, cwd);
-    existing(session, cwd, app.as_ref()).is_some()
-}
-
 pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
     let app = match dir {
         Some(d) => detect_at(&cwd.join(d), cwd),
