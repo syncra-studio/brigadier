@@ -2361,7 +2361,7 @@
     background-color: attr(data-fill type(<color>), var(--color-sidebar-row-hover)) !important;
   }
 }
-/* The foot's Settings, Keep awake, Usage and + (oRRjI, aE7YA): an icon button, its size and hover; pressed, they give a little. */
+/* The foot's status and + icon buttons (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;
   flex-shrink: 0;
@@ -2380,6 +2380,9 @@
     width: var(--spacing-icon-md);
     height: var(--spacing-icon-md);
   }
+  &[data-lit] {
+    color: var(--color-foreground);
+  }
   &:is(:hover, [aria-expanded="true"]) {
     background-color: var(--color-fill);
     color: var(--color-foreground);
@@ -2391,27 +2394,33 @@
     @apply focus-ring;
   }
 }
-/* The sidebar's foot (sidebar/bottom.tsx): one row of buttons, the spaces' dots placed over it. */
+/* The sidebar's foot (sidebar/bottom.tsx): one stationary row, update pills floating above while waiting. */
 @utility sidebar-foot {
   position: relative;
-}
-/* The spaces' dots, placed by space-dots.tsx: centred in the row's free room, or floating just above it. */
-@utility sidebar-dots {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 1;
-  /* A little past the dots, so one dragged slightly off keeps its place. */
-  padding-block: var(--spacing);
-  translate: calc(attr(data-x px, 0px) - 50%) calc(attr(data-y px, 0px) - 50%);
-  width: calc(attr(data-shows type(<number>), 1) * 16px);
-  &[data-moved] {
+  /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
+  & .sidebar-status-icon {
+    width: calc(var(--spacing) * 6.5);
+    height: calc(var(--spacing) * 6.5);
+  }
+  & .sidebar-status-arc {
     transition:
-      translate var(--duration-fold) var(--ease-sidebar),
-      width var(--duration-fold) var(--ease-sidebar);
+      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
+      stroke var(--duration-sidebar-strip),
+      color var(--duration-sidebar-strip);
     @media (prefers-reduced-motion: reduce) {
       transition: none;
     }
+  }
+}
+/* The spaces' dots (space-dots.tsx): centred in the foot row, never moving. */
+@utility sidebar-dots {
+  margin-inline: auto;
+  /* A little past the dots, so one dragged slightly off keeps its place. */
+  padding-block: var(--spacing);
+  width: calc(attr(data-shows type(<number>), 1) * 16px);
+  transition: width var(--duration-fold) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 }
 @utility sidebar-dots-track {
@@ -2477,56 +2486,67 @@
     box-shadow: inset 0 0 0 1.5px var(--color-link);
   }
 }
-/* While the dots float, a space's list runs on under them and fades out beneath, with room at its end so its
-   last row scrolls clear; a new space's page or a space's settings ends above them. */
+/* Scroll-responsive sidebar edge fade (2.5rem top, 4rem bottom from edge-fade-sidebar).
+   While update pills float, --foot-float offsets the bottom fade cleanly above them and adds scroll room
+   so the last row (including Snoozed) and space create/settings pages clear the pills; one mask layer, no dead gap when pills hide. */
 @property --foot-float {
   syntax: "<length>";
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
 }
-.sidebar-column :is([data-space-list], [data-space-page]) {
-  padding-bottom: var(--foot-float);
+.sidebar-column > :first-child {
+  --foot-float: 0px;
   transition: --foot-float var(--duration-fold) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
-.sidebar-column:has(> [data-float]) :is([data-space-list], [data-space-page]) {
-  --foot-float: calc(var(--spacing) * 7);
+.sidebar-column:has(> [data-float]) > :first-child {
+  /* Clears the 22px floating pills (20px above the list bottom) with a 4px cushion. */
+  --foot-float: 1.5rem;
+}
+.sidebar-column :is([data-space-list], [data-space-page]) {
+  padding-bottom: calc(var(--foot-float) * 1.25);
 }
 .sidebar-column [data-space-list] {
-  mask-image:
-    linear-gradient(to bottom, transparent, black min(var(--edge-top), 50%), black calc(100% - min(var(--edge-bottom), 50%)), transparent),
-    linear-gradient(to top, transparent min(var(--foot-float), calc(var(--spacing) * 1.5)), black var(--foot-float));
-  mask-composite: intersect;
+  scroll-padding-bottom: calc(var(--edge-size-bottom) + var(--foot-float));
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black min(var(--edge-top), 50%),
+    black calc(100% - min(var(--edge-bottom) + var(--foot-float), 50%)),
+    transparent calc(100% - min(var(--foot-float), 45%))
+  );
 }
-/* The foot's row. What gives as it narrows, a step at a time (data-squeeze, bottom.tsx): 1 its buttons narrow, 2 the
-   update pills' marks go, 3 the two pills are one. */
-@utility sidebar-foot-row {
-  /* Keep awake on; usage past 80% takes its own tone. */
-  & > .sidebar-foot-button[data-lit] {
-    color: var(--color-foreground);
+/* The update pills, centred over the list just above the foot row: gliding up as they fade in, down as they leave. */
+@utility sidebar-updates-float {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% - var(--spacing) * 0.5);
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  gap: var(--spacing);
+  pointer-events: none;
+  transition:
+    translate var(--duration-fold) var(--ease-sidebar),
+    opacity var(--duration-fold) var(--ease-sidebar);
+  & > :not([inert]) {
+    pointer-events: auto;
   }
-  &:not([data-squeeze="0"]) > .sidebar-foot-button {
-    width: calc(var(--spacing) * 6.5);
+  &[data-leaving] {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 4);
+    & > * {
+      pointer-events: none;
+    }
   }
-  &:is([data-squeeze="2"], [data-squeeze="3"]) .sidebar-update-value:is([data-part="marks"], [data-part="lead"]),
-  &[data-squeeze="3"] .sidebar-update-split,
-  &:not([data-squeeze="3"]) .sidebar-update-folded,
-  &[data-squeeze="3"] .sidebar-update-folded .sidebar-update-pill > :not(:first-child) {
-    display: none;
+  @starting-style {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 4);
   }
-  /* A pill with no value left: its glyph, a circle of the same height. */
-  & .sidebar-update-pill[data-bare],
-  &:is([data-squeeze="2"], [data-squeeze="3"]) .sidebar-update-pill:is([data-kind="tools"], [data-kind="app"]),
-  &[data-squeeze="3"] .sidebar-update-pill[data-kind="all"] {
-    width: calc(var(--spacing) * 5.5);
-    padding-inline: 0;
-    justify-content: center;
-  }
-}
-/* The room left for the dots, three at least while they sit in the row; it adds no gap of its own. */
-@utility sidebar-foot-room {
-  margin-inline-start: calc(var(--spacing) * -1);
-  .sidebar-foot:not([data-float]) & {
-    min-width: calc(3 * 16px + 4px);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 }
 /* An update pill: round, a secondary button's fill, the small type; an icon, then a short value. */
@@ -2559,8 +2579,13 @@
   &[data-lit] {
     color: var(--color-foreground);
   }
+  &.text-destructive {
+    color: var(--color-destructive);
+  }
   &:is(:hover, [aria-expanded="true"]) {
     background-color: var(--color-fill-hover);
+  }
+  &:is(:hover, [aria-expanded="true"]):not(.text-destructive) {
     color: var(--color-foreground);
   }
   &:active {

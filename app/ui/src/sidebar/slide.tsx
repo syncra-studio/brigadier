@@ -69,7 +69,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone }: 
       onNewSpace={onNewSpace}
       render={<div data-space-id={each.id} data-space-active={here || undefined} inert={!here} className="flex h-full w-full shrink-0 flex-col gap-1.5 px-4" />}
     >
-      <div data-space-list className="scroll-edge-fade hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div data-space-list className="scroll-edge-fade edge-fade-sidebar hide-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto">
         {loading ? (
           <Loading />
         ) : (
