@@ -1928,6 +1928,9 @@
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {
   --tint: var(--color-ground-graphite);
+  /* The space's own tint even while a swipe holds --tint at the old one (sidebar/swipe.ts): what's tinted on the
+     cards (space-tint) changes with the rest of the window, not when the ground's fade ends. */
+  --tint-own: var(--color-ground-graphite);
   position: relative;
   isolation: isolate;
   background-color: var(--color-ground);
@@ -1969,7 +1972,8 @@
 [data-tint] {
   --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.45%);
   --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.5%));
-  --tint: color-mix(in srgb, var(--tint-shade) var(--tint-share), var(--color-ground));
+  --tint-own: color-mix(in srgb, var(--tint-shade) var(--tint-share), var(--color-ground));
+  --tint: var(--tint-own);
   /* Its colour at no depth, under what's drawn in tile ink (new-project-go). */
   --tint-lit: color-mix(in srgb, var(--tint-hue) var(--tint-share), var(--color-ground));
 }
@@ -2369,7 +2373,7 @@
 }
 /* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
    foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The
-   rows dissolve into the ground behind the foot along a smoothstep, gone at the window's edge: a mask, so what shows
+   rows dissolve into the ground behind the foot along a smoothstep, gone by the foot's icons: a mask, so what shows
    through is the ground itself, any space's tint. While there's more to scroll the fade rises a row or so above the
    foot (edge-fade-sidebar's --edge-bottom); at the end, and in a short list, it stays in the empty room. */
 @property --foot-float {
@@ -2406,11 +2410,11 @@
     transparent,
     black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-room) - var(--spacing-nav-row))),
     black calc(100% - var(--fade-size)),
-    rgb(0 0 0 / 0.9) calc(100% - var(--fade-size) * 0.8),
-    rgb(0 0 0 / 0.65) calc(100% - var(--fade-size) * 0.6),
-    rgb(0 0 0 / 0.35) calc(100% - var(--fade-size) * 0.4),
-    rgb(0 0 0 / 0.1) calc(100% - var(--fade-size) * 0.2),
-    transparent
+    rgb(0 0 0 / 0.9) calc(100% - var(--fade-size) * 0.88),
+    rgb(0 0 0 / 0.65) calc(100% - var(--fade-size) * 0.76),
+    rgb(0 0 0 / 0.35) calc(100% - var(--fade-size) * 0.64),
+    rgb(0 0 0 / 0.1) calc(100% - var(--fade-size) * 0.52),
+    transparent calc(100% - var(--fade-size) * 0.4)
   );
 }
 /* The update pills, centred over the list just above the foot row's dots: gliding up as they fade in, down as they leave. */
@@ -3238,7 +3242,7 @@
    One even colour from top to foot, on every card (the main card, the side's), and what sits on it (the bottom fade,
    the jump button) fills with the same, so none shows as a band. */
 @utility space-tint {
-  --tint-ground: color-mix(in srgb, var(--tint) 8%, var(--color-background));
+  --tint-ground: color-mix(in srgb, var(--tint-own, var(--tint)) 8%, var(--color-background));
   /* Its colour, not an image: a device screen's hole keeps an element's colour round it (device/native.ts). */
   background-color: var(--tint-ground);
 }
