@@ -10,14 +10,14 @@ use std::path::Path;
 /// Picks `frame` to build, or switches the build to it: a Built frame goes right beside it at once,
 /// showing its picture dimmed until the builder gives it the screen, and the frames after it move
 /// along. A switch takes the earlier build off the board first. Returns the lead's build request,
-/// as the owner's message, and the agents to stop: the other designers, and on a switch the
-/// earlier build's builder and reviewer.
+/// as the owner's message, the agents to stop: the other designers, and on a switch the
+/// earlier build's builder and reviewer; and the pages to put back once they have.
 pub(super) fn pick(
     b: &mut Board,
     frame: &str,
     at: u64,
     dir: &Path,
-) -> Result<(String, Vec<String>), String> {
+) -> Result<(String, Vec<String>, Vec<String>), String> {
     if b.phase == "shipped" {
         return Err("The review is finished: the board can't change now.".into());
     }
@@ -25,7 +25,8 @@ pub(super) fn pick(
     if f.kind != "direction" {
         return Err("Pick a direction to build.".into());
     }
-    if f.state != "ready" {
+    // A stopped one builds as far as it was drawn.
+    if !(f.state == "ready" || (f.state == "stopped" && f.drawn > 0)) {
         return Err("That direction isn't drawn yet.".into());
     }
     if b.picked.as_deref() == Some(frame) {
@@ -41,13 +42,13 @@ pub(super) fn pick(
         b.agents.retain(|a| a.frame != o.id);
         b.pins.retain(|p| p.frame != o.id);
         b.frames.retain(|f| f.id != o.id);
-        for f in b.frames.iter_mut().filter(|f| f.x > o.x) {
+        for f in b.frames.iter_mut().filter(|f| f.y == o.y && f.x > o.x) {
             f.x -= o.w + GAP;
         }
     }
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     let x = f.x + f.w + GAP;
-    for o in b.frames.iter_mut().filter(|o| o.x >= x) {
+    for o in b.frames.iter_mut().filter(|o| o.y == f.y && o.x >= x) {
         o.x += f.w + GAP;
     }
     b.frames.push(Frame {
@@ -61,6 +62,7 @@ pub(super) fn pick(
         shot: f.shot.clone(),
         state: "drawing".into(),
         level: f.level,
+        round: f.round,
         step: Some("Starting the build".into()),
         at,
         ..Frame::default()
@@ -75,14 +77,23 @@ pub(super) fn pick(
     for a in b.agents.iter_mut().filter(|a| stop.contains(&a.id)) {
         (a.state, a.line) = ("stopped".into(), "Stopped for the build".into());
     }
+    let mut back = Vec::new();
     for o in b
         .frames
         .iter_mut()
         .filter(|o| o.kind == "direction" && o.state == "drawing")
     {
-        (o.state, o.step) = ("stopped".into(), None);
+        if super::designers::halt(o) {
+            back.push(o.id.clone());
+        }
     }
     (b.picked, b.phase) = (Some(frame.into()), "building".into());
+    Ok((order(&f, was, dir), stop, back))
+}
+
+/// The lead's order to build direction `f`: its builder's start, with its brief. `was`: the
+/// direction built before, on a change of mind.
+pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
     let page = f.path.as_deref().unwrap_or(&f.url);
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
@@ -91,12 +102,11 @@ pub(super) fn pick(
         _ => "It is a new look.",
     };
     let instead = was.map_or(String::new(), |w| format!(" The user chose this one instead of \"{w}\": that earlier build may already be in the code, so replace it with this one, keeping nothing of it this mockup doesn't have."));
-    let line = format!(
+    format!(
         "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}{instead} Change the app's real screen; the mockup's page is only its picture.\n1. First, run `brigadier mockup building`: you join the board as its builder, and it names your dev server.\n2. Before you change any code, give the board's Built frame the screen you will change, as it runs now: `brigadier mockup building <its localhost address>`. Brigadier opens it first and refuses a page that is broken or blank; until one passes, the frame shows the mockup's picture, dimmed. Give it the screen itself, never a splash or a loading page. Where the app's own page doesn't run in a plain browser (it needs its desktop shell, a backend or a sign-in), make a page in your fixtures folder that mounts the real screen's own component with made-up data, as the mockup's page does, but with nothing of the mockup drawn over it, and give that.\n3. Then change the real screen in small edits that each leave it working: the user watches the frame follow them.\n4. The screen fills its window edge to edge and resizes with it, as in the app: no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it.\n5. To see it as the user does: `brigadier mockup look`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.\n6. Once the built screen runs, `brigadier mockup built <its address>`: Brigadier checks it again, then a reviewer compares it with the mockup and pins what differs on the board.",
         f.name,
         picture.display()
-    );
-    Ok((line, stop))
+    )
 }
 
 /// The lead's `build <frame>`: the same act as the board's Build this and Build this instead, for
@@ -106,8 +116,8 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
         "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
     )?;
     let dir = core::session_dir(data, owner);
-    let (_, (line, stop)) = board::update(&dir, |b| pick(b, frame, now_ms(), &dir))?;
-    super::talk::stop(data, owner, &stop);
+    let (_, (line, stop, back)) = board::update(&dir, |b| pick(b, frame, now_ms(), &dir))?;
+    super::talk::stop(data, owner, &stop, back);
     Ok(line)
 }
 
@@ -152,6 +162,10 @@ pub(super) fn building(
         let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
         let fid =
             fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
+        // Stopped before it joined: the user's Continue starts it again.
+        if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
+            return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
+        }
         if b.agent(me).is_none() {
             b.add_agent(me, "builder", &fid, "Builder", &model);
         }
@@ -259,10 +273,8 @@ pub(super) fn built(
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
     let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
-    // Who built it, so the reviewer comes from another company.
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
-    let author = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
     board::update(&dir, |b| {
         let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
         (f.url, f.shot, f.state, f.step, f.at) = (
@@ -281,6 +293,20 @@ pub(super) fn built(
         b.phase = "reviewing".into();
         Ok(())
     })?;
+    review(data, owner, me)
+}
+
+/// A reviewer started on the built screen, of another company than its builder `me`.
+pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, String> {
+    let dir = core::session_dir(data, owner);
+    let b = board::read(&dir).ok_or(cmd::NONE)?;
+    let built = (b.frames.iter().rev().find(|f| f.kind == "built")).ok_or("The Built frame is gone.")?;
+    let (fid, url) = (built.id.clone(), built.url.as_str());
+    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
+    let picked = picked.ok_or("The picked direction is gone.")?;
+    // Who built it, so the reviewer comes from another company.
+    let spec = core::load(data, me).map_err(|e| e.to_string())?;
+    let author = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", picked.id));
     let brief = words::reviewer(
         &picked.name,

@@ -3,7 +3,7 @@
 
 use super::{talk, words};
 use crate::workers;
-use brigadier_core::board::{self, Board};
+use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use serde_json::Value;
 use std::path::Path;
@@ -31,6 +31,9 @@ pub(super) fn start(
         folder.as_deref(),
         (f.w, f.h),
     );
+    if f.round > 1 {
+        brief += &words::round(f.round);
+    }
     brief += &change.map_or(String::new(), super::talk::redo);
     let title = format!("Design {}", f.name);
     let flags = |k: &str| match k {
@@ -57,8 +60,9 @@ pub(super) fn start(
     let name = f.name.clone();
     let held = held_at_start(data, owner, wid, &reply);
     let added = board::update(&dir, |b| {
-        // Its frame failed while it started (its page server didn't): it goes, as that one's did.
-        if let Some(f) = b.frame(frame).filter(|f| f.state == "failed") {
+        // Its frame failed while it started (its page server didn't), or was stopped (Stop, or
+        // another picked): it goes, as that one's did.
+        if let Some(f) = b.frame(frame).filter(|f| matches!(f.state.as_str(), "failed" | "stopped")) {
             return Err(f.step.clone().unwrap_or_default());
         }
         b.add_agent(wid, "designer", frame, &name, &model);
@@ -68,10 +72,18 @@ pub(super) fn start(
         Ok(())
     });
     if let Err(e) = added {
-        talk::stop(data, owner, &[wid.to_string()]);
+        talk::stop(data, owner, &[wid.to_string()], Vec::new());
         return Err(e);
     }
     Ok(wid.to_string())
+}
+
+/// A direction stopped mid-draw: one whole before goes back to that page, ready; else it keeps
+/// what it drew, stopped. True: its page is to be put back once its designer has stopped.
+pub(super) fn halt(f: &mut Frame) -> bool {
+    let state = if f.good { "ready" } else { "stopped" };
+    (f.state, f.step) = (state.into(), None);
+    f.good
 }
 
 /// A direction drawn again from its brief by a new designer, its last one gone, its page's server
@@ -120,11 +132,11 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     }
 }
 
-/// A frame whose designer didn't start says why.
+/// A frame whose designer didn't start says why; one stopped meanwhile stays so.
 pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     let dir = core::session_dir(data, owner);
     let _ = board::update(&dir, |b| {
-        if let Some(f) = b.frame_mut(frame) {
+        if let Some(f) = b.frame_mut(frame).filter(|f| f.state != "stopped") {
             (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
         }
         super::designed(b);
@@ -153,7 +165,7 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
         Ok(live)
     });
     if let Ok((_, live)) = stopped {
-        talk::stop(data, owner, &live);
+        talk::stop(data, owner, &live, Vec::new());
     }
 }
 
@@ -229,7 +241,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     }
     let told = board::update(&dir, |b| {
         let Some(a) = b.agent_mut(wid) else {
-            return Ok(());
+            return Ok(None);
         };
         let (state, line) = match how {
             "finished" => ("idle", None),
@@ -243,19 +255,18 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             a.line = line.into();
         }
         let (role, frame) = (a.role.clone(), a.frame.clone());
+        let mut back = None;
         if role == "designer"
             && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
         {
             // Only `done` makes a new page ready, its page checked; a change to a whole one that
             // ended without it leaves that page as it stands.
             let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && f.drawn >= of);
-            f.state = match how {
-                _ if whole => "ready",
-                "stopped" => "stopped",
-                _ => "failed",
+            if how == "stopped" && !whole {
+                back = halt(f).then(|| frame.clone());
+            } else {
+                (f.state, f.step) = (if whole { "ready" } else { "failed" }.into(), None);
             }
-            .into();
-            f.step = None;
         }
         // Its page ready, its row says so, not the last thing it was told.
         if role == "designer"
@@ -282,9 +293,12 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             super::build::reviewed(b);
         }
         super::designed(b);
-        Ok(())
+        Ok(back)
     });
-    if let (Ok((b, ())), Some(last)) = (told, last)
+    if let Ok((_, Some(frame))) = &told {
+        super::kept::put_back(data, parent, std::slice::from_ref(frame));
+    }
+    if let (Ok((b, _)), Some(last)) = (told, last)
         && !matches!(how, "finished" | "stopped")
         && let Some(a) = b.agent(wid)
     {

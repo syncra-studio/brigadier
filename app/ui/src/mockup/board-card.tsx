@@ -2,7 +2,7 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 
 import { agentOf, agentState, BOARD_NAME, BOARD_ROW, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords } from "../../../shared/board";
-import { boardStatus, statusWaits, statusWorks, type Board, type BoardPin } from "../../../shared/mockup";
+import { boardStatus, readyCount, statusWaits, statusWorks, type Board, type BoardPin } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
@@ -55,8 +55,8 @@ function Thumb({ board }: { board: Board }) {
   );
 }
 
-/** A direction or the build as its dot, its name and a word for its state; `retry`: it failed and can be drawn again. */
-function Who({ color, name, word, failed, retry }: { color?: string; name: string; word: string; failed?: boolean; retry?: () => void }) {
+/** A direction or the build as its dot, its name and a word for its state; `retry`: it failed or stopped and can go on, `again` its button's word. */
+function Who({ color, name, word, failed, retry, again = "Retry" }: { color?: string; name: string; word: string; failed?: boolean; retry?: () => void; again?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span data-group-color={color} className="board-dot size-1.5 shrink-0 rounded-full" />
@@ -64,7 +64,7 @@ function Who({ color, name, word, failed, retry }: { color?: string; name: strin
       <span className={cx("shrink-0", failed ? "text-destructive" : "text-faint-foreground")}>{word}</span>
       {retry && (
         <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), retry())}>
-          Retry
+          {again}
         </Button>
       )}
     </span>
@@ -142,18 +142,33 @@ export function LiveCard({ session }: { session: string }) {
     const make = board.frames.find((f) => f.kind === "built");
     const builder = roleOf(board, "builder");
     const done = built(board);
+    const stopped = make?.state === "stopped";
     return (
-      <Card session={session} board={board} title={cardTitle(board)} count={board.phase === "shipped" ? "Finished" : done ? "Ready to review" : builder?.line || "Starting"}>
+      <Card session={session} board={board} title={cardTitle(board)} count={board.phase === "shipped" ? "Finished" : done ? "Ready to review" : stopped ? "Stopped" : builder?.line || "Starting"}>
         {chosen && <Who color={agentOf(board, chosen.id)?.color} name={chosen.name} word="Chosen" />}
-        <Who color={builder?.color ?? (make && agentOf(board, make.id)?.color)} name="Build" word={done || make?.state === "ready" ? "Ready" : make?.state === "failed" ? "Failed" : "Building"} failed={make?.state === "failed"} />
+        <Who
+          color={builder?.color ?? (make && agentOf(board, make.id)?.color)}
+          name="Build"
+          word={done || make?.state === "ready" ? "Ready" : make?.state === "failed" ? "Failed" : stopped ? "Stopped" : "Building"}
+          failed={make?.state === "failed"}
+          retry={make && stopped ? () => act(session, { verb: "continue", frame: make.id }) : undefined}
+          again="Continue"
+        />
       </Card>
     );
   }
-  const ready = dirs.filter((f) => f.state === "ready").length;
   return (
-    <Card session={session} board={board} title={cardTitle(board)} count={`${ready} of ${dirs.length} ready`}>
+    <Card session={session} board={board} title={cardTitle(board)} count={readyCount(dirs)}>
       {dirs.map((f) => (
-        <Who key={f.id} color={agentOf(board, f.id)?.color} name={f.name} word={FRAME_STATE[f.state]} failed={f.state === "failed"} retry={f.state === "failed" ? () => act(session, { verb: "retry", frame: f.id }) : undefined} />
+        <Who
+          key={f.id}
+          color={agentOf(board, f.id)?.color}
+          name={f.name}
+          word={FRAME_STATE[f.state]}
+          failed={f.state === "failed"}
+          retry={f.state === "failed" || f.state === "stopped" ? () => act(session, { verb: f.state === "failed" ? "retry" : "continue", frame: f.id }) : undefined}
+          again={f.state === "stopped" ? "Continue" : "Retry"}
+        />
       ))}
     </Card>
   );
@@ -175,7 +190,16 @@ export function ReviewCard({ session }: { session: string }) {
   );
   return (
     <Card session={session} board={board} title={REVIEW_TITLE} count="" end={finished ? <span className="shrink-0 text-xs text-faint-foreground">Finished</span> : over && finish}>
-      {reviewer && <Who color={reviewer.color} name="Review" word={agentState(reviewer) ?? "Comparing"} failed={reviewer.state === "failed"} />}
+      {reviewer && (
+        <Who
+          color={reviewer.color}
+          name="Review"
+          word={agentState(reviewer) ?? "Comparing"}
+          failed={reviewer.state === "failed"}
+          retry={reviewer.state === "stopped" && !finished ? () => act(session, { verb: "continue", frame: reviewer.frame }) : undefined}
+          again="Continue"
+        />
+      )}
       <span className="text-faint-foreground">{reviewLine(board)}</span>
       {board.pins.map((pin) => pin.kind === "finding" && <Finding key={pin.n} session={session} pin={pin} />)}
       {(over || finished) && <span className="basis-full text-faint-foreground">{finished ? "Live previews ended. Their pictures stay on the board." : "Finish review ends the live previews. Their pictures stay on the board."}</span>}

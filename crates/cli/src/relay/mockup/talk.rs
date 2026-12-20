@@ -5,7 +5,9 @@ use crate::attach::book::present;
 use brigadier_core::board::{self, Board, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Mutex;
 
 /// Whether an agent can still hear: working, between turns or held at its limit.
 fn live(state: &str) -> bool {
@@ -181,17 +183,14 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
     ))
 }
 
-pub(super) fn level(level: u8) -> String {
-    let how = match level {
-        0 => "Level 0: redraw your page from the project's own components only, nothing new.",
-        1 => {
-            "Level 1: keep the project's components, and add new pieces in its style where they help."
-        }
-        _ => "Level 2: draw a new look, beyond the project's current design.",
+/// What a stopped agent reads when the user has it go on.
+pub(super) fn go_on(role: &str) -> String {
+    let what = match role {
+        "designer" => "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then finish with `brigadier mockup done`.",
+        "builder" => "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`.",
+        _ => "Pin what is left to pin, as your brief says, then end your turn.",
     };
-    format!(
-        "The user moved the Mockups board's Experiment level. {how} Your frame starts again from the top: stop what you were drawing, plan its sections again with `brigadier mockup plan`, announce each as you redraw it, then finish with `brigadier mockup done`."
-    )
+    format!("The user stopped you, and now asks you to go on. {what}")
 }
 
 pub(super) fn comment(pin: &Pin) -> String {
@@ -283,24 +282,42 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     });
 }
 
-/// The user's Stop of the board's agents, as the Agents tab's.
-pub(super) fn stop(data: &Path, session: &str, ids: &[String]) {
+/// The board's agents whose Stop is under way: till their stopped turns have reported, a Continue
+/// would land in a queue Stop holds, and their stopped end come after it.
+static STOPPING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Whether agent `wid`'s Stop is still under way.
+pub(super) fn stopping(wid: &str) -> bool {
+    STOPPING.lock().unwrap_or_else(|e| e.into_inner()).contains(wid)
+}
+
+/// The user's Stop of the board's agents, as the Agents tab's; once their turns have ended, the
+/// pages in `back` put back as they were when last whole.
+pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>) {
     // The lead itself, when it built, is no worker of its own.
     let ids: Vec<String> = (ids.iter())
         .filter(|w| !w.is_empty() && *w != session)
         .cloned()
         .collect();
-    if ids.is_empty() {
+    if ids.is_empty() && back.is_empty() {
         return;
     }
+    STOPPING.lock().unwrap_or_else(|e| e.into_inner()).extend(ids.iter().cloned());
     let (data, session) = (data.to_path_buf(), session.to_string());
     std::thread::spawn(move || {
-        let args: Vec<String> = ["workers".into(), session, "stop".into()]
+        let args: Vec<String> = ["workers".into(), session.clone(), "stop".into()]
             .into_iter()
-            .chain(ids)
+            .chain(ids.iter().cloned())
             .collect();
-        if let Err(e) = crate::workers::run(&data, &args) {
+        if !ids.is_empty()
+            && let Err(e) = crate::workers::run(&data, &args)
+        {
             eprintln!("brigadierd: board stop: {e}");
         }
+        for w in &ids {
+            let _ = crate::workers::write_ended(&data, w, false);
+        }
+        STOPPING.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| !ids.contains(w));
+        super::kept::put_back(&data, &session, &back);
     });
 }

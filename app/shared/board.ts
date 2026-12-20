@@ -64,7 +64,7 @@ export function statusWords(status: BoardStatus): string {
     case "ready":
       return "Ready";
     case "stopped":
-      return status.failed ? "Failed" : "Stopped";
+      return status.count ?? (status.failed ? "Failed" : "Stopped");
     case "finished":
       return "Finished";
   }

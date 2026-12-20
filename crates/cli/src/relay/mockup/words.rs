@@ -15,12 +15,12 @@ brigadier mockup built <localhost address>
 
 The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Ask on the same card how far the designers may stray from the user's design, and pass the answer as --level: Stay in my design (0), Mix in new ideas (1), Surprise me (2). Never for a small fix.
 
-start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The user can move it on the board only once a round is drawn, and every direction is then drawn again. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
+start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The user can move it on the board once a round is drawn: that draws a new round, the newest round's directions again at the new level by new designers, in a row under the last. The rounds before stay as they are, ready to play and build; their pages change only when the user points at them, comments or asks. add and drop act on the newest round. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
 list: the board as it stands, each frame with its agent and pins.
 tell: gives one frame's designer or builder, or every designer, the user's change in your words.
 look: a frame's picture, to read. It is how you see any page on the board: never `brigadier browser` or `brigadier show` for them, which open tabs in front of the user.
 add, drop: one more direction with its own designer, or one gone with its designer.
-stop: stops every agent on the board.
+stop: ends the turn of every agent at work on the board. Pages and their servers stay; a page whole before goes back to that, and the user can Continue the rest.
 build: builds that direction instead of the one chosen, as the board's Build this instead does: it stops the earlier build's builder and reviewer, marks it Chosen and puts its Built frame on the board. Its answer is the new builder's start: run it at once, its brief as it stands.
 built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once, its brief as it stands. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` with the real screen it changes, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
 
@@ -85,6 +85,13 @@ The user's changes come to you while you work, from them or through the lead. Th
 
 End each turn with one short plain sentence on what you drew or changed. Don't commit.",
         level(lvl)
+    )
+}
+
+/// What a designer of a later round reads after its brief.
+pub(super) fn round(n: u32) -> String {
+    format!(
+        "\n\nThis is round {n}: the user moved how far the designers may stray, so this direction is drawn afresh at the new level, in a frame of its own. The earlier rounds' frames stay as they are: never change their pages."
     )
 }
 

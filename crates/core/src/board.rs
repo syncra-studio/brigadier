@@ -54,9 +54,20 @@ pub struct Frame {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub looked_at: Option<u64>,
     pub at: u64,
+    /// The round of directions it was drawn in, one row each: a new level draws a new round under
+    /// the last, leaving those before as they are. 0 is the first round, as boards before rounds.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub round: u32,
+    /// Its page was whole once (`done`), and is kept as it was then: a stop mid-change puts it back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub good: bool,
     /// Its page's build or runtime error while it has one: the canvas shows its last good picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -145,10 +156,33 @@ impl Board {
         self.pins.iter().map(|p| p.n).max().unwrap_or(0) + 1
     }
 
-    /// A new direction's empty frame, right of the last one, being drawn.
+    /// The newest round of directions, from 1.
+    pub fn round(&self) -> u32 {
+        (self.frames.iter())
+            .filter(|f| f.kind == "direction")
+            .map(|f| f.round.max(1))
+            .max()
+            .unwrap_or(1)
+    }
+
+    /// A new direction's empty frame in the newest round, right of the last one, being drawn.
     pub fn add_direction(&mut self, name: &str, why: Option<String>, at: u64) -> String {
+        self.add_in(self.round(), name, why, at)
+    }
+
+    /// A new direction's empty frame in `round`: right of the last in its row, or a new row under
+    /// the board's.
+    pub fn add_in(&mut self, round: u32, name: &str, why: Option<String>, at: u64) -> String {
         let id = self.next_frame();
-        let x = (self.frames.iter())
+        let row = (self.frames.iter())
+            .find(|f| f.kind == "direction" && f.round.max(1) == round)
+            .map(|f| f.y);
+        let y = row.unwrap_or_else(|| {
+            (self.frames.iter())
+                .map(|f| f.y + f.h + GAP)
+                .fold(0.0, f64::max)
+        });
+        let x = (self.frames.iter().filter(|f| f.y == y))
             .map(|f| f.x + f.w + GAP)
             .fold(0.0, f64::max);
         self.frames.push(Frame {
@@ -157,10 +191,12 @@ impl Board {
             kind: "direction".into(),
             why,
             x,
+            y,
             w: DESKTOP.0,
             h: DESKTOP.1,
             state: "drawing".into(),
             level: self.level,
+            round,
             at,
             ..Frame::default()
         });

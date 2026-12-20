@@ -194,7 +194,7 @@ pub(super) fn writing(wid: &str) -> bool {
 
 /// Writes the result of each reported turn of `wid` that ended and has none yet. `cut`: its host
 /// died, so a turn it left open ended too, failed. Says whether one waits on its background work.
-pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool> {
+pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool> {
     let Some(mut l) = link(data, wid) else {
         return Ok(false);
     };
