@@ -12,7 +12,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ArrowUp, Check, ChevronDown, Spinner } from "../icons";
 import { Stop } from "../icons/thread";
 import { act } from "./acts";
-import { agentOf, boardOf, directions, frameName, pickEl, setView, useBoard, useSession, useView, viewOf } from "./board";
+import { agentOf, agentState, header, pinState } from "../../../shared/board";
+import { boardOf, pickEl, setView, useBoard, useSession, useView, viewOf } from "./board";
 import { flyTo } from "./engine";
 import { ChipView, Field, type FieldHandle } from "./field";
 import { pinPoint, worldRect } from "./motion";
@@ -82,41 +83,11 @@ function Section({ label, count, children }: { label: string; count?: ReactNode;
   );
 }
 
-const designers = (board: Board) => board.agents.filter((a) => a.role === "designer");
-const busy = (board: Board) => designers(board).filter((a) => a.state === "working").length;
-/** Stopped all: nobody draws, and what was being drawn stays half done. */
-export const stoppedAll = (board: Board) => board.phase === "designing" && !busy(board) && directions(board).some((f) => f.state === "stopped");
-
-/** The phase in words, with a muted count beside it. */
-export function header(board: Board): [string, string] {
-  const all = directions(board);
-  const ready = all.filter((f) => f.state === "ready").length;
-  const failed = all.filter((f) => f.state === "failed").length;
-  const of = `${ready} of ${all.length} ready${failed ? `, ${failed} failed` : ""}`;
-  const findings = board.pins.filter((p) => p.kind === "finding");
-  switch (board.phase) {
-    case "designing":
-      return stoppedAll(board) ? ["Stopped", of] : [`Designing ${all.length} directions`, of];
-    case "designed":
-      return [`${all.length} directions ready`, busy(board) ? `${busy(board)} working` : ""];
-    case "building":
-      return [`Building ${board.picked ? frameName(board, board.picked) : ""}`, ""];
-    default: {
-      const n = findings.length;
-      const open = findings.filter((d) => d.state === "open" || d.state === "working").length;
-      if (!n) return ["Review", "Comparing with the mockup"];
-      const word = n === 1 ? "difference" : "differences";
-      return ["Review", board.phase === "reviewing" ? `${n} ${word} so far` : open ? `${n} ${word}, ${open} open` : `${n} ${word}, all settled`];
-    }
-  }
-}
-
 /** One agent: the whole row lights its frame on hover and flies there on click. */
 function AgentRow({ agent }: { agent: BoardAgent }) {
   const session = useSession();
   const working = agent.state === "working";
   const failed = agent.state === "failed";
-  const stopped = agent.state === "stopped";
   return (
     <div className={cx(ROW, "group hover:bg-fill-subtle")}>
       <button
@@ -143,19 +114,13 @@ function AgentRow({ agent }: { agent: BoardAgent }) {
           <Spinner className="size-3.5" />
         ) : failed ? (
           <>
-            <span className="text-destructive">Failed</span>
+            <span className="text-destructive">{agentState(agent)}</span>
             <Button size="xs" variant="secondary" onClick={() => act(session, { verb: "retry", frame: agent.frame })}>
               Retry
             </Button>
           </>
-        ) : stopped ? (
-          "Stopped"
-        ) : agent.role === "builder" ? (
-          "Built"
-        ) : agent.role === "reviewer" ? (
-          "Done"
         ) : (
-          "Ready"
+          agentState(agent)
         )}
       </span>
     </div>
@@ -202,11 +167,11 @@ function Review({ board }: { board: Board }) {
             {d.state === "working" && (
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <Spinner className="size-3" />
-                Fixing
+                {pinState(d)}
               </span>
             )}
-            {d.state === "done" && <span className="text-success">Fixed</span>}
-            {d.state === "kept" && <span className="text-faint-foreground">Kept</span>}
+            {d.state === "done" && <span className="text-success">{pinState(d)}</span>}
+            {d.state === "kept" && <span className="text-faint-foreground">{pinState(d)}</span>}
           </span>
         </div>
       ))}
@@ -230,7 +195,7 @@ function Comments({ board }: { board: Board }) {
         >
           <Num n={p.n} tone={p.state === "done" ? "done" : "pin"} done={p.state === "done"} />
           <span className="min-w-0 flex-1 truncate">{p.text}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{p.state === "done" ? "Done" : p.state === "working" ? "Working" : "Sent"}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{pinState(p)}</span>
         </button>
       ))}
     </Section>

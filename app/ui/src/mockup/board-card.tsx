@@ -1,6 +1,7 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
 import { useContext, useEffect, useState } from "react";
 
+import { agentOf, boardBuilt as built, boardClock, boardWorking as working, cardTitle, directions, frameName, REVIEW_TITLE, reviewLine, roleOf } from "../../../shared/board";
 import type { Board, BoardAgent } from "../../../shared/mockup";
 import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
@@ -10,14 +11,10 @@ import { Check, Spinner, Warning } from "../icons";
 import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { act } from "./acts";
-import { agentOf, directions, frameName, useBoardOf } from "./board";
+import { useBoardOf } from "./board";
 
 /** The board's tab, brought to the front. */
 export const openBoard = (session: string) => void openTab(session, "mockups");
-// A build the lead does itself has no agent of its own: its frame drawing is its work.
-const working = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working") || board?.frames.some((f) => f.kind === "built" && f.state === "drawing"));
-const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.find((a) => a.role === role);
-const built = (board: Board) => board.phase === "reviewing" || board.phase === "reviewed" || board.phase === "shipped";
 
 /** On the Mockups tab: a breathing dot while the board works. */
 export function BoardWorking({ session }: { session: string }) {
@@ -32,8 +29,7 @@ function useClock(from: number, until: number | null | undefined) {
     const id = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, [until]);
-  const s = Math.max(0, Math.floor(((until ?? Date.now()) - from) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return boardClock(from, until);
 }
 
 /** A small live picture of the canvas: each frame's sections fill in as they're drawn. */
@@ -77,15 +73,7 @@ export function LiveCard({ session }: { session: string }) {
   const clock = useClock(board?.startedAt ?? Date.now(), board && (board.endedAt ?? (built(board) ? Date.now() : null)));
   if (!board) return null;
   const dirs = directions(board);
-  const n = `${dirs.length} ${dirs.length === 1 ? "direction" : "directions"}`;
-  const stopped = board.phase === "designing" && !working(board) && dirs.some((f) => f.state === "stopped");
-  const title = board.picked
-    ? `${built(board) ? "Built" : "Building"} ${frameName(board, board.picked)}`
-    : stopped
-      ? `Stopped: ${n}`
-      : board.phase === "designing"
-        ? `Designing ${n}`
-        : `Designed ${n}`;
+  const title = cardTitle(board);
   const builder = roleOf(board, "builder");
   return (
     <div className="msg-in rounded-surface border border-border bg-fill-subtle p-3">
@@ -117,16 +105,13 @@ export function LiveCard({ session }: { session: string }) {
 export function ReviewCard({ session }: { session: string }) {
   const board = useBoardOf(session, (b) => b);
   if (!board) return null;
-  const found = board.pins.filter((p) => p.kind === "finding");
-  const fixed = found.filter((p) => p.state === "done").length;
-  const kept = found.filter((p) => p.state === "kept").length;
   const shipped = board.phase === "shipped";
   return (
     <div className="msg-in flex items-center gap-3 rounded-surface border border-border bg-fill-subtle p-3">
       <span data-group-color={roleOf(board, "reviewer")?.color} className="board-dot size-2 rounded-full" />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-sm font-medium">Review against the mockup</span>
-        <span className="text-xs text-quiet-foreground">{found.length ? `${found.length} found, ${fixed} fixed, ${kept} kept` : "Comparing the built page with the mockup"}</span>
+        <span className="text-sm font-medium">{REVIEW_TITLE}</span>
+        <span className="text-xs text-quiet-foreground">{reviewLine(board)}</span>
       </div>
       <Button size="xs" variant="ghost" onClick={() => openBoard(session)}>
         Open

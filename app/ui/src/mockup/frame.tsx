@@ -8,10 +8,9 @@ import { cx } from "../components/cx";
 import { Check, Play, Reload, Warning, X } from "../icons";
 import { act } from "./acts";
 import { stageEl } from "./engine";
-import { agentOf, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
+import { agentOf, frameTag } from "../../../shared/board";
+import { pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
 import { findIn, pageName, seenRect } from "./page";
-
-const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;
 
 /** Plays a frame: the canvas morphs it into the play layer. */
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 } });
@@ -89,7 +88,7 @@ function FrameLabel({ frame: f }: { frame: BoardFrame }) {
         >
           {f.name}
         </button>
-        <span className="frame-tag block min-w-0 truncate">{built ? "Built from your components" : TAGS[f.level]}</span>
+        <span className="frame-tag block min-w-0 truncate">{frameTag(f)}</span>
         {f.state === "drawing" && (
           <span data-group-color={color} className="frame-tag frame-drawing">
             Drawing

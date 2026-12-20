@@ -1,11 +1,9 @@
-// Sessions started and forked, images, mockups, Overnight and messages to other sessions, after the desktop's
-// components/thread/{started,forked-from,image}.tsx, session/{side,fork}.tsx, mockup/{live,row}.tsx,
+// Sessions started and forked, images, Overnight and messages to other sessions, after the desktop's
+// components/thread/{started,forked-from,image}.tsx, session/{side,fork}.tsx,
 // sessions/overnight-row.tsx and peers/{live,rows}.tsx.
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { openLink } from "../../browser/links";
-import { answerWith, openCards } from "../../cards/kept";
-import { buildOptionMessage, type Mockup, type MockupOption, mockupTarget, optionCount, optionPicture } from "../../../../app/shared/mockup";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, type PeerRef, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, leftWords, MORNING_WORDS, morningTally } from "../../../../app/shared/thread";
@@ -15,11 +13,11 @@ import { useThreadSession } from "../session-context";
 import { AnswerRefs } from "../Refs";
 import { sheet } from "../../sheets/open";
 import { CopyButton, DialogButton } from "../../Button";
-import { forMac, newId, wordsInto } from "../../compose/state";
+import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
-import { BranchAlt, Chat, Check, Clock, Grid, ImageSquare, Moon, Shuffle, Sun } from "../../../../app/ui/src/icons";
+import { BranchAlt, Chat, Check, Clock, Moon, Shuffle, Sun } from "../../../../app/ui/src/icons";
 import { AssistantMessage } from "./message";
 import { Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, Toggle, useKept, useOpenSession } from "./parts";
 
@@ -98,84 +96,6 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
   return <ThreadImage attachment={item.attachment} label={item.prompt ?? "Image"} fit whole style={st.picture} />;
 }
 
-
-function attachmentId(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const parts = (url.split("?")[0] ?? "").split("/").filter(Boolean);
-  return parts[0] === "attachment" && parts[2] ? parts[2] : null;
-}
-
-/**
- * Build's message: the answer to the question card open as it's tapped, with what's already picked on it. With none, or
- * that card closed meanwhile, a message that answers nothing else waiting, a later question or a plan, as the desktop's.
- */
-export function sendBuild(owner: string, mockup: Mockup, option: MockupOption): void {
-  const { run, sends } = forMac();
-  const message = buildOptionMessage(mockup, option);
-  const plain = () => {
-    const cid = newId();
-    const op = ["mockup", owner, "send", message, "--cid", cid, "--no-answer"];
-    void sends.go(run, owner, { cid, kind: "send", op, draft: { parts: [message], attachmentIds: [] }, at: Date.now(), peer: true }, null);
-  };
-  const request = openCards.get(owner)?.question.id;
-  if (!request || !answerWith(owner, message, plain, request)) plain();
-}
-
-export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const owner = useThreadSession().id;
-  const openMockup = (target: string) => owner && sheet.set({ id: owner, kind: "mockup", target });
-  const mockup = item.mockup;
-  if (!mockup) {
-    if (!item.text) return null;
-    return (
-      <Line>
-        <View style={s.glyph}><RowIcon icon={ImageSquare} /></View>
-        <Text style={[s.row, s.shrink]} numberOfLines={1}>{item.text}</Text>
-      </Line>
-    );
-  }
-  const build = (key: string) => {
-    const opt = mockup.items.find((each) => each.key === key);
-    if (owner && opt) sendBuild(owner, mockup, opt);
-  };
-  return (
-    <View style={st.mockupCard}>
-      <View style={st.mockupHead}>
-        <RowIcon icon={Grid} />
-        <Text style={[text.sm, { fontWeight: fontWeight.semibold, color: color.foreground, flex: 1 }]} numberOfLines={1}>
-          {mockup.title} · {optionCount(mockup.items.length)}
-        </Text>
-        <DialogButton title={mockup.items.length === 1 ? "Open" : "Compare"} variant="link-blue" size="inline" onPress={() => openMockup(mockupTarget(mockup.id, mockup.items[0]?.key))} />
-      </View>
-      <View style={st.mockupGrid}>
-        {mockup.items.map((opt) => {
-          const att = attachmentId(optionPicture(opt));
-          return (
-            <View key={opt.key} style={st.mockupOpt}>
-              <Pressable onPress={() => openMockup(mockupTarget(mockup.id, opt.key))} style={st.mockupThumb}>
-                {att ? (
-                  <ThreadImage owner={mockup.session || undefined} attachment={att} label={`${opt.key} · ${opt.name}`} style={st.mockupImg} />
-                ) : (
-                  <Text style={[text.xs, { color: color.mutedForeground }]}>Open preview</Text>
-                )}
-              </Pressable>
-              <Text style={[text.sm, { fontWeight: fontWeight.medium, color: color.foreground }]} numberOfLines={1}>
-                {opt.key} · {opt.name}{opt.recommended ? " · Recommended" : ""}
-              </Text>
-              {opt.why ? <Text style={[text.xs, { color: color.mutedForeground }]} numberOfLines={2}>{opt.why}</Text> : null}
-              <View style={st.mockupActs}>
-                <DialogButton title="Open" variant="secondary" size="sm" onPress={() => openMockup(mockupTarget(mockup.id, opt.key))} />
-                {!item.inherited && (
-                  <DialogButton title={mockup.items.length === 1 ? "Build this" : `Build ${opt.key}`} variant="default" size="sm" onPress={() => build(opt.key)} />
-                )}
-              </View>
-            </View>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
 
 type Overnight = Extract<Item, { kind: "overnight" }>;
 type Report = Extract<Overnight, { moment: "report" }>;
@@ -383,11 +303,4 @@ const st = StyleSheet.create({
   part: { flexDirection: "row", alignItems: "flex-start", gap: space(3) },
   mark: { marginTop: space(0.5) },
   about: { flex: 1, gap: space(1) },
-  mockupCard: { marginTop: space(3), padding: space(3), gap: space(3), borderRadius: radius.surface, backgroundColor: color.fillSubtle, borderWidth: 1, borderColor: color.divider },
-  mockupHead: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  mockupGrid: { gap: space(3) },
-  mockupOpt: { gap: space(1.5), padding: space(2.5), borderRadius: radius.control, backgroundColor: color.background, borderWidth: 1, borderColor: color.divider },
-  mockupThumb: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.control, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
-  mockupImg: { width: "100%", height: "100%" },
-  mockupActs: { flexDirection: "row", alignItems: "center", gap: space(2), paddingTop: space(1) },
 });

@@ -94,9 +94,3 @@ export function pickEl(session: string, chip: Chip | null, how: PickHow) {
   }));
   pickOnly(session, chip, how);
 }
-
-/** Who's at work on a frame now, else who last was. */
-export const agentOf = (board: Board, frame: string) =>
-  board.agents.find((agent) => agent.frame === frame && agent.state === "working") ?? board.agents.findLast((agent) => agent.frame === frame);
-export const directions = (board: Board) => board.frames.filter((frame) => frame.kind === "direction");
-export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;

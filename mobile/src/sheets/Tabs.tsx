@@ -17,7 +17,6 @@ import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
 import { lostRewinds } from "../rewind/Rewind";
-import { parseMockupTarget } from "../../../app/shared/mockup";
 import { isRef, kindName, TAB_NAMES, tabName } from "../../../app/shared/tabs";
 import { openPr } from "../prs/open";
 import type { Scope } from "./Changes";
@@ -46,10 +45,6 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
     return [terminals.length > 1 ? `${TERMINAL_WORDS.name} ${terminals.indexOf(tab) + 1}` : TERMINAL_WORDS.name];
   }
   if (tab.kind === "file") return [tabName(tab), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
-  if (tab.kind === "mockup") {
-    const { id: mid } = parseMockupTarget(target);
-    return [thread.get()?.session?.mockups?.find((each) => each.id === mid)?.title || TAB_NAMES.mockup];
-  }
   if (tab.kind === "device") return [target || TAB_NAMES.device, "Live device"];
   return [tabName(tab)];
 }
@@ -66,8 +61,8 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     // On the file it opened on, in the scope last picked.
     case "review": return { kind: "changes", file: target ? { path: target, from: null, status: "", insertions: 0, deletions: 0 } : undefined, scope: (tab.scope ?? undefined) as Scope | undefined, fromTabs: true };
     case "background": return { kind: "background", fromTabs: true };
-    case "mockup": return target ? { kind: "mockup", target, fromTabs: true } : null;
-    case "mockups": return { kind: "mockup", target: target ?? "", fromTabs: true };
+    case "mockup":
+    case "mockups": return { kind: "board", fromTabs: true };
     // `<id>/<name>`: a sent file, or a picture `brigadier show` opened, read as the desktop's attachment tab reads it.
     case "attachment": {
       const at = target?.indexOf("/") ?? -1;
@@ -129,7 +124,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     }
     if (to === "ref") return launch(() => (sheet.set(null), openPr(macNow(), tab.target!)));
     if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
-    if (to.kind === "device" || to.kind === "mockup") return launch(() => sheet.set({ ...to, id }));
+    if (to.kind === "device") return launch(() => sheet.set({ ...to, id }));
     inSheet(to);
   };
 

@@ -285,7 +285,6 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
     case "team":
     case "team_step":
     case "team_still":
-    case "mockup":
     case "overnight":
     case "peer":
       return null;

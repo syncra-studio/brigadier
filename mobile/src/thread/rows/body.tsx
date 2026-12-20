@@ -13,9 +13,10 @@ import { StateDot } from "../../StateDot";
 import { color } from "../../theme";
 import { useThreadSession } from "../session-context";
 import { ApprovalRow, QuestionRow } from "./asks";
+import { BoardRow } from "./board";
 import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
-import { ForkedLine, ImageRow, MockupRow, OvernightRow, PeerRow, StartedLine } from "./moments";
+import { ForkedLine, ImageRow, OvernightRow, PeerRow, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
 import { toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
@@ -61,8 +62,8 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
     case "team_step":
     case "team_still":
       return <TeamRow item={item} />;
-    case "mockup":
-      return <MockupRow item={item} />;
+    case "board":
+      return <BoardRow item={item} />;
     case "overnight":
       return <OvernightRow item={item} />;
     case "peer":
