@@ -60,6 +60,8 @@ export type Row = {
   workerNeeds?: boolean;
   /** One or more workers in its family have background processes or watches running. */
   workerBg?: boolean;
+  /** Its family's workers by how they stand, Rust's rollup. */
+  workerCounts?: { active: number; needs: number; failed: number; paused: number; unmerged: number; overlaps: number };
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */
   background?: Job[];
   /** Something has run in its background: the card keeps its Background history button [D200]. */ background_ran?: boolean;
@@ -231,6 +233,17 @@ export type WorkerRow = {
   note?: string | null;
   /** Its newest call at work, while it works [D143]. */
   now?: { step: StepKind; name: string; input: string; description?: string | null } | null;
+  /** Its branch, the branch it merges into, its commits on top, and whether its worktree has uncommitted work. */
+  branch?: string;
+  base?: string;
+  commits?: number;
+  dirty?: boolean;
+  /** Where its merge stands in the merge queue, and why, in a line. */
+  merge?: "queued" | "merging" | "merged" | "conflict" | "waiting_lead" | null;
+  mergeNote?: string;
+  /** The files it changed, and those another worker changed too. */
+  files?: string[];
+  overlaps?: { file: string; workers: string[] }[];
 };
 
 /** What Rust read of a project's repository: `projects branches`. */

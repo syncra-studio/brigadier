@@ -264,6 +264,7 @@ export function start(pk: string, name: string) {
   subscribe(pk);
   const open = thread.get();
   if (open && threadMac === pk) watch(open.id, open.session, pk);
+  if (side.get() && sideMac === pk) followSide(side.get()!.id, pk);
 }
 
 /** Computer `pk`'s stream ended: what is shown stays, marked not live (unless its end is hushed), until its next sign-in. */
@@ -335,6 +336,29 @@ export function closeThread() {
   if (hadWatch && prevMac && linkOf(prevMac).streamNow() >= 0) {
     send(prevMac, { op: "thread_unwatch" }, () => {});
   }
+}
+
+/** A second thread followed beside the open one, as the desktop's sideSource: a worker's page, its lead's still live. */
+export const side = store<{ id: string; session: Session | null } | null>(null);
+let [sideMac, sideRe, sideN] = ["", 0, undefined as number | undefined];
+export function followSide(id: string | null, mac = macNow()) {
+  const was = side.get();
+  side.set(id ? { id, session: was?.id === id ? was.session : null } : null);
+  if (!id) return void (sideRe && send(sideMac, { op: "thread_unwatch", side: true }, () => {}), (sideRe = 0));
+  [sideMac, sideN] = [mac, undefined];
+  const re = (sideRe = send(mac, { op: "thread", session: id, side: true }, (reply) => {
+    if (re !== sideRe || !reply.ok) return;
+    sideN = reply.n;
+    side.set({ id, session: reply.session });
+  }));
+}
+function applySide(frame: Frame) {
+  const now = side.get();
+  if (!now || frame.error) return;
+  if (frame.reset || (sideN !== undefined && frame.n !== sideN + 1)) return followSide(now.id, sideMac);
+  if (!now.session || sideN === undefined) return;
+  sideN = frame.n;
+  side.set({ id: now.id, session: applyThreadFrame(now.session, frame, now.session.before ?? null, null) });
 }
 
 function watch(id: string, held: Session | null, mac = macNow()) {
@@ -423,7 +447,7 @@ function onFrame(pk: string, frame: Frame) {
   if (frame.sim !== undefined) return pk === macNow() && simHandlers.forEach((handler) => handler(frame));
   if (frame.screenAudio !== undefined) return pk === macNow() && screenAudioHandlers.forEach((handler) => handler(frame));
   if (frame.tcp !== undefined) return pk === macNow() && onTcp(frame);
-  if (frame.thread !== undefined) return pk === threadMac && applyThread(frame);
+  if (frame.thread !== undefined) return sideRe && pk === sideMac && frame.watch === sideRe ? applySide(frame) : pk === threadMac && applyThread(frame);
   const sub = subOf(pk);
   if (frame.re !== undefined || typeof frame.n !== "number" || sub.n === undefined) return;
   if (frame.n !== sub.n + 1) return subscribe(pk);

@@ -1,6 +1,6 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx, answered from
 // here: one-time answers straight through, lasting ones signed with no prompt.
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { APPROVAL_WORDS, type ApprovalDecision, type Given, grantTip, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, currentOf, pickedOf, put, shownMarks, shownParts, useShown } from "../../../app/shared/cards-state";
@@ -117,41 +117,38 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
 }
 
 /**
- * The approvals the session's workers wait on the user for, read from each with `peek` as its row changes. `seen`: the
- * workers whose list as it is now is known (read, or not asking), so a taken answer of theirs can go.
+ * The approvals the session's workers wait on the user for, read from each with `peek` as its row changes, only the
+ * one that changed. `seen`: the workers whose list as it is now is known (read, or not asking), so a taken answer of
+ * theirs can go.
  */
 function useWorkerApprovals(session: string): { workers: Approval[]; seen: Set<string> } {
-  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  const workers = session ? rows.filter((row) => row.worker?.parent === session) : [];
-  const asking = workers.filter((row) => row.worker!.kind === "needsYou");
-  const key = asking.map((row) => `${row.id}:${row.updated}`).join(" ");
-  const [found, setFound] = useState<{ key: string; approvals: Approval[]; read: Set<string> }>({ key: "", approvals: [], read: new Set() });
+  // Each worker, and an asking one's last change, as one word: a working one's tick draws nothing here.
+  const word = useSyncExternalStore(lists.subscribe, () => JSON.stringify(session ? lists.get().rows.filter((row) => row.worker?.parent === session).map((row) => [row.id, row.worker!.kind === "needsYou" ? row.updated : 0, row.title]) : []));
+  const workers = useMemo(() => JSON.parse(word) as [string, number, string][], [word]);
+  const [found, setFound] = useState<ReadonlyMap<string, { at: number; approvals: Approval[] }>>(new Map());
+  const asked = useRef(new Map<string, number>());
   useEffect(() => {
-    let live = true;
-    if (!asking.length) return setFound({ key, approvals: [], read: new Set() });
-    Promise.all(
-      asking.map((row) =>
-        ask({ op: "peek", session: row.id })
-          .then((reply) => (reply.ok ? { id: row.id, approvals: (reply.session.approvals ?? []).map((each: PendingApproval): Approval => ({ ...each, agent: row.title, session: row.id, parent: session })) } : null))
-          .catch(() => null),
-      ),
-    ).then((each) => {
-      if (!live) return;
-      const read = each.filter((one) => one !== null);
+    for (const [id, at, title] of workers) {
+      if (!at) asked.current.delete(id);
+      if (!at || asked.current.get(id) === at) continue;
+      asked.current.set(id, at);
       // A worker whose read failed keeps the cards last read for it, until its row changes and it is read again.
-      setFound((was) => ({
-        key,
-        approvals: [...read.flatMap((one) => one.approvals), ...was.approvals.filter((card) => asking.some((row) => row.id === card.session) && !read.some((one) => one.id === card.session))],
-        read: new Set(read.map((one) => one.id)),
-      }));
-    });
-    return () => {
-      live = false;
-    };
-  }, [key]);
-  const current = found.key === key;
-  const seen = new Set(workers.filter((row) => (row.worker!.kind === "needsYou" ? current && found.read.has(row.id) : true)).map((row) => row.id));
-  return { workers: found.approvals, seen };
+      void ask({ op: "peek", session: id })
+        .then((reply) => {
+          if (!reply.ok || asked.current.get(id) !== at) return;
+          const approvals = (reply.session.approvals ?? []).map((each: PendingApproval): Approval => ({ ...each, agent: title, session: id, parent: session }));
+          setFound((was) => new Map(was).set(id, { at, approvals }));
+        })
+        .catch(() => {});
+    }
+  }, [workers, session]);
+  return useMemo(
+    () => ({
+      workers: workers.flatMap(([id, at]) => (at ? (found.get(id)?.approvals ?? []) : [])),
+      seen: new Set(workers.filter(([id, at]) => !at || found.get(id)?.at === at).map(([id]) => id)),
+    }),
+    [workers, found],
+  );
 }
 
 const FLAG = "It can't start with --.";

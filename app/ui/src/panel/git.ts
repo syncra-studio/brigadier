@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import { ask, type Row, setGitHandler, useOnline, useRows } from "../daemon";
+import { ask, type Row, setGitHandler, useOnline, useRow } from "../daemon";
+import { useSessionRows } from "../daemon-hooks";
 import { useHomeProject, useStart } from "../home/start";
 import type { ComposerRow } from "../session/composer";
 import { store } from "../onboarding/api";
@@ -241,12 +242,14 @@ export const pickRepo = (owner: string, repo: string) => repoPicks.set({ ...repo
 /** Follows `owner`'s checkout while it's on screen: a session's, or Home's project's [D1039]. */
 export function useGitWatch(owner: string | null): void {
   const daemon = useOnline();
-  const rows = useRows();
+  // Its own row and the sessions' alone: a worker's tick elsewhere doesn't draw this again.
+  const row = useRow(owner !== null && owner !== HOME ? owner : undefined);
+  const sessions = useSessionRows();
   const repo = useRepoPick(owner ?? "");
   const project = useHomeProject();
   // A Local or existing checkout is there once Rust has the session: no wait for its agent to start [D85].
   const start = useStart(owner ?? "");
-  const starting = start?.asking === true && !(start.args.includes("--local") && rows?.some((each) => each.id === owner));
+  const starting = start?.asking === true && !(start.args.includes("--local") && row);
   const target: Target | null = owner === null ? null : owner !== HOME ? { session: repo ? `${owner}@${repo}` : owner } : project ? { project: project.id } : null;
   const key = target && JSON.stringify(target);
   // Before the paint, so a switch never shows the last checkout's read or an empty one for a frame [D1258].
@@ -263,9 +266,8 @@ export function useGitWatch(owner: string | null): void {
     if (daemon && target && !starting) watch(git.target!);
     else if (daemon && !target) ask({ op: "git_unwatch" }, () => {});
   }, [key, daemon, starting]);
-  const row = owner !== null && owner !== HOME ? rows?.find((each) => each.id === owner) : undefined;
   // The 8 most recent open sessions in a project are read ahead [D1307].
-  const recent = (rows ?? []).filter((each) => each.project && !each.archived).sort((a, b) => b.updated - a.updated).slice(0, 8).map((each) => each.id).join(" ");
+  const recent = (sessions ?? []).filter((each) => each.project && !each.archived).sort((a, b) => b.updated - a.updated).slice(0, 8).map((each) => each.id).join(" ");
   useEffect(() => void (daemon && warm(recent.split(" ").filter(Boolean))), [daemon, recent]);
   const working = isWorking(row);
   // A turn's start or end changes Review's brief (its last run) even when no file changed [D1199].
