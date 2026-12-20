@@ -132,7 +132,7 @@ pub(super) fn level(level: u8) -> String {
         _ => "Level 2: draw a new look, beyond the project's current design.",
     };
     format!(
-        "The user moved the Mockups board's Experiment level. {how} Announce each section again as you redraw it, then finish with `brigadier mockup done`."
+        "The user moved the Mockups board's Experiment level. {how} Your frame starts again from the top: stop what you were drawing, plan its sections again with `brigadier mockup plan`, announce each as you redraw it, then finish with `brigadier mockup done`."
     )
 }
 

@@ -5,7 +5,6 @@ import { useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } 
 
 import type { Board, BoardLevel } from "../../../shared/mockup";
 import { header } from "../../../shared/board";
-import { Button } from "../components/button";
 import { ComposerPill } from "../components/composer/composer";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
@@ -25,6 +24,8 @@ const LEVEL_DETAIL = ["Only your components", "Your components plus new pieces i
 /** How far the designers may stray: a quiet pill in the minichat header that opens the app's menu. */
 function ExperimentMenu({ level }: { level: BoardLevel }) {
   const session = useSession();
+  // Shown picked at once; Rust redraws each direction at it, or says why not and the pick goes back.
+  const pick = (next: BoardLevel) => next !== level && act(session, { verb: "level", level: next }, (b) => ({ ...b, level: next }));
   return (
     <DropdownMenu modal={false}>
       <Tooltip>
@@ -43,7 +44,7 @@ function ExperimentMenu({ level }: { level: BoardLevel }) {
         <DropdownMenuLabel variant="heading" className="pt-1 pb-1 text-xs! font-medium text-placeholder">
           How far the designers stray
         </DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={String(level)} onValueChange={(v) => act(session, { verb: "level", level: Number(v) as BoardLevel })}>
+        <DropdownMenuRadioGroup value={String(level)} onValueChange={(v) => pick(Number(v) as BoardLevel)}>
           {EXPERIMENT.map((label, i) => (
             <DropdownMenuRadioItem key={label} value={String(i)} indicator={<Check className="size-icon-sm" />}>
               <MenuRow twoLine title={label} detail={LEVEL_DETAIL[i]} />
@@ -68,9 +69,11 @@ function inside(el: HTMLElement, at: { x: number; y: number }) {
   };
 }
 
-/** Drags the minichat from a press on its header or circle; a press that doesn't move is a click. */
+/** Drags the minichat from a press on its header or circle; a press that doesn't move is a click. A press in a menu
+ * the header opened reaches here through React though the menu is elsewhere on the page: that press is the menu's. */
 function dragFrom(session: string, el: HTMLElement | null, e: React.PointerEvent, click?: () => void) {
-  if (!el || e.button !== 0 || (e.target as Element).closest("button:not([data-drag]), input, [contenteditable]")) return;
+  const target = e.target as Element;
+  if (!el || e.button !== 0 || !e.currentTarget.contains(target) || target.closest("button:not([data-drag]), input, [contenteditable]")) return;
   const from = { x: e.clientX, y: e.clientY, at: { x: Number(el.dataset.x) || 0, y: Number(el.dataset.y) || 0 } };
   let moved = false;
   // A played page under it would take the moves and the release: it ignores the pointer until the drag ends.
@@ -182,7 +185,6 @@ export function Minichat({ active }: { active: boolean }) {
   if (!board) return null;
   const [title, count] = header(board);
   const phase = board.phase;
-  const shipped = phase === "shipped";
   const tall = size === "tall";
   return (
     <div ref={box} data-minichat={size} className="minichat-place pointer-events-none absolute z-30" onPointerDown={(e) => e.stopPropagation()}>
@@ -193,18 +195,6 @@ export function Minichat({ active }: { active: boolean }) {
           {count && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{count}</span>}
           <div className="ms-auto flex min-w-0 shrink items-center gap-1">
             {(phase === "designing" || phase === "designed") && <ExperimentMenu level={board.level} />}
-            {(phase === "reviewing" || phase === "reviewed" || shipped) && (
-              <Button size="xs" variant={shipped ? "ghost" : "default"} onClick={() => act(session, { verb: "ship" })} disabled={shipped}>
-                {shipped ? (
-                  <>
-                    <Check />
-                    Shipped
-                  </>
-                ) : (
-                  "Ship"
-                )}
-              </Button>
-            )}
             <TooltipIconButton tooltip={tall ? "Smaller" : "Taller"} side="top" size="icon-sm" className="shrink-0 text-muted-foreground" onClick={() => resize(tall ? "card" : "tall")}>
               <Expand />
             </TooltipIconButton>

@@ -37,7 +37,8 @@ enum Then {
     Lead(String),
     Build(String, Vec<String>),
     Stop(Vec<String>),
-    Retry(String),
+    Retry(Vec<String>),
+    End,
 }
 
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
@@ -47,26 +48,50 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
     let changed = board::update(&dir, |b| {
+        let mut then = Then::Nothing;
         match verb {
             "level" => {
                 let level = v["level"]
                     .as_u64()
                     .filter(|l| *l <= 2)
                     .ok_or("level is 0, 1 or 2.")? as u8;
-                b.level = level;
-                // A redraw from the start, for each direction a designer still draws.
-                let live: Vec<String> = (b.frames.iter())
-                    .filter(|f| f.kind == "direction" && talk::live_on(b, &f.id).is_some())
-                    .map(|f| f.id.clone())
-                    .collect();
-                for f in b.frames.iter_mut().filter(|f| live.contains(&f.id)) {
-                    (f.state, f.step, f.drawn, f.of, f.level) =
-                        ("drawing".into(), None, 0, None, level);
+                if b.picked.is_some() {
+                    return Err("A direction is picked: the level only changes how they're drawn.".into());
                 }
-                if b.phase == "designed" && !live.is_empty() {
+                if level == b.level {
+                    return Ok(Then::Nothing);
+                }
+                b.level = level;
+                // Each direction drawn again from the start at the new level, once: its live designer
+                // told, a stopped or failed one started afresh. One still starting reads it as it starts.
+                let dirs: Vec<(String, Option<String>, bool)> = (b.frames.iter())
+                    .filter(|f| f.kind == "direction")
+                    .map(|f| {
+                        let ended = matches!(f.state.as_str(), "failed" | "stopped");
+                        (f.id.clone(), talk::live_on(b, &f.id), ended)
+                    })
+                    .collect();
+                let (mut told, mut again) = (Vec::new(), Vec::new());
+                for (id, agent, ended) in dirs {
+                    let f = b.frame_mut(&id).ok_or_else(gone)?;
+                    f.level = level;
+                    match agent {
+                        Some(a) => told.push(a),
+                        None if ended => again.push(id),
+                        None => continue,
+                    }
+                    (f.state, f.step, f.drawn, f.of, f.error, f.at) =
+                        ("drawing".into(), None, 0, None, None, at);
+                }
+                if !(told.is_empty() && again.is_empty()) {
                     b.phase = "designing".into();
                 }
-                tell.push((talk::designers(b), talk::level(level)));
+                if !told.is_empty() {
+                    tell.push((told, talk::level(level)));
+                }
+                if !again.is_empty() {
+                    then = Then::Retry(again);
+                }
             }
             "pin" => {
                 let frame = frame_of(v)?;
@@ -127,7 +152,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
                 match talk::live_on(b, &frame) {
                     Some(a) => tell.push((vec![a], talk::retry())),
-                    None => return Ok(Then::Retry(frame)),
+                    None => return Ok(Then::Retry(vec![frame])),
                 }
             }
             "stop" => {
@@ -143,17 +168,22 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
                 return Ok(Then::Stop(live));
             }
+            // Finish review: the board done, its live previews and their workers let go. Nothing at
+            // work is ended: it waits for the review to be over.
             "ship" => {
-                (b.phase, b.ended_at) = ("shipped".into(), Some(at));
-                // Shipped settles every agent; the board's own workers still going are stopped.
-                let live: Vec<String> = (b.agents.iter())
-                    .filter(|a| a.state == "working" && a.role != "builder")
-                    .map(|a| a.id.clone())
-                    .collect();
-                for a in b.agents.iter_mut().filter(|a| a.state == "working") {
-                    a.state = "idle".into();
+                if b.phase == "shipped" {
+                    return Ok(Then::Nothing);
                 }
-                return Ok(Then::Stop(live));
+                let busy = b.agents.iter().any(|a| a.state == "working")
+                    || (b.frames.iter()).any(|f| f.kind == "built" && f.state == "drawing")
+                    || (b.pins.iter()).any(|p| {
+                        p.kind == "finding" && matches!(p.state.as_str(), "open" | "working")
+                    });
+                if b.phase != "reviewed" || busy {
+                    return Err("The review isn't over yet: finish it once every finding is fixed or kept and nothing is working.".into());
+                }
+                (b.phase, b.ended_at) = ("shipped".into(), Some(at));
+                return Ok(Then::End);
             }
             _ => return Err(format!("Unknown mockup verb: {verb}")),
         }
@@ -163,15 +193,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 (a.state, a.line) = ("working".into(), "Reading your message".into());
             }
         }
-        Ok(Then::Nothing)
+        Ok(then)
     })
     .map_err(io::Error::other)?;
     let (mut b, then) = changed;
-    if verb == "ship" {
-        // The directions' pages are pictures from here on.
-        let dir = dir.clone();
-        std::thread::spawn(move || super::live::end(&dir));
-    }
     for (to, words) in tell {
         talk::steer(data, &to, &words);
     }
@@ -182,9 +207,16 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         }
         Then::Lead(line) => talk::lead(data, session, &line),
         Then::Stop(live) => talk::stop(data, session, &live),
-        Then::Retry(frame) => {
-            super::designers::retry(data, session, &b, &frame);
+        Then::Retry(frames) => {
+            for frame in &frames {
+                b = board::read(&dir).unwrap_or(b);
+                super::designers::retry(data, session, &b, frame);
+            }
             b = board::read(&dir).unwrap_or(b);
+        }
+        // The directions' pages are pictures from here on.
+        Then::End => {
+            std::thread::spawn(move || super::live::end(&dir));
         }
         Then::Nothing => {}
     }
