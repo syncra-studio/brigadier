@@ -5465,15 +5465,15 @@ async function l2Drill() {
       const set = cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })]).out
       r.routing_set = set?.ok ? true : set?.message ?? set?.error ?? null
     }
-    // Each on its job's first entry, as the routing now stands: one set here, one as seeded.
+    // Each on its job's first entry, as the routing now stands: one set here, one as seeded, named by its old name.
     const now_ = (cli(['routing', '--json']).out.jobs ?? [])
-    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Drive apps & devices']]) {
-      const want = now_.find((j) => j.name === job)?.entries?.[0]
+    for (const [n, job, as] of [['j1', 'Write code', 'Write code'], ['j2', 'Drive apps & devices', 'Quick actions']]) {
+      const want = now_.find((j) => j.name === as)?.entries?.[0]
       send('t1', `${n} brigadier:start+--job+"${job.replaceAll(' ', '+')}"+--title+${n}+'${n}w+say:1'`)
       await waitFor(() => workerOf(`${n}w`) && l2Of(workerOf(`${n}w`)).setups.length, 60000, 300)
       const w = workerOf(`${n}w`), s = w && l2Of(w).setups.at(-1)
       const said = items('t1').filter((i) => i.kind === 'text').at(-1)?.text?.slice(0, 300) ?? null
-      const wantEffort = want?.effort ?? (want?.model === 'fake-large' ? 'high' : 'medium')
+      const wantEffort = want?.effort ?? (as === 'Quick actions' ? 'low' : want?.model === 'fake-large' ? 'high' : 'medium')
       got.push({ start: `worker --job "${job}"`, want: want ? `${want.agent}/${want.model}/${want.effort ?? 'auto'}` : null, model: s?.b ?? null, effort: s?.c ?? null, said,
         ok: !!s && want?.agent === 'fake' && s.b === want.model && s.c === wantEffort })
       await idle('t1', 60000)
@@ -5727,7 +5727,8 @@ async function l2Drill() {
     checks.d18_head_keeps_checks_merge_review = /^Checks:/m.test(head) && /^Merged into .*: yes, 41 commits/m.test(head) && /^Review incomplete/m.test(head) && !/^Not checked:/m.test(head) && /^Not checked: Windows$/m.test(t1.slice(t1.indexOf('Its words:')))
     checks.d18_record_before_commits = at(t1, /^Review incomplete/) < at(t1, /^Its branch /) && at(t1, /^Merged into/) < at(t1, /^Its branch /)
     checks.d18_words_last_as_its_words = at(t1, /^Its words:$/) > at(t1, /^Measured by Brigadier/) && at(t1, /^Done: the steps/) === at(t1, /^Its words:$/) + 1
-    checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
+    // Brigadier's merge queue lands it by itself, or says why not yet while o1's own merge moves the lead.
+    checks.d18_unmerged_said = /^Merged into .*: (yes, 1 commits|no, .+)\.$/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
     checks.d18_nothing_to_merge = /^Merged into .*: nothing to merge/m.test(t3)
     // The lead and every session under it stop before its repository goes: one still running there races the drop.
     const parentOf = (id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).parent } catch { return null } }
@@ -5754,7 +5755,7 @@ async function l2Drill() {
       return `${c.stdout ?? ''}${c.stderr ?? ''}`.trim().slice(0, 400)
     }
     const sent = (o) => /runs in a worker/.test(o)
-    const runnable = (o) => /brigadier start --job "[^"<]+" --title "<name>" "<brief>"/.test(o) && /Only if the user asked you to do it yourself/.test(o)
+    const runnable = (o) => /brigadier start --job "[^"<]+" --title "<name>" "<brief>"/.test(o) && /--asked is only for when the user told you to do it yourself/.test(o)
     const said = 'click through the signup page yourself'
     const computer_off = as('d1', ['computer', 'apps'])
     cli(['settings', 'computer_use', 'true'])
@@ -5795,7 +5796,7 @@ async function l2Drill() {
     checks.d22_lead_page_drive_sent_on = [got.click, got.type, got.evals].every(runnable)
     checks.d22_lead_look_stays = ![got.snapshot, got.shot, got.open].some(sent)
     checks.d21_asked_with_users_words_runs = ![got.asked, got.asked_computer, got.asked_sim].some(sent)
-    checks.d21_asked_needs_users_words = [got.never_wrote, got.one_word, got.first].every((o) => runnable(o) && /Those aren't/.test(o)) && !sent(got.install)
+    checks.d21_asked_needs_users_words = [got.never_wrote, got.one_word, got.first].every((o) => runnable(o) && /Not sent: those aren't/.test(o)) && !sent(got.install)
     // The default jobs can't be removed, so a lead always has one to start a worker on.
     checks.d21_never_without_a_job = got.no_jobs.set !== true && got.no_jobs.left.includes('Write code') && runnable(got.no_jobs.click)
     checks.d21_worker_on_the_job_does_it = !!w && !sent(got.worker_click) && !sent(got.worker_sim)
@@ -5903,7 +5904,9 @@ async function l2Drill() {
       const Y = await one('u1', `ry${kind}`, `y.sh ${kind} u1`)
       undo()
       hazards[kind] = { x_slot_build_kept: fs.existsSync(`${wt(X.wid)}/target`), taken_from: Y.from, x_still_there: fs.existsSync(`${wt(X.wid)}/.git`), first_ms: Y.first_ms, done: Y.done }
-      checks[`d15_${kind}_not_taken`] = Y.done && Y.from !== X.wid && hazards[kind].x_still_there
+      // An unmerged branch doesn't stay so: Brigadier's merge queue lands it, and its slot is free.
+      if (kind === 'unmerged') checks.d15_unmerged_merged_by_queue = Y.done && spawnSync('git', ['-C', leads.u1.wt, 'log', '--format=%s', '-20'], { encoding: 'utf8' }).stdout.split('\n').includes('hunmerged')
+      else checks[`d15_${kind}_not_taken`] = Y.done && Y.from !== X.wid && hazards[kind].x_still_there
     }
     c.hazards = hazards
 
