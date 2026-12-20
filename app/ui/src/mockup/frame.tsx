@@ -98,7 +98,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting", handOpen && playable && "cursor-pointer")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
-      {f.state === "failed" && (
+      {f.state === "failed" && !built && (
         <div className="frame-fail">
           <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
             <Warning className="size-5 text-destructive" />
@@ -120,6 +120,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
   const session = useSession();
   const tool = useView((view) => view.tool);
   const picked = useBoard((board) => board?.picked ?? null);
+  const shipped = useBoard((board) => board?.phase === "shipped");
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
   const broken = useView((view) => !!view.broken[f.id]);
@@ -157,6 +158,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
           </span>
         )}
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
+        {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
         {picked === f.id && (
           <span className="frame-tag frame-state frame-chosen">
             <Check className="size-3" />
@@ -170,7 +172,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
             <span className="frame-word">Play</span>
           </button>
         )}
-        {!built && f.state === "ready" && picked !== f.id && !broken && (
+        {!built && !shipped && f.state === "ready" && picked !== f.id && !broken && (
           <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
             {picked ? "Build this instead" : "Build this"}
           </button>

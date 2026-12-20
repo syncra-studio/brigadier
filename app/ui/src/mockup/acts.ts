@@ -6,14 +6,19 @@ import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
 import { boardOf, setBoard, setView } from "./board";
 
+// Each session's newest ask: an older one's answer, come late, never undoes a newer board.
+const asked = new Map<string, number>();
+
 /** `now`: the change shown before Rust answers, put back if it refuses. */
 export function act(session: string, ask: BoardAsk, now?: (board: Board) => Board): void {
   const { verb, ...rest } = ask;
+  const n = (asked.get(session) ?? 0) + 1;
+  asked.set(session, n);
   const was = boardOf(session);
   const shown = now && was ? now(was) : null;
   if (shown) setBoard(session, shown);
   void daemonRun(["mockup", session, verb, JSON.stringify(rest)]).then((said) => {
-    if (said?.ok) return setBoard(session, (said as { board?: never }).board);
+    if (said?.ok) return void (asked.get(session) === n && setBoard(session, (said as { board?: never }).board));
     if (shown && boardOf(session) === shown) setBoard(session, was);
     showToast(typeof said?.error === "string" ? said.error : "The board didn't take that. Try again.", { tone: "error" });
   });

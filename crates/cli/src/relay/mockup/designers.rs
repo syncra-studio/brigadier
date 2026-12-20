@@ -200,7 +200,20 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         {
             a.line = "Ready".into();
         }
-        if role == "reviewer" && b.phase == "reviewing" {
+        // A builder that ended without `built` or `resolve`: its Built frame and the findings it
+        // was fixing settle, for the user to act on.
+        if role == "builder" {
+            if let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
+                let state = if how == "stopped" { "stopped" } else { "failed" };
+                (f.state, f.step) = (state.into(), None);
+            }
+            for p in (b.pins.iter_mut())
+                .filter(|p| p.frame == frame && p.kind == "finding" && p.state == "working")
+            {
+                p.state = "open".into();
+            }
+        }
+        if matches!(role.as_str(), "reviewer" | "builder") && b.phase == "reviewing" {
             super::build::reviewed(b);
         }
         super::designed(b);

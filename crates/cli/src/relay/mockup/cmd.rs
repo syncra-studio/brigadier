@@ -403,7 +403,11 @@ fn resolve(
         .filter(|w| !w.is_empty())
         .ok_or("Say what you changed.")?;
     let dir = core::session_dir(data, owner);
-    as_agent(&dir, me, |b, _, _| {
+    // The lead too: a finding it was sent to fix, its builder gone.
+    let (b, said) = board::update(&dir, |b| {
+        if me != owner {
+            mine(b, me)?;
+        }
         let pin = b
             .pins
             .iter_mut()
@@ -415,7 +419,7 @@ fn resolve(
         } else {
             "Comment"
         };
-        // The builder isn't the board's worker, so no turn's end settles it: its last fix does.
+        // Its last fix settles the builder at once, before its turn ends.
         let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
         if let Some(a) = b.agent_mut(me) {
             a.line = format!("Resolved {} {n}", kind.to_lowercase());
@@ -425,5 +429,21 @@ fn resolve(
         }
         super::build::reviewed(b);
         Ok(format!("{kind} {n} is marked done on the board."))
-    })
+    })?;
+    // A fixed finding changed the build: the Built frame's picture shows it now.
+    let built = (b.pins.iter().find(|p| p.n == n && p.kind == "finding"))
+        .and_then(|p| b.frame(&p.frame))
+        .filter(|f| f.kind == "built" && !f.url.is_empty());
+    if let Some(f) = built
+        && let Ok((png, _)) = gate::capture(&f.url, f.w < 600.0)
+        && let Ok((shot, _)) = keep(&dir, owner, &f.id, &png)
+    {
+        let _ = board::update(&dir, |b| {
+            if let Some(f) = b.frame_mut(&f.id) {
+                f.shot = Some(shot);
+            }
+            Ok(())
+        });
+    }
+    Ok(said)
 }

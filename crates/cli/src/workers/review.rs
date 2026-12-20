@@ -192,8 +192,16 @@ pub(super) fn holds(
     f: &Fold,
     key: &str,
 ) -> Option<&'static str> {
-    // A board agent's page or findings are the board's: never a code review of its own.
-    let on = how == "finished" && routing::review_on(data) && !l.asked["board"].is_string();
+    // A board agent's page or findings are the board's: never a code review of its own. The lead's
+    // builder starts unflagged: the board's own lookup has it.
+    let boarded = || {
+        core::board::read(&core::session_dir(data, &l.parent))
+            .is_some_and(|b| b.agent(wid).is_some())
+    };
+    let on = how == "finished"
+        && routing::review_on(data)
+        && !l.asked["board"].is_string()
+        && !boarded();
     if l.review.is_null() && !on {
         return Some(how);
     }

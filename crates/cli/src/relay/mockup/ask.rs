@@ -130,12 +130,24 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
             "fix" | "keep" => {
                 let n = v["n"].as_u64().ok_or("n must be a finding's number.")? as u32;
+                if b.phase == "shipped" {
+                    return Err("The review is finished: the board can't change now.".into());
+                }
+                // Its builder while it can still hear; else the lead fixes it.
                 let builder = (b.agents.iter().rev())
-                    .find(|a| a.role == "builder" && a.id != b.session)
+                    .find(|a| {
+                        a.role == "builder"
+                            && a.id != b.session
+                            && matches!(a.state.as_str(), "working" | "idle" | "waiting")
+                    })
                     .map(|a| a.id.clone());
                 let pin = (b.pins.iter_mut())
                     .find(|p| p.n == n && p.kind == "finding")
                     .ok_or("No such finding.")?;
+                // A second click on one already decided does nothing.
+                if pin.state != "open" {
+                    return Ok(Then::Nothing);
+                }
                 if verb == "keep" {
                     pin.state = "kept".into();
                 } else {
@@ -154,7 +166,12 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if f.kind != "direction" {
                     return Err("Only a direction is drawn again.".into());
                 }
-                (f.state, f.step, f.drawn, f.of, f.at) = ("drawing".into(), None, 0, None, at);
+                // Already drawing again: a second click starts no second designer.
+                if f.state == "drawing" {
+                    return Ok(Then::Nothing);
+                }
+                (f.state, f.step, f.drawn, f.of, f.error, f.at) =
+                    ("drawing".into(), None, 0, None, None, at);
                 if b.phase == "designed" {
                     b.phase = "designing".into();
                 }

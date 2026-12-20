@@ -298,7 +298,8 @@ pub(in crate::workers) fn write_as(
     let own = last_by(data, wid, &said, until).or_else(turns);
     let batch = (!of.late).then(|| review::batch(l).or(held)).flatten();
     let last = batch.or_else(|| own.clone());
-    board.then(|| crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref()));
+    // On the board by its own lookup: the lead's builder starts as any worker, unflagged.
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.

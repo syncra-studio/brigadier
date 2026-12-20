@@ -96,6 +96,13 @@ impl Thread {
             return;
         }
         if item["event"] == "board" {
+            // One Review card a board, since its Live card: a build switched or built again draws
+            // from the same board.
+            let last =
+                |c: &str| (self.items.iter()).rposition(|r| r["kind"] == "board" && r["card"] == c);
+            if !said && item["card"] == "review" && last("review") > last("live") {
+                return;
+            }
             self.kept_row(match said {
                 true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
                 false => json!({"kind": "board", "card": item["card"]}),
