@@ -1,16 +1,15 @@
-import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
 import { asWords, commandOf, isShell } from "../../../shared/shell";
 import { picksCommand } from "../../../shared/draft";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
-import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ask, type Row, showStop, useDaemonStatus, useRow, useRows, view } from "../daemon";
+import { ask, showStop, useDaemonStatus, useRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
@@ -27,10 +26,10 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, heldKey, heldOf, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, rowShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
+import { NamedQueue, useQueue } from "./queue";
+import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, rowShown, showing, type Kept, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
-import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
-import { useGoingOf } from "./uncertain";
+import { addArgs, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useTurn } from "./turn";
 import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeOver } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
@@ -39,16 +38,13 @@ import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
 export type { Runner } from "../../../shared/session/run";
-import { COMPOSER_WORDS, forgetQueued, messageTo, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
+import { COMPOSER_WORDS, messageTo, nightPlaceholder } from "../../../shared/session/composer";
 import { VoiceInput } from "./voice";
 export { failure };
 export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "run", args }, resolve));
 
 /** Nothing to send: a command with no words too. */
 const blank = (parts: Draft["parts"]) => isEmpty({ parts: isShell(parts) ? [plainText(parts).slice(1)] : parts, attachmentIds: [] });
-
-/** The queue, its rows naming other sessions: it alone follows every row, so the composer doesn't. */
-const NamedQueue = ({ itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) => <QueueCard items={itemsWith(useRows() ?? [])} {...card} />;
 
 /** The composer being left had the keyboard: the session opened in its place takes it. */
 let hadKeyboard = false;
@@ -70,8 +66,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(initial?.parts ?? []);
   const files = useComposerFiles({ owner: id, run, field, backend: row?.backend, project: null, images: takesImages(row?.backend, row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
-  const [ops, setOps] = useState<Op[]>([]);
-  const [error, setError] = useState<string | null>(() => givenError(id));
   const [stopError, setStopError] = useState<string | null>(null);
   const editing = useMemo(() => pulledRef(id), [id]);
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
@@ -114,18 +108,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   }, []);
   const sending = useOnItsWay(id);
   const { running, turning, busy, waits, resumable, stopping } = useTurn(id, row, source, sending);
-  const canSteer = row?.steer === true;
-  const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
-  // Subscribe only to whether any queued/pending id has landed in the thread, so streaming tokens never re-render the composer.
-  const want = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...onItsWay.map((each) => each.cid)];
-  const deliveredKey = useSyncExternalStore(source.subscribe, () => heldKey(source.get(), want));
-  const delivered = useMemo(() => heldOf(deliveredKey), [deliveredKey]);
-  const live = liveOps(ops, row, ops.length ? source.get() : null);
-  useEffect(() => {
-    if (live.length === ops.length) return;
-    ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
-    setOps(live);
-  }, [live, ops]);
+  const { items, paused, act, error, setError, canSteer, commands, resume, resuming, steerQueued, lost, card } = useQueue({ id, row, source, run, offline, running, stopping, given: () => givenError(id) });
   const night = useOvernight(id, worker ? undefined : row);
   // Its turn's last questions are in the thread already, waiting or answered.
   const asked = useSyncExternalStore(source.subscribe, () => {
@@ -134,30 +117,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     return turn !== undefined && thread!.items.some((item) => item.kind === "question" && item.turnId === turn);
   });
   useHanding(id, daemon, run);
-  const lost = (qid: string) => onItsWay.find((each) => each.cid === qid);
-  const queueWith = (rows: readonly Row[]) => queueShown(row, rows, delivered, live, onItsWay);
-  const { items, paused } = queueWith(view.rows ?? []);
-  const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
-
-  /** `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't. */
-  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, behind?: Promise<Record<string, any>>): Promise<Record<string, any>> => {
-    const key = newId();
-    setOps((now) => [...now, { ...op, key }]);
-    setError(null);
-    const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : chipsWritten(id).then(() => run(["queue", id, ...args]))));
-    // A steer (a worker's too) may wait out a switch or restart in Rust: steers keep their own line, holding no others up.
-    const done = inOrder(args[0] === "steer" ? `${id} steer` : id, send);
-    void done.then((reply) => {
-      then?.(reply);
-      if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
-      setOps((now) => now.filter((each) => each.key !== key));
-      // It went, or was deleted, first: the row has left already, and there's nothing to say.
-      if (goneReply(reply)) return op.done?.();
-      setError(queueFailure(reply));
-      fail?.(reply);
-    });
-    return done;
-  };
   /** With `sub`, the field's own message: kept first, it takes its chips as it goes, and Rust gives it back if it's refused. */
   /** An edited one (`pulled`) goes in its slot only while Rust holds it: sent or deleted from another client
    * meanwhile, though a late row still shows it held, it isn't made again, and only changed words come back [D363]. */
@@ -195,10 +154,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const send = (args: string[]) => Promise.all([chipsWritten(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (reply.gone && pulled && wentElsewhere(pulled, cid, sub.draft, sub.chips), reply));
     void go(send, id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips, edited: pulled?.qid }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
-  // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].
-  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)]);
-  // What waits behind a command that runs goes after it, as behind a turn.
-  const commands = (row?.queue?.running?.length ?? 0) > 0 || live.some((op) => op.kind === "command");
   /** A `!` command, through Rust's queue: at once between turns, else in its turn. Refused, its words come back, under what's typed since. */
   const runCommand = (line: string, parts: Draft["parts"]) => {
     const pulled = take();
@@ -370,21 +325,11 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
   };
   useEffect(() => () => putBack.current(), []);
-  const stuck = useStuck(row?.queue?.items);
   const stop = () => {
     setStopError(null);
     const shown = showStop(id);
     void run(["stop", id]).then((reply) => (shown(reply.ok === true), !reply.ok && setStopError(failure(reply))));
   };
-  const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
-  const resuming = live.some((op) => op.kind === "resume");
-  /** `order`: the rows as the card shows them, a move before still on its way, which `to` counts in. */
-  const move = (qid: string, to: number, order: readonly QueuedMessage[] = items) => {
-    const args = moveArgs(order, live, qid, to, true);
-    setOps((now) => movedOps(now, order, qid, to));
-    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
-  };
-
   // On the notice strip, never inside the composer [D83]; with rows queued, the queue card says it.
   useRefusal(id, "composer", stopError ?? (items.length === 0 ? error : null), () => (setStopError(null), setError(null)));
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
@@ -396,21 +341,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
-          <NamedQueue
-            itemsWith={(rows) => queueWith(rows).items}
-            paused={paused}
-            resuming={resuming || stopping || offline}
-            {...pushes(row, running, canSteer, commands)}
-            canEdit={empty}
-            error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? error}
-            onResume={resume}
-            onSteer={steerQueued}
-            onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid)))}
-            onEdit={edit}
-            onAddAgain={(qid) => void again(run, id, lost(qid)!)}
-            onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
-            onMove={move}
-          />
+          <NamedQueue {...card} canEdit={empty} onEdit={edit} />
           <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }

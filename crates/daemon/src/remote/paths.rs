@@ -92,8 +92,8 @@ pub(super) fn outside(cx: &Ctx, path: &str, own: Option<PathBuf>) -> Result<(), 
 }
 
 /// `--parts`: plain text, mentions of a visible chat, a note, a worker of `session`, a tab or a
-/// plugin, a file or folder in its checkout, images and pastes by attachment id, command chips.
-/// True when a file or folder is named outside the checkout: power (e), by its resolved path.
+/// plugin, a file or folder in its checkout, images and pastes by attachment id, command chips and
+/// the Mockups board's elements. True when a file or folder is named outside the checkout: power (e), by its resolved path.
 pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<bool, Fail> {
     let parts = json_of(raw)?;
     if parts.get(brigadier_core::a2ui::KEY).is_some() {
@@ -122,7 +122,7 @@ pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<bool, 
                 }
             }
             (Some("image" | "paste"), _) => plain(part["attachmentId"].as_str().ok_or(REFUSED)?)?,
-            (Some("command"), _) => {}
+            (Some("command" | "element"), _) => {}
             _ => return Err(REFUSED),
         }
     }

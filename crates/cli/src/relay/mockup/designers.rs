@@ -1,11 +1,10 @@
 //! The board's designers: one worker per direction, started by Rust for the lead, flagged `board`
-//! so they're the board's, not the lead's team: no rows in its chat, results that never wake it.
+//! so they're the board's, not the lead's team: a quiet line in its chat, results that never wake it.
 
 use super::words;
 use crate::workers;
-use brigadier_core::board::{self, Board, Part};
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
-use brigadier_frames::log::now_ms;
 use std::path::Path;
 
 /// Starts the designer of direction `frame`, and puts it on the board. Err: why it didn't start.
@@ -57,24 +56,29 @@ pub(super) fn start(data: &Path, owner: &str, b: &Board, frame: &str) -> Result<
 /// A direction drawn again from its brief by a new designer, its last one gone.
 pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
     if let Err(e) = start(data, owner, b, frame) {
-        let dir = core::session_dir(data, owner);
-        let _ = board::update(&dir, |b| {
-            if let Some(f) = b.frame_mut(frame) {
-                (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
-            }
-            Ok(())
-        });
+        unstarted(data, owner, frame, &e);
     }
 }
 
+/// A frame whose designer didn't start says why.
+pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
+    let dir = core::session_dir(data, owner);
+    let _ = board::update(&dir, |b| {
+        if let Some(f) = b.frame_mut(frame) {
+            (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
+        }
+        Ok(())
+    });
+}
+
 /// A board agent's turn ended: its state and line, its frame's if it never finished, and its last
-/// words into the board's chat.
+/// words into the owner's chat.
 pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Option<&str>) {
     let dir = core::session_dir(data, parent);
     if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
         return;
     }
-    let _ = board::update(&dir, |b| {
+    let told = board::update(&dir, |b| {
         let Some(a) = b.agent_mut(wid) else {
             return Ok(());
         };
@@ -102,19 +106,15 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             .into();
             f.step = None;
         }
-        let said = last.map(str::trim).filter(|l| !l.is_empty());
-        if let Some(said) = said {
-            let mut said = said.to_string();
-            if said.len() > 600 {
-                said.truncate(said.floor_char_boundary(600));
-                said += "…";
-            }
-            b.say(wid, vec![Part::Words(said)], now_ms());
-        }
         if role == "reviewer" && b.phase == "reviewing" {
             super::build::reviewed(b);
         }
         super::designed(b);
         Ok(())
     });
+    if let (Ok((b, ())), Some(last)) = (told, last)
+        && let Some(a) = b.agent(wid)
+    {
+        super::line(data, parent, a, last);
+    }
 }

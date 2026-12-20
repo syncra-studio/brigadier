@@ -3,7 +3,7 @@
 //! at once; what it tells the board's agents goes off the caller's thread.
 
 use super::talk;
-use brigadier_core::board::{self, Board, El, Part, Pin};
+use brigadier_core::board::{self, Board, El, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -15,15 +15,6 @@ fn el(v: &Value) -> Option<El> {
     serde_json::from_value(v.clone())
         .ok()
         .filter(|e: &El| !e.frame.is_empty())
-}
-
-fn parts(v: &Value) -> Vec<Part> {
-    (v.as_array().into_iter().flatten())
-        .filter_map(|p| match p {
-            Value::String(s) if !s.is_empty() => Some(Part::Words(s.clone())),
-            p => el(p).map(Part::El),
-        })
-        .collect()
 }
 
 fn num(v: &Value, k: &str) -> Result<f64, String> {
@@ -57,18 +48,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
     let changed = board::update(&dir, |b| {
         match verb {
-            "say" => {
-                let said = parts(&v["parts"]);
-                if said.is_empty() {
-                    return Err("Say something.".into());
-                }
-                let to = talk::addressed(b, &said);
-                if to.is_empty() {
-                    return Err("No agent is on the board to hear it.".into());
-                }
-                tell.push((to, talk::said(&said)));
-                b.say("you", said, at);
-            }
             "level" => {
                 let level = v["level"]
                     .as_u64()
@@ -88,7 +67,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     b.phase = "designing".into();
                 }
                 tell.push((talk::designers(b), talk::level(level)));
-                b.say("you", vec![Part::Words(talk::level_line(level).into())], at);
             }
             "pin" => {
                 let frame = frame_of(v)?;
@@ -111,11 +89,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if let Some(a) = talk::live_on(b, &frame) {
                     tell.push((vec![a], talk::comment(&pin)));
                 }
-                b.say(
-                    "you",
-                    vec![Part::Words(format!("Comment {}: {text}", pin.n))],
-                    at,
-                );
                 b.pins.push(pin);
             }
             "build" => {

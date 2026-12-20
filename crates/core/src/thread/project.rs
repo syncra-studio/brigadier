@@ -46,8 +46,8 @@ pub(super) fn always_kept(r: &Value) -> bool {
         "question" => r["to"].is_null(),
         "approval" => asks_user(r),
         "childAgent" => matches!(r["progress"].as_str(), Some("running" | "pending")),
-        "board" | "a2ui" | "image" | "browser_handoff" | "shell" | "overnight" | "started"
-        | "forked" | "peer" | "team_still" | "line" | "notice" | "switch" => true,
+        "board" | "board_line" | "a2ui" | "image" | "browser_handoff" | "shell" | "overnight"
+        | "started" | "forked" | "peer" | "team_still" | "line" | "notice" | "switch" => true,
         _ => false,
     }
 }

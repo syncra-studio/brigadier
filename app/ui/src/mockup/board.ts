@@ -22,8 +22,8 @@ export type View = {
   minichat: Minichat;
   /** Its size in play, a circle each time play opens. */
   playChat: MinichatSize;
-  /** The newest chat line seen open: the circle counts the ones after it. */
-  seenChat: number;
+  /** The lead's newest reply seen open: the circle counts the ones after it; null until there's one to count from. */
+  seenReply: string | null;
   /** A comment pin placed and being written. */
   draft: { frame: string; x: number; y: number; el: Chip | null } | null;
   /** Frames whose page's server is gone: they show their picture. */
@@ -59,7 +59,7 @@ const fresh = (session: string): View => ({
   compare: null,
   minichat: keptMinichat(session),
   playChat: "circle",
-  seenChat: 0,
+  seenReply: null,
   draft: null,
   gone: {},
   broken: {},

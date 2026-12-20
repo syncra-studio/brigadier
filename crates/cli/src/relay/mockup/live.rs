@@ -82,15 +82,25 @@ fn starter(name: &str, sections: &[String], css: Option<&str>) -> String {
     )
 }
 
-/// Writes each direction's starter: in the board's own folder, its address at once, and in the
+/// Each new direction's page and address now; the shared server comes up while its designer starts.
+pub(super) fn open(data: &Path, owner: &str) {
+    let shared = shared(data, owner);
+    starters(&core::session_dir(data, owner), owner, shared.as_ref());
+    if let Some(s) = shared {
+        let (data, owner) = (data.to_path_buf(), owner.to_string());
+        std::thread::spawn(move || serve(&data, &owner, s));
+    }
+}
+
+/// Writes each new direction's starter: in the board's own folder, its address at once, and in the
 /// fixtures where one server serves it. Each frame gets the board's copy as its address.
-pub(super) fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
+fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
     let Some(b) = board::read(dir) else {
         return;
     };
     let at = now_ms();
     let mut made = Vec::new();
-    for f in b.frames.iter().filter(|f| f.kind == "direction") {
+    for f in (b.frames.iter()).filter(|f| f.kind == "direction" && f.url.is_empty()) {
         let to = board::dir(dir).join(&f.id);
         let page = starter(&f.name, &[], None);
         if fs::create_dir_all(&to)
@@ -107,11 +117,7 @@ pub(super) fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
         made.push(f.id.clone());
     }
     let _ = board::update(dir, |b| {
-        for f in b
-            .frames
-            .iter_mut()
-            .filter(|f| made.contains(&f.id) && f.url.is_empty())
-        {
+        for f in b.frames.iter_mut().filter(|f| made.contains(&f.id)) {
             (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
             let own = s.map(|s| folder(s, &f.id).join("index.html"));
             f.path = own.map(|p| p.to_string_lossy().into_owned());
@@ -236,13 +242,15 @@ pub(super) fn build(data: &Path, owner: &str, me: &str) -> bool {
 
 /// Starts the shared server and, once it answers, points each frame still on its starter at its
 /// own folder there. Runs on its own thread; the board goes on without it.
-pub(super) fn serve(data: &Path, owner: &str, s: Shared) {
+fn serve(data: &Path, owner: &str, s: Shared) {
     let dir = core::session_dir(data, owner);
     let Some((base, log)) = up(&dir, SERVER, (&s.cwd, &s.root, &s.fixtures)) else {
         return;
     };
     let at = now_ms();
-    let _ = board::update(&dir, |b| {
+    let watched = board::update(&dir, |b| {
+        // A direction added later: the server, and its watch, were up already.
+        let was = b.frames.iter().any(|f| f.url.starts_with(&base));
         for f in (b.frames.iter_mut())
             .filter(|f| f.kind == "direction" && f.url.starts_with("mockup://"))
         {
@@ -252,9 +260,9 @@ pub(super) fn serve(data: &Path, owner: &str, s: Shared) {
                 f.at = at;
             }
         }
-        Ok(())
+        Ok(was)
     });
-    if let Some(log) = log {
+    if let (Some(log), Ok((_, false))) = (log, watched) {
         watch(data, &dir, owner, &log);
     }
 }

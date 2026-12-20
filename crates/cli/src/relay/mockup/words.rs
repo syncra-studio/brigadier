@@ -4,16 +4,29 @@
 /// Agent help text for `brigadier help mockup`.
 pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"… [--level 0|1|2]
 brigadier mockup [list]
+brigadier mockup tell <frame|all> \"<words>\"
+brigadier mockup look <frame>
+brigadier mockup add \"<name>|<why>\"
+brigadier mockup drop <frame>
 brigadier mockup stop
 brigadier mockup building [<localhost address>]
 brigadier mockup built <localhost address>
 
 The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Never for a small fix.
 
-start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them, and their results don't come to you. The user talks to them on the board.
+start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them, and what they say shows in the user's chat without waking you.
 list: the board as it stands, each frame with its agent and pins.
+tell: gives one frame's designer or builder, or every designer, the user's change in your words.
+look: a frame's picture, to read.
+add, drop: one more direction with its own designer, or one gone with its designer.
 stop: stops every agent on the board.
 built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` once its dev server is up, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
+
+The user talks to you on the board: its chat is this chat. What they ask decides what you do:
+- A question (\"which one do you recommend?\"): answer it yourself, from `list` and `look`. Never tell a designer, so no page is redrawn for it.
+- A message that points at elements, [name `selector` in frame]: a note under it says who has it already. Those designers are changing their page, so never pass it on: say in a line what is being changed, or answer its question.
+- A change with no such note: `tell` the one frame it is about. Use all only when the user wants every direction changed.
+- A direction more or less: `add` or `drop`.
 
 The board's designers have commands of their own, in their brief.";
 
@@ -64,9 +77,9 @@ How:
 
 Never use `brigadier browser` or `brigadier show`: they open tabs in front of the user. Leave any dev server running.
 
-The user talks to you on the board while you work. Their messages name elements as [name `selector` in frame]. A comment pin comes with its number: change the page, then `brigadier mockup resolve <n> \"<what you changed>\"`. After each change run `brigadier mockup done` again.
+The user's changes come to you while you work, from them or through the lead. They name elements as [name `selector` in frame]. A comment pin comes with its number: change the page, then `brigadier mockup resolve <n> \"<what you changed>\"`. After each change run `brigadier mockup done` again.
 
-Your last message each time goes into the board's chat, under your name: one or two plain sentences on what you drew or changed. Don't commit.",
+Your last message each time shows as one line in the user's chat, under your name: one short plain sentence on what you drew or changed. Don't commit.",
         level(lvl)
     )
 }
@@ -80,6 +93,6 @@ pub(super) fn reviewer(name: &str, mockup: &str, picture: &str, built: &str) -> 
 2. Compare them: layout, words, components, colours, spacing, states. Only what differs from the mockup counts, never your own taste.
 3. Pin each difference on the build where it shows: `brigadier mockup finding \"<x>,<y>|<what differs>\"`, x,y on the build's page. Add --el \"<selector>\" when you know the element.
 
-Never use `brigadier browser` or `brigadier show`. Change no files. Your last message goes into the board's chat: one plain sentence on how close the build is."
+Never use `brigadier browser` or `brigadier show`. Change no files. Your last message shows as one line in the user's chat: one short plain sentence on how close the build is."
     )
 }

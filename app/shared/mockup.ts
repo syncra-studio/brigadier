@@ -66,9 +66,8 @@ export type BoardPin = {
   state: "open" | "working" | "done" | "kept";
 };
 
-/** A minichat line: the user's (`who` is "you") or an agent's, its elements in place among its words. */
+/** What's typed in the minichat: words, and elements in place among them. */
 export type BoardPart = string | BoardEl;
-export type BoardLine = { id: number; who: string; parts: BoardPart[]; at: number; queued?: boolean };
 
 export type Board = {
   session: string;
@@ -79,7 +78,6 @@ export type Board = {
   frames: BoardFrame[];
   agents: BoardAgent[];
   pins: BoardPin[];
-  chat: BoardLine[];
   /** The direction picked to build. */
   picked?: string | null;
   startedAt: number;
@@ -90,7 +88,6 @@ export type Board = {
 
 /** What the app asks of Rust about a session's board: `mockup <session> <verb> <json of the rest>`. */
 export type BoardAsk =
-  | { verb: "say"; parts: BoardPart[] }
   | { verb: "level"; level: BoardLevel }
   | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string }
   | { verb: "build"; frame: string }

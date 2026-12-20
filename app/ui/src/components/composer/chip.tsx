@@ -19,6 +19,7 @@ import {
 import { createContext, type ReactNode, useContext } from "react";
 
 import { cx } from "../cx";
+import { ChipView } from "../../mockup/chip-view";
 import { MentionedWorker } from "../../workers/live";
 import { InlineAttachment } from "./attachments";
 import type { Chip } from "./draft";
@@ -55,6 +56,7 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
   }
   // A worker is the pill a worker has everywhere in the conversation [D3010].
   if (chip.kind === "mention" && chip.type === "worker") return <MentionedWorker id={chip.id} onOpen={onOpen} />;
+  if (chip.kind === "element") return <ChipView chip={{ frame: chip.frame, name: chip.label, selector: chip.selector }} onRemove={onRemove} fly={!onRemove} />;
   const open = onOpen && (() => onOpen(chip.type, chip.id));
   const command = chip.kind === "command";
   const content = command ? (
@@ -130,7 +132,7 @@ export class ChipNode extends DecoratorNode<ReactNode> {
   }
   getTextContent(): string {
     const chip = this.__chip;
-    return chip.kind === "mention" ? `@${chip.label}` : chip.kind === "command" ? chip.label : "";
+    return chip.kind === "mention" ? `@${chip.label}` : "label" in chip ? chip.label : "";
   }
   decorate(): ReactNode {
     return <FieldChip chip={this.__chip} nodeKey={this.__key} />;

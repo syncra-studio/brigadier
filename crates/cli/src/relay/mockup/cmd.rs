@@ -1,10 +1,10 @@
-//! `brigadier mockup …` as the agents run it: the lead's start and stop, the designers' section,
+//! `brigadier mockup …` as the agents run it: the lead's tell and stop, the designers' section,
 //! page, look, done and resolve.
 
-use super::{designers, files, gate, live, setup};
+use super::{files, gate, lead, live, setup};
 use crate::agent::refuse;
 use crate::workers;
-use brigadier_core::board::{self, Board, Part};
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -13,17 +13,16 @@ use std::path::{Path, PathBuf};
 
 /// Flags that take a value.
 const VALUES: [&str; 5] = ["--title", "--direction", "--level", "--el", "--dir"];
-const NAME_MAX: usize = 60;
 pub(super) const NONE: &str = "This chat has no Mockups board.";
 const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. Then announce each with `brigadier mockup section \"<section>\"` and draw just it, one edit per section.";
 
-struct Args<'a> {
+pub(super) struct Args<'a> {
     words: Vec<&'a str>,
     values: Vec<(&'a str, &'a str)>,
 }
 
 impl Args<'_> {
-    fn value(&self, k: &str) -> Option<&str> {
+    pub(super) fn value(&self, k: &str) -> Option<&str> {
         self.values
             .iter()
             .rev()
@@ -31,7 +30,7 @@ impl Args<'_> {
             .map(|(_, v)| *v)
     }
 
-    fn all(&self, k: &str) -> Vec<&str> {
+    pub(super) fn all(&self, k: &str) -> Vec<&str> {
         self.values
             .iter()
             .filter(|(f, _)| *f == k)
@@ -87,11 +86,21 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "list" => board::read(&dir)
             .map(|b| b.listing())
             .ok_or_else(|| NONE.into()),
-        "start" if me == owner => start(data, &owner, rest, &a),
+        "start" if me == owner => lead::start(data, &owner, rest, &a),
         "stop" if me == owner => super::ask::run(data, &owner, "stop", &json!({}))
             .map(|_| "Stopped the board's agents.".into())
             .map_err(|e| e.to_string()),
-        "start" | "stop" => Err("Only the chat the board is on starts or stops it.".into()),
+        "tell" if me == owner => match (rest, a.words.get(2).map(|w| w.trim())) {
+            (Some(to), Some(words)) if !words.is_empty() => {
+                super::talk::tell(data, &owner, to, words)
+            }
+            _ => Err("Say who and what: `brigadier mockup tell <frame|all> \"<words>\"`.".into()),
+        },
+        "add" if me == owner => lead::add(data, &owner, rest),
+        "drop" if me == owner => lead::drop_frame(data, &owner, rest),
+        "start" | "stop" | "tell" | "add" | "drop" => {
+            Err("Only the chat the board is on runs it.".into())
+        }
         "setup" => match core::load(data, me) {
             Ok(spec) => return setup::run(&spec.dir, Path::new(&spec.cwd), a.value("--dir")),
             Err(_) => Err("Could not load your session.".into()),
@@ -104,7 +113,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "page" => page(data, &owner, me, rest),
         "look" => look(&dir, me, rest),
         "done" => finish(data, &owner, me),
-        "resolve" => resolve(&dir, me, rest, a.words.get(2).copied()),
+        "resolve" => resolve(data, &owner, me, rest, a.words.get(2).copied()),
         other => Err(format!(
             "No `brigadier mockup {other}`. `brigadier mockup --help` lists them."
         )),
@@ -133,94 +142,6 @@ fn as_agent<T>(
         change(b, &role, &frame)
     })
     .map(|(_, t)| t)
-}
-
-fn start(data: &Path, owner: &str, brief: Option<&str>, a: &Args) -> Result<String, String> {
-    let brief = brief.map(str::trim).filter(|b| !b.is_empty()).ok_or("Pass the brief: `brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"…`.")?;
-    let title = a
-        .value("--title")
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .ok_or("Pass --title \"<screen>\": what the board is for.")?;
-    if title.chars().count() > NAME_MAX {
-        return Err("--title is 60 characters or fewer.".into());
-    }
-    let level = match a.value("--level") {
-        None => 0,
-        Some(l) => l
-            .trim()
-            .parse::<u8>()
-            .ok()
-            .filter(|l| *l <= 2)
-            .ok_or("--level is 0, 1 or 2.")?,
-    };
-    let mut directions: Vec<(String, Option<String>)> = Vec::new();
-    for raw in a.all("--direction") {
-        let (name, why) = raw
-            .split_once('|')
-            .map_or((raw.trim(), ""), |(n, w)| (n.trim(), w.trim()));
-        if name.is_empty() || name.chars().count() > NAME_MAX {
-            return Err(format!(
-                "Invalid --direction {raw:?}. Use \"<name>|<why>\", the name 60 characters or fewer."
-            ));
-        }
-        directions.push((name.into(), (!why.is_empty()).then(|| why.into())));
-    }
-    if directions.is_empty() {
-        directions.push((title.into(), None));
-    }
-    if directions.len() > 4 {
-        return Err("At most 4 directions.".into());
-    }
-    let dir = core::session_dir(data, owner);
-    if board::read(&dir).is_some_and(|b| {
-        b.agents
-            .iter()
-            .any(|a| matches!(a.state.as_str(), "working" | "idle"))
-            && b.phase != "shipped"
-    }) {
-        return Err("A Mockups board is running in this chat: `brigadier mockup stop` stops its agents, then start again.".into());
-    }
-    let at = now_ms();
-    let mut b = super::ask::new_board(owner, title, brief, level, at);
-    let frames: Vec<String> = (directions.iter())
-        .map(|(name, why)| b.add_direction(name, why.clone(), at))
-        .collect();
-    board::start(&dir, &b)?;
-    // Behind the chat, from the first second.
-    let tab = format!("t-{}", crate::control::new_cid());
-    let _ = crate::tabs::run(
-        data,
-        &["tabs", owner, "open", &tab, "mockups", "--behind"].map(String::from),
-    );
-    super::card(data, owner, "live");
-    // Each frame's page and address now; the shared server comes up while the designers start.
-    let shared = live::shared(data, owner);
-    live::starters(&dir, owner, shared.as_ref());
-    if let Some(s) = shared {
-        let (data, owner) = (data.to_path_buf(), owner.to_string());
-        std::thread::spawn(move || live::serve(&data, &owner, s));
-    }
-    let mut lines = Vec::new();
-    for (fid, (name, _)) in frames.iter().zip(&directions) {
-        b = board::read(&dir).unwrap_or(b);
-        match designers::start(data, owner, &b, fid) {
-            Ok(wid) => lines.push(format!("- {fid} · {name}: designer {wid}")),
-            Err(e) => {
-                let _ = board::update(&dir, |b| {
-                    if let Some(f) = b.frame_mut(fid) {
-                        (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
-                    }
-                    Ok(())
-                });
-                lines.push(format!("- {fid} · {name}: its designer didn't start: {e}"));
-            }
-        }
-    }
-    Ok(format!(
-        "Started the Mockups board \"{title}\" in a tab beside the user's chat:\n{}\nThe designers are the board's, not your workers: their results don't come to you, and the user talks to them there. When the user picks a direction to build, you get the build as their message. End your turn.",
-        lines.join("\n")
-    ))
 }
 
 /// The designer's sections, top to bottom: placeholders on its starter page at once.
@@ -333,7 +254,12 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
 /// A frame's picture, or a localhost page's, as the user sees it: its file, to read.
 fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     let b = board::read(dir).ok_or(NONE)?;
-    let (_, own) = mine(&b, me)?;
+    // The lead, with no frame of its own, names one.
+    let own = match (mine(&b, me), what) {
+        (Ok((_, own)), _) => own,
+        (Err(_), Some(_)) => String::new(),
+        (Err(_), None) => return Err("Name the frame: `brigadier mockup look <frame>`.".into()),
+    };
     let built = || {
         b.frames
             .iter()
@@ -461,7 +387,13 @@ pub(super) fn keep(
     Ok((format!("/attachment/{owner}/{att}?v={}", now_ms()), file))
 }
 
-fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<String, String> {
+fn resolve(
+    data: &Path,
+    owner: &str,
+    me: &str,
+    n: Option<&str>,
+    what: Option<&str>,
+) -> Result<String, String> {
     let n: u32 = n
         .and_then(|n| n.trim().trim_start_matches('#').parse().ok())
         .ok_or("Pass the pin's number: `brigadier mockup resolve <n> \"<what you changed>\"`.")?;
@@ -469,7 +401,8 @@ fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<
         .map(str::trim)
         .filter(|w| !w.is_empty())
         .ok_or("Say what you changed.")?;
-    as_agent(dir, me, |b, _, _| {
+    let dir = core::session_dir(data, owner);
+    let (said, builder) = as_agent(&dir, me, |b, role, _| {
         let pin = b
             .pins
             .iter_mut()
@@ -481,11 +414,6 @@ fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<
         } else {
             "Comment"
         };
-        b.say(
-            me,
-            vec![Part::Words(format!("{kind} {n}: {what}"))],
-            now_ms(),
-        );
         // The builder isn't the board's worker, so no turn's end settles it: its last fix does.
         let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
         if let Some(a) = b.agent_mut(me) {
@@ -495,6 +423,15 @@ fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<
             }
         }
         super::build::reviewed(b);
-        Ok(format!("{kind} {n} is marked done on the board."))
-    })
+        let builder = b.agent(me).filter(|_| role == "builder").cloned();
+        Ok((
+            format!("{kind} {n} is marked done on the board."),
+            builder.map(|a| (a, format!("{kind} {n}: {what}"))),
+        ))
+    })?;
+    // A designer's closing line says it as its turn ends; the builder's turn isn't the board's.
+    if let Some((a, line)) = builder.filter(|_| me != owner) {
+        super::line(data, owner, &a, &line);
+    }
+    Ok(said)
 }

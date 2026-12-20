@@ -92,9 +92,13 @@ impl Thread {
         if item["event"] == "mockup" {
             return;
         }
-        // The Mockups board's card: drawn from the board itself, "live" or "review".
+        // The Mockups board's card, drawn from the board itself ("live" or "review"), or the quiet
+        // line of what one of its agents "said" as it ended.
         if item["event"] == "board" {
-            self.kept_row(json!({"kind": "board", "card": item["card"]}));
+            self.kept_row(match item["card"] == "said" {
+                true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
+                false => json!({"kind": "board", "card": item["card"]}),
+            });
             return;
         }
         let r = &item["request"];

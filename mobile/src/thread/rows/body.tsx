@@ -13,7 +13,7 @@ import { StateDot } from "../../StateDot";
 import { color } from "../../theme";
 import { useThreadSession } from "../session-context";
 import { ApprovalRow, QuestionRow } from "./asks";
-import { BoardRow } from "./board";
+import { BoardLineRow, BoardRow } from "./board";
 import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
 import { ForkedLine, ImageRow, OvernightRow, PeerRow, StartedLine } from "./moments";
@@ -64,6 +64,8 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
       return <TeamRow item={item} />;
     case "board":
       return <BoardRow item={item} />;
+    case "board_line":
+      return <BoardLineRow item={item} />;
     case "overnight":
       return <OvernightRow item={item} />;
     case "peer":

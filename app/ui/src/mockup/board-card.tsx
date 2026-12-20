@@ -1,8 +1,9 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
-import { useContext, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 
 import { agentOf, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, REVIEW_TITLE, roleOf } from "../../../shared/board";
 import type { Board, BoardAgent } from "../../../shared/mockup";
+import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
@@ -134,6 +135,20 @@ export function boardRow(board: Board | null): Worker | null {
   const reviewer = roleOf(board, "reviewer");
   const now = reviewer?.state === "working" ? `Review: ${reviewer.line}` : roleOf(board, "builder")?.line || "Building";
   return { id: BOARD_ROW, name: `Build ${frameName(board, board.picked)}`, kind: "working", word: "Working", now, startedAt: board.startedAt };
+}
+
+/** What one of the board's agents said as it finished: a quiet line, one row until it's opened. */
+export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <button aria-expanded={open} className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-control text-start text-sm focus-visible:focus-ring" onClick={() => setOpen(!open)}>
+      <span className="flex h-5 shrink-0 items-center">
+        <span data-group-color={item.color} className="board-dot size-1.5 rounded-full" />
+      </span>
+      <span className="shrink-0 text-row-foreground">{item.name}</span>
+      <span className={cx("min-w-0 flex-1 text-muted-foreground", open ? "break-words whitespace-pre-wrap" : "truncate")}>{item.text}</span>
+    </button>
+  );
 }
 
 /** A board's card in its thread, by the session the thread is. */

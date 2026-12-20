@@ -1,7 +1,10 @@
 //! What the board says to its agents, and how: the user's words steered into the turn that runs, as
 //! the user's own message to that worker, off the caller's thread.
 
-use brigadier_core::board::{Board, Part, Pin};
+use crate::attach::book::present;
+use brigadier_core::board::{self, Board, Pin};
+use brigadier_core::{self as core};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether an agent can still hear: working or between turns.
@@ -24,32 +27,56 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
         .collect()
 }
 
-/// Who a minichat line goes to: the agents of the frames its elements are in, else every live one
-/// that draws or builds.
-pub(super) fn addressed(b: &Board, parts: &[Part]) -> Vec<String> {
+/// A message sent to `session` that names elements on its board goes at once to the live agents of
+/// their frames, under their own ids of its `cid`, so a retry of it never reaches them twice. Its
+/// `parts` then say who has it, which the lead reads with it.
+pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
+    let frames: Vec<&str> = (parts["parts"].as_array().into_iter().flatten())
+        .filter(|p| p["kind"] == "element")
+        .filter_map(|p| p["frame"].as_str())
+        .collect();
+    // Named already: a message logged before, sent again.
+    if frames.is_empty() || parts["board"].is_array() {
+        return;
+    }
+    let dir = core::session_dir(data, session);
     let mut to: Vec<String> = Vec::new();
-    for p in parts {
-        if let Part::El(e) = p
-            && let Some(a) = live_on(b, &e.frame)
-            && !to.contains(&a)
-        {
-            to.push(a);
+    let mut told: Vec<Value> = Vec::new();
+    let heard = board::update(&dir, |b| {
+        for frame in frames {
+            // The lead itself, when it builds, hears it as its own message.
+            let again = told.iter().any(|t| t["frame"] == frame);
+            let Some(wid) = live_on(b, frame).filter(|a| a != session && !again) else {
+                continue;
+            };
+            let Some(a) = b.agent_mut(&wid) else {
+                continue;
+            };
+            told.push(json!({"name": a.name, "frame": frame}));
+            // Tried again, one that has it starts no turn: its state stays.
+            if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
+                (a.state, a.line) = ("working".into(), "Reading your message".into());
+                to.push(wid);
+            }
         }
+        Ok(())
+    });
+    if heard.is_err() {
+        return;
     }
-    if to.is_empty() {
-        to = (b.agents.iter())
-            .filter(|a| a.role != "reviewer" && live(&a.state))
-            .map(|a| a.id.clone())
-            .collect();
-    }
-    to
+    steer_as(data, &to, &said(&parts["parts"]), Some(cid));
+    parts["board"] = told.into();
 }
 
-/// A minichat line as an agent reads it, its elements named in place.
-pub(super) fn said(parts: &[Part]) -> String {
+/// A message from the board's chat as its agents read it, its elements named in place.
+fn said(parts: &Value) -> String {
     // A chip next to words gets a space, however the composer cut them.
     let mut words = String::new();
-    for piece in parts.iter().map(Part::read) {
+    for part in parts.as_array().into_iter().flatten() {
+        let piece = match part["kind"] == "element" {
+            true => core::message::element(part),
+            false => (part.as_str().or(part["label"].as_str()).unwrap_or("")).to_string(),
+        };
         let close = piece.starts_with(|c: char| c.is_whitespace() || ",.;:!?)".contains(c));
         if !(words.is_empty() || words.ends_with(char::is_whitespace) || close) {
             words.push(' ');
@@ -57,16 +84,43 @@ pub(super) fn said(parts: &[Part]) -> String {
         words.push_str(&piece);
     }
     format!(
-        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change what they ask in your page now; your closing line goes to that chat.)"
+        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change what they ask in your page now. If it only asks something, the lead answers it: leave your page as it is. Your closing line shows in that chat.)"
     )
 }
 
-pub(super) fn level_line(level: u8) -> &'static str {
-    match level {
-        0 => "Use only our own components",
-        1 => "Mix in new pieces in our style",
-        _ => "Try a new look",
-    }
+/// The lead's `tell <frame|all> "<words>"`: to that frame's live agent, or every live designer.
+pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<String, String> {
+    let dir = core::session_dir(data, owner);
+    let (_, (ids, names)) = board::update(&dir, |b| {
+        let ids = match to {
+            "all" => designers(b),
+            frame => (live_on(b, frame).into_iter())
+                .filter(|a| a != owner)
+                .collect(),
+        };
+        if ids.is_empty() {
+            return Err(format!(
+                "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
+            ));
+        }
+        let mut names = Vec::new();
+        for a in b.agents.iter_mut().filter(|a| ids.contains(&a.id)) {
+            (a.state, a.line) = ("working".into(), "Reading your message".into());
+            names.push(a.name.clone());
+        }
+        Ok((ids, names))
+    })?;
+    steer(
+        data,
+        &ids,
+        &format!(
+            "From the lead, for the user: {words}\n(Change your page for it now. Your closing line shows in the user's chat.)"
+        ),
+    );
+    Ok(format!(
+        "Told {}. They change their page now, and say so in the user's chat.",
+        names.join(", ")
+    ))
 }
 
 pub(super) fn level(level: u8) -> String {
@@ -114,15 +168,27 @@ pub(super) fn fix(pin: &Pin) -> String {
 
 /// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn.
 pub(super) fn steer(data: &Path, to: &[String], words: &str) {
+    steer_as(data, to, words, None);
+}
+
+/// The same, each under its own id of the message `cid` it came from.
+fn steer_as(data: &Path, to: &[String], words: &str, cid: Option<&str>) {
     for wid in to {
         let (data, wid, words) = (data.to_path_buf(), wid.clone(), words.to_string());
+        let cid = cid.map(|c| under(c, &wid));
         std::thread::spawn(move || {
-            let args = ["send", &wid, &words, "--steer"].map(String::from);
+            let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
+            args.extend(cid.into_iter().flat_map(|c| ["--cid".into(), c]));
             if let Err(e) = crate::send::message(&data, &args, false) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
             }
         });
     }
+}
+
+/// Agent `wid`'s own id of the message `cid`.
+fn under(cid: &str, wid: &str) -> String {
+    format!("{cid}-{wid}")
 }
 
 /// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
