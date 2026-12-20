@@ -18,6 +18,9 @@ pub(super) fn pick(
     at: u64,
     dir: &Path,
 ) -> Result<(String, Vec<String>), String> {
+    if b.phase == "shipped" {
+        return Err("The review is finished: the board can't change now.".into());
+    }
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     if f.kind != "direction" {
         return Err("Pick a direction to build.".into());
@@ -126,6 +129,9 @@ pub(super) fn building(
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     let dir = core::session_dir(data, owner);
+    if let Some(b) = board::read(&dir) {
+        earlier(data, me, &b)?;
+    }
     let first = board::read(&dir).is_some_and(|b| b.agent(me).is_none());
     // The screen the frame shows, checked first: a splash, a broken page or a mockup never shows.
     let shot = match url {
@@ -141,6 +147,8 @@ pub(super) fn building(
         None => None,
     };
     board::update(&dir, |b| {
+        // Again here: the build may have switched while its screen was taken.
+        earlier(data, me, b)?;
         let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
         let fid =
             fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
@@ -156,6 +164,10 @@ pub(super) fn building(
             (a.state, a.line) = ("working".into(), line.into());
         }
         let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
+        // Its builder back at work after it ended: building again.
+        if matches!(f.state.as_str(), "failed" | "stopped") {
+            f.state = "drawing".into();
+        }
         if let Some(u) = url {
             // What it shows until `built`: the app as it is, changing as it's built.
             (f.url, f.at) = (u.into(), now_ms());
@@ -179,6 +191,25 @@ pub(super) fn building(
         (None, Some(f)) => format!("You're on the board as its builder. Brigadier is starting your app's dev server as your preview `web`, so start none of your own: `brigadier preview web` has its address once it answers. Your fixtures folder, kept out of git, is {}. The Built frame shows the mockup's picture, dimmed, until you give it the screen: `brigadier mockup building <its address>`.", f.display()),
         (None, None) => "You're on the board as its builder. As soon as your dev server answers, give the Built frame the screen: `brigadier mockup building <its address>`.".into(),
     })
+}
+
+/// A builder briefed for a direction the user has since switched the build away from: it never
+/// takes the new build's frame. The lead, building itself, has no brief to check.
+fn earlier(data: &Path, me: &str, b: &Board) -> Result<(), String> {
+    let brief = crate::workers::link(data, me).map(|l| l.brief).unwrap_or_default();
+    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
+    match picked {
+        Some(p)
+            if brief.contains("mockup from the Mockups board")
+                && !brief.contains(&format!("\"{}\" mockup", p.name)) =>
+        {
+            Err(format!(
+                "The user switched the build to \"{}\": yours is over. Change nothing more and end your turn.",
+                p.name
+            ))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.
@@ -215,6 +246,7 @@ pub(super) fn built(
     )?;
     let dir = core::session_dir(data, owner);
     let b = board::read(&dir).ok_or(cmd::NONE)?;
+    earlier(data, me, &b)?;
     let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
     let fid =
         fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;

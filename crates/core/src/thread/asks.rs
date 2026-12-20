@@ -90,9 +90,9 @@ impl Thread {
         }
         // The old mockup sets' notes, which the Mockups board replaced, and what one of the board's
         // agents "said" as it simply ended, which the board shows: only its failures stay. The
-        // board's card is drawn from the board itself ("live" or "review").
+        // board's card is drawn from the board itself ("live" or "review"), one review a board.
         let said = item["event"] == "board" && item["card"] == "said";
-        if item["event"] == "mockup" || (said && item["error"] != true) {
+        if item["event"] == "mockup" || (said && item["error"] != true) || self.reviewed(item) {
             return;
         }
         if item["event"] == "board" {
