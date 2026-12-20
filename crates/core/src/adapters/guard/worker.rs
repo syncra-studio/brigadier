@@ -46,11 +46,15 @@ const READS: [&str; 26] = [
     "whatchanged",
     "show-branch",
 ];
-/// Programs that change each path they're given, and those that change only the last.
-const CHANGES_ALL: [&str; 11] = [
+/// Programs that change each path they're given, and those that change only the last; PowerShell's
+/// and cmd's too, as Windows reads them (any case).
+#[rustfmt::skip]
+const CHANGES_ALL: [&str; 24] = [
     "rm", "rmdir", "unlink", "touch", "truncate", "chmod", "chown", "mkdir", "tee", "mv", "shred",
+    "set-content", "add-content", "out-file", "remove-item", "move-item", "new-item", "del", "erase",
+    "rd", "ri", "mi", "move", "ni",
 ];
-const CHANGES_LAST: [&str; 5] = ["cp", "ln", "rsync", "install", "ditto"];
+const CHANGES_LAST: [&str; 7] = ["cp", "ln", "rsync", "install", "ditto", "copy-item", "copy"];
 
 /// Why the tool call in `input` (its shell `command`, or a file it writes) is refused to the
 /// worker of session `session`, run in `cwd` (else its worktree). None for any other session.
@@ -86,7 +90,7 @@ pub fn refused(
         wrote.map(|p| b.outside(&p))
     };
     let shell = (!command.is_empty())
-        .then(|| scan(command, &found, Some(&writes), 0, false))
+        .then(|| scan(command, &found, Some(&writes), 0, cfg!(windows)))
         .flatten();
     shell.or_else(|| {
         let tool = input["tool_name"].as_str().unwrap_or_default();
