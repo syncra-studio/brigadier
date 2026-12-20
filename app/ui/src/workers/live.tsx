@@ -198,7 +198,7 @@ export function SessionWorkersStrip({ id }: { id: string }) {
         workers={boardWorker ? [boardWorker, ...workers] : workers}
         boardLines={<BoardRowLines session={id} />}
         act={async (how, ids) => {
-          if (ids.includes(BOARD_ROW) && how === "stop") boardAct(id, { verb: "stop" });
+          if (ids.includes(BOARD_ROW) && how === "stop" && boardWorker?.kind === "working") boardAct(id, { verb: "stop" });
           const rest = ids.filter((each) => each !== BOARD_ROW);
           return rest.length ? acts(how, rest) : undefined;
         }}

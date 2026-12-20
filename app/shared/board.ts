@@ -80,7 +80,9 @@ export function boardLines(board: Board): { id: string; color?: string; name: st
   const built = board.frames.findLast((f) => f.kind === "built");
   const builder = roleOf(board, "builder");
   const reviewer = roleOf(board, "reviewer");
-  const build = { id: "build", color: builder?.color, name: "Build", word: !built || built.state === "drawing" ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed" };
+  // Building as `boardStatus` has it: a finding being fixed is the build at work again.
+  const building = !built || built.state === "drawing" || builder?.state === "working" || board.pins.some((p) => p.kind === "finding" && p.state === "working");
+  const build = { id: "build", color: builder?.color, name: "Build", word: building ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed" };
   const review = reviewer && { id: "review", color: reviewer.color, name: "Review", word: agentState(reviewer) ?? "Comparing", failed: reviewer.state === "failed" };
   return review ? [build, review] : [build];
 }
