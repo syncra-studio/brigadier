@@ -49,7 +49,7 @@ impl Thread {
             o.answers.asked.get_or_insert(n);
             o.answers.followed |= row["cid"] != o.id.as_str();
         }
-        let spoke = matches!(row["kind"].as_str(), Some("question" | "mockup"))
+        let spoke = matches!(row["kind"].as_str(), Some("question" | "board"))
             || row["kind"] == "message" && row["role"] == "assistant";
         if spoke {
             self.spoke();

@@ -1,5 +1,5 @@
 //! What other parts read of a session's strip: the phone's list, the `@` menu's browser tabs, a
-//! tab's pin, and whether a mockup's tab is open.
+//! tab's pin.
 
 use super::{NEW, Tab, file, read};
 use serde_json::{Value, json};

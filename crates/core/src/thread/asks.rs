@@ -88,9 +88,9 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // Inline visual mockups (and legacy mockup log rows) stay visible outside the work fold.
+        // The old mockup sets' notes: the Mockups board replaced them.
         if item["event"] == "mockup" {
-            return self.mockup_row(item);
+            return;
         }
         // The Mockups board's card: drawn from the board itself, "live" or "review".
         if item["event"] == "board" {
@@ -293,8 +293,6 @@ impl Thread {
         }
         let by_user = !matches!(c["by"].as_str(), Some("parent" | "review" | "relayed"));
         if self.items[at]["kind"] == "question" && by_user {
-            let answer = self.items[at]["answer"].as_str().unwrap_or("").to_string();
-            self.mockup_pick(&answer);
             self.spoke();
         }
         let row = &mut self.items[at];

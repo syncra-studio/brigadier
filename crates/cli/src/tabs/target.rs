@@ -28,7 +28,7 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
 }
 
-/// A file, PR, attachment, note, browser and mockup tab need their target, a Review or Device tab may have one (its file, its device), every other kind refuses one. A
+/// A file, PR, attachment, note and browser tab need their target, a Review or Device tab may have one (its file, its device), every other kind refuses one. A
 /// file's is its file, relative and staying in the session's checkout; a PR's is its number, written plainly so one
 /// PR is one tab [D1032].
 pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
@@ -47,13 +47,6 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
         ("note" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
-        ("mockup", Some(target)) => {
-            let (id, key) = target
-                .split_once(':')
-                .map_or((target, None), |(a, b)| (a, Some(b)));
-            core::check_id(id).is_ok()
-                && key.is_none_or(|k| k.len() == 1 && matches!(k.as_bytes()[0], b'A'..=b'F'))
-        }
         // A simulator's UDID or an emulator's AVD name; none, before D77, the session's own device.
         ("device", Some(id)) => {
             !id.is_empty() && id.len() <= 256 && !id.contains(|c: char| c.is_control() || c == '/')
@@ -67,7 +60,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
                         .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
                 })
         }
-        ("file" | "pr" | "attachment" | "note" | "browser" | "mockup", None) => false,
+        ("file" | "pr" | "attachment" | "note" | "browser", None) => false,
         (_, target) => target.is_none(),
     };
     if ok {
