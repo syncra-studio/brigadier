@@ -32,7 +32,7 @@ import { BrowserDeviceBar } from "./device-sizes";
 import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
 import { BrowserAutofillButton } from "./autofill";
 import { PasskeyPrompt } from "./passkey-prompt";
-import { PrAccessBanner } from "./pr-access";
+import { PrAccessBanner, usePrAccess } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
 
 /**
@@ -128,11 +128,13 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   // The tab follows its page, so it opens there again after a restart, and records visits for address suggestions.
   const followed = useRef(tab.target);
   const recorded = useRef("");
+  const prAccess = usePrAccess(id);
+  const saveUrl = prAccess?.reason === "sign-in" ? prAccess.prUrl : url;
   useEffect(() => {
-    if (!/^https?:/i.test(url) || url.length > URL_MAX || url === followed.current) return;
-    followed.current = url;
-    setTabUrl(owner, id, url);
-  }, [owner, id, url]);
+    if (!/^https?:/i.test(saveUrl) || saveUrl.length > URL_MAX || saveUrl === followed.current) return;
+    followed.current = saveUrl;
+    setTabUrl(owner, id, saveUrl);
+  }, [owner, id, saveUrl]);
 
   useEffect(() => {
     if (loading || !/^https?:/i.test(url) || url.length > URL_MAX) return;

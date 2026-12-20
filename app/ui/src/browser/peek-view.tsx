@@ -22,7 +22,7 @@ import { pageShows } from "./pause";
 import { type Peek, peek, peekHost } from "./peek";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { pinTab } from "./profiles";
-import { PrAccessBanner } from "./pr-access";
+import { PrAccessBanner, prAccessOf } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
 import { SiteInfo } from "./site-info";
 import { Banner, NavigationCapsule } from "./toolbar-parts";
@@ -65,7 +65,8 @@ function toTab(): void {
   if (page && !page.ready && !page.loading) closeBrowserPage(id);
   const open = () => {
     // The one way a tab takes a page that is open already: as a driven one, then the user's.
-    driveTab(owner, id, addressOf(now), "peek");
+    const access = prAccessOf(id);
+    driveTab(owner, id, access?.reason === "sign-in" ? access.prUrl : addressOf(now), "peek");
     userTab(owner, id);
     selectTab(owner, id);
   };

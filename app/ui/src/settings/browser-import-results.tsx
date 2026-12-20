@@ -1,4 +1,7 @@
 import { counted, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp } from "../browser/imports";
+import { openPeek } from "../browser/peek";
+import { usePrImportReturn } from "../browser/pr-access";
+import { useProfileFor } from "../browser/profiles";
 import { ProfileDisc } from "../browser/profile-mark";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -7,7 +10,9 @@ import { DialogFooter } from "../components/dialog";
 import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
+import { HOME, selectTab } from "../shell/tab-store";
 import { FlowHeader } from "./browser-import-cards";
+import { closeSettings } from "./shell";
 import { Primary } from "./vault-modals";
 
 type Mark = "yes" | "no" | "part";
@@ -39,7 +44,7 @@ function statusOf({ outcome }: ProfileImportResult): { mark: Mark; line: string 
   return { mark: "yes", line: summary };
 }
 
-function ProfileResult({ result }: { result: ProfileImportResult }) {
+function ProfileResult({ result, onReopen }: { result: ProfileImportResult; onReopen?: () => void }) {
   const { profile, choice, replaced } = result;
   const { mark, line } = statusOf(result);
   return (
@@ -57,9 +62,15 @@ function ProfileResult({ result }: { result: ProfileImportResult }) {
           <span className="min-w-0">{line}</span>
         </p>
       </div>
-      <Badge variant="secondary" className="shrink-0 font-normal">
-        {replaced ? "Replaced" : "New"}
-      </Badge>
+      {onReopen ? (
+        <Button size="xs" variant="soft" className="shrink-0" onClick={onReopen}>
+          Reopen PR
+        </Button>
+      ) : (
+        <Badge variant="secondary" className="shrink-0 font-normal">
+          {replaced ? "Replaced" : "New"}
+        </Badge>
+      )}
     </div>
   );
 }
@@ -67,15 +78,37 @@ function ProfileResult({ result }: { result: ProfileImportResult }) {
 /** Each profile and what happened to it, and a restart when site storage waits for one [D746 D747]. */
 export function ProfileImportResults({ source, results, onDone }: { source: ListedSource; results: readonly ProfileImportResult[]; onDone: () => void }) {
   const session = latestSession(useDaemon().rows);
-  const first = results.find((result) => result.outcome.type === "done");
+  const returnPr = usePrImportReturn();
+  const done = results.filter((result) => result.outcome.type === "done");
+  const first = done[0];
   const waiting = results.some(({ outcome }) => outcome.type === "done" && outcome.siteStorage === "nextStart");
   const skippedBound = results.reduce((sum, { outcome }) => sum + (outcome.type === "done" ? (outcome.skippedBound ?? 0) : 0), 0);
+  const reopen = (profileId: string) => {
+    const target = returnPr;
+    if (!target) return;
+    onDone();
+    closeSettings();
+    void (async () => {
+      if (target.kind === "peek") {
+        await useProfileFor(target.owner, profileId);
+        openPeek(target.url, target.owner, target.among);
+      } else {
+        if (profileId !== first?.profile.id) await useProfileFor(target.owner, profileId, target.id, target.url);
+        selectTab(target.owner, target.id);
+        window.location.hash = target.owner === HOME ? "" : `#thread/${encodeURIComponent(target.owner)}`;
+      }
+    })();
+  };
   return (
     <>
       <FlowHeader source={source} title={`Imported from ${source.name}`} description={resultSummary(results)} />
       <SettingsCard split={false} data-slot="import-results" className="max-h-import-results overflow-y-auto">
         {results.map((result) => (
-          <ProfileResult key={result.choice.id} result={result} />
+          <ProfileResult
+            key={result.choice.id}
+            result={result}
+            onReopen={returnPr && done.length > 1 && result.outcome.type === "done" ? () => reopen(result.profile.id) : undefined}
+          />
         ))}
       </SettingsCard>
       {skippedBound > 0 && (
@@ -84,7 +117,11 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
         </p>
       )}
       <DialogFooter>
-        {first && session && (
+        {first && returnPr ? (
+          <Button variant="ghost" onClick={() => reopen(first.profile.id)}>
+            {done.length > 1 ? `Reopen in ${first.profile.name}` : "Reopen pull request"}
+          </Button>
+        ) : first && session ? (
           <Button
             variant="ghost"
             onClick={() => {
@@ -94,7 +131,7 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
           >
             Open {first.profile.name}
           </Button>
-        )}
+        ) : null}
         {waiting ? (
           <>
             <Button variant="ghost" onClick={onDone}>

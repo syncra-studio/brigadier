@@ -15,6 +15,7 @@ pub(crate) mod terminal;
 use home::is_home;
 pub use home::{back, carry};
 pub use read::phone;
+use read::read;
 pub(crate) use read::{browser, mockup_open, profile};
 
 use crate::{HOME_DRAFT, USAGE, arg};
@@ -81,6 +82,9 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
+    /// A legacy `pr` tab's original target, kept across migration so the phone opens its native PR sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pr: Option<String>,
     /// An old mockup's tab group [D2066], read only to undo it: its tab is the user's again.
     #[serde(default, skip_serializing)]
     group: Option<String>,
@@ -145,58 +149,6 @@ fn lock(data: &Path, id: &str) -> io::Result<File> {
     } else {
         worktrees::lock(&core::session_dir(data, id))
     }
-}
-
-/// None yet, or not readable as tabs: only the Chat tab, which is never lost.
-fn read(data: &Path, id: &str) -> Tabs {
-    let mut tabs: Tabs = crate::workers::read_json(&file(data, id)).unwrap_or_default();
-    tabs.pulls_to_pages(data, id);
-    // A saved tab of a kind this build no longer draws would crash the app: it's dropped [D30].
-    let known = |t: &Tab| t.kind == FILE || KINDS.contains(&t.kind.as_str());
-    tabs.tabs.retain(known);
-    // Saved Workers and Subagents tabs are one Agents tab now: the first is kept.
-    let mut team = false;
-    tabs.tabs
-        .retain(|t| !list::same_kind(&t.kind, "workers") || !std::mem::replace(&mut team, true));
-    tabs.closed.retain(|c| known(&c.tab));
-    // A profile names the browser's storage folder (main's browser/profiles.ts): one that isn't plain is the default.
-    let plain = |id: &str| {
-        (1..=64).contains(&id.len())
-            && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    };
-    let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
-    for tab in tabs.tabs.iter_mut().chain(saved) {
-        if !tab.profile.as_deref().is_none_or(plain) {
-            tab.profile = None;
-        }
-        if tab
-            .driver
-            .as_deref()
-            .is_some_and(|d| core::check_id(d).is_err())
-        {
-            tab.driver = None;
-        }
-    }
-    if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
-        tabs.active = CHAT.into();
-    }
-    // A strip saved with a terminal in front; a newer one keeps the terminal a change brought up.
-    if tabs
-        .tabs
-        .iter()
-        .any(|t| t.id == tabs.active && t.kind == TERMINAL)
-    {
-        tabs.front_terminal();
-    }
-    // A tab of an old mockup's group is a plain browser tab of the user's. Not written here, off
-    // the lock: the next change writes it so, `group` never serialized.
-    let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
-    for tab in tabs.tabs.iter_mut().chain(saved) {
-        if tab.group.take().is_some() {
-            tab.driver = None;
-        }
-    }
-    tabs
 }
 
 fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
@@ -397,7 +349,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let (tab, url) = (arg(args, 3)?, arg(args, 4)?);
             check_target("browser", Some(url))?;
             if let Some(at) = now.at(tab).filter(|&at| now.tabs[at].kind == "browser") {
-                now.tabs[at].target = Some(url.into());
+                now.tabs[at].set_url(url);
             }
         }
         "profile" => {

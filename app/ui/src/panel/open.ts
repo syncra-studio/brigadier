@@ -1,4 +1,3 @@
-import { openLink } from "../browser/links";
 import { store } from "../onboarding/api";
 import type { ReviewScope } from "../review/types";
 import { openTab } from "../shell/tab-store";
@@ -18,7 +17,7 @@ export function openReview(owner: string, path?: string, night?: ReviewScope): v
 }
 
 /** A PR's page on its host, in `owner`'s browser tab. */
-export const openPr = (owner: string, pr: { url?: string | null }) => void (pr.url && openLink(pr.url, { session: owner }));
+export const openPr = (owner: string, pr: { url?: string | null }) => void (pr.url && /^https?:\/\//i.test(pr.url) && openTab(owner, "browser", pr.url));
 
 /** `owner`'s Background history: everything that ran in its background [D200]. */
 export const openBackgroundHistory = (owner: string) => openTab(owner, "background");

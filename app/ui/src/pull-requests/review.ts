@@ -1,6 +1,7 @@
 import { ask } from "../daemon";
-import { newSession } from "../home/start";
-import { HOME_DRAFT } from "../session/draft";
+import { draftKey, newSession } from "../home/start";
+import { daemonRun } from "../session/composer";
+import { HOME_DRAFT, loadDraft } from "../session/draft";
 import { putBack } from "../session/side";
 import type { PrRow } from "./route";
 
@@ -10,7 +11,10 @@ const ASK = "Review this pull request.";
 export function openReview(row: PrRow): void {
   const repo = row.ref.split("#")[0]!.split("/").slice(1).join("/");
   ask({ op: "run", args: ["host", "@", "project", repo] }, (reply) => {
-    newSession(reply.ok ? ((reply.project as string | null) ?? null) : null);
-    putBack(HOME_DRAFT, `${ASK} ${row.url}`, false);
+    const project = reply.ok ? ((reply.project as string | null) ?? null) : null;
+    void loadDraft(daemonRun, draftKey({ project })).finally(() => {
+      newSession(project);
+      putBack(HOME_DRAFT, `${ASK} ${row.url}`, true);
+    });
   });
 }

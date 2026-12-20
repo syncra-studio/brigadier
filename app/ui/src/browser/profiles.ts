@@ -9,6 +9,7 @@ import { go } from "./layer";
 import { browserPage, closeBrowserPage, pageReady, reopenPage } from "./pages";
 import { devToolsChanged } from "./pause";
 import { pickOff } from "./pick";
+import { prAccessOf } from "./pr-access";
 
 /*
  * The browser's profiles, the old app's browserProfiles [D515]: the list, the default, and which profile each
@@ -163,9 +164,30 @@ export async function switchProfile(owner: string, profile: string, { keyboard =
   profileChanged({ tabId: tab.id, from: current, to: profile, reason: "switched" });
   setTabProfile(owner, tab.id, profile);
   // Its address now, which the tab may not have followed yet (8192: tabs.rs's URL_MAX).
-  const url = browserPage(tab.id)?.url;
+  const access = prAccessOf(tab.id);
+  const url = access?.reason === "sign-in" ? access.prUrl : browserPage(tab.id)?.url;
   if (url && /^https?:/i.test(url) && url.length <= 8192 && url !== tab.target) setTabUrl(owner, tab.id, url);
   reopenPage(tab.id, keyboard);
+}
+
+/** Switches `owner` (and optionally `tabId`, restoring `url`) to `profile`, persisting the pick before returning. */
+export async function useProfileFor(owner: string, profile: string, tabId?: string, url?: string): Promise<void> {
+  if (!known(profile)) {
+    await profilesRun(["list"]).catch(() => {});
+    if (!known(profile)) return;
+  }
+  await pickSession(owner, profile);
+  if (!tabId) return;
+  const tab = tabsOf(owner).tabs.find((each) => each.id === tabId);
+  if (tab?.kind !== "browser") return;
+  const current = known(tab.profile);
+  if (current !== profile) {
+    pickOff(tab.id);
+    if (current) profileChanged({ tabId: tab.id, from: current, to: profile, reason: "switched" });
+    setTabProfile(owner, tab.id, profile);
+  }
+  if (url && /^https?:/i.test(url) && url.length <= 8192 && url !== tab.target) setTabUrl(owner, tab.id, url);
+  reopenPage(tab.id, false);
 }
 
 export function createProfile(name: string, hue: number): Promise<string> {

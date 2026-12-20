@@ -5,6 +5,7 @@ import { ask, useOnline } from "../daemon";
 import { store } from "../onboarding/api";
 import { openBrowserSettings } from "../settings/browser-parts";
 import { HOME, useTabsProject } from "../shell/tab-store";
+import { peek as peekStore } from "./peek";
 import { Banner } from "./toolbar-parts";
 
 /** PR/MR access failure observed on a guest page (main's browser/prAccess.ts). */
@@ -16,10 +17,19 @@ export type PrAccessIssue = {
 
 type HostAccount = { host: string | null; account: string | null };
 
+export type PrImportReturn =
+  | { kind: "peek"; owner: string; url: string; among: readonly string[] }
+  | { kind: "tab"; owner: string; id: string; url: string };
+
 const issues = store<Record<string, PrAccessIssue>>({});
+const importReturn = store<PrImportReturn | null>(null);
 const accounts = new Map<string, HostAccount>();
 
 export const usePrAccess = (id: string): PrAccessIssue | undefined => issues.use()[id];
+export const prAccessOf = (id: string): PrAccessIssue | undefined => issues.get()[id];
+export const setPrImportReturn = (target: PrImportReturn | null): void => importReturn.set(target);
+export const getPrImportReturn = (): PrImportReturn | null => importReturn.get();
+export const usePrImportReturn = (): PrImportReturn | null => importReturn.use();
 
 export function prAccessSeen(tab: string, issue: PrAccessIssue | null): void {
   const now = issues.get();
@@ -103,6 +113,10 @@ export function PrAccessBanner({ id, owner, peek, onBeforeImport }: { id: string
         size="sm"
         variant="soft"
         onClick={() => {
+          const now = peek ? peekStore.get() : null;
+          setPrImportReturn(
+            peek ? { kind: "peek", owner, url: issue.prUrl, among: now?.among ?? [issue.prUrl] } : { kind: "tab", owner, id, url: issue.prUrl },
+          );
           onBeforeImport?.();
           openBrowserSettings("import");
         }}
