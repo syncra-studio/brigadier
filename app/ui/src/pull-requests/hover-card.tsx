@@ -39,7 +39,9 @@ const normalizePrRef = (ref: string): string => canonicalPrRef(ref).toLowerCase(
 const shaOf = (sha: string | null | undefined): string | null => wholeSha(sha)?.toLowerCase() ?? null;
 const rowShaOf = (row?: HoverRow): string | null => shaOf(row?.sha) ?? shaOf(row?.head);
 
-function matchesHead(entry: Entry, rowSha: string | null): boolean {
+function matchesRow(entry: Entry, rowSha: string | null, updatedAt: number): boolean {
+  // Merging, closing and reopening can change the row without changing its head.
+  if ((entry.pr.checkedAtMs ?? 0) < updatedAt) return false;
   if (!rowSha) return true;
   const prSha = shaOf(entry.pr.head);
   if (!prSha || prSha === rowSha) return true;
@@ -47,8 +49,8 @@ function matchesHead(entry: Entry, rowSha: string | null): boolean {
   return entry.seq > 0 && entry.forSha === rowSha;
 }
 
-function isFresh(entry: Entry | undefined, rowSha: string | null): boolean {
-  return Boolean(entry && matchesHead(entry, rowSha) && Date.now() - (entry.pr.checkedAtMs ?? 0) <= FRESH_MS);
+function isFresh(entry: Entry | undefined, rowSha: string | null, updatedAt: number): boolean {
+  return Boolean(entry && matchesRow(entry, rowSha, updatedAt) && Date.now() - (entry.pr.checkedAtMs ?? 0) <= FRESH_MS);
 }
 
 function subscribe(key: string, fn: () => void): () => void {
@@ -139,11 +141,12 @@ function usePr(refName: string, open: boolean, row?: HoverRow, account?: string 
   const reqRef = scopedAccount ? "" : canonicalPrRef(refName);
   const key = reqRef ? reqRef.toLowerCase() : "";
   const rowSha = rowShaOf(row);
+  const updatedAt = row?.updatedAtMs ?? 0;
   const [, bump] = useState(0);
   const [failed, setFailed] = useState<{ key: string; sha: string | null } | null>(null);
 
   const entry = key ? read.get(key) : undefined;
-  const matched = entry && matchesHead(entry, rowSha) ? entry.pr : undefined;
+  const matched = entry && matchesRow(entry, rowSha, updatedAt) ? entry.pr : undefined;
 
   useEffect(() => {
     if (!open || !key) return;
@@ -152,29 +155,29 @@ function usePr(refName: string, open: boolean, row?: HoverRow, account?: string 
     const unsubscribe = subscribe(key, onUpdate);
     setFailed((prev) => (prev && prev.key === key && prev.sha === rowSha ? null : prev));
     const current = read.get(key);
-    if (current && matchesHead(current, rowSha) && current.pr !== matched) onUpdate();
+    if (current && matchesRow(current, rowSha, updatedAt) && current.pr !== matched) onUpdate();
 
     void (async () => {
       if (!read.has(key) && !pendingFresh.has(key)) {
         await fetchKept(key, reqRef);
         if (!active) return;
       }
-      if (isFresh(read.get(key), rowSha)) return;
+      if (isFresh(read.get(key), rowSha, updatedAt)) return;
       const first = fetchFresh(key, reqRef, rowSha);
       const ok = await first.promise;
       if (!active) return;
       const now = read.get(key);
-      if (ok && now && matchesHead(now, rowSha)) return;
+      if (ok && now && matchesRow(now, rowSha, updatedAt)) return;
       // An already in-flight request may have captured a pre-push head; revalidate once for the row's new head.
       if (ok && rowSha && first.forSha !== rowSha) {
         const retry = fetchFresh(key, reqRef, rowSha);
         const retryOk = await retry.promise;
         if (!active) return;
         const after = read.get(key);
-        if (retryOk && after && matchesHead(after, rowSha)) return;
+        if (retryOk && after && matchesRow(after, rowSha, updatedAt)) return;
       }
       const latest = read.get(key);
-      if (!latest || !matchesHead(latest, rowSha)) {
+      if (!latest || !matchesRow(latest, rowSha, updatedAt)) {
         setFailed({ key, sha: rowSha });
       }
     })();
@@ -183,7 +186,7 @@ function usePr(refName: string, open: boolean, row?: HoverRow, account?: string 
       active = false;
       unsubscribe();
     };
-  }, [open, key, reqRef, rowSha]);
+  }, [open, key, reqRef, rowSha, updatedAt]);
 
   if (!key) return null;
   if (matched) return matched;
