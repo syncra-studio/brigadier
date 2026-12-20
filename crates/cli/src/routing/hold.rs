@@ -444,7 +444,6 @@ pub(crate) fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
     let mut l = workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
     l.ran = ran;
     workers::write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
-    // A Mockups board's agent shows the model it runs on now.
     crate::relay::mockup::moved(data, wid, &l.ran);
     Ok(())
 }

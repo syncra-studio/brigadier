@@ -219,7 +219,6 @@ fn main() -> io::Result<()> {
     brigadier::computer::started(&data);
     brigadier::sim::started(&data);
     brigadier::voice::started(&data);
-    // Each designing board's page error watch, which went with the last daemon.
     brigadier::mockups_started(&data);
     // Terminals nothing holds any more, from a cleanup cut short [repo D35].
     let _ = brigadier::run(&data, &["terminal".into(), "sweep".into()]);

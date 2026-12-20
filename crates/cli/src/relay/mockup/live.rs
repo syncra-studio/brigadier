@@ -156,10 +156,7 @@ pub(super) fn planned(data: &Path, dir: &Path, b: &Board, frame: &str, sections:
 /// Always, where its files aren't known here.
 fn changed(f: &Frame) -> bool {
     let folder = f.path.as_deref().and_then(|p| Path::new(p).parent());
-    let Some(folder) = folder else {
-        return true;
-    };
-    let Some(newest) = newest(folder) else {
+    let Some((folder, newest)) = folder.and_then(|d| Some((d, newest(d)?))) else {
         return true;
     };
     let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
@@ -291,7 +288,7 @@ fn serve(data: &Path, owner: &str, s: Shared) {
 
 /// While the board designs, a build error the server logs for a direction's page goes to its
 /// frame and its designer at once.
-fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
+pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     let mut from = fs::metadata(log).map_or(0, |m| m.len());
     let marker = format!("{}/", setup::FOLDER);
     let started = board::read(dir).map(|b| b.started_at);
@@ -326,35 +323,6 @@ fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
             }
         }
     }
-}
-
-/// At the daemon's start: each designing board's watch, gone with the last daemon, back on its
-/// server's log while that server still answers.
-pub fn started(data: &Path) {
-    let data = data.to_path_buf();
-    std::thread::spawn(move || {
-        let ids = fs::read_dir(data.join("sessions"))
-            .into_iter()
-            .flatten()
-            .flatten();
-        for owner in ids.filter_map(|e| e.file_name().into_string().ok()) {
-            let dir = core::session_dir(&data, &owner);
-            let designs = |b: &Board| matches!(b.phase.as_str(), "designing" | "designed");
-            let Some(b) = board::read(&dir).filter(designs) else {
-                continue;
-            };
-            let up = (b.frames.iter()).any(|f| {
-                f.kind == "direction"
-                    && f.url.starts_with("http")
-                    && servers::answers(servers::origin(&f.url))
-            });
-            let log = core::background::temp(&dir).join(format!("previews/{SERVER}.log"));
-            if up && log.is_file() {
-                let data = data.clone();
-                std::thread::spawn(move || watch(&data, &dir, &owner, &log));
-            }
-        }
-    });
 }
 
 /// Frame `frame`'s page has an error: its frame keeps its last good picture, and its designer hears
