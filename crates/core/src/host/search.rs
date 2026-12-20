@@ -42,6 +42,11 @@ pub fn kept_search(dir: &Path, query: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// Records a completed PR mutation so later searches don't coalesce onto pre-write reads.
+pub(super) fn note_write() {
+    coord::note_write();
+}
+
 /// Apply background limits only to sources this folder would read.
 pub fn search_waits(
     query: &str,

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
 const STALE_CURSOR: &str = "Refresh pull requests to load more.";
@@ -44,13 +45,15 @@ struct FlightKey {
 }
 
 struct Flight {
+    write_seq: u64,
     done: Mutex<Option<Result<Value, String>>>,
     ready: Condvar,
 }
 
 impl Flight {
-    fn new() -> Self {
+    fn new(write_seq: u64) -> Self {
         Self {
+            write_seq,
             done: Mutex::new(None),
             ready: Condvar::new(),
         }
@@ -76,43 +79,38 @@ impl Flight {
 }
 
 static IN_FLIGHT: LazyLock<Mutex<HashMap<FlightKey, Arc<Flight>>>> = LazyLock::new(Mutex::default);
+static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn remove_flights(owned: &[(FlightKey, Arc<Flight>)]) {
+/// Advances the write generation after a PR mutation so post-write searches fetch fresh.
+pub(super) fn note_write() {
+    WRITE_SEQ.fetch_add(1, Ordering::AcqRel);
+}
+
+fn remove_flight(key: &FlightKey, flight: &Arc<Flight>) {
     let mut map = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
-    for (key, flight) in owned {
-        if map.get(key).is_some_and(|cur| Arc::ptr_eq(cur, flight)) {
-            map.remove(key);
-        }
+    if map.get(key).is_some_and(|cur| Arc::ptr_eq(cur, flight)) {
+        map.remove(key);
     }
 }
 
-/// Ensures every claimed in-flight entry is removed and waiters are woken even on panic.
+/// Ensures a claimed in-flight entry is removed and waiters are woken even on panic.
 struct FlightGuard {
-    owned: Vec<(FlightKey, Arc<Flight>)>,
+    owned: Option<(FlightKey, Arc<Flight>)>,
 }
 
 impl FlightGuard {
-    fn resolve(mut self, results: Vec<Result<Value, String>>) {
-        let owned = std::mem::take(&mut self.owned);
-        remove_flights(&owned);
-        let mut results = results.into_iter();
-        for (_, flight) in owned {
-            let res = results
-                .next()
-                .unwrap_or_else(|| Err("The search stopped.".into()));
-            flight.finish(res);
+    fn resolve(mut self, result: Result<Value, String>) {
+        if let Some((key, flight)) = self.owned.take() {
+            remove_flight(&key, &flight);
+            flight.finish(result);
         }
     }
 }
 
 impl Drop for FlightGuard {
     fn drop(&mut self) {
-        if self.owned.is_empty() {
-            return;
-        }
-        let owned = std::mem::take(&mut self.owned);
-        remove_flights(&owned);
-        for (_, flight) in owned {
+        if let Some((key, flight)) = self.owned.take() {
+            remove_flight(&key, &flight);
             flight.finish(Err("The search stopped.".into()));
         }
     }
@@ -139,19 +137,21 @@ fn repo_key(repo: &Repo) -> String {
     )
 }
 
-fn claim_flights(
+/// Runs `Pr::search` with per-query in-flight coalescing, cross-process locking, and cache guards.
+pub(super) fn run(
     pr: &Pr,
     target: &Target<'_>,
     queries: &[&str],
     after: Option<&str>,
-) -> (Vec<Arc<Flight>>, Vec<String>, FlightGuard) {
+    fetch: impl Fn(&[&str], &mut String) -> SearchRead + Sync,
+) -> io::Result<Vec<Value>> {
+    if queries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let need_seq = WRITE_SEQ.load(Ordering::Acquire);
     let home_key = repo_key(target.home);
-    let after_key = after.map(String::from);
-    let mut slots = Vec::with_capacity(queries.len());
-    let mut owned_queries = Vec::new();
-    let mut owned = Vec::new();
-    let mut map = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
-    for &query in queries {
+    let reader = pr.account.as_deref().filter(|_| target.review);
+    let one = |query: &str| {
         let key = FlightKey {
             dir: pr.dir.clone(),
             review: target.review,
@@ -159,133 +159,128 @@ fn claim_flights(
             scope: target.scope.to_vec(),
             account: pr.account.clone(),
             query: query.to_string(),
-            after: after_key.clone(),
+            after: after.map(String::from),
         };
-        if let Some(flight) = map.get(&key) {
-            slots.push(flight.clone());
-        } else {
-            let flight = Arc::new(Flight::new());
-            map.insert(key.clone(), flight.clone());
-            slots.push(flight.clone());
-            owned_queries.push(query.to_string());
-            owned.push((key, flight));
-        }
+        run_one(pr, reader, target.home, key, query, after, need_seq, &fetch)
+    };
+    if let &[query] = queries {
+        return Ok(vec![one(query).map_err(io::Error::other)?]);
     }
-    drop(map);
-    (slots, owned_queries, FlightGuard { owned })
+    let results: Vec<Result<Value, String>> = std::thread::scope(|s| {
+        let one = &one;
+        let handles: Vec<_> = queries
+            .iter()
+            .map(|&query| s.spawn(move || one(query)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("The search stopped.".into()))
+            })
+            .collect()
+    });
+    results
+        .into_iter()
+        .map(|res| res.map_err(io::Error::other))
+        .collect()
 }
 
-/// Runs `Pr::search` with per-query in-flight coalescing, cross-process locking, and cache guards.
-pub(super) fn run(
-    pr: &Pr,
-    target: &Target<'_>,
-    queries: &[&str],
-    after: Option<&str>,
-    fetch: impl FnOnce(&[&str], &mut String) -> SearchRead,
-) -> io::Result<Vec<Value>> {
-    if queries.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (slots, owned_queries, guard) = claim_flights(pr, target, queries, after);
-    if !owned_queries.is_empty() {
-        let reader = pr.account.as_deref().filter(|_| target.review);
-        let results = run_owned(pr, reader, target.home, &owned_queries, after, fetch);
-        guard.resolve(results);
-    }
-    let mut found = Vec::with_capacity(slots.len());
-    for slot in slots {
-        found.push(slot.wait().map_err(io::Error::other)?);
-    }
-    Ok(found)
-}
-
-fn run_owned(
+#[allow(clippy::too_many_arguments)]
+fn run_one(
     pr: &Pr,
     reader: Option<&str>,
     home: &Repo,
-    owned_queries: &[String],
+    key: FlightKey,
+    query: &str,
     after: Option<&str>,
-    fetch: impl FnOnce(&[&str], &mut String) -> SearchRead,
-) -> Vec<Result<Value, String>> {
-    let keys: Vec<String> = owned_queries.iter().map(|q| kept_key(q, reader)).collect();
-    let mut results: Vec<Option<Value>> = vec![None; owned_queries.len()];
-    let mut fetch_idx: Vec<usize> = Vec::with_capacity(owned_queries.len());
+    need_seq: u64,
+    fetch: &(impl Fn(&[&str], &mut String) -> SearchRead + Sync),
+) -> Result<Value, String> {
+    loop {
+        let existing = {
+            let mut map = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(flight) = map.get(&key) {
+                Some(flight.clone())
+            } else {
+                let seq = WRITE_SEQ.load(Ordering::Acquire);
+                let flight = Arc::new(Flight::new(seq));
+                map.insert(key.clone(), flight.clone());
+                drop(map);
+                let guard = FlightGuard {
+                    owned: Some((key, flight)),
+                };
+                let res = fetch_and_commit(pr, reader, home, query, after, fetch);
+                guard.resolve(res.clone());
+                return res;
+            }
+        };
+        if let Some(flight) = existing {
+            if flight.write_seq >= need_seq {
+                return flight.wait();
+            }
+            let _ = flight.wait();
+        }
+    }
+}
+
+fn fetch_and_commit(
+    pr: &Pr,
+    reader: Option<&str>,
+    home: &Repo,
+    query: &str,
+    after: Option<&str>,
+    fetch: &(impl Fn(&[&str], &mut String) -> SearchRead + Sync),
+) -> Result<Value, String> {
+    let kept = kept_key(query, reader);
     if let Some(cursor) = after {
         let current = read_kept(path(&pr.dir));
-        for (i, key) in keys.iter().enumerate() {
-            let was = cached_entry(&current, key);
-            if cursor_matches(was.as_ref(), cursor) {
-                fetch_idx.push(i);
-            } else {
-                results[i] =
-                    Some(was.unwrap_or_else(|| error_entry(key, STALE_CURSOR, &home.host)));
-            }
+        let was = cached_entry(&current, &kept);
+        if !cursor_matches(was.as_ref(), cursor) {
+            return Ok(was.unwrap_or_else(|| error_entry(&kept, STALE_CURSOR, &home.host)));
         }
-    } else {
-        fetch_idx.extend(0..owned_queries.len());
     }
-    if !fetch_idx.is_empty() {
-        let to_fetch: Vec<&str> = fetch_idx
-            .iter()
-            .map(|&i| owned_queries[i].as_str())
+    let started_at = now_ms();
+    let mut only = String::new();
+    let read = fetch(&[query], &mut only);
+    let auth_host = if only.is_empty() { &home.host } else { &only };
+    let ctx = CommitCtx {
+        after,
+        started_at,
+        home,
+        auth_host,
+    };
+    let one = pr.one();
+    let _held = one.lock().unwrap_or_else(|e| e.into_inner());
+    let search_path = path(&pr.dir);
+    let pr_dir = search_path.parent().unwrap_or(&pr.dir);
+    let _file_lock = match crate::projects::lock(pr_dir, "search.lock") {
+        Ok(lock) => Some(lock),
+        Err(e) => {
+            eprintln!("brigadier: locking {}: {e}", pr_dir.display());
+            None
+        }
+    };
+    let all = read_kept(search_path.clone());
+    let was = cached_entry(&all, &kept);
+    let (entry, persist) = merge_query(&kept, was, &read, &ctx);
+    if persist {
+        let older = (all["queries"].as_array().into_iter().flatten())
+            .filter(|q| q["query"].as_str() != Some(kept.as_str()))
+            .cloned();
+        let kept_all: Vec<Value> = std::iter::once(entry.clone())
+            .chain(older)
+            .take(KEPT)
             .collect();
-        let started_at = now_ms();
-        let mut only = String::new();
-        let read = fetch(&to_fetch, &mut only);
-        let auth_host = if only.is_empty() { &home.host } else { &only };
-        let ctx = CommitCtx {
-            after,
-            started_at,
-            home,
-            auth_host,
-        };
-        let one = pr.one();
-        let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let search_path = path(&pr.dir);
-        let pr_dir = search_path.parent().unwrap_or(&pr.dir);
-        let _file_lock = match crate::projects::lock(pr_dir, "search.lock") {
-            Ok(lock) => Some(lock),
-            Err(e) => {
-                eprintln!("brigadier: locking {}: {e}", pr_dir.display());
-                None
-            }
-        };
-        let all = read_kept(search_path.clone());
-        let mut persisted: Vec<Value> = Vec::new();
-        let mut persisted_keys: Vec<&str> = Vec::new();
-        for (pos, &i) in fetch_idx.iter().enumerate() {
-            let key = &keys[i];
-            let was = cached_entry(&all, key);
-            let (entry, persist) = merge_query(key, was, &read, pos, &ctx);
-            if persist {
-                persisted.push(entry.clone());
-                persisted_keys.push(key.as_str());
-            }
-            results[i] = Some(entry);
-        }
-        if !persisted.is_empty() {
-            let older = (all["queries"].as_array().into_iter().flatten())
-                .filter(|q| {
-                    q["query"]
-                        .as_str()
-                        .is_none_or(|name| !persisted_keys.contains(&name))
-                })
-                .cloned();
-            let kept: Vec<Value> = persisted.into_iter().chain(older).take(KEPT).collect();
-            keep(&search_path, &json!({"queries": kept}));
-        }
+        keep(&search_path, &json!({"queries": kept_all}));
     }
-    results
-        .into_iter()
-        .map(|entry| entry.ok_or_else(|| "The search stopped.".into()))
-        .collect()
+    Ok(entry)
 }
 
 fn merge_query(
     query: &str,
     was: Option<Value>,
     read: &SearchRead,
-    idx: usize,
     ctx: &CommitCtx<'_>,
 ) -> (Value, bool) {
     let was_ok_at = was.as_ref().and_then(|w| w["okAt"].as_u64());
@@ -303,9 +298,9 @@ fn merge_query(
     match read {
         Err(why) => keep_error(query, was, why, ctx.auth_host),
         Ok((data, partial)) => {
-            let list = &data[format!("l{idx}")];
+            let list = &data["l0"];
             if !list.is_object() {
-                let why = data[format!("e{idx}")]
+                let why = data["e0"]
                     .as_str()
                     .or(partial.as_deref())
                     .unwrap_or("The search failed.");
@@ -315,7 +310,7 @@ fn merge_query(
                 if was_ok_at.is_some() || ctx.after.is_some() {
                     return keep_error(query, was, why, ctx.auth_host);
                 }
-                let prs = dedup_rows(kept_rows(&was).chain(page_rows(list, ctx.home)), ctx.home);
+                let prs = dedup_rows(page_rows(list, ctx.home), ctx.home);
                 let err_val = Value::from(why);
                 let issue = auth_issue(ctx.auth_host, &err_val);
                 return (
