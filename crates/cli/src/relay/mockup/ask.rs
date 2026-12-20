@@ -119,7 +119,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 b.pins.push(pin);
             }
             "build" => {
-                let (line, stop) = super::build::pick(b, &frame_of(v)?, at)?;
+                let (line, stop) = super::build::pick(b, &frame_of(v)?, at, &dir)?;
                 return Ok(Then::Build(line, stop));
             }
             "fix" | "keep" => {
@@ -172,6 +172,15 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
             "ship" => {
                 (b.phase, b.ended_at) = ("shipped".into(), Some(at));
+                // Shipped settles every agent; the board's own workers still going are stopped.
+                let live: Vec<String> = (b.agents.iter())
+                    .filter(|a| a.state == "working" && a.role != "builder")
+                    .map(|a| a.id.clone())
+                    .collect();
+                for a in b.agents.iter_mut().filter(|a| a.state == "working") {
+                    a.state = "idle".into();
+                }
+                return Ok(Then::Stop(live));
             }
             _ => return Err(format!("Unknown mockup verb: {verb}")),
         }
