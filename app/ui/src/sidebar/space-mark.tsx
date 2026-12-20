@@ -46,7 +46,10 @@ export const spaceScheme = (space: Pick<Space, "mode">, light = systemLight()) =
   "data-scheme": space.mode === "light" || (space.mode === "auto" && light) ? "light" : "dark",
 });
 
-/** The scheme the window wears: a space going light or dark cross-fades the whole window (theme.css's data-scheme-fade), not a flash. */
+/**
+ * The scheme the window wears: a space going light or dark cross-fades the whole window (theme.css's data-scheme-fade),
+ * not a flash. After a swipe, once its strip has settled (swipe.ts's data-swiping): the fade's snapshot would freeze it mid-slide.
+ */
 export function useFadedScheme(scheme: string | undefined) {
   const [shown, setShown] = useState(scheme);
   const wanted = useRef(scheme);
@@ -54,14 +57,21 @@ export function useFadedScheme(scheme: string | undefined) {
   useLayoutEffect(() => {
     if (scheme === shown) return;
     if (!shown || !scheme || typeof document.startViewTransition !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(scheme);
-    const root = document.documentElement;
-    root.dataset.schemeFade = "";
-    const fade = document.startViewTransition(() => flushSync(() => setShown(wanted.current)));
-    latestFade = fade;
-    // A later fade may still be running: only the last one takes the mark off.
-    void fade.finished.finally(() => {
-      if (latestFade === fade) delete root.dataset.schemeFade;
-    });
+    let live = true;
+    const fade = () => {
+      if (!live) return;
+      if (document.querySelector(".frame-ground[data-swiping]")) return void requestAnimationFrame(fade);
+      const root = document.documentElement;
+      root.dataset.schemeFade = "";
+      const run = document.startViewTransition(() => flushSync(() => setShown(wanted.current)));
+      latestFade = run;
+      // A later fade may still be running: only the last one takes the mark off.
+      void run.finished.finally(() => {
+        if (latestFade === run) delete root.dataset.schemeFade;
+      });
+    };
+    fade();
+    return () => void (live = false);
   }, [scheme, shown]);
   return shown;
 }

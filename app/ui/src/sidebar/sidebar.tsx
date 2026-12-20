@@ -25,7 +25,7 @@ import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
 import { finished, type Space, TopPill } from "./space";
-import { spaceGround, spaceScheme } from "./space-mark";
+import { spaceGround } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glide, press, SPRINGS } from "./motion";
@@ -170,10 +170,11 @@ export function AppSidebar({
     },
     [slides, onSpace],
   );
-  // As theme.css's [data-tint] works out a space's look (spaceGround): read off a probe.
-  const cssTint = useCallback((look: Parameters<typeof spaceGround>[0] & Parameters<typeof spaceScheme>[0]) => {
+  // As theme.css's [data-tint] works out a space's look (spaceGround): read off a probe, in the scheme the window wears
+  // now, which a swipe keeps till its strip has settled (useFadedScheme).
+  const cssTint = useCallback((look: Parameters<typeof spaceGround>[0]) => {
     const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
-    for (const [name, value] of Object.entries({ ...spaceGround(look), ...spaceScheme(look) })) {
+    for (const [name, value] of Object.entries({ ...spaceGround(look), "data-scheme": document.querySelector<HTMLElement>(".frame-ground")?.dataset.scheme })) {
       if (value === undefined) probe.removeAttribute(name);
       else probe.setAttribute(name, String(value));
     }
