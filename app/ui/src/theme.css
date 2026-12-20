@@ -4617,6 +4617,8 @@
   object-position: top;
   transition: opacity 300ms;
   &[data-hidden] {
+    /* Covered at once: only showing it fades. */
+    transition: none;
     opacity: 0;
   }
 }

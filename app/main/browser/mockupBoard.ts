@@ -6,9 +6,11 @@ import { loopback } from "./mockupCheck";
  * that frame alone. `at` answers the named things under a point, outermost first, for picking. `find` answers where
  * picked things are now. `watch` waits up to a second for the page to change, then answers where it changed since
  * `seq`, which flies its designer's cursor there. Both also say whether the page shows an error instead of itself.
+ * `reload` runs nothing: it waits until the page starts to load itself again.
  * Places are CSS pixels from the top left of the page's window.
  */
 type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
+type Reload = { reload: true };
 type Rect = [number, number, number, number];
 type Spot = { name: string; selector: string; rect: Rect };
 
@@ -137,6 +139,24 @@ async function ask(top: Electron.WebFrameMain, name: string, question: Ask) {
   return { page: String(said.page), seq: Number(said.seq) || 0, changed: spots(said.changed), rects, height, broken: said.broken === true };
 }
 
+/** Who waits for a page to load itself again, by its frame's name: the newest ask for a name ends the one before. */
+const waiting = new WeakMap<Electron.WebContents, Map<string, (said: { reloading: true } | null) => void>>();
+function reloading(contents: Electron.WebContents, name: string) {
+  const names = waiting.get(contents) ?? new Map();
+  if (!waiting.has(contents)) {
+    waiting.set(contents, names);
+    contents.on("did-start-navigation", ({ frame, url, isSameDocument }) => {
+      if (!frame || isSameDocument || frame.url !== url) return;
+      const { name } = frame;
+      names.get(name)?.({ reloading: true });
+      names.delete(name);
+    });
+  }
+  names.get(name)?.(null);
+  return new Promise<{ reloading: true } | null>((told) => names.set(name, told));
+}
+
 export function installMockupBoard(): void {
-  handleFromApp("brigadier:mockup-board", (event, name: string, question: Ask) => ask(event.sender.mainFrame, String(name), question));
+  handleFromApp("brigadier:mockup-board", (event, name: string, question: Ask | Reload) =>
+    "reload" in question ? reloading(event.sender, String(name)) : ask(event.sender.mainFrame, String(name), question));
 }

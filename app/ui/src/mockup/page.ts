@@ -5,14 +5,23 @@ import type { BoardEl } from "../../../shared/mockup";
 /** x, y, width, height: CSS pixels from the top left of the page's window. */
 export type Rect = [number, number, number, number];
 export type Spot = { name: string; selector: string; rect: Rect };
-export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
-export type PageAnswer = { gone?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean };
+export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reload: true };
+export type PageAnswer = { gone?: true; reloading?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean };
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
 /** Each frame's iframe is named for it, so main finds that frame's page alone. */
 export const pageName = (session: string, frame: string, play = false) => `board:${session}:${frame}${play ? ":play" : ""}`;
 
 const ask: AskPage = (name, question) => window.brigadierShell?.mockupBoard?.(name, question).catch(() => null) ?? Promise.resolve(null);
+
+/** Tells each time a frame's page starts to load itself again, as a dev server makes it; returns the stop. */
+export function onReload(name: string, told: () => void): () => void {
+  let alive = true;
+  void (async () => {
+    while (alive && (await ask(name, { reload: true }))) if (alive) told();
+  })();
+  return () => void (alive = false);
+}
 
 /** Where each picked thing of a frame was last seen, by selector; "" is the whole frame. */
 const seen = new Map<string, Map<string, Rect>>();
@@ -65,10 +74,10 @@ export async function findIn(session: string, frame: string, selectors: string[]
 /** A watch with no page to ask rests a second, or until that page loads. */
 const resting = new Map<string, () => void>();
 const rest = (name: string) => new Promise<void>((wake) => (resting.set(name, wake), setTimeout(wake, 1000)));
-/** Whether a page that just loaded shows an error instead of itself; its watch goes on at once. */
-export async function isBroken(name: string): Promise<boolean> {
+/** Whether a page that just loaded shows an error instead of itself, or its server is gone; its watch goes on at once. */
+export function loadedPage(name: string): Promise<PageAnswer | null> {
   resting.get(name)?.();
-  return !!(await ask(name, { find: [] }))?.broken;
+  return ask(name, { find: [] });
 }
 
 export type Watched = { changed: Spot[]; gone: boolean; broken: boolean };

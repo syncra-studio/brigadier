@@ -10,7 +10,7 @@ import { act } from "./acts";
 import { stageEl } from "./engine";
 import { agentOf, frameTag } from "../../../shared/board";
 import { pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
-import { findIn, isBroken, pageName, seenRect } from "./page";
+import { findIn, loadedPage, onReload, pageName, seenRect } from "./page";
 
 /** Plays a frame: the canvas morphs it into the play layer. */
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 }, playChat: "circle" });
@@ -19,15 +19,33 @@ export const openPlay = (session: string, frame: string) => setView(session, { p
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
 
 /**
- * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded and shown
- * it isn't an error, it stays hidden behind what it showed before.
+ * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded (the first
+ * time, again by itself, or after its server was gone) and shown it isn't an error, it stays hidden behind what it showed
+ * before: the browser paints a page with no styles yet, and its own error page, white.
  */
-export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name?: string; reload?: number }) {
+export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name: string; reload?: number }) {
   const session = useSession();
   const gone = useView((view) => !!view.gone[frame.id]);
   const broken = useView((view) => !!view.broken[frame.id]);
   const key = `${frame.url}:${reload}`;
   const [loaded, setLoaded] = useState("");
+  const loads = useRef(0);
+  const uncover = async () => {
+    const load = ++loads.current;
+    const said = await loadedPage(name);
+    if (load !== loads.current) return;
+    if (said?.broken) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
+    if (!said?.gone) setLoaded(key);
+  };
+  useEffect(
+    () =>
+      onReload(name, () => {
+        loads.current++;
+        setLoaded("");
+      }),
+    [name],
+  );
+  if (gone && loaded) setLoaded("");
   if (!frame.url || gone) return <Waiting shot={frame.shot} />;
   const hidden = loaded !== key || broken;
   return (
@@ -39,11 +57,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
         src={frame.url}
         title={frame.name}
         tabIndex={-1}
-        onLoad={async (e) => {
-          const page = e.currentTarget;
-          if (name && (await isBroken(name))) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
-          if (page.isConnected) setLoaded(key);
-        }}
+        onLoad={() => void uncover()}
         data-hidden={hidden || undefined}
         sandbox={frame.url.startsWith("mockup:") || frame.url.startsWith("data:") ? "allow-scripts allow-forms" : "allow-scripts allow-forms allow-same-origin"}
         className="frame-page bg-background"
@@ -246,7 +260,7 @@ function Crop({ frame, selector }: { frame: BoardFrame; selector: string }) {
   const k = Math.max(0.25, Math.min(1, width / w, 80 / h));
   return (
     <div ref={box} className="compare-crop" data-h={h * k} data-k={k} data-x={-x} data-y={-y} data-pw={frame.w} data-ph={frame.h}>
-      <FramePage frame={frame} />
+      <FramePage frame={frame} name={`${pageName(session, frame.id)}:crop`} />
     </div>
   );
 }
