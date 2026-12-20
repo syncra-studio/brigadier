@@ -164,6 +164,7 @@ pub(super) fn share(
     clone_target(from, tmp, 0)?;
     drop(source);
     place(&mut || land(tmp, at))?;
+    let _ = crate::os::remove_tree(tmp);
     let _ = sync();
     Ok(())
 }
