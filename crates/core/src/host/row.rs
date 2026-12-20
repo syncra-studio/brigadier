@@ -89,33 +89,53 @@ pub(super) fn same_commit(a: &str, b: &str) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(short))
 }
 
-/// A PR's checks from its head commit's rollup, or None when the rollup is absent, null, stale,
-/// or incomplete; bucketed and deduplicated as `gh pr checks` does (newest run per name, workflow
-/// and event, with queued retries ahead of older completed runs).
-fn checks_of_opt(pr: &Value) -> Option<Vec<Value>> {
-    let commit = pr["commits"]["nodes"].as_array()?.first()?.get("commit")?;
-    if let (Some(head), Some(oid)) = (
-        pr["headRefOid"].as_str().filter(|s| !s.is_empty()),
-        commit["oid"].as_str().filter(|s| !s.is_empty()),
-    ) && !same_commit(head, oid)
-    {
-        return None;
+/// A PR's checks from its head commit's rollup, with completeness and any problem note; bucketed
+/// and deduplicated as `gh pr checks` does (newest run per name, workflow and event, with queued
+/// retries ahead of older completed runs).
+pub(super) fn checks_of(pr: &Value) -> ChecksRead {
+    let Some(commit) = pr["commits"]["nodes"]
+        .as_array()
+        .and_then(|nodes| nodes.first())
+        .and_then(|node| node.get("commit"))
+        .filter(|commit| commit.is_object())
+    else {
+        return ChecksRead::incomplete(
+            Vec::new(),
+            "Checks for the latest commit aren't ready yet.",
+        );
+    };
+    let head = pr["headRefOid"].as_str().filter(|s| !s.is_empty());
+    let oid = commit["oid"].as_str().filter(|s| !s.is_empty());
+    if !matches!((head, oid), (Some(h), Some(o)) if same_commit(h, o)) {
+        return ChecksRead::incomplete(
+            Vec::new(),
+            "Checks for the latest commit aren't ready yet.",
+        );
     }
-    let rollup = commit.get("statusCheckRollup")?;
+    let Some(rollup) = commit.get("statusCheckRollup") else {
+        return ChecksRead::incomplete(Vec::new(), "Checks couldn't be read.");
+    };
     if rollup.is_null() {
         let settled = matches!(pr["mergeable"].as_str(), Some("MERGEABLE" | "CONFLICTING"))
             && matches!(
                 pr["mergeStateStatus"].as_str(),
                 Some("CLEAN" | "HAS_HOOKS" | "BEHIND" | "DIRTY" | "DRAFT")
             );
-        return settled.then(Vec::new);
+        return if settled {
+            ChecksRead::ok(Vec::new())
+        } else {
+            ChecksRead::incomplete(Vec::new(), "Checks for the latest commit aren't ready yet.")
+        };
     }
-    let nodes = rollup["contexts"]["nodes"].as_array()?;
-    let mut incomplete = false;
+    let Some(nodes) = rollup["contexts"]["nodes"].as_array() else {
+        return ChecksRead::incomplete(Vec::new(), "Checks couldn't be read.");
+    };
+    let has_next_page = rollup["contexts"]["pageInfo"]["hasNextPage"].as_bool();
+    let mut null_node = false;
     let mut all: Vec<Value> = Vec::with_capacity(nodes.len());
     for c in nodes {
         if !c.is_object() {
-            incomplete = true;
+            null_node = true;
             continue;
         }
         all.push(match c["__typename"].as_str() {
@@ -136,14 +156,16 @@ fn checks_of_opt(pr: &Value) -> Option<Vec<Value>> {
     all.sort_by(|a, b| check_sort_key(b).cmp(&check_sort_key(a)));
     let mut seen = BTreeSet::new();
     all.retain(|c| seen.insert(format!("{}\0{}\0{}", c["name"], c["workflow"], c["event"])));
-    if incomplete
-        && !all
-            .iter()
-            .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")))
-    {
-        return None;
+    if has_next_page == Some(true) {
+        return ChecksRead::incomplete(
+            all,
+            "Only the first 100 checks were read; remaining checks weren't loaded.",
+        );
     }
-    Some(all)
+    if null_node || has_next_page.is_none() {
+        return ChecksRead::incomplete(all, "Some checks couldn't be read.");
+    }
+    ChecksRead::ok(all)
 }
 
 fn check_sort_key(c: &Value) -> (bool, Option<&str>, Option<&str>) {
@@ -154,10 +176,19 @@ fn check_sort_key(c: &Value) -> (bool, Option<&str>, Option<&str>) {
     )
 }
 
-/// A PR's checks from its head commit's rollup, bucketed and deduplicated as `gh pr checks` does:
-/// only the newest run of each name, workflow and event, a status context by its name.
-pub(super) fn checks_of(pr: &Value) -> Vec<Value> {
-    checks_of_opt(pr).unwrap_or_default()
+/// Checks for `prs.json` rows: complete reads as-is, or incomplete reads only when a failing or
+/// pending check is already known so partial passing rollups never appear ready.
+fn checks_of_opt(pr: &Value) -> Option<Vec<Value>> {
+    let read = checks_of(pr);
+    if !read.complete
+        && !read
+            .items
+            .iter()
+            .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")))
+    {
+        return None;
+    }
+    Some(read.items)
 }
 
 /// gh's bucket for a check's state or conclusion.
@@ -209,6 +240,7 @@ pub(super) fn status<'a>(state: &'a str, pr: &Facts, review_needed: bool) -> &'a
         "running" => "checks_running",
         "behind" => "behind",
         _ if review_needed => "review_needed",
+        "unknown" => "unknown",
         _ => "ready",
     }
 }
