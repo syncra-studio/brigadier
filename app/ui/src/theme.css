@@ -2373,7 +2373,7 @@
 }
 /* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
    foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The
-   rows dissolve into the ground behind the foot along a smoothstep, gone by the foot's icons: a mask, so what shows
+   rows dissolve into the ground behind the foot along a smoothstep, gone above its icons and pills: a mask, so what shows
    through is the ground itself, any space's tint. While there's more to scroll the fade rises a row or so above the
    foot (edge-fade-sidebar's --edge-bottom); at the end, and in a short list, it stays in the empty room. */
 @property --foot-float {
@@ -2404,17 +2404,19 @@
 .sidebar-column [data-space-list] {
   --edge-size-bottom: 3rem;
   scroll-padding-bottom: calc(var(--foot-room) + var(--edge-size-bottom));
-  --fade-size: min(var(--foot-room) + var(--edge-bottom), 50%);
+  /* Gone half a rem above the foot's room: behind the icons, and above the pills while they float. */
+  --fade-end: calc(var(--foot-room) - var(--spacing) * 2);
+  --fade-size: min(var(--edge-bottom) + var(--spacing) * 2, 50% - var(--fade-end));
   mask-image: linear-gradient(
     to bottom,
     transparent,
     black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-room) - var(--spacing-nav-row))),
-    black calc(100% - var(--fade-size)),
-    rgb(0 0 0 / 0.9) calc(100% - var(--fade-size) * 0.88),
-    rgb(0 0 0 / 0.65) calc(100% - var(--fade-size) * 0.76),
-    rgb(0 0 0 / 0.35) calc(100% - var(--fade-size) * 0.64),
-    rgb(0 0 0 / 0.1) calc(100% - var(--fade-size) * 0.52),
-    transparent calc(100% - var(--fade-size) * 0.4)
+    black calc(100% - var(--fade-end) - var(--fade-size)),
+    rgb(0 0 0 / 0.9) calc(100% - var(--fade-end) - var(--fade-size) * 0.8),
+    rgb(0 0 0 / 0.65) calc(100% - var(--fade-end) - var(--fade-size) * 0.6),
+    rgb(0 0 0 / 0.35) calc(100% - var(--fade-end) - var(--fade-size) * 0.4),
+    rgb(0 0 0 / 0.1) calc(100% - var(--fade-end) - var(--fade-size) * 0.2),
+    transparent calc(100% - var(--fade-end))
   );
 }
 /* The update pills, centred over the list just above the foot row's dots: gliding up as they fade in, down as they leave. */
