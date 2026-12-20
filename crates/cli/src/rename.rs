@@ -1,5 +1,7 @@
 //! A title rename follows onto a branch only while publication and active turns allow [D1217].
 
+pub mod auto;
+
 use super::{arg, flag, has, index, parts, sessions, title};
 use brigadier_core::git::{self, Target, branch, sync};
 use brigadier_core::{self as core, projects, worktrees};

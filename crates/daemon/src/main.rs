@@ -350,7 +350,7 @@ fn main() -> io::Result<()> {
                             brigadier::computer::turn_ended(id, finished);
                             brigadier::sim::turn_ended(&data, id, running);
                         }
-                        check::turn_ended(&data, id);
+                        check::turn_ended(&data, row, was.as_ref(), looked);
                     } else if !running && was.is_some_and(|w| w.1) {
                         // A host that died wrote no finish: its devices go all the same.
                         brigadier::sim::turn_ended(&data, id, false);
@@ -371,6 +371,7 @@ fn main() -> io::Result<()> {
                     brigadier::computer::gone(id);
                     brigadier::browser::gone(id);
                     brigadier::sim::removed(&data, id);
+                    brigadier::rename::auto::gone(id);
                 }
                 let lid = Some(lid.shown(&data));
                 publish(&state, &data, rows, gone, lid, Some(index.behind))
