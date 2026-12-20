@@ -56,8 +56,9 @@ pub fn of(dir: &Path) -> Option<u16> {
         let Some(port) = kept(&p).filter(|_| p.join("session.json").exists()) else {
             continue;
         };
-        let retired = crate::session::retired(&p);
-        match retired.is_some_and(|why| why != "This chat is being restored.") {
+        let retired = crate::session::retired(&p).is_some()
+            && crate::session::lifecycle(&p).1["op"].as_str() != Some("restore");
+        match retired {
             true => parked.push((port, p)),
             false => _ = held.insert(port),
         }

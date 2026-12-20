@@ -256,7 +256,9 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const users = tab.driver !== driver;
   if (users && !READ_ONLY.has(op.op))
     return failed(tab.driver
-      ? `Tab ${tab.id} was opened by another agent: you may read it. To work in it, \`brigadier browser open\` its address; that goes on in this tab.`
+      ? driver !== owner
+        ? `Tab ${tab.id} was opened by another agent: you may read it. Open your own with \`brigadier browser open <url>\`.`
+        : `Tab ${tab.id} was opened by another agent: you may read it. To work in it, \`brigadier browser open\` its address; that goes on in this tab.`
       : `Tab ${tab.id} is the user's: you may read it, not click, type, navigate or close it. Open your own with \`brigadier browser open <url>\`.`);
   if (devToolsOpen(tab.id) && op.op !== "events") return failed(DEVTOOLS_OPEN);
   // The user took it over: nothing is done until they press Continue.
