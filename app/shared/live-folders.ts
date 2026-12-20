@@ -3,7 +3,7 @@ import type { PrRow, PullRequest } from "./pull-requests";
 import type { Pr, Row } from "./rows";
 import type { Schedule, ScheduleRun } from "./schedules";
 import type { Runner } from "./session/run";
-import type { DismissedPr, PullFilter, PullFolderPrefs } from "./spaces";
+import type { DismissedPr, PullFilter, PullFolderPrefs, PullState } from "./spaces";
 import { store } from "./store";
 import { hhmm } from "./words";
 
@@ -12,18 +12,97 @@ import { hhmm } from "./words";
  * keeps each folder's filter and dismissed ones, and runs the schedules; this only merges and ranks what it says.
  */
 
-export const PULL_PREFS: PullFolderPrefs = { filter: "involved", includeDrafts: true, dismissed: {} };
+export const PULL_PREFS: PullFolderPrefs = { filter: "involved", includeDrafts: true, states: ["open"], query: "", project: null, account: null, dismissed: {} };
 export const PULL_FILTERS: { value: PullFilter; label: string }[] = [
   { value: "review", label: "Waiting on me" },
   { value: "authored", label: "Authored by me" },
   { value: "involved", label: "Involved" },
-  { value: "all", label: "All open" },
+  { value: "all", label: "All" },
 ];
-const ASKS: Record<PullFilter, string> = { review: "is:open review-requested:@me", authored: "is:open author:@me", involved: "is:open involves:@me", all: "is:open" };
+export const PULL_STATES: { value: PullState; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "closed", label: "Closed" },
+  { value: "merged", label: "Merged" },
+];
+const ROLES: Record<PullFilter, string> = { review: "review-requested:@me", authored: "author:@me", involved: "involves:@me", all: "" };
 
-/** The folder's search, word for word as Rust's (spaces/pulls.rs): its kept read is found by these words. Null with no repository to look in. */
-export const pullsQuery = (prefs: PullFolderPrefs, repos: string[]): string | null =>
-  repos.length ? ASKS[prefs.filter] + (prefs.includeDrafts ? "" : " draft:false") + repos.map((repo) => ` repo:${repo}`).join("") : null;
+/** Canonical non-empty state list; older saved folders without `states` default to `["open"]`. */
+export function normalizePullStates(states?: readonly PullState[]): PullState[] {
+  if (!states?.length) return ["open"];
+  const out = PULL_STATES.map((each) => each.value).filter((state) => states.includes(state));
+  return out.length ? out : ["open"];
+}
+
+export type PullHostKind = "github" | "gitlab" | "bitbucket";
+
+/** Infers a repo's host kind from `project_repos`'s string (`owner/name` on github.com, `host/path` elsewhere). */
+export function pullHostKind(repo: string): PullHostKind | null {
+  const first = repo.split("/")[0]?.toLowerCase() ?? "";
+  if (!first) return null;
+  if (!first.includes(".") && !first.includes(":")) return "github";
+  if (first === "github.com" || first.endsWith(".ghe.com") || first.includes("github")) return "github";
+  if (first === "gitlab.com" || first.includes("gitlab")) return "gitlab";
+  if (first === "bitbucket.org" || first.includes("bitbucket")) return "bitbucket";
+  return null;
+}
+
+/** Which known git hosts `repos` span; empty when unknown or unscoped. */
+export function pullHosts(repos: readonly string[]): Set<PullHostKind> {
+  const hosts = new Set<PullHostKind>();
+  for (const repo of repos) {
+    const kind = pullHostKind(repo);
+    if (kind) hosts.add(kind);
+  }
+  return hosts;
+}
+
+/** Whether a qualified PR ref (`host/path#n`) belongs to one of `repos` (`owner/name` on github.com, `host/path` elsewhere). */
+export function inPullRepos(ref: string, repos: readonly string[]): boolean {
+  const hostPath = ref.split("#")[0]?.toLowerCase() ?? "";
+  if (!hostPath) return false;
+  const slash = hostPath.indexOf("/");
+  const host = slash >= 0 ? hostPath.slice(0, slash) : "";
+  const path = slash >= 0 ? hostPath.slice(slash + 1) : hostPath;
+  return repos.some((repo) => {
+    const target = repo.toLowerCase();
+    return target === hostPath || (host === "github.com" && target === path);
+  });
+}
+
+function parsePullRead(spec: string, account?: string | null): { queries: string[]; account: string | null; key: string } {
+  const tab = spec.indexOf("\t");
+  const body = tab >= 0 ? spec.slice(0, tab) : spec;
+  const embedded = tab >= 0 ? spec.slice(tab + 1).trim() || null : null;
+  const acct = (account ?? embedded)?.trim() || null;
+  const queries = body.split("\n").filter(Boolean);
+  const joined = queries.join("\n");
+  return { queries, account: acct, key: acct ? `${joined}\t${acct}` : joined };
+}
+
+/** Cache key for a folder search, matching Rust's `kept_key` (`query`, or `query\taccount`). */
+export const pullReadKey = (query: string, account?: string | null): string => parsePullRead(query, account).key;
+
+/** The folder's per-state searches, word for word as Rust's (spaces/pulls.rs): each state's kept read is found by these words. */
+export function pullsQueries(prefs: PullFolderPrefs, repos: string[], allowUnscoped = false): string[] {
+  const extra = (prefs.query ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  if (!repos.length && !(allowUnscoped && (prefs.filter !== "all" || Boolean(extra)))) return [];
+  const role = ROLES[prefs.filter];
+  return normalizePullStates(prefs.states)
+    .map((each) => {
+      const state = each === "open" ? "is:open" : each === "closed" ? "is:closed is:unmerged" : "is:merged";
+      const drafts = !prefs.includeDrafts && each !== "merged" ? "draft:false" : "";
+      return [state, role, drafts, ...repos.map((repo) => `repo:${repo}`), extra].filter(Boolean).join(" ");
+    })
+    .filter(Boolean);
+}
+
+/** The folder's search key (per-state queries joined by `\n`, plus `\taccount` when scoped to an account) for `pullReads`. */
+export function pullsQuery(prefs: PullFolderPrefs, repos: string[], allowUnscoped = false): string | null {
+  const queries = pullsQueries(prefs, repos, allowUnscoped);
+  if (!queries.length) return null;
+  const account = (prefs.account ?? "").replace(/[\t\r\n]+/g, "").trim() || null;
+  return pullReadKey(queries.join("\n"), account);
+}
 
 /** Why the host's reads stopped, as Rust sends it with a search. */
 export type AuthIssue = { kind: "sso" | "rate_limited" | "signed_out"; host: string; url?: string | null; message: string; resetAtMs?: number | null };
@@ -36,6 +115,29 @@ const STALE_MS = 5 * 60_000;
 /** How often a folder showing looks for a newer kept read. */
 export const LOOK_MS = 60_000;
 
+function mergeFound(cacheKey: string, list: (PullsFound | null)[], kept: boolean): PullsFound | null {
+  if (list.length === 1) return list[0] ?? null;
+  const present = list.filter((each): each is PullsFound => each !== null);
+  if (!present.length) return null;
+  const seen = new Set<string>();
+  const prs: PrRow[] = [];
+  for (const each of present) {
+    for (const pr of each.prs) {
+      const key = pr.ref.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        prs.push(pr);
+      }
+    }
+  }
+  if (kept && present.length < list.length && !prs.length) return null;
+  const complete = present.length === list.length && present.every((each) => each.okAt != null);
+  const okAt = complete ? Math.min(...present.map((each) => each.okAt!)) : null;
+  const error = present.find((each) => each.error)?.error ?? null;
+  const authIssue = present.find((each) => each.authIssue)?.authIssue ?? null;
+  return { query: cacheKey, okAt, error, prs, authIssue };
+}
+
 /**
  * One computer's folder searches, by their words. `look` takes the read Rust keeps, which it makes again with no word of
  * it, and asks the host only when that's missing or stale; `again` asks the host now.
@@ -45,22 +147,24 @@ export function pullReads(run: Runner) {
   const asking = new Set<string>();
   // When each was last asked of the host, so one that fails isn't asked over and over.
   const tried = new Map<string, number>();
-  const read = (query: string, kept: boolean) => {
-    const key = `${kept} ${query}`;
+  const read = (spec: string, kept: boolean, account?: string | null) => {
+    const { queries, account: acct, key: cacheKey } = parsePullRead(spec, account);
+    if (!queries.length) return;
+    const key = `${kept} ${cacheKey}`;
     if (asking.has(key)) return;
     asking.add(key);
-    if (!kept) tried.set(query, Date.now());
-    void run(["host", "@", "search", query, ...(kept ? ["--kept"] : [])]).then((reply) => {
+    if (!kept) tried.set(cacheKey, Date.now());
+    void run(["host", "@", "search", ...queries, ...(acct ? ["--as", acct] : []), ...(kept ? ["--kept"] : [])]).then((reply) => {
       asking.delete(key);
-      if (reply.error === "disconnected" || reply.error === "closed") return void tried.delete(query);
-      const was = all.get()[query];
-      const found = reply.ok ? (reply.found as (PullsFound | null)[])[0] : null;
-      if (found && (!kept || !was || (found.okAt ?? 0) > (was.okAt ?? 0))) all.set({ ...all.get(), [query]: found });
-      else if (!kept) all.set({ ...all.get(), [query]: { ...(was ?? { query, okAt: null, prs: [] }), error: String(reply.error ?? "It failed") } });
-      if (kept && Date.now() - Math.max(found?.okAt ?? 0, tried.get(query) ?? 0) > STALE_MS) read(query, false);
+      if (reply.error === "disconnected" || reply.error === "closed") return void tried.delete(cacheKey);
+      const was = all.get()[cacheKey];
+      const found = reply.ok ? mergeFound(cacheKey, reply.found as (PullsFound | null)[], kept) : null;
+      if (found && (!kept || !was || (found.okAt ?? 0) > (was.okAt ?? 0))) all.set({ ...all.get(), [cacheKey]: found });
+      else if (!kept) all.set({ ...all.get(), [cacheKey]: { ...(was ?? { query: cacheKey, okAt: null, prs: [] }), error: String(reply.error ?? "It failed") } });
+      if (kept && Date.now() - Math.max(found?.okAt ?? 0, tried.get(cacheKey) ?? 0) > STALE_MS) read(cacheKey, false);
     });
   };
-  return { all, look: (query: string) => read(query, true), again: (query: string) => read(query, false) };
+  return { all, look: (query: string, account?: string | null) => read(query, true, account), again: (query: string, account?: string | null) => read(query, false, account) };
 }
 
 /** One calm line for a search that failed, over the rows still held. */
@@ -198,11 +302,17 @@ const RANKS: { when: (pull: LivePull) => boolean; label?: string; tone?: PullTon
   { when: (pull) => !pull.draft },
   { when: () => true },
 ];
-/** The most urgent first, then the last changed. */
-export const byUrgency = (a: LivePull, b: LivePull) => pullRank(a) - pullRank(b) || (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0);
+/** The most urgent open ones first, then closed and merged newest first. */
+export const byUrgency = (a: LivePull, b: LivePull) => {
+  const openDiff = Number(a.state !== "open") - Number(b.state !== "open");
+  if (openDiff) return openDiff;
+  if (a.state !== "open") return (b.mergedAtMs ?? b.updatedAtMs ?? 0) - (a.mergedAtMs ?? a.updatedAtMs ?? 0);
+  return pullRank(a) - pullRank(b) || (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0);
+};
 export type PullTone = "bad" | "warn" | "good" | "quiet";
 const pullRank = (pull: LivePull) => RANKS.findIndex((each) => each.when(pull));
 export const pullBadge = (pull: LivePull): { label: string; tone: PullTone } => {
+  if (pull.state !== "open") return { label: pull.state === "merged" ? "Merged" : "Closed", tone: "quiet" };
   const { label, tone = "quiet" } = RANKS[pullRank(pull)]!;
   return { label: label ?? `#${pull.number}`, tone };
 };
@@ -214,8 +324,8 @@ export function pullCue(row: LivePull): { label: string; tone: PullTone; passed?
   if (badge.label !== `#${row.number}`) return badge;
   return row.checks === "success" ? { label: "Checks passed", tone: "good", passed: true } : null;
 }
-/** What a closed folder still says of it: conflicts or failing checks. */
-export const inTrouble = (pull: LivePull) => pull.conflicts || pull.failed > 0;
+/** What a closed folder still says of it: conflicts or failing checks on an open pull request. */
+export const inTrouble = (pull: LivePull) => pull.state === "open" && (pull.conflicts || pull.failed > 0);
 
 /** Whether a dismissed one is worse, or new, since: it shows again. */
 export const isBack = (was: DismissedPr, pull: LivePull) =>
@@ -232,19 +342,32 @@ export const dismissArgs = (pull: LivePull): string[] => [
   ...(pull.unresolved ? ["--unresolved", String(pull.unresolved)] : []),
 ];
 
-/** A folder's pull requests: its chats' open ones and its search's, each once, less the dismissed, the most urgent first. */
+/** A folder's pull requests: its search's rows enriched with its chats' fresher reads (and its chats' open ones on default open views), less the dismissed, the most urgent first. */
 export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], prefs: PullFolderPrefs): LivePull[] {
+  const states = normalizePullStates(prefs.states);
+  const narrowed = Boolean(prefs.query?.trim() || prefs.account) || !states.includes("open") || prefs.filter === "review" || prefs.filter === "authored";
   const by = new Map<string, LivePull>();
-  const all = [...chats.flatMap((row) => (row.prs?.prs ?? []).flatMap((pr) => ofChat(pr, row.id))), ...found.map((pr) => ofSearch(pr, prefs.filter === "review"))];
-  for (const pull of all) {
-    const was = by.get(pull.ref.toLowerCase());
-    by.set(pull.ref.toLowerCase(), was ? merged(was, pull) : pull);
+  for (const pr of found) {
+    const pull = ofSearch(pr, prefs.filter === "review");
+    const key = pull.ref.toLowerCase();
+    const was = by.get(key);
+    by.set(key, was ? merged(was, pull) : pull);
+  }
+  for (const row of chats) {
+    for (const pr of row.prs?.prs ?? []) {
+      for (const pull of ofChat(pr, row.id)) {
+        const key = pull.ref.toLowerCase();
+        const was = by.get(key);
+        if (was) by.set(key, merged(was, pull));
+        else if (!narrowed) by.set(key, pull);
+      }
+    }
   }
   const dismissed = new Map(Object.entries(prefs.dismissed).map(([ref, was]) => [ref.toLowerCase(), was]));
   return [...by.entries()]
     .filter(([key, pull]) => {
       const was = dismissed.get(key);
-      return pull.state === "open" && (prefs.includeDrafts || !pull.draft) && (!was || isBack(was, pull));
+      return states.includes(pull.state as PullState) && (prefs.includeDrafts || !pull.draft) && (!was || isBack(was, pull));
     })
     .map(([, pull]) => pull)
     .sort(byUrgency);

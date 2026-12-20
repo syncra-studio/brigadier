@@ -27,8 +27,8 @@ export { byLastSend, byPin, placeOf } from "../../../shared/sidebar";
 
 /** What a dragged folder carries: its id, let go in a level of its own list. */
 export const FOLDER_DRAG = "application/x-brigadier-folder";
-/** The folder being dragged, which a drag's own data won't tell until it drops. */
-export const heldFolder = { id: "", space: "", project: null as string | null, parent: null as string | null, place: 0, pinned: false };
+/** The folder being dragged, which a drag's own data won't tell until it drops. `autoSpace` is set for the auto Pull requests folder. */
+export const heldFolder = { id: "", space: "", project: null as string | null, parent: null as string | null, place: 0, pinned: false, autoSpace: "" };
 /** What a dragged project carries: its id, let go on a space's foot icon to move there, in the pinned to pin it, out to unpin it. */
 export const PROJECT_DRAG = "application/x-brigadier-project";
 /** The project being dragged, which a drag's own data won't tell until it drops. */
@@ -102,10 +102,10 @@ export function useDropZones(all: SessionRow[]): DropZone {
         return row && (takes ? takes(row) : rows.includes(row)) ? row.id : null;
       }
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;
-      if (types.includes(FOLDER_DRAG) && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
+      if (types.includes(FOLDER_DRAG) && !heldFolder.autoSpace && ((pinned && takes) || (zone === "groups" && (heldFolder.pinned || heldFolder.parent)))) return heldFolder.id;
       const inside = event.currentTarget.closest(`[data-folder-id="${CSS.escape(heldFolder.id)}"]`);
       const fits = level?.parent ? level.parent.project === heldFolder.project : zone.startsWith("folders");
-      return level && fits && types.includes(FOLDER_DRAG) && heldFolder.space === level.space && !inside ? heldFolder.id : null;
+      return level && fits && types.includes(FOLDER_DRAG) && !heldFolder.autoSpace && heldFolder.space === level.space && !inside ? heldFolder.id : null;
     };
     return {
       "data-drop": (drop?.zone === zone && !drop.into) || undefined,

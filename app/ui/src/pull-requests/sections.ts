@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import { ask, useDaemonStatus, useOnline, useRows } from "../daemon";
 import { store } from "../onboarding/api";
-import { freshRows, type LivePull, LOOK_MS, prRowOf, pullReads, type PullsFound } from "../../../shared/live-folders";
+import { freshRows, type LivePull, LOOK_MS, prRowOf, pullReadKey, pullReads, type PullsFound } from "../../../shared/live-folders";
 import type { PullRequest } from "../../../shared/pull-requests";
 import type { PrRow } from "./route";
 
@@ -162,18 +162,19 @@ const folders = pullReads((args) => new Promise((resolve) => ask({ op: "run", ar
  * A live folder's one search: the kept read at once, on focus and every minute, as Rust reads kept folders again with no
  * word of it; the host asked only when that's missing or stale, and on `again`. Off, it's as last read.
  */
-export function useLiveSearch(query: string | null, on: boolean): { found: Found | undefined; again: () => void } {
+export function useLiveSearch(query: string | null, on: boolean, account?: string | null): { found: Found | undefined; again: () => void } {
   const online = useOnline();
   const all = useSyncExternalStore(folders.all.subscribe, folders.all.get);
   useEffect(() => {
     if (!online || !on || !query) return;
-    const look = () => folders.look(query);
+    const look = () => folders.look(query, account);
     look();
     const timer = setInterval(() => document.hidden || look(), LOOK_MS);
     addEventListener("focus", look);
     return () => (clearInterval(timer), removeEventListener("focus", look));
-  }, [online, on, query]);
-  return { found: query ? all[query] : undefined, again: () => query && folders.again(query) };
+  }, [online, on, query, account]);
+  const key = query ? pullReadKey(query, account) : null;
+  return { found: key ? all[key] : undefined, again: () => query && folders.again(query, account) };
 }
 
 export type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };

@@ -1,12 +1,15 @@
 import type { DragEvent } from "react";
 
+import { PULL_PREFS } from "../../../shared/live-folders";
 import { type Pin, type Place, findPin, newPinId } from "../../../shared/pins";
 import { view } from "../daemon";
 import { FOLDER_DRAG, heldFolder } from "./drop";
+import { spaceHere } from "./here";
+import { materializeAutoPulls } from "./live-pulls";
 import { land } from "./motion";
 import { orderPins, pinPlace, unpin } from "./pin-store";
 import { held, ROW_DRAG } from "./row";
-import { useSpaces } from "./spaces";
+import { moveFolder, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 
 // The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat or live folder brought in, one taken out.
@@ -14,8 +17,8 @@ import { useTileDrag } from "./tile-drag";
 const PIN_DRAG = "application/x-brigadier-pin";
 // The tiles that stand for something in a space, which a drag out of the grid onto its list stops being favorites.
 const OUT = new Set<Pin["kind"]>(["session", "folder"]);
-/** The tile held while it can be dragged out: its pin's id, else "", and its row in the space showing. */
-const heldPin = { id: "", home: "" };
+/** The tile held while it can be dragged out: its pin's id, else "", its row in the space showing, and folder id if a live folder. */
+const heldPin = { id: "", home: "", folder: "" };
 
 /** A space's list's part in a tile's drag out: a chat or live folder tile let go there stops being a favorite, and lands on its row. */
 export const pinOut = {
@@ -27,10 +30,18 @@ export const pinOut = {
   onDrop: (event: DragEvent) => {
     if (!heldPin.id || !event.dataTransfer.types.includes(PIN_DRAG)) return;
     event.preventDefault();
+    const here = spaceHere();
+    if (heldPin.folder && here) {
+      const folder = view.folders?.find((each) => each.id === heldPin.folder);
+      if (folder?.live?.kind === "pulls" && folder.space !== here) {
+        void moveFolder(folder.id, { space: here, project: null, parent: null, place: Date.now() });
+      }
+    }
     unpin(heldPin.id);
     const home = heldPin.home;
     land(() => document.querySelector<HTMLElement>(home), event);
     heldPin.id = "";
+    heldPin.folder = "";
   },
 };
 
@@ -41,20 +52,32 @@ export const pinOut = {
 export function usePinDrag(pins: Pin[]) {
   const spaces = useSpaces();
 
-  // What's held, as a place a tile could stand for.
+  // What's held, as a place a tile could stand for. Plain folders and projects never become tiles.
   const heldPlace = (types: readonly string[]): Place | null => {
     if (types.includes(ROW_DRAG)) {
       const row = view.rows?.find((each) => each.id === held.id);
       return row ? { kind: "session", session: row.id, label: row.title } : null;
     }
-    const folder = types.includes(FOLDER_DRAG) ? spaces.folders.find((each) => each.id === heldFolder.id && each.live) : undefined;
-    return folder ? { kind: "folder", folder: folder.id, label: folder.name } : null;
+    if (types.includes(FOLDER_DRAG)) {
+      if (heldFolder.autoSpace) return { kind: "folder", folder: heldFolder.id, label: "Pull requests" };
+      const folder = spaces.folders.find((each) => each.id === heldFolder.id && each.live);
+      return folder ? { kind: "folder", folder: folder.id, label: folder.name } : null;
+    }
+    return null;
   };
 
   return useTileDrag(
     pins,
     PIN_DRAG,
     (ids, brought) => {
+      if (brought?.kind === "folder" && heldFolder.autoSpace) {
+        const autoSpace = heldFolder.autoSpace;
+        const { id, ...place } = brought;
+        heldFolder.autoSpace = "";
+        const prefs = spaces.pullPrefs[autoSpace] ?? PULL_PREFS;
+        void materializeAutoPulls(autoSpace, prefs, brought.folder).then((ok) => ok && (pinPlace(place as Place, id), orderPins(ids)));
+        return;
+      }
       if (brought) {
         const { id, ...place } = brought;
         pinPlace(place as Place, id);
@@ -72,6 +95,7 @@ export function usePinDrag(pins: Pin[]) {
       leaves: (pin) => OUT.has(pin.kind),
       hold: (pin) => {
         heldPin.id = pin && OUT.has(pin.kind) ? pin.id : "";
+        heldPin.folder = pin?.kind === "folder" ? pin.folder : "";
         const row = pin?.kind === "session" ? `[data-row-id="${CSS.escape(pin.session)}"]` : pin?.kind === "folder" ? `[data-folder-id="${CSS.escape(pin.folder)}"] [data-nav-row]` : "";
         heldPin.home = row && `[data-sidebar="sidebar"] [data-space-active] ${row}`;
       },
