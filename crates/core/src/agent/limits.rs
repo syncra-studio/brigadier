@@ -24,20 +24,20 @@ pub fn within(level: Option<String>, cap: Option<&str>, levels: &[&str]) -> Opti
 /// cores for workers.
 pub(super) fn bounded(spec: &Spec) -> Vec<(String, String)> {
     let login = crate::adapters::setup::login().vars;
-    let user_var = |k: &str| {
-        std::env::var(k)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .or_else(|| login.get(k).cloned())
-    };
+    let user_var = |k: &str| std::env::var(k).ok().or_else(|| login.get(k).cloned());
     #[cfg(unix)]
     {
         let _ = spec;
-        let existing = user_var("RUSTC_WRAPPER").or_else(|| user_var("CARGO_BUILD_RUSTC_WRAPPER"));
+        let existing = user_var("RUSTC_WRAPPER")
+            .filter(|w| !super::budget::is_brigadier_wrapper(w))
+            .or_else(|| {
+                user_var("CARGO_BUILD_RUSTC_WRAPPER")
+                    .filter(|w| !super::budget::is_brigadier_wrapper(w))
+            });
         let inner = user_var(super::budget::INNER_WRAPPER);
         let mut vars = super::budget::env_vars(existing, inner);
         for k in ["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"] {
-            if let Some(v) = user_var(k) {
+            if let Some(v) = user_var(k).filter(|v| !v.is_empty()) {
                 vars.push((k.into(), v));
             }
         }
@@ -50,7 +50,7 @@ pub(super) fn bounded(spec: &Spec) -> Vec<(String, String)> {
         let half = (cores / 2).max(2).to_string();
         let mut vars = Vec::new();
         for k in ["CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"] {
-            if let Some(v) = user_var(k) {
+            if let Some(v) = user_var(k).filter(|v| !v.is_empty()) {
                 vars.push((k.into(), v));
             } else if worker {
                 vars.push((k.into(), half.clone()));
