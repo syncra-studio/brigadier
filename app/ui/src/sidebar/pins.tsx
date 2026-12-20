@@ -2,7 +2,6 @@ import { type MouseEvent, type ReactNode, useLayoutEffect, useState, useSyncExte
 
 import { type AppPagePinId, PIN_WORDS, type Pin, type Place, appPageInfo, findPin, placeOf } from "../../../shared/pins";
 import { UNTITLED_NOTE } from "../../../shared/notes";
-import { isPrUrl } from "../../../shared/prs";
 import { shownAddress } from "../browser/address";
 import { openLink, swapped } from "../browser/links";
 import { originOf, useBrowserPages } from "../browser/pages";
@@ -242,11 +241,8 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
 
   const openPin = (pin: Pin, event: MouseEvent<HTMLButtonElement>): void => {
     if (pin.kind === "page") openAppPage(pin.page);
-    else if (pin.kind === "web") {
-      if (isPrUrl(pin.url)) openLink(pin.url, { swap: swapped(event) });
-      else if (inTabsView) openTab(active ?? HOME, "browser", pin.url);
-      else (openTab(HOME, "browser", pin.url), (window.location.hash = ""));
-    } else if (pin.kind === "note") openNote({ project: pin.project, note: pin.note });
+    else if (pin.kind === "web") openLink(pin.url, { swap: swapped(event), among: [pin.url], inApp: true });
+    else if (pin.kind === "note") openNote({ project: pin.project, note: pin.note });
     else if (pin.kind === "session") (selectTab(pin.session, CHAT), (window.location.hash = `#thread/${encodeURIComponent(pin.session)}`));
     else if (pin.kind === "tab") {
       if (pin.owner) window.location.hash = `#thread/${encodeURIComponent(pin.owner)}`;
