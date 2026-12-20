@@ -93,12 +93,12 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
       {f.state === "failed" && (
-        <div className="frame-fail cursor-default" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="frame-fail">
           <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
             <Warning className="size-5 text-destructive" />
             <div className="text-sm font-medium">This direction stopped halfway</div>
             <div className="text-xs text-quiet-foreground">The model stopped answering. What's drawn so far stays.</div>
-            <Button size="sm" variant="secondary" onClick={() => act(session, { verb: "retry", frame: id })}>
+            <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
               <Reload />
               Retry
             </Button>
@@ -119,13 +119,19 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
   const broken = useView((view) => !!view.broken[f.id]);
   const built = f.kind === "built";
   return (
-    <div className="frame-label" onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      className="frame-label"
+      onPointerDown={(e) => {
+        if (tool !== "hand" || !(e.target as Element).closest("[data-frame-title]")) e.stopPropagation();
+      }}
+    >
       <div className="frame-row">
         <button
+          data-frame-title={f.id}
           className={cx("frame-name cursor-pointer", selected && "text-ring")}
           onClick={(e) => {
             if (tool === "hand") {
-              if (handOpen && playable) openPlay(session, f.id);
+              if (e.detail === 0 && handOpen && playable) openPlay(session, f.id);
               return;
             }
             pickEl(session, wholeFrame(f), e.shiftKey ? "add" : "replace");

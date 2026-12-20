@@ -205,6 +205,7 @@ function Canvas({ active }: { active: boolean }) {
   const spaceRef = useRef(false);
   spaceRef.current = space;
   const cancelPan = useRef<(() => void) | null>(null);
+  const wheelMoved = useRef(false);
 
   // Only the shown board owns the camera and the motion loop.
   useLayoutEffect(() => {
@@ -262,6 +263,7 @@ function Canvas({ active }: { active: boolean }) {
       if ((e.target as Element).closest("[data-scrolls]")) return;
       e.preventDefault();
       stopMomentum();
+      wheelMoved.current = true;
       const r = el.getBoundingClientRect();
       const unit = e.deltaMode === 1 ? 16 : 1;
       if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp((-e.deltaY * unit) / 100));
@@ -312,10 +314,13 @@ function Canvas({ active }: { active: boolean }) {
   const handOpen = tool === "hand" && !space && !dragging;
   const panFrom = (e: React.PointerEvent) => {
     cancelPan.current?.();
+    wheelMoved.current = false;
     const el = e.currentTarget;
     const id = e.pointerId;
     const mayOpen = tool === "hand" && !space && e.button === 0;
-    const downHit = mayOpen ? frameAt(boardOf(session), e.clientX, e.clientY) : null;
+    const target = e.target as Element;
+    const downTitle = mayOpen ? target.closest("[data-frame-title]")?.getAttribute("data-frame-title") ?? null : null;
+    const downHit = mayOpen && !downTitle && !target.closest(".frame-fail") ? frameAt(boardOf(session), e.clientX, e.clientY) : null;
     const start = { x: e.clientX, y: e.clientY };
     el.setPointerCapture(id);
     let moved = false;
@@ -351,12 +356,20 @@ function Canvas({ active }: { active: boolean }) {
         if (performance.now() - last.t < 60) startMomentum(v.x, v.y);
         return;
       }
-      if (!downHit || spaceRef.current) return;
+      if (wheelMoved.current || (!downTitle && !downHit) || spaceRef.current) return;
       const board = boardOf(session);
       const view = viewOf(session);
       if (view.tool !== "hand" || view.play) return;
+      const at = document.elementFromPoint(u.clientX, u.clientY);
+      if (downTitle) {
+        if (at?.closest("[data-frame-title]")?.getAttribute("data-frame-title") !== downTitle) return;
+        const frame = board?.frames.find((f) => f.id === downTitle);
+        if (frame && canPlay(board, view.broken, frame)) openPlay(session, frame.id);
+        return;
+      }
+      if (at?.closest(".frame-fail")) return;
       const hit = frameAt(board, u.clientX, u.clientY);
-      if (hit && hit.frame.id === downHit.frame.id && canPlay(board, view.broken, hit.frame)) openPlay(session, hit.frame.id);
+      if (hit && hit.frame.id === downHit!.frame.id && canPlay(board, view.broken, hit.frame)) openPlay(session, hit.frame.id);
     };
     const cancel = (c: PointerEvent) => {
       if (c.pointerId !== id) return;
