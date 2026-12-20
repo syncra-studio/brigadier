@@ -410,6 +410,7 @@ pub(super) fn finding(
             text: text.into(),
             kind: "finding".into(),
             state: "open".into(),
+            fix: None,
         });
         if let Some(a) = b.agent_mut(me) {
             a.line = format!("Pinned finding {n}");

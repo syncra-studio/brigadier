@@ -415,7 +415,7 @@ fn resolve(
             .iter_mut()
             .find(|p| p.n == n)
             .ok_or_else(|| format!("No pin {n}."))?;
-        pin.state = "done".into();
+        (pin.state, pin.fix) = ("done".into(), None);
         let kind = if pin.kind == "finding" {
             "Finding"
         } else {

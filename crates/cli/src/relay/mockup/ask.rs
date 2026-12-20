@@ -37,6 +37,8 @@ enum Then {
     Nothing,
     /// The user's click as the thread shows it, and the lead's brief.
     Lead(String, String),
+    /// A lead-assigned finding fix under its own message id so cleanup waits for that turn.
+    LeadFix(String, String, String),
     /// The build's order, the agents to stop and the pages to put back once they have.
     Build(String, Vec<String>, Vec<String>),
     Stop(Vec<String>, Vec<String>),
@@ -63,6 +65,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let gone = || "That frame is gone.".to_string();
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
+    let mut fix_cid: Option<String> = None;
     let changed = board::update(&dir, |b| {
         let mut then = Then::Nothing;
         match verb {
@@ -117,6 +120,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     text: text.into(),
                     kind: "comment".into(),
                     state: "open".into(),
+                    fix: None,
                 };
                 let words = talk::comment(&pin);
                 match talk::live_on(b, &frame) {
@@ -165,7 +169,13 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     let line = talk::fix(pin);
                     match builder {
                         Some(w) => tell.push((vec![w], line)),
-                        None => return Ok(Then::Lead(format!("Fix finding {n}"), line)),
+                        None => {
+                            let cid = crate::control::new_cid();
+                            pin.fix = Some(cid.clone());
+                            talk::begin_send(&cid);
+                            fix_cid = Some(cid.clone());
+                            return Ok(Then::LeadFix(cid, format!("Fix finding {n}"), line));
+                        }
                     }
                 }
                 super::build::reviewed(b);
@@ -219,7 +229,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     }
                 }
                 for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
-                    p.state = "open".into();
+                    (p.state, p.fix) = ("open".into(), None);
                 }
                 super::designed(b);
                 super::build::reviewed(b);
@@ -313,9 +323,16 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
         }
         Ok(then)
-    })
-    .map_err(io::Error::other)?;
-    let (mut b, then) = changed;
+    });
+    let (mut b, then) = match changed {
+        Ok(ok) => ok,
+        Err(e) => {
+            if let Some(cid) = fix_cid {
+                talk::end_send(&cid);
+            }
+            return Err(io::Error::other(e));
+        }
+    };
     for (to, words) in tell {
         talk::steer_as(data, Some(session), &to, &words, None);
     }
@@ -327,6 +344,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             talk::lead(data, session, &said, &line);
         }
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
+        Then::LeadFix(cid, said, line) => talk::lead_fix(data, session, &cid, &said, &line),
         Then::Stop(live, back) => talk::stop(data, session, &live, back),
         Then::Round(frames) => {
             super::live::open(data, session);

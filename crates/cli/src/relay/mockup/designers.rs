@@ -289,9 +289,9 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
                 let state = if how == "stopped" { "stopped" } else { "failed" };
                 (f.state, f.step) = (state.into(), None);
             }
-            for p in (b.pins.iter_mut())
-                .filter(|p| p.frame == frame && p.kind == "finding" && p.state == "working")
-            {
+            for p in (b.pins.iter_mut()).filter(|p| {
+                p.frame == frame && p.kind == "finding" && p.state == "working" && p.fix.is_none()
+            }) {
                 p.state = "open".into();
             }
         }

@@ -5,6 +5,7 @@ use brigadier_core::board::{self, Agent, Board};
 use brigadier_core::{self as core};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
@@ -19,8 +20,6 @@ struct Seen {
 }
 /// By worker id.
 static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
-/// Lead sessions with a board that were working on the last pass.
-static LEAD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 static TICK: Once = Once::new();
 const MAX: usize = 60;
 
@@ -92,63 +91,145 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     });
 }
 
-/// Whether a lead session's turn is active (or waiting on an in-turn answer).
-fn lead_works(row: &Value) -> bool {
-    matches!(
-        row["state"].as_str(),
-        Some(
-            "working"
-                | "logged"
-                | "starting"
-                | "no_turn_started"
-                | "silent"
-                | "retrying"
-                | "checking"
-                | "stalled"
-                | "asking"
-                | "reconnecting"
-                | "unresponsive"
-                | "waiting_answer"
-        )
-    )
+/// Whether lead fix message `cid` has ended (or left the queue without running): still in flight,
+/// queued, open in `fold`, waiting behind another turn, or being carried on keeps it working.
+fn fix_ended(cid: &str, q: Option<&Value>, f: &core::fold::Fold, row: &Value) -> bool {
+    if super::talk::sending(cid) {
+        return false;
+    }
+    let queued = |id: &str| {
+        q.is_some_and(|q| {
+            (q["items"].as_array().into_iter().flatten()).any(|i| i["id"] == id)
+                || q["editing"]["id"] == id
+        })
+    };
+    if queued(cid) {
+        return false;
+    }
+    let claimed: Vec<&str> = q
+        .and_then(|q| q["claims"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|pair| pair[0] == cid)
+        .filter_map(|pair| pair[1].as_str())
+        .collect();
+    if claimed.iter().any(|c| queued(c)) {
+        return false;
+    }
+    let mut ids: BTreeSet<String> = BTreeSet::new();
+    let prefix = format!("{cid}.");
+    for k in f.cids.keys() {
+        if k == cid || k.starts_with(&prefix) {
+            ids.insert(k.clone());
+        }
+    }
+    for c in claimed {
+        if f.cids.contains_key(c) {
+            ids.insert(c.into());
+        }
+    }
+    // Follow auto-switch / reconnect continuations (`fold.carried`: old_turn -> new_cid).
+    loop {
+        let next: Vec<String> = ids
+            .iter()
+            .filter_map(|id| f.carried.get(id))
+            .filter(|to| !ids.contains(*to))
+            .cloned()
+            .collect();
+        if next.is_empty() {
+            break;
+        }
+        ids.extend(next);
+    }
+    if ids.is_empty() {
+        return true;
+    }
+    let has_id = |t: &core::fold::Turn| {
+        ids.contains(&t.id)
+            || t.cid.as_deref().is_some_and(|c| ids.contains(c))
+            || t.joined.iter().any(|c| ids.contains(c))
+            || (t.origin == "agent" && ids.contains(&t.of))
+    };
+    if f.waiting.iter().any(has_id) {
+        return false;
+    }
+    if f.turn.as_ref().is_some_and(has_id) {
+        // `row` matching this fold snapshot says whether the open turn died without logging an end.
+        return row["items"].as_u64() == Some(f.items)
+            && matches!(
+                row["state"].as_str(),
+                Some("interrupted" | "undelivered" | "uncertain")
+            );
+    }
+    let last_mine = f.last.as_ref().is_some_and(|l| {
+        l["id"].as_str().is_some_and(|i| ids.contains(i))
+            || l["cid"].as_str().is_some_and(|c| ids.contains(c))
+    });
+    if last_mine
+        && (row["items"].as_u64() != Some(f.items)
+            || row["state"] == "reconnecting"
+            || row["holding"] == true
+            || row["rebirth"].is_string())
+    {
+        return false;
+    }
+    true
 }
 
-/// A lead fixing a finding itself (no builder reachable) that ends without `resolve`: once its turn
-/// leaves a working state, reopen any finding still in `working` if no builder is active.
+/// A lead fixing a finding itself (no builder reachable) that ends without `resolve`: reopen each
+/// working finding only once its own fix message's turn has ended, and no builder is active.
 fn lead(data: &Path, id: &str, row: &Value) {
     let dir = core::session_dir(data, id);
     if !board::path(&dir).exists() {
         return;
     }
-    let now = lead_works(row);
-    let was = {
-        let mut lead = LEAD.lock().unwrap_or_else(|e| e.into_inner());
-        if now {
-            lead.insert(id.into());
-            false
-        } else {
-            lead.remove(id)
-        }
+    let has_builder = |b: &Board| {
+        (b.agents.iter()).any(|a| {
+            a.role == "builder" && a.id != id && matches!(a.state.as_str(), "working" | "waiting")
+        })
     };
-    if !was {
+    let Some(b) = board::read(&dir) else {
+        return;
+    };
+    if has_builder(&b) {
         return;
     }
-    let stale = |b: &Board| {
-        let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
-        let builder = (b.agents.iter()).any(|a| {
-            a.role == "builder" && a.id != id && matches!(a.state.as_str(), "working" | "waiting")
-        });
-        fixing && !builder
+    let fixes: Vec<String> = (b.pins.iter())
+        .filter(|p| p.kind == "finding" && p.state == "working")
+        .filter_map(|p| p.fix.clone())
+        .collect();
+    if fixes.is_empty() {
+        return;
+    }
+    // Read queue before fold: drain logs `input` before removing from `queue.json`.
+    let q = fs::read(dir.join("queue.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let Ok(folded) = core::fold(&dir, true) else {
+        return;
     };
-    if !board::read(&dir).is_some_and(|b| stale(&b)) {
+    let ended: BTreeSet<String> = fixes
+        .into_iter()
+        .filter(|cid| fix_ended(cid, q.as_ref(), &folded.fold, row))
+        .collect();
+    if ended.is_empty() {
         return;
     }
     let _ = board::update(&dir, |b| {
-        if !stale(b) {
+        if has_builder(b) {
             return Err(String::new());
         }
-        for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
-            p.state = "open".into();
+        let mut reopened = false;
+        for p in (b.pins.iter_mut()).filter(|p| {
+            p.kind == "finding"
+                && p.state == "working"
+                && p.fix.as_deref().is_some_and(|c| ended.contains(c))
+        }) {
+            (p.state, p.fix) = ("open".into(), None);
+            reopened = true;
+        }
+        if !reopened {
+            return Err(String::new());
         }
         super::build::reviewed(b);
         Ok(())
