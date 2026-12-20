@@ -15,14 +15,10 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The jobs Claude's models seed, all defaulting to Auto (`None`) effort [D392 P1].
+/// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
 pub const SEEDS: &[super::super::Seed] = &[
-    ("code", "opus", None, 10),
-    ("debug", "sonnet", None, 20),
     ("web", "sonnet", None, 30),
     ("drive", "sonnet", None, 10),
-    ("quick", "haiku", None, 10),
-    ("review", "opus", None, 30),
 ];
 
 /// Its models, usage and plan; none where its list can't be read.

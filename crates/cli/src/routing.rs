@@ -220,6 +220,7 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
 /// The table [C5]: the user's jobs (the seeds or carried rows until the first save), rules and
 /// review switch.
 fn table(data: &Path, groups: &[Value]) -> Value {
+    jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
     let rules = rules_of(&saved);
     json!({"jobs": jobs::of(&saved, groups), "rules": rules, "review": saved["reviews"] != false})
