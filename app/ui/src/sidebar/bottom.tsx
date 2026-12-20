@@ -20,8 +20,9 @@ import { newFolder } from "./spaces";
 import type { Space as UserSpace } from "../../../shared/spaces";
 
 /*
- * The sidebar's foot, one stationary row: Keep awake and Usage on the left, the spaces as centred dots, then + with what
- * it makes. While an update waits, compact pills glide up centred above the row without shifting the dots.
+ * The sidebar's foot, one stationary row floating over the list's bottom: Keep awake and Usage on the left, the spaces
+ * as centred dots, then + with what it makes. While an update waits, compact pills glide up centred above the row
+ * without shifting the dots.
  */
 
 /**
@@ -110,7 +111,7 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
   const updates = useUpdates();
   const waiting = updates.app !== null || updates.tools.length > 0;
   return (
-    <div data-float={waiting || undefined} className="sidebar-foot -mx-2 -my-2.5 flex h-12.5 shrink-0 items-center">
+    <div data-float={waiting || undefined} className="sidebar-foot flex h-13.5 items-center pb-1">
       <UpdatePills updates={updates} />
       <StatusButton />
       <SpaceDots {...props} />
