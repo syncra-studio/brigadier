@@ -123,10 +123,17 @@ pub(super) fn check(data: &Path, state: &Shared, id: &str, read: &Value) {
         if let Some(before) = prs.get(&name) {
             // The host is still working these out, or wasn't asked: as they were, so that an old
             // conflict or comment isn't new at the next look.
-            for of in ["mergeable", "mergeState", "failed", "unresolved"] {
+            for of in ["mergeable", "mergeState", "unresolved"] {
                 if facts[of].is_null() || facts[of] == "unknown" {
                     facts[of] = before[of].clone();
                 }
+            }
+            // A previous commit's failures must never wake the session for a new commit.
+            if facts["failed"].is_null()
+                && facts["head"].as_str().is_some_and(|head| !head.is_empty())
+                && facts["head"] == before["head"]
+            {
+                facts["failed"] = before["failed"].clone();
             }
             let now = Look::of(&facts);
             let news: Vec<(String, String)> = (now.since(&Look::of(before)).into_iter())
