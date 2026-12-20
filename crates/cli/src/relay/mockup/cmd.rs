@@ -444,8 +444,13 @@ fn resolve(dir: &Path, me: &str, n: Option<&str>, what: Option<&str>) -> Result<
             vec![Part::Words(format!("{kind} {n}: {what}"))],
             now_ms(),
         );
+        // The builder isn't the board's worker, so no turn's end settles it: its last fix does.
+        let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
         if let Some(a) = b.agent_mut(me) {
             a.line = format!("Resolved {} {n}", kind.to_lowercase());
+            if a.role == "builder" && !fixing {
+                a.state = "idle".into();
+            }
         }
         super::build::reviewed(b);
         Ok(format!("{kind} {n} is marked done on the board."))

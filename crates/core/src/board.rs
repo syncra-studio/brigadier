@@ -194,14 +194,28 @@ impl Board {
         id
     }
 
-    /// An agent on the board, with the next colour no other agent has.
+    /// An agent on the board, with the next colour no other agent has. One taking over a frame's
+    /// role (a retry) takes its old row's place, colour and chat lines.
     pub fn add_agent(&mut self, id: &str, role: &str, frame: &str, name: &str, model: &str) {
+        let old = (self.agents.iter())
+            .position(|a| a.id == id || (a.role == role && a.frame == frame))
+            .map(|i| self.agents.remove(i));
         let used = |c: &&&str| self.agents.iter().filter(|a| a.color == **c).count();
-        let color = COLORS
-            .iter()
-            .min_by_key(used)
-            .unwrap_or(&COLORS[0])
-            .to_string();
+        let color = match &old {
+            Some(a) => a.color.clone(),
+            None => COLORS
+                .iter()
+                .min_by_key(used)
+                .unwrap_or(&COLORS[0])
+                .to_string(),
+        };
+        for l in self
+            .chat
+            .iter_mut()
+            .filter(|l| old.as_ref().is_some_and(|a| a.id == l.who))
+        {
+            l.who = id.into();
+        }
         self.agents.retain(|a| a.id != id);
         self.agents.push(Agent {
             id: id.into(),

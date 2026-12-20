@@ -9,7 +9,12 @@ use std::path::Path;
 
 /// Picks `frame` to build: an empty Built frame goes right beside it, pushing the frames after it
 /// along. Returns the lead's build request, as the owner's message, and the other designers to stop.
-pub(super) fn pick(b: &mut Board, frame: &str, at: u64) -> Result<(String, Vec<String>), String> {
+pub(super) fn pick(
+    b: &mut Board,
+    frame: &str,
+    at: u64,
+    dir: &Path,
+) -> Result<(String, Vec<String>), String> {
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     if f.kind != "direction" {
         return Err("Pick a direction to build.".into());
@@ -60,14 +65,16 @@ pub(super) fn pick(b: &mut Board, frame: &str, at: u64) -> Result<(String, Vec<S
     (b.picked, b.phase) = (Some(frame.into()), "building".into());
     b.say("you", vec![Part::Words(format!("Build {}", f.name))], at);
     let page = f.path.as_deref().unwrap_or(&f.url);
+    let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
         0 => "It uses only the project's own components.",
         1 => "It uses the project's components plus a few new pieces in their style.",
         _ => "It is a new look.",
     };
     let line = format!(
-        "Build the \"{}\" mockup from the Mockups board for real in the app. Its page is {page}; read it for the layout, the words and the styles. {level}\nHand it to a worker, and have them run `brigadier mockup built <address>` with the built screen's local address once it runs: a reviewer then compares it with the mockup and pins what differs on the board.",
-        f.name
+        "Build the \"{}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {}: read them for the layout, the words and the styles. {level}\nHand it to a worker, and have them run `brigadier mockup built <address>` with the built screen's local address once it runs: a reviewer then compares it with the mockup and pins what differs on the board.",
+        f.name,
+        picture.display()
     );
     Ok((line, stop))
 }
@@ -111,7 +118,7 @@ pub(super) fn built(
             b.add_agent(me, "builder", &fid, "Builder", &model);
         }
         if let Some(a) = b.agent_mut(me) {
-            (a.state, a.line) = ("working".into(), "Built".into());
+            (a.state, a.line) = ("idle".into(), "Built".into());
         }
         b.phase = "reviewing".into();
         Ok(())
