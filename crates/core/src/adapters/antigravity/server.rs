@@ -46,6 +46,8 @@ pub(super) struct State {
     pub(super) nonce: String,
     session_id: String,
     pub(super) session_dir: PathBuf,
+    /// A worker's folders agy asks about by our `--settings` ask rule, its own worktree among them.
+    pub(super) fences: Vec<PathBuf>,
     pub(super) level: String,
     model: String,
     effort: String,
@@ -128,6 +130,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         nonce: crate::adapters::uuid()[..8].into(),
         session_id: String::new(),
         session_dir: PathBuf::new(),
+        fences: vec![],
         level: "ask".into(),
         model: String::new(),
         effort: String::new(),
