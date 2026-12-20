@@ -99,6 +99,9 @@ pub struct Pin {
     pub kind: String,
     /// `open`, `working`, `done` or `kept`.
     pub state: String,
+    /// The lead's fix message id when no builder took it; cleared once resolved, stopped or ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]

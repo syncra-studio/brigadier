@@ -269,6 +269,22 @@ fn under(cid: &str, wid: &str) -> String {
     format!("{cid}-{wid}")
 }
 
+/// Lead fix messages whose `send::message` call is still in flight: `lines::pass` waits for it
+/// before judging whether the message reached the log or queue.
+static SENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub(super) fn begin_send(cid: &str) {
+    SENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(cid.into());
+}
+
+pub(super) fn end_send(cid: &str) {
+    SENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(cid);
+}
+
+pub(super) fn sending(cid: &str) -> bool {
+    SENDING.lock().unwrap_or_else(|e| e.into_inner()).contains(cid)
+}
+
 /// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
 /// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
 pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
@@ -279,6 +295,52 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
         if let Err(e) = crate::send::message(&data, &args, false) {
             eprintln!("brigadierd: board message to {session}: {e}");
         }
+    });
+}
+
+/// Like `lead`, under `cid` so the board tracks that message's own turn: if sending fails or is
+/// refused, its working finding reopens at once.
+pub(super) fn lead_fix(data: &Path, session: &str, cid: &str, said: &str, brief: &str) {
+    let parts = json!({"parts": [said], "brief": brief}).to_string();
+    let (data, session, cid, said) = (
+        data.to_path_buf(),
+        session.to_string(),
+        cid.to_string(),
+        said.to_string(),
+    );
+    std::thread::spawn(move || {
+        let args = ["send", &session, &said, "--parts", &parts, "--cid", &cid].map(String::from);
+        let sent = crate::send::message(&data, &args, false);
+        let ok = sent.as_ref().is_ok_and(|v| {
+            v["ok"] == true
+                || matches!(
+                    v["result"].as_str(),
+                    Some("delivered" | "logged" | "sent" | "queued")
+                )
+        });
+        if !ok {
+            if let Err(e) = sent {
+                eprintln!("brigadierd: board message to {session}: {e}");
+            }
+            let dir = core::session_dir(&data, &session);
+            let _ = board::update(&dir, |b| {
+                let mut reopened = false;
+                for p in (b.pins.iter_mut()).filter(|p| {
+                    p.kind == "finding"
+                        && p.state == "working"
+                        && p.fix.as_deref() == Some(cid.as_str())
+                }) {
+                    (p.state, p.fix) = ("open".into(), None);
+                    reopened = true;
+                }
+                if !reopened {
+                    return Err(String::new());
+                }
+                super::build::reviewed(b);
+                Ok(())
+            });
+        }
+        end_send(&cid);
     });
 }
 

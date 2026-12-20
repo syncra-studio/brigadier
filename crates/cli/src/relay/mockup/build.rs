@@ -142,7 +142,6 @@ pub(super) fn building(
     if let Some(b) = board::read(&dir) {
         earlier(data, me, &b)?;
     }
-    let first = board::read(&dir).is_some_and(|b| b.agent(me).is_none());
     // The screen the frame shows, checked first: a splash, a broken page or a mockup never shows.
     let shot = match url {
         Some(u) if board::read(&dir).is_some_and(|b| mockup_page(&b, u)) => {
@@ -156,7 +155,7 @@ pub(super) fn building(
         }
         None => None,
     };
-    board::update(&dir, |b| {
+    let (_, first) = board::update(&dir, |b| {
         // Again here: the build may have switched while its screen was taken.
         earlier(data, me, b)?;
         let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
@@ -166,10 +165,18 @@ pub(super) fn building(
         if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
             return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
         }
+        // A builder held before its first turn is already on the board, its Built frame still at start.
+        let first = b.agent(me).is_none()
+            || b.frame(&fid).is_some_and(|f| {
+                f.url.is_empty() && f.step.as_deref() == Some("Starting the build")
+            });
         if b.agent(me).is_none() {
             b.add_agent(me, "builder", &fid, "Builder", &model);
         }
         if let Some(a) = b.agent_mut(me) {
+            if a.model.is_empty() {
+                a.model = model.clone();
+            }
             let line = if url.is_some() {
                 "Building"
             } else {
@@ -193,7 +200,7 @@ pub(super) fn building(
                 .map(|(s, _)| s)
                 .or(f.shot.take());
         }
-        Ok(())
+        Ok(first)
     })?;
     let fixtures = if first && url.is_none() {
         live::build(data, owner, me)
@@ -207,16 +214,19 @@ pub(super) fn building(
     })
 }
 
+/// Whether `brief` is a builder's brief for direction `name` on the Mockups board.
+pub(super) fn brief_for(brief: &str, name: &str) -> bool {
+    brief.contains("mockup from the Mockups board")
+        && brief.contains(&format!("\"{name}\" mockup"))
+}
+
 /// A builder briefed for a direction the user has since switched the build away from: it never
 /// takes the new build's frame. The lead, building itself, has no brief to check.
 fn earlier(data: &Path, me: &str, b: &Board) -> Result<(), String> {
     let brief = crate::workers::link(data, me).map(|l| l.brief).unwrap_or_default();
     let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
     match picked {
-        Some(p)
-            if brief.contains("mockup from the Mockups board")
-                && !brief.contains(&format!("\"{}\" mockup", p.name)) =>
-        {
+        Some(p) if brief.contains("mockup from the Mockups board") && !brief_for(&brief, &p.name) => {
             Err(format!(
                 "The user switched the build to \"{}\": yours is over. Change nothing more and end your turn.",
                 p.name
@@ -400,6 +410,7 @@ pub(super) fn finding(
             text: text.into(),
             kind: "finding".into(),
             state: "open".into(),
+            fix: None,
         });
         if let Some(a) = b.agent_mut(me) {
             a.line = format!("Pinned finding {n}");

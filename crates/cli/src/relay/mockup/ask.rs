@@ -37,6 +37,8 @@ enum Then {
     Nothing,
     /// The user's click as the thread shows it, and the lead's brief.
     Lead(String, String),
+    /// A lead-assigned finding fix under its own message id so cleanup waits for that turn.
+    LeadFix(String, String, String),
     /// The build's order, the agents to stop and the pages to put back once they have.
     Build(String, Vec<String>, Vec<String>),
     Stop(Vec<String>, Vec<String>),
@@ -63,6 +65,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let gone = || "That frame is gone.".to_string();
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
+    let mut fix_cid: Option<String> = None;
     let changed = board::update(&dir, |b| {
         let mut then = Then::Nothing;
         match verb {
@@ -73,9 +76,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     .ok_or("level is 0, 1 or 2.")? as u8;
                 if b.picked.is_some() {
                     return Err("A direction is picked: the level only changes how they're drawn.".into());
-                }
-                if level == b.level {
-                    return Ok(Then::Nothing);
                 }
                 // Set with the first ask, then only between rounds: never under a designer mid-drawing.
                 if b.phase == "designing" {
@@ -120,6 +120,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     text: text.into(),
                     kind: "comment".into(),
                     state: "open".into(),
+                    fix: None,
                 };
                 let words = talk::comment(&pin);
                 match talk::live_on(b, &frame) {
@@ -168,7 +169,13 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     let line = talk::fix(pin);
                     match builder {
                         Some(w) => tell.push((vec![w], line)),
-                        None => return Ok(Then::Lead(format!("Fix finding {n}"), line)),
+                        None => {
+                            let cid = crate::control::new_cid();
+                            pin.fix = Some(cid.clone());
+                            talk::begin_send(&cid);
+                            fix_cid = Some(cid.clone());
+                            return Ok(Then::LeadFix(cid, format!("Fix finding {n}"), line));
+                        }
                     }
                 }
                 super::build::reviewed(b);
@@ -222,7 +229,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     }
                 }
                 for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
-                    p.state = "open".into();
+                    (p.state, p.fix) = ("open".into(), None);
                 }
                 super::designed(b);
                 super::build::reviewed(b);
@@ -250,13 +257,15 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     }
                     ("built", "stopped") if b.phase == "building" => {
                         match b.on(&frame, "builder").map(|a| a.id.clone()) {
-                            // The lead built it itself, or its builder never joined: the lead goes on.
-                            Some(w) if w != b.session => (Some(w), talk::go_on("builder")),
+                            // The lead built it itself, or its builder never ran: the lead goes on.
+                            Some(w) if w != b.session && ran(&w) => {
+                                (Some(w), talk::go_on("builder"))
+                            }
                             w => {
                                 let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).ok_or_else(gone)?;
                                 let line = match w {
-                                    Some(_) => talk::go_on("builder"),
-                                    None => super::build::order(picked, None, &dir),
+                                    Some(ref id) if id == &b.session => talk::go_on("builder"),
+                                    _ => super::build::order(picked, None, &dir),
                                 };
                                 let said = format!("Continue building {}", picked.name);
                                 let f = b.frame_mut(&frame).ok_or_else(gone)?;
@@ -314,9 +323,16 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
         }
         Ok(then)
-    })
-    .map_err(io::Error::other)?;
-    let (mut b, then) = changed;
+    });
+    let (mut b, then) = match changed {
+        Ok(ok) => ok,
+        Err(e) => {
+            if let Some(cid) = fix_cid {
+                talk::end_send(&cid);
+            }
+            return Err(io::Error::other(e));
+        }
+    };
     for (to, words) in tell {
         talk::steer_as(data, Some(session), &to, &words, None);
     }
@@ -328,6 +344,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             talk::lead(data, session, &said, &line);
         }
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
+        Then::LeadFix(cid, said, line) => talk::lead_fix(data, session, &cid, &said, &line),
         Then::Stop(live, back) => talk::stop(data, session, &live, back),
         Then::Round(frames) => {
             super::live::open(data, session);
