@@ -1,7 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
@@ -30,27 +29,25 @@ export function NavigationCapsule({ disabled, canGoBack, canGoForward, loading, 
   onAct: (action: NavAction) => void;
 }) {
   return (
-    <div inert={disabled} data-gone={disabled || undefined} className={cx("makes-way flex shrink-0", disabled ? "-me-1.5 w-0" : "w-auto")}>
-      <div role="group" aria-label="Navigation" data-slot="browser-navigation" className="flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset">
-        <TooltipIconButton tooltip="Back" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoBack} onClick={() => onAct("back")}>
-          <ArrowLeft />
-        </TooltipIconButton>
-        <TooltipIconButton tooltip="Forward" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoForward} onClick={() => onAct("forward")}>
-          <ArrowRight />
-        </TooltipIconButton>
-        <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
-        {/* While the page loads the spinner stands in for Reload, and stops the load. */}
-        <TooltipIconButton
-          tooltip={loading ? "Stop loading" : "Reload"}
-          size="icon-md"
-          className={NAV_BUTTON}
-          aria-busy={loading}
-          disabled={disabled}
-          onClick={() => onAct(loading ? "stop" : "reload")}
-        >
-          {loading ? <Spinner className="animate-spin" /> : <Reload />}
-        </TooltipIconButton>
-      </div>
+    <div role="group" aria-label="Navigation" data-slot="browser-navigation" className="flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset">
+      <TooltipIconButton tooltip="Back" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoBack} onClick={() => onAct("back")}>
+        <ArrowLeft />
+      </TooltipIconButton>
+      <TooltipIconButton tooltip="Forward" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoForward} onClick={() => onAct("forward")}>
+        <ArrowRight />
+      </TooltipIconButton>
+      <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
+      {/* While the page loads the spinner stands in for Reload, and stops the load. */}
+      <TooltipIconButton
+        tooltip={loading ? "Stop loading" : "Reload"}
+        size="icon-md"
+        className={NAV_BUTTON}
+        aria-busy={loading}
+        disabled={disabled}
+        onClick={() => onAct(loading ? "stop" : "reload")}
+      >
+        {loading ? <Spinner className="animate-spin" /> : <Reload />}
+      </TooltipIconButton>
     </div>
   );
 }
