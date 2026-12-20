@@ -343,12 +343,14 @@ pub(super) fn flag(dir: &Path, frame: &str, why: &str) -> Option<String> {
         why.truncate(why.floor_char_boundary(400));
     }
     let told = board::update(dir, |b| {
+        let who = talk::live_on(b, frame)
+            .filter(|id| b.agent(id).is_some_and(|a| a.state != "waiting"))
+            .ok_or("")?;
         let f = b
             .frame_mut(frame)
             .filter(|f| f.error.as_deref() != Some(&why))
             .ok_or("")?;
         f.error = Some(why.clone());
-        let who = talk::live_on(b, frame).ok_or("")?;
         if let Some(a) = b.agent_mut(&who) {
             a.line = "Fixing a page error".into();
         }

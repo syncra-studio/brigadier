@@ -223,7 +223,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
         if !html || !page.is_file() {
             return Err(format!("No .html file at {}.", page.display()));
         }
-        if b.level < 2
+        if b.frame(&frame).map_or(b.level, |f| f.level) < 2
             && let Some(app) = setup::app(&spec.dir, Path::new(&spec.cwd))
         {
             return Err(gate::standalone(&app));

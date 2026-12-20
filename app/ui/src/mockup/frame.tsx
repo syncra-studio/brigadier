@@ -84,6 +84,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
   const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
   const dim = useBoard((board) => dimmed(board, id));
+  const canRetry = useBoard((board) => !!board && !board.picked && board.phase !== "shipped");
   const fixingErr = useBoard((board) => {
     const frame = board?.frames.find((each) => each.id === id);
     return frame ? fixing(board, frame) : false;
@@ -115,10 +116,12 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
             <Warning className="size-5 text-destructive" />
             <div className="text-sm font-medium">{f.step?.startsWith("Didn't start") ? "This direction didn't start" : f.step ? "This direction failed" : "This direction stopped halfway"}</div>
             <div className="text-xs text-quiet-foreground">{f.step ? f.step.replace(/^Didn't start:\s*/, "") || f.step : "The model stopped answering. What's drawn so far stays."}</div>
-            <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
-              <Reload />
-              Retry
-            </Button>
+            {canRetry && (
+              <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
+                <Reload />
+                Retry
+              </Button>
+            )}
           </div>
         </div>
       )}
