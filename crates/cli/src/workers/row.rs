@@ -156,11 +156,14 @@ pub(super) fn merged(data: &Path, wid: &str) {
         *at = Instant::now();
     }
     let dir = core::session_dir(data, wid);
-    if core::worktrees::unlanded(&dir).is_ok_and(|b| b.is_none())
-        && let Some(mut l) = link(data, wid)
-    {
-        l.last["landed"] = true.into();
-        let _ = write_json(&dir.join("worker.json"), &l);
+    if core::worktrees::unlanded(&dir).is_ok_and(|b| b.is_none()) {
+        // Under its queue lock, as every change to its link, so none is lost.
+        if let Ok(_queue) = crate::queue::hold(&dir)
+            && let Some(mut l) = link(data, wid)
+        {
+            l.last["landed"] = true.into();
+            let _ = write_json(&dir.join("worker.json"), &l);
+        }
     } else {
         super::merge::pass(data, wid);
     }

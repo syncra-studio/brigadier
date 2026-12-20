@@ -1,7 +1,9 @@
 //! The overlap radar: each live worker's changed files, its commits since it forked from its base
-//! and its uncommitted ones, kept in `files.json` in its folder. Read by its row, refreshed off the
-//! index's thread at most every 2 s, and written only when it changed, which redraws the row. Its
-//! row's overlaps are the files a sibling (a worker of the same lead) touches too.
+//! and its uncommitted ones, kept in `files.json` in its folder; a folder chat's claimed repos'
+//! too, each path under its repo's name. Read by its row, refreshed off the index's thread at most
+//! every 2 s, and written only when it changed, which redraws the row, and each sibling's (a
+//! worker of the same lead) whose overlaps with it changed. Its row's overlaps are the files a
+//! sibling touches too, over both whole lists; the row shows at most `MOST` of each.
 
 use super::{Link, read_json, records, write_json};
 use brigadier_core as core;
@@ -10,12 +12,12 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const FILE: &str = "files.json";
 const TTL: Duration = Duration::from_secs(2);
-/// The most files one worker's row lists.
+/// The most files, and overlaps, one worker's row lists.
 const MOST: usize = 200;
 
 /// What a worker's branch holds now.
@@ -33,12 +35,41 @@ pub(crate) struct Touched {
 /// When each worker was last looked at, and whether that look still runs.
 static LOOKED: Mutex<Option<HashMap<String, (Instant, bool)>>> = Mutex::new(None);
 
-/// What worker `wid` touches, from its worktree now: none without a branch of its own.
+/// Each lead's live workers' files, read once for all its rows in a pass.
+type Family = Arc<Vec<(String, BTreeSet<String>)>>;
+static FAMILY: Mutex<Option<HashMap<String, (Instant, Family)>>> = Mutex::new(None);
+
+/// What worker `wid` touches, from its worktree and its claimed repos' now: none without a branch.
 pub(crate) fn now(data: &Path, wid: &str) -> Option<Touched> {
-    let lands = core::worktrees::lands(&core::session_dir(data, wid)).ok()??;
+    let dir = core::session_dir(data, wid);
+    let own = core::worktrees::lands(&dir).ok().flatten();
+    let mut t = match own.filter(|l| l.branch.is_some()) {
+        Some(l) => one(&core::load(data, wid).ok()?.cwd, l, "")?,
+        None => Touched::default(),
+    };
+    for (name, rec) in core::folder::claims(&dir) {
+        let (Some(l), Some(cwd)) = (
+            core::worktrees::lands(&rec).ok().flatten(),
+            core::worktrees::folder(&rec),
+        ) else {
+            continue;
+        };
+        let Some(c) = one(&cwd.display().to_string(), l, &format!("{name}/")) else {
+            continue;
+        };
+        if t.branch.is_empty() {
+            (t.branch, t.base) = (c.branch, c.base);
+        }
+        (t.commits, t.dirty) = (t.commits + c.commits, t.dirty + c.dirty);
+        t.files.extend(c.files);
+    }
+    (!t.branch.is_empty()).then_some(t)
+}
+
+/// One repository's: its files each under `prefix`.
+fn one(cwd: &str, lands: core::worktrees::Lands, prefix: &str) -> Option<Touched> {
     let branch = lands.branch?;
-    let cwd = core::load(data, wid).ok()?.cwd;
-    let git = |args: &[&str]| super::git(&cwd, args);
+    let git = |args: &[&str]| super::git(cwd, args);
     // Where it forked, so the base's own work merged into it since doesn't count as its.
     let from = git(&["merge-base", &lands.base, "HEAD"]).unwrap_or(lands.base_commit);
     let status = git(&["status", "--porcelain", "-z", "--untracked-files=all"])?;
@@ -56,7 +87,7 @@ pub(crate) fn now(data: &Path, wid: &str) -> Option<Touched> {
         base: lands.base,
         commits: commits.and_then(|n| n.parse().ok()).unwrap_or(0),
         dirty: dirty.len() as u64,
-        files: files.into_iter().take(MOST).collect(),
+        files: files.into_iter().map(|f| format!("{prefix}{f}")).collect(),
     })
 }
 
@@ -99,10 +130,17 @@ fn refresh(data: &Path, wid: &str) {
     let (data, wid) = (data.to_path_buf(), wid.to_string());
     std::thread::spawn(move || {
         let path = core::session_dir(&data, &wid).join(FILE);
+        let was = read_json::<Touched>(&path);
         if let Some(t) = now(&data, &wid)
-            && read_json::<Touched>(&path).as_ref() != Some(&t)
+            && was.as_ref() != Some(&t)
         {
             let _ = write_json(&path, &t);
+            redraw(
+                &data,
+                &wid,
+                was.map(|w| w.files).unwrap_or_default(),
+                &t.files,
+            );
         }
         let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
         looked
@@ -123,7 +161,8 @@ pub(super) fn facts(dir: &Path, l: &Link, kind: &str) -> Value {
     let live = matches!(
         kind,
         "working" | "needsYou" | "limit" | "paused" | "doneNotMerged"
-    ) && !l.review["of"].is_string();
+    ) && !l.review["of"].is_string()
+        && !dir.join("archived").exists();
     let path = dir.join(FILE);
     let mine = live.then(|| read_json::<Touched>(&path)).flatten();
     if live {
@@ -148,11 +187,52 @@ pub(super) fn facts(dir: &Path, l: &Link, kind: &str) -> Value {
         s => Some(s),
     };
     let note = (!m.note.is_empty() && merge != Some("merged")).then_some(m.note);
-    let files = mine.as_ref().map(|t| t.files.clone()).unwrap_or_default();
+    let files = mine.as_ref().map_or(&[][..], |t| &t.files[..]);
     json!({"branch": branch, "base": base,
         "commits": mine.as_ref().map_or(l.last["commits"].clone(), |t| t.commits.into()),
         "dirty": mine.as_ref().map(|t| t.dirty), "merge": merge, "mergeNote": note,
-        "overlaps": overlaps(data, wid, &l.parent, &files), "files": files})
+        "overlaps": overlaps(data, wid, &l.parent, files),
+        "files": files.iter().take(MOST).collect::<Vec<_>>()})
+}
+
+/// Lead `parent`'s live workers' files, as last kept: read once a second at most, so a pass over
+/// its rows reads each once.
+fn family(data: &Path, parent: &str) -> Family {
+    let mut kept = FAMILY.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = kept.get_or_insert_with(HashMap::new);
+    if let Some((_, f)) = kept.get(parent).filter(|(at, _)| at.elapsed() < TTL / 2) {
+        return f.clone();
+    }
+    let all = (records(data, parent).into_iter()).filter_map(|r| {
+        let dir = core::session_dir(data, &r.wid);
+        let t = read_json::<Touched>(&dir.join(FILE)).filter(|_| !dir.join("archived").exists())?;
+        Some((r.wid, t.files.into_iter().collect()))
+    });
+    let f: Family = Arc::new(all.collect());
+    kept.insert(parent.into(), (Instant::now(), f.clone()));
+    f
+}
+
+/// Worker `wid`'s files went from `was` to `now`: each live sibling one of them touches is drawn
+/// again, its file kept as it is, so its overlaps never go stale.
+fn redraw(data: &Path, wid: &str, was: Vec<String>, now: &[String]) {
+    let Some(parent) = super::link(data, wid).map(|l| l.parent) else {
+        return;
+    };
+    let was: BTreeSet<String> = was.into_iter().collect();
+    let now: BTreeSet<String> = now.iter().cloned().collect();
+    let moved: BTreeSet<&String> = was.symmetric_difference(&now).collect();
+    if let Some(kept) = FAMILY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        kept.remove(&parent);
+    }
+    for (w, theirs) in family(data, &parent).iter() {
+        if w != wid && theirs.iter().any(|f| moved.contains(f)) {
+            let path = core::session_dir(data, w).join(FILE);
+            if let Some(t) = read_json::<Touched>(&path) {
+                let _ = write_json(&path, &t);
+            }
+        }
+    }
 }
 
 /// The files of `mine` a live sibling of `wid` under `parent` touches too, each with who.
@@ -160,17 +240,14 @@ fn overlaps(data: &Path, wid: &str, parent: &str, mine: &[String]) -> Value {
     if mine.is_empty() {
         return json!([]);
     }
-    let mine: BTreeSet<&String> = mine.iter().collect();
-    let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for r in records(data, parent).iter().filter(|r| r.wid != wid) {
-        let theirs = core::session_dir(data, &r.wid).join(FILE);
-        for f in read_json::<Touched>(&theirs).map_or(vec![], |t| t.files) {
-            if mine.contains(&f) {
-                by.entry(f).or_default().push(r.wid.clone());
-            }
+    let all = family(data, parent);
+    let mut by: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
+    for (w, theirs) in all.iter().filter(|(w, _)| w != wid) {
+        for f in mine.iter().filter(|f| theirs.contains(*f)) {
+            by.entry(f).or_default().push(w);
         }
     }
-    (by.into_iter())
+    (by.into_iter().take(MOST))
         .map(|(file, workers)| json!({"file": file, "workers": workers}))
         .collect()
 }
