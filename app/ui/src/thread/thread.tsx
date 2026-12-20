@@ -459,7 +459,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             jumps ? "pointer-events-auto" : "opacity-0",
           )}
         >
-          <JumpSign running={running} />
+          <JumpSign running={running && jumps} />
         </button>
       </div>
     </div>

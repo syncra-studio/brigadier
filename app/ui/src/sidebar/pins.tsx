@@ -15,7 +15,8 @@ import { settingsPage } from "../settings/pages";
 import { tabName } from "../shell/other-tab";
 import { ProjectBadge } from "./row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { useDaemonProjects, useDaemonSpaces, useRow, useRows } from "../daemon";
+import { useDaemonProjects, useDaemonSpaces, useRow } from "../daemon";
+import { useRowsWord } from "../daemon-hooks";
 import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe, PullRequestOpen } from "../icons";
 import { StarFilled } from "../icons/composer";
@@ -172,12 +173,16 @@ function PinTile({
  */
 export function Pins({ active, rows }: { active: string | null; rows: SessionRow[] | undefined }) {
   usePinsFromRust();
-  const every = { rows: useRows(), projects: useDaemonProjects(), folders: useDaemonSpaces().folders };
+  const rawPins = usePins();
+  const pinnedIds = rawPins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : pin.kind === "tab" && pin.owner ? [pin.owner] : []));
+  const pinnedLive = useRowsWord((all) => (all ? pinnedIds.filter((id) => all.some((row) => row.id === id)).join("\0") : "\u0001"));
+  const liveSet = pinnedLive === "\u0001" ? null : new Set(pinnedLive ? pinnedLive.split("\0") : []);
+  const every = { projects: useDaemonProjects(), folders: useDaemonSpaces().folders };
   const spaces = useSpaces();
   // A pin to a session, project or folder that's gone shows no more: Rust drops it with the thing (pins.rs), this at once.
-  const pins = usePins().filter((pin) =>
+  const pins = rawPins.filter((pin) =>
     pin.kind === "session" || (pin.kind === "tab" && pin.owner)
-      ? !every.rows || every.rows.some((row) => row.id === (pin.kind === "session" ? pin.session : pin.owner))
+      ? !liveSet || liveSet.has(pin.kind === "session" ? pin.session : pin.owner!)
       : pin.kind === "project" || ((pin.kind === "note" || pin.kind === "tab") && pin.project)
         ? !every.projects || every.projects.some((project) => project.id === pin.project)
         : pin.kind === "folder"

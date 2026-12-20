@@ -1,7 +1,7 @@
-import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowDown, ChevronRightAlt, Cursor, EditPencil, Trash } from "../../icons";
-import { BrigadierMark } from "../../onboarding/mark";
+import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
 import { Markdown } from "../../thread/markdown";
@@ -297,13 +297,101 @@ export function LiveLine({ line, heading, turn }: { line: "thinking" | "starting
   return line && <ThinkingLine heading={heading} turn={turn} />;
 }
 
+/** Brigadier's 14px spinning spectrum mark on a tiny canvas (zero SVG DOM mutations or layout invalidations) [D187]. */
+function WorkingMark() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const style = getComputedStyle(canvas);
+    const stops = SPECTRUM_STOPS.map((colour) => style.getPropertyValue(`--color-tile-${colour.toLowerCase()}`).trim());
+    const scale = canvas.width / 256;
+    const draw = (s: typeof REST) => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.scale(scale, scale);
+      const shift = -((s.elapsed * 96) % 256);
+      const grad = ctx.createLinearGradient(shift, 0, shift + 512, 0);
+      stops.forEach((colour, i) => grad.addColorStop(i / (stops.length - 1), colour));
+      ctx.fillStyle = grad;
+      const bar = (x: number, w: number, h: number) => {
+        const b = barBox(x, w, h);
+        if (b.width <= 0) return;
+        ctx.beginPath();
+        ctx.roundRect(b.x, b.y, b.width, b.height, b.rx);
+        ctx.fill();
+      };
+      for (const { x, stripe, core } of columnsAt(s, true)) {
+        bar(x, 4.4, stripe);
+        bar(x, 9.6, core);
+      }
+      ctx.beginPath();
+      ctx.arc(128, 128, 59, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return draw(REST);
+    const state = { ...REST };
+    let last = 0;
+    let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let visible = true;
+    const schedule = () => {
+      if (timer !== undefined || raf || !visible || document.hidden) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!visible || document.hidden) return;
+        raf = requestAnimationFrame(step);
+      }, document.hasFocus() ? 33 : 100);
+    };
+    const step = (now: number) => {
+      raf = 0;
+      if (!visible || document.hidden) return;
+      const dt = Math.min(now - last, 120) / 1000;
+      last = now;
+      spinStep(state, dt, true);
+      draw(state);
+      schedule();
+    };
+    const start = () => {
+      if (raf || timer !== undefined || !visible || document.hidden) return;
+      last = performance.now();
+      raf = requestAnimationFrame(step);
+    };
+    const stop = () => {
+      if (timer !== undefined) (clearTimeout(timer), (timer = undefined));
+      if (!raf) return;
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    const onVis = () => (document.hidden ? stop() : start());
+    document.addEventListener("visibilitychange", onVis);
+    const io = new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting);
+      if (visible) start();
+      else stop();
+    });
+    io.observe(canvas);
+    draw(state);
+    start();
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      io.disconnect();
+      stop();
+    };
+  }, []);
+  return <canvas ref={ref} width={28} height={28} aria-hidden className="size-3.5 shrink-0 contain-strict" />;
+}
+
 /** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   return (
     <p data-slot="working" className="flex w-fit max-w-full items-center gap-1.5 text-sm leading-5.25">
       {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
-      <BrigadierMark spinning spectrum className="size-3.5 shrink-0" />
+      <WorkingMark />
       <span key={words} className="truncate shimmer">{words}</span>
     </p>
   );

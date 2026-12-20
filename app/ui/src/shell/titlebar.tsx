@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { guestPage } from "../browser/layer";
-import { useDaemon } from "../daemon";
+import { useDaemonProjects } from "../daemon";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
@@ -153,7 +153,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   useEffect(() => void (here.review || document.querySelector(".commander-composer") || record(here)), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
-  const { projects } = useDaemon();
+  const projects = useDaemonProjects();
   const up = nextOf(-1, here, rows, projects);
   const forward = nextOf(1, here, rows, projects);
   const stepBack = () => {

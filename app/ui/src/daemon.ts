@@ -16,7 +16,7 @@ import { applySide, dropSide, followSide, sideReply } from "./thread/side";
 export { sideSource } from "./thread/side";
 
 export type { Project, Row } from "../../shared/rows";
-export { connected, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowState, useSessionRows, view } from "./daemon-hooks";
+export { connected, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowsOf, useRowState, useSessionRows, useSteadyRow, view } from "./daemon-hooks";
 
 let port: MessagePort | undefined;
 const wire = client((frame) => port?.postMessage(frame), onFrame);
@@ -137,16 +137,29 @@ export function setBrowserHandler(handler: typeof onBrowser): void {
 export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && view.daemon && send({ op: "browser", chat }));
 
 let threadFrame = 0;
+let threadPending = false;
 function flushThread(): void {
   threadFrame = 0;
+  if (document.hidden) {
+    threadPending = true;
+    return;
+  }
+  threadPending = false;
   for (const listener of threadListeners) listener();
 }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && threadPending) flushThread();
+});
 
 function setThread(next: ThreadState | undefined, nextSession = session, coalesce = false): void {
   thread = next;
   session = nextSession;
   if (next?.status === "ready" && nextSession) keepReach(next.id, reachOf(nextSession));
   if (coalesce) {
+    if (document.hidden) {
+      threadPending = true;
+      return;
+    }
     if (!threadFrame) threadFrame = requestAnimationFrame(flushThread);
     return;
   }
@@ -154,6 +167,7 @@ function setThread(next: ThreadState | undefined, nextSession = session, coalesc
     cancelAnimationFrame(threadFrame);
     threadFrame = 0;
   }
+  threadPending = false;
   for (const listener of threadListeners) listener();
 }
 
@@ -434,3 +448,5 @@ export const threadSource: Omit<Source, "older"> & {
 };
 
 export const useThread = (): ThreadState | undefined => useSyncExternalStore(threadSource.subscribe, () => thread);
+export const useThreadId = (): string | undefined => useSyncExternalStore(threadSource.subscribe, () => thread?.id);
+export const useThreadStatus = (): string => useSyncExternalStore(threadSource.subscribe, () => (thread ? `${thread.id}\0${thread.status}` : ""));

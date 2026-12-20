@@ -6,7 +6,7 @@ import { DrawBoundary } from "../components/thread/error-state";
 import { ParentName } from "../components/thread/cards";
 import { PARENT } from "../../../shared/cards";
 import { statusLineOf } from "../../../shared/thread-rows";
-import { openThread, type Row, useDaemonStatus, useRow, useThread } from "../daemon";
+import { openThread, type Row, useDaemonStatus, useSteadyRow, useThreadStatus } from "../daemon";
 import { StartingBubble, StartingLine, StartingSetup } from "../home/home";
 import { useStart } from "../home/start";
 import { Chat } from "../icons";
@@ -31,7 +31,7 @@ export const RowsHere = createContext<Row[] | undefined>(undefined);
 
 /** One session's row, as RowsHere has it while Home is still starting it. */
 export function useRowHere(id: string | undefined): Row | undefined {
-  const row = useRow(id);
+  const row = useSteadyRow(id);
   return (useStart(id ?? "") && use(RowsHere)?.find((each) => each.id === id)) || row;
 }
 
@@ -40,11 +40,11 @@ export function useRowHere(id: string | undefined): Row | undefined {
 export function SessionThread({ id, docked }: { id: string; docked?: boolean }) {
   const offline = useDaemonStatus().daemon === null;
   const row = useRowHere(id);
-  const parent = useRow(row?.worker?.parent);
+  const parent = useSteadyRow(row?.worker?.parent);
   const thread = useRef<ThreadHandle>(null);
   // Before the paint, and the Thread waits for it below: a new one never starts on the last session's rows.
   useLayoutEffect(() => openThread(id), [id]);
-  const state = useThread();
+  const threadStatus = useThreadStatus();
   const sending = useSending(id);
   const sides = useSidePending(id);
   const full = useSettings().value?.thread_width === "full";
@@ -55,7 +55,7 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
   const line = status && <WorkingLine state={status.live ? "live" : "stalled"}>{status.words}</WorkingLine>;
   // Started from Home and not made yet: "not found" means "not yet" [D30].
   const starting = useStart(id);
-  const missing = state?.status === "missing" && !starting;
+  const missing = threadStatus.endsWith("\0missing") && !starting;
   const sessionCtx = useMemo(() => ({ id, offline, reset: row?.reset }), [id, offline, row?.reset]);
   const body = (
         <div className="flex min-h-0 flex-1">
@@ -71,7 +71,7 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
                 {/* Archived, its page takes the thread's place; new sessions keep their pending message [D487, D458]. */}
                 {row?.archived ? (
                   <ArchivedPage row={row} />
-                ) : state?.status === "error" ? null : (starting || state?.id === id) && (
+                ) : threadStatus.endsWith("\0error") ? null : (starting || threadStatus.startsWith(`${id}\0`)) && (
                 <SessionOfThread value={sessionCtx}>
                   {/* A worker's asks name the session that answers them [D131]. */}
                   <ParentName value={parent?.title || PARENT}>
@@ -103,7 +103,7 @@ export function SessionThread({ id, docked }: { id: string; docked?: boolean }) 
               </ThreadDrop>
               </DrawBoundary>
               {/* A follow-up waits for the start to land, never sent to a session Rust hasn't made [D30]. */}
-              {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} placeholder={docked ? "Ask about this pull request" : undefined} blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
+              {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} isolated={!docked} placeholder={docked ? "Ask about this pull request" : undefined} blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
             </div>
           )}
         </div>

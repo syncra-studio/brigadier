@@ -4,7 +4,7 @@ import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { cx } from "../components/cx";
 import { px, ResizeHandle } from "../components/resize-handle";
 import { useSidebar } from "../components/sidebar";
-import { useDaemonStatus, useRow } from "../daemon";
+import { useDaemonStatus, useSteadyRow } from "../daemon";
 import { DevicesPanel } from "../device/places";
 import { useViews } from "../device/views";
 import { FilesView, useFilesAhead } from "../files/views";
@@ -47,7 +47,7 @@ function useSimulators(project: string | null | undefined): boolean {
 function useSideViews(owner: string): PanelView[] {
   const home = useTabsProject();
   const projects = useProjects();
-  const row = useRow(owner);
+  const row = useSteadyRow(owner);
   const starting = useStart(owner);
   const project = owner === HOME ? (projects?.some((each) => !each.pending && each.id === home) ? home : null) : (row ?? starting)?.project;
   const device = useSimulators(project);

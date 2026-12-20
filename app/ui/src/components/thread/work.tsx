@@ -1,10 +1,11 @@
-import { useThread } from "../../daemon";
+import { useThreadId } from "../../daemon";
 import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
 import { workHeaderWords } from "../../../../shared/words";
-import { groupRowMeta, thoughtTitle, useSecond } from "../../../../shared/thread-rows";
+import { groupRowMeta, thoughtTitle } from "../../../../shared/thread-rows";
+import { useSecond } from "../../thread/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
@@ -26,7 +27,7 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
   // Only a live turn counts its workers: an earlier turn's header never hears their ticks.
-  const thread = useThread()?.id;
+  const thread = useThreadId();
   const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live ? thread : undefined), thread ?? "");
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
   const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
