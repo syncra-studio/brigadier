@@ -71,6 +71,8 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
             match live_on(b, frame) {
                 // The lead itself, when it builds, hears it as its own message.
                 Some(wid) if wid == session => continue,
+                // One held at its limit takes nothing till its card is answered: the lead hears it.
+                Some(wid) if b.agent(&wid).is_some_and(|a| a.state == "waiting") => continue,
                 Some(wid) => {
                     // Tried again, one that has it starts no turn: its state stays.
                     if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
@@ -80,8 +82,7 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
                     let Some(a) = b.agent_mut(&wid) else {
                         continue;
                     };
-                    // One held at its limit stays waiting till its card is answered.
-                    if to.contains(&wid) && a.state != "waiting" {
+                    if to.contains(&wid) {
                         (a.state, a.line) = ("working".into(), "Reading your message".into());
                     }
                     told.push(json!({"name": a.name, "frame": frame}));
@@ -147,6 +148,12 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
             let name = b.frame(to).map_or(to.to_string(), |f| f.name.clone());
             return Ok((ids, vec![name], Some(to.to_string())));
         }
+        // One held at its limit takes nothing till the user answers its card.
+        let held = |id: &String| b.agent(id).is_some_and(|a| a.state == "waiting");
+        if !ids.is_empty() && ids.iter().all(held) {
+            return Err("Held at its usage limit: it waits till the user answers its card.".into());
+        }
+        let ids: Vec<String> = ids.iter().filter(|id| !held(id)).cloned().collect();
         if ids.is_empty() {
             return Err(format!(
                 "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
@@ -155,10 +162,7 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
         let mut names = Vec::new();
         let mut frames = Vec::new();
         for a in b.agents.iter_mut().filter(|a| ids.contains(&a.id)) {
-            // One held at its limit stays waiting till its card is answered.
-            if a.state != "waiting" {
-                (a.state, a.line) = ("working".into(), "Reading your message".into());
-            }
+            (a.state, a.line) = ("working".into(), "Reading your message".into());
             names.push(a.name.clone());
             frames.push(a.frame.clone());
         }
