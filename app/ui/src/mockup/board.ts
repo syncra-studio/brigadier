@@ -76,8 +76,8 @@ const subscribe = (listener: () => void) => (listeners.add(listener), () => void
 export const standIn = (agent: BoardAgent) => agent.id.startsWith("stand-in:");
 function staffed(board: Board | null): Board | null {
   const made = board?.phase === "building" && board.frames.find((f) => f.kind === "built" && f.state === "drawing");
-  if (!made || board.agents.some((a) => a.role === "builder")) return board;
-  const color = board.agents.find((a) => a.frame === board.picked)?.color ?? "blue";
+  const color = board?.agents.find((a) => a.frame === board.picked)?.color;
+  if (!made || !color || board.agents.some((a) => a.role === "builder")) return board;
   return { ...board, agents: [...board.agents, { id: `stand-in:${board.session}`, role: "builder", frame: made.id, name: "Builder", model: "", color, state: "working", line: made.step ?? "" }] };
 }
 
