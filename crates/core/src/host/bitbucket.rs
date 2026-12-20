@@ -1,8 +1,10 @@
 //! Bitbucket Cloud PR discovery, checks, search, stack, users, and default branch [D1030].
 
+mod checks;
+
 use super::bitbucket_auth::{BbAuth, api_json, credential, no_bb};
 use super::prs::{Key, kept, mark, sort};
-use super::row::{Facts, failed_items, health, tally};
+use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
@@ -56,57 +58,18 @@ pub(super) fn bb_review_decision(bb: &Value) -> Option<&'static str> {
 }
 
 /// Fetches commit build statuses for `sha` on Bitbucket and shapes them into check items.
+#[allow(dead_code)]
 pub(super) fn fetch_checks(auth: &BbAuth, repo: &Repo, sha: &str) -> Vec<Value> {
-    if sha.is_empty() {
-        return Vec::new();
-    }
-    let path = format!(
-        "repositories/{}/commit/{sha}/statuses?pagelen=50",
-        repo.path
-    );
-    let Ok(val) = api_json(auth, &repo.host, "GET", &path, None, GH_SECS) else {
-        return Vec::new();
-    };
-    checks_from_statuses(&val)
+    checks::fetch_checks(auth, repo, sha)
 }
 
+pub(super) fn fetch_checks_for_pr(auth: &BbAuth, repo: &Repo, bb: &Value) -> ChecksRead {
+    checks::fetch_checks_for_pr(auth, repo, bb)
+}
+
+#[allow(dead_code)]
 pub(super) fn checks_from_statuses(val: &Value) -> Vec<Value> {
-    val["values"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|s| {
-            let (bucket, state) = match s["state"].as_str().unwrap_or("") {
-                "SUCCESSFUL" => ("pass", "passed"),
-                "FAILED" | "STOPPED" => ("fail", "failed"),
-                "INPROGRESS" => ("pending", "running"),
-                _ => ("pending", "running"),
-            };
-            let name = s["name"]
-                .as_str()
-                .filter(|x| !x.is_empty())
-                .or_else(|| s["key"].as_str())
-                .unwrap_or("Build");
-            let url = s["url"].as_str().filter(|x| !x.is_empty());
-            let id = url
-                .map(String::from)
-                .unwrap_or_else(|| s["key"].as_str().unwrap_or(name).to_string());
-            let at = s["updated_on"]
-                .as_str()
-                .or_else(|| s["created_on"].as_str())
-                .and_then(iso_ms);
-            json!({
-                "id": id,
-                "name": name,
-                "bucket": bucket,
-                "state": state,
-                "durationMs": null,
-                "logTail": null,
-                "url": url,
-                "atMs": at,
-            })
-        })
-        .collect()
+    checks::checks_from_statuses(val)
 }
 
 /// Builds a `prs.json` row from a Bitbucket PR object + optional head commit checks.
@@ -217,28 +180,71 @@ pub(super) fn read_branch_and_touched(
         })
     };
 
-    let branch_prs: Vec<Value> = if chat {
-        Vec::new()
+    let (open_prs, merged_prs, mut missed) = if chat {
+        (Vec::new(), Vec::new(), None)
     } else {
-        let q = format!("source.branch.name=\"{}\"", pr.branch.replace('"', "\\\""));
-        let path = format!(
-            "repositories/{}/pullrequests?q={}&state=OPEN&state=MERGED&state=DECLINED&pagelen=10",
-            repo.path,
-            encode(&q)
-        );
-        let res = api_json(&auth, &repo.host, "GET", &path, None, GH_SECS)?;
-        res["values"].as_array().cloned().unwrap_or_default()
+        let escaped = pr.branch.replace('\\', "\\\\").replace('"', "\\\"");
+        let q = encode(&format!("source.branch.name=\"{escaped}\""));
+        let (open_res, merged_res) = thread::scope(|s| {
+            let auth = &auth;
+            let o = s.spawn(|| {
+                let path = format!(
+                    "repositories/{}/pullrequests?q={q}&state=OPEN&sort=-updated_on&pagelen=10&fields=%2Bvalues.participants",
+                    repo.path
+                );
+                api_json(auth, &repo.host, "GET", &path, None, GH_SECS)
+            });
+            let m = s.spawn(|| {
+                let path = format!(
+                    "repositories/{}/pullrequests?q={q}&state=MERGED&sort=-updated_on&pagelen=10",
+                    repo.path
+                );
+                api_json(auth, &repo.host, "GET", &path, None, GH_SECS)
+            });
+            (
+                o.join()
+                    .unwrap_or_else(|_| Err("Bitbucket open PR read stopped.".into())),
+                m.join()
+                    .unwrap_or_else(|_| Err("Bitbucket merged PR read stopped.".into())),
+            )
+        });
+        let open_list = open_res?["values"]
+            .as_array()
+            .cloned()
+            .ok_or_else(|| "The host didn't list this branch's PRs.".to_string())?;
+        let (merged_list, merged_err) = match merged_res {
+            Ok(v) => (v["values"].as_array().cloned().unwrap_or_default(), None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        (open_list, merged_list, merged_err)
     };
 
-    let open = branch_prs
+    let local_head = (!chat).then(|| pr.local_head()).flatten();
+    let mine_open: Vec<&Value> = open_prs
         .iter()
-        .filter(|p| bb_state(p) == "open")
+        .filter(|p| {
+            bb_state(p) == "open" && checks::bb_belongs(p, repo, &pr.branch, local_head.as_deref())
+        })
+        .collect();
+    let exact = |p: &&&Value| checks::bb_exact(p, repo, local_head.as_deref());
+    let open = mine_open
+        .iter()
+        .filter(exact)
         .find(|p| p["destination"]["branch"]["name"] == pr.base)
-        .or_else(|| branch_prs.iter().find(|p| bb_state(p) == "open"));
+        .or_else(|| {
+            mine_open
+                .iter()
+                .find(|p| p["destination"]["branch"]["name"] == pr.base)
+        })
+        .or_else(|| mine_open.iter().find(exact))
+        .or_else(|| mine_open.first())
+        .copied();
     if !chat {
         super::note_open(&pr.id, &pr.branch, open.and_then(|p| p["id"].as_u64()));
     }
-    for p in branch_prs.iter().filter(|p| bb_state(p) == "merged") {
+    for p in merged_prs.iter().filter(|p| {
+        bb_state(p) == "merged" && checks::bb_belongs(p, repo, &pr.branch, local_head.as_deref())
+    }) {
         if let (Some(h), Some(c), Some(b)) = (
             p["source"]["commit"]["hash"].as_str(),
             p["merge_commit"]["hash"].as_str(),
@@ -292,7 +298,6 @@ pub(super) fn read_branch_and_touched(
         raw_items.push((repo.clone(), p.clone()));
     }
     let mut rows: Vec<Value> = Vec::new();
-    let mut missed: Option<String> = None;
     for k in numbers.iter().rev() {
         if let Some(was) = merged_was(k) {
             rows.push((*was).clone());
@@ -323,26 +328,40 @@ pub(super) fn read_branch_and_touched(
         }
     }
 
-    let checked: Vec<Value> = thread::scope(|s| {
-        let handles: Vec<_> = raw_items
-            .iter()
-            .map(|(target, bb)| {
-                let auth = &auth;
-                let home = if chat { repo.at("") } else { repo.clone() };
-                s.spawn(move || {
-                    let checks = if bb_state(bb) == "open" {
-                        let sha = bb["source"]["commit"]["hash"].as_str().unwrap_or("");
-                        Some(fetch_checks(auth, target, sha))
-                    } else {
-                        None
-                    };
-                    mark(row_from_bb(bb, checks.as_deref()), &home)
+    let home = if chat { repo.at("") } else { repo.clone() };
+    let checked: Vec<(Value, Option<String>)> = thread::scope(|s| {
+        let mut out = Vec::new();
+        for chunk in raw_items.chunks(MAX_CONCURRENT) {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|(target, bb)| {
+                    let auth = &auth;
+                    let home = &home;
+                    s.spawn(move || {
+                        let (checks, err) = if bb_state(bb) == "open" {
+                            let read = checks::fetch_checks_for_pr(auth, target, bb);
+                            (read.complete.then_some(read.items), read.error)
+                        } else {
+                            (None, None)
+                        };
+                        (mark(row_from_bb(bb, checks.as_deref()), home), err)
+                    })
                 })
-            })
-            .collect();
-        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+                .collect();
+            for h in handles {
+                if let Ok(item) = h.join() {
+                    out.push(item);
+                }
+            }
+        }
+        out
     });
-    rows.extend(checked);
+    for (row, err) in checked {
+        rows.push(row);
+        if let Some(why) = err {
+            missed.get_or_insert(why);
+        }
+    }
     for p in &mut rows {
         let pk = (
             p["repo"].as_str().map(str::to_ascii_lowercase),
@@ -354,6 +373,9 @@ pub(super) fn read_branch_and_touched(
                 o["number"].as_u64().unwrap_or(0),
             ) == pk
         });
+        if let Some(was) = was {
+            carry_checks(p, was);
+        }
         if p["state"] == "open" || was.is_some_and(|o| o["live"] == true || o["state"] == "open") {
             p["live"] = true.into();
         }
