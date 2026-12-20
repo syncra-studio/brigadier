@@ -1,6 +1,6 @@
 // What the canvas reads of each frame's live page, through main (main's browser/mockupBoard.ts): the named things
 // under a point, where picked things are now, and where the page just changed.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import type { BoardEl } from "../../../shared/mockup";
 
@@ -18,8 +18,6 @@ export const pageName = (session: string, frame: string, play = false) => `board
 const blanks = new Set<string>();
 const heard = new Set<() => void>();
 const hear = (told: () => void) => (heard.add(told), () => void heard.delete(told));
-export const useBlankPage = (name: string) => useSyncExternalStore(hear, () => blanks.has(name));
-
 const ask: AskPage = async (name, question) => {
   const said: PageAnswer | null = (await window.brigadierShell?.mockupBoard?.(name, question).catch(() => null)) ?? null;
   if (typeof said?.blank === "boolean" && said.blank !== blanks.has(name)) {
@@ -29,6 +27,16 @@ const ask: AskPage = async (name, question) => {
   }
   return said;
 };
+/** Whether a page drew nothing yet. Not every page has a watch, so a blank one is asked again each second until it draws. */
+export function useBlankPage(name: string) {
+  const blank = useSyncExternalStore(hear, () => blanks.has(name));
+  useEffect(() => {
+    if (!blank) return;
+    const again = setInterval(() => void ask(name, { find: [] }), 1000);
+    return () => clearInterval(again);
+  }, [blank, name]);
+  return blank;
+}
 
 /** Tells each time a frame's page starts to load itself again, as a dev server makes it; returns the stop. */
 export function onReload(name: string, told: () => void): () => void {
