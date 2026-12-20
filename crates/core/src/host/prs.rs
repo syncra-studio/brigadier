@@ -14,9 +14,7 @@ mod state;
 use self::keep::{
     clear_dir_caches, is_recent_closed, note_closed_state, record_started, take_started,
 };
-use self::state::{
-    dedup_key, fresh_closed, gh_row, key_for_repo, row_key_for_repo, same_scope, scope_key,
-};
+use self::state::{dedup_key, key_for_repo, row_key_for_repo, same_scope, scope_key};
 use super::cache::waits;
 pub(super) use super::row::checks_of;
 use super::touched::touched;
@@ -159,7 +157,7 @@ impl Pr {
                 }
                 if !force
                     && p["state"] == "closed"
-                    && (fresh_closed(p, &old_kept, now) || is_recent_closed(&self.dir, &scope, k))
+                    && is_recent_closed(&self.dir, &scope, k, &old_kept, now)
                 {
                     return Some(*p);
                 }
@@ -273,9 +271,7 @@ impl Pr {
         // Of the branch's own, only its open PR; a closed one only once touched [D256, D426].
         let mut rows: Vec<Value> = Vec::new();
         if let Some(p) = open {
-            let mut r = mark(gh_row(p), &home);
-            r["fetchedAtMs"] = now.into();
-            rows.push(r);
+            rows.push(mark(super::row::row(p), &home));
         }
         let mut missed = None;
         for k in numbers.iter().rev() {
@@ -297,8 +293,7 @@ impl Pr {
             };
             match (got, was) {
                 (p, _) if p.is_object() => {
-                    let mut row = mark(gh_row(p), &home);
-                    row["fetchedAtMs"] = now.into();
+                    let row = mark(super::row::row(p), &home);
                     note_closed_state(&self.dir, &scope, k, row["state"] == "closed");
                     rows.push(row);
                 }
@@ -344,7 +339,7 @@ impl Pr {
     /// so the card and the list never show older facts than its tab. Only the branch's own is added:
     /// another the tab lists opens without joining the card [D283].
     pub(super) fn keep_row(&self, pr: &Value, mine: bool) {
-        self.keep_row_value(gh_row(pr), pr["headRefOid"].clone(), mine);
+        self.keep_row_value(super::row::row(pr), pr["headRefOid"].clone(), mine);
     }
 
     pub(super) fn keep_row_value(&self, raw_row: Value, head: Value, mine: bool) {

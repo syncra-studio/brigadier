@@ -159,21 +159,6 @@ pub(super) fn row_health(r: &Value) -> &'static str {
     })
 }
 
-/// Builds a GitHub `prs.json` row; missing or null `statusCheckRollup` stays unknown (`failed: null`,
-/// never `ready`) so prior same-SHA checks can be preserved.
-pub(super) fn gh_row(pr: &Value) -> Value {
-    let mut r = row::row(pr);
-    let has_rollup =
-        pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"].is_array();
-    if r["state"] == "open" && !has_rollup {
-        for field in CHECK_FIELDS {
-            r[field] = Value::Null;
-        }
-        r["health"] = row_health(&r).into();
-    }
-    r
-}
-
 /// Preserves prior checks from the same PR and non-empty head SHA when `failed` is null, and ensures
 /// an open row with unknown checks is never marked `ready`.
 pub(super) fn preserve_checks(was: Option<&Value>, fresh: &mut Value) {
@@ -197,7 +182,12 @@ pub(super) fn preserve_checks(was: Option<&Value>, fresh: &mut Value) {
 }
 
 /// Whether `fresh` is strictly older than `was` and must not supersede it.
-pub(super) fn is_older_row(was: &Value, fresh: &Value, read_started: Option<u64>) -> bool {
+pub(super) fn is_older_row(
+    was: &Value,
+    fresh: &Value,
+    read_started: Option<u64>,
+    was_fetched: Option<u64>,
+) -> bool {
     if was["state"] == "merged" && fresh["state"] != "merged" {
         return true;
     }
@@ -207,7 +197,7 @@ pub(super) fn is_older_row(was: &Value, fresh: &Value, read_started: Option<u64>
     {
         return true;
     }
-    if let (Some(fetched), Some(started)) = (was["fetchedAtMs"].as_u64(), read_started)
+    if let (Some(fetched), Some(started)) = (was_fetched, read_started)
         && fetched > started
     {
         return true;
@@ -215,15 +205,14 @@ pub(super) fn is_older_row(was: &Value, fresh: &Value, read_started: Option<u64>
     false
 }
 
-/// Row equality ignoring timestamp-only metadata (`viewedAtMs`, `fetchedAtMs`).
+/// Row equality ignoring timestamp-only metadata (`viewedAtMs`).
 pub(super) fn row_body_eq(a: &Value, b: &Value) -> bool {
     let (Some(ma), Some(mb)) = (a.as_object(), b.as_object()) else {
         return a == b;
     };
-    let ignore = |k: &str| matches!(k, "viewedAtMs" | "fetchedAtMs");
     let same = |left: &Map<String, Value>, right: &Map<String, Value>| {
         left.iter()
-            .filter(|(k, _)| !ignore(k))
+            .filter(|(k, _)| k.as_str() != "viewedAtMs")
             .all(|(k, v)| right.get(k) == Some(v))
     };
     same(ma, mb) && same(mb, ma)
@@ -234,11 +223,4 @@ pub(super) fn rows_body_eq(a: &Value, b: &Value) -> bool {
         (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| row_body_eq(x, y)),
         _ => a == b,
     }
-}
-
-pub(super) fn fresh_closed(row: &Value, kept: &Value, now: u64) -> bool {
-    row["fetchedAtMs"]
-        .as_u64()
-        .or_else(|| kept["okAt"].as_u64())
-        .is_some_and(|at| now.saturating_sub(at) < CLOSED_RECHECK_MS)
 }

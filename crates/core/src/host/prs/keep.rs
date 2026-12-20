@@ -1,8 +1,8 @@
 //! Persistence, freshness guards, and in-memory polling caches for per-session `prs.json`.
 
 use super::state::{
-    CLOSED_RECHECK, MAX_MEM_CACHE, is_older_row, key_for_repo, preserve_checks, row_body_eq,
-    row_key_for_repo, row_ref, rows_body_eq, same_scope, scope_key,
+    CLOSED_RECHECK, CLOSED_RECHECK_MS, MAX_MEM_CACHE, is_older_row, key_for_repo, preserve_checks,
+    row_body_eq, row_key_for_repo, row_ref, rows_body_eq, same_scope, scope_key,
 };
 use super::{Key, Read, kept, mark, sort};
 use crate::git;
@@ -18,6 +18,9 @@ use std::time::Instant;
 
 /// Start time of an in-flight `read_for` call so `keep` can reject late writes after a newer read.
 static STARTED: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+/// Last fetch timestamp (ms) per `(session_dir, canonical_row_ref)`, kept in memory so `prs.json`
+/// rows stay free of changing fetch timestamps.
+static ROW_FETCHED: Mutex<BTreeMap<(PathBuf, String), u64>> = Mutex::new(BTreeMap::new());
 /// Recently re-checked closed PRs and unresolved keys, avoiding repeated polls without rewriting disk.
 static CLOSED_CHECKED: Mutex<BTreeMap<(PathBuf, String, Key), Instant>> =
     Mutex::new(BTreeMap::new());
@@ -151,8 +154,7 @@ impl Pr {
         let Some(fresh_ref) = row_ref(&fresh, Some(repo)) else {
             return;
         };
-        let same_repo = !next.is_null() && same_scope(&next, repo, self.chat());
-        if next.is_null() || !same_repo {
+        if next.is_null() {
             if !mine
                 || fresh["state"] != "open"
                 || row_key_for_repo(&fresh, repo, self.chat()).is_none_or(|(r, _)| r.is_some())
@@ -167,14 +169,17 @@ impl Pr {
             preserve_checks(None, &mut fresh);
             let now = now_ms();
             fresh["live"] = true.into();
-            fresh["fetchedAtMs"] = now.into();
             fresh["viewedAtMs"] = now.into();
+            note_row_fetched(&self.dir, &fresh_ref, now);
             // Single-PR view is not a whole read, so keep `okAt` null until a whole read answers.
             next = json!({
                 "okAt": null, "error": null, "authIssue": null, "repo": scope_key(repo, self.chat()),
                 "branch": self.branch, "head": local_head, "prs": [fresh]
             });
             self.save(&next);
+            return;
+        }
+        if !same_scope(&next, repo, self.chat()) {
             return;
         }
         let Some(rows) = next["prs"].as_array_mut() else {
@@ -186,17 +191,17 @@ impl Pr {
             .find(|p| row_ref(p, Some(repo)).as_deref() == Some(fresh_ref.as_str()))
         {
             Some(was) => {
-                if is_older_row(was, &fresh, None) {
+                if is_older_row(was, &fresh, None, None) {
                     return;
                 }
                 preserve_checks(Some(&*was), &mut fresh);
                 if fresh["state"] == "open" || was["live"] == true || was["state"] == "open" {
                     fresh["live"] = true.into();
                 }
+                note_row_fetched(&self.dir, &fresh_ref, now);
                 if row_body_eq(was, &fresh) {
                     return;
                 }
-                fresh["fetchedAtMs"] = now.into();
                 fresh["viewedAtMs"] = now.into();
                 *was = fresh;
             }
@@ -207,8 +212,8 @@ impl Pr {
             {
                 preserve_checks(None, &mut fresh);
                 fresh["live"] = true.into();
-                fresh["fetchedAtMs"] = now.into();
                 fresh["viewedAtMs"] = now.into();
+                note_row_fetched(&self.dir, &fresh_ref, now);
                 rows.push(fresh);
             }
             None => return,
@@ -271,22 +276,22 @@ impl Pr {
                     })
                     .map(|mut row| {
                         let was = find_old(&row);
+                        let was_fetched =
+                            was.and_then(|w| row_fetched_at(&self.dir, w, self.repo.as_ref()));
                         if let Some(was) = was
-                            && is_older_row(was, &row, Some(started_ms))
+                            && is_older_row(was, &row, Some(started_ms), was_fetched)
                         {
                             return was.clone();
                         }
                         preserve_checks(was, &mut row);
-                        if let Some(was) = was {
-                            if !was["viewedAtMs"].is_null() && row["viewedAtMs"].is_null() {
-                                row["viewedAtMs"] = was["viewedAtMs"].clone();
-                            }
-                            if unchanged && !was["fetchedAtMs"].is_null() {
-                                row["fetchedAtMs"] = was["fetchedAtMs"].clone();
-                            }
+                        if let Some(was) = was
+                            && !was["viewedAtMs"].is_null()
+                            && row["viewedAtMs"].is_null()
+                        {
+                            row["viewedAtMs"] = was["viewedAtMs"].clone();
                         }
-                        if row["fetchedAtMs"].is_null() && !unchanged {
-                            row["fetchedAtMs"] = started_ms.into();
+                        if !unchanged && let Some(rref) = row_ref(&row, self.repo.as_ref()) {
+                            note_row_fetched(&self.dir, &rref, started_ms);
                         }
                         row
                     })
@@ -389,8 +394,44 @@ pub(super) fn take_started(dir: &Path) -> Option<u64> {
         .remove(dir)
 }
 
-pub(super) fn is_recent_closed(dir: &Path, scope: &str, key: &Key) -> bool {
-    is_recent(&CLOSED_CHECKED, dir, scope, key)
+fn row_fetched_at(dir: &Path, row: &Value, repo: Option<&Repo>) -> Option<u64> {
+    let mem = row_ref(row, repo).and_then(|rref| {
+        ROW_FETCHED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(dir.to_path_buf(), rref))
+            .copied()
+    });
+    let viewed = row["viewedAtMs"].as_u64();
+    match (mem, viewed) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn note_row_fetched(dir: &Path, rref: &str, at: u64) {
+    let mut map = ROW_FETCHED.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = (dir.to_path_buf(), rref.to_string());
+    if map.len() >= MAX_MEM_CACHE && !map.contains_key(&entry) {
+        let cutoff = at.saturating_sub(CLOSED_RECHECK_MS);
+        map.retain(|_, ts| *ts >= cutoff);
+        if map.len() >= MAX_MEM_CACHE {
+            map.clear();
+        }
+    }
+    map.entry(entry)
+        .and_modify(|ts| *ts = (*ts).max(at))
+        .or_insert(at);
+}
+
+pub(super) fn is_recent_closed(dir: &Path, scope: &str, key: &Key, kept: &Value, now: u64) -> bool {
+    let map = CLOSED_CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    match map.get(&(dir.to_path_buf(), scope.to_string(), key.clone())) {
+        Some(at) => at.elapsed() < CLOSED_RECHECK,
+        None => kept["okAt"]
+            .as_u64()
+            .is_some_and(|at| now.saturating_sub(at) < CLOSED_RECHECK_MS),
+    }
 }
 
 fn is_recent(
