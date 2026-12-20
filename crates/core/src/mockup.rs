@@ -152,7 +152,8 @@ pub fn listing(list: &[Mockup], marks: &[(String, MockupMark)]) -> String {
     if list.is_empty() {
         return "No mockups in this session.".to_string();
     }
-    list.iter()
+    let sets = list
+        .iter()
         .map(|m| {
             let opts: Vec<String> = m
                 .items
@@ -172,5 +173,8 @@ pub fn listing(list: &[Mockup], marks: &[(String, MockupMark)]) -> String {
             format!("{} · {}{picked}\n{}", m.id, m.title, opts.join("\n"))
         })
         .collect::<Vec<_>>()
-        .join("\n\n")
+        .join("\n\n");
+    format!(
+        "{sets}\n\nThis list opens nothing for the user. Before asking them to choose, show the variants. Name the set in the question and keep its exact option letters, names and order so the card can show the pictures."
+    )
 }
