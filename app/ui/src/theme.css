@@ -2495,9 +2495,10 @@
     box-shadow: inset 0 0 0 1.5px var(--color-link);
   }
 }
-/* Scroll-responsive sidebar edge fade (2.5rem top, 4rem bottom from edge-fade-sidebar).
-   While update pills float, --foot-float offsets the bottom fade cleanly above them and adds scroll room
-   so the last row (including Snoozed) and space create/settings pages clear the pills; one mask layer, no dead gap when pills hide. */
+/* The sidebar list's edge fades (edge-fade-sidebar's, the bottom one taller). At the bottom the rows dissolve along a
+   smoothstep, gone at the list's foot, so the foot row reads as part of the ground, not a strip under it. While update
+   pills float, --foot-float lifts the fade above them and adds scroll room so the last row and space create/settings
+   pages clear the pills; one mask layer, no dead gap when pills hide. */
 @property --foot-float {
   syntax: "<length>";
   inherits: true;
@@ -2518,14 +2519,23 @@
   padding-bottom: calc(var(--foot-float) * 1.25);
 }
 .sidebar-column [data-space-list] {
+  /* Three rows' height. */
+  --edge-size-bottom: 6rem;
   scroll-padding-bottom: calc(var(--edge-size-bottom) + var(--foot-float));
   clip-path: inset(0 0 min(var(--foot-float), 45%) 0);
+  /* The bottom fade: as tall as is left to scroll, up to --edge-size-bottom, and clear at the list's foot. */
+  --fade-end: calc(100% - min(var(--foot-float), 45%));
+  --fade-size: min(var(--edge-bottom), 50%);
   mask-image: linear-gradient(
     to bottom,
     transparent,
     black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-float) * 1.25 - var(--spacing-nav-row))),
-    black calc(100% - min(var(--edge-bottom) + var(--foot-float), 50%)),
-    transparent calc(100% - min(var(--foot-float), 45%))
+    black calc(var(--fade-end) - var(--fade-size)),
+    rgb(0 0 0 / 0.9) calc(var(--fade-end) - var(--fade-size) * 0.8),
+    rgb(0 0 0 / 0.65) calc(var(--fade-end) - var(--fade-size) * 0.6),
+    rgb(0 0 0 / 0.35) calc(var(--fade-end) - var(--fade-size) * 0.4),
+    rgb(0 0 0 / 0.1) calc(var(--fade-end) - var(--fade-size) * 0.2),
+    transparent var(--fade-end)
   );
 }
 /* The update pills, centred over the list just above the foot row: gliding up as they fade in, down as they leave. */
