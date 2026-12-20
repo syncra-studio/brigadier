@@ -11,7 +11,7 @@ import { openAddProject } from "../projects/store";
 import { newNote } from "../notes/route";
 import { openSettings } from "../settings/shell";
 import { keysOf } from "../shortcuts";
-import { AwakeButton, UsageButton } from "./foot-menus";
+import { StatusButton } from "./foot-menus";
 import { ITEM_MS, UpdatePills, useUpdates } from "./updates";
 import { NewFolderItem } from "./folders";
 import { spaceHere } from "./here";
@@ -125,8 +125,7 @@ export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace
         <FootButton tip="Settings" shortcut={keysOf("settings")[0]} onClick={() => openSettings()}>
           <Settings />
         </FootButton>
-        <AwakeButton />
-        <UsageButton />
+        <StatusButton />
         <UpdatePills updates={updates} />
         <span className="sidebar-foot-room min-w-0 flex-1" />
         <PlusMenu space={space} hidden={fresh} onNewSpace={onNewSpace} />
