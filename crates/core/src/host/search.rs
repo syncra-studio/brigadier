@@ -43,14 +43,37 @@ pub fn kept_search(dir: &Path, query: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Whether a search nobody is waiting for waits: an account the page reads as has little left to spend.
-pub fn search_waits() -> bool {
+/// Apply background limits only to sources this folder would read.
+pub fn search_waits(
+    query: &str,
+    account: Option<&str>,
+    limited: &std::collections::HashSet<String>,
+) -> bool {
+    use super::query::{RepoFilter, parse, repo_filters_for_host};
+    let repos = parse(query).repos;
+    let needs = |host: &str| repo_filters_for_host(&repos, host) != RepoFilter::NoneMatch;
+    if limited.iter().any(|host| needs(host)) {
+        return true;
+    }
+    let host = super::github::HOST;
+    if !needs(host) {
+        return false;
+    }
+    let selected = match account {
+        Some(raw) => match super::sources::github_login_for(raw, host) {
+            Some(login) => Some(login),
+            None => return false,
+        },
+        None => None,
+    };
     let home = Repo {
         kind: Kind::GitHub,
-        host: "github.com".into(),
+        host: host.into(),
         path: String::new(),
     };
-    (accounts::logins(&accounts::GH, &home.host).iter())
+    accounts::logins(&accounts::GH, host)
+        .iter()
+        .filter(|login| selected.is_none_or(|pick| pick.eq_ignore_ascii_case(login)))
         .any(|login| super::cache::waits(&home, Some(login)))
 }
 

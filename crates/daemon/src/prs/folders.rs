@@ -63,87 +63,6 @@ fn live_pr_folders_on(data: &Path) -> bool {
         .unwrap_or(true)
 }
 
-fn unquote(s: &str) -> &str {
-    s.strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
-        .unwrap_or(s)
-}
-
-fn tokenize(input: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quote = None;
-    for ch in input.chars() {
-        match (quote, ch) {
-            (Some(q), c) if c == q => {
-                quote = None;
-                cur.push(c);
-            }
-            (Some(_), c) => cur.push(c),
-            (None, '"' | '\'') => {
-                quote = Some(ch);
-                cur.push(ch);
-            }
-            (None, c) if c.is_whitespace() => {
-                if !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-            }
-            (None, c) => cur.push(c),
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// Whether `query` (searched as `account`) will contact `host`, matching `host::query`'s `repo:`
-/// filtering so one forge's rate limit only backs off later queries that need that source.
-fn query_needs_host(query: &str, account: Option<&str>, host: &str) -> bool {
-    if host.is_empty() {
-        return true;
-    }
-    let host = host.to_ascii_lowercase();
-    if let Some(acc) = account {
-        let acc_lc = acc.to_ascii_lowercase();
-        if acc_lc.starts_with("github:") && host != "github.com" {
-            return false;
-        }
-        if acc_lc.starts_with("gitlab:") && (host == "github.com" || host == "bitbucket.org") {
-            return false;
-        }
-        if acc_lc.starts_with("bitbucket:") && (host == "github.com" || host == "gitlab.com") {
-            return false;
-        }
-    }
-    let mut saw_repo = false;
-    let mut matched = false;
-    for tok in tokenize(query) {
-        if let Some((k, v)) = tok.split_once(':')
-            && k.eq_ignore_ascii_case("repo")
-        {
-            let val = unquote(v).trim_matches('/');
-            if let Some((h, rest)) = val.split_once('/')
-                && !h.is_empty()
-                && !rest.is_empty()
-            {
-                saw_repo = true;
-                let repo_host = if (h.contains('.') || h.contains(':')) && rest.contains('/') {
-                    h
-                } else {
-                    "github.com"
-                };
-                if repo_host.eq_ignore_ascii_case(&host) {
-                    matched = true;
-                }
-            }
-        }
-    }
-    !saw_repo || matched
-}
-
 fn is_fresh(kept: &serde_json::Value, now: u64, fresh_ms: u64) -> bool {
     kept["error"].is_null()
         && kept["okAt"]
@@ -295,26 +214,18 @@ fn refresh(data: &Path, state: &Shared) -> std::io::Result<()> {
             if !has_subs(state) {
                 return Ok(());
             }
-            if host::search_waits() && query_needs_host(&query, pr.account.as_deref(), "github.com")
-            {
-                continue;
-            }
-            if limited_hosts
-                .iter()
-                .any(|host| query_needs_host(&query, pr.account.as_deref(), host))
-            {
+            if host::search_waits(&query, pr.account.as_deref(), &limited_hosts) {
                 continue;
             }
             // Search one query at a time so one query's partial error never attaches to another folder.
             let found = pr.search(&[query.as_str()], None)?;
             if let Some(entry) = found.first()
                 && entry["authIssue"]["kind"] == "rate_limited"
-            {
-                let host = entry["authIssue"]["host"]
+                && let Some(host) = entry["authIssue"]["host"]
                     .as_str()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                limited_hosts.insert(host);
+                    .filter(|h| !h.is_empty())
+            {
+                limited_hosts.insert(host.to_ascii_lowercase());
             }
         }
     }
