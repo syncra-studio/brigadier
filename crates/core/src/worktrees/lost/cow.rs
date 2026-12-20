@@ -281,6 +281,26 @@ fn clone_windows_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// After `target` is cloned from `src`, its source mtimes into `dst` when both are on one HEAD:
+/// all but the files either changed, and the folders holding them, so Cargo rebuilds only what
+/// differs even beside a lead with edits. `max_dst_mtime` as `sync_source_mtimes` takes it.
+pub(super) fn sync_built(
+    src: &Path,
+    dst: &Path,
+    max_dst_mtime: Option<std::time::SystemTime>,
+) -> io::Result<()> {
+    if super::git(src, &["rev-parse", "HEAD"])? != super::git(dst, &["rev-parse", "HEAD"])? {
+        return Ok(());
+    }
+    let changed = |d: &Path| super::git(d, &["diff", "--name-only", "--no-renames", "-z", "HEAD"]);
+    let (a, b) = (changed(src)?, changed(dst)?);
+    let skip: Vec<&Path> = (a.split('\0').chain(b.split('\0')))
+        .filter(|p| !p.is_empty())
+        .map(Path::new)
+        .collect();
+    sync_except(src, dst, max_dst_mtime, &skip)
+}
+
 /// Copies tracked source file and parent directory mtimes from `src` to `dst` so Cargo/build
 /// tools reuse CoW-cloned `target/` artifacts instead of recompiling workspace crates. When
 /// `max_dst_mtime` is set (background seeding beside a live agent), skips any file whose size
@@ -290,6 +310,16 @@ pub(super) fn sync_source_mtimes(
     dst: &Path,
     max_dst_mtime: Option<std::time::SystemTime>,
 ) -> io::Result<()> {
+    sync_except(src, dst, max_dst_mtime, &[])
+}
+
+/// `sync_source_mtimes` but for the paths in `skip` and the folders holding them.
+fn sync_except(
+    src: &Path,
+    dst: &Path,
+    max_dst_mtime: Option<std::time::SystemTime>,
+    skip: &[&Path],
+) -> io::Result<()> {
     use std::collections::BTreeSet;
     let files = super::git(src, &["ls-files", "-z"])?;
     let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
@@ -297,7 +327,7 @@ pub(super) fn sync_source_mtimes(
     for rel in files
         .iter()
         .chain(&dirs)
-        .filter(|r| !r.as_os_str().is_empty())
+        .filter(|r| !r.as_os_str().is_empty() && !skip.iter().any(|s| s.starts_with(r)))
     {
         let (from, to) = (src.join(rel), dst.join(rel));
         let Ok(src_meta) = fs::symlink_metadata(&from) else {

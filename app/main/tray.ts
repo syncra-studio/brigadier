@@ -137,8 +137,6 @@ export function serveTray(): void {
     void askQuit();
   });
   powerMonitor.on("shutdown", allowQuit);
-  // A source run that another worktree's `pnpm dev-app` replaces stops nothing (daemon.ts).
-  if (!app.isPackaged) process.prependListener("SIGUSR2", allowQuit);
   const watch = (target: Session) =>
     target.on("will-download", (_event, item) => {
       downloads.add(item);

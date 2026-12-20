@@ -50,6 +50,10 @@ pub const LINE: &str = include_str!("agent-line.txt");
 
 pub use crate::standing::{COMMITS, HELP, LEAD, lead_only, standing};
 
+mod limits;
+use limits::bounded;
+pub use limits::{lower, within};
+
 /// The grant for this launch (proposed lifecycle): one token per owner generation, the host that
 /// holds the session. The first launch under a new host replaces the token of the host before it,
 /// so a launch never revokes a live holder's (the old app's #555), a stale holder loses it, and
@@ -390,6 +394,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     vars.extend(windows);
     vars.extend(crate::ports::env(&spec.dir));
     vars.extend(browser_shim(spec).map(|shim| ("BROWSER".into(), shim)));
+    vars.extend(bounded(spec));
     Some((me.parent()?.display().to_string(), vars))
 }
 

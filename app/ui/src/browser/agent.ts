@@ -7,11 +7,11 @@ import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
-import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
+import { addUnseen, closeUnseen, loaded, promoteUnseen, settled, shownPage, START_MS, typing, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
-import { onProfileChanged } from "./profiles";
+import { onProfileChanged, pinTab } from "./profiles";
 import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -188,15 +188,17 @@ const browserTabs = (owner: string) => tabsOf(owner).tabs.filter((tab) => tab.ki
 
 async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
-  if (op.op === "open" && op.hidden) return openUnseen(op, owner, driver, label);
+  // A worker's open goes on in the tab it was given (or held at its pause), else offscreen.
+  const shown = !op.new && !op.named && typeof op.subprofile !== "string" && browserTabs(owner).some((tab) => tab.driver === driver && !tab.given);
+  if (op.op === "open" && op.hidden && !shown) return openUnseen(op, owner, driver, label);
   if (op.op === "open") {
     // Explicit --tab always targets that tab; --subprofile always opens a fresh isolated tab.
     const wantSub = typeof op.subprofile === "string";
     if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
     const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
     if (pausedMine) return { result: "paused", tab: pausedMine.id };
-    // `anew` (hub.rs): only its own tab, loaded again, or a new one.
-    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
+    // `anew` (hub.rs): only its own tab, loaded again, or a new one. A worker never takes another worker's tab; the lead may.
+    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
     const current = there || op.new || wantSub ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
@@ -228,7 +230,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const id = tabOf(String(op.tab)), unseen = unseenBy(id) === driver;
   const tab: Pick<Tab, "id" | "driver" | "given" | "target"> | undefined = unseen ? { id, driver } : browserTabs(owner).find((each) => each.id === id);
   if (!tab) return failed(`There is no tab ${op.tab} in this session now: open one with \`brigadier browser open <url>\`.`);
-  if (unseen && (op.op === "show" || op.op === "ask")) return failed("Your page has no tab: it's yours alone to look at, so it can't be shown or handed to the user.");
+  if (unseen && op.op === "show") return failed("Your page has no tab, so it can't be shown: `ask` hands it to the user.");
+  if (unseen && op.op === "ask") promoteUnseen(id, false);
   if (unseen && op.op === "close") {
     closeUnseen(id);
     return { result: "closed", tab: id };
@@ -253,7 +256,9 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const users = tab.driver !== driver;
   if (users && !READ_ONLY.has(op.op))
     return failed(tab.driver
-      ? `Tab ${tab.id} was opened by another agent: you may read it. To work in it, \`brigadier browser open\` its address; that goes on in this tab.`
+      ? driver !== owner
+        ? `Tab ${tab.id} was opened by another agent: you may read it. Open your own with \`brigadier browser open <url>\`.`
+        : `Tab ${tab.id} was opened by another agent: you may read it. To work in it, \`brigadier browser open\` its address; that goes on in this tab.`
       : `Tab ${tab.id} is the user's: you may read it, not click, type, navigate or close it. Open your own with \`brigadier browser open <url>\`.`);
   if (devToolsOpen(tab.id) && op.op !== "events") return failed(DEVTOOLS_OPEN);
   // The user took it over: nothing is done until they press Continue.
@@ -282,12 +287,14 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
 /** `open` for an agent whose pages get no tab: in its own page, else (or with `--new`) a new one, never in a strip. */
 async function openUnseen(op: Op, owner: string, driver: string, label: string): Promise<Result> {
   // A page named with --tab is that one, or the call fails on it; never another.
-  const current = op.new ? undefined : op.named || unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
+  // A sub-profile's open is a new page, as a tab's (perform's `wantSub`).
+  const current = op.named ? tabOf(String(op.tab)) : op.new || typeof op.subprofile === "string" ? undefined : unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
   if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
   const tab = `t-${newId()}`;
-  addUnseen(tab, driver);
+  const sub = typeof op.subprofile === "string" ? op.subprofile : undefined, profile = sub ? undefined : await pinTab(owner, tab);
+  addUnseen(tab, { driver, owner, url: op.url, profile });
   try {
-    await openPage(owner, tab, op.url, backgroundBounds());
+    await openPage(owner, tab, op.url, backgroundBounds(), false, sub ?? profile);
     await loaded(tab);
     return await page(tab, owner, driver);
   } catch (error) {
@@ -342,7 +349,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     case "click":
     case "type":
     case "press": {
-      const before = idsNow(owner);
+      const before = idsNow(owner, driver);
       const waited = waitFrom(tab);
       const started = Date.now();
       const ask = (yes: { url: string; for?: string[]; covered?: boolean } | null) => agentRun(tab, {
@@ -377,12 +384,12 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       }
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
-      const opened = [...idsNow(owner)].some((id) => !before.has(id));
+      const opened = [...idsNow(owner, driver)].some((id) => !before.has(id));
       const input = answer as { sentAt?: number; delayed?: boolean } | null;
       const key = String(op.key ?? "");
       const delayed = op.op === "press" ? [...key].length === 1 || ["Enter", "Space", "Backspace", "Delete"].includes(key) : input?.delayed !== false;
       const left = await settled(tab, input?.sentAt ?? started, delayed && !opened);
-      const after = withDialogs(await withPopups(await page(left, owner, driver), owner, before), answer);
+      const after = withDialogs(await withPopups(await page(left, owner, driver), owner, driver, before), answer);
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }
     case "eval": {
@@ -408,9 +415,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     case "ask": {
       // The tab is the user's until Done; surface it unless the user is actively typing in an input.
       pausedFor(tab, { kind: "ask", what: String(op.what), site: "", key: `ask:${Date.now()}` });
-      const focused = document.activeElement;
-      const typing = focused instanceof HTMLElement && (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable);
-      if (!typing) selectTab(owner, tab);
+      if (!typing()) selectTab(owner, tab);
       return { result: "asked", tab };
     }
     case "resize":
@@ -463,8 +468,8 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
  * stops there: another's read of it leaves the tab as it is.
  */
 async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result | null; vaultSite?: string }> {
-  const tab = tabOf(id);
-  if (driverOf(tab)?.driver !== driver) return { stopped: null };
+  const tab = tabOf(id), hidden = unseenBy(tab) === driver;
+  if (!hidden && driverOf(tab)?.driver !== driver) return { stopped: null };
   let stop: SignInStop | undefined = askedOf(tab);
   if (!stop && !isPaused(tab)) {
     const found = await signInStopOf(id);
@@ -472,7 +477,10 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
       if (!isWindow(id)) signInCleared(tab);
     } else if (!isWindow(id) && (await canVaultSignIn(found))) {
       return { stopped: null, vaultSite: found.site };
-    } else if (!goesOn(tab, found) && stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
+    } else if (!goesOn(tab, found, driver)) {
+      if (hidden) promoteUnseen(tab, false);
+      if (stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
+    }
   }
   if (!stop) return { stopped: null };
   // A window that closed meanwhile leaves its tab.

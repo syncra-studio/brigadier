@@ -207,20 +207,37 @@ export type Worker = {
   repos?: string[];
   /** Rust's line under its name in the list, finished or not [D384]. */
   note?: string;
+  /** Its branch and merge as Rust's row has them. */
+  branch?: string;
+  base?: string;
+  commits?: number;
+  dirty?: number;
+  merge?: WorkerRow["merge"];
+  mergeNote?: string;
+  files?: string[];
+  overlaps?: WorkerRow["overlaps"];
 };
 
 type WorkerListRow = Pick<Row, "id" | "title" | "state" | "updated" | "backend"> & { worker: WorkerRow };
 
-/** A worker's list row as a worker; `nowOf`, its newest call in words, where the app has them. */
-export const asWorker = (row: WorkerListRow, nowOf?: (now: NonNullable<WorkerRow["now"]>) => string): Worker => ({
+/**
+ * The old strip's words for a call: a command reads by what the agent said it does, as its thread row [D214]; one
+ * with no description and shell bits, "Running a command" (its D195).
+ */
+export const nowWords = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>) =>
+  step === "run" && description ? `${VERBS.run[0]}: ${description}` : step === "run" && /[;&|<>`$(]/.test(input) ? "Running a command" : `${VERBS[step][0]} ${toolObject(step, name, input)}`;
+
+/** A worker's list row as a worker; `nowOf`, its newest call in words. */
+export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   id: row.id,
   name: row.title,
   kind: row.worker.kind,
   state: row.state,
   word: row.worker.word,
   startedAt: row.worker.started,
-  // When it last said anything: its last turn's end, else its row's last change (a paused one).
-  lastAt: row.worker.ended ?? row.updated,
+  // When it last said anything: its last turn's end, else its row's last change (a paused one); a finished one's
+  // row changes later on don't move it, so its "4m ago" never ticks off its row.
+  lastAt: row.worker.ended ?? (row.worker.kind === "paused" || !finished(row.worker) ? row.updated : undefined),
   heardAt: row.updated,
   backend: row.backend,
   model: row.worker.model,
@@ -235,24 +252,33 @@ export const asWorker = (row: WorkerListRow, nowOf?: (now: NonNullable<WorkerRow
   removed: row.worker.removed ?? undefined,
   repos: row.worker.repos,
   note: row.worker.note ?? undefined,
+  branch: row.worker.branch ?? undefined,
+  base: row.worker.base ?? undefined,
+  commits: row.worker.commits ?? undefined,
+  dirty: row.worker.dirty ?? undefined,
+  merge: row.worker.merge,
+  mergeNote: row.worker.mergeNote ?? undefined,
+  files: row.worker.files,
+  overlaps: row.worker.overlaps,
   // While its review runs, that is what it does [D60].
-  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now && nowOf ? nowOf(row.worker.now) : undefined,
+  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : undefined,
 });
 
 const isWorker = <R extends { worker?: WorkerRow | null }>(row: R): row is R & { worker: WorkerRow } => Boolean(row.worker);
 
 /** Session `parent`'s own workers, reviewers included, oldest first. */
-export const workersOf = (rows: readonly (Omit<WorkerListRow, "worker"> & { worker?: WorkerRow | null })[], parent: string, nowOf?: (now: NonNullable<WorkerRow["now"]>) => string) =>
+export const workersOf = (rows: readonly (Omit<WorkerListRow, "worker"> & { worker?: WorkerRow | null })[], parent: string, nowOf = nowWords) =>
   rows.filter(isWorker).filter((row) => row.worker.parent === parent).map((row) => asWorker(row, nowOf)).sort((a, b) => a.startedAt - b.startedAt);
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
 export function familyOf<R extends { id: string; worker?: WorkerRow | null }>(rows: readonly R[], id: string): (R & { worker: WorkerRow })[] {
-  const workers = rows.filter(isWorker);
+  const children = new Map<string, (R & { worker: WorkerRow })[]>();
+  for (const row of rows.filter(isWorker)) children.get(row.worker.parent)?.push(row) ?? children.set(row.worker.parent, [row]);
   const under = new Set([id]);
-  // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn.
-  for (const parent of under) for (const row of workers) if (row.worker.parent === parent) under.add(row.id);
-  under.delete(id);
-  return workers.filter((row) => under.has(row.id)).sort((a, b) => a.worker.started - b.worker.started);
+  const family: (R & { worker: WorkerRow })[] = [];
+  // A Set's own loop reaches the ones added as it goes: each worker's own workers in turn, each once.
+  for (const parent of under) for (const row of children.get(parent) ?? []) if (!under.has(row.id)) (under.add(row.id), family.push(row));
+  return family.sort((a, b) => a.worker.started - b.worker.started);
 }
 
 /** Worker `id`'s reviewers, oldest first: Rust's `reviews` on each reviewer's row names whose it is [D48]. */

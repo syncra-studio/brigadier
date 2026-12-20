@@ -159,6 +159,12 @@ pub(crate) fn ours(
             .filter(|l| (!held || *l == "ask") && a.can().levels.contains(l))
             .or_else(|| models::default_level(a, held, &settings::get(data, "default_level")))
             .map(String::from);
+        // Never wider than its lead's, whatever this agent's own default is: a lead with none set
+        // runs at its agent's first, as its sends do.
+        let cap = (parent.level.as_deref()).or_else(|| {
+            adapters::get(&parent.backend).and_then(|l| l.can().levels.first().copied())
+        });
+        let level = core::agent::within(level, cap, a.can().levels);
         // Every review takes Brigadier's brief, whose form its findings are read in.
         let mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
         let brief = routing::brief_of(&p.ran, brief);
@@ -314,26 +320,14 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
     let family = family_lock(data, &r.root)?;
     // Never wider than its lead is now, a start racing the lead's change included.
-    let rank = |l: &Option<String>| {
-        l.as_deref()
-            .and_then(|l| ["ask", "auto", "full"].iter().position(|x| *x == l))
-    };
+    let levels = adapters::get(&r.backend).map_or(&[][..], |a| a.can().levels);
     let level = record(data, pid, &r.wid).map_or_else(|| r.level.clone(), |n| n.level);
-    let lead = core::load(data, pid)?.level;
-    let level = match (rank(&level), rank(&lead)) {
-        (Some(w), Some(l)) if l < w => lead,
-        _ => level,
-    };
+    let level = core::agent::within(level, core::load(data, pid)?.level.as_deref(), levels);
     // A reviewer never runs wider than the code's or the plan's author (D150, proposed).
     let author = (r.review["of"].as_str()).filter(|o| *o != "session");
     let author = author.or(r.review["plan_of"].as_str());
-    let author = author
-        .and_then(|o| core::load(data, o).ok())
-        .and_then(|s| s.level);
-    let level = match (rank(&level), rank(&author)) {
-        (Some(w), Some(a)) if a < w => author,
-        _ => level,
-    };
+    let author = (author.and_then(|o| core::load(data, o).ok())).and_then(|s| s.level);
+    let level = core::agent::within(level, author.as_deref(), levels);
     let spec = match dir.join("session.json").exists() {
         true => core::load(data, &r.wid)?,
         false => core::create(
@@ -407,6 +401,8 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("Its project is gone or being removed."))?;
             // Its record counts for Remove from here; its git runs outside the lock, as a start's.
             drop(lock);
+            // A few checkouts and build clones at a time, however many workers start at once.
+            let _gate = core::worktrees::gate::hold();
             super::asks::worktree(data, pid, r, &spec, &project)?;
             branch = core::worktrees::branch(&dir)?;
             // A reviewer starts from its author's finished build on the same snapshot, else its own.
@@ -425,6 +421,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         None => fs::create_dir_all(&cwd)?,
     }
     owner::ensure(data, &spec)?;
+    core::agent::lower(&dir);
     // Its row out of quota: it waits on the user's call, its brief unsent [D2028].
     if !r.hold.is_null() {
         return crate::routing::ask(data, &r.wid, &r.hold);

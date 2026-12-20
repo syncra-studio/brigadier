@@ -6,8 +6,19 @@
 use super::{State, emit, write_rpc};
 use crate::adapters::{claude, guard, s, unwrap_shell};
 use serde_json::{Value, json};
+use std::path::Path;
+use std::time::{Duration, Instant};
 
-pub(super) fn handle_request(st: &mut State, v: Value) {
+/// The keys agy's tools name a command's folder by.
+const CWD: [&str; 5] = [
+    "Cwd",
+    "cwd",
+    "WorkingDirectory",
+    "working_dir",
+    "workingDir",
+];
+
+fn handle_request(st: &mut State, v: Value) {
     let method = s(&v, &["method"]);
     let rid = v["id"].clone();
     if method == "elicitation/create" {
@@ -59,7 +70,16 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         false => guard::device::refused(cmd, Some(&st.session_dir)),
     }
     .filter(|_| sims())
-    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten());
+    .or_else(|| (!cmd.is_empty()).then(|| guarded(cmd)).flatten())
+    .or_else(|| {
+        // A worker's destructive git, or a change to a worktree not its own: ACP's kind names a
+        // file's edit, delete or move.
+        let kind = tc["kind"].as_str().unwrap_or(tool);
+        let input =
+            json!({"tool_name": kind, "tool_input": tc["rawInput"], "locations": tc["locations"]});
+        let cwd = (CWD.iter()).find_map(|k| tc["rawInput"][k].as_str().filter(|c| !c.is_empty()));
+        guard::worker::refused(&input, cmd, Some(&st.session_dir), cwd.map(Path::new))
+    });
     if let Some(why) = why {
         emit("brigadier.denied", json!({}));
         st.held.push(json!({"type": "text", "text": why}));
@@ -99,9 +119,54 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
     );
 }
 
+/// A request, judged now; but a build waits, before it's judged, while its worktree's build output
+/// copies in [D56], as every other agent's shell hook makes it: on a thread of its own, so agy's
+/// other messages and a Stop go on. A Stop meanwhile answers it cancelled, and it's never judged.
+pub(super) fn request(state: &super::Shared, v: Value) {
+    let raw = &v["params"]["toolCall"]["rawInput"];
+    let cmd = raw["CommandLine"].as_str().or(raw["command"].as_str());
+    let mut st = state.lock().unwrap();
+    let builds =
+        v["method"] == "session/request_permission" && cmd.is_some_and(guard::steer::builds);
+    let dir = (builds && !st.session_dir.as_os_str().is_empty())
+        .then(|| {
+            st.session_dir
+                .ancestors()
+                .find(|d| crate::worktree_setup::copying(d))
+        })
+        .flatten()
+        .map(Path::to_path_buf);
+    let Some(dir) = dir else {
+        return handle_request(&mut st, v);
+    };
+    let key = rid_str(&v["id"]);
+    st.copy_waits.insert(key.clone(), v["id"].clone());
+    drop(st);
+    let state = state.clone();
+    std::thread::spawn(move || {
+        eprintln!("{}", crate::worktree_setup::COPYING);
+        let (from, waits) = (Instant::now(), || {
+            state.lock().unwrap().copy_waits.contains_key(&key)
+        });
+        while waits() && crate::worktree_setup::copying(&dir) && from.elapsed().as_secs() < 540 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let mut st = state.lock().unwrap();
+        if st.copy_waits.remove(&key).is_some() {
+            handle_request(&mut st, v);
+        }
+    });
+}
+
 /// Pending approvals or `interaction_*` questions dropped on Stop: agy hears each cancelled and its
-/// card closes.
+/// card closes; a build still waiting on its copy is cancelled unjudged.
 pub(super) fn cancel(st: &mut State) {
+    for (_, rid) in std::mem::take(&mut st.copy_waits) {
+        let _ = write_rpc(
+            st,
+            json!({"jsonrpc": "2.0", "id": rid, "result": {"outcome": {"outcome": "cancelled"}}}),
+        );
+    }
     for (_, (rid, id)) in std::mem::take(&mut st.awaiting) {
         let _ = write_rpc(
             st,

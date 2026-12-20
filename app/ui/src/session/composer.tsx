@@ -16,7 +16,7 @@ import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } fro
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
-import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
+import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useDecisions } from "./decisions";
 import { SessionLevel } from "./level";
 import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
@@ -63,7 +63,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const field = useRef<ComposerFieldHandle>(null);
   const model = useSessionModel(id, row, offline, worker);
   // An approval takes the composer's place [D199, D317].
-  const approval = useApprovalWaiting(id, source);
+  const waiting = useDecisions(id, source);
+  const approval = waiting.approvals.length > 0;
   const [initial] = useState(() => draftOf(id));
   const [empty, setEmpty] = useState(() => blank(initial?.parts ?? []));
   const [shell, setShell] = useState(() => !worker && isShell(initial?.parts ?? []));
@@ -411,10 +412,10 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
             onMove={move}
           />
-          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
+          <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
-      above={<SessionApprovals id={id} run={run} source={source} />}
+      above={<SessionApprovals id={id} run={run} waiting={waiting} />}
       // Kept while an approval has its place, so the draft and its caret stay.
       hidden={approval}
       shell={shell && !toWorker}

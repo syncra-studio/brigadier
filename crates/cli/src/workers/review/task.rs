@@ -208,14 +208,22 @@ pub(super) fn authors(spec: &core::Spec) -> Vec<Value> {
     let start = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
     let mut out = vec![start];
     let _ = core::read(&spec.dir, |i| {
-        if i["kind"] != "input" {
+        if i["kind"] != "input" || !i["control"].is_null() {
             return;
         }
         let agent = i["backend"]
             .as_str()
             .filter(|b| !b.is_empty())
             .unwrap_or(&spec.backend);
-        let a = json!({"agent": agent, "model": i["setup"]["model"].as_str().unwrap_or("")});
+        let model = i["setup"]["model"].as_str().unwrap_or("");
+        if model.is_empty() && out.iter().any(|x| x["agent"] == agent) {
+            return;
+        }
+        // A model named now stands for the start's unnamed one of the same agent.
+        if !model.is_empty() {
+            out.retain(|x| x["agent"] != agent || x["model"] != "");
+        }
+        let a = json!({"agent": agent, "model": model});
         if !out.contains(&a) {
             out.push(a);
         }

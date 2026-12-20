@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
@@ -6,13 +6,14 @@ import { forgetQuestions, type Given, type PendingQuestion, QuestionCard, standi
 import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
 import { RailItem, WaitingRow } from "../components/composer/rail";
-import { ask, threadSource, useDaemon } from "../daemon";
+import { ask, threadSource } from "../daemon";
+import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
 import type { Source } from "../thread/thread";
-import { useWorkers } from "../workers/live";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
 import { answering, approvalPrioritySort, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers } from "../../../shared/cards-state";
 import { NIGHT_WORDS } from "../../../shared/session/composer";
+import { familyOf } from "../../../shared/workers";
 import type { Runner } from "./composer";
 import { BrowserActivityRail } from "./browser-rail";
 import { saidDraft } from "./files";
@@ -122,44 +123,69 @@ export function answerWith(
   options?: { request?: string; onStale?: () => void },
 ): boolean {
   const question = openCards.get(session)?.question;
-  const takes = options?.request ? question?.id === options.request : question && standing(session, question).some((given) => given !== null);
+  // A worker's card is kept under the worker, as its files are.
+  const target = (question as Partial<FromWorker> | undefined)?.session ?? session;
+  const takes = options?.request ? question?.id === options.request : question && standing(target, question).some((given) => given !== null);
   if (!question || !takes) return false;
-  void send(run, session, { request: question, answers: withMessage(session, question, message) }, options?.onStale).then(
-    () => forgetCard(session, question),
+  void send(run, target, { request: question, answers: withMessage(target, question, message) }, options?.onStale, session).then(
+    () => forgetCard(target, question),
     (cause: Error) => onRefused?.(cause.message),
   );
   return true;
 }
 
-/** A worker's approval on its parent's card: the worker answers it. */
-type WorkerApproval = PendingApproval & { session: string };
+/** A worker's approval or question on its parent's cards: the worker answers it. */
+type FromWorker = { session: string };
+type WorkerApproval = PendingApproval & FromWorker;
+type WorkerQuestion = PendingQuestion & FromWorker & { agent: string };
+type Asked = { approvals: WorkerApproval[]; questions: WorkerQuestion[] };
+const NONE_ASKED: Asked = { approvals: [], questions: [] };
 
 /**
- * The approvals its workers wait on the user for (at Ask) [D126]: on the parent's own card, each naming its worker, as
- * the old app's. Rust's snapshot of each, asked again as its row changes.
+ * What its workers, theirs too, wait on the user for (at Ask, a question, a limit's hold) [D126]: on the parent's own
+ * cards, each naming its worker, as the old app's. Rust's snapshot of each, asked again only as that worker's row changes.
  */
-function useWorkerApprovals(owner: string): WorkerApproval[] {
-  const asking = useWorkers(owner).filter((worker) => worker.kind === "needsYou");
-  const rows = useDaemon().rows;
-  const key = asking.map((worker) => `${worker.id}:${rows?.find((row) => row.id === worker.id)?.updated}`).join(" ");
-  const [found, setFound] = useState<ReadonlyMap<string, WorkerApproval[]>>(new Map());
+function useWorkerAsks(owner: string): Asked {
+  const family = useFamilyRows(owner);
+  const asking = useMemo(() => familyOf(family, owner).filter((row) => row.worker.kind === "needsYou" || row.worker.kind === "limit"), [family, owner]);
+  const key = asking.map((row) => `${row.id}:${row.updated}`).join(" ");
+  const [found, setFound] = useState<ReadonlyMap<string, Asked>>(new Map());
+  // Each worker's row as last asked: an unchanged one isn't asked again; a failed peek, or a reconnect, asks again.
+  const asked = useRef(new Map<string, number>());
+  const online = useOnline();
+  // A failed peek tries again shortly: a waiting worker's row doesn't change to ask it again.
+  const [retry, setRetry] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    let live = true;
-    setFound((was) => new Map([...was].filter(([wid]) => asking.some((worker) => worker.id === wid))));
-    for (const worker of asking)
-      ask({ op: "peek", session: worker.id }, (reply) => {
-        const approvals: PendingApproval[] = reply.ok ? (reply.session.approvals ?? []) : [];
-        if (live) setFound((was) => new Map(was).set(worker.id, approvals.map((each) => ({ ...each, agent: worker.name, session: worker.id }))));
+    if (!online) return void asked.current.clear();
+    const now = new Set(asking.map((row) => row.id));
+    for (const id of asked.current.keys()) if (!now.has(id)) asked.current.delete(id);
+    setFound((was) => ([...was.keys()].every((id) => now.has(id)) ? was : new Map([...was].filter(([id]) => now.has(id)))));
+    for (const row of asking) {
+      if (asked.current.get(row.id) === row.updated) continue;
+      asked.current.set(row.id, row.updated);
+      const tag = { agent: row.title, session: row.id };
+      ask({ op: "peek", session: row.id }, (reply) => {
+        // A newer ask is on its way, or the worker no longer waits.
+        if (asked.current.get(row.id) !== row.updated) return;
+        // What it showed stays till a peek reads it again.
+        if (!reply.ok) return void (asked.current.delete(row.id), clearTimeout(timer.current), (timer.current = setTimeout(() => setRetry((n) => n + 1), 2000)));
+        const session: Pick<Session, "approvals" | "questions"> | null = reply.session;
+        const approvals = (session?.approvals ?? []).map((each) => ({ ...each, ...tag }));
+        const questions = (session?.questions ?? []).map((each) => ({ ...each, ...tag, title: each.title ? `${each.title} · ${row.title}` : row.title }));
+        setFound((was) => new Map(was).set(row.id, { approvals, questions }));
       });
-    return () => {
-      live = false;
-    };
-  }, [key]);
-  return [...found.values()].flat();
+    }
+  }, [key, online, retry]);
+  return useMemo(() => (found.size === 0 ? NONE_ASKED : { approvals: [...found.values()].flatMap((each) => each.approvals), questions: [...found.values()].flatMap((each) => each.questions) }), [found]);
 }
 
-/** What waits on the user in this session: Rust's lists without the answers on their way, plus refused stale ones, and its workers' approvals. */
-function useWaiting(id: string, source: Source) {
+/**
+ * What waits on the user in this session: Rust's lists without the answers on their way, plus refused stale ones, and
+ * its workers' approvals and questions. Once per composer: its cards take it from there.
+ */
+export function useDecisions(id: string, source: Source) {
   const shown = useSyncExternalStore(source.subscribe, source.get);
   // Its workers' answers too: those are kept under this session, whose card shows them.
   const all = useSyncExternalStore(subscribe, answering.get);
@@ -167,8 +193,11 @@ function useWaiting(id: string, source: Source) {
   const session = shown?.id === id ? shown : null;
   // Rust's own rows (the overlaid ones always show the answer): an entry goes once its row has moved on.
   const raw = (source as { raw?: () => Session | null }).raw?.() ?? threadSource.get();
-  const asked = useWorkerApprovals(id);
-  const workers = asked.filter((each) => mine?.get(each.id)?.error !== undefined || !mine?.has(each.id));
+  const fromWorkers = useWorkerAsks(id);
+  const asked = useMemo(() => [...fromWorkers.approvals, ...fromWorkers.questions], [fromWorkers]);
+  const workersAsked = useRef(new Set<string>());
+  // A worker's card answered goes at once; refused, it comes back with its error.
+  const open = (each: { id: string }) => mine?.get(each.id)?.error !== undefined || !mine?.has(each.id);
   useEffect(() => {
     if (raw?.id !== id) return;
     settleAnswers(raw, mine);
@@ -179,12 +208,16 @@ function useWaiting(id: string, source: Source) {
     const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...asked].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
     forgetReasons(id, keep);
     forgetQuestions(id, keep);
-  });
+    // A worker's question's draft is kept under the worker, as its card has it.
+    const workers = new Set(asked.map((each) => each.session));
+    for (const worker of new Set([...workersAsked.current, ...workers])) forgetQuestions(worker, keep);
+    workersAsked.current = workers;
+  }, [raw, mine, asked, id]);
   // Refused, and nothing waits on it any more (the turn ended, it was answered elsewhere): stale.
   const stale = staleAnswers(mine, new Set([...(session?.approvals ?? []), ...(session?.questions ?? []), ...asked].map((each) => each.id)));
   // A plan its review holds, or its agent revises, has nothing to answer: what can be answered (its reviewer's own ask) shows first [D395, D401].
-  const approvals: (PendingApproval | WorkerApproval)[] = approvalPrioritySort([...(session?.approvals ?? []), ...stale.flatMap((each) => ("items" in each.request ? [] : [each.request])), ...workers]);
-  const questions = [...(session?.questions ?? []), ...stale.flatMap((each) => ("items" in each.request ? [each.request] : []))];
+  const approvals: (PendingApproval | WorkerApproval)[] = approvalPrioritySort([...(session?.approvals ?? []), ...stale.flatMap((each) => ("items" in each.request ? [] : [each.request])), ...fromWorkers.approvals.filter(open)]);
+  const questions: (PendingQuestion | WorkerQuestion)[] = [...(session?.questions ?? []), ...stale.flatMap((each) => ("items" in each.request ? [each.request] : [])), ...fromWorkers.questions.filter(open)];
   return {
     approvals,
     questions,
@@ -199,8 +232,10 @@ function useWaiting(id: string, source: Source) {
  * to do instead [D192], Allow … for this session from Rust's grant structure [D65, D193], Allow once; nothing else
  * while one waits [D327]. A refusal's error is Rust's, kept with the answer.
  */
-export function SessionApprovals({ id, run, source }: { id: string; run: Runner; source: Source }) {
-  const { approvals, dismiss, error } = useWaiting(id, source);
+export type Decisions = ReturnType<typeof useDecisions>;
+
+export function SessionApprovals({ id, run, waiting }: { id: string; run: Runner; waiting: Decisions }) {
+  const { approvals, dismiss, error } = waiting;
   return (
     <ApprovalSlot
       session={id}
@@ -214,9 +249,6 @@ export function SessionApprovals({ id, run, source }: { id: string; run: Runner;
     />
   );
 }
-
-/** Whether an approval waits, so the composer gives it its place. */
-export const useApprovalWaiting = (id: string, source: Source) => useWaiting(id, source).approvals.length > 0;
 
 /**
  * The questions waiting, on the rail above the composer, one at a time, ‹ 1 of 2 › between them; Esc puts them aside
@@ -232,10 +264,10 @@ export function SessionQuestions(props: QuestionsProps) {
   );
 }
 
-type QuestionsProps = { id: string; run: Runner; source: Source; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
+type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
 
-function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
-  const { questions, error, dismiss } = useWaiting(id, source);
+function Questions({ id, run, waiting, night, ...takes }: QuestionsProps) {
+  const { questions, error, dismiss } = waiting;
   const [aside, setAside] = useState(false);
   // The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes.
   const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
@@ -250,6 +282,7 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
     return () => void openCards.delete(id);
   });
   if (!question) return null;
+  const target = "session" in question ? question.session : id;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
   // The other decisions waiting, a step away, under either card.
   const steps = questions.length > 1 && (
@@ -270,13 +303,13 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
     <RailItem variant="decision" label={night ? NIGHT_WORDS.beforeYouGo : WAITING_FOR_YOU}>
       <QuestionCard
         key={question.id}
-        session={id}
+        session={target}
         run={run}
         {...takes}
         question={question}
         error={error(question.id)}
         dismiss={dismiss(question.id)}
-        onAnswer={(answers) => send(run, id, { request: question, answers })}
+        onAnswer={(answers) => send(run, target, { request: question, answers }, undefined, id)}
         onDismiss={() => setAside(true)}
         footer={
           <>

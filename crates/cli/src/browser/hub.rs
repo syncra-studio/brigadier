@@ -281,10 +281,11 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
             Err(e) => return e,
         }
     }
-    // The agent that tries a night's result never goes on in a page another left open: that may be
-    // from before the last change.
-    if w.action == "open" && crate::overnight::tries(data, me) {
-        op["anew"] = true.into();
+    if w.action == "open" {
+        // A worker's pages open offscreen, no tab in its lead's strip, until it needs the user.
+        op["hidden"] = (me != owner).into();
+        // The agent that tries a night's result never goes on in a page another left open.
+        op["anew"] = crate::overnight::tries(data, me).into();
     }
     // `$BROWSER`'s open (core::agent's shim): a local page, and only while local links open here.
     if w.action == "open" && w.flags.contains("--dev-url") {
@@ -299,8 +300,7 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     let label = who(data, me);
     let tab = op["tab"].as_str().unwrap_or("").to_string();
     let key = asks::fingerprint(&op).map(|f| (me.to_string(), tab.clone(), f));
-    // Asked first, the call goes on once the user says yes; the page may have moved by then, and
-    // then it asks again.
+    // Asked first, the call goes on at the user's yes; if the page moved by then, it asks again.
     let mut next = None;
     // The user said yes on a card while this call waited: the agent hears it was asked.
     let mut asked = false;
