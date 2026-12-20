@@ -393,8 +393,8 @@ pub(super) fn execute_plans(plans: Vec<QueryPlan>) -> Result<(Value, Option<Stri
             .map(|job| run_fetch(job, &host_aborts))
             .collect()
     } else {
-        let slots: Mutex<Vec<Option<Result<Vec<Value>, String>>>> =
-            Mutex::new((0..jobs.len()).map(|_| None).collect());
+        type Slot = Option<Result<Vec<Value>, String>>;
+        let slots: Mutex<Vec<Slot>> = Mutex::new((0..jobs.len()).map(|_| None).collect());
         let cursor = AtomicUsize::new(0);
         let workers = jobs.len().min(MAX_CONCURRENT);
         thread::scope(|s| {

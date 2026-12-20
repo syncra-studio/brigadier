@@ -47,7 +47,8 @@ fn row_freshness(row: &Value, list_ok_at: Option<i64>) -> (Option<i64>, Option<i
 /// Deduplicates rows by full canonical PR identity (keeping the freshest read) and sorts open
 /// first, then newest updated, then by canonical identity.
 fn dedup_sort(items: impl IntoIterator<Item = (Value, Option<i64>)>) -> Vec<Value> {
-    let mut best: BTreeMap<String, ((Option<i64>, Option<i64>), Value)> = BTreeMap::new();
+    type Read = (Option<i64>, Option<i64>);
+    let mut best: BTreeMap<String, (Read, Value)> = BTreeMap::new();
     for (row, ok_at) in items {
         let id = row_id(&row);
         let fresh = row_freshness(&row, ok_at);

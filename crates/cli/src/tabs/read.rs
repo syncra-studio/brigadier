@@ -26,19 +26,20 @@ pub(super) fn read_persisting(data: &Path, id: &str) -> Tabs {
     let mut tabs: Tabs = crate::workers::read_json(&path).unwrap_or_default();
     if tabs.has_legacy_prs() {
         let resolved = tabs.pulls_to_pages(data, id);
-        if resolved && let Ok(_one) = super::lock(data, id) {
-            if let Some(mut locked) = crate::workers::read_json::<Tabs>(&path) {
-                let resolved = locked.pulls_to_pages(data, id);
-                normalize(&mut locked);
-                if resolved {
-                    locked.regroup(id);
-                    locked.rev += 1;
-                    if super::write(&path, &locked).is_err() {
-                        locked.rev -= 1;
-                    }
+        if resolved
+            && let Ok(_one) = super::lock(data, id)
+            && let Some(mut locked) = crate::workers::read_json::<Tabs>(&path)
+        {
+            let resolved = locked.pulls_to_pages(data, id);
+            normalize(&mut locked);
+            if resolved {
+                locked.regroup(id);
+                locked.rev += 1;
+                if super::write(&path, &locked).is_err() {
+                    locked.rev -= 1;
                 }
-                return locked;
             }
+            return locked;
         }
     }
     normalize(&mut tabs);

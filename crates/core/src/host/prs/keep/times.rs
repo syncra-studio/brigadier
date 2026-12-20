@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+type RowTimes = BTreeMap<(PathBuf, String), (u64, u64, u64)>;
+
 /// Per `(session_dir, canonical_row_ref)`: last kept `(row_at, checks_at)` fetch times (ms), and
 /// when a poll not yet kept began reading the row's checks.
-static ROW_FETCHED: Mutex<BTreeMap<(PathBuf, String), (u64, u64, u64)>> =
-    Mutex::new(BTreeMap::new());
+static ROW_FETCHED: Mutex<RowTimes> = Mutex::new(BTreeMap::new());
 /// Per session: the scope, branch and start time (ms) of its last successful whole read.
 static FULL_READ: Mutex<BTreeMap<PathBuf, (String, String, u64)>> = Mutex::new(BTreeMap::new());
 

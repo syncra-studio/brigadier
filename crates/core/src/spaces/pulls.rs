@@ -210,7 +210,7 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct PrefsPatch {
     filter: Option<PullFilter>,
@@ -221,19 +221,6 @@ struct PrefsPatch {
     project: Option<Option<String>>,
     #[serde(default, deserialize_with = "some_option")]
     account: Option<Option<String>>,
-}
-
-impl Default for PrefsPatch {
-    fn default() -> Self {
-        Self {
-            filter: None,
-            include_drafts: None,
-            states: None,
-            query: None,
-            project: None,
-            account: None,
-        }
-    }
 }
 
 impl Saved {
