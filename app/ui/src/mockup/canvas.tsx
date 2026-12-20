@@ -34,8 +34,8 @@ import { follow, worldRect } from "./motion";
 import { chainAt, type Spot } from "./page";
 import { PlayLayer } from "./play";
 
-/** Where the last fit put the camera: while it's still there, a new window size fits again. */
-let home: Cam | null = null;
+/** Where the last fit put each session's camera: while it's still there, a new window size fits again. */
+const homes = new Map<string, Cam>();
 /** Every frame in view, labels too, the directions not chosen as well; `pick`: the chosen one and its build, as Build this flies there. */
 export function fit(board: Board | null, animate = true, pick = false) {
   if (!board?.frames.length) return;
@@ -45,7 +45,8 @@ export function fit(board: Board | null, animate = true, pick = false) {
   const y = Math.min(...frames.map((f) => f.y)) - 60;
   const w = Math.max(...frames.map((f) => f.x + f.w)) - x;
   const h = Math.max(...frames.map((f) => f.y + f.h)) - y;
-  home = chosen ? camFor({ x, y, w, h }, 40, 1) : camFor({ x, y, w, h });
+  const home = chosen ? camFor({ x, y, w, h }, 40, 1) : camFor({ x, y, w, h });
+  homes.set(board.session, home);
   animateCam(home, animate ? (chosen ? 600 : 220) : 1);
 }
 function zoomTo100() {
@@ -233,6 +234,7 @@ function Canvas({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) return;
     const seen = new ResizeObserver(() => {
+      const home = homes.get(session);
       if (home && Math.hypot(cam.x - home.x, cam.y - home.y) < 1 && Math.abs(cam.z / home.z - 1) < 0.001) fit(boardOf(session), false);
     });
     seen.observe(stage.current!);
@@ -388,7 +390,7 @@ function Canvas({ active }: { active: boolean }) {
     if (tool === "comment") {
       if (!hit) return;
       const [x, y] = hit.at;
-      setView(session, { draft: { frame: hit.frame.id, x, y, el: null } });
+      setView(session, { compare: null, draft: { frame: hit.frame.id, x, y, el: null } });
       void chainOf(session, hit).then((chain) => {
         const el = chain.at(-1);
         const draft = viewOf(session).draft;

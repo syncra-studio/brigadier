@@ -112,7 +112,9 @@ pub(super) fn again(data: &Path, owner: &str, frame: &str, change: &str) {
 pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     let dir = core::session_dir(data, owner);
     let gone = board::update(&dir, |b| {
-        let a = (b.agent_mut(wid)).filter(|a| a.role == "designer").ok_or("")?;
+        let a = (b.agent_mut(wid))
+            .filter(|a| a.role == "designer" && a.state != "waiting")
+            .ok_or("")?;
         (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
         Ok(a.frame.clone())
     });
@@ -128,6 +130,7 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
         if let Some(f) = b.frame_mut(frame) {
             (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
         }
+        super::designed(b);
         Ok(())
     });
 }

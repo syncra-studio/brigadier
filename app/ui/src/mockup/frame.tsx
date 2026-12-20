@@ -9,7 +9,7 @@ import { Check, Play, Reload, Warning, X } from "../icons";
 import { showToast } from "../components/toast";
 import { act, wakePage } from "./acts";
 import { stageEl } from "./engine";
-import { agentOf, frameTag } from "../../../shared/board";
+import { agentOf, frameTag, pinState } from "../../../shared/board";
 import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
 import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "./page";
 
@@ -19,7 +19,7 @@ export const openPlay = (session: string, frame: string) => setView(session, { p
 export const closePlay = (session: string) => setView(session, { play: null });
 /** Whether a frame can be played right now: drawn to its end, its page or picture there. A direction not chosen plays too. */
 export const canPlay = (_board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
-  frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id];
+  frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id] && !frame.error;
 
 /** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
@@ -84,7 +84,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const selected = useView((view) => view.selection.some((chip) => chip.frame === id));
   if (!f) return null;
   const built = f.kind === "built";
-  const playable = f.state !== "drawing" && !!(f.url || f.shot) && !broken;
+  const playable = f.state !== "drawing" && !!(f.url || f.shot) && !broken && !f.error;
   return (
     <div
       data-frame={id}
@@ -103,8 +103,8 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
         <div className="frame-fail">
           <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
             <Warning className="size-5 text-destructive" />
-            <div className="text-sm font-medium">This direction stopped halfway</div>
-            <div className="text-xs text-quiet-foreground">The model stopped answering. What's drawn so far stays.</div>
+            <div className="text-sm font-medium">{f.step?.startsWith("Didn't start") ? "This direction didn't start" : f.step ? "This direction failed" : "This direction stopped halfway"}</div>
+            <div className="text-xs text-quiet-foreground">{f.step ? f.step.replace(/^Didn't start:\s*/, "") || f.step : "The model stopped answering. What's drawn so far stays."}</div>
             <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
               <Reload />
               Retry
@@ -124,7 +124,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
   const shipped = useBoard((board) => board?.phase === "shipped");
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
-  const broken = useView((view) => !!view.broken[f.id]);
+  const broken = useView((view) => !!view.broken[f.id]) || !!f.error;
   const gone = useView((view) => !!view.gone[f.id]);
   const [waking, setWaking] = useState(false);
   const wake = async () => {
@@ -213,11 +213,45 @@ const Anchor = ({ x, y, children }: { x: number; y: number; children: ReactNode 
     {children}
   </div>
 );
-const CommentPin = ({ pin }: { pin: BoardPin }) => (
-  <Anchor x={pin.x} y={pin.y}>
-    <div className={cx("comment-pin", pin.state === "done" && "pin-done", pin.state === "working" && "pin-working")}>{pin.state === "done" ? <Check className="size-3" /> : pin.n}</div>
-  </Anchor>
-);
+function CommentPin({ pin }: { pin: BoardPin }) {
+  const session = useSession();
+  const open = useView((view) => view.compare === pin.n);
+  return (
+    <Anchor x={pin.x} y={pin.y}>
+      <button
+        type="button"
+        aria-label={`Comment ${pin.n}`}
+        aria-expanded={open}
+        className={cx("comment-pin cursor-pointer", pin.state === "done" && "pin-done", pin.state === "working" && "pin-working")}
+        onClick={() => setView(session, { compare: open ? null : pin.n, draft: null })}
+      >
+        {pin.state === "done" ? <Check className="size-3" /> : pin.n}
+      </button>
+      {open && <CommentPop pin={pin} />}
+    </Anchor>
+  );
+}
+function CommentPop({ pin }: { pin: BoardPin }) {
+  const session = useSession();
+  const pop = usePopSide();
+  const state = pinState(pin);
+  return (
+    <div ref={pop} className="pin-pop glass">
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-sm">{pin.text}</span>
+        <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>
+          <X className="size-3.5" />
+        </button>
+      </div>
+      {(pin.el?.name || state) && (
+        <div className="flex items-center justify-between gap-2 text-xs text-quiet-foreground">
+          <span className="truncate">{pin.el?.name}</span>
+          {state && <span className={cx("shrink-0", pin.state === "done" && "text-success")}>{state}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** A pin's popover: near the canvas's right edge it opens to the pin's left, so it's never cut off. */
 function usePopSide() {

@@ -40,6 +40,7 @@ enum Then {
     Build(String, Vec<String>),
     Stop(Vec<String>),
     Retry(Vec<String>),
+    Again(String, String),
     End,
 }
 
@@ -102,8 +103,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
             }
             "pin" => {
+                if b.phase == "shipped" {
+                    return Err("The board is finished: comments are closed.".into());
+                }
                 let frame = frame_of(v)?;
-                b.frame(&frame).ok_or_else(gone)?;
+                let f = b.frame(&frame).ok_or_else(gone)?.clone();
                 let text = v["text"]
                     .as_str()
                     .map(str::trim)
@@ -119,8 +123,19 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     kind: "comment".into(),
                     state: "open".into(),
                 };
-                if let Some(a) = talk::live_on(b, &frame) {
-                    tell.push((vec![a], talk::comment(&pin)));
+                let words = talk::comment(&pin);
+                match talk::live_on(b, &frame) {
+                    Some(a) if a != b.session => {
+                        talk::redraw(b, &frame);
+                        tell.push((vec![a], words));
+                    }
+                    _ if talk::redraw(b, &frame) => {
+                        then = Then::Again(frame.clone(), words);
+                    }
+                    _ => {
+                        let said = format!("Comment {} on {}: {}", pin.n, f.name, pin.text);
+                        then = Then::Lead(said, words);
+                    }
                 }
                 b.pins.push(pin);
             }
@@ -224,7 +239,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     .map_err(io::Error::other)?;
     let (mut b, then) = changed;
     for (to, words) in tell {
-        talk::steer(data, &to, &words);
+        talk::steer_as(data, Some(session), &to, &words, None);
     }
     match then {
         Then::Build(line, stop) => {
@@ -242,6 +257,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
             b = board::read(&dir).unwrap_or(b);
         }
+        Then::Again(frame, words) => super::designers::again(data, session, &frame, &words),
         // The directions' pages are pictures from here on.
         Then::End => {
             std::thread::spawn(move || super::live::end(&dir));

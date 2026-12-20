@@ -43,8 +43,10 @@ export function attach(session: string, s: HTMLElement | null, w: HTMLElement | 
   return !kept && !flight;
 }
 export function detach(session: string) {
+  if (shown !== session) return;
   cams.set(session, { ...cam });
   stage = world = overlay = shown = null;
+  stopLoop();
 }
 export const stageEl = () => stage;
 export const overlayEl = () => overlay;
@@ -125,8 +127,10 @@ export const startMomentum = (vx: number, vy: number) => void (momentum = { vx, 
 export const stopMomentum = () => void (momentum = null);
 
 // ---------- the loop ----------
-let running = false;
+let frameId = 0;
 function loop(now: number) {
+  frameId = 0;
+  if (!shown) return;
   if (camAnim) {
     // A frame's own time can be before the start: below 0 the zoom runs off to nothing, and a page inside at no scale
     // at all has Chromium kill the window.
@@ -151,12 +155,16 @@ function loop(now: number) {
   put(world, { x: cam.x, y: cam.y, z: cam.z });
   put(stage, { x: cam.x, y: cam.y, z: cam.z });
   tickers.forEach((fn) => fn(now));
-  requestAnimationFrame(loop);
+  frameId = requestAnimationFrame(loop);
 }
 export function startLoop() {
-  if (running) return;
-  running = true;
-  requestAnimationFrame(loop);
+  if (frameId || !shown) return;
+  frameId = requestAnimationFrame(loop);
+}
+export function stopLoop() {
+  if (!frameId) return;
+  cancelAnimationFrame(frameId);
+  frameId = 0;
 }
 
 // ---------- agent cursors ----------
