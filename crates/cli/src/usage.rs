@@ -270,7 +270,7 @@ fn merge(entry: &mut Value, limits: &[Limit], at: u64, whole: bool) {
             (Some(k), Some(r)) if r > k + SLACK_MS => true,
             (Some(k), Some(r)) if r + SLACK_MS < k => false,
             (Some(_), None) => false,
-            (None, Some(_)) => true,
+            (None, Some(r)) => r > now,
             (None, None) => at >= w.at,
             // One period: the highest use read, as of the newest reading.
             (Some(_), Some(_)) => {
