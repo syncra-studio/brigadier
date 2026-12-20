@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) use copy::end_all;
 pub(crate) use pages::serves;
-pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 use pages::url;
+pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 
 pub const HELP: &str = "brigadier preview [--all] [--json]
 brigadier preview <name> [--restart] [--front] [--keychain] [--json] [-- <command>]
@@ -397,10 +397,20 @@ fn list(dir: &Path, every: bool) -> Value {
                 _ => format!("last `{}`", s("command")),
             };
             let used = share::holder_tag(&me, p);
-            format!("{}: {} · {at} · {}{used} · log: {}", s("name"), s("state"), s("owner"), s("log"))
+            format!(
+                "{}: {} · {at} · {}{used} · log: {}",
+                s("name"),
+                s("state"),
+                s("owner"),
+                s("log")
+            )
         })
         .collect();
-    let text = if lines.is_empty() { share::empty_list(dir, every) } else { lines.join("\n") };
+    let text = if lines.is_empty() {
+        share::empty_list(dir, every)
+    } else {
+        lines.join("\n")
+    };
     json!({"ok": true, "previews": previews, "text": text})
 }
 

@@ -158,7 +158,10 @@ pub(super) fn acquire(
 ) -> io::Result<Preview> {
     let shell = caller_shell();
     let mut args = vec!["preview".into(), "--acquire".into(), name.into()];
-    if core::fold(dir, true).ok().and_then(|f| f.fold.turn).is_none()
+    if core::fold(dir, true)
+        .ok()
+        .and_then(|f| f.fold.turn)
+        .is_none()
         && let Some((pid, start)) = shell
     {
         args.push("--shell".into());
@@ -330,22 +333,18 @@ pub(crate) fn holds_stale(data: &Path, wid: &str) -> bool {
         return false;
     };
     let at = core::background::tmp(&lead_dir).join("previews");
-    fs::read_dir(&at)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|e| {
-            let p = e.path();
-            if !p.extension().is_some_and(|x| x == "turn") {
-                return false;
-            }
-            let Some(name) = p.file_stem().and_then(|s| s.to_str()) else {
-                return false;
-            };
-            read_turn(&p).is_some_and(|t| {
-                t.holder == wid && !live_at(&at, name).is_some_and(|pr| alive(data, &pr, &t))
-            })
+    fs::read_dir(&at).into_iter().flatten().flatten().any(|e| {
+        let p = e.path();
+        if !p.extension().is_some_and(|x| x == "turn") {
+            return false;
+        }
+        let Some(name) = p.file_stem().and_then(|s| s.to_str()) else {
+            return false;
+        };
+        read_turn(&p).is_some_and(|t| {
+            t.holder == wid && !live_at(&at, name).is_some_and(|pr| alive(data, &pr, &t))
         })
+    })
 }
 
 /// Clears any turn file for `name` in `at` when the owner stops, restarts, or ends its preview.

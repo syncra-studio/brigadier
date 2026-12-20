@@ -167,8 +167,14 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
                 Some(s.to_string())
             }
             Some(Value::Null) => Some(String::new()),
-            Some(_) => return Err(format!("A job's instructions must be text: {name}'s aren't.")),
-            None => old.and_then(|o| o["instructions"].as_str()).map(String::from),
+            Some(_) => {
+                return Err(format!(
+                    "A job's instructions must be text: {name}'s aren't."
+                ));
+            }
+            None => old
+                .and_then(|o| o["instructions"].as_str())
+                .map(String::from),
         };
         let was_empty = old.is_some_and(|o| o["entries"].as_array().is_none_or(Vec::is_empty));
         if id != IMAGES_ID && entries.is_empty() && !was_empty {

@@ -6,8 +6,8 @@
 
 mod turn;
 
-pub(crate) use turn::{holds_stale, release_held, release_stale};
 pub(super) use turn::{active_holder, clear_turn, note_holder};
+pub(crate) use turn::{holds_stale, release_held, release_stale};
 
 use super::{Preview, all, group, id, read, url, valid_name};
 use brigadier_core as core;
@@ -89,7 +89,9 @@ fn exempt(data: &Path, dir: &Path, me: &str) -> bool {
 /// test copy rather than start its own.
 fn task_lead(dir: &Path) -> Option<(PathBuf, String)> {
     let data = dir.parent()?.parent()?;
-    (!exempt(data, dir, &id(dir))).then(|| lead_of(dir)).flatten()
+    (!exempt(data, dir, &id(dir)))
+        .then(|| lead_of(dir))
+        .flatten()
 }
 
 /// Handles `--release` and worker sharing/turn-taking before acquiring worktree or start locks.
@@ -236,7 +238,14 @@ fn use_lead(
             )));
         }
         let p = turn::acquire(data, dir, lead_dir, lead_id, name)?;
-        return Ok(Some(borrowed_answer(name, &p, lead_id, &id(dir), command, json)));
+        return Ok(Some(borrowed_answer(
+            name,
+            &p,
+            lead_id,
+            &id(dir),
+            command,
+            json,
+        )));
     }
     // Lead has no live preview under `name`. Any worker-owned record or data was already handled
     // before entering `use_lead`.
@@ -256,7 +265,11 @@ fn use_lead(
     if command.is_empty() {
         let mut v = json!({"ok": true, "name": name, "state": "not running", "lead": lead_id});
         if !others.is_empty() {
-            v["lead_previews"] = others.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().into();
+            v["lead_previews"] = others
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>()
+                .into();
         }
         if !json {
             let hint = match others.is_empty() {
@@ -327,9 +340,8 @@ fn borrowed_answer(
         "owner": lead_id, "holder": me, "command": p.command,
     });
     if !json {
-        let at = addr.unwrap_or_else(|| {
-            format!("Nothing of its own answers on port {} yet.", p.port)
-        });
+        let at =
+            addr.unwrap_or_else(|| format!("Nothing of its own answers on port {} yet.", p.port));
         let skipped = (!command.is_empty() && command != p.command)
             .then(|| format!("\nYour command was not run; reusing {lead_id}'s running {name}."))
             .unwrap_or_default();
@@ -354,7 +366,11 @@ pub(super) fn empty_list(dir: &Path, every: bool) -> String {
     }
     format!(
         "No previews {}. Start one: `brigadier preview <name> -- <command>`.",
-        if every { "anywhere" } else { "in this worktree" }
+        if every {
+            "anywhere"
+        } else {
+            "in this worktree"
+        }
     )
 }
 

@@ -447,7 +447,7 @@ pub(crate) fn after(
     let t = table(data, &groups);
     let rules = t["rules"].as_array().map_or(&[][..], Vec::as_slice);
     let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let job = jobs::by_id(all, "orchestrate")
+    let job = jobs::by_id(all, jobs::ORCHESTRATE_ID)
         .or_else(|| jobs::by_id(all, jobs::CODE_ID))
         .ok_or("Choose backup models for the lead in Settings › Routing.")?;
     let found: Vec<_> = job["entries"]

@@ -206,14 +206,18 @@ fn legacy_order(groups: &[Value], old_id: &str) -> (Vec<(String, String)>, Vec<(
         if a.seeds().is_empty()
             && let Some(e) = default_of(groups, Some(a.name()))
         {
-            let pair = (str_of(&e, "agent").to_string(), str_of(&e, "model").to_string());
+            let pair = (
+                str_of(&e, "agent").to_string(),
+                str_of(&e, "model").to_string(),
+            );
             if !unseeded.contains(&pair) {
                 unseeded.push(pair);
             }
         }
     }
     ranked.sort_by_key(|(rank, ai, _, _)| (*rank, *ai));
-    let mut shipped: Vec<(String, String)> = ranked.into_iter().map(|(_, _, a, m)| (a, m)).collect();
+    let mut shipped: Vec<(String, String)> =
+        ranked.into_iter().map(|(_, _, a, m)| (a, m)).collect();
     for pair in unseeded {
         if !shipped.contains(&pair) {
             shipped.push(pair.clone());
@@ -225,7 +229,10 @@ fn legacy_order(groups: &[Value], old_id: &str) -> (Vec<(String, String)>, Vec<(
     if shipped.is_empty()
         && let Some(e) = default_of(groups, None)
     {
-        let pair = (str_of(&e, "agent").to_string(), str_of(&e, "model").to_string());
+        let pair = (
+            str_of(&e, "agent").to_string(),
+            str_of(&e, "model").to_string(),
+        );
         shipped.push(pair.clone());
         by_adapter.push(pair);
     }
@@ -245,7 +252,12 @@ fn untouched_entries(job: &Value, old_id: &str, groups: &[Value], gen1: bool) ->
     }
     let pairs: Vec<(String, String)> = entries
         .iter()
-        .map(|e| (str_of(e, "agent").to_string(), str_of(e, "model").to_string()))
+        .map(|e| {
+            (
+                str_of(e, "agent").to_string(),
+                str_of(e, "model").to_string(),
+            )
+        })
         .collect();
     pairs == shipped || (gen1 && pairs == by_adapter)
 }
@@ -262,7 +274,10 @@ pub(in crate::routing) fn migrated_legacy(
         Some(_) => return None,
         None => {
             let name = ran["job"].as_str()?;
-            if all.iter().any(|j| str_of(j, "name").eq_ignore_ascii_case(name)) {
+            if all
+                .iter()
+                .any(|j| str_of(j, "name").eq_ignore_ascii_case(name))
+            {
                 return None;
             }
             match legacy_id(name).as_str() {

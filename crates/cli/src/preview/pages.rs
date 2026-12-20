@@ -84,8 +84,7 @@ pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
     super::share::lead_id(data, wid).is_some_and(|lead| {
         let lead_dir = brigadier_core::session_dir(data, &lead);
         all(data, &lead).iter().any(|(name, p)| {
-            super::share::active_holder(data, &lead_dir, name, p)
-                .is_some_and(|(h, _)| h == wid)
+            super::share::active_holder(data, &lead_dir, name, p).is_some_and(|(h, _)| h == wid)
                 && matches_port(p)
         })
     })

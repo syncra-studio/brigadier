@@ -32,7 +32,8 @@ pub(super) const DEBUG_FOR: &str = "Root-cause debugging, tracing, audits, codeb
 pub(super) const QUICK_NAME: &str = "Quick actions";
 pub(super) const QUICK_FOR: &str = "Driving the browser, simulators, and computer use, plus fast lookups, small edits, and simple checks.";
 pub(super) const ORCHESTRATE_NAME: &str = "Plan & orchestrate";
-pub(super) const ORCHESTRATE_FOR: &str = "Lead backup on usage limits, plus delegated planning, architecture, and complex coordination.";
+pub(super) const ORCHESTRATE_FOR: &str =
+    "Lead backup on usage limits, plus delegated planning, architecture, and complex coordination.";
 
 /// The default jobs `(id, name, for)`; entries come from each adapter's ranked seeds.
 const SEEDED: [(&str, &str, &str); 5] = [

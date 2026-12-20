@@ -239,7 +239,12 @@ pub(crate) fn plan(
                 after["gen1"] = true.into();
             }
         }
-        ("next", vec![j, ("job-after", after.to_string())], label, None)
+        (
+            "next",
+            vec![j, ("job-after", after.to_string())],
+            label,
+            None,
+        )
     } else {
         // The parent's words say how it failed; ours only that the ladder is done.
         let why = format!("No step up is left for {}: {failed}", head.title);
