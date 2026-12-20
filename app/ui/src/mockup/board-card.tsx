@@ -14,11 +14,12 @@ import { directions, frameName, useBoardOf } from "./board";
 
 /** The board's tab, brought to the front. */
 export const openBoard = (session: string) => void openTab(session, "mockups");
-const working = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working"));
+// A build the lead does itself has no agent of its own: its frame drawing is its work.
+const working = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working") || board?.frames.some((f) => f.kind === "built" && f.state === "drawing"));
 const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.find((a) => a.role === role);
 const built = (board: Board) => board.phase === "reviewing" || board.phase === "reviewed" || board.phase === "shipped";
 
-/** On the Mockups tab: a breathing dot while any of its agents works. */
+/** On the Mockups tab: a breathing dot while the board works. */
 export function BoardWorking({ session }: { session: string }) {
   const on = useBoardOf(session, working);
   return on ? <span className="board-working board-breathe ms-0.5 size-1.5 shrink-0 rounded-full" /> : null;
@@ -149,7 +150,7 @@ export function boardRow(board: Board | null): Worker | null {
     return { id: BOARD_ROW, name: "Designers", kind: "working", word: "Designing", now, startedAt: board.startedAt };
   }
   const reviewer = roleOf(board, "reviewer");
-  const now = reviewer?.state === "working" ? `Review: ${reviewer.line}` : (roleOf(board, "builder")?.line ?? "");
+  const now = reviewer?.state === "working" ? `Review: ${reviewer.line}` : roleOf(board, "builder")?.line || "Building";
   return { id: BOARD_ROW, name: `Build ${frameName(board, board.picked)}`, kind: "working", word: "Working", now, startedAt: board.startedAt };
 }
 
