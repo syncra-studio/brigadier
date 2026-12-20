@@ -430,7 +430,7 @@ pub(super) fn read_branch_and_touched(
     }
 
     let home = if chat { repo.at("") } else { repo.clone() };
-    let checked: Vec<(Value, Option<String>)> = thread::scope(|s| {
+    let checked: Vec<(Value, Option<String>, Option<u64>)> = thread::scope(|s| {
         let mut out = Vec::new();
         for chunk in raw_items.chunks(MAX_CONCURRENT) {
             let handles: Vec<_> = chunk
@@ -438,13 +438,16 @@ pub(super) fn read_branch_and_touched(
                 .map(|(target, mr)| {
                     let home = &home;
                     s.spawn(move || {
-                        let (checks, err) = if gl_state(mr) == "open" {
+                        // When this poll began reading the checks it got, for `keep_at`.
+                        let (checks, err, at) = if gl_state(mr) == "open" {
+                            let at = brigadier_frames::log::now_ms();
                             let read = checks::fetch_checks_for_mr(target, mr);
-                            (read.complete.then_some(read.items), read.error)
+                            let at = read.complete.then_some(at);
+                            (read.complete.then_some(read.items), read.error, at)
                         } else {
-                            (None, None)
+                            (None, None, None)
                         };
-                        (mark(row_from_gl(mr, checks.as_deref()), home), err)
+                        (mark(row_from_gl(mr, checks.as_deref()), home), err, at)
                     })
                 })
                 .collect();
@@ -456,7 +459,10 @@ pub(super) fn read_branch_and_touched(
         }
         out
     });
-    for (row, err) in checked {
+    for (row, err, checks_at) in checked {
+        if let Some(at) = checks_at {
+            pr.note_checks_read(&row, at);
+        }
         rows.push(row);
         if let Some(why) = err {
             missed.get_or_insert(why);
