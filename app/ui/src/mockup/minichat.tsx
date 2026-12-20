@@ -6,6 +6,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import { boardStatus, statusWorks, type BoardLevel } from "../../../shared/mockup";
 import { statusWords } from "../../../shared/board";
 import { Button } from "../components/button";
+import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, MenuRow } from "../components/menu";
@@ -27,6 +28,11 @@ const LEVEL_DETAIL = ["Only your components", "Your components plus new pieces i
 /** Over the frames once every direction is drawn: another round, as far from the user's design as they pick. */
 function NewRound() {
   const session = useSession();
+  const count = useBoard((board) => {
+    const dirs = board?.frames.filter((f) => f.kind === "direction") ?? [];
+    const latest = Math.max(1, ...dirs.map((f) => f.round ?? 1));
+    return dirs.filter((f) => Math.max(1, f.round ?? 1) === latest).length;
+  });
   // Shown drawing at once; Rust draws the round at the pick, or says why not and the board goes back.
   const round = (level: BoardLevel) => act(session, { verb: "level", level }, (b) => ({ ...b, level, phase: "designing" }));
   return (
@@ -39,7 +45,7 @@ function NewRound() {
         </DropdownMenuTrigger>
         <DropdownMenuContent side="bottom" align="center" className="w-80 max-w-available p-1.5">
           <DropdownMenuLabel variant="heading" className="pt-1 pb-1 text-xs! font-medium text-placeholder">
-            Three new directions, beside these
+            {count === 1 ? "One new direction, beside this" : `${count} new directions, beside these`}
           </DropdownMenuLabel>
           {EXPERIMENT.map((label, i) => (
             <DropdownMenuItem key={label} onClick={() => round(i as BoardLevel)}>
@@ -172,17 +178,26 @@ export function Minichat({ active }: { active: boolean }) {
     if (!active || folded || !board || !host || !bodySlot.current) return;
     return host(bodySlot.current);
   }, [active, folded, !board, host]);
-  // A press on the canvas outside the chat, its menus and the canvas's controls, closes the thread.
+  // A press on the canvas outside the chat, its menus and the canvas's controls, or Escape, closes the thread.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !active) return;
     const down = (e: PointerEvent) => {
       const at = e.target as Element;
       const el = box.current;
       if (el?.parentElement?.contains(at) && !el.contains(at) && !at.closest(".canvas-chrome")) setOpen(null);
     };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || box.current?.closest("[inert]") || document.querySelector(OVERLAYS)) return;
+      e.stopPropagation();
+      setOpen(null);
+    };
     addEventListener("pointerdown", down, true);
-    return () => removeEventListener("pointerdown", down, true);
-  }, [open]);
+    document.addEventListener("keydown", key);
+    return () => {
+      removeEventListener("pointerdown", down, true);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open, active]);
   // Its place written outside React, kept inside the canvas whenever it or the canvas changes size, and again when it
   // mounts afresh after the board was gone a moment. Open below, the bar's top stays where it was.
   useLayoutEffect(() => {
@@ -244,7 +259,7 @@ export function Minichat({ active }: { active: boolean }) {
               <TooltipTrigger
                 delay={300}
                 render={
-                  <button data-drag aria-label="Move the chat" onPointerDown={(e) => dragFrom(box.current, e, moved)} className="pointer-events-auto absolute start-0.5 top-1/2 z-10 flex h-9 w-6 -translate-y-1/2 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing">
+                  <button data-drag aria-label="Move the chat" onPointerDown={(e) => dragFrom(box.current, e, moved)} className="pointer-events-auto absolute start-2 bottom-10 z-10 flex h-9 w-6 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing">
                     <DragDots className="h-4 w-2.5" />
                   </button>
                 }
