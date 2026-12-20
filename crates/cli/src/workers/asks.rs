@@ -179,9 +179,10 @@ pub(crate) fn relay(
 }
 
 /// Tells worker `wid`'s parent once that its row is out and the user decides (`why`: "Quick's
-/// models are at their limit, resets 15:10"); the parent keeps working [D2028, D342].
+/// models are at their limit, resets 15:10"); the parent keeps working [D2028, D342]. A Mockups
+/// board's agent isn't told of: the board shows it waiting, and its row opens its card.
 pub(crate) fn told_held(data: &Path, wid: &str, id: &str, why: &str) -> io::Result<()> {
-    let Some(l) = link(data, wid) else {
+    let Some(l) = link(data, wid).filter(|l| !l.asked["board"].is_string()) else {
         return Ok(());
     };
     let text = format!(

@@ -76,22 +76,25 @@ export function header(board: Board): [string, string] {
   return [statusWords(status), reviewed ? reviewLine(board) : ""];
 }
 
-/** The board's row opened: its directions, or once one is picked the build and its review, each with its state. */
-export function boardLines(board: Board): { id: string; color?: string; name: string; word: string; failed: boolean }[] {
+/** The board's row opened: its directions, or once one is picked the build and its review, each with its state; `held`:
+ *  its agent's id while it waits at a usage limit, whose card the user answers in its own thread. */
+export function boardLines(board: Board): { id: string; color?: string; name: string; word: string; failed: boolean; held?: string }[] {
   if (!board.picked)
     return directions(board).map((f) => {
       const agent = agentOf(board, f.id);
-      return { id: f.id, color: agent?.color, name: f.name, word: agent?.state === "waiting" ? agent.line : FRAME_STATE[f.state], failed: f.state === "failed" };
+      return { id: f.id, color: agent?.color, name: f.name, word: agent?.state === "waiting" ? agent.line : FRAME_STATE[f.state], failed: f.state === "failed", held: heldId(agent) };
     });
   const built = board.frames.findLast((f) => f.kind === "built");
   const builder = roleOf(board, "builder");
   const reviewer = roleOf(board, "reviewer");
   // Building as `boardStatus` has it: a finding being fixed is the build at work again.
   const building = !built || built.state === "drawing" || builder?.state === "working" || board.pins.some((p) => p.kind === "finding" && p.state === "working");
-  const build = { id: "build", color: builder?.color, name: "Build", word: builder?.state === "waiting" ? builder.line : building ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed" };
-  const review = reviewer && { id: "review", color: reviewer.color, name: "Review", word: agentState(reviewer) ?? "Comparing", failed: reviewer.state === "failed" };
+  const build = { id: "build", color: builder?.color, name: "Build", word: builder?.state === "waiting" ? builder.line : building ? "Building" : FRAME_STATE[built.state], failed: built?.state === "failed", held: heldId(builder) };
+  const review = reviewer && { id: "review", color: reviewer.color, name: "Review", word: agentState(reviewer) ?? "Comparing", failed: reviewer.state === "failed", held: heldId(reviewer) };
   return review ? [build, review] : [build];
 }
+
+const heldId = (agent: BoardAgent | undefined) => (agent?.state === "waiting" ? agent.id : undefined);
 
 const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;
 /** A frame's tag: how far it strays from the project's design. */

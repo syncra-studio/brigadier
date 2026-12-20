@@ -59,6 +59,10 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let mut told: Vec<Value> = Vec::new();
     let mut fresh: Vec<String> = Vec::new();
     let heard = board::update(&dir, |b| {
+        // A finished board's agents are done: the lead alone hears it.
+        if b.phase == "shipped" {
+            return Err(String::new());
+        }
         for frame in frames {
             if told.iter().any(|t| t["frame"] == frame) {
                 continue;
@@ -76,7 +80,8 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
                     let Some(a) = b.agent_mut(&wid) else {
                         continue;
                     };
-                    if to.contains(&wid) {
+                    // One held at its limit stays waiting till its card is answered.
+                    if to.contains(&wid) && a.state != "waiting" {
                         (a.state, a.line) = ("working".into(), "Reading your message".into());
                     }
                     told.push(json!({"name": a.name, "frame": frame}));
@@ -128,6 +133,9 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
         "From the lead, for the user: {words}\n(Change your page for it now, then `brigadier mockup done`.)"
     );
     let (_, (ids, names, fresh)) = board::update(&dir, |b| {
+        if b.phase == "shipped" {
+            return Err("The board is finished: its agents are done.".to_string());
+        }
         let ids: Vec<String> = match to {
             "all" => designers(b),
             frame => (live_on(b, frame).into_iter())
@@ -147,7 +155,10 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
         let mut names = Vec::new();
         let mut frames = Vec::new();
         for a in b.agents.iter_mut().filter(|a| ids.contains(&a.id)) {
-            (a.state, a.line) = ("working".into(), "Reading your message".into());
+            // One held at its limit stays waiting till its card is answered.
+            if a.state != "waiting" {
+                (a.state, a.line) = ("working".into(), "Reading your message".into());
+            }
             names.push(a.name.clone());
             frames.push(a.frame.clone());
         }

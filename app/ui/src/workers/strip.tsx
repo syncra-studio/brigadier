@@ -63,8 +63,8 @@ export function RowTime({ worker, ago: since = false, className }: { worker: Wor
 /** The user's End for one worker while it works, waits or is paused: no confirm, its work stays on its branch. */
 function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
   const stop = useAction();
-  // The board's Stop ends its agents: only while they work, not while the board waits on the user.
-  if (!onHand(worker) || (worker.id === BOARD_ROW && worker.kind !== "working")) return null;
+  // The board's Stop ends its agents: only while they work or wait at a limit, not while the board waits on the user.
+  if (!onHand(worker) || (worker.id === BOARD_ROW && worker.kind !== "working" && worker.kind !== "limit")) return null;
   const review = reviewer(worker);
   return (
     <>

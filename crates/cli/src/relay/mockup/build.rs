@@ -298,6 +298,7 @@ pub(super) fn built(
     };
     let reply = crate::workers::ours(data, owner, &brief, &flags);
     let started = reply["id"].as_str().filter(|_| reply["ok"] == true);
+    let held = started.and_then(|wid| super::designers::held_at_start(data, owner, wid, &reply));
     let _ = board::update(&dir, |b| {
         match started {
             Some(wid) => {
@@ -306,6 +307,9 @@ pub(super) fn built(
                     .or(reply["agent"].as_str())
                     .unwrap_or("");
                 b.add_agent(wid, "reviewer", &fid, "Reviewer", model);
+                if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
+                    (a.state, a.line) = ("waiting".into(), line);
+                }
             }
             None => b.phase = "reviewed".into(),
         }

@@ -12,6 +12,7 @@ import { cx } from "../components/cx";
 import { Check, SidebarClock } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
+import { WorkersPanel } from "../workers/chip";
 import { act } from "./acts";
 import { boardOf, setView, useBoardOf, useViewOf } from "./board";
 import { flyOn } from "./engine";
@@ -192,15 +193,23 @@ export function boardRow(board: Board | null): Worker | null {
   return { id: BOARD_ROW, name: BOARD_NAME, kind: statusWorks(status) ? "working" : status.phase === "waiting" ? "limit" : "needsYou", word, now: word, startedAt: board.startedAt };
 }
 
-/** The board's row opened: its directions, or the build and its review, each with its state. */
+/** The board's row opened: its directions, or the build and its review, each with its state. One held at a usage limit
+ *  opens its agent, whose card the user answers, as a held worker's row does. */
 export function BoardRowLines({ session }: { session: string }) {
   const board = useBoardOf(session, (b) => b);
+  const { open } = useContext(WorkersPanel);
   if (!board) return null;
   return (
     <ul className="flex flex-col pb-1 ps-7.5 pe-2 text-sm">
       {boardLines(board).map((line) => (
         <li key={line.id} className="flex min-h-7 min-w-0 items-center">
-          <Who color={line.color} name={line.name} word={line.word} failed={line.failed} />
+          {line.held ? (
+            <button type="button" className="flex min-w-0 cursor-pointer rounded-control focus-visible:focus-ring" onClick={() => open(line.held!)}>
+              <Who color={line.color} name={line.name} word={line.word} failed={line.failed} />
+            </button>
+          ) : (
+            <Who color={line.color} name={line.name} word={line.word} failed={line.failed} />
+          )}
         </li>
       ))}
     </ul>

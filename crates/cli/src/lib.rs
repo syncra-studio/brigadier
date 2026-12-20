@@ -199,6 +199,7 @@ pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;
 pub use out::{heard, mask_json};
 pub use relay::mockup::Watch as MockupWatch;
+pub use relay::mockup::started as mockups_started;
 pub use settings::choices as setting_choices;
 pub use side::kept as side_kept;
 use start::start;
