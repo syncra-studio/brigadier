@@ -32,6 +32,8 @@ export type BoardFrame = {
   of?: number | null;
   /** When an agent last looked at it: the canvas shows a read. */
   lookedAt?: number | null;
+  /** Its page's error while it has one: the canvas shows its last picture. */
+  error?: string | null;
   /** When its page last changed: reloads a page that has no hot reload. */
   at: number;
 };

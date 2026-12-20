@@ -47,7 +47,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   );
   if (gone && loaded) setLoaded("");
   if (!frame.url || gone) return <Waiting shot={frame.shot} />;
-  const hidden = loaded !== key || broken;
+  const hidden = loaded !== key || broken || !!frame.error;
   return (
     <>
       {hidden && <Waiting shot={frame.shot} />}
