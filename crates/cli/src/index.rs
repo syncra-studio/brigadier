@@ -15,7 +15,7 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
-use marks::Marks;
+use marks::{Marks, Stamp};
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 use rusqlite::Connection;
 pub use search::search;
@@ -72,12 +72,7 @@ struct Entry {
 }
 
 type Row = (String, &'static str, u64, String, String);
-type Key = (
-    u64,
-    Option<SystemTime>,
-    Option<SystemTime>,
-    Option<SystemTime>,
-);
+type Key = (u64, Stamp, Option<SystemTime>, Option<SystemTime>);
 
 /// An archive entry as the index keeps it: reference, sender, time, words, files.
 fn row(e: core::archive::Entry) -> Row {
@@ -204,14 +199,14 @@ impl Index {
             let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
             // Read before all else, so a change meanwhile shows in the next pass.
             let at = |p: &str| time(&dir.join(p));
-            let key: Key = (len, time(&dir), at("peers/in"), at("results"));
+            let key: Key = (len, Stamp::of(&dir), at("peers/in"), at("results"));
             if fresh && new {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
             // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
             // until their folder/log/inbox changes or the project list changes.
-            if e.rest == Some(key)
+            if e.rest.as_ref() == Some(&key)
                 && !poked.contains(id)
                 && (!full || (e.archived_settled && !projects_changed))
             {
@@ -245,9 +240,8 @@ impl Index {
                 }
                 None => (status["state"].clone(), status["reason"].clone()),
             };
-            let at = touched(&dir);
-            if at != e.marks.at {
-                e.marks = Marks::read(&dir, at);
+            if key.1 != e.marks.stamp {
+                e.marks = Marks::read(&dir, key.1.clone());
                 e.spec = None;
             }
             if key.2 != e.held.0 {
