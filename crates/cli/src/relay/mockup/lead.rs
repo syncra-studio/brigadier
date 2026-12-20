@@ -30,7 +30,9 @@ pub(super) fn add(data: &Path, owner: &str, raw: Option<&str>) -> Result<String,
         if !matches!(b.phase.as_str(), "designing" | "designed") {
             return Err("A direction is already picked on this board.".into());
         }
-        if b.frames.iter().filter(|f| f.kind == "direction").count() >= 4 {
+        let round = b.round();
+        let dirs = (b.frames.iter()).filter(|f| f.kind == "direction" && f.round.max(1) == round);
+        if dirs.count() >= 4 {
             return Err(
                 "At most 4 directions: drop one first, `brigadier mockup drop <frame>`.".into(),
             );
@@ -66,7 +68,8 @@ pub(super) fn drop_frame(data: &Path, owner: &str, frame: Option<&str>) -> Resul
         super::designed(b);
         Ok((name, gone))
     })?;
-    super::talk::stop(data, owner, &gone);
+    super::talk::stop(data, owner, &gone, Vec::new());
+    live::forget(&dir, Some(frame));
     Ok(format!("Dropped {frame} · {name} from the board."))
 }
 
@@ -118,6 +121,7 @@ pub(super) fn start(
     let frames: Vec<String> = (directions.iter())
         .map(|(name, why)| b.add_direction(name, why.clone(), at))
         .collect();
+    live::forget(&dir, None);
     board::start(&dir, &b)?;
     // Behind the chat, from the first second.
     let tab = format!("t-{}", crate::control::new_cid());

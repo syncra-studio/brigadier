@@ -337,7 +337,7 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
 }
 
 /// Whether the board it works on still needs its server and worktree: its parent's board isn't
-/// shipped, and it's on it, not stopped; or Play had its page up lately.
+/// shipped, and it's on it, not failed (a stopped one can be continued); or Play had its page up lately.
 fn holds(data: &Path, wid: &str) -> bool {
     if crate::relay::mockup::woken(wid) {
         return true;
@@ -349,7 +349,7 @@ fn holds(data: &Path, wid: &str) -> bool {
     core::board::read(&parent).is_some_and(|b| {
         b.phase != "shipped"
             && b.agent(wid)
-                .is_some_and(|a| !matches!(a.state.as_str(), "stopped" | "failed"))
+                .is_some_and(|a| a.state != "failed")
     })
 }
 

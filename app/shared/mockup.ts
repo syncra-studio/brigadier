@@ -36,6 +36,10 @@ export type BoardFrame = {
   error?: string | null;
   /** When its page last changed: reloads a page that has no hot reload. */
   at: number;
+  /** The round of directions it was drawn in, one row each; absent is the first. */
+  round?: number;
+  /** Its page was whole once: a stop mid-change puts that back. */
+  good?: boolean;
 };
 
 /** A worker on the board, with its own cursor. */
@@ -97,6 +101,7 @@ export type BoardAsk =
   | { verb: "retry"; frame: string }
   | { verb: "wake"; frame: string }
   | { verb: "stop" }
+  | { verb: "continue"; frame: string }
   | { verb: "ship" };
 
 /** Where the whole board stands, the one status every place shows: read from its frames, its build and its review. */
@@ -107,13 +112,23 @@ export type BoardStatus =
   | { phase: "waiting"; line: string }
   | { phase: "deciding"; open: number }
   | { phase: "ready" }
-  | { phase: "stopped"; failed: boolean }
+  | { phase: "stopped"; failed: boolean; count?: string }
   | { phase: "finished" };
 
 /** At work: the tab spins and the board's row can be stopped. */
 export const statusWorks = (status: BoardStatus) => status.phase === "drawing" || status.phase === "building" || status.phase === "reviewing";
 /** Waiting on the user: a pick, findings to decide, or Finish review. */
-export const statusWaits = (status: BoardStatus) => status.phase === "ready" || status.phase === "deciding";
+export const statusWaits = (status: BoardStatus) => status.phase === "ready" || status.phase === "deciding" || status.phase === "stopped";
+
+/** A stopped direction drawn far enough to play and build. */
+export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);
+
+/** The directions in a line: how many are ready of all of them, and how many stopped or failed. */
+export function readyCount(dirs: BoardFrame[]): string {
+  const count = (state: BoardFrame["state"]) => dirs.filter((f) => f.state === state).length;
+  const rest = (["stopped", "failed"] as const).map((s) => (count(s) ? `, ${count(s)} ${s}` : "")).join("");
+  return `${count("ready")} of ${dirs.length} ready${rest}`;
+}
 
 export function boardStatus(board: Board): BoardStatus {
   if (board.phase === "shipped") return { phase: "finished" };
@@ -127,7 +142,7 @@ export function boardStatus(board: Board): BoardStatus {
     const dirs = board.frames.filter((f) => f.kind === "direction");
     const ready = dirs.filter((f) => f.state === "ready").length;
     if (dirs.some((f) => f.state === "drawing")) return waits(...board.agents.filter((a) => a.role === "designer")) ?? { phase: "drawing", ready, of: dirs.length };
-    return ready ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed") };
+    return ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) };
   }
   const built = board.frames.findLast((f) => f.kind === "built");
   const builder = latest("builder");

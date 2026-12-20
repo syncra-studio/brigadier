@@ -2,7 +2,7 @@
 // finding's side-by-side comparison.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import type { Board, BoardFrame, BoardPin } from "../../../shared/mockup";
+import { hasPage, type Board, type BoardFrame, type BoardPin } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Check, Play, Reload, Warning, X } from "../icons";
@@ -177,6 +177,11 @@ function FrameLabel({ frame: f, handOpen, playable, broken }: { frame: BoardFram
         )}
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
         {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
+        {f.state === "stopped" && (
+          <button className="frame-btn cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
+            Continue
+          </button>
+        )}
         {picked === f.id && (
           <span className="frame-tag frame-state frame-chosen">
             <Check className="size-3" />
@@ -196,7 +201,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken }: { frame: BoardFram
             <span className="frame-word">{waking ? "Starting…" : "Reload"}</span>
           </button>
         )}
-        {!built && !shipped && f.state === "ready" && picked !== f.id && !broken && (
+        {!built && !shipped && hasPage(f) && picked !== f.id && !broken && (
           <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
             {picked ? "Build this instead" : "Build this"}
           </button>
