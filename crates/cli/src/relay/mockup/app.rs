@@ -43,11 +43,14 @@ const IN_MOCKUPS: &str = "This page is on the Mockups board, so no browser tab o
 pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static str> {
     let named = crate::routing::asked::without_asked(args);
     let words: Vec<&str> = named.iter().take(2).map(String::as_str).collect();
-    let board = crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string());
-    match words[..] {
-        ["browser" | "show", ..] if board => return Some(NO_TABS),
-        ["browser", "open" | "navigate"] => {}
-        _ => return None,
+    if !matches!(words[..], ["browser" | "show", ..]) {
+        return None;
+    }
+    if crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string()) {
+        return Some(NO_TABS);
+    }
+    if !matches!(words[..], ["browser", "open" | "navigate"]) {
+        return None;
     }
     let url = named[2..].iter().find(|a| a.contains("://"))?;
     let no = board_page(data, me, url)?;
@@ -57,16 +60,23 @@ pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static 
 
 /// Why `me` gets no tab of `url`, if it doesn't: an agent of the board (its builder too, who joins
 /// by `mockup building`) gets no local page, as its work shows on the board; anyone else in the
-/// chat, none of a page a frame shows, whatever its `index.html`, query or anchor.
+/// chat, none of a page a frame shows, whatever its `index.html`, query or anchor, nor the root of
+/// the board's shared server, while a direction is on it.
 pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static str> {
     let owner = crate::workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent);
-    let b =
-        board::read(&core::session_dir(data, &owner)).filter(|_| crate::mods::mockups_on(data))?;
+    let dir = core::session_dir(data, &owner);
+    let b = board::read(&dir).filter(|_| crate::mods::mockups_on(data))?;
     let at = page(url)?;
     if b.agent(me).is_some() {
         return Some(NO_TABS);
     }
-    (b.frames.iter().any(|f| page(&f.url).as_ref() == Some(&at))).then_some(IN_MOCKUPS)
+    let shared = || crate::preview::port(&dir, super::live::SERVER) == Some(at.0);
+    let on = |f: &board::Frame| match page(&f.url) {
+        Some(p) if p == at => true,
+        Some((port, _)) => f.kind == "direction" && port == at.0 && at.1.is_empty() && shared(),
+        None => false,
+    };
+    b.frames.iter().any(on).then_some(IN_MOCKUPS)
 }
 
 /// A local address as one page: its port and path, without `index.html`, query or anchor.

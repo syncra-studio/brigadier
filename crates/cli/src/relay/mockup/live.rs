@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 /// The shared server's preview name, on the lead's session.
-const SERVER: &str = "mockups";
+pub(super) const SERVER: &str = "mockups";
 /// The server itself, the project's own Vite and config. It polls the folder it watches: the
 /// Mac's file events can come 15 s late, and a page must change as its designer draws it.
 /// A frame's edit reloads only its own page, never the other designers'. A build error is logged
