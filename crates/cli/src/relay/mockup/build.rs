@@ -7,8 +7,11 @@ use brigadier_frames::log::now_ms;
 use serde_json::json;
 use std::path::Path;
 
-/// Picks `frame` to build: an empty Built frame goes right beside it, pushing the frames after it
-/// along. Returns the lead's build request, as the owner's message, and the other designers to stop.
+/// Picks `frame` to build, or switches the build to it: a Built frame goes right beside it at once,
+/// showing its picture dimmed until the builder gives it the screen, and the frames after it move
+/// along. A switch takes the earlier build off the board first. Returns the lead's build request,
+/// as the owner's message, and the agents to stop: the other designers, and on a switch the
+/// earlier build's builder and reviewer.
 pub(super) fn pick(
     b: &mut Board,
     frame: &str,
@@ -22,36 +25,50 @@ pub(super) fn pick(
     if f.state != "ready" {
         return Err("That direction isn't drawn yet.".into());
     }
-    if b.picked.is_some() {
-        return Err("A direction is already being built.".into());
+    if b.picked.as_deref() == Some(frame) {
+        return Err(format!("{} is already the one being built.", f.name));
     }
+    // A new id, never the earlier build's: the app keeps a frame's view by its id.
+    let id = b.next_frame();
+    let was = (b.picked.take()).and_then(|p| b.frame(&p)).map(|p| p.name.clone());
+    let mut stop: Vec<String> = Vec::new();
+    let old: Vec<Frame> = b.frames.iter().filter(|o| o.kind == "built").cloned().collect();
+    for o in &old {
+        stop.extend((b.agents.iter()).filter(|a| a.frame == o.id).map(|a| a.id.clone()));
+        b.agents.retain(|a| a.frame != o.id);
+        b.pins.retain(|p| p.frame != o.id);
+        b.frames.retain(|f| f.id != o.id);
+        for f in b.frames.iter_mut().filter(|f| f.x > o.x) {
+            f.x -= o.w + GAP;
+        }
+    }
+    let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     let x = f.x + f.w + GAP;
     for o in b.frames.iter_mut().filter(|o| o.x >= x) {
         o.x += f.w + GAP;
     }
-    let id = b.next_frame();
     b.frames.push(Frame {
-        id: id.clone(),
+        id,
         name: format!("Built: {}", f.name),
         kind: "built".into(),
         x,
         y: f.y,
         w: f.w,
         h: f.h,
+        shot: f.shot.clone(),
         state: "drawing".into(),
         level: f.level,
-        step: Some("Starting its builder".into()),
+        step: Some("Starting the build".into()),
         at,
         ..Frame::default()
     });
-    let stop: Vec<String> = (b.agents.iter())
+    stop.extend((b.agents.iter())
         .filter(|a| {
             a.role == "designer"
                 && a.frame != frame
                 && matches!(a.state.as_str(), "working" | "idle")
         })
-        .map(|a| a.id.clone())
-        .collect();
+        .map(|a| a.id.clone()));
     for a in b.agents.iter_mut().filter(|a| stop.contains(&a.id)) {
         (a.state, a.line) = ("stopped".into(), "Stopped for the build".into());
     }
@@ -70,12 +87,25 @@ pub(super) fn pick(
         1 => "It uses the project's components plus a few new pieces in their style.",
         _ => "It is a new look.",
     };
+    let instead = was.map_or(String::new(), |w| format!(" The user chose this one instead of \"{w}\": that earlier build may already be in the code, so replace it with this one, keeping nothing of it this mockup doesn't have."));
     let line = format!(
-        "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level} Change the app's real screen; the mockup's page is only its picture.\n1. First, run `brigadier mockup building`: you join the board as its builder, and it names your dev server.\n2. Before you change any code, give the board's Built frame the screen you will change, as it runs now: `brigadier mockup building <its localhost address>`. Brigadier opens it first and refuses a page that is broken or blank; the frame stays empty until one passes. Give it the screen itself, never a splash or a loading page. Where the app's own page doesn't run in a plain browser (it needs its desktop shell, a backend or a sign-in), make a page in your fixtures folder that mounts the real screen's own component with made-up data, as the mockup's page does, but with nothing of the mockup drawn over it, and give that.\n3. Then change the real screen in small edits that each leave it working: the user watches the frame follow them.\n4. The screen fills its window edge to edge and resizes with it, as in the app: no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it.\n5. To see it as the user does: `brigadier mockup look`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.\n6. Once the built screen runs, `brigadier mockup built <its address>`: Brigadier checks it again, then a reviewer compares it with the mockup and pins what differs on the board.",
+        "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}{instead} Change the app's real screen; the mockup's page is only its picture.\n1. First, run `brigadier mockup building`: you join the board as its builder, and it names your dev server.\n2. Before you change any code, give the board's Built frame the screen you will change, as it runs now: `brigadier mockup building <its localhost address>`. Brigadier opens it first and refuses a page that is broken or blank; until one passes, the frame shows the mockup's picture, dimmed. Give it the screen itself, never a splash or a loading page. Where the app's own page doesn't run in a plain browser (it needs its desktop shell, a backend or a sign-in), make a page in your fixtures folder that mounts the real screen's own component with made-up data, as the mockup's page does, but with nothing of the mockup drawn over it, and give that.\n3. Then change the real screen in small edits that each leave it working: the user watches the frame follow them.\n4. The screen fills its window edge to edge and resizes with it, as in the app: no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it.\n5. To see it as the user does: `brigadier mockup look`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.\n6. Once the built screen runs, `brigadier mockup built <its address>`: Brigadier checks it again, then a reviewer compares it with the mockup and pins what differs on the board.",
         f.name,
         picture.display()
     );
     Ok((line, stop))
+}
+
+/// The lead's `build <frame>`: the same act as the board's Build this and Build this instead, for
+/// a choice or a change of mind said in the chat. Returns the builder's start, for the lead to run.
+pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<String, String> {
+    let frame = (frame.map(str::trim)).filter(|f| !f.is_empty()).ok_or(
+        "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
+    )?;
+    let dir = core::session_dir(data, owner);
+    let (_, (line, stop)) = board::update(&dir, |b| pick(b, frame, now_ms(), &dir))?;
+    super::talk::stop(data, owner, &stop);
+    Ok(line)
 }
 
 /// The builder's `building [<address>]`: on the board as its builder at once, and the screen it
@@ -97,8 +127,11 @@ pub(super) fn building(
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     let dir = core::session_dir(data, owner);
     let first = board::read(&dir).is_some_and(|b| b.agent(me).is_none());
-    // The screen the frame shows, checked first: a splash or a broken page never shows.
+    // The screen the frame shows, checked first: a splash, a broken page or a mockup never shows.
     let shot = match url {
+        Some(u) if board::read(&dir).is_some_and(|b| mockup_page(&b, u)) => {
+            return Err(format!("{u} is a mockup's page. Give the Built frame the app's real screen, as step 2 of your brief says."));
+        }
         Some(u) => {
             let mobile = (board::read(&dir))
                 .and_then(|b| Some(b.frame(b.picked.as_deref()?)?.w))
@@ -123,9 +156,10 @@ pub(super) fn building(
             (a.state, a.line) = ("working".into(), line.into());
         }
         let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
-        f.step = Some("Building".into());
         if let Some(u) = url {
+            // What it shows until `built`: the app as it is, changing as it's built.
             (f.url, f.at) = (u.into(), now_ms());
+            f.step = Some("Today's screen, changing as it's built".into());
         }
         if let Some(png) = &shot {
             f.shot = cmd::keep(&dir, owner, &fid, png)
@@ -142,9 +176,15 @@ pub(super) fn building(
     };
     Ok(match (url, fixtures) {
         (Some(u), _) => format!("The Built frame shows {u} live. Change the real screen in small edits; once it runs, `brigadier mockup built <its address>`."),
-        (None, Some(f)) => format!("You're on the board as its builder. Brigadier is starting your app's dev server as your preview `web`, so start none of your own: `brigadier preview web` has its address once it answers. Your fixtures folder, kept out of git, is {}. The Built frame stays empty until you give it the screen: `brigadier mockup building <its address>`.", f.display()),
+        (None, Some(f)) => format!("You're on the board as its builder. Brigadier is starting your app's dev server as your preview `web`, so start none of your own: `brigadier preview web` has its address once it answers. Your fixtures folder, kept out of git, is {}. The Built frame shows the mockup's picture, dimmed, until you give it the screen: `brigadier mockup building <its address>`.", f.display()),
         (None, None) => "You're on the board as its builder. As soon as your dev server answers, give the Built frame the screen: `brigadier mockup building <its address>`.".into(),
     })
+}
+
+/// Whether `url` is a direction's own page: the Built frame never shows another direction.
+fn mockup_page(b: &Board, url: &str) -> bool {
+    let bare = |u: &str| u.trim_end_matches("index.html").trim_end_matches('/').to_string();
+    (b.frames.iter()).any(|f| f.kind == "direction" && !f.url.is_empty() && bare(&f.url) == bare(url))
 }
 
 /// The built screen's picture, refused when it isn't the screen: it didn't load or draw, or its
@@ -180,6 +220,9 @@ pub(super) fn built(
         fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
     let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).cloned();
     let picked = picked.ok_or("The picked direction is gone.")?;
+    if mockup_page(&b, url) {
+        return Err(format!("{url} is a mockup's page. Pass the app's real screen, as built."));
+    }
     let png = screen(url, picked.w < 600.0).map_err(|e| {
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;

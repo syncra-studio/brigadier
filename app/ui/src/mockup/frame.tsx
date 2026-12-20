@@ -16,9 +16,9 @@ import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop" } });
 /** Back to the canvas, at once: Back, Escape and the dark edge around the page all come here. */
 export const closePlay = (session: string) => setView(session, { play: null });
-/** Whether a frame can be played right now: drawn to its end, not dimmed, its page or picture there. */
-export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
-  frame.state !== "drawing" && !dimmed(board, frame.id) && !!(frame.url || frame.shot) && !broken[frame.id];
+/** Whether a frame can be played right now: drawn to its end, its page or picture there. A direction not chosen plays too. */
+export const canPlay = (_board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
+  frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id];
 
 /** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
@@ -80,9 +80,10 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const broken = useView((view) => !!view.broken[id]);
   const reload = useView((view) => view.reloads[id] ?? 0);
   const played = useView((view) => view.play?.frame === id);
+  const selected = useView((view) => view.selection.some((chip) => chip.frame === id));
   if (!f) return null;
   const built = f.kind === "built";
-  const playable = f.state !== "drawing" && !dim && !!(f.url || f.shot) && !broken;
+  const playable = f.state !== "drawing" && !!(f.url || f.shot) && !broken;
   return (
     <div
       data-frame={id}
@@ -91,10 +92,10 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       data-w={f.w}
       data-h={f.h}
       data-group-color={color}
-      className={cx("frame-wrap", built && "frame-slide", dim && "frame-dim", played && "frame-played")}
+      className={cx("frame-wrap", built && "frame-slide", dim && !selected && "frame-dim", played && "frame-played")}
     >
       <FrameLabel frame={f} handOpen={handOpen} playable={playable} />
-      <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", handOpen && playable && "cursor-pointer")}>
+      <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting", handOpen && playable && "cursor-pointer")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
       {f.state === "failed" && (
@@ -152,7 +153,7 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
           <span className="frame-tag frame-state">Fixing</span>
         ) : f.state === "drawing" && (
           <span data-group-color={color} className="frame-tag frame-state frame-drawing">
-            {built ? "Building" : "Drawing"}
+            {built ? (f.step ?? "Building") : "Drawing"}
           </span>
         )}
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
@@ -169,9 +170,9 @@ function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handO
             <span className="frame-word">Play</span>
           </button>
         )}
-        {!built && f.state === "ready" && !picked && !broken && (
+        {!built && f.state === "ready" && picked !== f.id && !broken && (
           <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
-            Build this
+            {picked ? "Build this instead" : "Build this"}
           </button>
         )}
       </div>

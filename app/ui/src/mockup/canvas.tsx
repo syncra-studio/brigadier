@@ -36,13 +36,11 @@ import { PlayLayer } from "./play";
 
 /** Where the last fit put the camera: while it's still there, a new window size fits again. */
 let home: Cam | null = null;
-/** Every frame in view, labels too; once a direction is picked, it and its build beside it. */
-export function fit(board: Board | null, animate = true) {
+/** Every frame in view, labels too, the directions not chosen as well; `pick`: the chosen one and its build, as Build this flies there. */
+export function fit(board: Board | null, animate = true, pick = false) {
   if (!board?.frames.length) return;
-  const chosen = board.frames.find((f) => f.id === board.picked);
-  const built = board.frames.filter((f) => f.kind === "built");
-  // Before its build joins the board, room for it beside the pick.
-  const frames = !chosen ? board.frames : built.length ? [chosen, ...built] : [chosen, { ...chosen, x: chosen.x + chosen.w + 120 }];
+  const chosen = pick ? board.frames.find((f) => f.id === board.picked) : undefined;
+  const frames = chosen ? [chosen, ...board.frames.filter((f) => f.kind === "built")] : board.frames;
   const x = Math.min(...frames.map((f) => f.x));
   const y = Math.min(...frames.map((f) => f.y)) - 60;
   const w = Math.max(...frames.map((f) => f.x + f.w)) - x;
@@ -58,9 +56,10 @@ function zoomTo100() {
 
 // ---------- picking ----------
 type Hit = { frame: BoardFrame; at: [number, number] };
-function frameAt(board: Board | null, cx: number, cy: number): Hit | null {
+/** `all`: a direction not chosen too, as clicking one plays it; picking and comments skip it. */
+function frameAt(board: Board | null, cx: number, cy: number, all = false): Hit | null {
   const w = clientToWorld(cx, cy);
-  const f = board?.frames.findLast((each) => !dimmed(board, each.id) && w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
+  const f = board?.frames.findLast((each) => (all || !dimmed(board, each.id)) && w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
   return f ? { frame: f, at: [w.x - f.x, w.y - f.y] } : null;
 }
 /** The named things under a point, outermost first, without the page's own full-size wrappers. */
@@ -248,7 +247,7 @@ function Canvas({ active }: { active: boolean }) {
     const board = boardOf(session);
     setHover(null);
     setView(session, (view) => ({ selection: view.selection.filter((chip) => !dimmed(board, chip.frame)), hover: view.hover && dimmed(board, view.hover.frame) ? null : view.hover }));
-    fit(board);
+    fit(board, true, true);
   }, [chosen, session, active]);
   // Wheel: pan; pinch or ⌘ zooms to the pointer.
   useEffect(() => {
@@ -315,7 +314,7 @@ function Canvas({ active }: { active: boolean }) {
     const mayOpen = tool === "hand" && !space && e.button === 0;
     const target = e.target as Element;
     const downTitle = mayOpen ? target.closest("[data-frame-title]")?.getAttribute("data-frame-title") ?? null : null;
-    const downHit = mayOpen && !downTitle && !target.closest(".frame-fail") ? frameAt(boardOf(session), e.clientX, e.clientY) : null;
+    const downHit = mayOpen && !downTitle && !target.closest(".frame-fail") ? frameAt(boardOf(session), e.clientX, e.clientY, true) : null;
     const start = { x: e.clientX, y: e.clientY };
     el.setPointerCapture(id);
     let moved = false;
@@ -363,7 +362,7 @@ function Canvas({ active }: { active: boolean }) {
         return;
       }
       if (at?.closest(".frame-fail")) return;
-      const hit = frameAt(board, u.clientX, u.clientY);
+      const hit = frameAt(board, u.clientX, u.clientY, true);
       if (hit && hit.frame.id === downHit!.frame.id && canPlay(board, view.broken, hit.frame)) openPlay(session, hit.frame.id);
     };
     const cancel = (c: PointerEvent) => {

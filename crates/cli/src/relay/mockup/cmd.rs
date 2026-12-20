@@ -98,7 +98,8 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         },
         "add" if me == owner => lead::add(data, &owner, rest),
         "drop" if me == owner => lead::drop_frame(data, &owner, rest),
-        "start" | "stop" | "tell" | "add" | "drop" => {
+        "build" if me == owner => super::build::chosen(data, &owner, rest),
+        "start" | "stop" | "tell" | "add" | "drop" | "build" => {
             Err("Only the chat the board is on runs it.".into())
         }
         "setup" => match core::load(data, me) {
