@@ -4,7 +4,7 @@ import type { PatchContents, Review, ReviewFile } from "./review";
 // only, the UI writes the words [D65, D71, D1017].
 
 export type PrState = "open" | "draft" | "merged" | "closed";
-export type PrStatus = "merged" | "closed" | "checks_failed" | "draft" | "checks_running" | "changes_requested" | "conflicts" | "behind" | "ready" | "review_needed";
+export type PrStatus = "merged" | "closed" | "checks_failed" | "draft" | "checks_running" | "changes_requested" | "conflicts" | "behind" | "ready" | "review_needed" | "unknown";
 
 export type PullRequest = {
   id: string;
