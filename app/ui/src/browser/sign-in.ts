@@ -56,8 +56,8 @@ export function forgetSignIn(tab: string): void {
 export const signInStopOf = (tab: string) => window.brigadierShell.agent({ call: "signInStop", guest: agentPage(tab).guest }) as Promise<SignInStop | null>;
 
 /** Whether `stop` lets tab `tab`'s agent go on: at Auto and Full, unless the user chose to sign in themselves, but never Google's refusal. */
-export function goesOn(tab: string, stop: SignInStop): boolean {
-  const level = levelOf(driverOf(tab)?.driver);
+export function goesOn(tab: string, stop: SignInStop, driver = driverOf(tab)?.driver): boolean {
+  const level = levelOf(driver);
   return stop.kind !== "rejected" && (level === "auto" || level === "full") && getSettings()?.vault_agent_access !== "off";
 }
 

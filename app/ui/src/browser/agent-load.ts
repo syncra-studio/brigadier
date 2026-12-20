@@ -1,4 +1,6 @@
 // How long the agent's browser calls wait for a page to load and settle, and what a tab or window has loaded.
+import { useSyncExternalStore } from "react";
+
 import { agentQuiet, agentRequests } from "./hands";
 import { agentPage } from "./layer";
 import { browserPage, closeBrowserPage } from "./pages";
@@ -13,6 +15,8 @@ const DELAYED_START_MS = 325;
 const REQUEST_MS = 5000;
 const QUIET_MS = 1000;
 
+/** Whether the user is typing in an input of the app, which a tab coming to the front would interrupt. */
+export const typing = (focused = document.activeElement) => focused instanceof HTMLElement && (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable);
 export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** What's loaded in a tab, or in a window its page opened. */
@@ -61,14 +65,32 @@ export async function settled(tab: string, since: number, allowDelayed = false):
 }
 
 /**
- * The pages a mockup worker or its reviewer opened (hub.rs's `hidden`), each by its agent: no tab in any strip, never
- * selected, shown or written to tabs.json, its agent's alone. They close with its turn; an app restart loses them.
+ * The pages a worker opened (hub.rs's `hidden`), each by its agent and lead: no tab in any strip until it asks for the
+ * user, stops at a sign-in or the user watches it (agent.ts's promoteUnseen). They close with its turn; a restart loses them.
  */
-const unseen = new Map<string, string>();
-export const unseenBy = (id: string): string | undefined => unseen.get(id);
-export const unseenOf = (driver: string): string[] => [...unseen].filter(([, by]) => by === driver).map(([id]) => id);
-export const addUnseen = (id: string, driver: string) => void unseen.set(id, driver);
+const unseen = new Map<string, { driver: string; owner: string }>();
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((listener) => listener());
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+export const unseenBy = (id: string): string | undefined => unseen.get(id)?.driver;
+export const unseenOf = (driver: string): string[] => [...unseen].filter(([, by]) => by.driver === driver).map(([id]) => id);
+export function addUnseen(id: string, driver: string, owner: string): void {
+  unseen.set(id, { driver, owner });
+  changed();
+}
+/** Driver `driver`'s latest offscreen page, for its Watch button. */
+export const useUnseenFor = (driver: string): string | null => useSyncExternalStore(subscribe, () => unseenOf(driver).at(-1) ?? null);
+/** Takes page `id` out of the offscreen ones, its page left open to become a tab. */
+export function takeUnseen(id: string): { driver: string; owner: string } | undefined {
+  const entry = unseen.get(id);
+  if (entry) {
+    unseen.delete(id);
+    changed();
+  }
+  return entry;
+}
 export function closeUnseen(id: string): void {
   unseen.delete(id);
+  changed();
   closeBrowserPage(id);
 }

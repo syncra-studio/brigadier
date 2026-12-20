@@ -7,7 +7,7 @@ import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
-import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
+import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, takeUnseen, typing, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
@@ -27,6 +27,18 @@ type Op = Record<string, any> & { op: string };
 type Call = { id: string; owner: string; driver: string; label: string; op: Op };
 
 const holdChangeFailed = (error: unknown) => console.error("changing an agent's hold of a tab failed", error);
+
+/** A worker's offscreen page becomes a tab of its lead's, the same live page, still its agent's to drive. */
+function promoteUnseen(id: string, select: boolean): void {
+  const entry = takeUnseen(id);
+  if (!entry) return;
+  driveTab(entry.owner, id, browserPage(id)?.url || "about:blank", entry.driver);
+  agentDrive(id, true).catch(holdChangeFailed);
+  if (select) selectTab(entry.owner, id);
+}
+
+/** Watch: the worker's offscreen pages become tabs, its latest in front, for the user to watch or take over. */
+export const watchUnseen = (driver: string): void => unseenOf(driver).forEach((id, at, all) => promoteUnseen(id, at === all.length - 1));
 
 /** Runs the daemon's calls in this window, and gives the agent its hold back or takes it as the user does. */
 export function installBrowserAgent(): void {
@@ -188,7 +200,9 @@ const browserTabs = (owner: string) => tabsOf(owner).tabs.filter((tab) => tab.ki
 
 async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
-  if (op.op === "open" && op.hidden) return openUnseen(op, owner, driver, label);
+  // A worker's open goes on in the tab it was given (or held at its pause), else offscreen.
+  const shown = !op.new && !op.named && typeof op.subprofile !== "string" && browserTabs(owner).some((tab) => tab.driver === driver && !tab.given);
+  if (op.op === "open" && op.hidden && !shown) return openUnseen(op, owner, driver, label);
   if (op.op === "open") {
     // Explicit --tab always targets that tab; --subprofile always opens a fresh isolated tab.
     const wantSub = typeof op.subprofile === "string";
@@ -228,7 +242,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const id = tabOf(String(op.tab)), unseen = unseenBy(id) === driver;
   const tab: Pick<Tab, "id" | "driver" | "given" | "target"> | undefined = unseen ? { id, driver } : browserTabs(owner).find((each) => each.id === id);
   if (!tab) return failed(`There is no tab ${op.tab} in this session now: open one with \`brigadier browser open <url>\`.`);
-  if (unseen && (op.op === "show" || op.op === "ask")) return failed("Your page has no tab: it's yours alone to look at, so it can't be shown or handed to the user.");
+  if (unseen && op.op === "show") return failed("Your page has no tab, so it can't be shown: `ask` hands it to the user.");
+  if (unseen && op.op === "ask") promoteUnseen(id, false);
   if (unseen && op.op === "close") {
     closeUnseen(id);
     return { result: "closed", tab: id };
@@ -285,9 +300,9 @@ async function openUnseen(op: Op, owner: string, driver: string, label: string):
   const current = op.new ? undefined : op.named || unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
   if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
   const tab = `t-${newId()}`;
-  addUnseen(tab, driver);
+  addUnseen(tab, driver, owner);
   try {
-    await openPage(owner, tab, op.url, backgroundBounds());
+    await openPage(owner, tab, op.url, backgroundBounds(), false, typeof op.subprofile === "string" ? op.subprofile : undefined);
     await loaded(tab);
     return await page(tab, owner, driver);
   } catch (error) {
@@ -408,9 +423,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     case "ask": {
       // The tab is the user's until Done; surface it unless the user is actively typing in an input.
       pausedFor(tab, { kind: "ask", what: String(op.what), site: "", key: `ask:${Date.now()}` });
-      const focused = document.activeElement;
-      const typing = focused instanceof HTMLElement && (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable);
-      if (!typing) selectTab(owner, tab);
+      if (!typing()) selectTab(owner, tab);
       return { result: "asked", tab };
     }
     case "resize":
@@ -463,8 +476,8 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
  * stops there: another's read of it leaves the tab as it is.
  */
 async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result | null; vaultSite?: string }> {
-  const tab = tabOf(id);
-  if (driverOf(tab)?.driver !== driver) return { stopped: null };
+  const tab = tabOf(id), hidden = unseenBy(tab) === driver;
+  if (!hidden && driverOf(tab)?.driver !== driver) return { stopped: null };
   let stop: SignInStop | undefined = askedOf(tab);
   if (!stop && !isPaused(tab)) {
     const found = await signInStopOf(id);
@@ -472,7 +485,10 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
       if (!isWindow(id)) signInCleared(tab);
     } else if (!isWindow(id) && (await canVaultSignIn(found))) {
       return { stopped: null, vaultSite: found.site };
-    } else if (!goesOn(tab, found) && stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
+    } else if (!goesOn(tab, found, driver)) {
+      if (hidden) promoteUnseen(tab, false);
+      if (stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
+    }
   }
   if (!stop) return { stopped: null };
   // A window that closed meanwhile leaves its tab.
