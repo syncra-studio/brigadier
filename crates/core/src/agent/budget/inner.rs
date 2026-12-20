@@ -74,5 +74,9 @@ fn resolve_config_program(cfg_dir: &Path, raw: &str) -> OsString {
     if !raw.contains('/') || Path::new(raw).is_absolute() {
         return OsString::from(raw);
     }
-    cfg_dir.parent().unwrap_or(cfg_dir).join(raw).into_os_string()
+    cfg_dir
+        .parent()
+        .unwrap_or(cfg_dir)
+        .join(raw)
+        .into_os_string()
 }

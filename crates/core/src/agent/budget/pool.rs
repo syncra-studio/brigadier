@@ -255,8 +255,7 @@ impl Pool {
         if let Some(elapsed) = sample_elapsed {
             let non_rust = sample_non_rust_cpu(&mut self.cpu_prev, elapsed);
             self.cpu_at = Some(Instant::now());
-            self.want_hold =
-                (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
+            self.want_hold = (non_rust.floor().max(0.0) as usize).min(self.total.saturating_sub(1));
         }
         true
     }

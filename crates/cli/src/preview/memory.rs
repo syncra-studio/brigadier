@@ -31,7 +31,11 @@ pub(super) fn critical_copies(dir: &Path) -> Option<Vec<RunningCopy>> {
                 continue;
             }
             let bytes = pids.into_iter().map(proc_bytes).sum();
-            let owner = if sid == mine { "yours".into() } else { sid.clone() };
+            let owner = if sid == mine {
+                "yours".into()
+            } else {
+                sid.clone()
+            };
             copies.push(RunningCopy { name, owner, bytes });
         }
     }
@@ -135,7 +139,13 @@ fn critical() -> bool {
     };
     let kb = |key: &str| {
         text.lines()
-            .find_map(|l| l.strip_prefix(key)?.split_ascii_whitespace().next()?.parse::<u64>().ok())
+            .find_map(|l| {
+                l.strip_prefix(key)?
+                    .split_ascii_whitespace()
+                    .next()?
+                    .parse::<u64>()
+                    .ok()
+            })
             .unwrap_or(0)
     };
     let (total, avail) = (kb("MemTotal:"), kb("MemAvailable:"));
@@ -158,7 +168,13 @@ fn proc_bytes(pid: i32) -> u64 {
         return 0;
     };
     text.lines()
-        .find_map(|l| l.strip_prefix("VmRSS:")?.split_ascii_whitespace().next()?.parse::<u64>().ok())
+        .find_map(|l| {
+            l.strip_prefix("VmRSS:")?
+                .split_ascii_whitespace()
+                .next()?
+                .parse::<u64>()
+                .ok()
+        })
         .map_or(0, |kb| kb.saturating_mul(1024))
 }
 

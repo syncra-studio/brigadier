@@ -160,10 +160,7 @@ fn strip_make_scheduling(val: &str) -> Option<String> {
             .strip_prefix("-j")
             .or_else(|| tok.strip_prefix("--jobs="))
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        if is_jobs
-            || tok.starts_with("--jobserver-auth=")
-            || tok.starts_with("--jobserver-fds=")
-        {
+        if is_jobs || tok.starts_with("--jobserver-auth=") || tok.starts_with("--jobserver-fds=") {
             continue;
         }
         out.push(tok);

@@ -94,7 +94,10 @@ pub(super) fn wrapper_path() -> String {
             return link.display().to_string();
         }
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = budget_dir.join(format!("brigadier-rustc-{hash:08x}.{}.{seq}.tmp", process::id()));
+        let tmp = budget_dir.join(format!(
+            "brigadier-rustc-{hash:08x}.{}.{seq}.tmp",
+            process::id()
+        ));
         let _ = fs::remove_file(&tmp);
         if std::os::unix::fs::symlink(&exe, &tmp).is_ok() && fs::rename(&tmp, &link).is_ok() {
             return link.display().to_string();
@@ -212,7 +215,11 @@ fn run_wrapped(rustc: OsString, rest: Vec<OsString>) -> ! {
     release(&fifo, byte, tok_lock);
     drop(fifo);
     match status {
-        Ok(s) => process::exit(s.code().or_else(|| s.signal().map(|n| 128 + n)).unwrap_or(1)),
+        Ok(s) => process::exit(
+            s.code()
+                .or_else(|| s.signal().map(|n| 128 + n))
+                .unwrap_or(1),
+        ),
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "brigadier rustc wrapper: {e}");
             process::exit(1);
@@ -290,7 +297,12 @@ enum Mark {
 
 /// Acquires a token and records ownership in `t<idx>` before returning. Discards any duplicate
 /// byte whose `t<idx>` is already held by another live wrapper and acquires a fresh token.
-fn acquire_owned(dir: &Path, fifo: &File, lock_path: &Path, fifo_path: &Path) -> Option<(u8, File)> {
+fn acquire_owned(
+    dir: &Path,
+    fifo: &File,
+    lock_path: &Path,
+    fifo_path: &Path,
+) -> Option<(u8, File)> {
     for _ in 0..4 {
         let byte = acquire(dir, fifo, lock_path, fifo_path)?;
         match mark_held(dir, byte) {

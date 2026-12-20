@@ -258,7 +258,14 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
             p.log.display()
         )));
     }
-    let mut out = reply(&p, if live.is_some() { "restarted" } else { "started" });
+    let mut out = reply(
+        &p,
+        if live.is_some() {
+            "restarted"
+        } else {
+            "started"
+        },
+    );
     if let Some(copies) = pressure {
         memory::attach(&mut out, &copies);
     }

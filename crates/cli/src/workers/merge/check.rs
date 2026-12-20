@@ -318,8 +318,6 @@ fn trim_tail(s: &str, max: usize) -> String {
     while start < s.len() && !s.is_char_boundary(start) {
         start += 1;
     }
-    let cut = s[start..]
-        .find('\n')
-        .map_or(start, |i| start + i + 1);
+    let cut = s[start..].find('\n').map_or(start, |i| start + i + 1);
     format!("…\n{}", &s[cut.min(s.len())..])
 }

@@ -211,7 +211,10 @@ fn parse(reply: &str) -> Option<String> {
     let mut t = line
         .trim_start_matches(|c: char| matches!(c, '#' | '-' | '*' | '>' | ' '))
         .trim();
-    if let Some(rest) = t.strip_prefix("Title:").or_else(|| t.strip_prefix("title:")) {
+    if let Some(rest) = t
+        .strip_prefix("Title:")
+        .or_else(|| t.strip_prefix("title:"))
+    {
         t = rest.trim();
     }
     let t = t

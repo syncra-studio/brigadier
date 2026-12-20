@@ -13,10 +13,7 @@ fn is_rust_comm(comm: &[u8]) -> bool {
 }
 
 /// Returns active non-Rust CPU usage in cores over `elapsed` since the previous snapshot.
-pub(super) fn sample_non_rust_cpu(
-    prev: &mut HashMap<(i32, u64), u64>,
-    elapsed: Duration,
-) -> f64 {
+pub(super) fn sample_non_rust_cpu(prev: &mut HashMap<(i32, u64), u64>, elapsed: Duration) -> f64 {
     let procs = sample_procs();
     let rust_pids: HashSet<i32> = procs.iter().filter(|p| p.4).map(|p| p.0).collect();
     let me = std::process::id() as i32;
