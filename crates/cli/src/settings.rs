@@ -1,7 +1,8 @@
 //! `settings [KEY VALUE]`: the app's settings, each value and its default Rust's [D71, D2004]. They
 //! live in `settings.json`; Keep awake stays in its own `awake` file, which the daemon reads each
 //! pass [D88, D2016]. `settings agent NAME on|off` turns an agent on or off, kept as the list
-//! of those off [D2079]; `settings agent-path NAME PATH` runs it from another CLI once that one
+//! of those off [D2079]; `settings apps NAME on|off` gives its sessions its account's apps, kept as
+//! `agents_apps`; `settings agent-path NAME PATH` runs it from another CLI once that one
 //! proves to be it, `settings model NAME ID on|off` hides a model from pickers [D2082], and
 //! `settings star NAME ID on|off` stars one in the model picker, kept as `models_starred`.
 
@@ -153,6 +154,7 @@ pub fn read(data: &Path) -> Value {
     all.insert("awake".into(), core::awake_mode(data).into());
     for key in [
         "agents_off",
+        "agents_apps",
         "models_off",
         "models_hid",
         "models_starred",
@@ -328,13 +330,23 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 crate::computer::turned_off(data);
             }
         }
-        [_, agent, name, on] if agent == "agent" && adapters::get(name).is_some() => {
-            let off = saved["agents_off"].as_array_mut().unwrap();
-            off.retain(|a| a != name.as_str());
-            match on.as_str() {
-                "on" => {}
-                "off" => off.push(name.as_str().into()),
-                _ => return Err(io::Error::other(format!("{name} is on or off, not {on:?}"))),
+        // An agent kept off, or one given its account's apps where its adapter has them.
+        [_, key, name, on]
+            if adapters::get(name).is_some_and(|a| {
+                key == "agent" || key == "apps" && a.accounts().is_some_and(|x| x.apps.is_some())
+            }) =>
+        {
+            let (key, listed) = match key.as_str() {
+                "agent" => ("agents_off", "off"),
+                _ => ("agents_apps", "on"),
+            };
+            if on != "on" && on != "off" {
+                return Err(io::Error::other(format!("{name} is on or off, not {on:?}")));
+            }
+            let list = saved[key].as_array_mut().unwrap();
+            list.retain(|a| a != name.as_str());
+            if on == listed {
+                list.push(name.as_str().into());
             }
             save(data, saved)?;
         }
@@ -374,7 +386,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier settings [KEY VALUE | agent NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]",
+                "usage: brigadier settings [KEY VALUE | agent NAME on|off | apps NAME on|off | agent-path NAME PATH | model NAME ID on|off | star NAME ID on|off]",
             ));
         }
     }

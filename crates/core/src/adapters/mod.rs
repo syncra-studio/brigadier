@@ -74,6 +74,9 @@ pub struct Accounts {
     /// Sign-in kinds (`Check::how`) the home keeps apart; any other is refused [D51].
     pub kinds: &'static [&'static str],
     pub trust: Option<crate::trust::Trust>,
+    /// What the apps connected to the account add, for the switch on its page in Settings
+    /// (`account_apps`); None: no such switch.
+    pub apps: Option<&'static str>,
 }
 
 /// What an adapter's CLI can do beyond a message [D109, D129, D170]: steer a running turn, stop
@@ -473,6 +476,14 @@ pub fn home_path(rest: &str) -> PathBuf {
 /// Text of a JSON line's field, or empty.
 pub fn s<'a>(v: &'a Value, path: &[&str]) -> &'a str {
     path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap_or("")
+}
+
+/// Its page's switch in Settings: `agent`'s sessions, workers' too, get the apps connected to its
+/// own account. Off unless turned on (issue 1074).
+pub fn account_apps(agent: &str) -> bool {
+    let saved = std::fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
+    let saved: Value = serde_json::from_slice(&saved).unwrap_or_default();
+    (saved["agents_apps"].as_array()).is_some_and(|on| on.iter().any(|a| a == agent))
 }
 
 /// Settings' "Run my Claude Code hooks in agents": the user's own hooks and plugins on naked

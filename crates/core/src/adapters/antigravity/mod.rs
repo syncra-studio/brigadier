@@ -109,6 +109,7 @@ impl Adapter for Antigravity {
             sign_out: &[],
             kinds: &["Google account", "API key"],
             trust: None,
+            apps: None,
         })
     }
 

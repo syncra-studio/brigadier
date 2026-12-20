@@ -251,7 +251,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "setup": setup_state(data, a),
         "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": links::docs(a.name()), "changelog": links::changelog(a.name()), "enabled": crate::settings::enabled(data, a.name()),
-        "update": update.or(a.install().map(String::from)),
+        "update": update.or(a.install().map(String::from)), "apps": a.accounts().and_then(|x| x.apps).map(|adds| json!({"on": adapters::account_apps(a.name()), "adds": adds})),
         "models_off": crate::settings::models_off(data, a.name())})
 }
 

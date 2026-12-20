@@ -298,6 +298,20 @@ export async function setEnabled(name: string, on: boolean): Promise<void> {
   }
 }
 
+/** Gives an agent's sessions the apps connected to its account, or takes them: shown at once, then Rust's saved list. */
+export async function setApps(name: string, on: boolean): Promise<void> {
+  const show = showOn(name);
+  const set = (on: boolean) => show((agent) => ({ ...agent, apps: agent.apps && { ...agent.apps, on } }));
+  set(on);
+  try {
+    const reply = await run(["settings", "apps", name, on ? "on" : "off"]);
+    set((reply.agents_apps as string[]).includes(name));
+  } catch (cause) {
+    set(!on);
+    throw cause;
+  }
+}
+
 /** Changes one agent's card at once; a change shown through it lands only while no newer one came since. */
 function showOn(name: string): (change: (agent: Agent) => Agent) => void {
   const mine = ++seq;
