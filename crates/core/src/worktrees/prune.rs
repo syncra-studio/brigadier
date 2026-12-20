@@ -257,10 +257,14 @@ pub fn prune_refs(data: &Path, repo: &Path) -> usize {
         return 0;
     };
     let (mut ids, mut freed) = (HashSet::new(), HashSet::new());
+    // A test copy's data sits elsewhere, so the real ones are looked in by name too.
+    let real = crate::default_data_dir();
     let roots = [
         data,
         &data.with_file_name("Brigadier"),
         &data.with_file_name("Brigadier Dev"),
+        &real,
+        &real.with_file_name("Brigadier Dev"),
     ];
     for (i, root) in roots.iter().enumerate() {
         let Ok(all) = fs::read_dir(root.join("sessions")) else {
@@ -271,11 +275,8 @@ pub fn prune_refs(data: &Path, repo: &Path) -> usize {
         };
         for dir in all.flatten().map(|e| e.path()) {
             ids.extend(dir.file_name().map(|n| n.to_string_lossy().into_owned()));
-            let claims = fs::read_dir(dir.join("repos"))
-                .into_iter()
-                .flatten()
-                .flatten();
-            for rec in claims.map(|e| e.path()).chain([dir]) {
+            let claims = crate::folder::claims(&dir).into_iter().map(|(_, r)| r);
+            for rec in claims.chain([dir]) {
                 let Ok(bytes) = fs::read(rec.join(super::RECORD)) else {
                     continue;
                 };
@@ -283,6 +284,7 @@ pub fn prune_refs(data: &Path, repo: &Path) -> usize {
                     return 0;
                 };
                 freed.extend(v["freed"]["branch"].as_str().map(String::from));
+                ids.extend(v["checkpoint"]["id"].as_str().map(String::from));
             }
         }
     }
