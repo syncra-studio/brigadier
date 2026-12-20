@@ -219,7 +219,7 @@ export function Minichat({ active }: { active: boolean }) {
   if (!board) return null;
   const status = boardStatus(board);
   // The thread opens on the side of the bar with more room, inside the place's 12px inset.
-  const openUp = (e: React.PointerEvent) => {
+  const openUp = (e: React.SyntheticEvent) => {
     const el = box.current;
     if (open || !el || (e.target as Element).closest("[data-drag]")) return;
     const bar = (el.firstElementChild ?? el).getBoundingClientRect();
@@ -236,13 +236,14 @@ export function Minichat({ active }: { active: boolean }) {
   };
   return (
     <>
-      {board.phase === "designed" && !playing && <NewRound />}
+      {board.phase === "designed" && !board.picked && !playing && <NewRound />}
       <div ref={box} data-minichat={size} data-below={open?.below || undefined} className="minichat-place pointer-events-none absolute z-30" onPointerDown={(e) => e.stopPropagation()}>
         {folded && <Bubble working={statusWorks(status)} onPress={(e) => dragFrom(box.current, e, (by) => (by ? moved(by) : setMinichat(session, { size: "card" })))} />}
         <div
           data-open={open ? "" : undefined}
           data-scrolls
           onPointerDownCapture={openUp}
+          onClickCapture={openUp}
           data-room={open ? Math.round(open.room) : undefined}
           className={cx("minichat-card relative flex-col overflow-clip", open && "pointer-events-auto space-tint rounded-overlay shadow-overlay", folded ? "hidden" : "flex")}
         >
@@ -259,7 +260,7 @@ export function Minichat({ active }: { active: boolean }) {
               <TooltipTrigger
                 delay={300}
                 render={
-                  <button data-drag aria-label="Move the chat" onPointerDown={(e) => dragFrom(box.current, e, moved)} className="pointer-events-auto absolute start-2 bottom-10 z-10 flex h-9 w-6 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing">
+                  <button data-drag aria-label="Move the chat" onPointerDown={(e) => dragFrom(box.current, e, moved)} className="pointer-events-auto absolute start-1.5 bottom-10 z-10 flex h-9 w-6 cursor-grab items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-mockup-control hover:text-foreground active:cursor-grabbing">
                     <DragDots className="h-4 w-2.5" />
                   </button>
                 }

@@ -4676,18 +4676,23 @@
     display: none;
   }
 }
-@container (width < 250px) {
+@container (width < 340px) {
   .frame-row .frame-word {
     display: none;
   }
 }
-@container (width < 220px) {
-  .frame-row > :is(.frame-state, .frame-play) {
+@container (width < 290px) {
+  .frame-row > .frame-state {
+    display: none;
+  }
+}
+@container (width < 230px) {
+  .frame-row > .frame-play {
     display: none;
   }
 }
 .frame-name {
-  min-width: 0;
+  min-width: 3.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--color-muted-foreground);
@@ -5043,7 +5048,15 @@
     display: none;
   }
   &:not([data-open]) [data-slot="composer"] {
-    padding-inline-start: 2rem;
+    padding-inline-start: 2.25rem;
+  }
+  /* Floating over the canvas or a bright played page: solid card ground so light pages don't wash through. */
+  &:not([data-open]) :is([data-slot="composer-card"], [data-slot="composer-rail-item"]) {
+    background-color: var(--color-card);
+    backdrop-filter: none;
+  }
+  &:not([data-open]) [data-slot="composer-card"] {
+    box-shadow: var(--shadow-overlay);
   }
   /* The chat page's own composer, only bounded to the card: what's over its field scrolls rather than pushing the
      thread out. */

@@ -50,7 +50,8 @@ const BUTTON = "shrink-0 rounded-icon-button text-row-foreground hover:text-fore
 /** How long a worker has been at it, ticking; once finished, how long ago it last spoke with `ago`, else nothing. */
 export function RowTime({ worker, ago: since = false, className }: { worker: Worker; ago?: boolean; className?: string }) {
   const done = finished(worker);
-  const shown = !done || (since && worker.lastAt !== undefined);
+  const idleBoard = worker.id === BOARD_ROW && worker.kind !== "working";
+  const shown = !idleBoard && (!done || (since && worker.lastAt !== undefined));
   const now = useSecond(shown);
   if (!shown) return null;
   return (
