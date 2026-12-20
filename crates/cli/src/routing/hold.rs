@@ -315,6 +315,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
     // A held worker may have waited hours: an old account word is checked before the lock [C97].
     super::place::recheck(data, &parent.cwd);
     let mut ran = l.ran.clone();
+    let switched = core::fold::switchable(&f).is_some();
     let (model, effort, account) = match entry {
         Some(e) => {
             let _one = lock(data)?;
@@ -383,7 +384,15 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             (e["model"].as_str().map(String::from), effort, account)
         }
         None => {
-            let account = ran["account"].as_str().unwrap_or("").to_string();
+            let account = match switched {
+                true => f.accounts.get(&backend).cloned().unwrap_or_default(),
+                false => str_of(&ran, "account").into(),
+            };
+            if switched && str_of(&ran, "account") != account.as_str() {
+                ran["account"] = account.clone().into();
+                ran["label"] = label(data, &accounts::load(data), &backend, &account).into();
+                ran["quota"] = Value::Null;
+            }
             if a.accounts().is_some() && usage::usable(data, &backend, &account) == Some(false) {
                 let who = match account.is_empty() {
                     true => "This computer's login",
@@ -405,32 +414,19 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             (ran["model"].as_str().map(String::from), effort, account)
         }
     };
-    if core::fold::switchable(&f).is_some() {
+    if switched {
         let to = (a, account, model, effort);
         let reply = crate::switching::switch_to(data, wid, to)?;
         if reply["ok"] == true {
             // Only what this Use just placed: a wait goes on where it was, already told.
             let why = entry.and(ran["fell_back"].as_str()).map(String::from);
             set_ran(data, wid, ran)?;
-            accounts::told(
-                data,
-                wid,
-                why.as_deref(),
-                &format!("moved:{}", log::now_ms()),
-            )?;
+            accounts::told(data, wid, why.as_deref(), &format!("moved:{}", log::now_ms()))?;
         }
         return Ok(reply);
     }
-    unhold(
-        data,
-        &l.parent,
-        wid,
-        &backend,
-        model,
-        effort,
-        Some(account).filter(|x| !x.is_empty()),
-        ran,
-    )
+    let account = Some(account).filter(|x| !x.is_empty());
+    unhold(data, &l.parent, wid, &backend, model, effort, account, ran)
 }
 
 /// A worker's `ran` after a move within its job or the user's call on its hold [D2037, D2041].
