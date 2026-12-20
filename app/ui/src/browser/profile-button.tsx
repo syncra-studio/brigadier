@@ -32,7 +32,7 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
               tooltip={`Profile: ${current.name}`}
               size="icon-md"
               data-slot="browser-profile-button"
-              className="shrink-0 rounded-capsule bg-control ring-1 ring-glass-stroke ring-inset data-popup-open:bg-fill"
+              className="shrink-0 rounded-capsule! data-popup-open:bg-fill"
             />
           }
         >

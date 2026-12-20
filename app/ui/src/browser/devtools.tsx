@@ -16,7 +16,7 @@ import { useAgentPause } from "./pause";
 export function BrowserDevButton({ id, ready }: { id: string; ready: boolean }) {
   const dev = useBrowserDev(id);
   return (
-    <span inert={!ready} data-gone={!ready || undefined} className={cx("makes-way flex shrink-0 @max-md/browser-toolbar:hidden", ready ? "w-auto" : "-ms-1.5 w-0")}>
+    <span className="flex shrink-0 @max-md/browser-toolbar:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={!ready}

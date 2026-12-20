@@ -206,7 +206,7 @@ export function LocalServers({ owner, active, onOpen }: { owner: string; active:
             key={url}
             type="button"
             onClick={() => onOpen(url)}
-            className="group flex min-w-0 cursor-pointer items-center gap-2.5 rounded-session-tab bg-fill-faint px-3 py-2.5 text-start transition-colors hover:bg-fill focus-visible:focus-ring"
+            className="group flex min-w-0 cursor-pointer items-center gap-2.5 rounded-sm bg-fill-faint px-3 py-2 text-start transition-colors hover:bg-fill focus-visible:focus-ring"
           >
             <StateDot tone="ready" />
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{url.replace(/^https?:\/\//, "")}</span>
@@ -218,7 +218,7 @@ export function LocalServers({ owner, active, onOpen }: { owner: string; active:
   );
 }
 
-/** One pinned site's shortcut, as small as a toolbar button: its mark alone, its name and address in the tip, unpinned from its menu. */
+/** One pinned site's shortcut: its mark with its name under it, its address in the tip, unpinned from its menu. */
 function SiteSquare({
   site,
   onOpen,
@@ -242,7 +242,7 @@ function SiteSquare({
                 type="button"
                 aria-label={label}
                 onClick={() => onOpen(site.url)}
-                className="flex size-control-lg cursor-pointer items-center justify-center rounded-control transition-colors hover:bg-fill focus-visible:focus-ring"
+                className="flex w-18 cursor-pointer flex-col items-center gap-2 rounded-control py-2 text-label text-muted-foreground transition-colors hover:bg-fill hover:text-foreground focus-visible:focus-ring"
               />
             }
           >
@@ -253,6 +253,7 @@ function SiteSquare({
                 {letter}
               </span>
             )}
+            <span className="max-w-full truncate px-1">{label}</span>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="flex flex-col">
             <span>{site.title || host}</span>
@@ -271,7 +272,7 @@ function SiteSquare({
   );
 }
 
-/** The `+` shortcut, last: opens a popover to pin any URL or pick from recent sites and bookmarks. */
+/** The quiet `+ Pin a site` under the shortcuts: opens a popover to pin any URL or pick from recent sites and bookmarks. */
 function AddPinTile({
   suggestions,
   pinnedUrls,
@@ -299,25 +300,18 @@ function AddPinTile({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              render={
-                <button
-                  type="button"
-                  data-slot="new-tab-pin-add"
-                  aria-label="Pin a site"
-                  className="flex size-control-lg cursor-pointer items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-fill hover:text-foreground focus-visible:focus-ring"
-                />
-              }
-            >
-              <Plus aria-hidden className="size-icon-md" />
-            </PopoverTrigger>
-          }
-        />
-        <TooltipContent side="bottom">Pin any site to your new tab</TooltipContent>
-      </Tooltip>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            data-slot="new-tab-pin-add"
+            className="flex h-control-sm cursor-pointer items-center gap-1.5 rounded-control px-2.5 text-muted-foreground transition-colors hover:bg-fill hover:text-foreground focus-visible:focus-ring"
+          />
+        }
+      >
+        <Plus aria-hidden className="size-icon-md" />
+        Pin a site
+      </PopoverTrigger>
       <PopoverContent align="center" className="w-72 rounded-menu p-3">
         <form onSubmit={submit} className="flex flex-col gap-2">
           <span className="text-xs font-medium text-foreground">Pin a site</span>
@@ -373,7 +367,7 @@ function AddPinTile({
   );
 }
 
-/** The pinned sites' shortcuts on the New Tab page: one centred row that wraps, the `+` one last; no heading, as the browsers have none. */
+/** The pinned sites' shortcuts on the New Tab page: one centred row that wraps, `+ Pin a site` under it; no heading, as the browsers have none. */
 export function BrowserPins({
   data,
   onOpen,
@@ -397,10 +391,14 @@ export function BrowserPins({
   const pinnedUrls = new Set(data.pins.map((p) => p.url));
 
   return (
-    <section aria-label="Pinned sites" data-slot="new-tab-pins" className="flex flex-wrap justify-center gap-1">
-      {data.pins.map((site) => (
-        <SiteSquare key={site.url} site={site} onOpen={onOpen} onUnpin={onUnpin} />
-      ))}
+    <section aria-label="Pinned sites" data-slot="new-tab-pins" className="flex flex-col items-center gap-8">
+      {data.pins.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {data.pins.map((site) => (
+            <SiteSquare key={site.url} site={site} onOpen={onOpen} onUnpin={onUnpin} />
+          ))}
+        </div>
+      )}
       <AddPinTile suggestions={suggestions} pinnedUrls={pinnedUrls} onPin={onPin} />
     </section>
   );
