@@ -328,27 +328,35 @@ export function startArgs(project: string | null, place: Place, model: ModelChoi
   return args;
 }
 
-/** Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388]. */
-export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string): void {
+/**
+ * Starts a session from the draft and opens it at once; the draft's text goes. With no project it's a chat in a folder of its own [D388].
+ * `own`: a draft of its own's (New schedule's) `--opt`s; its words were never Home's, so Home's draft, its picks, tabs and project stay.
+ */
+export function start(project: string | null, place: Place, model: ModelChoice, text: string, level?: string, parts?: string, overnight?: boolean, account?: string, own?: string[]): void {
   // The chat opened while its words were typed, where it's this one's [D202].
-  const id = takeWarm(place.workIn === "worktree" ? project : null, model, level, account) ?? sessionId();
+  // New schedule's never: Home's was opened without its tag.
+  const id = (!own && takeWarm(place.workIn === "worktree" ? project : null, model, level, account)) || sessionId();
   const cid = newId();
-  const key = draftKey();
-  const args = ["start", id, ...startArgs(project, place, model, text, level, parts, overnight, account), "--cid", cid, "--home", key, "--carry-tabs"];
+  // New schedule's is kept under its own project's draft, and takes none of Home's tabs, panel or views.
+  const key = own ? draftKey({ project }) : draftKey();
+  const args = ["start", id, ...startArgs(project, place, model, text, level, parts, overnight, account), ...(own ?? []), "--cid", cid, "--home", key, ...(own ? [] : ["--carry-tabs"])];
   const entry: Starting = { id, cid, project, model, text, parts, title: "", args, sent: Date.now(), asking: true, draft: key, ...(project && place.workIn === "worktree" && place.base && { worktree: { base: place.base } }) };
   add(entry);
   // Kept before the field empties, with the draft it came from and the revision then, so a reload loses nothing.
   const words: Draft = parts ? JSON.parse(parts) : { parts: [text], attachmentIds: [] };
-  keep(key, { cid, kind: "start", op: args, draft: words, rev: revOf(key), at: entry.sent } satisfies Going);
+  keep(key, { cid, kind: "start", op: args, draft: words, rev: own ? undefined : revOf(key), at: entry.sent } satisfies Going);
   placeOnOpen(id, cid);
-  // The next new session starts on the project's default level again, as the old app's did.
-  setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined });
-  // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
-  keepDraft(daemonRun, key, EMPTY_DRAFT);
+  if (!own) {
+    // The next new session starts on the project's default level again, as the old app's did.
+    setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined });
+    // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
+    keepDraft(daemonRun, key, EMPTY_DRAFT);
+  }
   holdRuns(id);
   const kept = keepSpace(); // A new space is kept by its first chat, before the chat opens and starts in it.
-  keepPick(project);
+  if (!own) keepPick(project);
   window.location.hash = `#thread/${encodeURIComponent(id)}`;
+  if (own) return void kept.then(() => runStart(entry));
   carryHome(id, () => void kept.then(() => runStart(entry)));
   carryViews(key, id);
   carryPanel(key, id);

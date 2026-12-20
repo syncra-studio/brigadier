@@ -5,12 +5,12 @@ import { ask, type Row, useDaemon } from "../daemon";
 import { failure } from "../session/composer";
 
 /*
- * The schedules as Rust keeps them (crates/cli/src/schedules.rs), read with `schedule list`: each add, edit, pause, run
- * and delete shows at once and reconciles by the answer's `rev`, as sidebar/pin-store.ts does. A new one shows under an
- * id of its own until Rust's answer names it.
+ * The schedules as Rust keeps them (crates/cli/src/schedules.rs), read with `schedule list`: each edit, pause, run and
+ * delete shows at once and reconciles by the answer's `rev`, as sidebar/pin-store.ts does. A new one is a chat's agent's
+ * (`brigadier schedule add`), read with the list.
  */
 
-type Action = { args: string[]; change: (now: Schedule[]) => Schedule[]; out?: boolean; then?: (reply: Record<string, any>, before: Schedule[]) => void };
+type Action = { args: string[]; change: (now: Schedule[]) => Schedule[]; out?: boolean };
 export type ScheduledState = { schedules: Schedule[] | null; error: string | null; failed: string | null };
 
 let rev: number | null = null;
@@ -52,14 +52,12 @@ function pump(): void {
   const action = pending[0];
   if (!action || action.out) return;
   action.out = true;
-  const before = rust ?? [];
   ask({ op: "run", args: ["schedule", ...action.args] }, (reply) => {
     if (pending[0] !== action) return;
     if (reply.error === "disconnected") return void (action.out = false);
     pending.shift();
     if (reply.ok) land(reply);
     else (draw({ failed: failure(reply) }), read());
-    action.then?.(reply, before);
     pump();
   });
 }
@@ -81,6 +79,8 @@ export function useScheduledFromRust(): void {
   // A run starting, waiting or over changes its chat's row, and with it what Rust says came of it.
   const moved = rows?.flatMap((row) => (row.schedule ? [`${row.id}:${row.mark}:${row.finished}`] : [])).join(" ");
   const count = rows?.length;
+  // A chat's agent adds one (`brigadier schedule add`) in its turn: read again as any turn ends.
+  const ended = rows?.reduce((last, row) => Math.max(last, row.finished), 0);
   useEffect(() => {
     if (!daemon) return;
     read();
@@ -88,7 +88,7 @@ export function useScheduledFromRust(): void {
     window.addEventListener("focus", rereadScheduled);
     return () => window.removeEventListener("focus", rereadScheduled);
   }, [daemon]);
-  useEffect(() => void (daemon && rereadScheduled()), [count, moved]);
+  useEffect(() => void (daemon && rereadScheduled()), [count, moved, ended]);
 }
 
 /** A schedule's run started this session. */
@@ -104,16 +104,6 @@ const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedul
 
 /** `limit` and `decide` in minutes, 0 for none; left out, an edit keeps what it had. */
 export type Given = { name: string; when: When; start: string[]; same?: boolean; limit?: number; decide?: number };
-
-/** Adds one, shown at once; `done` has Rust's, or null with why it couldn't. */
-export function addSchedule(given: Given, done?: (made: Schedule | null, error?: string) => void): void {
-  const id = `new-${crypto.randomUUID()}`;
-  act({
-    args: ["add", JSON.stringify(given)],
-    change: (now) => [...now, { id, on: true, next: null, runs: [], ...given, same: given.same ?? false, name: given.name || (given.start[given.start.indexOf("--text") + 1] ?? "") }],
-    then: (reply, before) => done?.(reply.ok ? ((reply.schedules as Schedule[]).find((each) => !before.some((was) => was.id === each.id)) ?? null) : null, reply.ok ? undefined : failure(reply)),
-  });
-}
 
 /** Archives one, out of the sidebar and never run, or brings it back. */
 export const archiveSchedule = (id: string, archived: boolean) => act({ args: [archived ? "archive" : "unarchive", id], change: swap(id, (each) => ({ ...each, archived })) });

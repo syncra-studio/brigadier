@@ -234,7 +234,7 @@ fn check_start(start: Vec<String>) -> io::Result<Vec<String>> {
     let mut each = start.into_iter();
     while let Some(a) = each.next() {
         match a.as_str() {
-            "--home" | "--cid" => drop(each.next()),
+            "--home" | "--cid" | "--opt" => drop(each.next()),
             "--carry-tabs" => {}
             "--text" => out.extend([a].into_iter().chain(each.next())),
             _ => out.push(a),

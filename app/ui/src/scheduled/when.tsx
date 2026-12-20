@@ -14,7 +14,7 @@ import { FormRow } from "./advanced";
 import { DAYS, dayOfMonth, EVERY_HOURS, firstRun, OFTEN, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 
 /** What the When controls hold, every kind's at once, so changing how often keeps the time typed. */
-export type Picking = { kind: When["kind"]; time: string; minute: string; date: string; days: number[]; hours: string; day: string };
+type Picking = { kind: When["kind"]; time: string; minute: string; date: string; days: number[]; hours: string; day: string };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dateOf = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
@@ -26,7 +26,7 @@ function hhmmOf(text: string): string | undefined {
   return time ? `${pad(Number(time[1]))}:${time[2]}` : undefined;
 }
 
-export function picking(when?: When): Picking {
+function picking(when?: When): Picking {
   const start: Picking = { kind: "weekdays", time: "09:00", minute: "0", date: tomorrow(), days: [1], hours: "4", day: "1" };
   if (!when) return start;
   if (when.kind === "once") {

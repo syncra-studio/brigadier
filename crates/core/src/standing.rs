@@ -57,6 +57,13 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         ),
         None => repos,
     };
+    // New schedule's chat: its agent sets the schedule up with the user.
+    let repos = match spec.opts.contains_key("scheduling") {
+        true => format!(
+            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with `brigadier a2ui form` or your question tool. Then do the task once now, so the user sees a real result. Then show a card with its name and timing and a Schedule button (`brigadier a2ui show`). When they press it, save it with `brigadier schedule add` (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort.\n\n"
+        ),
+        false => repos,
+    };
     let own = if spec.naked { WORKER } else { LEAD };
     let list = (HELP.lines())
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))

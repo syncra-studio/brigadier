@@ -138,8 +138,8 @@ function Starters() {
           <p className="text-sm text-quiet-foreground">{W.noneLine}</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          {SCHEDULE_STARTERS.map(({ line, ...seed }, at) => (
-            <StarterCard key={seed.name} icon={STARTER_ICONS[at]!} name={seed.name} line={line} onClick={() => newScheduleFrom(seed)} />
+          {SCHEDULE_STARTERS.map(({ name, line, prompt }, at) => (
+            <StarterCard key={name} icon={STARTER_ICONS[at]!} name={name} line={line} onClick={() => newScheduleFrom(prompt)} />
           ))}
         </div>
       </div>

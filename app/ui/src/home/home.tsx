@@ -46,12 +46,13 @@ export type OwnDraft = {
   key: string;
   words?: Draft;
   onWords: (words: Draft) => void;
-  onStart: (args: string[]) => void;
+  /** Its start's arguments; `chat` starts it as a real chat instead, with these `--opt`s (New schedule's). */
+  onStart: (args: string[], chat: (opts: string[]) => void) => void;
   /** Why its send is held, as the composer holds Home's. */
   held?: string;
   /** The rest of the form, under its composer, with what the draft holds to pick from. */
   below: NonNullable<HomeProps["below"]>;
-  submit: { current: (() => void) | null };
+  submit?: { current: (() => void) | null };
   /** The whole composer as on New chat, its Send, place, level and model too; else the form draws those as rows. */
   full?: boolean;
 };
@@ -310,7 +311,11 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
         }}
         loadDraft={mine ? undefined : () => loadDraft(daemonRun, key)}
         focus={draft.focus}
-        onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
+        onSend={(text, parts) => {
+          if (!model || accountBlocked) return;
+          const go = (own?: string[]) => start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen, own);
+          return mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen), go) : go();
+        }}
         submit={mine?.submit}
         full={mine?.full}
         below={mine?.below}

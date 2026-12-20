@@ -26,7 +26,6 @@ export const SCHEDULE_WORDS = {
   foot: "Runs while Brigadier is open or in the menu bar. A run missed while the computer slept runs once when it wakes.",
   name: "Name",
   named: "From the prompt",
-  when: "When",
   often: "How often",
   time: "Time",
   date: "Date",
@@ -71,20 +70,11 @@ export const SCHEDULE_WORDS = {
   /** The raised hand on a schedule. */
   waits: "A run is waiting for you",
   waiting: "Waiting for you",
-  schedule: "Schedule",
   save: "Save",
   view: "View",
-  change: "Change",
-  /** New schedule's tab, one step at a time: what it does, then what the composer lacks. Over its composer till the steps start. */
+  /** New schedule's tab, over its composer. */
   what: "Schedule a recurring task",
   whatLine: "Say what an agent should do and when. It runs on its own to fetch updates, send reminders or flag what you missed.",
-  askOften: "How often?",
-  askDay: "Which day?",
-  askTime: "What time?",
-  custom: "Custom",
-  otherTime: "Other…",
-  next: "Continue",
-  making: "Scheduling…",
   alwaysCopy: "A schedule works in a new copy each run.",
   /** A schedule in short, on its card and its page. */
   settings: "Settings",
@@ -116,10 +106,6 @@ export const OFTEN: { value: When["kind"]; label: string; repeat: string }[] = [
   { value: "monthly", label: "Monthly", repeat: "Every month" },
 ];
 
-/** The first question's answers, the rest under Custom; and the times the last one offers. */
-export const ASK_OFTEN: When["kind"][] = ["daily", "weekdays", "weekly"];
-export const ASK_TIMES = ["08:00", "09:00", "12:00", "18:00"];
-
 /** How many hours apart an `every` runs, from midnight. */
 export const EVERY_HOURS = [2, 3, 4, 6, 8, 12];
 
@@ -129,14 +115,14 @@ export const dayOfMonth = (day: number) => `${day}${[11, 12, 13].includes(day % 
 /** The days as a week is read, Monday first: each one's number in `days` (0 is Sunday), its letter and its name. */
 export const DAYS = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, letter: "SMTWTFS"[day]!, name: ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][day]! }));
 
-/** Six to start from, while there are none: each opens New schedule with its prompt and time. One that looks at its last run runs on in one chat. */
-export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; when: When; same?: boolean }[] = [
-  { name: "Morning summary", line: "Every morning, what changed since yesterday", prompt: "Sum up what changed on the main branch since yesterday, in a few lines.", when: { kind: "daily", time: "09:00" } },
-  { name: "Triage issues", line: "On weekdays, label new issues", prompt: "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top.", when: { kind: "weekdays", time: "09:00" } },
-  { name: "Update dependencies", line: "Every Monday, open a pull request", prompt: "Update the dependencies, run the build, and open a pull request if it passes.", when: { kind: "weekly", days: [1], time: "08:00" } },
-  { name: "Post to social", line: "Every day, publish what's ready", prompt: "Look at the social posts that are ready and due today. Publish each one, then list what went out, with links.", when: { kind: "daily", time: "10:00" } },
-  { name: "Weekly report", line: "Every Friday, what shipped and what's stuck", prompt: "Write a short report of this week: what shipped, what's still in progress, and what's stuck and why.", when: { kind: "weekly", days: [5], time: "16:00" } },
-  { name: "Watch a page", line: "Every hour, tell me when it changes", prompt: "Read this page: \nCompare it with the last run and tell me what changed. If nothing did, say so in one line.", when: { kind: "hourly", minute: 0 }, same: true },
+/** Six to start from, while there are none: each opens New schedule with its prompt. */
+export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string }[] = [
+  { name: "Morning summary", line: "Every morning, what changed since yesterday", prompt: "Sum up what changed on the main branch since yesterday, in a few lines." },
+  { name: "Triage issues", line: "On weekdays, label new issues", prompt: "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top." },
+  { name: "Update dependencies", line: "Every Monday, open a pull request", prompt: "Update the dependencies, run the build, and open a pull request if it passes." },
+  { name: "Post to social", line: "Every day, publish what's ready", prompt: "Look at the social posts that are ready and due today. Publish each one, then list what went out, with links." },
+  { name: "Weekly report", line: "Every Friday, what shipped and what's stuck", prompt: "Write a short report of this week: what shipped, what's still in progress, and what's stuck and why." },
+  { name: "Watch a page", line: "Every hour, tell me when it changes", prompt: "Read this page: \nCompare it with the last run and tell me what changed. If nothing did, say so in one line." },
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");

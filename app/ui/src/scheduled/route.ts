@@ -4,7 +4,6 @@ import { useSyncExternalStore } from "react";
 
 import { store } from "../onboarding/api";
 import { HOME, openTab } from "../shell/tab-store";
-import type { When } from "../../../shared/schedules";
 
 const PREFIX = "#scheduled";
 
@@ -31,15 +30,14 @@ export function editInPage(id: string): void {
   openScheduled(id);
 }
 
-/** What a new schedule's tab starts from, a starter's, by the tab's id; read once as it opens. */
-export type Seed = { name: string; prompt: string; when: When; same?: boolean };
-export const seeds = new Map<string, Seed>();
+/** What a new schedule's tab starts from, a starter's prompt, by the tab's id; read once as it opens. */
+export const seeds = new Map<string, string>();
 
 /** New schedule, from anywhere: a tab of its own beside New chat's (new.tsx). */
 export function newSchedule(): void {
   newScheduleFrom();
 }
-export function newScheduleFrom(seed?: Seed): void {
+export function newScheduleFrom(seed?: string): void {
   const id = openTab(HOME, "schedule");
   if (seed) seeds.set(id, seed);
   window.location.hash = "";
