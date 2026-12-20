@@ -1692,6 +1692,15 @@
 ::view-transition-new(root) {
   animation-duration: var(--default-transition-duration);
 }
+/* A space going light or dark (useFadedScheme): the whole window cross-fades as long as the ground's tint takes,
+   and takes clicks meanwhile. */
+:root[data-scheme-fade]::view-transition-old(root),
+:root[data-scheme-fade]::view-transition-new(root) {
+  animation-duration: var(--duration-ground);
+}
+:root[data-scheme-fade]::view-transition {
+  pointer-events: none;
+}
 
 /* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
    over the page, nothing for a scroll fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
@@ -2094,6 +2103,12 @@
 [data-tint][data-scheme="light"] {
   --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.3%);
   --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.25%));
+  /* Its own scheme's ground (the root's --color-ground, light and dark), so a look read while the window wears the
+     other scheme (the swipe's tint probe) is the one it lands on. */
+  --color-ground: #ececee;
+}
+[data-tint][data-scheme="dark"] {
+  --color-ground: #131314;
 }
 [data-tint="own"] { --tint-hue: oklch(0.8 0.13 attr(data-own type(<number>), 0)); }
 [data-tint="0"] { --tint-hue: var(--color-tile-coral); }

@@ -1,4 +1,5 @@
-import { type ComponentType, useState, useSyncExternalStore } from "react";
+import { type ComponentType, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { cx } from "../components/cx";
 import { BarChart, Bell, Bolt, Bug, Chat, Code, Cursor, Desktop, Document, Folder, Globe, House, type IconProps, Key, Lightbulb, Moon, Nodes, Phone, Pin, Plug, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools } from "../icons";
@@ -44,6 +45,27 @@ export const useSystemLight = () => useSyncExternalStore(onScheme, systemLight);
 export const spaceScheme = (space: Pick<Space, "mode">, light = systemLight()) => ({
   "data-scheme": space.mode === "light" || (space.mode === "auto" && light) ? "light" : "dark",
 });
+
+/** The scheme the window wears: a space going light or dark cross-fades the whole window (theme.css's data-scheme-fade), not a flash. */
+export function useFadedScheme(scheme: string | undefined) {
+  const [shown, setShown] = useState(scheme);
+  const wanted = useRef(scheme);
+  wanted.current = scheme;
+  useLayoutEffect(() => {
+    if (scheme === shown) return;
+    if (!shown || !scheme || typeof document.startViewTransition !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(scheme);
+    const root = document.documentElement;
+    root.dataset.schemeFade = "";
+    const fade = document.startViewTransition(() => flushSync(() => setShown(wanted.current)));
+    latestFade = fade;
+    // A later fade may still be running: only the last one takes the mark off.
+    void fade.finished.finally(() => {
+      if (latestFade === fade) delete root.dataset.schemeFade;
+    });
+  }, [scheme, shown]);
+  return shown;
+}
+let latestFade: ViewTransition | null = null;
 
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
