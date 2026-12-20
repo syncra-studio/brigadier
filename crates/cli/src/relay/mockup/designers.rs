@@ -21,6 +21,9 @@ pub(super) fn start(
     if f.state != "drawing" {
         return Err(f.step.clone().unwrap_or_default());
     }
+    if talk::live_on(b, frame).is_some() {
+        return Err("Another designer is already on this frame.".into());
+    }
     // With the board's own server it draws in the lead's tree: no worktree, no server to wait on.
     let shared = super::live::shared(data, owner);
     let folder =
@@ -70,6 +73,9 @@ pub(super) fn start(
         };
         if b.phase == "shipped" || f.state != "drawing" {
             return Err(f.step.clone().unwrap_or_default());
+        }
+        if talk::live_on(b, frame).is_some() {
+            return Err("Another designer is already on this frame.".into());
         }
         b.add_agent(wid, "designer", frame, &name, &model);
         if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
@@ -138,11 +144,13 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     }
 }
 
-/// A frame whose designer didn't start says why; one no longer drawing stays so.
+/// A frame whose designer didn't start says why; one no longer drawing or already owned stays so.
 pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     let dir = core::session_dir(data, owner);
     let _ = board::update(&dir, |b| {
-        if let Some(f) = b.frame_mut(frame).filter(|f| f.state == "drawing") {
+        if talk::live_on(b, frame).is_none()
+            && let Some(f) = b.frame_mut(frame).filter(|f| f.state == "drawing")
+        {
             (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
         }
         super::designed(b);

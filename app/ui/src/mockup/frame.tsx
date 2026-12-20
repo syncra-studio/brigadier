@@ -84,6 +84,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
   const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
   const dim = useBoard((board) => dimmed(board, id));
+  const canRetry = useBoard((board) => !!board && !board.picked && board.phase !== "shipped");
   const fixingErr = useBoard((board) => {
     const frame = board?.frames.find((each) => each.id === id);
     return frame ? fixing(board, frame) : false;
@@ -115,10 +116,12 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
             <Warning className="size-5 text-destructive" />
             <div className="text-sm font-medium">{f.step?.startsWith("Didn't start") ? "This direction didn't start" : f.step ? "This direction failed" : "This direction stopped halfway"}</div>
             <div className="text-xs text-quiet-foreground">{f.step ? f.step.replace(/^Didn't start:\s*/, "") || f.step : "The model stopped answering. What's drawn so far stays."}</div>
-            <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
-              <Reload />
-              Retry
-            </Button>
+            {canRetry && (
+              <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
+                <Reload />
+                Retry
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -283,12 +286,17 @@ function Draft() {
   const draft = useView((view) => view.draft)!;
   const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const pop = usePopSide();
   const drop = () => setView(session, { draft: null });
-  const send = () => {
-    if (!text.trim()) return;
-    act(session, { verb: "pin", frame: draft.frame, x: draft.x, y: draft.y, el: draft.el, text: text.trim() });
-    drop();
+  const send = async () => {
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
+    setSending(true);
+    const { frame, x, y, el } = draft;
+    const ok = await act(session, { verb: "pin", frame, x, y, el, text: trimmed });
+    setSending(false);
+    if (ok) setView(session, (view) => (view.draft?.frame === frame && view.draft.x === x && view.draft.y === y ? { draft: null } : {}));
   };
   return (
     <Anchor x={draft.x} y={draft.y}>
@@ -301,7 +309,7 @@ function Draft() {
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              send();
+              void send();
             }
             if (e.key === "Escape") {
               e.stopPropagation();
@@ -315,7 +323,7 @@ function Draft() {
           <Button size="xs" variant="ghost" onClick={drop}>
             Cancel
           </Button>
-          <Button size="xs" disabled={!text.trim()} onClick={send}>
+          <Button size="xs" disabled={sending || !text.trim()} onClick={() => void send()}>
             Comment
           </Button>
         </div>

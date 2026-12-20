@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
+/// Same wording as `talk::tell` when a frame's agent is held at its usage limit.
+const HELD: &str = "Held at its usage limit: it waits till the user answers its card.";
+
 /// One element from the app's JSON.
 fn el(v: &Value) -> Option<El> {
     serde_json::from_value(v.clone())
@@ -125,6 +128,9 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 let words = talk::comment(&pin);
                 match talk::live_on(b, &frame) {
                     Some(a) if a != b.session => {
+                        if b.agent(&a).is_some_and(|a| a.state == "waiting") {
+                            return Err(HELD.into());
+                        }
                         talk::redraw(b, &frame);
                         tell.push((vec![a], words));
                     }
@@ -181,8 +187,14 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 super::build::reviewed(b);
             }
             "retry" => {
+                if b.phase == "shipped" {
+                    return Err("The board is finished: directions can't be drawn again.".into());
+                }
+                if b.picked.is_some() {
+                    return Err("A direction is picked: directions can't be drawn again.".into());
+                }
                 let frame = frame_of(v)?;
-                let f = b.frame_mut(&frame).ok_or_else(gone)?;
+                let f = b.frame(&frame).ok_or_else(gone)?;
                 if f.kind != "direction" {
                     return Err("Only a direction is drawn again.".into());
                 }
@@ -190,12 +202,21 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if f.state == "drawing" {
                     return Ok(Then::Nothing);
                 }
+                let live = talk::live_on(b, &frame);
+                if live
+                    .as_deref()
+                    .and_then(|id| b.agent(id))
+                    .is_some_and(|a| a.state == "waiting")
+                {
+                    return Err(HELD.into());
+                }
+                let f = b.frame_mut(&frame).ok_or_else(gone)?;
                 (f.state, f.step, f.drawn, f.of, f.error, f.at) =
                     ("drawing".into(), None, 0, None, None, at);
                 if b.phase == "designed" {
                     b.phase = "designing".into();
                 }
-                match talk::live_on(b, &frame) {
+                match live {
                     Some(a) => tell.push((vec![a], talk::retry())),
                     None => return Ok(Then::Retry(vec![frame])),
                 }

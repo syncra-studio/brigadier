@@ -11,17 +11,21 @@ import { boardOf, setBoard, setView } from "./board";
 const asked = new Map<string, number>();
 
 /** `now`: the change shown before Rust answers, put back if it refuses. */
-export function act(session: string, ask: BoardAsk, now?: (board: Board) => Board): void {
+export function act(session: string, ask: BoardAsk, now?: (board: Board) => Board): Promise<boolean> {
   const { verb, ...rest } = ask;
   const n = (asked.get(session) ?? 0) + 1;
   asked.set(session, n);
   const was = boardOf(session);
   const shown = now && was ? now(was) : null;
   if (shown) setBoard(session, shown);
-  void daemonRun(["mockup", session, verb, JSON.stringify(rest)]).then((said) => {
-    if (said?.ok) return void (asked.get(session) === n && setBoard(session, (said as { board?: never }).board));
+  return daemonRun(["mockup", session, verb, JSON.stringify(rest)]).then((said) => {
+    if (said?.ok) {
+      if (asked.get(session) === n) setBoard(session, (said as { board?: never }).board);
+      return true;
+    }
     if (shown && boardOf(session) === shown) setBoard(session, was);
     showToast(typeof said?.error === "string" ? said.error : "The board didn't take that. Try again.", { tone: "error" });
+    return false;
   });
 }
 
