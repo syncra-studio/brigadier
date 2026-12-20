@@ -18,9 +18,8 @@ use std::time::Instant;
 
 /// Start time of an in-flight `read_for` call so `keep` can reject late writes after a newer read.
 static STARTED: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
-/// Last fetch timestamp (ms) per `(session_dir, canonical_row_ref)`, kept in memory so `prs.json`
-/// rows stay free of changing fetch timestamps.
-static ROW_FETCHED: Mutex<BTreeMap<(PathBuf, String), u64>> = Mutex::new(BTreeMap::new());
+/// Last `(row_at, checks_at)` fetch timestamps (ms) per `(session_dir, canonical_row_ref)`.
+static ROW_FETCHED: Mutex<BTreeMap<(PathBuf, String), (u64, u64)>> = Mutex::new(BTreeMap::new());
 /// Recently re-checked closed PRs and unresolved keys, avoiding repeated polls without rewriting disk.
 static CLOSED_CHECKED: Mutex<BTreeMap<(PathBuf, String, Key), Instant>> =
     Mutex::new(BTreeMap::new());
@@ -67,7 +66,11 @@ impl Pr {
                 return false;
             };
             !kept_rows.iter().any(|(ok, _)| *ok == norm)
-                && !is_recent(&UNRESOLVED, &self.dir, &scope, &norm)
+                && !UNRESOLVED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&(self.dir.clone(), scope.clone(), norm))
+                    .is_some_and(|at| at.elapsed() < CLOSED_RECHECK)
         })
     }
 
@@ -161,13 +164,22 @@ impl Pr {
         let Some(fresh_ref) = row_ref(&fresh, Some(repo)) else {
             return;
         };
-        let checks_ms = checks_started_ms.filter(|_| !fresh["failed"].is_null());
-        let fetched_ms = checks_ms.map_or(started_ms, |cs| cs.max(started_ms));
+        let has_checks = !fresh["failed"].is_null();
+        let checks_ms = checks_started_ms
+            .filter(|_| has_checks)
+            .map(|c| c.max(started_ms));
+        let fresh_checks = has_checks.then(|| checks_ms.unwrap_or(started_ms));
+        let can_add = mine
+            && fresh["state"] == "open"
+            && row_key_for_repo(&fresh, repo, self.chat()).is_some_and(|(r, _)| r.is_none());
+        let init_new = |row: &mut Value| {
+            preserve_checks(None, row);
+            row["live"] = true.into();
+            row["viewedAtMs"] = started_ms.into();
+            note_row_fetched(&self.dir, &fresh_ref, Some(started_ms), fresh_checks);
+        };
         if next.is_null() {
-            if !mine
-                || fresh["state"] != "open"
-                || row_key_for_repo(&fresh, repo, self.chat()).is_none_or(|(r, _)| r.is_some())
-            {
+            if !can_add {
                 return;
             }
             let local_head = (!self.chat())
@@ -175,10 +187,7 @@ impl Pr {
                 .flatten()
                 .map(Value::from)
                 .unwrap_or(head);
-            preserve_checks(None, &mut fresh);
-            fresh["live"] = true.into();
-            fresh["viewedAtMs"] = fetched_ms.into();
-            note_row_fetched(&self.dir, &fresh_ref, fetched_ms);
+            init_new(&mut fresh);
             // Single-PR view is not a whole read, so keep `okAt` null until a whole read answers.
             next = json!({
                 "okAt": null, "error": null, "authIssue": null, "repo": scope_key(repo, self.chat()),
@@ -187,10 +196,10 @@ impl Pr {
             self.save(&next);
             return;
         }
-        if !same_scope(&next, repo, self.chat()) {
-            return;
-        }
-        let Some(rows) = next["prs"].as_array_mut() else {
+        let Some(rows) = same_scope(&next, repo, self.chat())
+            .then(|| next["prs"].as_array_mut())
+            .flatten()
+        else {
             return;
         };
         match rows
@@ -198,48 +207,41 @@ impl Pr {
             .find(|p| row_ref(p, Some(repo)).as_deref() == Some(fresh_ref.as_str()))
         {
             Some(was) => {
-                let was_fetched = row_fetched_at(&self.dir, was, Some(repo));
+                let (was_fetched, was_checks) = row_fetched_times(&self.dir, was, Some(repo));
                 if is_older_row(was, &fresh, Some(started_ms), was_fetched) {
-                    let same_head = fresh["head"]
-                        .as_str()
-                        .filter(|h| !h.is_empty())
-                        .is_some_and(|h| was["head"].as_str() == Some(h));
                     let Some(cs) = checks_ms.filter(|&cs| {
-                        was["state"] == "open" && same_head && was_fetched.is_none_or(|f| cs >= f)
+                        was["state"] == "open"
+                            && same_head(was, &fresh)
+                            && was_checks.is_none_or(|f| cs >= f)
                     }) else {
                         return;
                     };
                     let mut updated = was.clone();
                     updated["failed"] = Value::Null;
                     preserve_checks(Some(&fresh), &mut updated);
-                    note_row_fetched(&self.dir, &fresh_ref, cs);
+                    note_row_fetched(&self.dir, &fresh_ref, None, Some(cs));
                     if row_body_eq(was, &updated) {
                         return;
                     }
-                    updated["viewedAtMs"] = cs.into();
                     *was = updated;
                 } else {
+                    let fc = fresh_checks.unwrap_or(started_ms);
+                    let kept_checks = protect_newer_checks(was, &mut fresh, was_checks, fc);
                     preserve_checks(Some(&*was), &mut fresh);
                     if fresh["state"] == "open" || was["live"] == true || was["state"] == "open" {
                         fresh["live"] = true.into();
                     }
-                    note_row_fetched(&self.dir, &fresh_ref, fetched_ms);
+                    let c_at = (!kept_checks).then_some(fresh_checks).flatten();
+                    note_row_fetched(&self.dir, &fresh_ref, Some(started_ms), c_at);
                     if row_body_eq(was, &fresh) {
                         return;
                     }
-                    fresh["viewedAtMs"] = fetched_ms.into();
+                    fresh["viewedAtMs"] = started_ms.into();
                     *was = fresh;
                 }
             }
-            None if mine
-                && fresh["state"] == "open"
-                && row_key_for_repo(&fresh, repo, self.chat())
-                    .is_some_and(|(r, _)| r.is_none()) =>
-            {
-                preserve_checks(None, &mut fresh);
-                fresh["live"] = true.into();
-                fresh["viewedAtMs"] = fetched_ms.into();
-                note_row_fetched(&self.dir, &fresh_ref, fetched_ms);
+            None if can_add => {
+                init_new(&mut fresh);
                 rows.push(fresh);
             }
             None => return,
@@ -292,12 +294,16 @@ impl Pr {
                     .map(|mut row| {
                         let key = row_ref(&row, repo);
                         let was = key.as_ref().and_then(|k| previous.get(k)).copied();
-                        let was_fetched = was.and_then(|w| row_fetched_at(&self.dir, w, repo));
+                        let (was_fetched, was_checks) =
+                            was.map_or((None, None), |w| row_fetched_times(&self.dir, w, repo));
                         if let Some(was) = was
                             && is_older_row(was, &row, Some(started_ms), was_fetched)
                         {
                             return was.clone();
                         }
+                        let kept_checks = was.is_some_and(|w| {
+                            protect_newer_checks(w, &mut row, was_checks, started_ms)
+                        });
                         preserve_checks(was, &mut row);
                         if let Some(was) = was
                             && !was["viewedAtMs"].is_null()
@@ -306,7 +312,9 @@ impl Pr {
                             row["viewedAtMs"] = was["viewedAtMs"].clone();
                         }
                         if !unchanged && let Some(rref) = key {
-                            note_row_fetched(&self.dir, &rref, started_ms);
+                            let c_at =
+                                (!kept_checks && !row["failed"].is_null()).then_some(started_ms);
+                            note_row_fetched(&self.dir, &rref, Some(started_ms), c_at);
                         }
                         row
                     })
@@ -409,34 +417,52 @@ pub(super) fn take_started(dir: &Path) -> Option<u64> {
         .remove(dir)
 }
 
-fn row_fetched_at(dir: &Path, row: &Value, repo: Option<&Repo>) -> Option<u64> {
-    let mem = row_ref(row, repo).and_then(|rref| {
-        ROW_FETCHED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&(dir.to_path_buf(), rref))
-            .copied()
-    });
-    let viewed = row["viewedAtMs"].as_u64();
-    match (mem, viewed) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    }
+fn row_fetched_times(dir: &Path, row: &Value, repo: Option<&Repo>) -> (Option<u64>, Option<u64>) {
+    let (mr, mc) = row_ref(row, repo)
+        .and_then(|r| {
+            ROW_FETCHED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&(dir.to_path_buf(), r))
+                .copied()
+        })
+        .unwrap_or((0, 0));
+    let row_at = (mr > 0).then_some(mr).max(row["viewedAtMs"].as_u64());
+    (row_at, (mc > 0).then_some(mc).max(row_at))
 }
 
-fn note_row_fetched(dir: &Path, rref: &str, at: u64) {
+fn same_head(a: &Value, b: &Value) -> bool {
+    matches!(a["head"].as_str(), Some(h) if !h.is_empty() && b["head"].as_str() == Some(h))
+}
+
+fn protect_newer_checks(was: &Value, fresh: &mut Value, was_c: Option<u64>, fresh_c: u64) -> bool {
+    let keep = fresh["state"] == "open"
+        && was["state"] == "open"
+        && same_head(was, fresh)
+        && !was["failed"].is_null()
+        && was_c.is_some_and(|f| f > fresh_c);
+    if keep {
+        fresh["failed"] = Value::Null;
+    }
+    keep
+}
+
+fn note_row_fetched(dir: &Path, rref: &str, row_at: Option<u64>, checks_at: Option<u64>) {
+    let Some(at) = row_at.max(checks_at) else {
+        return;
+    };
     let mut map = ROW_FETCHED.lock().unwrap_or_else(|e| e.into_inner());
     let entry = (dir.to_path_buf(), rref.to_string());
     if map.len() >= MAX_MEM_CACHE && !map.contains_key(&entry) {
         let cutoff = at.saturating_sub(CLOSED_RECHECK_MS);
-        map.retain(|_, ts| *ts >= cutoff);
+        map.retain(|_, (r, c)| (*r).max(*c) >= cutoff);
         if map.len() >= MAX_MEM_CACHE {
             map.clear();
         }
     }
-    map.entry(entry)
-        .and_modify(|ts| *ts = (*ts).max(at))
-        .or_insert(at);
+    let slot = map.entry(entry).or_insert((0, 0));
+    slot.0 = slot.0.max(row_at.unwrap_or(0));
+    slot.1 = slot.1.max(checks_at.unwrap_or(0));
 }
 
 pub(super) fn is_recent_closed(dir: &Path, scope: &str, key: &Key, kept: &Value, now: u64) -> bool {
@@ -447,17 +473,6 @@ pub(super) fn is_recent_closed(dir: &Path, scope: &str, key: &Key, kept: &Value,
             .as_u64()
             .is_some_and(|at| now.saturating_sub(at) < CLOSED_RECHECK_MS),
     }
-}
-
-fn is_recent(
-    cache: &Mutex<BTreeMap<(PathBuf, String, Key), Instant>>,
-    dir: &Path,
-    scope: &str,
-    key: &Key,
-) -> bool {
-    let map = cache.lock().unwrap_or_else(|e| e.into_inner());
-    map.get(&(dir.to_path_buf(), scope.to_string(), key.clone()))
-        .is_some_and(|at| at.elapsed() < CLOSED_RECHECK)
 }
 
 pub(super) fn note_closed_state(dir: &Path, scope: &str, key: &Key, closed: bool) {
@@ -476,12 +491,10 @@ pub(super) fn note_closed_state(dir: &Path, scope: &str, key: &Key, closed: bool
 }
 
 pub(super) fn clear_dir_caches(dir: &Path) {
-    CLOSED_CHECKED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|(d, _, _), _| d != dir);
-    UNRESOLVED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|(d, _, _), _| d != dir);
+    for cache in [&CLOSED_CHECKED, &UNRESOLVED] {
+        cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(d, _, _), _| d != dir);
+    }
 }
