@@ -66,7 +66,7 @@ pub(super) fn pick(
         .filter(|a| {
             a.role == "designer"
                 && a.frame != frame
-                && matches!(a.state.as_str(), "working" | "idle")
+                && matches!(a.state.as_str(), "working" | "idle" | "waiting")
         })
         .map(|a| a.id.clone()));
     for a in b.agents.iter_mut().filter(|a| stop.contains(&a.id)) {
@@ -349,7 +349,8 @@ pub(super) fn finding(
 
 /// The review is over once its reviewer is done and no finding is still open or being fixed.
 pub(super) fn reviewed(b: &mut Board) {
-    let busy = (b.agents.iter()).any(|a| a.role == "reviewer" && a.state == "working");
+    let busy = (b.agents.iter())
+        .any(|a| a.role == "reviewer" && matches!(a.state.as_str(), "working" | "waiting"));
     let open = (b.pins.iter())
         .any(|p| p.kind == "finding" && matches!(p.state.as_str(), "open" | "working"));
     if b.phase == "reviewing" && !busy && !open {

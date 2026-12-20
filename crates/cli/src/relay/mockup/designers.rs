@@ -54,8 +54,16 @@ pub(super) fn start(
         .to_string();
     let dir = core::session_dir(data, owner);
     let name = f.name.clone();
+    // Its job out of quota from the start: it waits as one held mid-turn does, its reset from its
+    // record, set before `ours` returns.
+    let resets = (reply["held"].is_string())
+        .then(|| workers::record(data, owner, wid).map(|r| r.hold["resets"].as_u64()))
+        .map(Option::flatten);
     board::update(&dir, |b| {
         b.add_agent(wid, "designer", frame, &name, &model);
+        if let (Some(resets), Some(a)) = (resets, b.agent_mut(wid)) {
+            (a.state, a.line) = ("waiting".into(), waits(resets));
+        }
         Ok(())
     })?;
     Ok(wid.to_string())
@@ -109,6 +117,42 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
         }
         Ok(())
     });
+}
+
+/// A board agent held at its usage limit, on the user's call or the reset: it waits, its line
+/// saying so, with the reset when known, till its turn goes on.
+pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
+    let Some(l) = workers::link(data, wid) else {
+        return;
+    };
+    let dir = core::session_dir(data, &l.parent);
+    if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
+        return;
+    }
+    let line = waits(resets);
+    let _ = board::update(&dir, |b| {
+        let a = (b.agent_mut(wid))
+            .filter(|a| match a.state.as_str() {
+                "working" | "idle" => true,
+                // Its reset, once its card knows it.
+                "waiting" => resets.is_some(),
+                _ => false,
+            })
+            .ok_or("")?;
+        (a.state, a.line) = ("waiting".into(), line);
+        Ok(())
+    });
+}
+
+/// A held agent's line, with its reset when known.
+fn waits(resets: Option<u64>) -> String {
+    match resets {
+        Some(at) => format!(
+            "Waiting for a usage limit · resets {}",
+            workers::row::clock(at)
+        ),
+        None => "Waiting for a usage limit".into(),
+    }
 }
 
 /// A board agent's turn ended: its state and line, its frame's if it never finished, and, when it

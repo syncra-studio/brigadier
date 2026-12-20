@@ -74,8 +74,9 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     let first = call.is_empty() && said.is_empty();
     let _ = board::update(&dir, |b| {
         let a = (b.agent_mut(id))
-            .filter(|a| matches!(a.state.as_str(), "working" | "idle") && !ended(a))
-            .filter(|a| !first || a.line == "Starting")
+            // One held at its limit works again once its turn goes on.
+            .filter(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting") && !ended(a))
+            .filter(|a| !first || a.line == "Starting" || a.state == "waiting")
             .filter(|a| a.line != line)
             .ok_or("")?;
         (a.state, a.line) = ("working".into(), line.clone());

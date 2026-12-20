@@ -165,7 +165,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
             "stop" => {
                 let live: Vec<String> = (b.agents.iter())
-                    .filter(|a| a.state == "working" || a.state == "idle")
+                    .filter(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting"))
                     .map(|a| a.id.clone())
                     .collect();
                 for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
@@ -182,7 +182,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if b.phase == "shipped" {
                     return Ok(Then::Nothing);
                 }
-                let busy = b.agents.iter().any(|a| a.state == "working")
+                let busy = (b.agents.iter()).any(|a| matches!(a.state.as_str(), "working" | "waiting"))
                     || (b.frames.iter()).any(|f| f.kind == "built" && f.state == "drawing")
                     || (b.pins.iter()).any(|p| {
                         p.kind == "finding" && matches!(p.state.as_str(), "open" | "working")
@@ -196,8 +196,9 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             _ => return Err(format!("Unknown mockup verb: {verb}")),
         }
         // A steer starts its agent's turn, or joins the one it's in.
+        // One held at its limit takes no message till its card is answered: it stays waiting.
         for id in tell.iter().flat_map(|(to, _)| to) {
-            if let Some(a) = b.agent_mut(id) {
+            if let Some(a) = b.agent_mut(id).filter(|a| a.state != "waiting") {
                 (a.state, a.line) = ("working".into(), "Reading your message".into());
             }
         }

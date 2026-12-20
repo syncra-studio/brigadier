@@ -49,7 +49,8 @@ export type BoardAgent = {
   model: string;
   /** A tab group colour's name, as `tabs` gives agents theirs. */
   color: string;
-  state: "working" | "idle" | "failed" | "stopped";
+  /** `waiting`: held at its usage limit till the user's call or the reset, its line saying so. */
+  state: "working" | "idle" | "waiting" | "failed" | "stopped";
   /** Its live status line: "Drawing header", "7 sections drawn". */
   line: string;
 };
@@ -103,6 +104,7 @@ export type BoardStatus =
   | { phase: "drawing"; ready: number; of: number }
   | { phase: "building"; name: string }
   | { phase: "reviewing" }
+  | { phase: "waiting"; line: string }
   | { phase: "deciding"; open: number }
   | { phase: "ready" }
   | { phase: "stopped"; failed: boolean }
@@ -116,15 +118,22 @@ export const statusWaits = (status: BoardStatus) => status.phase === "ready" || 
 export function boardStatus(board: Board): BoardStatus {
   if (board.phase === "shipped") return { phase: "finished" };
   const latest = (role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
+  // Held at a usage limit, nothing else at work: waiting, not drawing or building.
+  const waits = (...of: (BoardAgent | undefined)[]) => {
+    const held = of.find((a) => a?.state === "waiting");
+    return held && !of.some((a) => a?.state === "working") ? ({ phase: "waiting", line: held.line } as const) : null;
+  };
   if (!board.picked) {
     const dirs = board.frames.filter((f) => f.kind === "direction");
     const ready = dirs.filter((f) => f.state === "ready").length;
-    if (dirs.some((f) => f.state === "drawing")) return { phase: "drawing", ready, of: dirs.length };
+    if (dirs.some((f) => f.state === "drawing")) return waits(...board.agents.filter((a) => a.role === "designer")) ?? { phase: "drawing", ready, of: dirs.length };
     return ready ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed") };
   }
   const built = board.frames.findLast((f) => f.kind === "built");
   const builder = latest("builder");
   const findings = board.pins.filter((p) => p.kind === "finding");
+  const held = waits(builder, latest("reviewer"));
+  if (held) return held;
   // A finding being fixed is the build at work again.
   if (!built || built.state === "drawing" || builder?.state === "working" || findings.some((p) => p.state === "working"))
     return { phase: "building", name: board.frames.find((f) => f.id === board.picked)?.name ?? "" };

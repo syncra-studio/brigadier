@@ -244,6 +244,7 @@ fn attempt(
                 };
                 if let Some(hold) = hold {
                     crate::routing::ask(data, id, &hold)?;
+                    crate::relay::mockup::held(data, id, hold["resets"].as_u64());
                 }
                 return Ok(
                     json!({"ok": false, "error": "held", "message": "Its job is out; the user decides."}),
