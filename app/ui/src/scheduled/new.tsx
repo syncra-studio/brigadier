@@ -62,7 +62,7 @@ export function NewSchedule({ id, active }: { id: string; active: boolean }) {
             key: keyOf(id),
             words: words.current,
             onWords: (next) => ((words.current = next), setFiles(carriesFiles(next))),
-            // Closed first, its chat in front, so the chat takes Home's other tabs as New chat's does, never this one.
+            // This tab gives way to its chat, Home back on New chat.
             onStart: (_, chat) => {
               const at = tabAnywhere(id);
               if (at) closeTab(at.owner, id), selectTab(at.owner, CHAT);
