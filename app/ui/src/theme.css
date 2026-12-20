@@ -476,10 +476,8 @@
   --spacing-sidebar-min: 20rem;
   --spacing-sidebar-max: 29.25rem;
   --spacing-sidebar-thread-min: 20rem;
-  /* The left sidebar: 252 wide with its 10 from the window and the card (oRRjI); dragged between 184 and 520 (its column
-     164 to 500), folding under 102, and held at its default within 14 of it (sidebar/motion.ts) [lead's Arc numbers]. */
+  /* The left sidebar starts at its minimum of 252, grows to 520 and folds below 102. */
   --spacing-left-sidebar: 15.75rem;
-  --spacing-left-sidebar-min: 11.5rem;
   --spacing-left-sidebar-max: 32.5rem;
   --spacing-left-sidebar-fold: 6.375rem;
   --spacing-left-sidebar-snap: 0.875rem;
@@ -2047,13 +2045,12 @@
   inherits: true;
   initial-value: transparent;
 }
-/* The sidebar's width, where it was dragged (data-width) or the default, in its range [D21], narrower only where the
-   content beside it would get less than its least room. Behind it and the content card, the window's ground. */
+/* Older saved widths can be smaller than the default. Keep room for the thread when widening. */
 @utility sidebar-width-source {
   --sidebar-open-width: clamp(
-    var(--spacing-left-sidebar-min),
+    var(--spacing-left-sidebar),
     attr(data-width px, var(--spacing-left-sidebar)),
-    max(var(--spacing-left-sidebar-min), min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min)))
+    min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min))
   );
   /* 1 hidden, 0 shown; a spring moves it between (components/sidebar.tsx). */
   --sidebar-fold: 1;

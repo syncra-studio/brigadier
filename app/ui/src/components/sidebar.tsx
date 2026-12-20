@@ -153,7 +153,7 @@ export function SidebarPanel({ className, children, ...props }: ComponentProps<"
         <ResizeHandle
           end
           label="Resize sidebar"
-          min="--spacing-left-sidebar-min"
+          min="--spacing-left-sidebar"
           max="--spacing-left-sidebar-max"
           hideBelow="--spacing-left-sidebar-fold"
           rest="--spacing-left-sidebar"
