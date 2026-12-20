@@ -1,7 +1,7 @@
 //! First-party optional integrations surfaced in Extensions:
-//! Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
+//! Mockups, Voice, Computer Use (macOS/Windows), and Simulators (iOS & Android).
 
-use brigadier_core::mods::{self, State, simulators_on};
+use brigadier_core::mods::{self, State, mockups_on, simulators_on};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::{fs, io};
@@ -11,17 +11,44 @@ fn refuse(why: &str) -> io::Error {
 }
 
 pub(super) fn is_builtin(id: &str) -> bool {
-    matches!(id, "voice" | "computer-use" | "simulators" | "connections")
+    matches!(id, "mockups" | "voice" | "computer-use" | "simulators" | "connections")
 }
 
 /// All first-party integrations offered on this platform, with live status.
 pub(super) fn catalog(data: &Path) -> Vec<Value> {
-    let mut entries = vec![voice_entry(data)];
+    let mut entries = vec![mockups_entry(data), voice_entry(data)];
     #[cfg(not(target_os = "linux"))]
     entries.push(computer_use_entry(data));
     entries.push(simulators_entry(data));
     entries.push(connections_entry(data));
     entries
+}
+
+/// Mockups: nothing to download, so always there, on unless turned off.
+fn mockups_entry(data: &Path) -> Value {
+    let on = mockups_on(data);
+    json!({
+        "id": "mockups",
+        "name": "Mockups",
+        "version": env!("CARGO_PKG_VERSION"),
+        "tier": "first_party",
+        "line": "Agents draw directions as live pages to try before building.",
+        "about": "Adds the Mockups board: for a big UI change, designers draw directions as live pages of your app side by side. Comment on them, pick one to build, and a reviewer checks the build against it.",
+        "maker": "Brigadier",
+        "installed": true,
+        "on": on,
+        "scope": {"all": true},
+        "global": true,
+        "status": if on { "ready" } else { "off" },
+        "done": Value::Null,
+        "size": Value::Null,
+        "error": Value::Null,
+        "disk_bytes": 0,
+        "path": Value::Null,
+        "skills": [],
+        "verb": "mockup",
+        "mcp": Value::Null,
+    })
 }
 
 fn voice_entry(data: &Path) -> Value {
@@ -176,6 +203,10 @@ fn connections_entry(data: &Path) -> Value {
 
 pub(super) fn install(data: &Path, id: &str) -> io::Result<String> {
     match id {
+        "mockups" => {
+            mods::save_state(&mods::mod_dir(data, "mockups"), &State::default())?;
+            Ok("mockups".into())
+        }
         "voice" => {
             crate::voice::install(data)?;
             Ok("voice".into())
@@ -225,10 +256,10 @@ pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
             }
             Ok(true)
         }
-        "simulators" => {
+        "simulators" | "mockups" => {
             if let Some(on) = v["on"].as_bool() {
                 mods::save_state(
-                    &mods::mod_dir(data, "simulators"),
+                    &mods::mod_dir(data, id),
                     &State {
                         on,
                         scope: json!({"all": true}),
@@ -265,6 +296,12 @@ pub(super) fn set(data: &Path, id: &str, v: &Value) -> io::Result<bool> {
 
 pub(super) fn remove(data: &Path, id: &str) -> io::Result<bool> {
     match id {
+        // Built into the app: removing it turns it off.
+        "mockups" => {
+            let off = State { on: false, scope: json!({"all": true}) };
+            mods::save_state(&mods::mod_dir(data, "mockups"), &off)?;
+            Ok(true)
+        }
         "voice" => {
             crate::voice::remove(data)?;
             Ok(true)

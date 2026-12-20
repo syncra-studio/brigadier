@@ -3,10 +3,15 @@
 //! (`sessions/<owner>/mockups/<mid>/`) and rendered inline in the chat thread + a clean
 //! Preview/Compare tab.
 
+mod app;
+mod ask;
+mod build;
 mod detect;
+mod dev;
 mod files;
 mod gate;
 mod setup;
+mod talk;
 mod words;
 
 use crate::agent::refuse;
@@ -16,11 +21,11 @@ use brigadier_core::{self as core};
 use files::{claim, copy_assets, put_back, set_aside, valid};
 use gate::loopback;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+pub(crate) use app::OFF;
+pub use app::{Watch, app};
 pub use words::HELP;
 
 const KEYS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
@@ -148,6 +153,9 @@ pub(super) fn run(
     arg: Option<&str>,
     value: &dyn Fn(&str) -> Option<String>,
 ) -> Value {
+    if !crate::mods::mockups_on(data) {
+        return refuse(OFF);
+    }
     let owner = owner_session(data, me);
     let owner_dir = core::session_dir(data, &owner);
 
@@ -415,83 +423,4 @@ pub(super) fn run(
         lines.push(format!("Warnings: {}", summary_warnings.join(" | ")));
     }
     json!({"ok": true, "mockup": mockup, "text": lines.join("\n")})
-}
-
-/// A call's mockup id and option key, checked: they name files.
-fn named(args: &[String]) -> io::Result<(&str, &str)> {
-    let mid = args.get(3).map(String::as_str).unwrap_or("");
-    let key = args.get(4).map(String::as_str).unwrap_or("");
-    if !valid(mid) {
-        return Err(io::Error::other("Invalid mockup id."));
-    }
-    if !KEYS.contains(&key) {
-        return Err(io::Error::other("Invalid option key."));
-    }
-    Ok((mid, key))
-}
-
-/// App & mobile RPC:
-/// - `brigadier mockup <session>` -> list session's mockups
-/// - `brigadier mockup <session> page <mid> <key>` -> return raw HTML of an HTML option (mobile)
-/// - `brigadier mockup <session> alive <mid> <key>` -> whether a live option's server still answers
-/// - `brigadier mockup <session> send <text> --cid <cid> [--no-answer]` -> Build's message, as `send`
-pub(crate) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
-    let session = args.get(1).map(String::as_str).unwrap_or("");
-    core::check_id(session)?;
-    let dir = core::session_dir(data, session);
-    match args.get(2).map(String::as_str) {
-        None => Ok(json!({"ok": true, "mockups": record::all(&dir)})),
-        Some("page") => {
-            let (mid, key) = named(args)?;
-            let file = record::files_dir(&dir, mid).join(format!("{key}.html"));
-            let html = fs::read_to_string(&file)?;
-            Ok(json!({"ok": true, "html": html}))
-        }
-        Some("alive") => {
-            let (mid, key) = named(args)?;
-            let mockup = record::read(&record::path(&dir, mid));
-            let alive = (mockup.as_ref().and_then(|m| m.option(key)))
-                .is_some_and(|o| o.kind == Kind::Url && gate::alive(&o.url));
-            Ok(json!({"ok": true, "alive": alive}))
-        }
-        // Build's message: from older clients, as any plain message, it answers a question waiting, never queues behind
-        // it. `--no-answer`: the card it was for closed, so it answers nothing else waiting, a question or a plan.
-        Some("send") => {
-            let answer = !args.iter().any(|a| a == "--no-answer");
-            let send: Vec<String> = [&["send".into(), session.into()], &args[3..]].concat();
-            let send: Vec<String> = send.into_iter().filter(|a| a != "--no-answer").collect();
-            crate::send::message(data, &send, answer)
-        }
-        Some(other) => Err(io::Error::other(format!(
-            "Unknown mockup subcommand: {other}"
-        ))),
-    }
-}
-
-/// Watches a session's `mockups/` folder for changes and returns the full sorted list when updated.
-#[derive(Default)]
-pub struct Watch {
-    seen: HashMap<String, Option<SystemTime>>,
-}
-
-impl Watch {
-    pub fn changed(&mut self, data: &Path, session: &str, force: bool) -> Option<Vec<Mockup>> {
-        let dir = core::session_dir(data, session);
-        let mdir = record::dir(&dir);
-        let mut current: HashMap<String, Option<SystemTime>> = HashMap::new();
-        for entry in fs::read_dir(&mdir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "json")
-                && let Some(name) = path.file_name().and_then(|n| n.to_str())
-            {
-                let mtime = entry.metadata().ok().and_then(|m| m.modified().ok());
-                current.insert(name.to_string(), mtime);
-            }
-        }
-        if !force && current == self.seen {
-            return None;
-        }
-        self.seen = current;
-        Some(record::all(&dir))
-    }
 }
