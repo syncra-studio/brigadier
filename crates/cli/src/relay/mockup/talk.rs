@@ -18,7 +18,10 @@ pub(super) fn live_on(b: &Board, frame: &str) -> Option<String> {
 
 /// The live designers.
 pub(super) fn designers(b: &Board) -> Vec<String> {
-    (b.agents.iter()).filter(|a| a.role == "designer" && live(&a.state)).map(|a| a.id.clone()).collect()
+    (b.agents.iter())
+        .filter(|a| a.role == "designer" && live(&a.state))
+        .map(|a| a.id.clone())
+        .collect()
 }
 
 /// Who a minichat line goes to: the agents of the frames its elements are in, else every live one
@@ -61,7 +64,9 @@ pub(super) fn level_line(level: u8) -> &'static str {
 pub(super) fn level(level: u8) -> String {
     let how = match level {
         0 => "Level 0: redraw your page from the project's own components only, nothing new.",
-        1 => "Level 1: keep the project's components, and add new pieces in its style where they help.",
+        1 => {
+            "Level 1: keep the project's components, and add new pieces in its style where they help."
+        }
         _ => "Level 2: draw a new look, beyond the project's current design.",
     };
     format!(
@@ -70,7 +75,9 @@ pub(super) fn level(level: u8) -> String {
 }
 
 pub(super) fn comment(pin: &Pin) -> String {
-    let on = pin.el.as_ref().map_or(String::new(), |e| format!(" on {} `{}`", e.name, e.selector));
+    let on = pin.el.as_ref().map_or(String::new(), |e| {
+        format!(" on {} `{}`", e.name, e.selector)
+    });
     format!(
         "The user pinned comment {} on your frame {} at {},{}{on}: {}\nChange your page for it, then `brigadier mockup resolve {} \"<what you changed>\"`.",
         pin.n,
@@ -87,7 +94,10 @@ pub(super) fn retry() -> String {
 }
 
 pub(super) fn fix(pin: &Pin) -> String {
-    let on = pin.el.as_ref().map_or(String::new(), |e| format!(" ({} `{}`)", e.name, e.selector));
+    let on = pin
+        .el
+        .as_ref()
+        .map_or(String::new(), |e| format!(" ({} `{}`)", e.name, e.selector));
     format!(
         "Fix finding {} on the built screen{on}: {}\nOne pass: change the build so it matches the picked mockup there, then `brigadier mockup resolve {} \"<what you changed>\"`.",
         pin.n, pin.text, pin.n
@@ -126,7 +136,10 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String]) {
     }
     let (data, session) = (data.to_path_buf(), session.to_string());
     std::thread::spawn(move || {
-        let args: Vec<String> = ["workers".into(), session, "stop".into()].into_iter().chain(ids).collect();
+        let args: Vec<String> = ["workers".into(), session, "stop".into()]
+            .into_iter()
+            .chain(ids)
+            .collect();
         if let Err(e) = crate::workers::run(&data, &args) {
             eprintln!("brigadierd: board stop: {e}");
         }

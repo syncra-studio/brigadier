@@ -35,13 +35,21 @@ pub(super) fn pick(b: &mut Board, frame: &str, at: u64) -> Result<(String, Vec<S
         ..Frame::default()
     });
     let stop: Vec<String> = (b.agents.iter())
-        .filter(|a| a.role == "designer" && a.frame != frame && matches!(a.state.as_str(), "working" | "idle"))
+        .filter(|a| {
+            a.role == "designer"
+                && a.frame != frame
+                && matches!(a.state.as_str(), "working" | "idle")
+        })
         .map(|a| a.id.clone())
         .collect();
     for a in b.agents.iter_mut().filter(|a| stop.contains(&a.id)) {
         (a.state, a.line) = ("stopped".into(), "Stopped for the build".into());
     }
-    for o in b.frames.iter_mut().filter(|o| o.kind == "direction" && o.state == "drawing") {
+    for o in b
+        .frames
+        .iter_mut()
+        .filter(|o| o.kind == "direction" && o.state == "drawing")
+    {
         (o.state, o.step) = ("stopped".into(), None);
     }
     (b.picked, b.phase) = (Some(frame.into()), "building".into());
@@ -62,7 +70,8 @@ pub(super) fn pick(b: &mut Board, frame: &str, at: u64) -> Result<(String, Vec<S
 /// The review is over once its reviewer is done and no finding is still open or being fixed.
 pub(super) fn reviewed(b: &mut Board) {
     let busy = (b.agents.iter()).any(|a| a.role == "reviewer" && a.state == "working");
-    let open = (b.pins.iter()).any(|p| p.kind == "finding" && matches!(p.state.as_str(), "open" | "working"));
+    let open = (b.pins.iter())
+        .any(|p| p.kind == "finding" && matches!(p.state.as_str(), "open" | "working"));
     if b.phase == "reviewing" && !busy && !open {
         b.phase = "reviewed".into();
     }

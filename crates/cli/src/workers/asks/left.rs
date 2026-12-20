@@ -1,9 +1,9 @@
 //! What a finished worker left running is ended by itself, once its parent has its result and
-//! nothing holds it; a mockup's only once it's picked and its tab closed. What can't be ended stays
+//! nothing holds it; a board agent's only once its board ships or it's stopped. What can't be ended stays
 //! on its lead's card.
 //! Its agent's process is closed once nothing has run in it for a while: the next message starts it
 //! again on the same conversation, its worktree, freed with it, back first. Its worktree's build
-//! output goes at once. A picked mockup's worktree stays whole till the mockup ends.
+//! output goes at once.
 
 use crate::owner;
 use crate::sessions;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -336,46 +336,18 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
     Ok(over.then_some((queue, fence)))
 }
 
-/// Whether a mockup it drew still needs its server and worktree: one with a live page open in a
-/// tab on its parent's chat, or its latest set there not picked yet.
+/// Whether the board it works on still needs its server and worktree: its parent's board isn't
+/// shipped, and it's on it, not stopped.
 fn holds(data: &Path, wid: &str) -> bool {
     let Some(l) = link(data, wid) else {
         return false;
     };
     let parent = core::session_dir(data, &l.parent);
-    let mine: Vec<_> = (core::mockup::all(&parent).into_iter())
-        .filter(|m| m.worker.as_deref() == Some(wid))
-        .collect();
-    let live: Vec<_> = mine
-        .iter()
-        .filter(|m| m.items.iter().any(|o| o.kind == core::mockup::Kind::Url))
-        .collect();
-    if live.is_empty() {
-        return false;
-    }
-    let open = |m: &&core::mockup::Mockup| crate::tabs::mockup_open(data, &l.parent, &m.id);
-    live.iter().any(open)
-        || unpicked(&parent).is_none_or(|ids| mine.last().is_some_and(|m| ids.contains(&m.id)))
-}
-
-/// The mockups on `parent`'s chat not picked yet, worked out again only once its log moved: a long
-/// one takes seconds to read. None when it can't be read: it may still wait on a pick.
-fn unpicked(parent: &Path) -> Option<Vec<String>> {
-    type UnpickedCache = HashMap<PathBuf, (u64, Vec<String>)>;
-    static READ: Mutex<Option<UnpickedCache>> = Mutex::new(None);
-    let len = fs::metadata(parent.join("log")).ok()?.len();
-    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
-    let read = read.get_or_insert_default();
-    if let Some((_, ids)) = read.get(parent).filter(|(at, _)| *at == len) {
-        return Some(ids.clone());
-    }
-    let thread = crate::a2ui::read(parent).ok()?;
-    let ids: Vec<String> = (thread.mockup_marks().iter())
-        .filter(|(_, mark)| mark.picked.is_none())
-        .map(|(id, _)| id.clone())
-        .collect();
-    read.insert(parent.into(), (len, ids.clone()));
-    Some(ids)
+    core::board::read(&parent).is_some_and(|b| {
+        b.phase != "shipped"
+            && b.agent(wid)
+                .is_some_and(|a| !matches!(a.state.as_str(), "stopped" | "failed"))
+    })
 }
 
 fn is_over(data: &Path, wid: &str, l: &Link) -> bool {

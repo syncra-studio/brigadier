@@ -14,7 +14,7 @@ pub(crate) mod terminal;
 use home::is_home;
 pub use home::{back, carry};
 pub use read::phone;
-pub(crate) use read::{browser, mockup_open, profile};
+pub(crate) use read::{browser, profile};
 
 use crate::{HOME_DRAFT, USAGE, arg};
 use brigadier_core::{self as core, projects, session, worktrees};
@@ -235,10 +235,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .flatten();
     let allowed = |kind: &str| match shut.filter(|_| kind == TERMINAL) {
         Some(why) => Err(io::Error::other(why)),
-        None if kind == "mockups" && !crate::mods::mockups_on(data) => {
-            Err(io::Error::other(crate::relay::mockup::OFF))
-        }
-        None => Ok(()),
+        None => crate::relay::mockup::tab(data, kind),
     };
     let kind = || {
         let kind = arg(args, 4)?;
