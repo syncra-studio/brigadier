@@ -10,7 +10,7 @@ import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../component
 import { ArrowLeft, Filter, Reload } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { LiveIcon, QuietLine } from "./live-parts";
-import { pullRows, PullsMenu, usePulls } from "./live-pulls";
+import { pullCountText, pullRows, PullsMenu, usePulls } from "./live-pulls";
 import { isPullsFiltered, PullsFilterForm } from "./live-pulls-filter";
 import { useKeptRuns } from "./live-scheduled";
 import { SPRINGS, spring } from "./motion";
@@ -51,7 +51,8 @@ function PullsFolderTile({ pin, folder, lifted, hidden, drag }: TileProps) {
   const popup = useRef<HTMLDivElement>(null);
   const read = usePulls(folder.id, folder.space, true, true);
   const filtered = isPullsFiltered(read.prefs);
-  const count = read.pulls.length;
+  const tileCount = pullCountText(read.pulls.length, read.lowerBound, 99);
+  const headerCount = read.countLabel;
 
   useEffect(() => {
     if (lifted) setOpen(false);
@@ -82,7 +83,7 @@ function PullsFolderTile({ pin, folder, lifted, hidden, drag }: TileProps) {
               }
             >
               <LiveIcon live={folder.live!} open={open} />
-              {count > 0 && <span ref={popIn} className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
+              {tileCount && <span ref={popIn} className="sidebar-tile-count">{tileCount}</span>}
             </TooltipTrigger>
             <TooltipContent side="bottom">{folder.name}</TooltipContent>
           </Tooltip>
@@ -122,7 +123,7 @@ function PullsFolderTile({ pin, folder, lifted, hidden, drag }: TileProps) {
           <>
             <div className="flex h-7 shrink-0 items-center gap-1.5 ps-2 pe-0.5">
               <span className="min-w-0 flex-1 truncate text-xs font-medium">{folder.name}</span>
-              {count > 0 && <span className="shrink-0 text-2xs text-faint-foreground tabular-nums">{count}</span>}
+              {headerCount && <span className="shrink-0 text-2xs text-faint-foreground tabular-nums">{headerCount}</span>}
               <TooltipIconButton look="bar" tooltip="Filters" className={cx(filtered && "text-link")} onClick={() => setView("filters")}>
                 <Filter />
               </TooltipIconButton>

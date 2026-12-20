@@ -13,7 +13,7 @@ import type { PullRequest } from "../landing/pull-requests";
 import { store } from "../onboarding/api";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { openReview } from "../pull-requests/review";
-import { useLiveSearch } from "../pull-requests/sections";
+import { useLiveSearch, useSeenPrs } from "../pull-requests/sections";
 import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
@@ -22,7 +22,7 @@ import { isPullsFiltered, openPrInPeek, openPullsFilter, useLiveScopes } from ".
 import { pinPlace } from "./pin-store";
 import { stepIn } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
-import { inPullRepos, inTrouble, livePulls, type LivePull, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
+import { inPullRepos, inTrouble, livePulls, type LivePull, normPullRef, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
 import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
@@ -35,6 +35,10 @@ import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-warning", good: "text-success", quiet: "text-faint-foreground" };
 /** The folders changed this run: one that shows by itself stays while it's empty, so its filter can be put back. */
 const touched = store<string[]>([]);
+
+/** Visible count text for live folders and tiles: lower bound (`30+`) while incomplete, capped at `max` (`99+`), null at zero. */
+export const pullCountText = (count: number, lowerBound: boolean, max?: number): string | null =>
+  count <= 0 ? null : max != null && count > max ? `${max}+` : lowerBound ? `${count}+` : String(count);
 
 /** A folder's pull requests and what it says of their read; `on`: it's to be read, `here`: it's the one showing. */
 export function usePulls(id: string, space: string, on: boolean, here: boolean) {
@@ -53,34 +57,63 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
     return scopes.projects.filter((each) => inside.has(each.id)).flatMap((each) => each.repos);
   }, [scopes, prefs.project, prefs.filter, prefs.query, pickedProject, inside]);
   const query = on && scopes && scoped ? pullsQuery(prefs, repos, prefs.project === "all") : null;
-  const { found, again } = useLiveSearch(query, here);
-  const pulls = useMemo(() => {
-    const chats = on
-      ? (rows ?? []).flatMap((row) => {
-          if (!row.prs?.prs.length || row.archived || row.worker) return [];
-          if (pickedProject) {
-            const prs = row.prs.prs.filter((pr) => {
-              const ref = pr.url && pastedRef(pr.url);
-              return Boolean(ref && inPullRepos(ref, pickedProject.repos));
-            });
-            return prs.length ? [{ ...row, prs: { ...row.prs, prs } }] : [];
-          }
-          if (prefs.project && prefs.project !== "all" && !scopes) return [];
-          if (prefs.project !== "all" && ofRow(row) !== space) return [];
-          return [row];
-        })
-      : [];
-    return livePulls(chats, found?.prs ?? [], prefs);
-  }, [on, rows, found, prefs, space, ofRow, pickedProject, scopes]);
+  const search = useLiveSearch(query, here);
+  const accountScoped = Boolean(prefs.account?.trim());
+  const chats = useMemo(() => {
+    // Explicitly account-filtered folders rely on their own `--as` search rows so other-account chats never leak in.
+    if (!on || accountScoped) return [];
+    return (rows ?? []).flatMap((row) => {
+      if (!row.prs?.prs.length || row.archived || row.worker) return [];
+      if (pickedProject) {
+        const prs = row.prs.prs.filter((pr) => {
+          const ref = pr.url && pastedRef(pr.url);
+          return Boolean(ref && inPullRepos(ref, pickedProject.repos));
+        });
+        return prs.length ? [{ ...row, prs: { ...row.prs, prs } }] : [];
+      }
+      if (prefs.project && prefs.project !== "all" && !scopes) return [];
+      if (prefs.project !== "all" && ofRow(row) !== space) return [];
+      return [row];
+    });
+  }, [on, accountScoped, rows, pickedProject, prefs.project, scopes, ofRow, space]);
+  const candidateRefs = useMemo(() => {
+    if (!on || accountScoped) return [];
+    const refs = new Set<string>();
+    for (const pr of search.found?.prs ?? []) refs.add(normPullRef(pr.ref, pr.url));
+    for (const row of chats)
+      for (const pr of row.prs?.prs ?? []) {
+        const ref = pr.url && pastedRef(pr.url);
+        if (ref) refs.add(normPullRef(ref, pr.url));
+      }
+    return [...refs].sort();
+  }, [on, accountScoped, search.found?.prs, chats]);
+  const seen = useSeenPrs(candidateRefs, on && !accountScoped);
+  const pulls = useMemo(
+    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen }),
+    [chats, search.found?.prs, prefs, search.rowAt, seen],
+  );
+  const stale = staleWords(search.found?.authIssue, search.found?.error);
+  const read = Boolean(scopes && (!query || search.loaded));
+  const hasMore = Boolean(query && search.hasMore);
+  const loadingMore = Boolean(query && search.loadingMore);
+  const lowerBound = Boolean(query && search.lowerBound);
+  const complete = Boolean(scoped && scopes && search.online && !stale && (!query || search.complete));
   return {
     pulls,
     prefs,
     scopes,
     scoped,
-    again,
-    stale: staleWords(found?.authIssue, found?.error),
-    why: found?.authIssue?.message ?? found?.error ?? undefined,
-    read: Boolean(scopes && (!query || found)),
+    again: search.again,
+    more: search.more,
+    hasMore,
+    loadingMore,
+    lowerBound,
+    complete,
+    online: search.online,
+    countLabel: pullCountText(pulls.length, lowerBound),
+    stale,
+    why: search.found?.authIssue?.message ?? search.found?.error ?? undefined,
+    read,
   };
 }
 
@@ -94,16 +127,27 @@ export const TroubleMark = ({ pulls }: { pulls: LivePull[] }) =>
     </span>
   ) : null;
 
-/** A folder's rows: its pull requests, or that there are none, over why the last read failed. */
-export function pullRows(id: string, depth: number, { pulls, prefs, scoped, again, stale, why, read }: Pulls, onPicked?: () => void): ReactNode[] {
+/** A folder's rows: its pull requests, on-demand Load more when incomplete, defined loading/offline/empty/error lines. */
+export function pullRows(id: string, depth: number, { pulls, prefs, scoped, again, more, hasMore, loadingMore, stale, why, read, complete, online }: Pulls, onPicked?: () => void): ReactNode[] {
   if (!scoped) return [<QuietLine key="unscoped" id={`unscoped:${id}`} depth={depth}>No connected git host repository</QuietLine>];
   const urls = pulls.map((pull) => pull.url);
   const empty = isPullsFiltered(prefs) ? "None match these filters" : "No pull requests";
-  return [
-    ...pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} account={prefs.account} depth={depth} again={again} onPicked={onPicked} />),
-    ...(pulls.length || !read || stale ? [] : [<QuietLine key="none" id={`none:${id}`} depth={depth}>{empty}</QuietLine>]),
-    ...(stale ? [<QuietLine key="stale" id={`stale:${id}`} depth={depth} title={why} onClick={again}>{stale}</QuietLine>] : []),
-  ];
+  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} account={prefs.account} depth={depth} again={again} onPicked={onPicked} />);
+  if (hasMore) {
+    rows.push(
+      <QuietLine key="more" id={`more:${id}`} depth={depth} onClick={loadingMore || !online ? undefined : more}>
+        {loadingMore ? "Loading more…" : "Load more"}
+      </QuietLine>,
+    );
+  }
+  if (!pulls.length && !hasMore && !stale) {
+    if (!online) rows.push(<QuietLine key="offline" id={`offline:${id}`} depth={depth}>Offline</QuietLine>);
+    else if (!read) rows.push(<QuietLine key="loading" id={`loading:${id}`} depth={depth}>Loading…</QuietLine>);
+    else if (complete) rows.push(<QuietLine key="none" id={`none:${id}`} depth={depth}>{empty}</QuietLine>);
+  }
+  if (stale) rows.push(<QuietLine key="stale" id={`stale:${id}`} depth={depth} title={why} onClick={online ? again : undefined}>{stale}</QuietLine>);
+  else if (!online && (pulls.length > 0 || hasMore)) rows.push(<QuietLine key="offline" id={`offline:${id}`} depth={depth}>Offline</QuietLine>);
+  return rows;
 }
 
 /** One: its state mark, title and what's most urgent about it; a click opens its page in Peek, which steps through the folder's (`urls`); resting on it, its card. */
@@ -111,7 +155,7 @@ function PullRow({ id, pull, urls, account, depth, again, onPicked }: { id: stri
   const badge = pullBadge(pull);
   return (
     <li data-flip={`p:${id}:${pull.ref}`}>
-      <PrHoverCard refName={pull.ref} row={pull} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} account={account} again={again} close={close} onPicked={onPicked} />}>
+      <PrHoverCard refName={pull.ref} row={pull} account={account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} account={account} again={again} close={close} onPicked={onPicked} />}>
         <NavRow
           {...stepIn(depth)}
           onClick={(event) => {
@@ -233,7 +277,7 @@ export function PullsMenu({ id, space, name, prefs, again, onEdit }: { id: strin
 export function useKeptPulls(id: string, space: string, name: string, on: boolean, depth: number) {
   const read = usePulls(id, space, on, on);
   if (!on) return null;
-  return { count: read.pulls.length, tip: undefined, items: pullRows(id, depth, read), menu: <PullsMenu id={id} space={space} name={name} prefs={read.prefs} again={read.again} />, mark: <TroubleMark pulls={read.pulls} />, gone: "No pull request is closed." };
+  return { count: read.countLabel, tip: undefined, items: pullRows(id, depth, read), menu: <PullsMenu id={id} space={space} name={name} prefs={read.prefs} again={read.again} />, mark: <TroubleMark pulls={read.pulls} />, gone: "No pull request is closed." };
 }
 
 /** A space's own Pull requests folder: not where the space keeps or hides one, nor with the setting off. */
@@ -253,9 +297,9 @@ export function SessionPullsFolder({ space, here }: { space: string; here: boole
       kind="pulls"
       space={space}
       title="Pull requests"
-      shown={on && (read.pulls.length > 0 || stays)}
+      shown={on && (read.pulls.length > 0 || read.hasMore || stays)}
       ready={read.read}
-      count={read.pulls.length}
+      count={read.countLabel ?? (read.complete ? 0 : null)}
       mark={<TroubleMark pulls={read.pulls} />}
       onDragStart={onDragStart}
       onDragEnd={() => void (heldFolder.autoSpace = "")}

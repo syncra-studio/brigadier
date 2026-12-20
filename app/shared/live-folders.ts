@@ -13,17 +13,8 @@ import { hhmm } from "./words";
  */
 
 export const PULL_PREFS: PullFolderPrefs = { filter: "involved", includeDrafts: true, states: ["open"], query: "", project: null, account: null, dismissed: {} };
-export const PULL_FILTERS: { value: PullFilter; label: string }[] = [
-  { value: "review", label: "Waiting on me" },
-  { value: "authored", label: "Authored by me" },
-  { value: "involved", label: "Involved" },
-  { value: "all", label: "All" },
-];
-export const PULL_STATES: { value: PullState; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
-  { value: "merged", label: "Merged" },
-];
+export const PULL_FILTERS: { value: PullFilter; label: string }[] = [{ value: "review", label: "Waiting on me" }, { value: "authored", label: "Authored by me" }, { value: "involved", label: "Involved" }, { value: "all", label: "All" }];
+export const PULL_STATES: { value: PullState; label: string }[] = [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }, { value: "merged", label: "Merged" }];
 const ROLES: Record<PullFilter, string> = { review: "review-requested:@me", authored: "author:@me", involved: "involves:@me", all: "" };
 
 /** Canonical non-empty state list; older saved folders without `states` default to `["open"]`. */
@@ -40,34 +31,37 @@ const PULL_HOSTS = new Set<string>(["github", "gitlab", "bitbucket"]);
 /** Which known git hosts `projects` span, as reported by Rust's `host @ scopes`; empty when unknown or unscoped. */
 export function pullHosts(projects: readonly { hosts?: readonly string[] }[]): Set<PullHostKind> {
   const hosts = new Set<PullHostKind>();
-  for (const project of projects) {
-    for (const host of project.hosts ?? []) {
-      const kind = host.toLowerCase();
-      if (PULL_HOSTS.has(kind)) hosts.add(kind as PullHostKind);
-    }
-  }
+  for (const project of projects)
+    for (const host of project.hosts ?? []) { const kind = host.toLowerCase(); if (PULL_HOSTS.has(kind)) hosts.add(kind as PullHostKind); }
   return hosts;
 }
 
+/** Normalized PR identity (`host/repo#num`, lowercase) for dedup, dismissals and cross-source matching. */
+export const normPullRef = (ref: string, url?: string): string => (pastedRef(ref.trim()) ?? (url ? pastedRef(url) : null) ?? ref.trim()).toLowerCase();
+
 /** Whether a qualified PR ref (`host/path#n`) belongs to one of `repos` (`owner/name` on github.com, `host/path` elsewhere). */
 export function inPullRepos(ref: string, repos: readonly string[]): boolean {
-  const hostPath = ref.split("#")[0]?.toLowerCase() ?? "";
+  const hostPath = normPullRef(ref).split("#")[0] ?? "";
   if (!hostPath) return false;
-  const slash = hostPath.indexOf("/");
-  const host = slash >= 0 ? hostPath.slice(0, slash) : "";
-  const path = slash >= 0 ? hostPath.slice(slash + 1) : hostPath;
-  return repos.some((repo) => {
-    const target = repo.toLowerCase();
-    return target === hostPath || (host === "github.com" && target === path);
+  const slash = hostPath.indexOf("/"), host = slash >= 0 ? hostPath.slice(0, slash) : "", path = slash >= 0 ? hostPath.slice(slash + 1) : hostPath;
+  return repos.some((repo) => { const target = repo.toLowerCase(); return target === hostPath || (host === "github.com" && target === path); });
+}
+
+/** Dedupes `repos` by ASCII case-insensitive exact match, keeping first spelling and input order (matches Rust `queries_with`). */
+function dedupRepos(repos: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return repos.filter((repo) => {
+    const key = repo.replace(/[A-Z]/g, (c) => c.toLowerCase());
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 }
 
-function parsePullRead(spec: string, account?: string | null): { queries: string[]; account: string | null; key: string } {
+export function parsePullRead(spec: string, account?: string | null): { queries: string[]; account: string | null; key: string } {
   const tab = spec.indexOf("\t");
-  const body = tab >= 0 ? spec.slice(0, tab) : spec;
-  const embedded = tab >= 0 ? spec.slice(tab + 1).trim() || null : null;
-  const acct = (account ?? embedded)?.trim() || null;
-  const queries = body.split("\n").filter(Boolean);
+  const acct = (account ?? (tab >= 0 ? spec.slice(tab + 1).trim() || null : null))?.trim() || null;
+  const queries = [...new Set((tab >= 0 ? spec.slice(0, tab) : spec).split("\n").filter(Boolean))];
   const joined = queries.join("\n");
   return { queries, account: acct, key: acct ? `${joined}\t${acct}` : joined };
 }
@@ -78,15 +72,13 @@ export const pullReadKey = (query: string, account?: string | null): string => p
 /** The folder's per-state searches, word for word as Rust's (spaces/pulls.rs): each state's kept read is found by these words. */
 export function pullsQueries(prefs: PullFolderPrefs, repos: string[], allowUnscoped = false): string[] {
   const extra = (prefs.query ?? "").replace(/[\t\r\n]+/g, " ").trim();
-  if (!repos.length && !(allowUnscoped && (prefs.filter !== "all" || Boolean(extra)))) return [];
+  const uniqueRepos = dedupRepos(repos);
+  if (!uniqueRepos.length && !(allowUnscoped && (prefs.filter !== "all" || Boolean(extra)))) return [];
   const role = ROLES[prefs.filter];
-  return normalizePullStates(prefs.states)
-    .map((each) => {
-      const state = each === "open" ? "is:open" : each === "closed" ? "is:closed is:unmerged" : "is:merged";
-      const drafts = !prefs.includeDrafts && each !== "merged" ? "draft:false" : "";
-      return [state, role, drafts, ...repos.map((repo) => `repo:${repo}`), extra].filter(Boolean).join(" ");
-    })
-    .filter(Boolean);
+  return normalizePullStates(prefs.states).map((each) => {
+    const state = each === "open" ? "is:open" : each === "closed" ? "is:closed is:unmerged" : "is:merged";
+    return [state, role, !prefs.includeDrafts && each !== "merged" ? "draft:false" : "", ...uniqueRepos.map((repo) => `repo:${repo}`), extra].filter(Boolean).join(" ");
+  }).filter(Boolean);
 }
 
 /** The folder's search key (per-state queries joined by `\n`, plus `\taccount` when scoped to an account) for `pullReads`. */
@@ -103,61 +95,178 @@ export type AuthIssue = { kind: "sso" | "rate_limited" | "signed_out"; host: str
 /** One search's rows as Rust gives them, and why its last read failed. */
 export type PullsFound = { query: string; okAt: number | null; error: string | null; prs: PrRow[]; next?: string | null; authIssue?: AuthIssue | null };
 
-// A kept read older than this is asked of the host again; Rust reads kept folders again more often.
 const STALE_MS = 5 * 60_000;
+const KEPT_COALESCE_MS = 2_000;
 /** How often a folder showing looks for a newer kept read. */
 export const LOOK_MS = 60_000;
 
-function mergeFound(cacheKey: string, list: (PullsFound | null)[], kept: boolean): PullsFound | null {
-  if (list.length === 1) return list[0] ?? null;
-  const present = list.filter((each): each is PullsFound => each !== null);
-  if (!present.length) return null;
-  const seen = new Set<string>();
-  const prs: PrRow[] = [];
-  for (const each of present) {
-    for (const pr of each.prs) {
-      const key = pr.ref.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        prs.push(pr);
-      }
+const knownChecks = (c: string | null | undefined) => (c && c.toLowerCase() !== "unknown" ? c : null);
+const sameIssue = (a?: AuthIssue | null, b?: AuthIssue | null) => a?.kind === b?.kind && a?.host === b?.host && a?.message === b?.message && a?.resetAtMs === b?.resetAtMs;
+const samePrRow = (a: PrRow, b: PrRow) =>
+  a.updatedAtMs === b.updatedAtMs && a.state === b.state && a.draft === b.draft && a.title === b.title && a.checks === b.checks &&
+  a.review === b.review && a.mergeState === b.mergeState && a.mergeable === b.mergeable && a.head === b.head && a.base === b.base && a.unresolved === b.unresolved;
+const overlayRow = (old: PrRow, now: PrRow): PrRow => {
+  const said = Object.fromEntries(Object.entries(now).filter(([, v]) => v != null)) as PrRow;
+  const keep = (said.state ?? old.state) === "open" && (!old.head || !now.head || old.head === now.head);
+  return { ...old, ...said, checks: knownChecks(now.checks) ?? (keep ? knownChecks(old.checks) : null) };
+};
+
+/** Deduplicates search rows by normalized `host/repo#num`, keeping the newest row (`updatedAtMs`, then read timestamp). */
+export function dedupPrRows(sources: { prs: PrRow[]; at: number; rowAt?: Readonly<Record<string, number>> }[]): { prs: PrRow[]; rowAt: Record<string, number> } {
+  const by = new Map<string, { pr: PrRow; at: number }>();
+  for (const { prs, at, rowAt } of sources)
+    for (const pr of prs) {
+      const k = normPullRef(pr.ref, pr.url), prAt = rowAt?.[k] ?? at, was = by.get(k);
+      const newer = !was || (pr.updatedAtMs ?? 0) > (was.pr.updatedAtMs ?? 0) || ((pr.updatedAtMs ?? 0) === (was.pr.updatedAtMs ?? 0) && prAt >= was.at);
+      by.set(k, { pr: !was ? pr : newer ? overlayRow(was.pr, pr) : overlayRow(pr, was.pr), at: Math.max(was?.at ?? 0, prAt) });
     }
-  }
-  if (kept && present.length < list.length && !prs.length) return null;
-  const complete = present.length === list.length && present.every((each) => each.okAt != null);
-  const okAt = complete ? Math.min(...present.map((each) => each.okAt!)) : null;
-  const error = present.find((each) => each.error)?.error ?? null;
-  const authIssue = present.find((each) => each.authIssue)?.authIssue ?? null;
-  return { query: cacheKey, okAt, error, prs, authIssue };
+  return { prs: [...by.values()].map((e) => e.pr), rowAt: Object.fromEntries([...by].map(([k, e]) => [k, e.at])) };
 }
 
-/**
- * One computer's folder searches, by their words. `look` takes the read Rust keeps, which it makes again with no word of
- * it, and asks the host only when that's missing or stale; `again` asks the host now.
- */
+function normalizeUnit(u: string, raw: PullsFound, was?: PullsFound, wasRowAt?: Readonly<Record<string, number>>, continuation = false) {
+  if ((raw.error || raw.authIssue) && was?.prs.length) {
+    return { found: { query: u, okAt: was.okAt ?? raw.okAt ?? null, error: raw.error ?? null, prs: was.prs, next: was.next ?? null, authIssue: raw.authIssue ?? null }, rowAt: { ...(wasRowAt ?? {}) } };
+  }
+  const newAt = raw.okAt ?? (continuation ? Date.now() : 0);
+  const prevBy = continuation && was?.prs.length ? new Map(was.prs.map((pr) => [normPullRef(pr.ref, pr.url), pr])) : null;
+  const carryAt = prevBy
+    ? Object.fromEntries(raw.prs.flatMap((pr) => {
+        const k = normPullRef(pr.ref, pr.url), prev = prevBy.get(k);
+        return prev && samePrRow(prev, pr) ? [[k, wasRowAt?.[k] ?? was!.okAt ?? 0]] : [];
+      }))
+    : undefined;
+  const { prs, rowAt } = dedupPrRows([{ prs: raw.prs, at: newAt, rowAt: carryAt }]);
+  return { found: { query: u, okAt: raw.okAt ?? null, error: raw.error ?? null, prs, next: raw.next || null, authIssue: raw.authIssue ?? null }, rowAt };
+}
+
+/** Merges 1..N per-state units into one `PullsFound` (preserving `next`, errors, per-row timestamps, and newest rows). */
+export function mergePullUnits(cacheKey: string, unitKeys: string[], units: ReadonlyMap<string, PullsFound>, unitRowAt?: ReadonlyMap<string, Readonly<Record<string, number>>>) {
+  const entries = unitKeys.flatMap((u) => { const e = units.get(u); return e ? [{ u, e }] : []; });
+  if (!entries.length) return { found: null as PullsFound | null, loaded: false, allOk: false, hasMore: false, rowAt: {} as Record<string, number> };
+  const { prs, rowAt } = dedupPrRows(entries.map(({ u, e }) => ({ prs: e.prs, at: e.okAt ?? 0, rowAt: unitRowAt?.get(u) })));
+  const present = entries.map((each) => each.e);
+  const loaded = present.length === unitKeys.length, allOk = loaded && present.every((e) => e.okAt != null), hasMore = present.some((e) => Boolean(e.next));
+  const found: PullsFound = { query: cacheKey, okAt: allOk ? Math.min(...present.map((e) => e.okAt!)) : null, error: present.find((e) => e.error)?.error ?? null, prs, next: present.find((e) => e.next)?.next ?? null, authIssue: present.find((e) => e.authIssue)?.authIssue ?? null };
+  return { found, loaded, allOk, hasMore, rowAt };
+}
+
+type UnitMeta = { kept?: boolean; live?: boolean; more?: string; pendingAgain?: boolean; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
+
+/** One computer's folder searches, keyed per individual `(query, account)` unit so overlapping multi-state folders share reads and `--after` pagination. */
 export function pullReads(run: Runner) {
-  const all = store<Record<string, PullsFound>>({});
-  const asking = new Set<string>();
-  // When each was last asked of the host, so one that fails isn't asked over and over.
-  const tried = new Map<string, number>();
-  const read = (spec: string, kept: boolean, account?: string | null) => {
-    const { queries, account: acct, key: cacheKey } = parsePullRead(spec, account);
-    if (!queries.length) return;
-    const key = `${kept} ${cacheKey}`;
-    if (asking.has(key)) return;
-    asking.add(key);
-    if (!kept) tried.set(cacheKey, Date.now());
-    void run(["host", "@", "search", ...queries, ...(acct ? ["--as", acct] : []), ...(kept ? ["--kept"] : [])]).then((reply) => {
-      asking.delete(key);
-      if (reply.error === "disconnected" || reply.error === "closed") return void tried.delete(cacheKey);
-      const was = all.get()[cacheKey];
-      const found = reply.ok ? mergeFound(cacheKey, reply.found as (PullsFound | null)[], kept) : null;
-      if (found && (!kept || !was || (found.okAt ?? 0) > (was.okAt ?? 0))) all.set({ ...all.get(), [cacheKey]: found });
-      else if (!kept) all.set({ ...all.get(), [cacheKey]: { ...(was ?? { query: cacheKey, okAt: null, prs: [] }), error: String(reply.error ?? "It failed") } });
-      if (kept && Date.now() - Math.max(found?.okAt ?? 0, tried.get(cacheKey) ?? 0) > STALE_MS) read(cacheKey, false);
+  const all = store<Record<string, PullsFound>>({}), units = new Map<string, PullsFound>(), unitRowAt = new Map<string, Record<string, number>>();
+  const views = new Map<string, string[]>(), subs = new Map<string, Set<() => void>>(), meta = new Map<string, UnitMeta>();
+  let seq = 0;
+  const of = (u: string) => meta.get(u) ?? meta.set(u, {}).get(u)!;
+  const emit = (changed: Iterable<string>) => {
+    const touched = new Set(changed);
+    if (!touched.size) return;
+    const nextAll: Record<string, PullsFound> = Object.fromEntries(units);
+    for (const [k, uKeys] of views) { const m = mergePullUnits(k, uKeys, units, unitRowAt); if (m.found && (m.loaded || m.found.prs.length > 0)) nextAll[k] = m.found; }
+    all.set(nextAll);
+    const seen = new Set<() => void>();
+    for (const u of touched) for (const fn of subs.get(u) ?? []) if (!seen.has(fn)) (seen.add(fn), fn());
+  };
+  const closed = (r: Record<string, any>) => r.error === "disconnected" || r.error === "closed";
+  const first = (r: Record<string, any>) => (r.ok ? ((r.found as (PullsFound | null)[])?.[0] ?? null) : null);
+  const setUnit = (u: string, found: PullsFound, rowAt?: Record<string, number>) => (units.set(u, found), rowAt && unitRowAt.set(u, rowAt));
+  const landLive = (u: string, reply: Record<string, any>, raw: PullsFound | null, reqSeq: number, cursor?: string) => {
+    const was = units.get(u), m = of(u);
+    if (!reply.ok || !raw) setUnit(u, { ...(was ?? { query: u, okAt: null, prs: [], next: cursor ?? null }), error: String(reply.error ?? "It failed"), authIssue: null });
+    else {
+      const { found: norm, rowAt } = normalizeUnit(u, raw, was, unitRowAt.get(u), Boolean(cursor));
+      if (cursor) setUnit(u, { ...norm, okAt: norm.okAt ?? was?.okAt ?? null, next: !norm.error && !norm.authIssue && norm.next === cursor ? null : norm.next }, rowAt);
+      else if (!(was?.okAt != null && norm.okAt != null && norm.okAt < was.okAt)) setUnit(u, norm, rowAt);
+    }
+    m.landed = reqSeq;
+  };
+  const readLive = (query: string, acct: string | null, explicit: boolean) => {
+    const u = pullReadKey(query, acct), m = of(u);
+    if (m.live) return;
+    if (m.more) { if (explicit) ((m.pendingAgain = true), (m.fresh = ++seq)); return; }
+    const reqSeq = ++seq;
+    Object.assign(m, { live: true, tried: Date.now(), fresh: reqSeq });
+    void run(["host", "@", "search", query, ...(acct ? ["--as", acct] : [])]).then((reply) => {
+      m.live = false;
+      if (closed(reply)) return void (m.tried = undefined);
+      if (reqSeq >= (m.landed ?? 0) && reqSeq >= (m.fresh ?? 0)) (landLive(u, reply, first(reply), reqSeq), emit([u]));
     });
   };
-  return { all, look: (query: string, account?: string | null) => read(query, true, account), again: (query: string, account?: string | null) => read(query, false, account) };
+  const readKept = (queries: string[], acct: string | null, coalesce = false) => {
+    const now = Date.now();
+    const batch = [...new Set(queries)].flatMap((query) => {
+      const u = pullReadKey(query, acct), m = of(u);
+      if (m.kept || m.live || m.more || m.pendingAgain || (coalesce && now - (m.lookedAt ?? 0) < KEPT_COALESCE_MS)) return [];
+      return ((m.kept = true), [{ query, u }]);
+    });
+    if (!batch.length) return;
+    const reqSeq = ++seq;
+    void run(["host", "@", "search", ...batch.map((e) => e.query), ...(acct ? ["--as", acct] : []), "--kept"]).then((reply) => {
+      const changed: string[] = [], stale: string[] = [];
+      batch.forEach(({ u }) => (of(u).kept = false));
+      if (closed(reply)) return;
+      const list = reply.ok ? (reply.found as (PullsFound | null)[]) : null, doneAt = Date.now();
+      batch.forEach(({ query, u }, i) => {
+        const m = of(u), was = units.get(u), raw = list?.[i] ?? null;
+        if (m.live || m.more || m.pendingAgain) return;
+        m.lookedAt = doneAt;
+        if (raw) {
+          const { found: norm, rowAt } = normalizeUnit(u, raw, was, unitRowAt.get(u));
+          const newerRaw = (raw.okAt ?? 0) > (was?.okAt ?? 0);
+          const fresher = !was || (norm.okAt ?? 0) > (was.okAt ?? 0) || (norm.okAt != null && norm.okAt === was.okAt && norm.prs.length > was.prs.length);
+          const errChange = (norm.error !== was?.error || !sameIssue(norm.authIssue, was?.authIssue)) && (raw.okAt ?? 0) >= (was?.okAt ?? 0);
+          if ((fresher || errChange) && (reqSeq >= Math.max(m.fresh ?? 0, m.landed ?? 0) || newerRaw)) {
+            setUnit(u, norm, rowAt);
+            changed.push(u);
+          }
+        }
+        const cur = units.get(u);
+        if (doneAt - Math.max(cur?.okAt ?? 0, m.tried ?? 0) > STALE_MS) stale.push(query);
+      });
+      emit(changed);
+      for (const q of stale) readLive(q, acct, false);
+    });
+  };
+  const track = (spec: string, account?: string | null) => {
+    const p = parsePullRead(spec, account), unitKeys = p.queries.map((q) => pullReadKey(q, p.account));
+    if (unitKeys.length > 1 && !views.has(p.key)) {
+      views.set(p.key, unitKeys);
+      const m = mergePullUnits(p.key, unitKeys, units, unitRowAt);
+      if (m.found && (m.loaded || m.found.prs.length > 0)) all.set({ ...all.get(), [p.key]: m.found });
+    }
+    return p;
+  };
+  const more = (spec: string, account?: string | null): boolean => {
+    const { queries, account: acct } = track(spec, account);
+    for (const query of queries) {
+      const u = pullReadKey(query, acct), cursor = units.get(u)?.next, m = of(u);
+      if (!cursor) continue;
+      if (m.more || m.live || m.pendingAgain) return false;
+      const reqSeq = ++seq;
+      m.more = cursor;
+      emit([u]);
+      void run(["host", "@", "search", query, ...(acct ? ["--as", acct] : []), "--after", cursor]).then((reply) => {
+        if (m.more === cursor) m.more = undefined;
+        if (m.pendingAgain) { m.pendingAgain = false; emit([u]); if (!closed(reply)) readLive(query, acct, true); return; }
+        if (closed(reply) || reqSeq < (m.fresh ?? 0) || reqSeq < (m.landed ?? 0) || units.get(u)?.next !== cursor) return emit([u]);
+        landLive(u, reply, first(reply), reqSeq, cursor);
+        emit([u]);
+      });
+      return true;
+    }
+    return false;
+  };
+  const onUnits = (unitKeys: readonly string[], fn: () => void): (() => void) => {
+    for (const u of unitKeys) (subs.get(u) ?? subs.set(u, new Set()).get(u)!).add(fn);
+    return () => unitKeys.forEach((u) => { const s = subs.get(u); s?.delete(fn); if (s && !s.size) subs.delete(u); });
+  };
+  return {
+    all, units: units as ReadonlyMap<string, PullsFound>, rowAts: unitRowAt as ReadonlyMap<string, Readonly<Record<string, number>>>,
+    isLoadingMore: (u: string) => Boolean(meta.get(u)?.more), more, onUnits,
+    look: (spec: string, account?: string | null) => { const p = track(spec, account); if (p.queries.length) readKept(p.queries, p.account, true); },
+    lookBatch: (queries: string[], account: string | null) => { if (queries.length) readKept(queries, account, false); },
+    again: (spec: string, account?: string | null) => { const p = track(spec, account); for (const q of p.queries) readLive(q, p.account, true); },
+  };
 }
 
 /** One calm line for a search that failed, over the rows still held. */
@@ -170,89 +279,78 @@ export function staleWords(issue: AuthIssue | null | undefined, error: string | 
 
 /** A pull request as a live folder lists it: from a chat that has it, the folder's search, or both. */
 export type LivePull = PrRow & {
-  /** The chat it's linked to. */
-  session?: string;
-  /** Its head commit, whole; a search doesn't say. */
-  sha?: string;
-  failed: number;
-  failedCheckItems?: { name: string; url?: string | null }[] | null;
-  conflicts: boolean;
-  changes: boolean;
-  asked: boolean;
-  behind: boolean;
-  running: boolean;
-  approved: boolean;
+  /** The chat it's linked to, and its full head SHA (which search doesn't say). */
+  session?: string; sha?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[] | null;
+  conflicts: boolean; changes: boolean; asked: boolean; behind: boolean; running: boolean; approved: boolean;
 };
 
 const SHA = /^[0-9a-f]{40,}$/i;
+const MARKS: Record<string, string> = { pass: "success", fail: "failure", pending: "pending" };
 export const wholeSha = (sha: string | null | undefined) => (sha && SHA.test(sha) ? sha : undefined);
 
 function ofChat(pr: Pr, session: string): LivePull[] {
   const ref = pr.url && pastedRef(pr.url);
   if (!ref) return [];
   const { number, title, state, draft, author, base, createdAtMs, updatedAtMs, mergeState, review, unresolved, failedCheckItems, health } = pr;
+  const failed = pr.failed ?? (health === "failed" ? 1 : 0), running = health === "running" || (pr.running ?? 0) > 0;
+  const checks = pr.checks?.all ? (MARKS[pr.checks.mark] ?? null) : failed > 0 ? "failure" : running ? "pending" : (pr.passed ?? 0) > 0 && pr.failed === 0 ? "success" : null;
   return [{
     ref, number, title, url: pr.url!, state, draft, author, base, createdAtMs, updatedAtMs, mergeState, review, unresolved, failedCheckItems, session,
-    sha: wholeSha(pr.head),
-    failed: pr.failed ?? (health === "failed" ? 1 : 0),
-    conflicts: health === "conflicts" || mergeState === "dirty",
-    changes: health === "changes" || review === "changes_requested",
-    asked: Boolean(pr.reviewRequested),
-    behind: health === "behind" || mergeState === "behind",
-    running: health === "running" || (pr.running ?? 0) > 0,
-    approved: pr.approved === true,
+    head: pr.branch, checks, sha: wholeSha(pr.head), failed, running, approved: pr.approved === true, asked: Boolean(pr.reviewRequested),
+    conflicts: health === "conflicts" || mergeState === "dirty", changes: health === "changes" || review === "changes_requested", behind: health === "behind" || mergeState === "behind",
   }];
 }
 
 const ofSearch = (pr: PrRow, asked: boolean): LivePull => ({
-  ...pr,
-  failed: pr.checks === "failure" || pr.checks === "error" ? 1 : 0,
-  conflicts: pr.mergeable === false || pr.mergeState === "dirty",
-  changes: pr.review === "changes_requested",
-  asked: asked || pr.review === "review_required",
-  behind: pr.mergeState === "behind",
-  running: pr.checks === "pending" || pr.checks === "expected",
-  approved: pr.review === "approved",
+  ...pr, checks: knownChecks(pr.checks),
+  failed: pr.checks === "failure" || pr.checks === "error" ? 1 : 0, running: pr.checks === "pending" || pr.checks === "expected",
+  conflicts: pr.mergeable === false || pr.mergeState === "dirty", changes: pr.review === "changes_requested",
+  asked: asked || pr.review === "review_required", behind: pr.mergeState === "behind", approved: pr.review === "approved",
 });
 
-/** `now`'s word over `old`'s, what it doesn't say from `old`. */
-function over(old: LivePull, now: LivePull): LivePull {
+const sameHead = (a: LivePull, b: LivePull) => (a.sha && b.sha ? a.sha.toLowerCase() === b.sha.toLowerCase() : !a.head || !b.head || a.head === b.head);
+
+/** `now`'s word over `old`'s; preserves known failed/running status for the same open head if `now`'s checks are unknown/null, clearing on head change, success or closure. */
+function over(old: LivePull, now: LivePull, exactFailed = false): LivePull {
   const said = Object.fromEntries(Object.entries(now).filter(([, value]) => value != null)) as LivePull;
-  // A search only says that checks fail; a chat's read says how many.
-  return { ...old, ...said, failed: now.failed && Math.max(now.failed, old.failed) };
+  const open = (said.state ?? old.state) === "open", same = open && sameHead(old, now);
+  const nowChecks = knownChecks(now.checks), known = nowChecks != null || now.failed > 0 || now.running;
+  const failed = !open ? 0 : known ? (exactFailed || now.failedCheckItems != null ? now.failed : now.failed && Math.max(now.failed, same ? old.failed : 0)) : same ? old.failed : 0;
+  const running = open && (known ? now.running : same ? old.running : false);
+  const checks = open ? (nowChecks ?? (same && !known ? knownChecks(old.checks) : null)) : nowChecks;
+  const failedCheckItems = failed === 0 ? undefined : known ? (now.failedCheckItems ?? (same ? old.failedCheckItems : undefined)) : old.failedCheckItems;
+  return { ...old, ...said, checks, failed, running, failedCheckItems };
 }
 
-/** Two reads of one pull request: the newer one's word, what it doesn't say from the other. */
-const merged = (a: LivePull, b: LivePull) => ((b.updatedAtMs ?? 0) > (a.updatedAtMs ?? 0) ? over(a, b) : over(b, a));
-
-const MARKS: Record<string, string> = { pass: "success", fail: "failure", pending: "pending" };
+/** Whether `b` is newer than `a` (`updatedAtMs`, then read-time tie-break when both read times are known). */
+const newerRead = (a: LivePull, b: LivePull, aAt = 0, bAt = 0) =>
+  (b.updatedAtMs ?? 0) > (a.updatedAtMs ?? 0) || ((b.updatedAtMs ?? 0) === (a.updatedAtMs ?? 0) && aAt > 0 && bAt > 0 && bAt > aAt);
+const merged = (a: LivePull, b: LivePull, aAt = 0, bAt = 0) => (newerRead(a, b, aAt, bAt) ? over(a, b) : over(b, a));
 
 /**
  * A search's rows read at `foundAt`, each with the newer word on it a chat's read (`chats`) has, as a live folder merges
  * them, then its page's last read (`seen`) if nothing read it since; none added or dropped.
  */
 export function freshRows(found: PrRow[], foundAt: number | null, chats: Pick<Row, "id" | "prs">[], seen: { row: PrRow; at: number }[]): LivePull[] {
-  const newer = new Map<string, LivePull>();
-  // When a chat's watch last read each.
-  const chatAt = new Map<string, number>();
-  for (const row of chats)
+  const newer = new Map<string, LivePull>(), chatAt = new Map<string, number>();
+  for (const row of chats) {
+    const at = row.prs?.okAt ?? 0;
     for (const pr of row.prs?.prs ?? [])
       ofChat(pr, row.id).forEach((read) => {
-        // No checks at all isn't checks passed.
         const pull = { ...read, checks: pr.checks?.all ? MARKS[pr.checks.mark] : null };
-        const key = pull.ref.toLowerCase();
-        const was = newer.get(key);
-        newer.set(key, was ? merged(was, pull) : pull);
-        chatAt.set(key, Math.max(chatAt.get(key) ?? 0, row.prs?.okAt ?? 0));
+        const key = normPullRef(pull.ref, pull.url), was = newer.get(key), wasAt = chatAt.get(key) ?? 0;
+        const take = !was || newerRead(was, pull, wasAt, at);
+        newer.set(key, !was ? pull : take ? over(was, pull) : over(pull, was));
+        chatAt.set(key, take ? at : wasAt);
       });
-  const pages = new Map(seen.map((each) => [each.row.ref.toLowerCase(), each]));
+  }
+  const pages = new Map(seen.map((each) => [normPullRef(each.row.ref, each.row.url), each]));
   // A tie goes to the chat's read, which is never older than the search's.
   return found.map((pr) => {
-    const key = pr.ref.toLowerCase();
-    const chat = newer.get(key);
-    const row = chat ? merged(chat, ofSearch(pr, false)) : ofSearch(pr, false);
+    const key = normPullRef(pr.ref, pr.url), chat = newer.get(key), at = chatAt.get(key) ?? 0;
+    const row = chat ? merged(chat, ofSearch(pr, false), at, foundAt ?? 0) : ofSearch(pr, false);
     const page = pages.get(key);
-    return page && page.at > Math.max(foundAt ?? 0, chatAt.get(key) ?? 0) ? over(row, ofSearch(page.row, false)) : row;
+    return page && page.at > Math.max(foundAt ?? 0, at, row.updatedAtMs ?? 0) ? over(row, ofSearch(page.row, false)) : row;
   });
 }
 
@@ -262,22 +360,11 @@ export function prRowOf(pr: PullRequest): PrRow | null {
   const of = (state: PullRequest["checks"][number]["state"]) => pr.checks.some((each) => each.state === state);
   const changes = Boolean(pr.blockers?.changesBy.length);
   return {
-    ref: pr.ref,
-    number: pr.number,
-    title: pr.title,
-    url: pr.url,
-    state: pr.state === "draft" ? "open" : pr.state,
-    draft: pr.state === "draft",
-    author: pr.openedBy,
-    createdAtMs: pr.openedAtMs,
-    head: pr.branch,
-    base: pr.base,
-    additions: pr.additions,
-    deletions: pr.deletions,
-    checks: of("failed") ? "failure" : of("running") ? "pending" : pr.checks.length ? "success" : null,
-    mergeable: pr.mergeState && pr.mergeState !== "unknown" ? pr.mergeState !== "dirty" : null,
-    mergeState: pr.mergeState,
-    review: changes ? "changes_requested" : pr.reviewers.some((each) => each.state === "approved") ? "approved" : null,
+    ref: pr.ref, number: pr.number, title: pr.title, url: pr.url, state: pr.state === "draft" ? "open" : pr.state, draft: pr.state === "draft",
+    author: pr.openedBy, createdAtMs: pr.openedAtMs, head: pr.branch, base: pr.base, additions: pr.additions, deletions: pr.deletions,
+    checks: of("failed") ? "failure" : of("running") ? "pending" : of("passed") ? "success" : null,
+    mergeable: pr.blockers?.conflicts ? false : pr.mergeState && pr.mergeState !== "unknown" ? pr.mergeState !== "dirty" : null,
+    mergeState: pr.mergeState, review: changes ? "changes_requested" : pr.reviewers.some((each) => each.state === "approved") ? "approved" : null,
     unresolved: new Set(pr.comments.flatMap((each) => (each.thread && each.resolved === false ? [each.thread] : []))).size,
   };
 }
@@ -327,43 +414,43 @@ export const isBack = (was: DismissedPr, pull: LivePull) =>
 /** How it stands, kept as it's dismissed; and the same as `folder pulls <id>` takes it. */
 export const dismissal = (pull: LivePull): DismissedPr => ({ atMs: Date.now(), head: pull.sha ?? null, failed: pull.failed, conflicts: pull.conflicts, unresolved: pull.unresolved ?? 0 });
 export const dismissArgs = (pull: LivePull): string[] => [
-  "dismiss",
-  pull.ref,
-  ...(pull.sha ? ["--head", pull.sha] : []),
-  ...(pull.failed ? ["--failed", String(pull.failed)] : []),
-  ...(pull.conflicts ? ["--conflicts"] : []),
-  ...(pull.unresolved ? ["--unresolved", String(pull.unresolved)] : []),
+  "dismiss", pull.ref, ...(pull.sha ? ["--head", pull.sha] : []), ...(pull.failed ? ["--failed", String(pull.failed)] : []),
+  ...(pull.conflicts ? ["--conflicts"] : []), ...(pull.unresolved ? ["--unresolved", String(pull.unresolved)] : []),
 ];
 
-/** A folder's pull requests: its search's rows enriched with its chats' fresher reads (and its chats' open ones on default open views), less the dismissed, the most urgent first. */
-export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], prefs: PullFolderPrefs): LivePull[] {
+/** Fresh PR detail read from hover/page (`sawPr`), applied to matching rows in live folders when newer. */
+export type SeenPull = { row: PrRow; at: number; sha?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[]; asked?: boolean };
+export type LivePullExtra = { rowAt?: Readonly<Record<string, number>>; seen?: ReadonlyMap<string, SeenPull> };
+
+/** A folder's pull requests: its search's rows enriched with chats and fresh hover reads (unscoped folders only), less dismissed, most urgent first. */
+export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], prefs: PullFolderPrefs, extra?: LivePullExtra): LivePull[] {
   const states = normalizePullStates(prefs.states);
-  const narrowed = Boolean(prefs.query?.trim() || prefs.account) || !states.includes("open") || prefs.filter === "review" || prefs.filter === "authored";
-  const by = new Map<string, LivePull>();
-  for (const pr of found) {
-    const pull = ofSearch(pr, prefs.filter === "review");
-    const key = pull.ref.toLowerCase();
+  const accountScoped = Boolean(prefs.account?.trim());
+  const narrowed = Boolean(prefs.query?.trim() || accountScoped) || !states.includes("open") || prefs.filter === "review" || prefs.filter === "authored";
+  const by = new Map<string, LivePull>(), readAt = new Map<string, number>();
+  const put = (key: string, pull: LivePull, at: number, addIfNew: boolean) => {
     const was = by.get(key);
-    by.set(key, was ? merged(was, pull) : pull);
-  }
-  for (const row of chats) {
-    for (const pr of row.prs?.prs ?? []) {
-      for (const pull of ofChat(pr, row.id)) {
-        const key = pull.ref.toLowerCase();
-        const was = by.get(key);
-        if (was) by.set(key, merged(was, pull));
-        else if (!narrowed) by.set(key, pull);
-      }
+    if (was) {
+      const wasAt = readAt.get(key) ?? 0, take = newerRead(was, pull, wasAt, at);
+      by.set(key, take ? over(was, pull) : over(pull, was));
+      readAt.set(key, take ? at : wasAt);
+    } else if (addIfNew) (by.set(key, pull), readAt.set(key, at));
+  };
+  for (const pr of found) { const p = ofSearch(pr, prefs.filter === "review"); const k = normPullRef(p.ref, p.url); put(k, p, extra?.rowAt?.[k] ?? 0, true); }
+  if (!accountScoped) {
+    for (const row of chats)
+      for (const pr of row.prs?.prs ?? [])
+        for (const p of ofChat(pr, row.id)) put(normPullRef(p.ref, p.url), p, row.prs?.okAt ?? 0, !narrowed);
+    for (const [key, pull] of by) {
+      const hit = extra?.seen?.get(key);
+      if (!hit || hit.at <= Math.max(readAt.get(key) ?? 0, pull.updatedAtMs ?? 0)) continue;
+      const base = ofSearch(hit.row, false);
+      by.set(key, over(pull, { ...base, sha: hit.sha, failed: hit.failed, failedCheckItems: hit.failedCheckItems, asked: pull.asked || Boolean(hit.asked) || base.asked }, true));
+      readAt.set(key, hit.at);
     }
   }
-  const dismissed = new Map(Object.entries(prefs.dismissed).map(([ref, was]) => [ref.toLowerCase(), was]));
-  return [...by.entries()]
-    .filter(([key, pull]) => {
-      const was = dismissed.get(key);
-      return states.includes(pull.state as PullState) && (prefs.includeDrafts || !pull.draft) && (!was || isBack(was, pull));
-    })
-    .map(([, pull]) => pull)
-    .sort(byUrgency);
+  const dismissed = new Map(Object.entries(prefs.dismissed).map(([ref, was]) => [normPullRef(ref), was]));
+  return [...by.entries()].filter(([k, pull]) => { const was = dismissed.get(k); return states.includes(pull.state as PullState) && (prefs.includeDrafts || !pull.draft) && (!was || isBack(was, pull)); }).map(([, p]) => p).sort(byUrgency);
 }
 
 /** Whether the chat is woken for this pull request; one that names none is woken for all it lists. */
@@ -384,14 +471,12 @@ export const runStand = (row: Pick<Row, "mark"> | undefined): ScheduleStand => (
 
 /** Each schedule with how it stands and the chat that says so, the one to look at first on top. */
 export function rankSchedules<T extends RunRow>(schedules: Schedule[], rows: T[]): { schedule: Schedule; stand: ScheduleStand; run?: T }[] {
-  return schedules
-    .map((schedule) => {
-      const runs = rows.filter((row) => row.schedule === schedule.id && !row.archived);
-      const run = runs.find((row) => row.mark === "needs") ?? runs.find((row) => row.mark === "working");
-      const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.runs[0]?.how === "stopped" ? "stopped" : schedule.on && schedule.next ? "next" : "paused";
-      return { schedule, stand, run };
-    })
-    .sort((a, b) => STANDS.indexOf(a.stand) - STANDS.indexOf(b.stand) || (a.schedule.next ?? Infinity) - (b.schedule.next ?? Infinity) || 0);
+  return schedules.map((schedule) => {
+    const runs = rows.filter((row) => row.schedule === schedule.id && !row.archived);
+    const run = runs.find((row) => row.mark === "needs") ?? runs.find((row) => row.mark === "working");
+    const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.runs[0]?.how === "stopped" ? "stopped" : schedule.on && schedule.next ? "next" : "paused";
+    return { schedule, stand, run };
+  }).sort((a, b) => STANDS.indexOf(a.stand) - STANDS.indexOf(b.stand) || (a.schedule.next ?? Infinity) - (b.schedule.next ?? Infinity) || 0);
 }
 
 /** The same off the runs' chats alone, where the schedules can't be read: each schedule's chats, its most pressing first. */
