@@ -209,16 +209,26 @@ pub(super) fn homes(data: &Path, p: &Project) -> Vec<(Checkout, Repo)> {
         .collect()
 }
 
-/// The server a folder project's GitHub account is for, as an account is one server's: the picked
-/// account's where it has repositories there, else github.com where it has any there, else its
-/// first one's.
+/// The server a folder project's GitHub account is for, as an account is one server's: a
+/// host-qualified pick's own server (never another), else the picked account's where it has
+/// repositories there, else github.com where it has any there, else its first one's.
 fn server<'a>(repos: impl Iterator<Item = &'a Repo>, pick: Option<&str>) -> Option<String> {
     let all: Vec<&Repo> = repos.filter(|r| r.kind == Kind::GitHub).collect();
-    let held = pick.and_then(|login| {
-        let held = |r: &&&Repo| accounts::logins(&accounts::GH, &r.host).contains(&login.into());
-        all.iter().find(held)
-    });
-    held.or(all.first()).map(|r| r.host.clone())
+    match pick.map(super::sources::parse_github_pick) {
+        Some(super::sources::GithubPick::Host(host, _)) => all
+            .iter()
+            .find(|r| r.host.eq_ignore_ascii_case(host))
+            .map(|r| r.host.clone()),
+        Some(super::sources::GithubPick::AnyHost(login)) => {
+            let held = all.iter().find(|r| {
+                accounts::logins(&accounts::GH, &r.host)
+                    .iter()
+                    .any(|l| l.eq_ignore_ascii_case(login))
+            });
+            held.or(all.first()).map(|r| r.host.clone())
+        }
+        Some(super::sources::GithubPick::NonGitHub) | None => all.first().map(|r| r.host.clone()),
+    }
 }
 
 /// What a folder project's GitHub account is for.
@@ -255,24 +265,36 @@ pub(super) fn covered(data: &Path, p: &Project) -> Covered {
     }
 }
 
-/// Project `id`'s picked account for reading `repo` [D631]; none on another server than the one a
-/// folder's is for.
+/// Project `id`'s picked GitHub account for reading `repo` [D631]; none for non-GitHub
+/// repositories or another server than the one a folder's is for.
 pub(super) fn picked(data: &Path, id: &str, repo: Option<&Repo>) -> Option<String> {
+    let repo = repo.filter(|r| r.kind == Kind::GitHub)?;
     let p = crate::projects::get(data, id).ok()?;
-    let pick = p.github_account.as_deref()?;
-    let elsewhere = p.kind == crate::folder::KIND
-        && repo.is_some_and(|r| {
-            let all = homes(data, &p);
-            server(all.iter().map(|(_, r)| r), Some(pick)).is_none_or(|host| host != r.host)
-        });
-    p.github_account.filter(|_| !elsewhere)
+    let raw = p.github_account.as_deref()?;
+    let login = super::sources::github_login_for(raw, &repo.host)?;
+    let elsewhere = p.kind == crate::folder::KIND && {
+        let all = homes(data, &p);
+        server(all.iter().map(|(_, r)| r), Some(raw))
+            .is_none_or(|host| !host.eq_ignore_ascii_case(&repo.host))
+    };
+    (!elsewhere).then(|| login.to_string())
 }
 
 impl super::Pr {
-    /// The account `repo` is read as: the picked one is for its project's own server alone.
+    /// The GitHub account `repo` is read as: the picked one is for its project's own GitHub server alone.
     pub(super) fn pick(&self, repo: &Repo) -> Option<&str> {
+        if repo.kind != Kind::GitHub {
+            return None;
+        }
         let home = self.repo.as_ref();
-        (self.account.as_deref()).filter(|_| home.is_none_or(|h| h.host == repo.host))
+        self.account
+            .as_deref()
+            .filter(|_| {
+                home.is_none_or(|h| {
+                    h.kind == Kind::GitHub && h.host.eq_ignore_ascii_case(&repo.host)
+                })
+            })
+            .and_then(|raw| super::sources::github_login_for(raw, &repo.host))
     }
 }
 
@@ -342,25 +364,6 @@ pub fn scopes(data: &Path) -> io::Result<Value> {
         .into_iter()
         .flatten()
         .collect();
-    let mut all_accounts = accounts::logins(&accounts::GH, HOST);
-    let mut gl_hosts = accounts::hosts(&accounts::GLAB);
-    if !gl_hosts
-        .iter()
-        .any(|h| h.eq_ignore_ascii_case("gitlab.com"))
-    {
-        gl_hosts.push("gitlab.com".into());
-    }
-    for host in gl_hosts {
-        for login in accounts::logins(&accounts::GLAB, &host) {
-            if !all_accounts.iter().any(|a| a.eq_ignore_ascii_case(&login)) {
-                all_accounts.push(login);
-            }
-        }
-    }
-    for login in super::bitbucket_auth::logins(data) {
-        if !all_accounts.iter().any(|a| a.eq_ignore_ascii_case(&login)) {
-            all_accounts.push(login);
-        }
-    }
+    let all_accounts = super::sources::scope_accounts(data);
     Ok(json!({"accounts": all_accounts, "projects": projects}))
 }

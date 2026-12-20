@@ -89,25 +89,10 @@ pub(crate) fn account(data: &Path, id: &str, url: &str, extra: &[String]) -> Val
     let name = repo.name();
     let key = repo.key();
     let server = key.split('/').next().unwrap_or("");
-    let logins = match name {
-        "GitHub" => host::accounts::logins(&host::accounts::GH, server),
-        "GitLab" => host::accounts::logins(&host::accounts::GLAB, server),
-        "Bitbucket" => {
-            let mut list = if server.eq_ignore_ascii_case("bitbucket.org") {
-                host::bitbucket_logins(data)
-            } else {
-                Vec::new()
-            };
-            for login in host::accounts::logins(&host::accounts::BKT, server) {
-                if !list.iter().any(|x| x.eq_ignore_ascii_case(&login)) {
-                    list.push(login);
-                }
-            }
-            list
-        }
-        _ => Vec::new(),
-    };
     let project_account = || {
+        if name != "GitHub" {
+            return None;
+        }
         let at = at.as_deref()?;
         if let Some(own) = host::named(data, id, at).ok().and_then(|pr| pr.account) {
             return Some(own);
@@ -131,14 +116,6 @@ pub(crate) fn account(data: &Path, id: &str, url: &str, extra: &[String]) -> Val
     };
     // A missing folder login must never be replaced by a different project's account.
     let selected = preferred.map(str::to_owned).or_else(project_account);
-    let account = match selected {
-        Some(one) => logins.iter().find(|login| {
-            one.eq_ignore_ascii_case(login)
-                || one.eq_ignore_ascii_case(&format!("{name}:{login}"))
-                || one.eq_ignore_ascii_case(&format!("{name}:{server}:{login}"))
-        }),
-        None if logins.len() == 1 => logins.first(),
-        None => None,
-    };
+    let account = host::account_for_host(data, name, server, selected.as_deref());
     json!({"ok": true, "host": name, "account": account})
 }
