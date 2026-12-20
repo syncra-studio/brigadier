@@ -247,6 +247,9 @@ fn sync_prs(data: &Path, args: &[String], reply: &Value, state: &Shared) {
                     brigadier::queue::wake::now();
                 }
                 "watch" if matches!(args.get(3).map(String::as_str), Some("on" | "off")) => {
+                    if reply["prWatch"]["enabled"] != true {
+                        prs::clear_watch(data, state, id);
+                    }
                     brigadier::queue::wake::now();
                 }
                 "create" if reply["written"] != false && reply["rebased"] != true => {

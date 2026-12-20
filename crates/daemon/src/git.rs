@@ -122,7 +122,7 @@ fn deliver(seen: &Mutex<Seen>, read: io::Result<Status>) -> bool {
             .map(|sub| sub.name.as_str())
             .collect();
         if !names.is_empty() {
-            super::prs::shown(&names);
+            super::prs::pushed(&names);
         }
     }
     seen.n += delta.is_some() as u64;
@@ -303,8 +303,9 @@ pub(super) fn auto_fetch(data: PathBuf) {
                 Ok(()) => true,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
             };
-            // Skip periodic background fetches while idle/disconnected with no watched checkout.
-            if !focused && lock(&WATCHED).is_empty() {
+            // Skip periodic background fetches only when truly idle/disconnected (no watched
+            // checkout and no subscribed desktop or phone client).
+            if !focused && lock(&WATCHED).is_empty() && !super::prs::has_subscribers() {
                 continue;
             }
             git::sync::fetch_published(&data, &never);

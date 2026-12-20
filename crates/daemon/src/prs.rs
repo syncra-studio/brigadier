@@ -14,7 +14,7 @@ use brigadier_core::{host, ids, session_dir};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -29,18 +29,32 @@ const COALESCE_FORCED: Duration = Duration::from_millis(500);
 /// Proposed: how many sessions' hosts are read at once.
 const AT_ONCE: usize = 4;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Wake {
+    Passive,
+    Changed,
+    Pushed,
+}
+
 #[derive(Default)]
 struct Queue {
-    /// Sessions to read soon (turn end, card open, focus, push, mutation).
-    due: HashSet<String>,
+    /// Sessions to read soon (turn end, card open, focus, push, mutation), by strongest wake kind.
+    due: HashMap<String, Wake>,
     /// Subset of `due` prioritized ahead of background polls.
     shown: HashSet<String>,
     /// Folder-chat session IDs from `turned`, expanded to claimed repos on the watch loop.
     expand: HashSet<String>,
-    /// Explicit mutations/refreshes (`changed`), never suppressed by a recent passive read.
-    forced: HashSet<String>,
     /// True when the scheduler left at least one due session waiting on `AT_ONCE`.
     backlog: bool,
+}
+
+impl Queue {
+    fn mark_due(&mut self, id: String, kind: Wake) {
+        self.due
+            .entry(id)
+            .and_modify(|was| *was = (*was).max(kind))
+            .or_insert(kind);
+    }
 }
 
 /// Lock order across this module: `QUEUE` -> `busy` -> `next`. `POKED` is always standalone.
@@ -48,6 +62,29 @@ static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(|| Mutex::new(Queue::defaul
 /// Set when a session became due or a read ended with work waiting: run now, not at `TICK`.
 static POKED: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
+/// Shared daemon subscriber state, recorded once when `watch` starts so `git::auto_fetch` can
+/// tell whether any desktop window or phone is subscribed without changing its startup API.
+static STATE: OnceLock<Shared> = OnceLock::new();
+
+/// Whether any desktop window or phone is currently subscribed to the daemon's lists.
+pub(super) fn has_subscribers() -> bool {
+    STATE
+        .get()
+        .is_some_and(|state| !lock(state).subs.is_empty())
+}
+
+/// Clears any stale PR-watch baseline once the watch is off, without a host read.
+pub(super) fn clear_watch(data: &Path, state: &Shared, id: &str) {
+    let owner = id.split_once('@').map_or(id, |(s, _)| s);
+    if !owner.is_empty()
+        && session_dir(data, owner)
+            .join("pr-watch-looked.json")
+            .exists()
+        && !watch_enabled(data, owner)
+    {
+        wake::check(data, state, owner, &Value::Null);
+    }
+}
 
 fn poke() {
     *lock(&POKED) = true;
@@ -59,10 +96,9 @@ pub(super) fn evict(id: &str) {
     let prefix = format!("{id}@");
     let drop = |s: &String| s == id || s.starts_with(&prefix);
     let mut q = lock(&QUEUE);
-    q.due.retain(|s| !drop(s));
+    q.due.retain(|s, _| !drop(s));
     q.shown.retain(|s| !drop(s));
     q.expand.retain(|s| !drop(s));
-    q.forced.retain(|s| !drop(s));
 }
 
 /// These sessions' PRs are read now: a turn began or ended.
@@ -75,7 +111,7 @@ pub(super) fn turned(ids: &[&str]) {
             if !id.contains('@') {
                 q.expand.insert(owned.clone());
             }
-            q.due.insert(owned);
+            q.mark_due(owned, Wake::Passive);
             added = true;
         }
     }
@@ -104,28 +140,25 @@ pub(super) fn changed(data: &Path, id: &str) {
         let mut q = lock(&QUEUE);
         for target in targets {
             q.shown.insert(target.clone());
-            q.forced.insert(target.clone());
-            q.due.insert(target);
+            q.mark_due(target, Wake::Changed);
         }
     }
     poke();
 }
 
-/// These sessions' PRs are read now, first: their card opened, the window took focus, or their
-/// branch was pushed [D200].
-pub(super) fn shown(ids: &[&str]) {
+fn enqueue_shown(ids: &[&str], kind: Wake) {
     let mut added = false;
     {
         let mut q = lock(&QUEUE);
         for id in ids.iter().copied().filter(|id| !id.is_empty()) {
             let owned = id.to_string();
             q.shown.insert(owned.clone());
-            q.due.insert(owned);
+            q.mark_due(owned, kind);
             // A folder chat's card lists its own beside the claimed repo's picked on it [D494].
             if let Some((owner, _)) = id.split_once('@')
                 && !owner.is_empty()
             {
-                q.due.insert(owner.to_string());
+                q.mark_due(owner.to_string(), kind);
             }
             added = true;
         }
@@ -135,14 +168,26 @@ pub(super) fn shown(ids: &[&str]) {
     }
 }
 
+/// These sessions' branch or remote state changed (push or branch switch): keep a refresh pending
+/// if a read already started, and never drop it in the passive coalescing window [D200].
+pub(super) fn pushed(ids: &[&str]) {
+    enqueue_shown(ids, Wake::Pushed);
+}
+
+/// These sessions' PRs are read now, first: their card opened or the window took focus [D200].
+pub(super) fn shown(ids: &[&str]) {
+    enqueue_shown(ids, Wake::Passive);
+}
+
 pub(super) fn watch(data: PathBuf, state: Shared) {
+    let _ = STATE.set(state.clone());
     thread::spawn(move || {
         // When each session is read next, with its `prs.json` as that read left it, and those
         // being read now: one slow host never holds up the others, no session is read twice at
         // once, and PRs another read kept (`host list`, `host view`) update its pace without a
         // redundant host fetch.
         let next: Arc<Mutex<HashMap<String, Next>>> = Arc::default();
-        let busy: Arc<Mutex<HashMap<String, (Instant, bool)>>> = Arc::default();
+        let busy: Arc<Mutex<HashMap<String, (Instant, Wake)>>> = Arc::default();
         loop {
             folders::poll(&data, &state);
             // A window or phone is open while any client is subscribed.
@@ -159,12 +204,11 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 .collect();
             let active: HashSet<String> = ids.iter().cloned().collect();
             lock(&next).retain(|id, _| active.contains(id));
-            let (first, shown_now, forced_now) = {
+            let (first, shown_now) = {
                 let mut q = lock(&QUEUE);
-                q.due.retain(|id| active.contains(id));
+                q.due.retain(|id, _| active.contains(id));
                 q.shown.retain(|id| active.contains(id));
                 q.expand.retain(|id| active.contains(id));
-                q.forced.retain(|id| active.contains(id));
                 if !q.expand.is_empty() {
                     let expanded: Vec<String> = ids
                         .iter()
@@ -174,32 +218,30 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                         })
                         .cloned()
                         .collect();
-                    q.due.extend(expanded);
+                    for id in expanded {
+                        q.mark_due(id, Wake::Passive);
+                    }
                     q.expand.clear();
                 }
                 let reading = lock(&busy);
                 let mut next_map = lock(&next);
-                let mut first = HashSet::new();
-                let mut forced_now = HashSet::new();
-                let due_ids: Vec<String> = q.due.drain().collect();
-                for id in due_ids {
-                    let is_forced = q.forced.remove(&id);
-                    if let Some(&(started, busy_forced)) = reading.get(&id) {
-                        let coalesce = if is_forced {
-                            busy_forced && started.elapsed() < COALESCE_FORCED
-                        } else {
-                            started.elapsed() < COALESCE_PASSIVE
+                let mut first = HashMap::new();
+                let due_ids: Vec<(String, Wake)> = q.due.drain().collect();
+                for (id, kind) in due_ids {
+                    if let Some(&(started, busy_kind)) = reading.get(&id) {
+                        let coalesce = match kind {
+                            Wake::Passive => started.elapsed() < COALESCE_PASSIVE,
+                            Wake::Changed | Wake::Pushed => {
+                                busy_kind == Wake::Changed && started.elapsed() < COALESCE_FORCED
+                            }
                         };
                         if !coalesce {
                             // Started before this change: stay due for right after it finishes.
-                            q.due.insert(id.clone());
-                            if is_forced {
-                                q.forced.insert(id);
-                            }
+                            q.mark_due(id, kind);
                         }
                         continue;
                     }
-                    if !is_forced
+                    if kind == Wake::Passive
                         && next_map
                             .get(&id)
                             .is_some_and(|n| n.started.elapsed() < COALESCE_PASSIVE)
@@ -208,28 +250,30 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                         continue;
                     }
                     next_map.remove(&id);
-                    first.insert(id.clone());
-                    if is_forced {
-                        forced_now.insert(id);
-                    }
+                    first.insert(id, kind);
                 }
                 let shown_now = q.shown.clone();
                 q.backlog = false;
-                (first, shown_now, forced_now)
+                (first, shown_now)
             };
             // Those shown go first, then those made due: one just opened never waits behind the rest.
-            ids.sort_by_key(|id| (!shown_now.contains(id), !first.contains(id)));
+            ids.sort_by_key(|id| (!shown_now.contains(id), !first.contains_key(id)));
             // Made due but every slot is taken: it stays first for when one frees.
-            let mut waiting = Vec::new();
-            let mut waiting_forced = Vec::new();
+            let mut waiting: Vec<(String, Wake)> = Vec::new();
             let mut has_backlog = false;
             let now = Instant::now();
             for id in ids {
                 let owner_id = id.split_once('@').map_or(id.as_str(), |(s, _)| s);
-                let is_forced = forced_now.contains(&id);
-                let is_first = first.contains(&id);
+                let first_kind = first.get(&id).copied();
+                let kind = first_kind.unwrap_or(Wake::Passive);
+                let is_forced = kind != Wake::Passive;
+                let watching = !window && !is_forced && watch_enabled(&data, owner_id);
+                // Clear disabled watch baselines even while disconnected, with no host read.
+                if !id.contains('@') && !watching {
+                    clear_watch(&data, &state, owner_id);
+                }
                 // Avoid idle/disconnected polling unless explicit mutation or PR-wake is on.
-                if !window && !is_forced && !watch_enabled(&data, owner_id) {
+                if !window && !is_forced && !watching {
                     continue;
                 }
                 let now_at = kept_at(&data, &id);
@@ -238,20 +282,8 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     match next_map.get_mut(&id) {
                         None => (true, false, 0, false),
                         Some(entry) => {
-                            // External `prs.json` write (`host list`, `host view`, `detach`):
-                            // reconcile pace from disk instead of triggering a duplicate fetch.
                             if entry.left != now_at {
-                                let kept_val = host::kept(&kept_dir(&data, &id));
-                                let kept_opt = (!kept_val.is_null()).then_some(kept_val);
-                                let age = now_at
-                                    .and_then(|t| t.elapsed().ok())
-                                    .unwrap_or(Duration::ZERO);
-                                let (pace, errors) = pace_of(kept_opt.as_ref(), window, 0);
-                                entry.at = now + pace.saturating_sub(age);
-                                entry.left = now_at;
-                                entry.merged = has_merged(kept_opt.as_ref());
-                                entry.moved_noop = false;
-                                entry.errors = errors;
+                                reconcile(entry, &data, &id, now_at, now, window);
                             }
                             if entry.at <= now {
                                 (true, false, entry.errors, false)
@@ -280,15 +312,12 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     }
                     if reading.len() >= AT_ONCE {
                         has_backlog = true;
-                        if is_first {
-                            waiting.push(id.clone());
-                            if is_forced {
-                                waiting_forced.push(id);
-                            }
+                        if let Some(kind) = first_kind {
+                            waiting.push((id, kind));
                         }
                         continue;
                     }
-                    reading.insert(id.clone(), (started, is_forced));
+                    reading.insert(id.clone(), (started, kind));
                 }
                 lock(&QUEUE).shown.remove(&id);
                 let (data, state, next, busy) =
@@ -313,6 +342,11 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     if after_at != before_at {
                         brigadier::queue::wake::now();
                     }
+                    let ok_at = match &kept {
+                        Some(k) => k["okAt"].as_u64(),
+                        None => after_at
+                            .and_then(|_| host::kept(&kept_dir(&data, &id))["okAt"].as_u64()),
+                    };
                     let (pace, errors) = pace_of(kept.as_ref(), window, prev_errors);
                     let at = Instant::now() + pace;
                     let moved_noop = triggered_by_moved && kept.is_none() && after_at == before_at;
@@ -326,6 +360,7 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                                 at,
                                 started,
                                 left: after_at,
+                                ok_at,
                                 merged: has_merged(kept.as_ref()),
                                 moved_noop,
                                 errors,
@@ -340,8 +375,9 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
             }
             let retry_now = {
                 let mut q = lock(&QUEUE);
-                q.due.extend(waiting);
-                q.forced.extend(waiting_forced);
+                for (id, kind) in waiting {
+                    q.mark_due(id, kind);
+                }
                 if has_backlog {
                     q.backlog = true;
                 }
@@ -364,9 +400,48 @@ struct Next {
     at: Instant,
     started: Instant,
     left: Option<SystemTime>,
+    ok_at: Option<u64>,
     merged: bool,
     moved_noop: bool,
     errors: u32,
+}
+
+/// Reconciles an external `prs.json` write: advances the full-session deadline only when a
+/// full-session read (`host list`) succeeded (or first failed); preserves it for one-row writes
+/// (`host view`) and `detach`, only pulling it forward when pace tightens.
+fn reconcile(
+    entry: &mut Next,
+    data: &Path,
+    id: &str,
+    now_at: Option<SystemTime>,
+    now: Instant,
+    window: bool,
+) {
+    let kept_val = host::kept(&kept_dir(data, id));
+    let kept_opt = (!kept_val.is_null()).then_some(kept_val);
+    let ok_at = kept_opt.as_ref().and_then(|k| k["okAt"].as_u64());
+    let has_error = kept_opt.as_ref().is_some_and(|k| !k["error"].is_null());
+    let row_created = entry.ok_at.is_none()
+        && kept_opt
+            .as_ref()
+            .and_then(|k| k["prs"].as_array())
+            .is_some_and(|prs| prs.iter().any(|p| p["viewedAtMs"].is_u64()));
+    let full_ok = ok_at.is_some() && ok_at != entry.ok_at && !has_error && !row_created;
+    if full_ok || (has_error && entry.errors == 0) {
+        let age = now_at
+            .and_then(|t| t.elapsed().ok())
+            .unwrap_or(Duration::ZERO);
+        let (pace, errors) = pace_of(kept_opt.as_ref(), window, 0);
+        entry.at = now + pace.saturating_sub(age);
+        entry.errors = errors;
+    } else if !has_error {
+        let (pace, _) = pace_of(kept_opt.as_ref(), window, 0);
+        entry.at = entry.at.min(now + pace);
+    }
+    entry.left = now_at;
+    entry.ok_at = ok_at;
+    entry.merged = has_merged(kept_opt.as_ref());
+    entry.moved_noop = false;
 }
 
 fn kept_dir(data: &Path, id: &str) -> PathBuf {
