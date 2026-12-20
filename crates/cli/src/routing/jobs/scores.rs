@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const SOURCE: &str = "lmarena-ai/leaderboard-dataset";
 const SOURCE_URL: &str = "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset";
@@ -28,9 +28,18 @@ const MAX_BYTES: u64 = 2 << 20;
 const FETCH_SECS: u64 = 10;
 
 /// Non-identity tokens stripped when matching live catalog models to benchmark rows.
-const NOISE: &[&str] = &[
-    "preview", "exp", "experimental", "instruct", "chat", "latest", "free", "thinking", "auto",
-    "fast", "it", "fp8", "fp16", "bf16", "int4", "int8", "nvfp4", "gguf", "mlx",
+const LABELS: &[&str] = &[
+    "preview",
+    "exp",
+    "experimental",
+    "instruct",
+    "chat",
+    "latest",
+    "free",
+];
+const MODES: &[&str] = &["thinking", "auto", "fast", "it"];
+const FORMATS: &[&str] = &[
+    "fp8", "fp16", "bf16", "int4", "int8", "nvfp4", "gguf", "mlx",
 ];
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -72,7 +81,13 @@ pub(super) struct EffortCtx<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum Axis { Coding, HardPrompts, Expert, Overall, TextToImage }
+enum Axis {
+    Coding,
+    HardPrompts,
+    Expert,
+    Overall,
+    TextToImage,
+}
 
 const AXES: [(Axis, &str, &str); 5] = [
     (Axis::Coding, "text", "coding"),
@@ -83,32 +98,22 @@ const AXES: [(Axis, &str, &str); 5] = [
 ];
 
 type FileStamp = (PathBuf, u64, u64);
-static ACTIVE_DIR: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
-static CACHED: OnceLock<Mutex<Option<(FileStamp, Board)>>> = OnceLock::new();
-static LAST_TRY: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+static ACTIVE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static CACHED: Mutex<Option<(FileStamp, Arc<Board>)>> = Mutex::new(None);
+static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 /// Records the active data directory so `jobs::seeds` reads the right cache without changing its signature.
 pub(in crate::routing) fn use_dir(data: &Path) {
-    *ACTIVE_DIR
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(data.to_path_buf());
+    *ACTIVE_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.to_path_buf());
 }
 
 pub(super) fn active_dir() -> PathBuf {
     ACTIVE_DIR
-        .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
         .unwrap_or_else(core::data_dir)
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 fn file_stamp(path: &Path) -> Option<(u64, u64)> {
@@ -125,57 +130,44 @@ pub(in crate::routing) fn stamp(data: &Path) -> u64 {
 }
 
 fn is_fresh(board: &Board) -> bool {
-    board.fetched_ms > 0 && now_ms().saturating_sub(board.fetched_ms) < MAX_AGE_MS
+    board.fetched_ms > 0 && log::now_ms().saturating_sub(board.fetched_ms) < MAX_AGE_MS
 }
 
 /// Non-blocking load of fresh cached benchmark scores, memoized in memory by `(path, mtime, len)`.
 /// Returns `None` once scores exceed `MAX_AGE_MS` so offline installs fall back cleanly.
-pub(super) fn load(data: &Path) -> Option<Board> {
+pub(super) fn load(data: &Path) -> Option<Arc<Board>> {
     let path = data.join(CACHE_FILE);
     let (t, len) = file_stamp(&path)?;
     let key = (path.clone(), t, len);
-    let slot = CACHED.get_or_init(Default::default);
-    if let Some((k, board)) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+    if let Some((k, board)) = CACHED.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         && *k == key
     {
         return is_fresh(board).then(|| board.clone());
     }
     let bytes = fs::read(&path).ok()?;
-    let board: Board = serde_json::from_slice(&bytes).ok()?;
+    let board: Arc<Board> = Arc::new(serde_json::from_slice(&bytes).ok()?);
     if board.version != FORMAT_VERSION || board.models.is_empty() || !is_fresh(&board) {
         return None;
     }
-    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, board.clone()));
+    *CACHED.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, board.clone()));
     Some(board)
-}
-
-fn maybe_lock_elapsed() -> bool {
-    LAST_TRY
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_some_and(|at| at.elapsed() < RETRY_FAIL)
 }
 
 /// Triggers an asynchronous background refresh when cached scores are missing or older than 24 h.
 /// Never blocks the caller and backs off for 30 min after a failed/offline attempt.
 pub(in crate::routing) fn maybe_refresh(data: &Path) {
     use_dir(data);
-    if IN_FLIGHT.load(Ordering::Relaxed) || maybe_lock_elapsed() {
+    let mut last = LAST_TRY.lock().unwrap_or_else(|e| e.into_inner());
+    if IN_FLIGHT.load(Ordering::Relaxed) || last.is_some_and(|at| at.elapsed() < RETRY_FAIL) {
         return;
     }
     if let Some(board) = load(data)
-        && now_ms().saturating_sub(board.fetched_ms) < REFRESH_OK_MS
+        && log::now_ms().saturating_sub(board.fetched_ms) < REFRESH_OK_MS
     {
         return;
     }
-    if IN_FLIGHT.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    *LAST_TRY
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    IN_FLIGHT.store(true, Ordering::Relaxed);
+    *last = Some(Instant::now());
     let dir = data.to_path_buf();
     thread::spawn(move || {
         if let Some(board) = fetch_board() {
@@ -191,7 +183,15 @@ pub(in crate::routing) fn maybe_refresh(data: &Path) {
 fn fetch_json(url: &str) -> Option<Value> {
     let mut cmd = Command::new(brigadier_frames::curl());
     let (secs, bytes) = (FETCH_SECS.to_string(), MAX_BYTES.to_string());
-    cmd.args(["-sSfL", "--max-time", &secs, "--max-filesize", &bytes, "--", url]);
+    cmd.args([
+        "-sSfL",
+        "--max-time",
+        &secs,
+        "--max-filesize",
+        &bytes,
+        "--",
+        url,
+    ]);
     let out = adapters::setup::run(&mut cmd, FETCH_SECS + 5).ok()?;
     out.status
         .success()
@@ -275,7 +275,7 @@ fn fetch_board() -> Option<Board> {
         source: SOURCE.into(),
         url: SOURCE_URL.into(),
         published,
-        fetched_ms: now_ms(),
+        fetched_ms: log::now_ms(),
         models,
     })
 }
@@ -294,7 +294,9 @@ fn extract_effort(raw: &str) -> &'static str {
     let (mut fallback, mut rest) = ("", raw);
     while let Some(open) = rest.find(['(', '[']) {
         let after = &rest[open + 1..];
-        let Some(close) = after.find([')', ']']) else { break };
+        let Some(close) = after.find([')', ']']) else {
+            break;
+        };
         for tok in after[..close].split(|c: char| c == ',' || c == '/' || c.is_whitespace()) {
             match tok.to_ascii_lowercase().as_str() {
                 "none" => return "none",
@@ -333,16 +335,27 @@ fn is_quant(s: &str) -> bool {
     b.len() >= 3
         && b[0] == b'q'
         && (b'2'..=b'8').contains(&b[1])
-        && (b[2] == b'_' || b[2..].iter().all(|c| matches!(c, b'k' | b'm' | b's' | b'l' | b'0'..=b'9')))
+        && (b[2] == b'_'
+            || b[2..]
+                .iter()
+                .all(|c| matches!(c, b'k' | b'm' | b's' | b'l' | b'0'..=b'9')))
 }
 
 fn is_date(s: &str) -> bool {
-    s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()) && (s.starts_with("202") || s.starts_with("203"))
+    s.len() == 8
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && (s.starts_with("202") || s.starts_with("203"))
 }
 
 fn push_alnum_parts(seg: &str, out: &mut Vec<String>) {
     for raw in seg.split(|c: char| !c.is_ascii_alphanumeric()) {
-        if raw.is_empty() || NOISE.contains(&raw) || is_date(raw) || is_quant(raw) {
+        if raw.is_empty()
+            || LABELS.contains(&raw)
+            || MODES.contains(&raw)
+            || FORMATS.contains(&raw)
+            || is_date(raw)
+            || is_quant(raw)
+        {
             continue;
         }
         // Split `<word><digits>` (e.g. `qwen3` -> `qwen 3`) while keeping short prefix codes
@@ -380,7 +393,7 @@ fn canonical_key(raw: &str) -> String {
     let mut tokens = Vec::new();
     for segment in clean.split(':') {
         for piece in segment.split('-') {
-            if !is_quant(piece) && !NOISE.contains(&piece) {
+            if !is_quant(piece) {
                 push_alnum_parts(piece, &mut tokens);
             }
         }
@@ -434,11 +447,18 @@ fn variant_allowed(vkey: &str, ctx: &EffortCtx<'_>) -> bool {
     let (Some(cap_idx), false) = (ctx.cap, ctx.supported.is_empty()) else {
         return true;
     };
-    let want = if vkey.is_empty() { ctx.default.unwrap_or("medium") } else { vkey };
+    let want = if vkey.is_empty() {
+        ctx.default.unwrap_or("medium")
+    } else {
+        vkey
+    };
     let Some(mapped) = adapters::map_effort(ctx.supported, want) else {
         return false;
     };
-    ctx.supported.iter().position(|e| e.as_str() == mapped).is_some_and(|i| i <= cap_idx)
+    ctx.supported
+        .iter()
+        .position(|e| e.as_str() == mapped)
+        .is_some_and(|i| i <= cap_idx)
 }
 
 /// Returns the comparable benchmark score for `job_id` at the model's effective/allowed effort;
@@ -452,39 +472,26 @@ pub(super) fn job_score(
     ctx: &EffortCtx<'_>,
 ) -> Option<f64> {
     let m = match_model(board, id, name, maker)?;
-    let avail: Vec<(&str, f64)> = m
-        .variants
+    let target = ctx.target.unwrap_or("");
+    let rank = adapters::canonical_effort_rank(target).unwrap_or(3);
+    m.variants
         .iter()
         .filter(|(k, _)| variant_allowed(k, ctx))
-        .filter_map(|(k, s)| Some((k.as_str(), axis_score(s, job_id)?)))
-        .collect();
-    if avail.is_empty() {
-        return None;
-    }
-    let Some(target) = ctx.target else {
-        return avail
-            .iter()
-            .copied()
-            .find(|(k, _)| k.is_empty())
-            .or_else(|| {
-                avail
-                    .iter()
-                    .copied()
-                    .min_by_key(|(k, _)| adapters::canonical_effort_rank(k).unwrap_or(usize::MAX))
-            })
-            .map(|(_, s)| s);
-    };
-    let tr = adapters::canonical_effort_rank(target).unwrap_or(3);
-    avail
-        .iter()
-        .copied()
-        .find(|(k, _)| k.eq_ignore_ascii_case(target))
-        .or_else(|| avail.iter().copied().find(|(k, _)| k.is_empty()))
-        .or_else(|| {
-            avail.iter().copied().min_by_key(|(k, _)| {
-                let r = adapters::canonical_effort_rank(k).unwrap_or(3);
-                (r.abs_diff(tr), r)
-            })
+        .filter_map(|(k, s)| Some((k, axis_score(s, job_id)?)))
+        // Exact effort, then unlabelled, then closest effort with ties going lower.
+        .min_by_key(|(k, _)| {
+            if k.eq_ignore_ascii_case(target) {
+                return (0, 0, 0);
+            }
+            if k.is_empty() {
+                return (1, 0, 0);
+            }
+            let r = adapters::canonical_effort_rank(k);
+            if ctx.target.is_none() {
+                return (2, 0, r.unwrap_or(usize::MAX));
+            }
+            let r = r.unwrap_or(3);
+            (2, r.abs_diff(rank), r)
         })
-        .map(|(_, s)| s)
+        .map(|(_, score)| score)
 }

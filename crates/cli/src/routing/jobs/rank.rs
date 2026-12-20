@@ -58,7 +58,10 @@ fn model_score(
         };
         match (limit, want) {
             (Some(c), Some(w))
-                if supported.iter().position(|e| e.as_str() == w).is_none_or(|i| i > c) =>
+                if supported
+                    .iter()
+                    .position(|e| e.as_str() == w)
+                    .is_none_or(|i| i > c) =>
             {
                 supported.get(c).map(String::as_str)
             }
@@ -89,10 +92,7 @@ fn better_scored(
         .then_with(|| a_idx.cmp(&b_idx))
 }
 
-fn cmp_opt_score(
-    a: (Option<f64>, bool, usize),
-    b: (Option<f64>, bool, usize),
-) -> Ordering {
+fn cmp_opt_score(a: (Option<f64>, bool, usize), b: (Option<f64>, bool, usize)) -> Ordering {
     match (a.0, b.0) {
         (Some(sa), Some(sb)) => better_scored(sa, a.1, a.2, sb, b.1, b.2),
         (Some(_), None) => Ordering::Less,
@@ -112,7 +112,9 @@ fn quick_pick<'a>(
     board: Option<&Board>,
 ) -> Option<&'a Value> {
     let ms = g["models"].as_array().filter(|m| !m.is_empty())?;
-    let cli_default_local = ms.iter().any(|m| m["default"] == true && m["local"] == true);
+    let cli_default_local = ms
+        .iter()
+        .any(|m| m["default"] == true && m["local"] == true);
     let allowed = allowed_models(rules, a.name(), ms);
     if allowed.is_empty() {
         return None;
@@ -177,9 +179,14 @@ fn quick_pick<'a>(
     };
     pool.into_iter()
         .min_by(|(ai, am), (bi, bm)| match (score_of(am), score_of(bm)) {
-            (Some(sa), Some(sb)) => {
-                better_scored(sa, am["default"] == true, *ai, sb, bm["default"] == true, *bi)
-            }
+            (Some(sa), Some(sb)) => better_scored(
+                sa,
+                am["default"] == true,
+                *ai,
+                sb,
+                bm["default"] == true,
+                *bi,
+            ),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => (bm["default"] == true)
@@ -208,7 +215,11 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
     let mut dynamic: Vec<Candidate> = Vec::new();
 
     for (ai, a) in adapters::all().into_iter().enumerate() {
-        let static_for_job: Vec<_> = a.seeds().iter().filter(|(jid, ..)| *jid == job_id).collect();
+        let static_for_job: Vec<_> = a
+            .seeds()
+            .iter()
+            .filter(|(jid, ..)| *jid == job_id)
+            .collect();
         if !static_for_job.is_empty() {
             for (_, id, effort, rank) in static_for_job {
                 let now = renamed::renamed(&Value::Null, groups, a.name(), id);
@@ -216,7 +227,8 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
                 let Some(m) = model_of(groups, a.name(), id) else {
                     continue;
                 };
-                let has = |e: &&str| (m["efforts"].as_array().into_iter().flatten()).any(|x| x == e);
+                let has =
+                    |e: &&str| (m["efforts"].as_array().into_iter().flatten()).any(|x| x == e);
                 static_entries.push((
                     *rank,
                     ai,
@@ -232,11 +244,11 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             continue;
         };
         if job_id == "quick" {
-            let Some(m) = quick_pick(rules, groups, g, a, board.as_ref()) else {
+            let Some(m) = quick_pick(rules, groups, g, a, board.as_deref()) else {
                 continue;
             };
             let id = str_of(m, "id");
-            let score = model_score(board.as_ref(), rules, a.name(), m, job_id, a.maker(id));
+            let score = model_score(board.as_deref(), rules, a.name(), m, job_id, a.maker(id));
             dynamic.push(Candidate {
                 ai,
                 agent: a.name(),
@@ -259,22 +271,21 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             for (idx, m) in live.iter().enumerate() {
                 let id = str_of(m, "id");
                 let mk = a.maker(id);
-                let Some(score) = model_score(board.as_ref(), rules, a.name(), m, job_id, mk)
+                let Some(score) = model_score(board.as_deref(), rules, a.name(), m, job_id, mk)
                 else {
                     continue;
                 };
                 let def = m["default"] == true;
-                if best
-                    .as_ref()
-                    .is_none_or(|(_, bs, bd, bi, _)| better_scored(score, def, idx, *bs, *bd, *bi).is_lt())
-                {
+                if best.as_ref().is_none_or(|(_, bs, bd, bi, _)| {
+                    better_scored(score, def, idx, *bs, *bd, *bi).is_lt()
+                }) {
                     best = Some((id.into(), score, def, idx, mk));
                 }
                 if job_id == "review"
                     && let Some(maker) = mk
-                    && per_maker
-                        .get(maker)
-                        .is_none_or(|(_, bs, bd, bi)| better_scored(score, def, idx, *bs, *bd, *bi).is_lt())
+                    && per_maker.get(maker).is_none_or(|(_, bs, bd, bi)| {
+                        better_scored(score, def, idx, *bs, *bd, *bi).is_lt()
+                    })
                 {
                     per_maker.insert(maker, (id.into(), score, def, idx));
                 }
@@ -316,7 +327,9 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
         }
     }
 
-    dynamic.sort_by(|a, b| cmp_opt_score((a.score, a.is_default, a.ai), (b.score, b.is_default, b.ai)));
+    dynamic.sort_by(|a, b| {
+        cmp_opt_score((a.score, a.is_default, a.ai), (b.score, b.is_default, b.ai))
+    });
 
     // For Review, prefer distinct model companies across multi-vendor agents so cross-company picks stay covered.
     if job_id == "review" {
@@ -339,7 +352,9 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
                 used.insert(mk);
             }
         }
-        dynamic.sort_by(|a, b| cmp_opt_score((a.score, a.is_default, a.ai), (b.score, b.is_default, b.ai)));
+        dynamic.sort_by(|a, b| {
+            cmp_opt_score((a.score, a.is_default, a.ai), (b.score, b.is_default, b.ai))
+        });
     }
 
     static_entries.sort_by_key(|(rank, ai, _)| (*rank, *ai));
@@ -395,15 +410,18 @@ pub(super) fn rank_drawing(rules: &[Value], groups: &[Value], first: &Value) -> 
             .map(|(i, m)| {
                 let id = str_of(m, "id");
                 let mk = a.maker(id);
-                let img = model_score(board.as_ref(), rules, a.name(), m, "images", mk);
-                let overall = model_score(board.as_ref(), rules, a.name(), m, "quick", mk);
+                let img = model_score(board.as_deref(), rules, a.name(), m, "images", mk);
+                let overall = model_score(board.as_deref(), rules, a.name(), m, "quick", mk);
                 (i, id, m["default"] == true, img, overall)
             })
             .min_by(|a, b| match (a.3, b.3) {
                 (Some(sa), Some(sb)) => better_scored(sa, a.2, a.0, sb, b.2, b.0),
                 (Some(_), None) => Ordering::Less,
                 (None, Some(_)) => Ordering::Greater,
-                (None, None) => b.2.cmp(&a.2).then_with(|| cmp_opt_score((a.4, a.2, a.0), (b.4, b.2, b.0))),
+                (None, None) => {
+                    b.2.cmp(&a.2)
+                        .then_with(|| cmp_opt_score((a.4, a.2, a.0), (b.4, b.2, b.0)))
+                }
             });
         if let Some((_, id, _, img_score, overall)) = best {
             picks.push(Pick {
