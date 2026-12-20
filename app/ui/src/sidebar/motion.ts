@@ -26,7 +26,7 @@ export const SPRINGS = {
   drawer: [0.34, 0.86],
   /** A folder's drawer tucked shut. */
   tuck: [0.28, 0.94],
-  /** What's held turning from a row to a tile over the favorites, and back (Dia's). */
+  /** What's held turning from a row to a tile over the favorites, and back. */
   morph: [0.14, 0.99],
 } as const satisfies Record<string, Spring>;
 
@@ -292,7 +292,7 @@ export function glideSoon() {
 /** A count that changed, or came in, drops into place. */
 export const countIn = (el: HTMLElement) => void el.animate([{ opacity: 0, translate: `0px ${-SLIDE / 2}px` }, { opacity: 1, translate: "0px 0px" }], spring(SPRINGS.quick));
 
-/** A tile moving to its slot and size, making room, coming in or going (Dia's favorites', from the owner's recording). */
+/** A tile moving to its slot and size, making room, coming in or going (from the owner's recording). */
 export const tileMove = () => curve(133, "cubic-bezier(0, 0, 0.58, 1)");
 
 /** A copy of `el` over everything at `at` while it moves as `frames`, so no list's edge cuts it. */
@@ -341,7 +341,7 @@ export function land(find: () => HTMLElement | null | undefined, { clientX, clie
     for (const each of el.getAnimations({ subtree: true })) if (!(each instanceof CSSAnimation || each instanceof CSSTransition)) each.cancel();
     const to = el.getBoundingClientRect();
     const from = { x: clientX - (centred ? to.width / 2 : x), y: clientY - (centred ? to.height / 2 : y) };
-    // Dia's landing, from the owner's recording.
+    // As quick as a tile's move, from the owner's recording.
     const motion = curve(133, "cubic-bezier(0, 0, 0.58, 1)");
     const over = float(el, to, [{ translate: `${from.x - to.x}px ${from.y - to.y}px` }, { translate: "0px 0px" }], motion);
     if (!over) return;

@@ -8,8 +8,8 @@ import { grab, layer, SPRINGS, spring } from "./motion";
 /*
  * What a drag in the sidebar holds follows the pointer as the browser's own picture of it, the row or tile at its size,
  * held where it was taken; its own place stays as it is. A chat, a live folder or a favorite is drawn here instead, and
- * turns into a tile over the favorites and into a row off them, as Dia's. Over a space's dot a chip above it says
- * what letting go does.
+ * turns into a tile over the favorites and into a row off them. Over a space's dot a chip above it says what letting go
+ * does. Where each is and its shape go on it as data, which theme.css (sidebar-held-*) draws.
  */
 
 /** Set by what's under the pointer: what letting go does there. */
@@ -47,18 +47,18 @@ function follow(event: DragEvent, el: HTMLElement) {
   const fx = (event.clientX - at.x) / at.width;
   const fy = (event.clientY - at.y) / at.height;
   const anyRow = document.querySelector<HTMLElement>('[data-sidebar="sidebar"] [data-space-active] [data-nav-row]');
-  const fill = grab.fill && grab.fill !== "rgba(0, 0, 0, 0)" ? grab.fill : "var(--color-sidebar-row-hover)";
+  // The row's own fill, unless it's as clear as the layer's: then theme.css's, a hovered row's.
+  const fill = grab.fill === getComputedStyle(over).backgroundColor ? "" : grab.fill;
   const box = document.createElement("div");
-  box.className = "absolute overflow-hidden";
-  box.style.boxShadow = "var(--shadow-sidebar-held)";
-  over.style.inset = "0 auto auto 0";
+  box.className = "sidebar-held-picture absolute overflow-hidden";
+  over.classList.replace("inset-auto", "sidebar-held-at");
   over.append(box);
   const faces: Record<"tile" | "row", HTMLElement | null> = { tile: null, row: null };
   const face = (as: "tile" | "row", from: Element | null | undefined) => {
     if (faces[as] || !from) return;
     const made = as === "row" && tile ? rowOf(tile) : (from.cloneNode(true) as HTMLElement);
     made.removeAttribute("aria-current");
-    Object.assign(made.style, { position: "absolute", inset: "0", width: "100%", height: "100%", margin: "0", ...(as === "row" ? { backgroundColor: fill } : {}) });
+    if (as === "row") made.dataset.fill = fill;
     box.append((faces[as] = made));
   };
   face(tile ? "tile" : "row", taken);
@@ -79,9 +79,9 @@ function follow(event: DragEvent, el: HTMLElement) {
     const was = { width: look.width, height: look.height, left: look.left, top: look.top, borderRadius: look.borderRadius };
     const fades = (["tile", "row"] as const).map((each) => [faces[each], getComputedStyle(faces[each] ?? box).opacity, each === as ? "1" : "0"] as const);
     for (const each of moves) each.cancel();
-    Object.assign(box.style, to);
+    Object.assign(box.dataset, to);
     Object.assign(grab, { x: fx * parseFloat(to.width), y: fy * parseFloat(to.height) });
-    for (const [el, , opacity] of fades) if (el) el.style.opacity = opacity;
+    for (const [el, , opacity] of fades) if (el) el.dataset.opacity = opacity;
     if (now) return;
     const motion = spring(SPRINGS.morph);
     moves = [box.animate([was, to], motion), ...fades.flatMap(([el, from, opacity]) => (el ? [el.animate([{ opacity: from }, { opacity }], motion)] : []))];
@@ -89,9 +89,9 @@ function follow(event: DragEvent, el: HTMLElement) {
   const taking = tile ? "tile" : "row";
   turn(taking, true);
   grab.shaped = true;
-  const move = (event: DragEvent) => ((over.style.translate = `${event.clientX}px ${event.clientY}px`), (over.style.opacity = "1"));
+  const move = (event: DragEvent) => ((over.dataset.translate = `${event.clientX}px ${event.clientY}px`), over.toggleAttribute("data-out", false));
   // Out of the window, none: the browser draws nothing there either.
-  const leave = ({ relatedTarget, clientX: x, clientY: y }: DragEvent) => !relatedTarget && (x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight) && (over.style.opacity = "0");
+  const leave = ({ relatedTarget, clientX: x, clientY: y }: DragEvent) => !relatedTarget && (x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight) && over.toggleAttribute("data-out", true);
   const unheard = heldAs.subscribe(() => turn(heldAs.get() ?? taking, false));
   // A drag's end, or any mouse move after it, should its end not come.
   const ends = ["drop", "dragend", "mousemove"] as const;
@@ -121,8 +121,7 @@ export function HeldChip() {
   const [placed, setPlaced] = useState(false);
   const put = () => {
     if (!chip.current || !at.current) return;
-    chip.current.style.setProperty("--held-x", `${at.current.x}px`);
-    chip.current.style.setProperty("--held-y", `${at.current.y}px`);
+    Object.assign(chip.current.dataset, { x: `${at.current.x}px`, y: `${at.current.y}px` });
   };
   const label = heldLabel.use();
   useEffect(() => {
