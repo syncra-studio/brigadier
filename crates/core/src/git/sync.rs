@@ -2,7 +2,7 @@
 
 use super::{Checkout, Target, checkout, read};
 use crate::adapters::setup;
-use crate::{ids, projects, session_dir, worktrees};
+use crate::{folder, ids, projects, session_dir, worktrees};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -128,17 +128,38 @@ fn permanent_fetch_err(msg: &str) -> bool {
 }
 
 /// Auto-fetch [D1026]: each remote a published branch follows, once per repository, every session's
-/// and project's. Grouped per common git dir (so two fetches never race in the same repo) and run
-/// across a bounded worker pool so one hanging remote doesn't block all others.
+/// (including folder chats' claimed repos) and project's. Grouped per common git dir (so two
+/// fetches never race in the same repo) and run across a bounded worker pool so one hanging remote
+/// doesn't block all others.
 pub fn fetch_published(data: &Path, stop: &AtomicBool) {
     let mut checkouts = vec![];
     for id in ids(data) {
-        if !session_dir(data, &id).join("archived").exists() {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let dir = session_dir(data, &id);
+        if dir.join("archived").exists() {
+            continue;
+        }
+        let claims = folder::claims(&dir);
+        if claims.is_empty() {
             checkouts.extend(checkout(data, &Target::Session(&id)).ok());
+        } else {
+            for (repo, _) in claims {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                checkouts.extend(checkout(data, &Target::Repo(&id, &repo)).ok());
+            }
         }
     }
     for project in projects::list(data).unwrap_or_default() {
-        checkouts.extend(checkout(data, &Target::Project(&project.id)).ok());
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        if project.kind != folder::KIND {
+            checkouts.extend(checkout(data, &Target::Project(&project.id)).ok());
+        }
     }
     let mut seen = BTreeSet::<(PathBuf, String)>::new();
     let mut by_repo: BTreeMap<PathBuf, Vec<(Checkout, String)>> = BTreeMap::new();
