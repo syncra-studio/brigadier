@@ -210,6 +210,11 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   checkMockup: (url: string, viewport?: "desktop" | "mobile") => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
   mockupBoard: (frame: string, ask: unknown) => ipcRenderer.invoke("brigadier:mockup-board", frame, ask),
+  onBoardEscape: (listener: () => void) => {
+    const heard = () => listener();
+    ipcRenderer.on("brigadier:board-escape", heard);
+    return () => void ipcRenderer.off("brigadier:board-escape", heard);
+  },
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),
   onAgentEvent: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:agent-event", (_event, details) => listener(details)),
 });

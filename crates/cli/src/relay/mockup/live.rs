@@ -189,7 +189,7 @@ fn up(
     dir: &Path,
     name: &str,
     (cwd, root, watched): (&Path, &Path, &Path),
-) -> Option<(String, Option<PathBuf>)> {
+) -> Result<(String, Option<PathBuf>), String> {
     // A new tree's packages are still being copied in.
     core::worktree_setup::copied(cwd, Duration::from_secs(120));
     // As Vite names its files: past any link in the way.
@@ -204,7 +204,7 @@ fn up(
     let args = [name, "--", &line].map(String::from);
     let reply = crate::preview::hold_on(dir, &args, Some(&login))
         .inspect_err(|e| eprintln!("brigadierd: the board's server: {e}"))
-        .ok()?;
+        .map_err(|e| e.to_string())?;
     let until = Instant::now() + Duration::from_secs(60);
     let mut url = reply["url"].as_str().map(String::from);
     while url.is_none() && Instant::now() < until {
@@ -212,11 +212,9 @@ fn up(
         url = (crate::preview::hold_on(dir, &[name.into()], None).ok())
             .and_then(|v| v["url"].as_str().map(String::from));
     }
-    if url.is_none() {
-        eprintln!("brigadierd: the board's server didn't answer in time");
-    }
+    let url = url.ok_or("it didn't answer within a minute")?;
     let log = reply["log"].as_str().map(PathBuf::from);
-    Some((url?.trim_end_matches('/').to_string(), log))
+    Ok((url.trim_end_matches('/').to_string(), log))
 }
 
 /// The builder's dev server, where Vite serves its app, started as its preview `web`: its fixtures
@@ -249,8 +247,8 @@ pub(super) fn build(data: &Path, owner: &str, me: &str) -> Option<PathBuf> {
     step("Starting the app's dev server");
     std::thread::spawn(
         move || match up(&mine, "web", (&cwd, &app.root, &app.root)) {
-            Some(_) => step("Waiting for the screen it builds"),
-            None => step("The app's dev server didn't start"),
+            Ok(_) => step("Waiting for the screen it builds"),
+            Err(_) => step("The app's dev server didn't start"),
         },
     );
     Some(fixtures)
@@ -260,8 +258,9 @@ pub(super) fn build(data: &Path, owner: &str, me: &str) -> Option<PathBuf> {
 /// own folder there. Runs on its own thread; the board goes on without it.
 fn serve(data: &Path, owner: &str, s: Shared) {
     let dir = core::session_dir(data, owner);
-    let Some((base, log)) = up(&dir, SERVER, (&s.cwd, &s.root, &s.fixtures)) else {
-        return;
+    let (base, log) = match up(&dir, SERVER, (&s.cwd, &s.root, &s.fixtures)) {
+        Ok(up) => up,
+        Err(e) => return super::designers::unserved(data, owner, &e),
     };
     let at = now_ms();
     let watched = board::update(&dir, |b| {
@@ -459,7 +458,7 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
     };
     let home = core::session_dir(data, who);
     let (base, _) = up(&home, name, (&s.cwd, &s.root, watched))
-        .ok_or("This page's dev server didn't answer.")?;
+        .map_err(|_| "This page's dev server didn't answer.")?;
     if base != was {
         let at = now_ms();
         board::update(&dir, |b| {

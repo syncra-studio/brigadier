@@ -1,7 +1,7 @@
 //! The board's designers: one worker per direction, started by Rust for the lead, flagged `board`
 //! so they're the board's, not the lead's team: a quiet line in its chat, results that never wake it.
 
-use super::words;
+use super::{talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
@@ -59,18 +59,31 @@ pub(super) fn start(
     let resets = (reply["held"].is_string())
         .then(|| workers::record(data, owner, wid).map(|r| r.hold["resets"].as_u64()))
         .map(Option::flatten);
-    board::update(&dir, |b| {
+    let added = board::update(&dir, |b| {
+        // Its frame failed while it started (its page server didn't): it goes, as that one's did.
+        if let Some(f) = b.frame(frame).filter(|f| f.state == "failed") {
+            return Err(f.step.clone().unwrap_or_default());
+        }
         b.add_agent(wid, "designer", frame, &name, &model);
         if let (Some(resets), Some(a)) = (resets, b.agent_mut(wid)) {
             (a.state, a.line) = ("waiting".into(), waits(resets));
         }
         Ok(())
-    })?;
+    });
+    if let Err(e) = added {
+        talk::stop(data, owner, &[wid.to_string()]);
+        return Err(e);
+    }
     Ok(wid.to_string())
 }
 
-/// A direction drawn again from its brief by a new designer, its last one gone.
+/// A direction drawn again from its brief by a new designer, its last one gone, its page's server
+/// up.
 pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
+    // Still on its starter: the page server didn't start, so it starts again.
+    if b.frame(frame).is_some_and(|f| f.url.starts_with("mockup://")) {
+        super::live::open(data, owner);
+    }
     if let Err(e) = start(data, owner, b, frame, None) {
         unstarted(data, owner, frame, &e);
     }
@@ -117,6 +130,31 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
         }
         Ok(())
     });
+}
+
+/// The shared server didn't start: each direction still on its starter fails, saying why, and its
+/// designer stops, as nothing it draws there could be seen.
+pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
+    let dir = core::session_dir(data, owner);
+    let why = format!("The page server didn't start: {e}");
+    let stopped = board::update(&dir, |b| {
+        let mut failed = Vec::new();
+        for f in (b.frames.iter_mut())
+            .filter(|f| f.kind == "direction" && f.url.starts_with("mockup://"))
+        {
+            (f.state, f.step) = ("failed".into(), Some(why.clone()));
+            failed.push(f.id.clone());
+        }
+        let live: Vec<String> = (failed.iter()).filter_map(|f| talk::live_on(b, f)).collect();
+        for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
+            (a.state, a.line) = ("stopped".into(), "Stopped".into());
+        }
+        super::designed(b);
+        Ok(live)
+    });
+    if let Ok((_, live)) = stopped {
+        talk::stop(data, owner, &live);
+    }
 }
 
 /// A board agent held at its usage limit, on the user's call or the reset: it waits, its line

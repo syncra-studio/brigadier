@@ -11,6 +11,10 @@ export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: {
 export type PageAnswer = { gone?: true; reloading?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
+/** Escape pressed in a frame's page, which keeps its keys from the app (main's browser/mockupBoard.ts); returns the stop. */
+type EscapeShell = { onBoardEscape?(told: () => void): () => void };
+export const onPageEscape = (told: () => void) => (window.brigadierShell as EscapeShell | undefined)?.onBoardEscape?.(told);
+
 /** Each frame's iframe is named for it, so main finds that frame's page alone. */
 export const pageName = (session: string, frame: string) => `board:${session}:${frame}`;
 
