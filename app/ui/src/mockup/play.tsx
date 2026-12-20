@@ -1,35 +1,73 @@
-// Play: a frame's own live page fills the tab, to click through at a device's size, with the canvas's own pills in its
-// corners; the dark stage around it, Back or Escape puts it back on the canvas at once.
-import { useEffect, useRef, useState } from "react";
+// Play: a frame's own live page fills the tab under the Browser tab's own slim toolbar: Back and the steps, the
+// direction where the address goes, the sizes, Pick and Chat. Back, Escape or the dark stage round a Tablet or Phone
+// page puts it back on the canvas at once.
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { Banner } from "../browser/toolbar-parts";
+import { Button } from "../components/button";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
-import { ArrowLeft, ChevronLeft, ChevronRight, Reload } from "../icons";
+import { TooltipIconButton } from "../components/icon-button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
+import { ArrowLeft, Chat, ChevronDown, ChevronLeft, ChevronRight, Cursor, Desktop, Grid, Phone, Reload, Tablet } from "../icons";
+import { answeringSource } from "../session/decisions";
 import { pickOnly, setMinichat, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
+import { put } from "./engine";
 import { canPlay, closePlay } from "./frame";
 import { chainAt, type Spot } from "./page";
 
-const DEVICES: [Device, string][] = [
-  ["desktop", "Desktop"],
-  ["tablet", "Tablet"],
-  ["phone", "Phone"],
-];
-const pill = "canvas-chrome pointer-events-auto flex items-center gap-0.5 p-1 text-xs";
-const word = "h-7 cursor-pointer rounded-full px-2.5 text-muted-foreground hover:text-foreground";
+const DEVICES = [
+  ["desktop", "Desktop", Desktop],
+  ["tablet", "Tablet", Tablet],
+  ["phone", "Phone", Phone],
+] as const;
+const CAPSULE = "flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset";
+const Divider = () => <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
+const PICTURE = "This direction shows its saved picture, so it plays at Desktop size only";
 
 export function PlayLayer() {
   const session = useSession();
   const play = useView((view) => view.play)!;
-  const f = useBoard((board) => board?.frames.find((each) => each.id === play.frame) ?? null);
+  const gone = useView((view) => !!view.gone[play.frame]);
+  const chat = useView((view) => view.playChat !== "circle");
+  const seen = useView((view) => view.seenReply);
   const layer = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<Spot | null>(null);
+  const [picks, setPicks] = useState(0);
   const change = (next: Partial<NonNullable<typeof play>>) => setView(session, (view) => ({ play: view.play && { ...view.play, ...next } }));
   // The frames to play, in the board's order: the arrows step through them, each on its own live page.
   const broken = useView((view) => view.broken);
-  const frames = useBoard((board) => board?.frames.filter((each) => canPlay(board, broken, each)).map((each) => each.id).join(",") ?? "").split(",");
-  const at = frames.indexOf(play.frame);
-  const step = (by: number) => at >= 0 && frames.length > 1 && change({ frame: frames[(at + by + frames.length) % frames.length]! });
+  const board = useBoard((each) => each);
+  const frames = board?.frames.filter((each) => canPlay(board, broken, each)) ?? [];
+  const at = frames.findIndex((each) => each.id === play.frame);
+  const step = (by: number) => at >= 0 && frames.length > 1 && change({ frame: frames[(at + by + frames.length) % frames.length]!.id });
+  const reload = () => setView(session, (view) => ({ reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
+  // A picture, not a live page: a narrower size would only crop it.
+  const f = board?.frames.find((each) => each.id === play.frame);
+  const picture = !!f && (!f.url || gone);
+  const device: Device = picture ? "desktop" : play.device;
+  // A reply came since the chat was last open: the minichat's own count, as a mark.
+  const unread = useSyncExternalStore(answeringSource.subscribe, () => {
+    const thread = answeringSource.get();
+    const last = thread?.id === session ? thread.items.findLast((item) => item.kind === "message" && item.role === "assistant")?.id : undefined;
+    return seen !== null && !!last && last !== seen;
+  });
+  useEffect(() => {
+    if (!play.pick) setPicks(0);
+  }, [play.pick]);
+  // The played frame's box is set where this layer's page goes (theme's .play-spot): under the toolbar and the picking
+  // banner, whose height is told here.
+  useLayoutEffect(() => {
+    const room = layer.current?.parentElement;
+    const bar = head.current;
+    if (!room || !bar) return;
+    put(room, { top: bar.offsetHeight, device });
+    const watch = new ResizeObserver(([entry]) => put(room, { top: entry!.borderBoxSize[0]!.blockSize }));
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, [device]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -41,6 +79,9 @@ export function PlayLayer() {
         e.stopPropagation();
         if (viewOf(session).play?.pick) change({ pick: false });
         else closePlay(session);
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "r") {
+        e.preventDefault();
+        reload();
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey && !(e.target as Element).closest?.("input, textarea, [contenteditable]")) {
         if (e.key === "h") change({ pick: false });
         if (e.key === "v") change({ pick: true });
@@ -59,50 +100,122 @@ export function PlayLayer() {
     return chain.at(-1) ?? null;
   };
   if (!f) return null;
-  // The page itself is the canvas's own frame, set in this place (theme's .play-spot); the canvas's tool rail stays where
-  // it was, as use the page and pick. Only the corners' pills are here.
+  const many = frames.length > 1 && at >= 0;
+  // The page itself is the canvas's own frame, set in this place; only the toolbar and the pick layer are here.
   return (
     <div ref={layer} className="play-layer pointer-events-none absolute inset-0 z-20">
-      <div className={cx(pill, "start-3 top-3 max-w-1/2")}>
-        <button aria-label="Back to canvas" title="Back to canvas  Esc" className={cx(word, "flex min-w-0 items-center gap-1.5 ps-2 pe-3")} onClick={() => closePlay(session)}>
-          <ArrowLeft className="size-4 shrink-0" />
-          <span className="truncate">{f.name}</span>
-        </button>
-      </div>
-      <div className={cx(pill, "end-3 top-3")} role="radiogroup" aria-label="Device">
-        {DEVICES.map(([device, label]) => (
-          <button key={device} role="radio" aria-checked={play.device === device} className={cx(word, play.device === device && "bg-fill text-foreground")} onClick={() => change({ device })}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className={cx(pill, "end-3 bottom-3")}>
-        {frames.length > 1 && at >= 0 && (
-          <>
-            <button className="tool-btn size-7 cursor-pointer" aria-label="Previous direction" title="Previous  ←" onClick={() => step(-1)}>
+      <div ref={head} className="pointer-events-auto ground-fill">
+        <div className="flex h-panel-header shrink-0 items-center gap-1.5 border-b border-border px-2">
+          <div className={CAPSULE}>
+            <TooltipIconButton tooltip="Back to canvas" shortcut="Esc" size="icon-md" className="rounded-capsule" onClick={() => closePlay(session)}>
+              <ArrowLeft />
+            </TooltipIconButton>
+            <Divider />
+            <TooltipIconButton tooltip="Previous direction" shortcut="←" size="icon-md" className="rounded-capsule" disabled={!many} onClick={() => step(-1)}>
               <ChevronLeft />
-            </button>
-            <span className="w-9 text-center tabular-nums text-muted-foreground">
-              {at + 1} / {frames.length}
-            </span>
-            <button className="tool-btn size-7 cursor-pointer" aria-label="Next direction" title="Next  →" onClick={() => step(1)}>
+            </TooltipIconButton>
+            <TooltipIconButton tooltip="Next direction" shortcut="→" size="icon-md" className="rounded-capsule" disabled={!many} onClick={() => step(1)}>
               <ChevronRight />
-            </button>
-            <span className="mx-0.5 h-4 w-px bg-divider" />
-          </>
+            </TooltipIconButton>
+            <TooltipIconButton tooltip="Reload" shortcut="⌘R" size="icon-md" className="rounded-capsule" onClick={reload}>
+              <Reload />
+            </TooltipIconButton>
+          </div>
+
+          {/* Where the address goes: the direction's name, a menu of the others. */}
+          <div className="flex min-w-0 flex-1 justify-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger className="group/address flex h-control-md w-full max-w-browser-address min-w-0 cursor-pointer items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset hover:bg-fill aria-expanded:bg-fill">
+                <span className="flex size-7 shrink-0 items-center justify-center text-toolbar-foreground">
+                  <Grid className="size-icon-md" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-center text-label">
+                  {f.name}
+                  {at >= 0 && (
+                    <span className="text-faint-foreground">
+                      {" "}
+                      · Direction {at + 1} of {frames.length}
+                    </span>
+                  )}
+                </span>
+                <span className="flex size-7 shrink-0 items-center justify-center text-toolbar-foreground">
+                  <ChevronDown className="size-icon-sm" />
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="center" className="w-64">
+                <DropdownMenuRadioGroup value={play.frame} onValueChange={(frame) => change({ frame: String(frame) })}>
+                  {frames.map((each) => (
+                    <DropdownMenuRadioItem key={each.id} value={each.id}>
+                      {each.name}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <div className={CAPSULE} role="radiogroup" aria-label="Device" title={picture ? PICTURE : undefined}>
+            {DEVICES.map(([id, label, Icon]) => (
+              <TooltipIconButton
+                key={id}
+                tooltip={label}
+                tip={!picture}
+                size="icon-md"
+                className={cx("rounded-capsule", device === id && "bg-fill text-primary")}
+                pressed={device === id}
+                disabled={picture}
+                onClick={() => change({ device: id })}
+              >
+                <Icon />
+              </TooltipIconButton>
+            ))}
+          </div>
+          <TooltipIconButton
+            tooltip={play.pick ? "Stop picking" : "Pick elements for the chat"}
+            shortcut="V"
+            size="icon-md"
+            className={cx("shrink-0 rounded-capsule", play.pick && "bg-fill text-primary")}
+            pressed={play.pick}
+            onClick={() => change({ pick: !play.pick })}
+          >
+            <Cursor />
+          </TooltipIconButton>
+          <TooltipIconButton
+            tooltip={chat ? "Hide the chat" : "Show the chat"}
+            size="icon-md"
+            className={cx("shrink-0 rounded-capsule", chat && "bg-fill text-primary")}
+            pressed={chat}
+            dot={!chat && unread ? "bg-ring" : undefined}
+            onClick={() => setMinichat(session, { size: chat ? "circle" : "card" })}
+          >
+            <Chat />
+          </TooltipIconButton>
+        </div>
+        {play.pick && (
+          <Banner
+            text={
+              <>
+                Click an element in {f.name}. Each pick goes into the chat. <span className="text-muted-foreground">Esc stops.</span>
+              </>
+            }
+          >
+            <span className="text-sm text-muted-foreground tabular-nums">{picks === 1 ? "1 pick" : `${picks} picks`}</span>
+            <Button size="sm" onClick={() => change({ pick: false })}>
+              Done
+            </Button>
+          </Banner>
         )}
-        <button className="tool-btn size-7 cursor-pointer" aria-label="Reload" title="Reload" onClick={() => setView(session, (view) => ({ reloads: { ...view.reloads, [f.id]: (view.reloads[f.id] ?? 0) + 1 } }))}>
-          <Reload />
-        </button>
       </div>
-      <div ref={page} data-device={play.device} className="play-spot play-page">
+      <div ref={page} className="play-page">
         {play.pick && (
           <div
             className="pointer-events-auto absolute inset-0 cursor-crosshair"
             onPointerMove={(e) => void pickAt(e).then(setHover)}
             onPointerLeave={() => setHover(null)}
             onClick={(e) => {
+              // A plain click swaps the pending chip; Shift adds one.
               const how = e.shiftKey ? "add" : "replace";
+              setPicks((n) => (how === "add" ? n + 1 : Math.max(n, 1)));
               void pickAt(e).then((hit) => {
                 pickOnly(session, hit ? { frame: f.id, name: hit.name, selector: hit.selector } : { frame: f.id, name: f.name, selector: "" }, how);
                 setMinichat(session, { size: "card" });

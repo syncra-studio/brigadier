@@ -78,7 +78,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const dim = useBoard((board) => dimmed(board, id));
   const broken = useView((view) => !!view.broken[id]);
   const reload = useView((view) => view.reloads[id] ?? 0);
-  const played = useView((view) => (view.play?.frame === id ? view.play.device : undefined));
+  const played = useView((view) => view.play?.frame === id);
   if (!f) return null;
   const built = f.kind === "built";
   const playable = !dim && !!(f.url || f.shot) && !broken;
@@ -90,8 +90,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       data-w={f.w}
       data-h={f.h}
       data-group-color={color}
-      data-device={played}
-      className={cx("frame-wrap", built && "frame-slide", dim && "frame-dim", played && "frame-played play-spot")}
+      className={cx("frame-wrap", built && "frame-slide", dim && "frame-dim", played && "frame-played")}
     >
       <FrameLabel frame={f} handOpen={handOpen} playable={playable} />
       <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", handOpen && playable && "cursor-pointer")}>

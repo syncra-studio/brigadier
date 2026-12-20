@@ -4527,10 +4527,10 @@
   background-position: attr(data-x px, 0px) attr(data-y px, 0px);
   /* Its size is what a played page fills (.play-spot). */
   container-type: size;
-  /* Playing, only the played page and the tool rail show, on the plain dark stage. */
+  /* Playing, only the played page shows, on the plain dark stage. */
   &[data-playing] {
     background-image: none;
-    & > :not(.board-world, [data-tools]),
+    & > :not(.board-world),
     & .frame-wrap:not(.frame-played),
     & .frame-played > :not(.frame-box) {
       visibility: hidden;
@@ -5111,19 +5111,42 @@
 .minichat-working {
   box-shadow: inset 0 0 0 2px var(--color-ring);
 }
-/* Where a played page sits in the tab, by device: centred on the dark stage, with room around it for the pills in the
-   corners and a press back to the canvas; tablet and phone at their own width. Measured from the size container around
-   it (the stage, or the play layer over it). */
+/* Where a played page sits in the tab, under Play's toolbar (data-top, its height, and data-device, from
+   mockup/play.tsx): Desktop edge to edge; Tablet and Phone at their own width, centred on the dark stage, which a press
+   goes back from. Measured from the size container around it (the stage, or the play layer over it). */
 .play-spot {
-  --pt: 56px;
-  --pw: calc(100cqw - 112px);
-  --ph: calc(100cqh - 112px);
+  --pt: attr(data-top px, 0px);
+  --pw: 100cqw;
+  --ph: calc(100cqh - var(--pt));
   --pl: calc((100cqw - var(--pw)) / 2);
+  &[data-device="tablet"],
+  &[data-device="phone"] {
+    --pt: calc(attr(data-top px, 0px) + 24px);
+    --ph: calc(100cqh - var(--pt) - 24px);
+  }
   &[data-device="tablet"] {
-    --pw: min(834px, 100cqw - 112px);
+    --pw: min(834px, 100cqw);
   }
   &[data-device="phone"] {
-    --pw: min(390px, 100cqw - 112px);
+    --pw: min(390px, 100cqw);
+  }
+  /* The chat, open from the toolbar's Chat, hangs at the page's top end; folded, the toolbar's Chat stands for it. */
+  & > [data-playing] ~ .minichat-place {
+    top: calc(var(--pt) + 8px);
+    bottom: 8px;
+    inset-inline: 8px;
+    align-items: flex-start;
+    justify-content: flex-end;
+    translate: none;
+    & .minichat-card > :first-child {
+      pointer-events: none;
+      & button {
+        pointer-events: auto;
+      }
+    }
+    &[data-minichat="circle"] {
+      visibility: hidden;
+    }
   }
 }
 .play-layer {
@@ -5149,13 +5172,14 @@
     height: var(--ph);
     transform: scale(var(--inv));
     transform-origin: 0 0;
-    border-radius: 12px;
-    box-shadow: 0 0 0 1px var(--color-border), var(--shadow-mockup-control);
+    border-radius: 0;
+    box-shadow: none;
     cursor: default;
   }
-  &[data-device="tablet"] > .frame-box,
-  &[data-device="phone"] > .frame-box {
-    border-radius: 18px;
+  /* A device's page, as the Browser tab shows one (browser-device). */
+  .play-spot:is([data-device="tablet"], [data-device="phone"]) & > .frame-box {
+    border-radius: var(--radius-control);
+    box-shadow: 0 0 0 1px var(--color-border), var(--shadow-overlay);
   }
   & .frame-page {
     pointer-events: auto;
