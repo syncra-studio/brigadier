@@ -65,7 +65,7 @@ function LiveCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
 }
 
 function ReviewCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
-  const shipped = board.phase === "shipped";
+  const finished = board.phase === "shipped";
   return (
     <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${REVIEW_TITLE}, open the board`} style={[s.card, s.row]}>
       <View style={[s.dotLg, { backgroundColor: groupColor(roleOf(board, "reviewer")?.color) }]} />
@@ -73,7 +73,7 @@ function ReviewCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
         <Text style={s.title}>{REVIEW_TITLE}</Text>
         <Text style={s.line}>{reviewLine(board)}</Text>
       </View>
-      <Text style={s.open}>{shipped ? "Shipped" : "Open"}</Text>
+      <Text style={s.open}>{finished ? "Finished" : "Open"}</Text>
     </Pressable>
   );
 }

@@ -7,7 +7,8 @@ export const agentOf = (board: Board, frame: string) =>
   board.agents.find((agent) => agent.frame === frame && agent.state === "working") ?? board.agents.findLast((agent) => agent.frame === frame);
 export const directions = (board: Board) => board.frames.filter((frame) => frame.kind === "direction");
 export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;
-export const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.find((a) => a.role === role);
+/** The board's latest agent in `role`: one started again replaces the last. */
+export const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
 // A build the lead does itself has no agent of its own: its frame drawing is its work.
 export const boardWorking = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working") || board?.frames.some((f) => f.kind === "built" && f.state === "drawing"));
 export const boardBuilt = (board: Board) => board.phase === "reviewing" || board.phase === "reviewed" || board.phase === "shipped";
@@ -33,34 +34,37 @@ export function cardTitle(board: Board): string {
 
 /** The review card's title and its count of findings. */
 export const REVIEW_TITLE = "Review against the mockup";
+/** Where the review stands, true to its reviewer (comparing, failed, stopped or done), and what it found. */
 export function reviewLine(board: Board): string {
   const found = board.pins.filter((p) => p.kind === "finding");
-  const fixed = found.filter((p) => p.state === "done").length;
-  const kept = found.filter((p) => p.state === "kept").length;
-  return found.length ? `${found.length} found, ${fixed} fixed, ${kept} kept` : "Comparing the built page with the mockup";
+  const reviewer = roleOf(board, "reviewer");
+  if (reviewer?.state === "working") return found.length ? `Comparing, ${found.length} found so far` : "Comparing the build with the mockup";
+  const of = (word: string, ...states: BoardPin["state"][]) => {
+    const n = found.filter((p) => states.includes(p.state)).length;
+    return n ? `${n} ${word}` : "";
+  };
+  const tally = found.length ? `${found.length} found: ${[of("fixed", "done"), of("kept", "kept"), of("open", "open", "working")].filter(Boolean).join(", ")}` : "";
+  const ended = !reviewer ? (board.phase === "reviewing" ? "Starting the review" : "Not reviewed") : reviewer.state === "failed" ? "Review failed" : reviewer.state === "stopped" ? "Review stopped" : "";
+  return [ended, tally].filter(Boolean).join(" · ") || "No differences found";
 }
 
 /** The phase in words, with a muted count beside it. */
 export function header(board: Board): [string, string] {
   const all = directions(board);
+  const dirs = `${all.length} ${all.length === 1 ? "direction" : "directions"}`;
   const ready = all.filter((f) => f.state === "ready").length;
   const failed = all.filter((f) => f.state === "failed").length;
-  const of = `${ready} of ${all.length} ready${failed ? `, ${failed} failed` : ""}`;
-  const findings = board.pins.filter((p) => p.kind === "finding");
+  const stopped = all.filter((f) => f.state === "stopped").length;
+  const of = `${ready} of ${all.length} ready${failed ? `, ${failed} failed` : ""}${stopped ? `, ${stopped} stopped` : ""}`;
   switch (board.phase) {
     case "designing":
-      return stoppedAll(board) ? ["Stopped", of] : [`Designing ${all.length} directions`, of];
+      return stoppedAll(board) ? ["Stopped", of] : [`Designing ${dirs}`, of];
     case "designed":
-      return [`${all.length} directions ready`, busy(board) ? `${busy(board)} working` : ""];
+      return ready === all.length ? [`${dirs} ready`, busy(board) ? `${busy(board)} working` : ""] : [`Designed ${dirs}`, of];
     case "building":
       return [`Building ${board.picked ? frameName(board, board.picked) : ""}`, ""];
-    default: {
-      const n = findings.length;
-      const open = findings.filter((d) => d.state === "open" || d.state === "working").length;
-      if (!n) return ["Review", "Comparing with the mockup"];
-      const word = n === 1 ? "difference" : "differences";
-      return ["Review", board.phase === "reviewing" ? `${n} ${word} so far` : open ? `${n} ${word}, ${open} open` : `${n} ${word}, all settled`];
-    }
+    default:
+      return [board.phase === "shipped" ? "Review finished" : "Review", reviewLine(board)];
   }
 }
 

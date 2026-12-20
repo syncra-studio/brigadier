@@ -1,7 +1,7 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
 import { useContext, useState, type ReactNode } from "react";
 
-import { agentOf, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, REVIEW_TITLE, roleOf } from "../../../shared/board";
+import { agentOf, agentState, boardBuilt as built, boardWorking as working, cardTitle, directions, FRAME_STATE, frameName, REVIEW_TITLE, reviewLine, roleOf } from "../../../shared/board";
 import type { Board, BoardAgent } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
@@ -99,24 +99,24 @@ export function LiveCard({ session }: { session: string }) {
   );
 }
 
-/** The thread's card for the review: what it found, and Ship. */
+/** The thread's card for the review: where it stands, and Finish review once it's over, which ends the live previews. */
 export function ReviewCard({ session }: { session: string }) {
   const board = useBoardOf(session, (b) => b);
   if (!board) return null;
-  const found = board.pins.filter((p) => p.kind === "finding");
-  const fixed = found.filter((p) => p.state === "done").length;
-  const kept = found.filter((p) => p.state === "kept").length;
-  const shipped = board.phase === "shipped";
+  const finished = board.phase === "shipped";
   const reviewer = roleOf(board, "reviewer");
-  const ship = (
-    <Button size="xs" variant={shipped ? "ghost" : "secondary"} disabled={shipped || board.phase === "reviewing"} onClick={(e) => (e.stopPropagation(), act(session, { verb: "ship" }))}>
-      {shipped ? "Shipped" : "Ship"}
+  const open = board.pins.some((p) => p.kind === "finding" && (p.state === "open" || p.state === "working"));
+  const over = board.phase === "reviewed" && !working(board) && !open;
+  const finish = (
+    <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), act(session, { verb: "ship" }))}>
+      Finish review
     </Button>
   );
   return (
-    <Card session={session} board={board} title={REVIEW_TITLE} count={found.length ? `${found.length} found` : ""} end={ship}>
-      <Who color={reviewer?.color} name="Review" word={board.phase === "reviewing" ? "Comparing" : "Done"} />
-      {found.length > 0 && <span className="text-faint-foreground">{`${fixed} fixed, ${kept} kept`}</span>}
+    <Card session={session} board={board} title={REVIEW_TITLE} count="" end={finished ? <span className="shrink-0 text-xs text-faint-foreground">Finished</span> : over && finish}>
+      <Who color={reviewer?.color} name="Review" word={reviewer ? (agentState(reviewer) ?? "Comparing") : "Starting"} failed={reviewer?.state === "failed"} />
+      <span className="text-faint-foreground">{reviewLine(board)}</span>
+      {(over || finished) && <span className="basis-full text-faint-foreground">{finished ? "Live previews ended. Their pictures stay on the board." : "Finish review ends the live previews. Their pictures stay on the board."}</span>}
     </Card>
   );
 }
