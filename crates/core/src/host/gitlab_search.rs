@@ -68,6 +68,7 @@ fn search_node(mr: &Value) -> Value {
         "state": state,
         "isDraft": gl_draft(mr),
         "headRefName": mr["source_branch"],
+        "headRefOid": mr["sha"],
         "baseRefName": mr["target_branch"],
         "createdAt": mr["created_at"],
         "updatedAt": mr["updated_at"],
