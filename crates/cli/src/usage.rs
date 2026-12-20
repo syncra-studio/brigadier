@@ -238,7 +238,7 @@ const SLACK_MS: u64 = 60 * 1000;
 /// Merges a sample read at `at` into one entry's windows, the same whichever order readings come
 /// in, so sources that round differently (a check, a run's report, a twin's) never flip it. Per
 /// window: once its reset has passed, any reading takes it; a reading of a later period replaces
-/// it, one of an earlier period changes nothing; inside one period use only rises and it takes the
+/// it, one of an earlier period changes nothing; inside one period use only rises, but for a newer check's real drop, and it takes the
 /// newest time. With no reset said, the newer reading. A window a reading lacks stays till its
 /// reset; a check's whole list drops it only once that passed, or unread for `STALE_MS` with no
 /// reset, or when the check says the account has no limits.
@@ -272,6 +272,10 @@ fn merge(entry: &mut Value, limits: &[Limit], at: u64, whole: bool) {
             (Some(_), None) => false,
             (None, Some(r)) => r > now,
             (None, None) => at >= w.at,
+            // A newer check well under what's kept, past what rounding explains: a limit lifted early.
+            (Some(_), Some(_)) if whole && at > w.at && w.used.is_some_and(|u| l.used + 2 < u) => {
+                true
+            }
             // One period: the highest use read, as of the newest reading.
             (Some(_), Some(_)) => {
                 w.used = w.used.max(Some(l.used));
