@@ -170,7 +170,8 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     let old = kept(&spec.dir);
     let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
     let old_ok = old["okAt"].as_i64();
-    let read_at = Some(brigadier_frames::log::now_ms() as i64);
+    let started = brigadier_frames::log::now_ms();
+    let read_at = Some(started as i64);
     let mut rows: Vec<(Value, Option<i64>)> = Vec::new();
     let mut any_ok = false;
     let mut first_repo: Option<Repo> = None;
@@ -238,7 +239,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
             repo: Some(fail_repo),
             ..base
         };
-        return Some(pr.keep(Err(e)));
+        return Some(pr.keep_at(Err(e), started, false));
     }
     let rows = dedup_sort(rows);
     if failed.is_none() && !skipped.is_empty() {
@@ -260,7 +261,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
                 repo: skip_repo,
                 ..base
             };
-            return Some(pr.keep(Ok((rows, Some(err)))));
+            return Some(pr.keep_at(Ok((rows, Some(err))), started, false));
         }
         let next = json!({
             "okAt": old["okAt"],
@@ -287,7 +288,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         repo: keep_repo,
         ..base
     };
-    Some(pr.keep(Ok((rows, partial))))
+    Some(pr.keep_at(Ok((rows, partial)), started, false))
 }
 
 /// Every PR a session's card lists: its kept ones (`prs.json`) and, in a folder chat, those of each

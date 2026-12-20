@@ -22,8 +22,6 @@ use times::{
 
 mod times;
 
-/// Start time of an in-flight `read_for` call so `keep` can reject late writes after a newer read.
-static STARTED: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
 /// Recently re-checked closed PRs and unresolved keys, avoiding repeated polls without rewriting disk.
 static CLOSED_CHECKED: Mutex<BTreeMap<(PathBuf, String, Key), Instant>> =
     Mutex::new(BTreeMap::new());
@@ -261,9 +259,10 @@ impl Pr {
         self.save(&next);
     }
 
-    pub(super) fn keep_at(&self, read: Read, started_ms: u64, unchanged: bool) -> Value {
+    /// Keeps a read in `prs.json` [D1009]: written only when error/branch/head/prs changed or
+    /// `okAt` is missing / older than 10 minutes, avoiding idle rewrite broadcasts.
+    pub(in crate::host) fn keep_at(&self, read: Read, started_ms: u64, unchanged: bool) -> Value {
         const OK_AT_REFRESH_MS: u64 = 10 * 60 * 1000;
-        let _ = take_started(&self.dir);
         let old = kept(&self.dir);
         // A folder chat combines all its hosts. Its selected repo only identifies a possible error.
         let repo = self.repo.as_ref().filter(|_| !self.chat());
@@ -415,21 +414,6 @@ impl Pr {
             }
         }
     }
-}
-
-pub(super) fn record_started(dir: &Path, started: u64) {
-    let mut map = STARTED.lock().unwrap_or_else(|e| e.into_inner());
-    if map.len() >= MAX_MEM_CACHE && !map.contains_key(dir) {
-        map.clear();
-    }
-    map.insert(dir.to_path_buf(), started);
-}
-
-pub(super) fn take_started(dir: &Path) -> Option<u64> {
-    STARTED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(dir)
 }
 
 pub(super) fn is_recent_closed(dir: &Path, scope: &str, key: &Key, kept: &Value, now: u64) -> bool {
