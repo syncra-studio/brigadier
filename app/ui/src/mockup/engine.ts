@@ -108,7 +108,9 @@ export const stopMomentum = () => void (momentum = null);
 let running = false;
 function loop(now: number) {
   if (camAnim) {
-    const t = Math.min(1, (now - camAnim.t0) / camAnim.dur);
+    // A frame's own time can be before the start: below 0 the zoom runs off to nothing, and a page inside at no scale
+    // at all has Chromium kill the window.
+    const t = Math.min(1, Math.max(0, (now - camAnim.t0) / camAnim.dur));
     const e = camAnim.ease(t);
     const { from, to } = camAnim;
     // Zoom interpolated in log space, so it feels even.
