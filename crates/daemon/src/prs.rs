@@ -192,8 +192,7 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
             folders::poll(&data, &state);
             // A window or phone is open while any client is subscribed.
             let window = !lock(&state).subs.is_empty();
-            // Skip archived sessions upfront (fixing both the 10s `moved_on` git-spawn storm
-            // and the `<id>@<repo>` folder-chat archived check).
+            // Skip archived sessions before expanding claims so neither starts a git process.
             let mut ids: Vec<String> = (ids(&data).into_iter())
                 .filter(|id| !session_dir(&data, id).join("archived").exists())
                 .flat_map(|id| {
