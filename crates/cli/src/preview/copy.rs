@@ -128,10 +128,25 @@ pub(super) fn failed_start(dir: &Path, data: &Path, record: &Path, fresh: bool) 
 }
 
 /// Ends the session's previews as its task ends, each one not being started or stopped now, and
-/// deletes their data.
-pub(crate) fn end_all(dir: &Path) {
-    super::share::release_stale(dir);
+/// deletes their data; with `closed`, only the daemon of those whose app is gone, their record
+/// and data kept for a restart.
+pub(crate) fn end_all(dir: &Path, closed: bool) {
     let at = core::background::tmp(dir).join("previews");
+    if closed {
+        for path in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let path = path.path();
+            if path.extension().is_some_and(|x| x == "json")
+                && let Ok(Some(_held)) = take_lock(&path.with_extension("lock"))
+                && let Some(p) = read(&path)
+                && procs::same(p.pid, p.start_us).is_none()
+                && super::group(&p).is_empty()
+            {
+                end_daemon(&p.log.with_extension("data"));
+            }
+        }
+        return;
+    }
+    super::share::release_stale(dir);
     let records = (fs::read_dir(&at).into_iter().flatten().flatten())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "json"));

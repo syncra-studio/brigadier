@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { type Row, view } from "../daemon";
-import { useLid, useRowsWord, useSessionRows } from "../daemon-hooks";
+import { useLiveLid, useLiveRowsWord } from "../daemon-hooks";
 import { errorText, run } from "../onboarding/api";
 import { getSettings, setSetting, useSettings } from "./api";
 import { statusWords } from "../sidebar/words";
@@ -99,16 +99,21 @@ const usingWord = (all: readonly Row[] | undefined) => {
   );
 };
 
+// Workers aren't in the sidebar, so one that failed could never be cleared: their asks and ends reach the lead.
+const badgeWord = (all: readonly Row[] | undefined) =>
+  String((all ?? []).filter((row) => !row.worker && !row.noteChat && !row.archived && (row.mark === "needs" || row.mark === "amber")).length);
+// The menu bar item's Running list, as the old app's: sessions an agent works in now, not workers or archived ones.
+const runningWord = (all: readonly Row[] | undefined) =>
+  JSON.stringify((all ?? []).filter((row) => !row.worker && !row.noteChat && row.works && !row.archived).map((row) => ({ id: row.id, title: titleOf(row) })));
+
 /**
  * Delivers Rust's notices, keeps the Dock's badge at the count of sessions that need you and the menu bar's Running
  * list. Each follows only the words it sends, so a worker's tick that changes none of them does nothing.
  */
 export function useNotices(open: string | null): void {
-  const warned = useLid()?.warned;
+  const warned = useLiveLid()?.warned;
   const settings = useSettings().value;
-  const sessions = useSessionRows();
-  const rows = sessions?.filter((row) => !row.noteChat);
-  const told = useRowsWord(noticesWord);
+  const told = useLiveRowsWord(noticesWord);
   useEffect(() => {
     // Waits for the settings once started: a notice marked seen before they load was never sent.
     if (!view.rows || (started && !settings)) return;
@@ -132,15 +137,13 @@ export function useNotices(open: string | null): void {
     if (!settings.notify_needs_you) return;
     sendNotice({ title: "Plug in, or Brigadier sleeps at 10%", body: `The battery is at ${warned.percent}%. At 10%, the computer sleeps with the lid closed.` }).catch((error: unknown) => console.error(error));
   }, [warned, settings]);
-  // Workers aren't in the sidebar, so one that failed could never be cleared: their asks and ends reach the lead.
-  const count = rows?.filter((row) => !row.archived && (row.mark === "needs" || row.mark === "amber")).length ?? 0;
+  const count = Number(useLiveRowsWord(badgeWord));
   useEffect(() => window.brigadier?.badge(count), [count]);
-  // The menu bar item's Running list, as the old app's: sessions an agent works in now, not workers or archived ones.
-  const running = JSON.stringify(rows?.filter((row) => row.works && !row.archived).map((row) => ({ id: row.id, title: titleOf(row) })) ?? []);
+  const running = useLiveRowsWord(runningWord);
   useEffect(() => window.brigadier?.running(JSON.parse(running)), [running]);
-  const working = useRowsWord(workingWord);
+  const working = useLiveRowsWord(workingWord);
   useEffect(() => window.brigadier?.working(JSON.parse(working)), [working]);
-  const using = useRowsWord(usingWord);
+  const using = useLiveRowsWord(usingWord);
   useEffect(() => window.brigadier?.usingComputer(JSON.parse(using)), [using]);
   useEffect(() => window.brigadier?.onComputerStop((id) => void stopComputer(id)), []);
   // A click on a notice opens its session.

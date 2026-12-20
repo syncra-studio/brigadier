@@ -186,38 +186,48 @@ function useWorkerAsks(owner: string): Asked {
  * its workers' approvals and questions. Once per composer: its cards take it from there.
  */
 export function useDecisions(id: string, source: Source) {
-  const shown = useSyncExternalStore(source.subscribe, source.get);
   // Its workers' answers too: those are kept under this session, whose card shows them.
   const all = useSyncExternalStore(subscribe, answering.get);
   const mine = all.get(id);
-  const session = shown?.id === id ? shown : null;
-  // Rust's own rows (the overlaid ones always show the answer): an entry goes once its row has moved on.
-  const raw = (source as { raw?: () => Session | null }).raw?.() ?? threadSource.get();
+  const hasMine = Boolean(mine?.size);
+  // Subscribe only to this session's pending approvals/questions (and raw while settling an answer) so streaming tokens don't re-render the composer.
+  const snap = useRef<{ approvals: Session["approvals"]; questions: Session["questions"]; raw: Session | null }>({ approvals: undefined, questions: undefined, raw: null });
+  const { approvals: ownApprovals, questions: ownQuestions, raw } = useSyncExternalStore(source.subscribe, () => {
+    const shown = source.get();
+    const s = shown?.id === id ? shown : null;
+    const rawNow = hasMine ? ((source as { raw?: () => Session | null }).raw?.() ?? threadSource.get()) : null;
+    const approvals = s?.approvals;
+    const questions = s?.questions;
+    const cur = snap.current;
+    if (cur.approvals === approvals && cur.questions === questions && cur.raw === rawNow) return cur;
+    return (snap.current = { approvals, questions, raw: rawNow });
+  });
   const fromWorkers = useWorkerAsks(id);
   const asked = useMemo(() => [...fromWorkers.approvals, ...fromWorkers.questions], [fromWorkers]);
   const workersAsked = useRef(new Set<string>());
   // A worker's card answered goes at once; refused, it comes back with its error.
   const open = (each: { id: string }) => mine?.get(each.id)?.error !== undefined || !mine?.has(each.id);
   useEffect(() => {
-    if (raw?.id !== id) return;
-    settleAnswers(raw, mine);
+    const cur = raw ?? ((source as { raw?: () => Session | null }).raw?.() ?? threadSource.get());
+    if (cur?.id !== id) return;
+    if (mine?.size) settleAnswers(cur, mine);
     // A worker's answer taken goes once that worker no longer lists it.
     for (const each of mine?.values() ?? [])
       if ("session" in each.request && each.error === undefined && each.state !== "sending" && !asked.some((one) => one.id === each.request.id)) setAnswer(id, each.request.id, undefined);
     // The cards' kept text goes with requests that no longer wait, so nothing outlives its request.
-    const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...asked].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
+    const keep = new Set([...(cur.approvals ?? []), ...(cur.questions ?? []), ...asked].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
     forgetReasons(id, keep);
     forgetQuestions(id, keep);
     // A worker's question's draft is kept under the worker, as its card has it.
     const workers = new Set(asked.map((each) => each.session));
     for (const worker of new Set([...workersAsked.current, ...workers])) forgetQuestions(worker, keep);
     workersAsked.current = workers;
-  }, [raw, mine, asked, id]);
+  }, [raw, ownApprovals, ownQuestions, mine, asked, id, source]);
   // Refused, and nothing waits on it any more (the turn ended, it was answered elsewhere): stale.
-  const stale = staleAnswers(mine, new Set([...(session?.approvals ?? []), ...(session?.questions ?? []), ...asked].map((each) => each.id)));
+  const stale = staleAnswers(mine, new Set([...(ownApprovals ?? []), ...(ownQuestions ?? []), ...asked].map((each) => each.id)));
   // A plan its review holds, or its agent revises, has nothing to answer: what can be answered (its reviewer's own ask) shows first [D395, D401].
-  const approvals: (PendingApproval | WorkerApproval)[] = approvalPrioritySort([...(session?.approvals ?? []), ...stale.flatMap((each) => ("items" in each.request ? [] : [each.request])), ...fromWorkers.approvals.filter(open)]);
-  const questions: (PendingQuestion | WorkerQuestion)[] = [...(session?.questions ?? []), ...stale.flatMap((each) => ("items" in each.request ? [each.request] : [])), ...fromWorkers.questions.filter(open)];
+  const approvals: (PendingApproval | WorkerApproval)[] = approvalPrioritySort([...(ownApprovals ?? []), ...stale.flatMap((each) => ("items" in each.request ? [] : [each.request])), ...fromWorkers.approvals.filter(open)]);
+  const questions: (PendingQuestion | WorkerQuestion)[] = [...(ownQuestions ?? []), ...stale.flatMap((each) => ("items" in each.request ? [each.request] : [])), ...fromWorkers.questions.filter(open)];
   return {
     approvals,
     questions,

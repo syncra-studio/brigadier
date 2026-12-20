@@ -8,7 +8,7 @@ import { SidebarProvider } from "./components/sidebar";
 import { DrawBoundary } from "./components/thread/error-state";
 import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
-import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThread, view } from "./daemon";
+import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { prPageOf, reviewChats } from "./pull-requests/route";
@@ -197,8 +197,8 @@ function App() {
   }, [knownNot]);
   // The launch screen stays until the first screen has loaded under it: the profile, the sidebar's rows and the open
   // chat, so the app appears once, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
-  const thread = useThread();
-  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && (open === null || (thread?.id === open && thread.status !== "loading")))));
+  const threadStatus = useThreadStatus();
+  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading"))))));
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
@@ -273,6 +273,8 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
   const light = useSystemLight();
+  const scheme = worn ? spaceScheme(worn, light)["data-scheme"] : undefined;
+  useLayoutEffect(() => void (scheme ? (document.documentElement.dataset.scheme = scheme) : delete document.documentElement.dataset.scheme), [scheme]);
   const leaving = useLeaving();
   seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();

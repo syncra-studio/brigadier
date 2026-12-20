@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
 import { type Row, useRow } from "../daemon";
-import { StopCircle, Terminal, Warning } from "../icons";
+import { StopCircle, Terminal } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Clock } from "../landing/icons";
 import { errorText, run } from "../onboarding/api";
@@ -24,14 +24,12 @@ export const processKey = (job: Pick<BackgroundProcess, "session" | "pid" | "sta
 /** What a CLI runs in the background with no process of its own, as a row: no pid, so no Stop. */
 export const watchesOf = (row: Row | undefined): Job[] =>
   (row?.watches ?? []).map(({ started, ...watch }) => ({ ...watch, ...(started === null ? {} : { started }), pid: 0, start_us: 0, ports: [], apps: [] }));
-/** Outlived the worker that started it. */
-const left = (job: BackgroundProcess) => job.owner !== null && !onHand(job.owner);
 /**
  * A job that opened several apps is a row each, and one for the ports none of them listens on.
  * shortcut: that one's Stop ends the job, its apps too; upgrade if a job with both shows.
  */
 const rowsOf = (job: BackgroundProcess): BackgroundProcess[] =>
-  left(job) || job.apps.length < 2
+  job.apps.length < 2
     ? [job]
     : [...job.apps.map((app) => ({ ...job, ...app, apps: [app] })), { ...job, apps: [], ports: job.ports.filter((port) => !job.apps.some((app) => app.ports.includes(port))) }];
 /** How long it has run; a watch whose start isn't known, nothing. */
@@ -67,9 +65,9 @@ export function useBackgroundStop(all: readonly BackgroundProcess[]) {
 
 /**
  * The card's Servers and apps [D145, D73, D105]: quiet services (servers with ports, open apps, test copies) left
- * running by the session and its workers, with their owner, hover time and Stop; anything that outlived a finished
- * worker comes apart with Stop always there and Stop all. Ephemeral background commands and CLI watches live in the
- * Live work strip above the composer. No section until something has run; once one has, the session's or a worker's,
+ * running by the session and its workers, with their owner, hover time and Stop. What a finished worker left isn't
+ * the user's to clear: Rust ends it. Ephemeral background commands and CLI watches live in the Live work strip above
+ * the composer. No section until something has run; once one has, the session's or a worker's,
  * its title keeps the clock that opens their Background history [D200].
  */
 export function BackgroundCard({ owner }: { owner: string }) {
@@ -77,15 +75,14 @@ export function BackgroundCard({ owner }: { owner: string }) {
   const family = useFamily(owner);
   const all: BackgroundProcess[] = [
     ...(row?.background ?? []).map((job) => ({ ...job, session: owner, owner: null })),
-    ...family.flatMap(({ worker, row }) => (row.background ?? []).map((job) => ({ ...job, session: row.id, owner: worker }))),
+    ...family.filter(({ worker }) => onHand(worker)).flatMap(({ worker, row }) => (row.background ?? []).map((job) => ({ ...job, session: row.id, owner: worker }))),
   ]
     .flatMap(rowsOf)
-    .filter((job) => left(job) || isQuietService(job));
+    .filter(isQuietService);
   const { jobs, stop } = useBackgroundStop(all);
   const now = useSecond(jobs.length > 0);
   const ran = row?.background_ran || family.some((each) => each.row.background_ran);
   if (jobs.length === 0 && !ran) return null;
-  const leftover = jobs.filter(left);
   const stopButton = (job: BackgroundProcess) => (
     <TooltipIconButton tooltip="Stop" aria-label={`Stop ${nameOf(job)}`} size="icon-xs" className="text-muted-foreground hover:text-foreground" onClick={() => stop(job)}>
       <StopCircle />
@@ -104,7 +101,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
         )
       }
     >
-      <Rows items={jobs.filter((job) => !left(job))}>
+      <Rows items={jobs}>
         {(job) => (
           <Line
             key={processKey(job)}
@@ -125,38 +122,6 @@ export function BackgroundCard({ owner }: { owner: string }) {
           </Line>
         )}
       </Rows>
-      {leftover.length > 0 && (
-        <div role="group" aria-label="Left by finished workers" className="mt-1 flex min-w-0 flex-col">
-          <Line
-            icon={<Warning />}
-            className="text-warning"
-            end={
-              <button type="button" className="shrink-0 cursor-pointer rounded-sm text-link hover:underline focus-visible:focus-ring" onClick={() => leftover.filter((job) => job.pid > 0).forEach(stop)}>
-                Stop all
-              </button>
-            }
-          >
-            {leftover.length} left by finished workers
-          </Line>
-          <Rows items={leftover}>
-            {(job) => (
-              <Line
-                key={processKey(job)}
-                icon={<WorkerGlyph id={job.owner!.id} />}
-                title={`${job.copy ? nameOf(job) : job.label}\n${job.owner!.name}, ${ranFor(job, now)}`}
-                end={
-                  <>
-                    <span className="max-w-20 truncate">{job.owner!.name}</span>
-                    {job.pid > 0 && stopButton(job)}
-                  </>
-                }
-              >
-                {job.copy ? nameOf(job) : job.label}
-              </Line>
-            )}
-          </Rows>
-        </div>
-      )}
     </CardSection>
   );
 }

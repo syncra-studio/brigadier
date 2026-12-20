@@ -61,8 +61,9 @@ pub struct Job {
     /// `label` is its CLI's own words for it, not whatever its tree runs now.
     #[serde(skip)]
     pub named: bool,
-    /// Under the live agent, which its CLI tells of its end.
-    #[serde(skip)]
+    /// Under the live agent, which its CLI tells of its end: what the agent itself keeps going, where
+    /// the rest is what its commands left behind.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub under: bool,
     /// The id its CLI gave it, under the live agent: a command or watch it sent to the background,
     /// which the card lists whatever it listens on.
@@ -305,9 +306,11 @@ fn left_running(
     folded
 }
 
-/// A Brigadier daemon or host, by its program's name.
+/// A Brigadier daemon or host, by its program's name; by the one it was started as once its file is
+/// gone, as a test copy's is with the build it ran from.
 pub fn brigadier(pid: i32) -> Option<&'static str> {
-    let exe = procs::exe(pid)?;
+    let exe = (procs::exe(pid).filter(|e| e.exists()))
+        .or_else(|| procs::args(pid)?.0.first().map(Into::into))?;
     let name = exe.file_stem().and_then(|n| n.to_str());
     ["brigadierd", "brigadier-host"]
         .into_iter()

@@ -13,7 +13,7 @@ import { SettingsRow } from "../components/settings-row";
 import { UsageBar } from "../components/usage-bar";
 import { Plus } from "../icons";
 import { readAgents, useAgents } from "../onboarding/api";
-import { useDaemon } from "../daemon";
+import { useLid as useDaemonLid } from "../daemon-hooks";
 import { lidHint, lidShown, seenSlept, setLid, setSetting, type Settings, useLid, useSettings } from "../settings/api";
 import { GENERAL_ROWS, useSave } from "../settings/general";
 import { SettingsSection } from "../settings/parts";
@@ -51,7 +51,7 @@ export function MacPane({ onSettings }: { onSettings: (route: string) => void })
 function LidRows({ settings }: { settings: Settings }) {
   const save = useSave();
   const lid = useLid();
-  const slept = useDaemon().lid?.slept;
+  const slept = useDaemonLid()?.slept;
   // Seen once the pane is left or its window closes, as Settings marks it; never while it's kept hidden.
   const { library } = useSidebar();
   const shown = useLibrary().pane === "mac" && library;

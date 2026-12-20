@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import { ask, type Row, setGitHandler, useOnline, useRow } from "../daemon";
-import { useSessionRows } from "../daemon-hooks";
+import { ask, type Row, setGitHandler, useOnline, useSteadyRow } from "../daemon";
+import { useRowsWord } from "../daemon-hooks";
 import { useHomeProject, useStart } from "../home/start";
 import type { ComposerRow } from "../session/composer";
 import { store } from "../onboarding/api";
@@ -243,9 +243,8 @@ export const pickRepo = (owner: string, repo: string) => repoPicks.set({ ...repo
 /** Follows `owner`'s checkout while it's on screen: a session's, or Home's project's [D1039]. */
 export function useGitWatch(owner: string | null): void {
   const daemon = useOnline();
-  // Its own row and the sessions' alone: a worker's tick elsewhere doesn't draw this again.
-  const row = useRow(owner !== null && owner !== HOME ? owner : undefined);
-  const sessions = useSessionRows();
+  // Its own row alone; `recent` only re-renders when the top-8 session ids actually change.
+  const row = useSteadyRow(owner !== null && owner !== HOME ? owner : undefined);
   const repo = useRepoPick(owner ?? "");
   const project = useHomeProject();
   // A Local or existing checkout is there once Rust has the session: no wait for its agent to start [D85].
@@ -268,7 +267,9 @@ export function useGitWatch(owner: string | null): void {
     else if (daemon && !target) ask({ op: "git_unwatch" }, () => {});
   }, [key, daemon, starting]);
   // The 8 most recent open sessions in a project are read ahead [D1307].
-  const recent = (sessions ?? []).filter((each) => each.project && !each.archived).sort((a, b) => b.updated - a.updated).slice(0, 8).map((each) => each.id).join(" ");
+  const recent = useRowsWord((all) =>
+    (all ?? []).filter((each) => !each.worker && each.project && !each.archived).sort((a, b) => b.updated - a.updated).slice(0, 8).map((each) => each.id).join(" "),
+  );
   useEffect(() => void (daemon && warm(recent.split(" ").filter(Boolean))), [daemon, recent]);
   const working = isWorking(row);
   // A turn's start or end changes Review's brief (its last run) even when no file changed [D1199].
