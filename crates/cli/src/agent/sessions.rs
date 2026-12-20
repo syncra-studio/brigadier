@@ -64,6 +64,7 @@ pub(super) fn sessions(
     rows.sort_by_key(|r| (rank(r), newest(r)));
     let more = rows.len().saturating_sub(limit as usize);
     rows.truncate(limit as usize);
+    let (root, _) = crate::workers::place(data, me);
     let list: Vec<Value> = (rows.iter())
         .map(|r| {
             // A first turn can call us before the daemon's next index pass.
@@ -72,6 +73,13 @@ pub(super) fn sessions(
             let mut s = json!({"id": r["id"], "title": r["title"], "agent": r["backend"], "model": r["model"],
             "state": state, "updated": r["updated"], "you": r["id"] == me, "worker": mine.get(str_of(r, "id")),
             "space": r["space"], "within": r["within"]});
+            // A worker of your family: its branch, its merge and the files it shares with a sibling.
+            let w = &r["worker"];
+            if w["root"] == root.as_str() {
+                for k in ["branch", "merge", "mergeNote", "overlaps"] {
+                    s[k] = w[k].clone();
+                }
+            }
             // Your own worker's outcome, the model it ran on and why, and its review [D23].
             if s["worker"].is_string() {
                 let w = &r["worker"];
@@ -200,6 +208,31 @@ fn line(s: &Value, spaces: &HashMap<&str, &str>) -> String {
     }
     if let Some(n) = s["now"].as_str() {
         line += &format!("    Now: {n}\n");
+    }
+    let merge = match (s["merge"].as_str(), s["mergeNote"].as_str()) {
+        (Some(m), Some(why)) => format!(", merge {m}: {why}"),
+        (Some(m), None) => format!(", merge {m}"),
+        _ => String::new(),
+    };
+    if let Some(b) = s["branch"].as_str() {
+        line += &format!("    Branch {b}{merge}\n");
+    }
+    let overlaps = s["overlaps"].as_array().map_or(&[][..], Vec::as_slice);
+    for o in overlaps.iter().take(5) {
+        let who: Vec<&str> = (o["workers"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        line += &format!(
+            "    Also changed by {}: {}\n",
+            who.join(", "),
+            str_of(o, "file")
+        );
+    }
+    if overlaps.len() > 5 {
+        line += &format!(
+            "    … {} more files changed by a sibling too\n",
+            overlaps.len() - 5
+        );
     }
     line
 }

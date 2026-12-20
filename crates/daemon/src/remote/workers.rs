@@ -1,5 +1,5 @@
 //! A session's team from the phone [phone-polish D66]: the desktop's strip actions on its workers
-//! (`workers <parent> stop [<wid>…]`, `workers <parent> pause|resume <wid>`) and a waiting peer
+//! (`workers <parent> stop [<wid>…]`, `pause|resume <wid>…`, `land|reset|retry <wid>`) and a waiting peer
 //! message sent now (`peers <session> send <mid>`). Each a tap, unsigned as a session's own Stop
 //! and Resume are; each named worker one the device lists under that parent, which the CLI checks
 //! again against its own records.
@@ -14,7 +14,10 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     match (a(0)?, a(2)?, args.len()) {
         // None named: the CLI stops those still working, as the strip's Stop all.
         ("workers", "stop", _) => args[3..].iter().try_for_each(|w| under(cx, w, lead)),
-        ("workers", "pause" | "resume", 4) => under(cx, a(3)?, lead),
+        ("workers", "pause" | "resume", 4..) => {
+            args[3..].iter().try_for_each(|w| under(cx, w, lead))
+        }
+        ("workers", "land" | "reset" | "retry", 4) => under(cx, a(3)?, lead),
         ("peers", "send", 4) => plain(a(3)?),
         _ => Err(REFUSED),
     }?;

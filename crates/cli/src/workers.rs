@@ -3,7 +3,8 @@
 //! fixed line. A start is reserved under its family's lock and made off the caller's turn, so it
 //! never blocks; the daemon's pass makes any reservation a restart cut short, under the same id
 //! [D54]. Its result is written by Rust when its task ends and goes to the parent once (`result`).
-//! A worker merges its own branch into its parent's with plain git; Brigadier has no merge [D3003].
+//! A worker commits on its own branch only; Rust merges it into its parent's once its review is
+//! over, one worker at a time per family (`merge`), and its row tells the files it touches (`overlap`).
 
 mod asks;
 pub(crate) mod brief;
@@ -11,6 +12,8 @@ mod busy;
 mod family;
 pub(crate) mod lead;
 mod make;
+mod merge;
+mod overlap;
 mod pause;
 mod result;
 mod review;
@@ -35,14 +38,14 @@ pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
 pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_now};
 pub use row::{holding, holds, row};
-pub use {make::start, pause::held, skill::still};
+pub use {make::start, pause::held, pause::run, skill::still};
 
-use crate::{arg, owner, queue};
+use crate::{owner, queue};
 use brigadier_core as core;
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -406,59 +409,6 @@ pub(crate) fn outcomes(data: &Path, wid: &str) -> Vec<Value> {
             .map(|o| (o.remove("kind"), o.remove("n"), o.remove("f")));
     }
     all
-}
-
-/// `workers <id> [--json]`: its family below it with each one's outcomes; `workers <id> stop
-/// [<wid>…]`: the user's Stop them, every running one when none is named [D3009, D3011];
-/// `workers <id> pause|resume <wid>`: the user's Pause and Resume [D3041].
-pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let id = arg(args, 1)?;
-    core::load(data, id)?;
-    if let Some(how @ ("pause" | "resume")) = args.get(2).map(String::as_str) {
-        let reply = pause::run(data, id, how, arg(args, 3)?);
-        return match reply["error"].as_str() {
-            Some(e) => Err(io::Error::other(e.to_string())),
-            None => Ok(reply),
-        };
-    }
-    if args.get(2).is_some_and(|a| a == "stop") {
-        let mine: HashSet<String> = below(data, id).into_iter().map(|r| r.wid).collect();
-        let named: Vec<String> = args[3..].to_vec();
-        let ids = if named.is_empty() {
-            working(data, id)
-        } else {
-            named
-        };
-        if let Some(other) = ids.iter().find(|w| !mine.contains(*w)) {
-            return Err(io::Error::other(format!("{other} isn't a worker of {id}")));
-        }
-        std::thread::scope(|scope| {
-            let stops: Vec<_> = ids
-                .iter()
-                .map(|w| scope.spawn(move || end(data, id, w, "user")))
-                .collect();
-            let results: Vec<_> = stops
-                .into_iter()
-                .map(|stop| {
-                    stop.join()
-                        .unwrap_or_else(|_| Err(io::Error::other("Couldn't stop a worker")))
-                })
-                .collect();
-            results.into_iter().collect::<io::Result<()>>()
-        })?;
-        if !ids.is_empty() {
-            ended(data, id, &ids, "user");
-        }
-        return Ok(json!({"ok": true, "ended": ids}));
-    }
-    let list: Vec<Value> = (below(data, id).into_iter())
-        .map(|r| {
-            let parent = link(data, &r.wid).map(|l| l.parent);
-            json!({"id": r.wid, "title": r.title, "parent": parent, "depth": r.depth, "state": r.state,
-                "error": r.error, "outcomes": outcomes(data, &r.wid)})
-        })
-        .collect();
-    Ok(json!({"ok": true, "workers": list}))
 }
 
 /// The daemon's pass: makes what a restart left reserved, then writes and delivers results.

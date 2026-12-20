@@ -303,12 +303,14 @@ fn running(card: &Value) -> bool {
 }
 
 /// The card: its rows by urgency (needs you, failed, working, just finished), each with its
-/// mark, at most `ROWS`, with the counts of all; and the turns that work or need you, `id:sent`.
+/// mark, at most `ROWS`, with the counts of all and of their workers; and the turns that work or need you, `id:sent`.
 fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (Vec<String>, Value) {
     let now_ms = now_s as f64 * 1000.0;
     let mut listed: Vec<(u8, f64, Value)> = vec![];
     let (mut working, mut needs) = (0, 0);
     let mut turns = vec![];
+    // Its workers across the chats shown, as each lead's row counts them (`workerCounts`).
+    let mut team: BTreeMap<String, u64> = BTreeMap::new();
     for (id, r) in rows {
         let shown = (r["archived"].is_null() || r["archived"] == false)
             && r["lifecycle"]["op"] != "delete"
@@ -321,6 +323,9 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (Vec<String>, Value) {
             .get()
             .and_then(|h| (h.row)(id))
             .unwrap_or_else(|| r.clone());
+        for (k, n) in r["workerCounts"].as_object().into_iter().flatten() {
+            *team.entry(k.clone()).or_default() += n.as_u64().unwrap_or(0);
+        }
         let mut finished = r["finished"].as_f64().unwrap_or(0.0);
         // A turn that failed while open has no end of its own: its last word stands in.
         if r["mark"] == "amber" && finished < r["sent"].as_f64().unwrap_or(0.0) {
@@ -383,7 +388,7 @@ fn card(rows: &BTreeMap<String, Value>, now_s: u64) -> (Vec<String>, Value) {
     };
     (
         turns,
-        json!({"state": state, "working": working, "needs": needs, "more": more, "rows": rows}),
+        json!({"state": state, "working": working, "needs": needs, "more": more, "rows": rows, "workers": team}),
     )
 }
 
