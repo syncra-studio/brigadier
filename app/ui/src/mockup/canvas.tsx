@@ -199,6 +199,8 @@ function Canvas({ active }: { active: boolean }) {
   const [dragging, setDragging] = useState(false);
   // The ancestors of the last pick, for a click to stay at the depth drilled into.
   const drilled = useRef<string[]>([]);
+  // The last press that picked: a second one on the same spot at once is a double click's, which goes deeper instead.
+  const pressed = useRef({ at: 0, x: 0, y: 0 });
   const fitted = useRef(false);
   const spaceRef = useRef(false);
   spaceRef.current = space;
@@ -383,7 +385,6 @@ function Canvas({ active }: { active: boolean }) {
     stopMomentum();
     if (pan || e.button === 1) return panFrom(e);
     const hit = frameAt(boardOf(session), e.clientX, e.clientY);
-    const how = e.shiftKey ? "add" : "replace";
     const deepest = e.metaKey || e.ctrlKey;
     if (tool === "comment") {
       if (!hit) return;
@@ -401,10 +402,14 @@ function Canvas({ active }: { active: boolean }) {
       pickEl(session, null, "drop");
       return;
     }
+    const was = pressed.current;
+    pressed.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (e.timeStamp - was.at < 500 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 5) return;
     void chainOf(session, hit).then((chain) => {
       const spot = deepest ? chain.at(-1) : clickPick(chain, drilled.current);
       drilled.current = spot ? chain.slice(0, chain.indexOf(spot) + 1).map((each) => each.selector) : [];
-      pickEl(session, chipOf(hit.frame, spot), how);
+      // Every click adds its chip; Shift keeps the others selected too.
+      pickEl(session, chipOf(hit.frame, spot), "add", e.shiftKey);
     });
   };
   const onDoubleClick = (e: React.MouseEvent) => {

@@ -1,20 +1,18 @@
 // Play: a frame's own live page fills the tab under the Browser tab's own slim toolbar: Back and the steps, the
-// direction where the address goes, the sizes and Pick; the minichat floats over it as on the canvas. Back, Escape or the dark stage round a Tablet or Phone
+// direction where the address goes and the sizes; the minichat floats over it as on the canvas. Back, Escape or the dark stage round a Tablet or Phone
 // page puts it back on the canvas at once. A frame whose page's server is gone has it started again, its picture meanwhile.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Banner } from "../browser/toolbar-parts";
-import { Button } from "../components/button";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Cursor, Desktop, Grid, Phone, Reload, Tablet } from "../icons";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Desktop, Grid, Phone, Reload, Tablet } from "../icons";
 import { wakePage } from "./acts";
-import { pickOnly, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
+import { setView, useBoard, useSession, useView, type Device } from "./board";
 import { put } from "./engine";
 import { canPlay, closePlay } from "./frame";
-import { chainAt, type Spot } from "./page";
 
 const DEVICES = [
   ["desktop", "Desktop", Desktop],
@@ -30,9 +28,6 @@ export function PlayLayer() {
   const gone = useView((view) => !!view.gone[play.frame]);
   const layer = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
-  const page = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<Spot | null>(null);
-  const [picks, setPicks] = useState(0);
   const change = (next: Partial<NonNullable<typeof play>>) => setView(session, (view) => ({ play: view.play && { ...view.play, ...next } }));
   // The frames to play, in the board's order: the arrows step through them, each on its own live page.
   const broken = useView((view) => view.broken);
@@ -61,14 +56,7 @@ export function PlayLayer() {
     setView(session, (view) => ({ reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
   };
   const device: Device = failed ? "desktop" : play.device;
-  const pick = play.pick && !failed;
-  useEffect(() => {
-    if (!play.pick) setPicks(0);
-    // A page that was clicked keeps the keyboard, and its Esc never comes here: picking takes it back.
-    else if (document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
-  }, [play.pick]);
-  // The played frame's box is set where this layer's page goes (theme's .play-spot): under the toolbar and the picking
-  // banner, whose height is told here.
+  // The played frame's box is set under the toolbar and its banner (theme's .play-spot), whose height is told here.
   useLayoutEffect(() => {
     const room = layer.current?.parentElement;
     const bar = head.current;
@@ -87,14 +75,11 @@ export function PlayLayer() {
       if ((e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]")) return;
       if (e.key === "Escape") {
         e.stopPropagation();
-        if (viewOf(session).play?.pick && !failed) change({ pick: false });
-        else closePlay(session);
+        closePlay(session);
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "r") {
         e.preventDefault();
         reload();
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey && !(e.target as Element).closest?.("input, textarea, [contenteditable]")) {
-        if (e.key === "h") change({ pick: false });
-        if (e.key === "v" && !failed) change({ pick: true });
         if (e.key === "ArrowLeft") step(-1);
         if (e.key === "ArrowRight") step(1);
       }
@@ -102,18 +87,11 @@ export function PlayLayer() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  // The deepest named thing under the pointer, from the page itself.
-  const pickAt = async (e: { clientX: number; clientY: number }) => {
-    const box = page.current?.getBoundingClientRect();
-    if (!box) return null;
-    const chain = await chainAt(session, play.frame, [e.clientX - box.left, e.clientY - box.top], true);
-    return chain.at(-1) ?? null;
-  };
   if (!f) return null;
   const many = frames.length > 1 && at >= 0;
-  // The page itself is the canvas's own frame, set in this place; only the toolbar and the pick layer are here.
+  // The page itself is the canvas's own frame, set in this place; only the toolbar is here.
   return (
-    <div ref={layer} className="play-layer pointer-events-none absolute inset-0 z-20">
+    <div ref={layer} className="pointer-events-none absolute inset-0 z-20">
       <div ref={head} className="pointer-events-auto ground-fill">
         <div className="flex h-panel-header shrink-0 items-center gap-1.5 border-b border-border px-2">
           <div className={CAPSULE}>
@@ -180,58 +158,8 @@ export function PlayLayer() {
               </TooltipIconButton>
             ))}
           </div>
-          <span className="flex shrink-0" title={failed || undefined}>
-            <TooltipIconButton
-              tooltip={pick ? "Stop picking" : "Pick elements for the chat"}
-              shortcut="V"
-              tip={!failed}
-              size="icon-md"
-              className={cx("rounded-capsule", pick && "bg-fill text-primary")}
-              pressed={pick}
-              disabled={!!failed}
-              onClick={() => change({ pick: !pick })}
-            >
-              <Cursor />
-            </TooltipIconButton>
-          </span>
         </div>
         {picture && <Banner text={failed ? `${failed}${f.shot ? " This is its saved picture." : ""}` : "Starting this page…"} />}
-        {pick && !picture && (
-          <Banner
-            text={
-              <>
-                Click an element in {f.name}. Each pick goes into the chat. <span className="text-muted-foreground">Esc stops.</span>
-              </>
-            }
-          >
-            <span className="text-sm text-muted-foreground tabular-nums">{picks === 1 ? "1 pick" : `${picks} picks`}</span>
-            <Button size="sm" onClick={() => change({ pick: false })}>
-              Done
-            </Button>
-          </Banner>
-        )}
-      </div>
-      <div ref={page} className="play-page">
-        {pick && (
-          <div
-            className="pointer-events-auto absolute inset-0 cursor-crosshair"
-            onPointerMove={(e) => void pickAt(e).then(setHover)}
-            onPointerLeave={() => setHover(null)}
-            onClick={(e) => {
-              // A picture has no elements: its page is still starting.
-              if (picture) return;
-              // A plain click swaps the pending chip; Shift adds one.
-              const how = e.shiftKey ? "add" : "replace";
-              setPicks((n) => (how === "add" ? n + 1 : Math.max(n, 1)));
-              void pickAt(e).then((hit) => pickOnly(session, hit ? { frame: f.id, name: hit.name, selector: hit.selector } : { frame: f.id, name: f.name, selector: "" }, how));
-            }}
-          />
-        )}
-        {pick && !picture && hover && (
-          <div className="board-place outline-hover" data-x={hover.rect[0]} data-y={hover.rect[1]} data-w={hover.rect[2]} data-h={hover.rect[3]}>
-            <span className="outline-size">{hover.name}</span>
-          </div>
-        )}
       </div>
     </div>
   );
