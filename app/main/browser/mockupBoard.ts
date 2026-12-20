@@ -21,15 +21,32 @@ const SCRIPT = `(async (ask) => {
   if (location.protocol === "chrome-error:") return { gone: true };
   const me = (globalThis[Symbol.for("brigadier.board")] ??= (() => {
     const kept = { page: Math.random().toString(36).slice(2), seq: 0, changes: [], wake: () => {} };
+    const elOf = (node) => node && (node.nodeType === 1 ? node : node.parentElement);
     const note = (node) => {
-      const el = node && (node.nodeType === 1 ? node : node.parentElement);
+      const el = elOf(node);
       if (!el || el === document.documentElement || el === document.body) return;
       kept.changes.push([++kept.seq, el]);
       if (kept.changes.length > 200) kept.changes.splice(0, 100);
       kept.wake();
     };
+    // Something that changes again within 1.5s is moving, not being edited (an animated logo, a clock, a spinner):
+    // it goes unheard until it has rested 5s. One batch of records is one change. The first second only learns what moves.
+    const born = performance.now();
+    const times = new WeakMap();
+    const edited = (el, now) => {
+      if (!el) return false;
+      const t = times.get(el) ?? { at: -Infinity, quiet: 0, ok: false };
+      if (t.at === now) return t.ok;
+      if (now - t.at < 1500) t.quiet = now + 5000;
+      t.at = now;
+      t.ok = now >= t.quiet && now - born >= 1000;
+      times.set(el, t);
+      return t.ok;
+    };
     new MutationObserver((records) => {
+      const now = performance.now();
       for (const record of records) {
+        if (!edited(elOf(record.target), now)) continue;
         if (record.type === "childList" && record.addedNodes.length) record.addedNodes.forEach(note);
         else note(record.target);
       }

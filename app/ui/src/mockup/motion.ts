@@ -41,6 +41,8 @@ type Followed = {
   lookedAt: number | null;
   at: number;
   changedAt: number;
+  /** When its drawer's hand last flew and flashed: once a flash is done, the next may start. */
+  shownAt: number;
 };
 
 /** Follows a session's board while its canvas shows; returns the stop. */
@@ -66,15 +68,20 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
       seen.lowest = Math.max(seen.lowest, Math.min(frame.h, y + h));
       seen.since = seen.since ? union(seen.since, { x, y, w, h }) : { x, y, w, h };
     }
-    if (!agent || !spots.length) return;
-    // The deepest last change is where the hand was; the rest flash with it.
-    const last = inside({ x: spots.at(-1)!.rect[0], y: spots.at(-1)!.rect[1], w: spots.at(-1)!.rect[2], h: spots.at(-1)!.rect[3] }, frame);
+    if (!agent || !spots.length || Date.now() - seen.shownAt < 900) return;
+    seen.shownAt = Date.now();
+    // The deepest last change is where the hand was; up to two more flash with it, none inside another.
+    const shown: Rect[] = [];
+    for (const { rect } of [...spots].reverse()) {
+      const [x, y, w, h] = rect;
+      if (shown.length < 3 && !shown.some((r) => x < r.x + r.w && r.x < x + w && y < r.y + r.h && r.y < y + h)) shown.push({ x, y, w, h });
+    }
+    const last = inside(shown[0], frame);
     const target = { x: frame.x + last.x, y: frame.y + last.y, w: last.w, h: last.h };
     const cursor = cursorOf(agent.id);
     const to = spot(target);
     void cursor.moveTo(Math.min(to.x, rightmost(frame)), to.y).then(() => cursor.squish());
-    for (const { rect } of spots.slice(-3)) {
-      const [x, y, w, h] = rect;
+    for (const { x, y, w, h } of shown) {
       const f = () => frameOf(frame.id) ?? frame;
       void flash(() => ({ x: f().x + x, y: f().y + y, w, h }), agent.color, "write", () => frameRect(f()));
     }
@@ -88,7 +95,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
     frames.get(frame.id)?.close?.();
     retry(frame.id);
     const was = frames.get(frame.id);
-    const seen: Followed = { url: frame.url, step: null, close: null, since: null, lowest: was?.lowest ?? 0, lookedAt: frame.lookedAt ?? null, at: frame.at, changedAt: 0 };
+    const seen: Followed = { url: frame.url, step: null, close: null, since: null, lowest: was?.lowest ?? 0, lookedAt: frame.lookedAt ?? null, at: frame.at, changedAt: 0, shownAt: was?.shownAt ?? 0 };
     frames.set(frame.id, seen);
     if (!frame.url) return;
     watchPage(
