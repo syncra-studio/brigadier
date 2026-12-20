@@ -2,11 +2,19 @@
 //! the tools [rev 3 §2.2].
 
 use brigadier_core as core;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::thread;
 
 /// A session's turn just ended: judged off the daemon's loop.
-pub fn turn_ended(data: &Path, id: &str) {
+pub fn turn_ended(
+    data: &Path,
+    row: &Value,
+    was: Option<&(Value, bool, Option<u64>)>,
+    looked: u64,
+) {
+    let id = row["id"].as_str().unwrap_or("");
+    brigadier::rename::auto::maybe(data, row, was, looked);
     let (data, id): (PathBuf, String) = (data.into(), id.into());
     thread::spawn(move || check(&data, &id));
 }
