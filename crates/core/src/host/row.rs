@@ -156,14 +156,22 @@ pub(super) fn checks_of(pr: &Value) -> ChecksRead {
     all.sort_by(|a, b| check_sort_key(b).cmp(&check_sort_key(a)));
     let mut seen = BTreeSet::new();
     all.retain(|c| seen.insert(format!("{}\0{}\0{}", c["name"], c["workflow"], c["event"])));
+    let known_active = all
+        .iter()
+        .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")));
     if has_next_page == Some(true) {
-        return ChecksRead::incomplete(
-            all,
-            "Only the first 100 checks were read; remaining checks weren't loaded.",
-        );
+        return ChecksRead {
+            items: if known_active { all } else { Vec::new() },
+            complete: false,
+            error: None,
+            problem: None,
+        };
     }
     if null_node || has_next_page.is_none() {
-        return ChecksRead::incomplete(all, "Some checks couldn't be read.");
+        return ChecksRead::incomplete(
+            if known_active { all } else { Vec::new() },
+            "Some checks couldn't be read.",
+        );
     }
     ChecksRead::ok(all)
 }
@@ -180,15 +188,7 @@ fn check_sort_key(c: &Value) -> (bool, Option<&str>, Option<&str>) {
 /// pending check is already known so partial passing rollups never appear ready.
 fn checks_of_opt(pr: &Value) -> Option<Vec<Value>> {
     let read = checks_of(pr);
-    if !read.complete
-        && !read
-            .items
-            .iter()
-            .any(|c| matches!(c["bucket"].as_str(), Some("fail" | "pending")))
-    {
-        return None;
-    }
-    Some(read.items)
+    (read.complete || !read.items.is_empty()).then_some(read.items)
 }
 
 /// gh's bucket for a check's state or conclusion.
