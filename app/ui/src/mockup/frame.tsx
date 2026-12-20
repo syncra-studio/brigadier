@@ -9,11 +9,13 @@ import { Check, Play, Reload, Warning, X } from "../icons";
 import { act } from "./acts";
 import { stageEl } from "./engine";
 import { agentOf, frameTag } from "../../../shared/board";
-import { pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
+import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
 import { findIn, loadedPage, onReload, pageName, seenRect } from "./page";
 
 /** Plays a frame: the canvas morphs it into the play layer. */
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false, key: 0 }, playChat: "circle" });
+/** Whether a frame can be played right now: same eligibility as Play, excluding dimmed frames. */
+export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) => !dimmed(board, frame.id) && !!(frame.url || frame.shot) && !broken[frame.id];
 
 /** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
@@ -66,14 +68,16 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   );
 }
 
-export const FrameView = memo(function FrameView({ id }: { id: string }) {
+export const FrameView = memo(function FrameView({ id, handOpen = false }: { id: string; handOpen?: boolean }) {
   const session = useSession();
   const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
   const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
-  const picked = useBoard((board) => board?.picked ?? null);
+  const dim = useBoard((board) => dimmed(board, id));
+  const broken = useView((view) => !!view.broken[id]);
   const reload = useView((view) => view.reloads[id] ?? 0);
   if (!f) return null;
   const built = f.kind === "built";
+  const playable = !dim && !!(f.url || f.shot) && !broken;
   return (
     <div
       data-frame={id}
@@ -82,10 +86,10 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       data-w={f.w}
       data-h={f.h}
       data-group-color={color}
-      className={cx("frame-wrap", built && "frame-slide", picked && id !== picked && !built && "frame-dim")}
+      className={cx("frame-wrap", built && "frame-slide", dim && "frame-dim")}
     >
-      <FrameLabel frame={f} />
-      <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle")}>
+      <FrameLabel frame={f} handOpen={handOpen} playable={playable} />
+      <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", handOpen && playable && "cursor-pointer")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
       {f.state === "failed" && (
@@ -94,7 +98,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
             <Warning className="size-5 text-destructive" />
             <div className="text-sm font-medium">This direction stopped halfway</div>
             <div className="text-xs text-quiet-foreground">The model stopped answering. What's drawn so far stays.</div>
-            <Button size="sm" variant="secondary" onClick={() => act(session, { verb: "retry", frame: id })}>
+            <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
               <Reload />
               Retry
             </Button>
@@ -106,20 +110,35 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
   );
 });
 
-function FrameLabel({ frame: f }: { frame: BoardFrame }) {
+function FrameLabel({ frame: f, handOpen, playable }: { frame: BoardFrame; handOpen: boolean; playable: boolean }) {
   const session = useSession();
+  const tool = useView((view) => view.tool);
   const picked = useBoard((board) => board?.picked ?? null);
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
   const broken = useView((view) => !!view.broken[f.id]);
   const built = f.kind === "built";
   return (
-    <div className="frame-label" onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      className="frame-label"
+      onPointerDown={(e) => {
+        if (tool !== "hand" || !(e.target as Element).closest("[data-frame-title]")) e.stopPropagation();
+      }}
+    >
       <div className="frame-row">
         <button
-          className={cx("frame-name", selected && "text-ring")}
-          onClick={(e) => pickEl(session, wholeFrame(f), e.shiftKey ? "add" : "replace")}
-          onDoubleClick={() => openPlay(session, f.id)}
+          data-frame-title={f.id}
+          className={cx("frame-name cursor-pointer", selected && "text-ring")}
+          onClick={(e) => {
+            if (tool === "hand") {
+              if (e.detail === 0 && handOpen && playable) openPlay(session, f.id);
+              return;
+            }
+            pickEl(session, wholeFrame(f), e.shiftKey ? "add" : "replace");
+          }}
+          onDoubleClick={() => {
+            if (tool !== "hand" && playable) openPlay(session, f.id);
+          }}
         >
           {f.name}
         </button>
@@ -140,13 +159,13 @@ function FrameLabel({ frame: f }: { frame: BoardFrame }) {
         )}
         <span className="flex-1" />
         {(f.url || f.shot) && !broken && (
-          <button className="frame-btn frame-play" aria-label={`Play ${f.name}`} onClick={() => openPlay(session, f.id)}>
+          <button className="frame-btn frame-play cursor-pointer" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
             <Play className="size-3" />
             <span className="frame-word">Play</span>
           </button>
         )}
         {!built && f.state === "ready" && !picked && !broken && (
-          <button className="frame-btn frame-build" onClick={() => act(session, { verb: "build", frame: f.id })}>
+          <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
             Build this
           </button>
         )}
@@ -236,7 +255,7 @@ function FindingPin({ pin }: { pin: BoardPin }) {
   return (
     <Anchor x={pin.x} y={pin.y}>
       <button
-        className={cx("comment-pin review-pin", pin.state === "done" && "pin-done", pin.state === "kept" && "pin-kept", pin.state === "working" && "pin-working")}
+        className={cx("comment-pin review-pin cursor-pointer", pin.state === "done" && "pin-done", pin.state === "kept" && "pin-kept", pin.state === "working" && "pin-working")}
         onClick={() => setView(session, { compare: open ? null : pin.n })}
       >
         {pin.state === "done" ? <Check className="size-3" /> : pin.n}
@@ -274,7 +293,7 @@ function Compare({ pin }: { pin: BoardPin }) {
     <div className="pin-pop compare-pop border border-popover-edge bg-popover">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 text-sm">{pin.text}</span>
-        <button className="text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>
+        <button className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>
           <X className="size-3.5" />
         </button>
       </div>
