@@ -5,7 +5,7 @@ mod attach;
 
 #[allow(unused_imports)]
 pub(super) use self::attach::attached;
-pub(super) use self::attach::attached_for;
+pub(super) use self::attach::{attached_for, resolved_attached};
 use super::view::{keep, read_kept};
 use super::{GH_SECS, Kind, Pr, err, failed, gh, setup};
 use crate::git::branch;

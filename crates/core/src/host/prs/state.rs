@@ -53,8 +53,9 @@ pub(in super::super) fn same_scope(kept: &Value, repo: &Repo, chat: bool) -> boo
     })
 }
 
-/// Normalizes a PR key for `repo`'s host and repository; drops invalid or cross-host keys.
-pub(in super::super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -> Option<Key> {
+/// Normalizes an already host-scoped PR key (`None` or `<repo-path>`) for `repo` without
+/// re-parsing dotted first path segments (such as GitLab groups) as hostnames.
+pub(in super::super) fn scoped_key((other, n): Key, repo: &Repo, chat: bool) -> Option<Key> {
     if n == 0 {
         return None;
     }
@@ -62,18 +63,10 @@ pub(in super::super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -
         None if chat => None,
         None => Some((None, n)),
         Some(r) => {
-            let r = r.trim().to_ascii_lowercase();
-            let path = if hosted_slug(&r) {
-                let (host, path) = r.split_once('/')?;
-                if !host.eq_ignore_ascii_case(&repo.host) {
-                    return None;
-                }
-                path.to_string()
-            } else if slug(&r) {
-                r
-            } else {
+            let path = r.trim().to_ascii_lowercase();
+            if !slug(&path) {
                 return None;
-            };
+            }
             if !chat && path.eq_ignore_ascii_case(&repo.path) {
                 Some((None, n))
             } else {
@@ -81,6 +74,26 @@ pub(in super::super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -
             }
         }
     }
+}
+
+/// Normalizes a PR key for `repo`'s host and repository; drops invalid or cross-host keys.
+pub(in super::super) fn key_for_repo((other, n): Key, repo: &Repo, chat: bool) -> Option<Key> {
+    let other = match other {
+        None => None,
+        Some(r) => {
+            let r = r.trim().to_ascii_lowercase();
+            if hosted_slug(&r) {
+                let (host, path) = r.split_once('/')?;
+                if !host.eq_ignore_ascii_case(&repo.host) {
+                    return None;
+                }
+                Some(path.to_string())
+            } else {
+                Some(r)
+            }
+        }
+    };
+    scoped_key((other, n), repo, chat)
 }
 
 /// Extracts `row`'s normalized key under `repo`, rejecting cross-host rows and stale own-repo rows

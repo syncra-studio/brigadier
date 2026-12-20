@@ -75,6 +75,45 @@ pub(in super::super) fn attached(dir: &Path) -> Vec<Key> {
     serde_json::from_value(read_kept(dir.join("attached.json"))).unwrap_or_default()
 }
 
+/// Attached PRs resolved to lowercase `host/path` keys; confidently resolved legacy keys are
+/// upgraded on disk once while unresolved legacy keys are preserved untouched.
+pub(in super::super) fn resolved_attached(dir: &Path, kept: &Value) -> Vec<Key> {
+    let all = attached(dir);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    let mut upgraded: Vec<Key> = Vec::with_capacity(all.len());
+    let mut changed = false;
+    let mut resolved = Vec::new();
+    let has_full = |list: &[Key], full: &str, num: u64| {
+        list.iter().any(|(r, n)| {
+            *n == num
+                && r.as_deref()
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case(full))
+        })
+    };
+    for (i, k) in all.iter().enumerate() {
+        let is_full = k.0.as_deref().is_some_and(|s| hosted_slug(s.trim()));
+        if let Some(full) = resolve_attached(k, kept) {
+            if is_full {
+                upgraded.push(k.clone());
+            } else {
+                changed = true;
+                if !has_full(&upgraded, &full, k.1) && !has_full(&all[i + 1..], &full, k.1) {
+                    upgraded.push((Some(full.clone()), k.1));
+                }
+            }
+            resolved.push((Some(full), k.1));
+        } else {
+            upgraded.push(k.clone());
+        }
+    }
+    if changed {
+        keep(&dir.join("attached.json"), &json!(upgraded));
+    }
+    resolved
+}
+
 /// Attached PRs scoped to `repo`; legacy keys resolve only from kept `prs.json` evidence.
 pub(in super::super) fn attached_for(
     dir: &Path,
@@ -82,12 +121,8 @@ pub(in super::super) fn attached_for(
     chat: bool,
     kept: &Value,
 ) -> Vec<Key> {
-    scope_attached(&attached(dir), repo, chat, kept)
-}
-
-fn scope_attached(all: &[Key], repo: &Repo, chat: bool, kept: &Value) -> Vec<Key> {
-    all.iter()
-        .filter_map(|k| resolve_attached(k, kept).map(|full| (Some(full), k.1)))
+    resolved_attached(dir, kept)
+        .into_iter()
         .filter_map(|k| key_for_repo(k, repo, chat))
         .collect()
 }
@@ -123,15 +158,24 @@ fn resolve_attached((other, n): &Key, kept: &Value) -> Option<String> {
             continue;
         }
         match want {
-            None if !row["repo"].is_null() => return None,
-            Some(p)
+            None => {
+                if !row["repo"].is_null() {
+                    continue;
+                }
+                if let Some(s) = scope.as_ref()
+                    && (s.path.is_empty() || !full.eq_ignore_ascii_case(&s.key()))
+                {
+                    continue;
+                }
+            }
+            Some(p) => {
                 if !full
                     .split_once('/')
-                    .is_some_and(|(_, rp)| rp.eq_ignore_ascii_case(p)) =>
-            {
-                continue;
+                    .is_some_and(|(_, rp)| rp.eq_ignore_ascii_case(p))
+                {
+                    continue;
+                }
             }
-            _ => {}
         }
         if found
             .as_ref()

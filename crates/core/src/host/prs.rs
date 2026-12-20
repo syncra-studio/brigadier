@@ -15,7 +15,7 @@ use self::keep::{
     clear_dir_caches, is_recent_closed, note_closed_state, record_started, take_started,
 };
 use self::state::{dedup_key, scope_key};
-pub(super) use self::state::{key_for_repo, row_key_for_repo, row_ref, same_scope};
+pub(super) use self::state::{key_for_repo, row_key_for_repo, row_ref, same_scope, scoped_key};
 use super::cache::waits;
 pub(super) use super::row::checks_of;
 use super::touched::touched;
@@ -54,7 +54,7 @@ impl Pr {
         }
         let was = kept(&self.dir);
         let found = self.touched();
-        let attached = super::create::attached_for(&self.dir, repo, self.chat(), &was);
+        let attached = super::create::resolved_attached(&self.dir, &was);
         if !self.has_watch_work(&was, repo, &found, &attached) && !self.is_published() {
             return self.sync_moved_head(&was, repo);
         }
@@ -139,7 +139,7 @@ impl Pr {
             .chain(
                 found
                     .into_iter()
-                    .filter_map(|k| key_for_repo(k, repo, self.chat())),
+                    .filter_map(|k| scoped_key(k, repo, self.chat())),
             )
             .chain(super::create::attached_for(
                 &self.dir,
@@ -384,6 +384,9 @@ impl Pr {
             },
             _ => self.read_for(repo, self.touched()),
         };
+        if read.is_err() {
+            let _ = super::create::resolved_attached(&self.dir, &kept(&self.dir));
+        }
         let listed = read.is_ok();
         let kept = self.keep_at(read, started, false);
         listed.then(|| kept["prs"].clone())

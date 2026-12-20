@@ -2,7 +2,7 @@
 
 mod checks;
 
-use super::prs::{Key, kept, key_for_repo, mark, row_key_for_repo, same_scope, sort};
+use super::prs::{Key, kept, mark, row_key_for_repo, same_scope, scoped_key, sort};
 use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo, cache, failed, setup, tool};
 use crate::adapters::{encode, iso_ms};
@@ -269,11 +269,7 @@ pub(super) fn read_branch_and_touched(
         .iter()
         .filter(|(_, p)| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
         .map(|(k, _)| k.clone())
-        .chain(
-            found
-                .into_iter()
-                .filter_map(|k| key_for_repo(k, repo, chat)),
-        )
+        .chain(found.into_iter().filter_map(|k| scoped_key(k, repo, chat)))
         .chain(super::create::attached_for(&pr.dir, repo, chat, &old))
         .collect();
     let merged_was = |k: &Key| {
