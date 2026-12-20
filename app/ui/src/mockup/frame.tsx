@@ -204,7 +204,7 @@ const CommentPin = ({ pin }: { pin: BoardPin }) => (
 function usePopSide() {
   const pop = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const edge = stageEl()?.getBoundingClientRect().right ?? Infinity;
+    const edge = stageEl()?.getBoundingClientRect().right ?? innerWidth;
     pop.current?.toggleAttribute("data-left", pop.current.getBoundingClientRect().right > edge);
   }, []);
   return pop;
