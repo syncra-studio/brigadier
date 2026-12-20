@@ -45,6 +45,8 @@ export function useCardKeys(enabled: boolean, keys: { enter?: () => void; escape
     const enter = matches(event, "allow");
     if (!enter && !(matches(event, "decline") && keys.escape)) return;
     if (event.defaultPrevented || event.repeat) return;
+    // The Chat tab's copy, behind the board whose minichat shows the same card.
+    if (within?.current?.closest("[inert]")) return;
     const target = event.target instanceof Element ? event.target : null;
     if (inField(target)) return;
     // The find bar's own keys: its Esc closes it (thread/find-bar.tsx).

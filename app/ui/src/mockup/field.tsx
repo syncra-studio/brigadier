@@ -30,7 +30,7 @@ import {
   type SerializedLexicalNode,
   type Spread,
 } from "lexical";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from "react";
 
 import type { BoardPart as Part } from "../../../shared/mockup";
 import { onPick, pickEl, setView, useSession, type Chip } from "./board";
@@ -163,6 +163,8 @@ function Picks({ ref, onChange, onSubmit }: { ref: Ref<FieldHandle>; onChange: (
   const pending = useRef<NodeKey | null>(null);
   const caret = useRef<RangeSelection | null>(null);
   const focus = () => setTimeout(() => editor.focus(), 0);
+  const changed = useEffectEvent(onChange);
+  const submit = useEffectEvent(onSubmit);
 
   useImperativeHandle(ref, () => ({
     parts: () => editor.read($read),
@@ -206,14 +208,14 @@ function Picks({ ref, onChange, onSubmit }: { ref: Ref<FieldHandle>; onChange: (
             const selection = $getSelection();
             if ($isRangeSelection(selection)) caret.current = selection.clone();
           });
-          if (dirtyElements.size || dirtyLeaves.size) onChange(editorState.read($read));
+          if (dirtyElements.size || dirtyLeaves.size) changed(editorState.read($read));
         }),
         editor.registerCommand(
           KEY_ENTER_COMMAND,
           (event) => {
             if (!event || event.shiftKey || event.isComposing) return false;
             event.preventDefault();
-            onSubmit();
+            submit();
             return true;
           },
           COMMAND_PRIORITY_HIGH,
