@@ -87,6 +87,7 @@ export function useSpaceSwipe(
     trackAnim.current = run;
     sliding(true);
     run.onfinish = () => trackAnim.current === run && sliding(false);
+    return run;
   };
   const pullBand = (damped: number) => {
     const el = band.current;
@@ -284,11 +285,14 @@ export function useSpaceSwipe(
         target = clamp(Math.round(gesture.p), 0, maxP);
       }
       target = clamp(target, gesture.lo, gesture.hi);
-      springTrack(gesture.p, target, SPRINGS.swipe);
+      const slide = springTrack(gesture.p, target, SPRINGS.swipe);
       settleTint(gesture, target, SPRINGS.swipe);
       if (target !== cur.at) {
         settledBySwipe.current = cur.spaceIds[target] ?? null;
-        cur.go(target);
+        // The space's own render waits till the slide runs by itself: begun in one frame, the render holds the slide back.
+        const land = () => cur.go(target);
+        if (slide) void slide.ready.then(land, land);
+        else land();
       }
     },
     cancel: () => {
@@ -336,7 +340,7 @@ export function useSpaceSwipe(
     if (!mounted.current) {
       mounted.current = true;
       [prevSpaceId.current, prevAt.current] = [spaceId, at];
-      return springTrack(at, at, null);
+      return void springTrack(at, at, null);
     }
     if (settledBySwipe.current === spaceId && prevAt.current !== at) {
       settledBySwipe.current = null;
