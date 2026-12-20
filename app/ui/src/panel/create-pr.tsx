@@ -66,7 +66,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         setTitle("");
         setMessage("");
         setNote(null);
-        showToast(`Created PR #${reply.number} for ${newName || branch}`, { actions: [{ label: "Open PR in browser", run: () => openLink(String(reply.url), { session: owner }) }] });
+        showToast(`Created PR #${reply.number} for ${newName || branch}`, { actions: [{ label: "Open PR in browser", run: () => openLink(String(reply.url), { session: owner, inApp: true }) }] });
       })
       .catch((cause) => (setError(errorText(cause)), setConfirming(false), lease && setRebased(null)))
       .finally(() => setBusy(null));
@@ -95,7 +95,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         )}
         {confirming && rebased ? null : exists ? (
           <DialogFooter>
-            <Button onClick={() => (openLink(exists, { session: owner }), onOpenChange(false))}>Open PR in browser</Button>
+            <Button onClick={() => (openLink(exists, { session: owner, inApp: true }), onOpenChange(false))}>Open PR in browser</Button>
           </DialogFooter>
         ) : (
           <>
@@ -246,6 +246,6 @@ export function runPrCommand(id: string): boolean {
   const { open, remote: _, ...ask } = at;
   if (id === "pr-create" || id === "pr-draft") openPrDialog({ kind: "create", ...ask, draft: id === "pr-draft" });
   else if (open && id === "pr-merge") mergePr(at.owner, open.repo ? `${open.repo}#${open.number}` : String(open.number), open.url ? pastedRef(open.url) : null);
-  else if (open?.url && id === "pr-open") openLink(open.url, { session: at.owner });
+  else if (open?.url && id === "pr-open") openLink(open.url, { session: at.owner, inApp: true });
   return true;
 }

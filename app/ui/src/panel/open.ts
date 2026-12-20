@@ -1,3 +1,4 @@
+import { openLink, swapped } from "../browser/links";
 import { store } from "../onboarding/api";
 import type { ReviewScope } from "../review/types";
 import { openTab } from "../shell/tab-store";
@@ -16,8 +17,9 @@ export function openReview(owner: string, path?: string, night?: ReviewScope): v
   openTab(owner, "review", path);
 }
 
-/** A PR's page on its host, in `owner`'s browser tab. */
-export const openPr = (owner: string, pr: { url?: string | null }) => void (pr.url && /^https?:\/\//i.test(pr.url) && openTab(owner, "browser", pr.url));
+/** A PR's page on its host, in `owner`'s browser tab by default (Shift to Peek, ⌘/Ctrl to system browser). */
+export const openPr = (owner: string, pr: { url?: string | null }) =>
+  void (pr.url && openLink(pr.url, { session: owner, inApp: true, swap: window.event instanceof MouseEvent && swapped(window.event) }));
 
 /** `owner`'s Background history: everything that ran in its background [D200]. */
 export const openBackgroundHistory = (owner: string) => openTab(owner, "background");

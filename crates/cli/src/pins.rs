@@ -161,43 +161,105 @@ fn defaults() -> Saved {
     }
 }
 
-fn read(data: &Path) -> io::Result<Saved> {
+struct Loaded {
+    saved: Saved,
+    /// Valid legacy PR pins whose host or checkout could not be resolved on this read; kept on disk
+    /// for retry without being emitted to the UI until they resolve into `Pin::Web`.
+    pending: Vec<Value>,
+}
+
+enum PinMigration {
+    Keep(Value),
+    Pending(Value),
+    Drop,
+}
+
+fn read(data: &Path) -> io::Result<Loaded> {
     let path = data.join("pins.json");
     match fs::read(&path) {
         Ok(bytes) => {
             let Ok(kept) = serde_json::from_slice::<Kept>(&bytes) else {
-                return Ok(defaults());
+                return Ok(Loaded {
+                    saved: defaults(),
+                    pending: Vec::new(),
+                });
             };
             let live = live_folders(data);
-            let pins = kept
-                .pins
-                .into_iter()
-                .filter_map(|p| validate(serde_json::from_value(pull_to_page(data, p)?).ok()?).ok())
-                .filter(|p| !matches!(p, Pin::Folder { folder, .. } if !live.contains(folder)))
-                .collect();
-            Ok(Saved {
-                rev: kept.rev,
-                pins,
+            let mut pins: Vec<Pin> = Vec::new();
+            let mut pending = Vec::new();
+            for raw in kept.pins {
+                match pull_to_page(data, raw) {
+                    PinMigration::Keep(val) => {
+                        let Some(pin) = serde_json::from_value(val)
+                            .ok()
+                            .and_then(|p| validate(p).ok())
+                        else {
+                            continue;
+                        };
+                        if matches!(&pin, Pin::Folder { folder, .. } if !live.contains(folder)) {
+                            continue;
+                        }
+                        if !pins
+                            .iter()
+                            .any(|each| each.id() == pin.id() || each.same_place(&pin))
+                        {
+                            pins.push(pin);
+                        }
+                    }
+                    PinMigration::Pending(val) => pending.push(val),
+                    PinMigration::Drop => {}
+                }
+            }
+            Ok(Loaded {
+                saved: Saved {
+                    rev: kept.rev,
+                    pins,
+                },
+                pending,
             })
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(defaults()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Loaded {
+            saved: defaults(),
+            pending: Vec::new(),
+        }),
         Err(e) => Err(e),
     }
 }
 
-/// A pin saved on a pull request, when Brigadier had its own view of one: its host's page now, or
-/// None where nothing can place it any more. Any other is as it was.
-fn pull_to_page(data: &Path, pin: Value) -> Option<Value> {
+/// A pin saved on a pull request, when Brigadier had its own view of one: its host's page now,
+/// kept pending on disk when its host or checkout is unavailable, or dropped if invalid.
+fn pull_to_page(data: &Path, pin: Value) -> PinMigration {
     let said = |key: &str| pin[key].as_str().filter(|s| !s.is_empty());
     let (id, target) = match (said("kind"), said("tabKind")) {
-        (Some("pr"), _) => (None, said("ref")),
-        (Some("tab"), Some("pr")) => (said("owner").or(said("project")), said("target")),
-        _ => return Some(pin),
+        (Some("pr"), _) => {
+            if said("id").is_none_or(|id| check_pin_id(id).is_err()) {
+                return PinMigration::Drop;
+            }
+            (None, said("ref"))
+        }
+        (Some("tab"), Some("pr")) => {
+            let bad_id = said("id").is_none_or(|id| check_pin_id(id).is_err());
+            let bad_owner = said("owner").is_some_and(|o| core::check_id(o).is_err());
+            let bad_project = said("project").is_some_and(|p| core::check_id(p).is_err());
+            if bad_id || bad_owner || bad_project {
+                return PinMigration::Drop;
+            }
+            (said("owner").or(said("project")), said("target"))
+        }
+        _ => return PinMigration::Keep(pin),
     };
-    let url = crate::host::link::link(data, id.unwrap_or(core::host::REVIEW), target?)?;
-    Some(
-        json!({"kind": "web", "id": pin["id"], "url": url, "label": pin["label"].as_str().unwrap_or_default()}),
-    )
+    let Some(target) = target.filter(|t| crate::host::link::valid_target(t)) else {
+        return PinMigration::Drop;
+    };
+    let Some(url) = crate::host::link::link(data, id.unwrap_or(core::host::REVIEW), target) else {
+        return PinMigration::Pending(pin);
+    };
+    PinMigration::Keep(json!({
+        "kind": "web",
+        "id": pin["id"],
+        "url": url,
+        "label": pin["label"].as_str().unwrap_or_default()
+    }))
 }
 
 /// The live folders' ids: only those are favorites, a plain folder staying in its list.
@@ -213,9 +275,17 @@ fn live_folders(data: &Path) -> Vec<String> {
     )
 }
 
-fn save(data: &Path, saved: &Saved) -> io::Result<()> {
+fn save(data: &Path, loaded: &Loaded) -> io::Result<()> {
     fs::create_dir_all(data)?;
-    core::write_atomic(&data.join("pins.json"), &serde_json::to_vec_pretty(saved)?)
+    let mut pins: Vec<Value> = loaded
+        .saved
+        .pins
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<_, _>>()?;
+    pins.extend(loaded.pending.iter().cloned());
+    let bytes = serde_json::to_vec_pretty(&json!({"rev": loaded.saved.rev, "pins": pins}))?;
+    core::write_atomic(&data.join("pins.json"), &bytes)
 }
 
 fn reply(saved: &Saved) -> Value {
@@ -231,21 +301,33 @@ pub(crate) fn drop_note(data: &Path, note: &str) -> io::Result<()> {
 
 /// A deleted session's pins go with it: its own and its tabs'.
 pub(crate) fn drop_session(data: &Path, session: &str) -> io::Result<()> {
-    drop_where(data, |each| match each {
-        Pin::Session { session: id, .. } | Pin::Tab { owner: id, .. } => id == session,
-        _ => false,
-    })
+    drop_matching(
+        data,
+        |each| match each {
+            Pin::Session { session: id, .. } | Pin::Tab { owner: id, .. } => id == session,
+            _ => false,
+        },
+        |raw| raw["kind"] == "tab" && raw["owner"].as_str() == Some(session),
+    )
 }
 
 /// A removed project's pins go with it: its notes' and its Home tabs'.
 pub(crate) fn drop_project(data: &Path, project: &str) -> io::Result<()> {
-    drop_where(data, |each| match each {
-        Pin::Note { project: id, .. } => id == project,
-        Pin::Tab {
-            owner, project: id, ..
-        } => owner.is_empty() && id == project,
-        _ => false,
-    })
+    drop_matching(
+        data,
+        |each| match each {
+            Pin::Note { project: id, .. } => id == project,
+            Pin::Tab {
+                owner, project: id, ..
+            } => owner.is_empty() && id == project,
+            _ => false,
+        },
+        |raw| {
+            raw["kind"] == "tab"
+                && raw["owner"].as_str().unwrap_or("").is_empty()
+                && raw["project"].as_str() == Some(project)
+        },
+    )
 }
 
 pub(crate) fn drop_device(data: &Path, device: &str) -> io::Result<()> {
@@ -256,23 +338,36 @@ pub(crate) fn drop_device(data: &Path, device: &str) -> io::Result<()> {
 }
 
 pub(crate) fn drop_where(data: &Path, gone: impl Fn(&Pin) -> bool) -> io::Result<()> {
+    drop_matching(data, gone, |_| false)
+}
+
+fn drop_matching(
+    data: &Path,
+    gone: impl Fn(&Pin) -> bool,
+    gone_pending: impl Fn(&Value) -> bool,
+) -> io::Result<()> {
     let _lock = projects::lock(data, "pins.lock")?;
-    let mut saved = read(data)?;
-    let before = saved.pins.len();
-    saved.pins.retain(|each| !gone(each));
-    if saved.pins.len() != before {
-        saved.rev += 1;
-        save(data, &saved)?;
+    let mut loaded = read(data)?;
+    let before = loaded.saved.pins.len();
+    let pending_before = loaded.pending.len();
+    loaded.saved.pins.retain(|each| !gone(each));
+    loaded.pending.retain(|each| !gone_pending(each));
+    if loaded.saved.pins.len() != before || loaded.pending.len() != pending_before {
+        if loaded.saved.pins.len() != before {
+            loaded.saved.rev += 1;
+        }
+        save(data, &loaded)?;
     }
     Ok(())
 }
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args.len() == 1 {
-        return Ok(reply(&read(data)?));
+        return Ok(reply(&read(data)?.saved));
     }
     let _lock = projects::lock(data, "pins.lock")?;
-    let mut saved = read(data)?;
+    let mut loaded = read(data)?;
+    let saved = &mut loaded.saved;
     match args[1].as_str() {
         "add" => {
             let raw: Pin = serde_json::from_str(arg(args, 2)?)
@@ -329,6 +424,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let id = arg(args, 2)?;
             check_pin_id(id)?;
             saved.pins.retain(|each| each.id() != id);
+            loaded
+                .pending
+                .retain(|each| each["id"].as_str() != Some(id));
         }
         "order" => {
             let ids = &args[2..];
@@ -341,7 +439,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             return Err(io::Error::other(format!("unknown pins command {other:?}")));
         }
     }
-    saved.rev += 1;
-    save(data, &saved)?;
-    Ok(reply(&saved))
+    loaded.saved.rev += 1;
+    save(data, &loaded)?;
+    Ok(reply(&loaded.saved))
 }

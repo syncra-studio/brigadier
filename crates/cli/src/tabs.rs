@@ -115,6 +115,9 @@ struct Tabs {
     /// The file tab the last change asked to show its line: the app scrolls there, again too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reveal: Option<String>,
+    /// Valid legacy `pr` tabs whose host or checkout was unavailable on read; kept on disk for retry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deferred_prs: Vec<pulls::DeferredPr>,
 }
 
 impl Tabs {

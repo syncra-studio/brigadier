@@ -225,7 +225,7 @@ function PrRef({ pr }: { pr: Pr }) {
   const { Icon, tint } = PR_LOOK[state];
   const ref = pr.url && pastedRef(pr.url);
   const link = (
-    <button type="button" data-slot="composer-chip" title={ref ? undefined : `${pr.title} · ${STATE_WORDS[state]}`} onClick={(event) => pr.url && openLink(pr.url, { swap: swapped(event) })} className="inline cursor-pointer rounded-xs text-link focus-visible:focus-ring">
+    <button type="button" data-slot="composer-chip" title={ref ? undefined : `${pr.title} · ${STATE_WORDS[state]}`} onClick={(event) => pr.url && openLink(pr.url, { swap: swapped(event), inApp: true })} className="inline cursor-pointer rounded-xs text-link focus-visible:focus-ring">
       <Icon className={`mr-0.5 inline-block size-icon-sm align-icon ${tint}`} />#{pr.number}
     </button>
   );

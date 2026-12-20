@@ -6,6 +6,11 @@ use brigadier_core::host::{self, Repo};
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// Whether `target` is a valid legacy pull request target (`n`, `owner/name#n`, `host/path#n`, or `list`).
+pub(crate) fn valid_target(target: &str) -> bool {
+    target == "list" || host::pr_ref(target).is_some()
+}
+
 /// The page of `target` as `id`'s tab named it: `n`, `owner/name#n` on the same server or
 /// `host/owner/name#n`; `list`, its repository's pull requests. None when nothing says where.
 pub(crate) fn link(data: &Path, id: &str, target: &str) -> Option<String> {
@@ -37,14 +42,14 @@ pub(crate) fn link(data: &Path, id: &str, target: &str) -> Option<String> {
             (Some(own), at)
         }
     };
+    // An unknown server returns None so we never drop the PR number into a bare repository URL.
+    let repo = repo?;
     let n = pr.map(|(_, n)| n.to_string()).unwrap_or_default();
-    let page = match repo.as_ref().map(Repo::name) {
-        Some("GitLab") => format!("/-/merge_requests/{n}"),
-        Some("Bitbucket") => format!("/pull-requests/{n}"),
-        Some(_) if n.is_empty() => "/pulls".into(),
-        Some(_) => format!("/pull/{n}"),
-        // A server no account names any more: the repository's own page, which every host has there.
-        None => String::new(),
+    let page = match repo.name() {
+        "GitLab" => format!("/-/merge_requests/{n}"),
+        "Bitbucket" => format!("/pull-requests/{n}"),
+        _ if n.is_empty() => "/pulls".into(),
+        _ => format!("/pull/{n}"),
     };
     Some(format!("https://{at}{}", page.trim_end_matches('/')))
 }

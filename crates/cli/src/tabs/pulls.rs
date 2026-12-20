@@ -1,10 +1,27 @@
 //! A tab saved on a pull request, when Brigadier had its own view of one: a web page now.
 
-use super::Tab;
+use super::{Closed, Tab};
 use crate::HOME_DRAFT;
-use crate::host::link::link;
+use crate::host::link::{link, valid_target};
 use brigadier_core::host::REVIEW;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+/// A valid legacy `pr` tab held back on disk while its checkout or host config is unavailable.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct DeferredPr {
+    tab: Tab,
+    #[serde(default)]
+    index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    closed_at: Option<u64>,
+}
+
+enum Outcome {
+    Resolved,
+    Defer,
+    Drop,
+}
 
 impl Tab {
     /// Updates a browser tab's address; keeps its legacy `pr` target while still on that PR's page.
@@ -21,25 +38,91 @@ impl Tab {
 }
 
 impl super::Tabs {
-    /// Each such tab of `id`, open or closed, on its host's page; one nothing can place any more goes.
-    /// Not written here, off the lock: the next change writes it so.
+    /// Each legacy `pr` tab of `id`, open or closed, turns into its host's web page. Valid targets
+    /// whose checkout or host is temporarily unavailable are kept in `deferred_prs` on disk for
+    /// retry instead of being discarded; invalid targets are dropped.
     pub(super) fn pulls_to_pages(&mut self, data: &Path, id: &str) {
         let of = match id.strip_prefix("@home:") {
             Some(project) => project,
             None if id == HOME_DRAFT => REVIEW,
             None => id,
         };
-        let stays = |tab: &mut Tab| {
-            if tab.kind != "pr" {
-                return true;
+        let resolve = |tab: &mut Tab| -> Outcome {
+            let Some(target) = tab.target.as_deref() else {
+                return Outcome::Drop;
+            };
+            if !valid_target(target) {
+                return Outcome::Drop;
             }
+            let Some(url) = link(data, of, target) else {
+                return Outcome::Defer;
+            };
             let pr = tab.target.take();
             tab.kind = "browser".into();
-            tab.target = pr.as_deref().and_then(|target| link(data, of, target));
-            tab.pr = tab.target.as_ref().and(pr);
-            tab.target.is_some()
+            tab.target = Some(url);
+            tab.pr = pr;
+            Outcome::Resolved
         };
-        self.tabs.retain_mut(stays);
-        self.closed.retain_mut(|closed| stays(&mut closed.tab));
+        let mut still_deferred = Vec::new();
+        for mut entry in std::mem::take(&mut self.deferred_prs) {
+            if entry.tab.kind != "pr" {
+                continue;
+            }
+            match resolve(&mut entry.tab) {
+                Outcome::Resolved => {
+                    if let Some(at) = entry.closed_at {
+                        if !self.closed.iter().any(|c| c.tab.id == entry.tab.id) {
+                            self.closed.push(Closed {
+                                tab: entry.tab,
+                                index: entry.index,
+                                at,
+                            });
+                        }
+                    } else if !self.exists(&entry.tab.id)
+                        && self.same(&entry.tab.kind, &entry.tab.target).is_none()
+                    {
+                        let at = entry.index.min(self.tabs.len());
+                        self.tabs.insert(at, entry.tab);
+                    }
+                }
+                Outcome::Defer => still_deferred.push(entry),
+                Outcome::Drop => {}
+            }
+        }
+        let mut open = Vec::with_capacity(self.tabs.len());
+        for (index, mut tab) in std::mem::take(&mut self.tabs).into_iter().enumerate() {
+            if tab.kind != "pr" {
+                open.push(tab);
+                continue;
+            }
+            match resolve(&mut tab) {
+                Outcome::Resolved => open.push(tab),
+                Outcome::Defer => still_deferred.push(DeferredPr {
+                    tab,
+                    index,
+                    closed_at: None,
+                }),
+                Outcome::Drop => {}
+            }
+        }
+        self.tabs = open;
+        let mut closed = Vec::with_capacity(self.closed.len());
+        for mut entry in std::mem::take(&mut self.closed) {
+            if entry.tab.kind != "pr" {
+                closed.push(entry);
+                continue;
+            }
+            match resolve(&mut entry.tab) {
+                Outcome::Resolved => closed.push(entry),
+                Outcome::Defer => still_deferred.push(DeferredPr {
+                    tab: entry.tab,
+                    index: entry.index,
+                    closed_at: Some(entry.at),
+                }),
+                Outcome::Drop => {}
+            }
+        }
+        self.closed = closed;
+        self.deferred_prs = still_deferred;
     }
 }

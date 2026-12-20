@@ -18,7 +18,7 @@ import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
 import { AutoFolder, openChat, QuietLine } from "./live-parts";
-import { isPullsFiltered, openPullsFilter, useLiveScopes } from "./live-pulls-filter";
+import { isPullsFiltered, openPrInPeek, openPullsFilter, useLiveScopes } from "./live-pulls-filter";
 import { pinPlace } from "./pin-store";
 import { stepIn } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
@@ -111,12 +111,13 @@ function PullRow({ id, pull, urls, depth, again, onPicked }: { id: string; pull:
   const badge = pullBadge(pull);
   return (
     <li data-flip={`p:${id}:${pull.ref}`}>
-      <PrHoverCard refName={pull.ref} row={pull} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} again={again} close={close} />}>
+      <PrHoverCard refName={pull.ref} row={pull} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} again={again} close={close} onPicked={onPicked} />}>
         <NavRow
           {...stepIn(depth)}
           onClick={(event) => {
             onPicked?.();
-            openLink(pull.url, { swap: swapped(event), among: urls });
+            if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
+            else openPrInPeek(pull.url, urls);
           }}
         >
           <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} />
@@ -135,7 +136,7 @@ const FACT = "flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground sv
 const MOST_CHECKS = 4;
 
 /** Its card's rest: its checks with the failing ones' pages, its open threads and base, its chat, and what can be done. */
-function PullFacts({ id, pull, pr, again, close }: { id: string; pull: LivePull; pr: PullRequest | null | undefined; again: () => void; close: () => void }) {
+function PullFacts({ id, pull, pr, urls, again, close, onPicked }: { id: string; pull: LivePull; pr: PullRequest | null | undefined; urls: string[]; again: () => void; close: () => void; onPicked?: () => void }) {
   const chat = useRow(pull.session);
   const sha = pull.sha ?? wholeSha(pr?.head);
   const { busy, update } = useUpdateBranch(pull.session, pull.ref, sha, again);
@@ -156,7 +157,7 @@ function PullFacts({ id, pull, pr, again, close }: { id: string; pull: LivePull;
         </span>
       )}
       {failing.slice(0, MOST_CHECKS).map((check) => (
-        <Button key={check.name} variant="link-blue" size="inline" disabled={!check.url} className="ms-4.5 max-w-full self-start" onClick={() => (close(), openLink(check.url!, { among: failing.flatMap((each) => each.url ?? []) }))}>
+        <Button key={check.name} variant="link-blue" size="inline" disabled={!check.url} className="ms-4.5 max-w-full self-start" onClick={(event) => (close(), onPicked?.(), openLink(check.url!, { swap: swapped(event), among: failing.flatMap((each) => each.url ?? []) }))}>
           <span className="truncate">{check.name}</span>
         </Button>
       ))}
@@ -180,7 +181,18 @@ function PullFacts({ id, pull, pr, again, close }: { id: string; pull: LivePull;
         )}
         <Button variant="soft" size="xs" onClick={() => (close(), openReview(pull))}>Ask in chat</Button>
         <Button variant="soft" size="xs" onClick={() => (close(), touch(id), void dismissPull(id, { ...pull, sha }))}>Dismiss</Button>
-        <Button variant="soft" size="xs" onClick={() => (close(), openLink(pull.url, { among: [pull.url] }))}>Open on {pr?.host ?? pull.ref.split("/")[0]}</Button>
+        <Button
+          variant="soft"
+          size="xs"
+          onClick={(event) => {
+            close();
+            onPicked?.();
+            if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
+            else openPrInPeek(pull.url, urls);
+          }}
+        >
+          Open on {pr?.host ?? pull.ref.split("/")[0]}
+        </Button>
       </span>
     </>
   );

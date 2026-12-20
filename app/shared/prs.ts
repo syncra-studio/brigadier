@@ -160,6 +160,15 @@ export function pastedRef(text: string): string | null {
   return short ? `github.com/${short[1]}/${short[2]}#${short[3]}` : null;
 }
 
+const BITBUCKET_SERVER_PR = /^https?:\/\/[^/\s]+\/projects\/[^/\s]+\/repos\/[^/\s]+\/pull-requests\/\d+(?:[/?#].*)?$/i;
+
+/** Whether `url` is a pull or merge request page on GitHub, GitLab or Bitbucket (including self-hosted). */
+export function isPrUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  return BITBUCKET_SERVER_PR.test(trimmed) || pastedRef(trimmed.replace(/^https?:\/\//i, (s) => s.toLowerCase())) !== null;
+}
+
 /** A pasted pull request link or shorthand (`owner/name#n`, `host/path#n`) as its host web URL; null for anything else. */
 export function pastedPrUrl(text: string): string | null {
   const ref = pastedRef(text);

@@ -12,6 +12,7 @@ import { HOME, openTab } from "../shell/tab-store";
 
 const MAC = window.brigadier?.platform === "darwin";
 
+import { isPrUrl } from "../../../shared/prs";
 import { isLocalHost } from "./address";
 import { openPeek } from "./peek";
 
@@ -48,14 +49,15 @@ export function onHome(open: () => void): void {
 const shifted = (): boolean => window.event instanceof MouseEvent && window.event.shiftKey;
 
 /**
- * Opens web link `url` where Settings › Browser says, or in the other place with `swap`. In Brigadier's browser it's a tab
- * of the chat in front (`session`: the one it belongs to), or Peek outside a chat. `among`: it's one of a list of links,
- * in their order, which Peek steps through; such a link is never a chat's.
+ * Opens web link `url` where Settings › Browser says, or in the other place with `swap`. Pull request links always default
+ * to Brigadier (a tab of the chat in front, or Peek outside a chat) under either preference, with `swap` overriding to the
+ * default browser and Shift opening in Peek from anywhere. `among`: it's one of a list of links, in their order, which
+ * Peek steps through; such a link is never a chat's. `inApp`: force the Brigadier default even for a custom PR host.
  */
-export function openLink(url: string, { swap = false, session, among }: { swap?: boolean; session?: string; among?: readonly string[] } = {}): void {
+export function openLink(url: string, { swap = false, session, among, inApp = false }: { swap?: boolean; session?: string; among?: readonly string[]; inApp?: boolean } = {}): void {
   if (!/^https?:\/\//i.test(url)) return;
   const settings = getSettings();
-  const chosen = localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "brigadier");
+  const chosen = inApp || isPrUrl(url) ? "brigadier" : localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "brigadier");
   const target = swap ? (chosen === "brigadier" ? "system" : "brigadier") : chosen;
   const owner = session ?? sessionInFront();
   const peeks = shifted() || (target === "brigadier" && (among !== undefined || owner === HOME || settingsOpen()));
