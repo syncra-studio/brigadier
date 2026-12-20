@@ -20,7 +20,7 @@ const PAGE: u32 = 30;
 const KEPT: usize = 60;
 
 /// A row's fields [D613].
-const ROW: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision mergedAt openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } headRefName headRefOid baseRefName createdAt updatedAt additions deletions author { login avatarUrl } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
+const ROW: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision mergedAt openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } headRefName headRefOid baseRefName createdAt updatedAt additions deletions author { login avatarUrl } commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }";
 
 fn path(dir: &Path) -> PathBuf {
     dir.join("pr").join("search.json")

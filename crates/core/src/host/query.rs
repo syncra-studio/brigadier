@@ -485,16 +485,15 @@ pub(super) fn search_row(pr: &Value) -> Value {
         .as_str()
         .map(str::trim)
         .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()));
-    json!({"number": pr["number"], "ref": pr_ref(pr), "title": pr["title"], "url": pr["url"],
-        "state": pr["state"].as_str().map(str::to_lowercase), "draft": pr["isDraft"],
-        "head": pr["headRefName"], "sha": sha.map(str::to_ascii_lowercase), "base": pr["baseRefName"],
-        "checks": pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().map(str::to_lowercase),
-        "mergeable": match pr["mergeable"].as_str() {
-            Some("MERGEABLE") => Some(true), Some("CONFLICTING") => Some(false), _ => None },
-        "mergeState": pr["mergeStateStatus"].as_str().filter(|_| pr["state"] == "OPEN").map(str::to_lowercase),
-        "review": pr["reviewDecision"].as_str().map(str::to_lowercase),
-        "unresolved": open_threads(pr), "mergedAtMs": pr["mergedAt"].as_str().and_then(iso_ms),
-        "author": pr["author"]["login"], "additions": pr["additions"], "deletions": pr["deletions"],
-        "createdAtMs": pr["createdAt"].as_str().and_then(iso_ms),
-        "updatedAtMs": pr["updatedAt"].as_str().and_then(iso_ms)})
+    let commit = &pr["commits"]["nodes"][0]["commit"];
+    let rollup_ok = commit.get("oid").is_none_or(|o| {
+        o.as_str()
+            .zip(sha)
+            .is_some_and(|(o, h)| h.eq_ignore_ascii_case(o.trim()))
+    });
+    json!({"number": pr["number"], "ref": pr_ref(pr), "title": pr["title"], "url": pr["url"], "state": pr["state"].as_str().map(str::to_lowercase), "draft": pr["isDraft"],
+        "head": pr["headRefName"], "sha": sha.map(str::to_ascii_lowercase), "base": pr["baseRefName"], "checks": rollup_ok.then(|| commit["statusCheckRollup"]["state"].as_str()).flatten().map(str::to_lowercase),
+        "mergeable": match pr["mergeable"].as_str() { Some("MERGEABLE") => Some(true), Some("CONFLICTING") => Some(false), _ => None }, "mergeState": pr["mergeStateStatus"].as_str().filter(|_| pr["state"] == "OPEN").map(str::to_lowercase),
+        "review": pr["reviewDecision"].as_str().map(str::to_lowercase), "unresolved": open_threads(pr), "author": pr["author"]["login"], "additions": pr["additions"], "deletions": pr["deletions"],
+        "mergedAtMs": pr["mergedAt"].as_str().and_then(iso_ms), "createdAtMs": pr["createdAt"].as_str().and_then(iso_ms), "updatedAtMs": pr["updatedAt"].as_str().and_then(iso_ms)})
 }
