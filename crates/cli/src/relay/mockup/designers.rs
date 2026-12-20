@@ -59,13 +59,21 @@ pub(super) fn start(
     let resets = (reply["held"].is_string())
         .then(|| workers::record(data, owner, wid).map(|r| r.hold["resets"].as_u64()))
         .map(Option::flatten);
-    board::update(&dir, |b| {
+    let added = board::update(&dir, |b| {
+        // Its frame failed while it started (its page server didn't): it goes, as that one's did.
+        if let Some(f) = b.frame(frame).filter(|f| f.state == "failed") {
+            return Err(f.step.clone().unwrap_or_default());
+        }
         b.add_agent(wid, "designer", frame, &name, &model);
         if let (Some(resets), Some(a)) = (resets, b.agent_mut(wid)) {
             (a.state, a.line) = ("waiting".into(), waits(resets));
         }
         Ok(())
-    })?;
+    });
+    if let Err(e) = added {
+        talk::stop(data, owner, &[wid.to_string()]);
+        return Err(e);
+    }
     Ok(wid.to_string())
 }
 
@@ -133,6 +141,9 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
             failed.push(f.id.clone());
         }
         let live: Vec<String> = (failed.iter()).filter_map(|f| talk::live_on(b, f)).collect();
+        for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
+            (a.state, a.line) = ("stopped".into(), "Stopped".into());
+        }
         super::designed(b);
         Ok(live)
     });
