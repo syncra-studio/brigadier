@@ -52,6 +52,7 @@ fn shape_awards(awards: &[Value], viewer: Option<&str>) -> Vec<Value> {
 pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io::Result<Value> {
     let enc = encode(&repo.path);
     let base_ep = format!("projects/{enc}/merge_requests/{number}");
+    let started_ms = now_ms();
     let (mr_res, commits_res, discs_res, approvals_res, me, awards_res) = thread::scope(|s| {
         let d = s.spawn(|| glab_json(&repo.host, "GET", &base_ep, None, GH_SECS));
         let c = s.spawn(|| {
@@ -408,6 +409,11 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     keep(&kept_path(&pr.dir, other, number, "json"), &view);
     let row_checks =
         (gl_state(&mr) == "open" && checks.complete).then_some(checks.items.as_slice());
-    pr.keep_row_value(row_from_gl(&mr, row_checks), json!(head_sha), mine);
+    pr.keep_row_value(
+        row_from_gl(&mr, row_checks),
+        json!(head_sha),
+        mine,
+        started_ms,
+    );
     Ok(view)
 }

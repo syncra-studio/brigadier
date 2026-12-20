@@ -102,6 +102,7 @@ impl Pr {
         let query = format!(
             "query($owner: String!, $name: String!) {{ viewer {{ login }} repository(owner: $owner, name: $name) {{ pullRequest(number: {number}) {{ ...F {PAGE} }} }} }} fragment F on PullRequest {{ {FIELDS} }}"
         );
+        let started_ms = now_ms();
         let (data, partial) = super::graphql(&gh, repo, &query, &[]).map_err(io::Error::other)?;
         super::avatars::keep(&self.avatars, &data);
         let found = &data["repository"];
@@ -253,7 +254,7 @@ impl Pr {
                 .flat_map(|r| started_by(r, &threads)).collect::<Vec<_>>(),
         });
         keep(&kept_path(&self.dir, other, number, "json"), &view);
-        self.keep_row(pr, mine);
+        self.keep_row(pr, mine, started_ms);
         Ok(view)
     }
 }

@@ -16,6 +16,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         credential(&pr.data, &repo.host, pr.pick(repo)).ok_or_else(|| io::Error::other(no_bb()))?;
     let base_ep = format!("repositories/{}/pullrequests/{number}", repo.path);
 
+    let started_ms = now_ms();
     let (detail, commits_res, comments_res, activity_res) = thread::scope(|s| {
         let d = s.spawn(|| api_json(&auth, &repo.host, "GET", &base_ep, None, GH_SECS));
         let c = s.spawn(|| {
@@ -414,6 +415,11 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     keep(&kept_path(&pr.dir, other, number, "json"), &view);
     let row_checks =
         (bb_state(&bb) == "open" && checks.complete).then_some(checks.items.as_slice());
-    pr.keep_row_value(row_from_bb(&bb, row_checks), json!(head_sha), mine);
+    pr.keep_row_value(
+        row_from_bb(&bb, row_checks),
+        json!(head_sha),
+        mine,
+        started_ms,
+    );
     Ok(view)
 }

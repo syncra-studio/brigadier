@@ -144,7 +144,13 @@ impl Pr {
         Some(next)
     }
 
-    pub(super) fn keep_row_value_inner(&self, raw_row: Value, head: Value, mine: bool) {
+    pub(super) fn keep_row_value_inner(
+        &self,
+        raw_row: Value,
+        head: Value,
+        mine: bool,
+        started_ms: u64,
+    ) {
         // A PR named whole has no repository to tell this folder's rows by.
         let Some(repo) = &self.repo else { return };
         let one = self.one();
@@ -167,10 +173,9 @@ impl Pr {
                 .map(Value::from)
                 .unwrap_or(head);
             preserve_checks(None, &mut fresh);
-            let now = now_ms();
             fresh["live"] = true.into();
-            fresh["viewedAtMs"] = now.into();
-            note_row_fetched(&self.dir, &fresh_ref, now);
+            fresh["viewedAtMs"] = started_ms.into();
+            note_row_fetched(&self.dir, &fresh_ref, started_ms);
             // Single-PR view is not a whole read, so keep `okAt` null until a whole read answers.
             next = json!({
                 "okAt": null, "error": null, "authIssue": null, "repo": scope_key(repo, self.chat()),
@@ -182,38 +187,44 @@ impl Pr {
         if !same_scope(&next, repo, self.chat()) {
             return;
         }
+        let ok_at = next["okAt"].as_u64();
+        let same_branch = self.chat() || next["branch"] == *self.branch;
         let Some(rows) = next["prs"].as_array_mut() else {
             return;
         };
-        let now = now_ms();
         match rows
             .iter_mut()
             .find(|p| row_ref(p, Some(repo)).as_deref() == Some(fresh_ref.as_str()))
         {
             Some(was) => {
-                if is_older_row(was, &fresh, None, None) {
+                let was_fetched = row_fetched_at(&self.dir, was, Some(repo))
+                    .into_iter()
+                    .chain(ok_at)
+                    .max();
+                if is_older_row(was, &fresh, Some(started_ms), was_fetched) {
                     return;
                 }
                 preserve_checks(Some(&*was), &mut fresh);
                 if fresh["state"] == "open" || was["live"] == true || was["state"] == "open" {
                     fresh["live"] = true.into();
                 }
-                note_row_fetched(&self.dir, &fresh_ref, now);
+                note_row_fetched(&self.dir, &fresh_ref, started_ms);
                 if row_body_eq(was, &fresh) {
                     return;
                 }
-                fresh["viewedAtMs"] = now.into();
+                fresh["viewedAtMs"] = started_ms.into();
                 *was = fresh;
             }
             None if mine
                 && fresh["state"] == "open"
+                && !ok_at.is_some_and(|at| same_branch && at > started_ms)
                 && row_key_for_repo(&fresh, repo, self.chat())
                     .is_some_and(|(r, _)| r.is_none()) =>
             {
                 preserve_checks(None, &mut fresh);
                 fresh["live"] = true.into();
-                fresh["viewedAtMs"] = now.into();
-                note_row_fetched(&self.dir, &fresh_ref, now);
+                fresh["viewedAtMs"] = started_ms.into();
+                note_row_fetched(&self.dir, &fresh_ref, started_ms);
                 rows.push(fresh);
             }
             None => return,
