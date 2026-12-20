@@ -1,35 +1,33 @@
 import { type ReactNode, useState } from "react";
 
-import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { type Row, useDaemonProjects, useRows } from "../daemon";
-import { Archive, Chat, ChevronRight, DotsHorizontal, PauseCircle, Pencil, PlayCircle, Plus, SidebarSpinner, Warning } from "../icons";
-import { Stop, Trash } from "../icons/thread";
+import { Archive, Chat, ChevronRight, DotsHorizontal, PauseCircle, Pencil, PlayCircle, Plus, } from "../icons";
+import { Trash } from "../icons/thread";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { Input } from "../components/input";
 import { RowAction, RowActionsSlot } from "../components/row-action";
-import { showToast, toastManager } from "../components/toast";
+import { toastManager } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { errorText, run } from "../onboarding/api";
 import { leaveIfOpen } from "../sessions/archive";
 import { deleteRows } from "../sessions/archived";
-import { archive, keptUnread, restore, unread } from "./actions";
+import { archive, restore, unread } from "./actions";
 import { Clock } from "../icons/source";
 import { editInPage, newSchedule, openScheduled, openWaiting, useWaiting, waitingOf } from "../scheduled/route";
 import { archiveSchedule, deleteSchedule, editSchedule, runSchedule, setScheduleOn, useScheduled } from "../scheduled/store";
 import { placeOf } from "./drop";
 import { AutoFolder, Drawer, openChat, QuietLine, WaitsMark } from "./live-parts";
-import { HIDE_ON_HOVER, SidebarMark, stepIn } from "./row";
+import { HIDE_ON_HOVER, stepIn } from "./row";
 import { useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
-import { rankSchedules, type ScheduleStand } from "../../../shared/live-folders";
-import { atWords, endWords, flagValue, runTime, runWords, SCHEDULE_WORDS, soonWords, tookWords, whenWords } from "../../../shared/scheduled";
+import { rankSchedules } from "../../../shared/live-folders";
+import { atWords, flagValue, runTime, runWords, SCHEDULE_WORDS, whenWords } from "../../../shared/scheduled";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 import type { Folder } from "../../../shared/spaces";
 
@@ -44,14 +42,6 @@ const nextWords = (schedule: Schedule) => {
   const when = whenWords(schedule.when).replace(/ at [^,]*$/, "");
   return `${schedule.on && schedule.next ? `Next run ${atWords(schedule.next)}` : SCHEDULE_WORDS.paused} · ${when}`;
 };
-
-/** How it stands at a glance, the shape beside a row's name. */
-function StandMark({ stand }: { stand: ScheduleStand }) {
-  if (stand === "needs") return <WaitsMark />;
-  if (stand === "running") return <SidebarSpinner role="img" aria-label="Running" className="size-icon-md text-foreground motion-safe:animate-row-spin" />;
-  if (stand === "failed") return <Warning aria-label="The last run failed" className="size-icon-md text-destructive" />;
-  return <Clock aria-hidden className="text-faint-foreground" />;
-}
 
 /** Its runs' chats still there, newest first, each with the run it shows. */
 function chatsOf(schedule: Schedule, rows: Row[]): { run: ScheduleRun; row: Row }[] {
@@ -119,19 +109,14 @@ type Listed = ReturnType<typeof rankSchedules<Row>>[number];
 
 // Hovered, its two actions take the mark's place, as a chat row's.
 const ROOM = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16 group-has-data-popup-open/row:pe-16";
-const SLOT = "flex h-5 shrink-0 items-center";
-
-/** How long a run has been going, from when it started: "4 min". */
-const goingWords = (since: number, now: number) => tookWords(Math.max(now - since, 60_000));
 
 /**
- * One schedule, as a chat row: a click opens its run that waits or works, else its newest, else the wait before its
- * first. With more runs than one it is a folder: a click unfolds them all under it, newest first. Its menu is the
- * schedule's own, each run keeping a chat's; Archive and Delete take the schedule with every chat it started.
+ * One schedule, as a chat row: a click opens its run that waits. With more runs than one it is a folder: a click unfolds
+ * them all under it, newest first. Its menu is the schedule's own, each run keeping a chat's; Archive and Delete take
+ * the schedule with every chat it started.
  */
 function ScheduleRow({ listed, active, row }: { listed: Listed; active: string | null; row: RowOf }) {
-  const { schedule, stand, run } = listed;
-  const now = useNow();
+  const { schedule, run } = listed;
   const rows = useRows() ?? [];
   const waiting = useWaiting();
   const [unfolded, setUnfolded] = useState(false);
@@ -141,7 +126,6 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
   // Every chat it started, past the runs Rust keeps and archived ones too: Archive and Delete take them all.
   const all = rows.filter((each) => each.schedule === schedule.id);
   const live = all.filter((each) => !each.archived);
-  const keptId = keptUnread.use();
   const opens = run ?? chats[0]?.row;
   // Each run: its chat, or a quiet line for one that started none.
   const seen = new Set<string>();
@@ -153,22 +137,6 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
   });
   const folder = runs.length > (opens ? 1 : 0);
   const here = !folder && (opens ? active === opens.id : waiting === schedule.id);
-  const going = stand === "running" && run ? (schedule.runs.find((each) => each.session === run.id)?.ran ?? run.sent) : null;
-  const end =
-    going !== null ? (
-      <span className={cx(SLOT, "gap-1.5 text-xs text-faint-foreground tabular-nums")}>
-        {goingWords(going, now)}
-        <StandMark stand="running" />
-      </span>
-    ) : stand === "needs" || stand === "failed" ? (
-      <span className={SLOT}>
-        <StandMark stand={stand} />
-      </span>
-    ) : chats[0]?.row.mark === "unread" && (!here || keptId === chats[0].row.id) ? (
-      <SidebarMark mark="unread" label="Unread" />
-    ) : (
-      <span className={cx(SLOT, "pe-0.5 text-xs text-faint-foreground tabular-nums")}>{stand === "stopped" ? endWords("stopped") : schedule.on && schedule.next ? soonWords(schedule.next, now) : SCHEDULE_WORDS.paused}</span>
-    );
   const newest = chats[0]?.row;
   const items = (
     <>
@@ -213,24 +181,20 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
                 <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
               )}
               <span className="min-w-0 flex-1 truncate">{title}</span>
-              <span className={cx("me-0.5 flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>{end}</span>
+              <span className={cx("me-0.5 flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>
+                <span className="flex h-5 shrink-0 items-center">
+                  <WaitsMark />
+                </span>
+              </span>
             </NavRow>
           <RowActionsSlot thread>
-            {going !== null && run ? (
-              <Tooltip>
-                <TooltipTrigger render={<RowAction thread aria-label={SCHEDULE_WORDS.stop} onClick={() => void stopRun(run.id)} />}>
-                  <Stop />
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{SCHEDULE_WORDS.stop}</TooltipContent>
-              </Tooltip>
-            ) : null}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
                 <DotsHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">{items}</DropdownMenuContent>
             </DropdownMenu>
-            {going === null && live.length > 0 && (
+            {live.length > 0 && (
               <Tooltip>
                 <TooltipTrigger render={<RowAction thread aria-label="Archive" onClick={() => archiveRuns(schedule, live)} />}>
                   <Archive />
@@ -265,9 +229,6 @@ function ScheduleRow({ listed, active, row }: { listed: Listed; active: string |
     </li>
   );
 }
-
-/** Stops a run, as the chat's own Stop; why it couldn't, in a toast. */
-const stopRun = (id: string) => run(["stop", id]).then((reply) => !reply.ok && showToast(String(reply.error ?? "Couldn't stop it."), { tone: "error" }), (error: unknown) => showToast(errorText(error), { tone: "error" }));
 
 /** Rename on a schedule's row names the schedule. */
 function RenameSchedule({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
