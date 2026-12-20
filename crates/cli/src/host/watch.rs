@@ -31,12 +31,15 @@ fn watch(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     core::load(data, id)?;
     let dir = core::session_dir(data, id);
     let path = dir.join(FILE);
+    let word = args.get(3).map_or("status", String::as_str);
+    let _lock = (word != "status")
+        .then(|| core::projects::lock(&dir, "pr-watch.lock"))
+        .transpose()?;
     let was: Value = match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => Value::Null,
         Err(e) => return Err(e),
     };
-    let word = args.get(3).map_or("status", String::as_str);
     if word == "status" {
         return Ok(json!({"ok": true, "prWatch": was}));
     }
@@ -86,7 +89,6 @@ fn watch(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     };
     core::write_atomic(&path, next.to_string().as_bytes())?;
     if next["enabled"] != true {
-        // Turned on again later, it starts from how the PRs are then.
         let _ = std::fs::remove_file(dir.join(LOOKED));
     }
     Ok(json!({"ok": true, "prWatch": next}))

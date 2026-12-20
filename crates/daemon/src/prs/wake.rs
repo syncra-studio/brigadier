@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Proposed: a session is woken at most this often.
@@ -88,12 +87,16 @@ impl Look {
 
 /// Looks at what a read of `id`'s PRs just kept, and wakes it once for all that's new.
 pub(super) fn check(data: &Path, state: &Shared, id: &str, read: &Value) {
-    // A chat's own read and its claimed repos' end side by side, over the same file.
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = session_dir(data, id);
-    let config = read_json(&dir.join(CONFIG));
     let path = dir.join(LOOKED);
+    if !dir.join(CONFIG).exists() && !path.exists() {
+        return;
+    }
+    // Serialize the chat and its claimed repos with watch changes from the CLI.
+    let Ok(_lock) = brigadier_core::projects::lock(&dir, "pr-watch.lock") else {
+        return;
+    };
+    let config = read_json(&dir.join(CONFIG));
     if config["enabled"] != true {
         // Turned on again later, it starts from how the PRs are then.
         let _ = std::fs::remove_file(path);
