@@ -12,7 +12,7 @@ import { Check } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { act } from "./acts";
 import { boardOf, setView, useBoardOf, useViewOf } from "./board";
-import { flyTo } from "./engine";
+import { flyOn } from "./engine";
 import { pinPoint } from "./motion";
 
 /** The board's tab, brought to the front. */
@@ -57,10 +57,10 @@ function Who({ color, name, word, failed, retry }: { color?: string; name: strin
 /** Opens a finding's comparison on the board and puts its pin high in the middle: the page on its left, the comparison on its right. */
 export function showFinding(session: string, pin: BoardPin) {
   openBoard(session);
-  setView(session, { compare: pin.n });
+  setView(session, { play: null, compare: pin.n });
   const board = boardOf(session);
   const at = board && pinPoint(board, pin);
-  if (at) flyTo({ x: at.x - 480, y: at.y - 160, w: 960, h: 560 }, 1);
+  if (at) flyOn(session, { x: at.x - 480, y: at.y - 160, w: 960, h: 560 }, 1);
 }
 
 /** A finding of the review: a click opens it on the board; open, Fix or Keep as built; then how it ended. */

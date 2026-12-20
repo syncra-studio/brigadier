@@ -9,6 +9,9 @@ const cams = new Map<string, Cam>();
 let stage: HTMLElement | null = null;
 let world: HTMLElement | null = null;
 let overlay: HTMLElement | null = null;
+let shown: string | null = null;
+// A flight asked for while its board wasn't shown: it flies once the board is.
+const flights = new Map<string, { r: Rect; maxZ: number }>();
 let camAnim: { from: Cam; to: Cam; t0: number; dur: number; ease: (t: number) => number } | null = null;
 let momentum: { vx: number; vy: number; last: number } | null = null;
 const tickers = new Set<(now: number) => void>();
@@ -28,16 +31,20 @@ export function attach(session: string, s: HTMLElement | null, w: HTMLElement | 
   stage = s;
   world = w;
   overlay = o;
+  shown = session;
   camAnim = null;
   momentum = null;
   const kept = cams.get(session);
   if (kept) Object.assign(cam, kept);
   camListeners.forEach((fn) => fn());
-  return !kept;
+  const flight = flights.get(session);
+  flights.delete(session);
+  if (flight) flyTo(flight.r, flight.maxZ);
+  return !kept && !flight;
 }
 export function detach(session: string) {
   cams.set(session, { ...cam });
-  stage = world = overlay = null;
+  stage = world = overlay = shown = null;
 }
 export const stageEl = () => stage;
 export const overlayEl = () => overlay;
@@ -108,6 +115,11 @@ export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
 }
 export function flyTo(r: Rect, maxZ = 0.9) {
   animateCam(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, maxZ), 420);
+}
+/** Flies `session`'s board to `r`, now if it's shown, else once it is. */
+export function flyOn(session: string, r: Rect, maxZ?: number) {
+  if (shown === session) flyTo(r, maxZ);
+  else flights.set(session, { r, maxZ: maxZ ?? 0.9 });
 }
 export const startMomentum = (vx: number, vy: number) => void (momentum = { vx, vy, last: performance.now() });
 export const stopMomentum = () => void (momentum = null);
