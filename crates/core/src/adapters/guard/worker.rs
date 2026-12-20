@@ -360,7 +360,7 @@ fn path(at: &Path, word: &str) -> Option<PathBuf> {
 }
 
 /// `p` through its links, as far as it exists, then the rest as named.
-fn real(p: &Path) -> PathBuf {
+pub fn real(p: &Path) -> PathBuf {
     let Some(near) = p.ancestors().find(|a| a.exists()) else {
         return p.to_path_buf();
     };

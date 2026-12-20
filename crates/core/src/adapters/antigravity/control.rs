@@ -41,12 +41,7 @@ pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     if let Some((_, home)) = &spec.account {
         let mirror_home = home.join("usage-home");
         let dst = mirror_home.join(".gemini/antigravity-cli/antigravity-oauth-token");
-        let token = [
-            home.join("antigravity-acp/antigravity-oauth-token"),
-            home.join("antigravity-cli/antigravity-oauth-token"),
-        ]
-        .into_iter()
-        .find(|p| p.is_file());
+        let token = own(home, "antigravity-oauth-token");
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -61,6 +56,14 @@ pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
         set_env(&mut env, "USERPROFILE", &h);
     }
     env
+}
+
+/// The file `name` in agy's own folder of `home`: an isolated account's, else the computer's.
+pub(super) fn own(home: &Path, name: &str) -> Option<PathBuf> {
+    ["antigravity-acp", "antigravity-cli"]
+        .map(|app| home.join(app).join(name))
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 fn has_env(env: &[(String, String)], key: &str) -> bool {
@@ -98,69 +101,6 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
         "--app-data-dir".into(),
         "antigravity-acp".into(),
     ]
-}
-
-/// A worker's `--settings` for this run only, never saved: an ask rule on each folder it mustn't
-/// change, so agy's Auto asks Brigadier before an edit there and the worker guard judges it. agy's
-/// own flag, not `acp`'s, so it goes first. Shortcut: a shell command writing there isn't caught;
-/// agy's `command` rules match a command's leading words, not the paths it names.
-pub fn guard_flags(spec: &Spec) -> Vec<String> {
-    let ask: Vec<String> = (fences(&spec.dir).iter())
-        .map(|f| format!("write_file({})", f.display()))
-        .collect();
-    if ask.is_empty() {
-        return vec![];
-    }
-    let settings = json!({"permissions": {"ask": ask}});
-    vec!["--settings".into(), settings.to_string()]
-}
-
-/// What a worker's log and start say when its agy won't start with the guard's `--settings`.
-pub const UNGUARDED: &str = "This Antigravity won't start with the settings that make it ask before a worker edits outside its own worktree, so the worker runs without that guard on Auto.";
-
-/// Notes in `data` the agy `exe` that refused the guard, by path and change time; `took` clears it.
-pub fn note_guard(data: &Path, exe: &Path, took: bool) {
-    let note = data.join("antigravity-unguarded");
-    let _ = if took {
-        std::fs::remove_file(note)
-    } else {
-        std::fs::write(note, stamp(exe))
-    };
-}
-
-/// `UNGUARDED` when agy `exe`, as it is now, last refused the guard.
-pub fn unguarded(data: &Path, exe: &Path) -> Option<String> {
-    let noted = std::fs::read_to_string(data.join("antigravity-unguarded")).ok()?;
-    (noted == stamp(exe)).then(|| UNGUARDED.into())
-}
-
-fn stamp(exe: &Path) -> String {
-    let t = std::fs::metadata(exe).and_then(|m| m.modified()).ok();
-    format!("{}\n{t:?}", exe.display())
-}
-
-/// The folders a worker's session `dir` is fenced off: its sessions' folder (its own worktree in
-/// it), its lead's checkout and its project's main one, as the worker guard bounds them. None for
-/// any other session.
-pub fn fences(dir: &Path) -> Vec<PathBuf> {
-    let Some(link) = std::fs::read(dir.join("worker.json")).ok() else {
-        return vec![];
-    };
-    let link: Value = serde_json::from_slice(&link).unwrap_or_default();
-    let (Some(sessions), Some(id)) = (dir.parent(), dir.file_name()) else {
-        return vec![];
-    };
-    let Some(data) = sessions.parent() else {
-        return vec![];
-    };
-    let lead = (link["parent"].as_str()).and_then(|p| crate::load(data, p).ok());
-    let spec = crate::load(data, &id.to_string_lossy()).ok();
-    let repo = (spec.and_then(|s| s.project)).and_then(|p| crate::projects::get(data, &p).ok());
-    let all = [sessions.to_path_buf()].into_iter();
-    let all = all.chain(lead.map(|l| PathBuf::from(l.cwd)));
-    let all = all.chain(repo.map(|r| PathBuf::from(r.folder)));
-    all.map(|p| brigadier_frames::canonical(&p).unwrap_or(p))
-        .collect()
 }
 
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
