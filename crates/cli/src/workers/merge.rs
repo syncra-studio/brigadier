@@ -8,6 +8,7 @@
 //! Locks, in order: the family's `merge.lock`, the lead's `worktree.lock` (tried, never waited
 //! on), the lead's checkout's fence and lock, then the worker's queue lock for its link.
 
+mod check;
 mod into;
 
 use super::{Link, link, read_json, write_json};
@@ -364,10 +365,11 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     let was = by == "auto" && super::busy(data, wid);
     // Held till its state is saved, so a Reset can't come between.
     let in_line = line(data, &l, true);
-    let (state, note) = match &in_line {
+    let (state, note, moved) = match &in_line {
         Err(e) => (
             "waiting_lead",
             format!("Its family's merge line failed: {e}"),
+            vec![],
         ),
         Ok(_) => {
             // What changed while it waited in line: its state as it was, the queue not shown.
@@ -391,8 +393,8 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
                 s.state = "merging".into();
                 save(&dir, &s);
             }
-            let l = link(data, wid).unwrap_or(l);
-            s.seen = seen(data, wid, &l);
+            let cur = link(data, wid);
+            s.seen = seen(data, wid, cur.as_ref().unwrap_or(&l));
             match lock(&lead_dir.join("worktree.lock"), false) {
                 Ok(_tree) => each(data, &s.tips, &repos),
                 Err(_) => {
@@ -400,6 +402,7 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
                     (
                         "waiting_lead",
                         "Its lead's folder is busy (a turn starting, or it being archived, restored or moved); Brigadier tries again.".into(),
+                        vec![],
                     )
                 }
             }
@@ -419,30 +422,47 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
         }
     }
     drop(in_line);
+    if !moved.is_empty() {
+        check::after(data, &l, wid, moved);
+    }
     s
 }
 
-/// Each of its repos merged in turn, the first that doesn't stopping the rest: its state and note,
-/// a claimed repo's note under its name.
-fn each(data: &Path, then: &BTreeMap<String, String>, repos: &[Repo]) -> (&'static str, String) {
+/// Each of its repos merged in turn, the first that doesn't stopping the rest: its state, note,
+/// and each repo whose HEAD moved to a new merge commit; a claimed repo's note under its name.
+fn each(
+    data: &Path,
+    then: &BTreeMap<String, String>,
+    repos: &[Repo],
+) -> (&'static str, String, Vec<check::Merged>) {
     let now = tips(repos);
+    let mut moved = vec![];
     for r in repos {
-        let (state, note) = match now.get(&r.name) != then.get(&r.name) {
+        let (state, note, commit) = match now.get(&r.name) != then.get(&r.name) {
             true => (
                 "waiting_lead",
                 "It has commits since it finished that no review saw: Land merges them."
                     .to_string(),
+                None,
             ),
             false => into::into(data, &r.to, &r.branch, &r.base),
         };
+        if let Some(commit) = commit {
+            moved.push(check::Merged {
+                to: r.to.clone(),
+                repo: r.name.clone(),
+                commit,
+            });
+        }
         if state != "merged" {
-            return match r.name.as_str() {
-                "" => (state, note),
-                name => (state, format!("In {name}: {note}")),
+            let note = match r.name.as_str() {
+                "" => note,
+                name => format!("In {name}: {note}"),
             };
+            return (state, note, moved);
         }
     }
-    ("merged", String::new())
+    ("merged", String::new(), moved)
 }
 
 /// Its worker.json marked landed and merged: its last task's.

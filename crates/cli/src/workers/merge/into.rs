@@ -10,10 +10,16 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 /// Merges `branch` into `base`, checked out in `to`, if git finds no conflict and the lead's own
-/// uncommitted files are none the merge changes: its state and note. A `base` that is a commit is
+/// uncommitted files are none the merge changes: its state, note, and the new merge commit when
+/// `to`'s HEAD moved (None when already an ancestor or not merged). A `base` that is a commit is
 /// a detached lead's, merged into while its HEAD is at that commit or past it.
-pub(super) fn into(data: &Path, to: &str, branch: &str, base: &str) -> (&'static str, String) {
-    let wait = |n: String| ("waiting_lead", n);
+pub(super) fn into(
+    data: &Path,
+    to: &str,
+    branch: &str,
+    base: &str,
+) -> (&'static str, String, Option<String>) {
+    let wait = |n: String| ("waiting_lead", n, None);
     if let Some(why) = place(to, base) {
         return wait(why);
     }
@@ -25,7 +31,7 @@ pub(super) fn into(data: &Path, to: &str, branch: &str, base: &str) -> (&'static
         return wait(format!("git couldn't read {base} or {branch}."));
     };
     if git(to, &["merge-base", "--is-ancestor", &tip, &ours]).is_some() {
-        return ("merged", String::new());
+        return ("merged", String::new(), None);
     }
     // No merge driver of the repository's own is used, as Land's check [D181].
     let tree = match core::worktrees::merge_tree(Path::new(to), &ours, &tip) {
@@ -34,6 +40,7 @@ pub(super) fn into(data: &Path, to: &str, branch: &str, base: &str) -> (&'static
             return (
                 "conflict",
                 format!("It conflicts with {base} in {}.", list(&paths)),
+                None,
             );
         }
         None => {
@@ -97,7 +104,7 @@ pub(super) fn into(data: &Path, to: &str, branch: &str, base: &str) -> (&'static
     // and changes nothing.
     let ff = ["merge", "--ff-only", "--no-edit", "--no-overwrite-ignore"];
     match run(to, &[&ff[..], &[commit.as_str()]].concat()) {
-        Some((0, _, _)) => ("merged", String::new()),
+        Some((0, _, _)) => ("merged", String::new(), Some(commit)),
         Some((_, _, err)) if err.contains("would be overwritten") => {
             let paths: Vec<String> = (err.lines())
                 .filter_map(|l| l.strip_prefix('\t').map(String::from))
