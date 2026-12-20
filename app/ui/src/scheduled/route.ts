@@ -66,11 +66,11 @@ function glide(el: HTMLElement, from: DOMRect) {
 }
 
 /**
- * On what New schedule draws beside its composer, mounted and gone with it: as it shows, the composer glides down from where
+ * On New schedule's composer, its ref, still in place as it goes: as it shows, the composer glides down from where
  * New chat's stood, when asked for there; as New chat shows again, New chat's glides back up from it [the owner's picture].
  */
 export function glideOver(el: HTMLElement | null) {
-  const composer = el?.parentElement?.querySelector<HTMLElement>('[data-slot="composer"]');
+  const composer = el?.querySelector<HTMLElement>('[data-slot="composer"]');
   if (left && composer) glide(composer, left);
   left = null;
   return () => {

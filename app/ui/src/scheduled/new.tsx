@@ -25,7 +25,7 @@ import { HOME_DRAFT } from "../../../shared/session/draft";
 import { ASK_OFTEN, ASK_TIMES, DAYS, OFTEN, readBack, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import { Away, FormRow, WorksIn } from "./advanced";
 import { carriesFiles, minutesOf } from "./form";
-import { glideOver, seeds } from "./route";
+import { seeds } from "./route";
 import { addSchedule, dismissFailed } from "./store";
 import { type Picking, picking, ready, WhenRows, whenOf } from "./when";
 
@@ -213,13 +213,13 @@ export function NewSchedule({ id, active }: { id: string; active: boolean }) {
             full: true,
             // Over the composer, which stands at the page's foot: what it does till the steps start, then each step, as wide as it.
             below: (from) => (
-              <div ref={glideOver} className="scroll-gutter-both order-first -mx-6.5 flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <div className="scroll-gutter-both order-first -mx-6.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-6.5">
                 {step === "write" ? (
-                  <div ref={appear} className="m-auto max-w-card-narrow px-6.5">
+                  <div ref={appear} className="m-auto max-w-card-narrow">
                     <EmptyState variant="centered" icon={ArrowRotateCw} title={W.what} detail={W.whatLine} />
                   </div>
                 ) : (
-                  <div className="mx-auto mt-auto box-content flex w-full max-w-card-one-row flex-col gap-4 px-6.5 pt-10 pb-4">{question(from)}</div>
+                  <div className="mx-auto mt-auto flex w-full max-w-card-one-row flex-col gap-4 pt-10 pb-4">{question(from)}</div>
                 )}
               </div>
             ),
