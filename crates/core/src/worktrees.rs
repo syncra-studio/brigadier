@@ -31,6 +31,7 @@ use kept::keeps;
 pub use kept::kept;
 pub(crate) use made::made;
 pub mod busy;
+pub mod gate;
 pub(crate) mod landing;
 pub mod lost;
 mod missing;
@@ -42,7 +43,7 @@ pub mod slot;
 pub mod update;
 pub use hand::{RETAINED, WORK_ROOT, default_in, folder, handover, path};
 pub use landing::{
-    Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
+    Landing, Lands, external_landing, landed, lands, merge_tree, merged, own_unlanded, unlanded,
 };
 pub use missing::restore_missing;
 pub use prune::branches;

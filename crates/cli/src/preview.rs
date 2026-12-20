@@ -129,7 +129,9 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     // The short link: no space for a build or a socket path to break on.
     let at = core::background::temp(dir).join("previews");
     fs::create_dir_all(&at)?;
-    // One start of a name at a time: a second waits, then finds the first.
+    // One start of a name per worktree at a time, then per session: a second waits, then finds
+    // the first, its own or another session's in the same worktree.
+    let _shared = shared_lock(dir, name)?;
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -194,10 +196,14 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         );
     }
     copy::fits(&data, name)?;
-    let port = match was.as_ref().map(|p| p.port) {
-        Some(p) if TcpListener::bind(("127.0.0.1", p)).is_ok() => p,
-        _ => TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port(),
-    };
+    // Its port picked and its record kept under the session's one lock, so two names starting at
+    // once never pick the same; let go before the wait for it to answer. Its leading `.` keeps
+    // it apart from any name's own lock.
+    let mut picking = OpenOptions::new();
+    let picking =
+        (picking.create(true).truncate(false).write(true)).open(at.join(".previews.lock"))?;
+    picking.lock()?;
+    let port = port(dir, name, was.as_ref().map(|p| p.port))?;
     let log = at.join(format!("{name}.log"));
     let out = File::create(&log)?;
     let (shell, flag) = if cfg!(windows) {
@@ -230,6 +236,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         log,
     };
     core::write_atomic(&path, &serde_json::to_vec(&p)?)?;
+    drop(picking);
     let until = Instant::now() + UP;
     let mut ended =
         |p: &Preview| child.try_wait().is_ok_and(|w| w.is_some()) && group(p).is_empty();
@@ -261,9 +268,45 @@ fn id(dir: &Path) -> String {
     (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
 }
 
+/// Its last port if still free, else the first free one of the session's block (`BRIGADIER_PORT`
+/// to +9) none of its other previews holds, else any the system gives.
+fn port(dir: &Path, name: &str, last: Option<u16>) -> io::Result<u16> {
+    let free = core::ports::free;
+    if let Some(p) = last.filter(|p| free(*p)) {
+        return Ok(p);
+    }
+    let data = dir.parent().and_then(Path::parent).unwrap_or(dir);
+    let taken: Vec<u16> = (all(data, &id(dir)).into_iter())
+        .filter(|(n, p)| n != name && !group(p).is_empty())
+        .map(|(_, p)| p.port)
+        .collect();
+    let block = core::ports::of(dir).map(|first| first..first + 10);
+    match block
+        .into_iter()
+        .flatten()
+        .find(|p| !taken.contains(p) && free(*p))
+    {
+        Some(p) => Ok(p),
+        None => Ok(TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port()),
+    }
+}
+
+/// Held while one start of `name` runs in this session's worktree, whichever session starts it: in
+/// the folder of the first session working there, so it goes with the sessions.
+fn shared_lock(dir: &Path, name: &str) -> io::Result<File> {
+    let first = (mates(dir).into_iter()).chain([dir.to_path_buf()]).min();
+    let at = core::background::tmp(first.as_deref().unwrap_or(dir)).join("previews");
+    fs::create_dir_all(&at)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(at.join(format!("{name}.worktree.lock")))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 /// Another session's live `name` in this session's worktree ("Existing worktree").
-// shortcut: two sessions of one worktree starting one name at the same moment may both start it; a
-// lock in the worktree's own folder would close that, if it's ever seen.
 fn sibling(dir: &Path, name: &str) -> Option<(String, Preview)> {
     (mates(dir).into_iter()).find_map(|d| {
         let p = read(&core::background::tmp(&d).join(format!("previews/{name}.json")))?;

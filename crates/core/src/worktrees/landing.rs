@@ -344,15 +344,41 @@ fn holds(repo: &Path, base: &str, at: &str) -> bool {
 }
 
 /// Whether merging `tip` into `base` leaves the base's own tree; a conflict is no. None when git
-/// can't answer. A merge driver of the repository's own (`merge=ours`) could drop the branch's side
-/// without a conflict, so none is used: attributes are read from the empty tree, none from the
-/// user's file, and one in `info/attributes`, which neither leaves out, naming a merge is no answer.
+/// can't answer.
 fn same_tree(
     repo: &Path,
     common: &Path,
     format: &str,
     [base, tip, tree]: [&str; 3],
 ) -> Option<bool> {
+    protected(repo, common, format, base, tip).map(|m| m.is_ok_and(|t| t == tree))
+}
+
+/// The merge of `tip` into `base` in `repo`, worked out in memory: its tree, or its conflicted
+/// paths. None when git can't answer safely, as `protected`.
+pub fn merge_tree(repo: &Path, base: &str, tip: &str) -> Option<Result<String, Vec<String>>> {
+    let ids = git(
+        repo,
+        &["rev-parse", "--git-common-dir", "--show-object-format"],
+    )
+    .ok()?;
+    let [common, format] = ids.lines().collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    protected(repo, &repo.join(common), format, base, tip)
+}
+
+/// The same, given `repo`'s common git folder and object format. A merge driver of the
+/// repository's own (`merge=ours`) could drop the branch's side without a conflict, so none is
+/// used: attributes are read from the empty tree, none from the user's file, and one in
+/// `info/attributes`, which neither leaves out, naming a merge is no answer.
+fn protected(
+    repo: &Path,
+    common: &Path,
+    format: &str,
+    base: &str,
+    tip: &str,
+) -> Option<Result<String, Vec<String>>> {
     let own = std::fs::read_to_string(common.join("info/attributes"));
     if own.is_ok_and(|a| a.contains("merge")) {
         return None;
@@ -371,11 +397,18 @@ fn same_tree(
         "merge.default=text",
         &format!("--attr-source={empty}"),
     ]);
-    merge.args(["merge-tree", "--write-tree", base, tip]);
+    merge.args(["merge-tree", "--write-tree", "--name-only", "--no-messages"]);
+    merge.args([base, tip]);
     let out = setup::run(&mut merge, GIT_SECS).ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines().filter(|l| !l.is_empty());
+    let tree = lines.next()?.to_string();
     match out.status.code() {
-        Some(0) => Some(String::from_utf8_lossy(&out.stdout).lines().next() == Some(tree)),
-        Some(1) => Some(false),
+        Some(0) => Some(Ok(tree)),
+        Some(1) => {
+            let paths: std::collections::BTreeSet<&str> = lines.collect();
+            Some(Err(paths.into_iter().map(String::from).collect()))
+        }
         _ => None,
     }
 }

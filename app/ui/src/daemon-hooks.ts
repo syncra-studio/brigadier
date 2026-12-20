@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 
 import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { applySpacesFrame, type SpacesHeld } from "../../shared/spaces";
@@ -17,6 +17,8 @@ export type View = {
   stuck?: boolean;
   /** undefined until the first list; kept while disconnected, so it never flashes empty. */
   rows?: Row[];
+  /** The rows that aren't workers: the same array while only workers change, so their ticks redraw none of it. */
+  sessions?: Row[];
   /** While the daemon's first pass still folds sessions: the rows so far, which only the sidebar's list shows. */
   indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
@@ -72,6 +74,15 @@ function channel() {
 const fields = channel();
 const rowsById = channel();
 const projectsById = channel();
+/** Workers by their family's first session (`worker.root`). */
+const families = channel();
+const familyCache = new Map<string, Row[]>();
+const familyRows = (root: string): Row[] => {
+  let got = familyCache.get(root);
+  // While a rebuild folds again the map is short: the window's rows stay, as `rowOf`'s.
+  if (!got) familyCache.set(root, (got = [...((view.indexing && view.rows) || rows.values())].filter((row) => row.worker?.root === root)));
+  return got;
+};
 /** The key of a listener to every field. */
 const ANY = "*";
 
@@ -87,6 +98,8 @@ export function set(next: Partial<View>): void {
 
 /** A list frame: `first` replaces all there was, any other changes the rows and projects it names. */
 export function putList(frame: Record<string, any>, first: boolean): void {
+  const ids = [...(frame.rows as Row[]).map((row) => row.id), ...((frame.gone as string[] | undefined) ?? [])];
+  const was = first ? [] : ids.map((id) => rows.get(id));
   if (first) {
     rows.clear();
     projects.clear();
@@ -95,13 +108,18 @@ export function putList(frame: Record<string, any>, first: boolean): void {
   } else applyListFrame(frame, rows, projects);
   // The first list once folded is whole too: no hook has read its rows till now.
   const whole = first || !view.rows || view.indexing !== undefined;
-  const movedRows = [...(frame.rows as Row[]).map((row) => row.id), ...((frame.gone as string[] | undefined) ?? [])];
+  // A row as it was and as it is: a worker's tells its family, any other's the sessions.
+  const touched = [...was, ...ids.map((id) => rows.get(id))];
+  const roots = new Set(touched.flatMap((row) => (row?.worker ? [row.worker.root] : [])));
+  if (whole) familyCache.clear();
+  else for (const root of roots) familyCache.delete(root);
+  families.changed(whole ? undefined : roots);
   const movedProjects = [...((frame.projects as Project[] | undefined) ?? []).map((project) => project.id), ...((frame.projects_gone as string[] | undefined) ?? [])];
-  rowsById.changed(whole ? undefined : movedRows);
+  rowsById.changed(whole ? undefined : ids);
   projectsById.changed(whole ? undefined : movedProjects);
-  const list = whole || movedRows.length ? [...rows.values()] : view.rows;
+  const list = whole || ids.length ? [...rows.values()] : view.rows;
   set({
-    ...(frame.indexing ? { indexing: list } : { rows: list, indexing: undefined }),
+    ...(frame.indexing ? { indexing: list } : { rows: list, indexing: undefined, sessions: whole || touched.some((row) => row && !row.worker) || !view.sessions ? list!.filter((row) => !row.worker) : view.sessions }),
     projects: whole || movedProjects.length ? [...projects.values()] : view.projects,
     lid: frame.lid,
     usage: frame.usage,
@@ -134,7 +152,12 @@ let rustPicks: ModelPicks | undefined;
 export const showPick = (key: string, pick?: ModelPick) => set({ picks: pick ? { ...view.picks, [key]: pick } : rustPicks });
 /** Every row, for what reads them all; one session's is `useRow`. */
 export const useRows = (): View["rows"] => useField("rows");
+/** The rows that aren't workers: a worker's progress redraws none of what reads them. */
+export const useSessionRows = (): View["sessions"] => useField("sessions");
 export const useIndexing = (): View["indexing"] => useField("indexing");
+export const useLid = (): View["lid"] => useField("lid");
+/** Words picked from every row, drawn again only when they change: a tick that doesn't move them draws nothing. */
+export const useRowsWord = (pick: (rows: readonly Row[] | undefined) => string): string => useKey(fields, "rows", () => pick(view.rows));
 /** Whether the first list is in. */
 export const useHasRows = (): boolean => useKey(fields, "rows", () => view.rows !== undefined);
 
@@ -143,6 +166,27 @@ const rowOf = (id: string | undefined): Row | undefined =>
   id === undefined || !view.rows ? undefined : view.indexing ? view.rows.find((row) => row.id === id) : rows.get(id);
 /** One session's row by id, so consumers only redraw when that session changes. */
 export const useRow = (id: string | undefined): Row | undefined => useKey(rowsById, id ?? "", () => rowOf(id));
+/** The rows of the session `id`'s family's workers, theirs too, by its first session: only their changes redraw. */
+export function useFamilyRows(id: string | undefined): readonly Row[] {
+  const root = useKey(rowsById, id ?? "", () => rowOf(id)?.worker?.root) ?? id ?? "";
+  return useKey(families, root, () => (root ? familyRows(root) : NONE));
+}
+const NONE: readonly Row[] = [];
+
+/** The rows of `ids`, in order, redrawn only when one of them changes. */
+export function useRowsOf(ids: readonly string[]): (Row | undefined)[] {
+  const key = ids.join(" ");
+  const last = useRef<{ key: string; rows: (Row | undefined)[] }>(undefined);
+  const subscribe = useCallback((listener: () => void) => {
+    const offs = key.split(" ").map((id) => rowsById.on(id, listener));
+    return () => offs.forEach((off) => off());
+  }, [key]);
+  return useSyncExternalStore(subscribe, () => {
+    const now = key ? key.split(" ").map(rowOf) : [];
+    if (last.current?.key === key && last.current.rows.every((row, at) => row === now[at])) return last.current.rows;
+    return (last.current = { key, rows: now }).rows;
+  });
+}
 /** Rust's state for one session's row, so a line drawn by it redraws only when it changes. */
 export const useRowState = (id: string | undefined): string | undefined => useKey(rowsById, id ?? "", () => rowOf(id)?.state);
 /** A project's folder icon as Rust found it (its `logo`), by id, so a badge redraws only when it changes. */

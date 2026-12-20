@@ -8,6 +8,7 @@ pub mod browser;
 pub mod device;
 pub mod line;
 pub mod steer;
+pub mod worker;
 
 /// Its refusal, naming the CLI.
 pub fn refusal(cli: &str) -> String {
@@ -178,7 +179,22 @@ pub(crate) fn started(
     depth: u8,
     windows_paths: bool,
 ) -> Option<String> {
+    scan(command, found, None, depth, windows_paths)
+}
+
+/// `started`, giving `writes` too each part's words whole, a nested shell's or `eval`'s script's as
+/// well: its redirections, a lone or leading one too, before `found` drops them.
+pub(crate) fn scan(
+    command: &str,
+    found: Found,
+    writes: Option<Found>,
+    depth: u8,
+    windows_paths: bool,
+) -> Option<String> {
     parts(command, windows_paths).into_iter().find_map(|words| {
+        if let Some(why) = writes.and_then(|w| w("", words.clone().into_iter())) {
+            return Some(why);
+        }
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
             if let Some(apart) = redirection(&word) {
@@ -242,7 +258,7 @@ pub(crate) fn started(
                     }
                 };
                 return (depth < 4)
-                    .then(|| started(&script, found, depth + 1, windows_paths))
+                    .then(|| scan(&script, found, writes, depth + 1, windows_paths))
                     .flatten();
             }
             // `command -v claude` only looks it up; `command claude` runs it.
@@ -302,6 +318,11 @@ fn split_string(line: &str) -> Vec<String> {
 
 fn redirection(word: &str) -> Option<bool> {
     let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    // `&>f`, `&>>f`: both outputs to one file.
+    let op = op
+        .strip_prefix('&')
+        .filter(|o| o.starts_with('>'))
+        .unwrap_or(op);
     op.starts_with(['<', '>'])
         .then(|| op.chars().all(|c| "<>&|".contains(c)))
 }
@@ -386,6 +407,7 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
                 if !word.is_empty()
                     && !word.ends_with(['<', '>'])
                     && !word.chars().all(|c| c.is_ascii_digit())
+                    && word != "&"
                     && !(ch == '<' && c.get(i) == Some(&'<')) =>
             {
                 words.push(std::mem::take(&mut word));
@@ -393,6 +415,13 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
             }
             // `>&2`, `2<&0`: a redirection's, not a separator.
             (None, '&') if word.ends_with(['<', '>']) => word.push(ch),
+            // `&>f`, `&>>f`: a redirection of both outputs, not a separator.
+            (None, '&') if c.get(i) == Some(&'>') => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                word.push(ch);
+            }
             (None, '#') if word.is_empty() => {
                 while c.get(i).is_some_and(|n| *n != '\n') {
                     i += 1;

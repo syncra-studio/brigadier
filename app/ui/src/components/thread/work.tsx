@@ -1,4 +1,5 @@
-import { useRows, useThread } from "../../daemon";
+import { useThread } from "../../daemon";
+import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
@@ -24,7 +25,9 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
 export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useRows() ?? [], useThread()?.id ?? "");
+  // Only a live turn counts its workers: an earlier turn's header never hears their ticks.
+  const thread = useThread()?.id;
+  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live ? thread : undefined), thread ?? "");
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
   const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
   if (open === null) {

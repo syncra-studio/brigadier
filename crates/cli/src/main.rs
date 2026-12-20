@@ -118,7 +118,16 @@ fn main() {
         }
         // A kill by name is refused; a raw step a `brigadier` command covers runs with a hint
         // (archived-bench D39), which Claude and Codex add to the agent's context.
-        if let Some(why) = brigadier_core::adapters::guard::steer::kills(&command) {
+        // A worker's destructive git, or change to a worktree not its own, in any agent.
+        let cwd = (input["cwd"].as_str().map(std::path::PathBuf::from)).or(env::current_dir().ok());
+        if let Some(why) = brigadier_core::adapters::guard::steer::kills(&command).or_else(|| {
+            brigadier_core::adapters::guard::worker::refused(
+                &input,
+                &command,
+                session.as_deref(),
+                cwd.as_deref(),
+            )
+        }) {
             eprintln!("{why}");
             process::exit(2);
         }

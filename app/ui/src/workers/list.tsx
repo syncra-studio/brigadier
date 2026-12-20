@@ -3,7 +3,9 @@ import { type FC, useContext, useState } from "react";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
+import { useUnseenFor, watchUnseen } from "../browser/agent-load";
 import { Check, Filter, Spinner } from "../icons";
+import { Globe } from "../icons/thread";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { AgentKindTag, finished, lowerFirst, type Worker, WorkersPanel, waiting } from "./chip";
 import { RowTime } from "./strip";
@@ -30,6 +32,8 @@ const CHECK = <Check className="size-icon-md" />;
  */
 const AgentRow: FC<{ worker: Worker; subagent: boolean; selected: boolean }> = ({ worker, subagent, selected }) => {
   const { open } = useContext(WorkersPanel);
+  // Its browser page offscreen (browser/agent.ts): Watch makes it a tab of the session's to watch or take over.
+  const page = useUnseenFor(worker.id);
   // Its review's line while it runs, in place of its own [D60].
   const now = worker.reviewing ? (worker.now ?? null) : finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
   return (
@@ -56,6 +60,11 @@ const AgentRow: FC<{ worker: Worker; subagent: boolean; selected: boolean }> = (
           </span>
         </span>
       </button>
+      {page && (
+        <TooltipIconButton tooltip="Watch worker's browser" look="toolbar" size="icon-sm" className="self-center" onClick={(event) => { event.stopPropagation(); watchUnseen(worker.id); }}>
+          <Globe />
+        </TooltipIconButton>
+      )}
     </li>
   );
 };
@@ -103,8 +112,8 @@ function AgentSection({ title, workers, subagents, selected, page, trailing, emp
   );
 }
 
-/** Rows a section shows before "Show N more": 4 active and 10 done. */
-const ACTIVE_PAGE = 4;
+/** Rows a section shows before "Show N more": every active one and 10 done. */
+const ACTIVE_PAGE = Infinity;
 const DONE_PAGE = 10;
 
 /**

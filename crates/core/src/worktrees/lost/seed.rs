@@ -153,6 +153,11 @@ pub fn seed(
 ) -> usize {
     let mut from: Vec<PathBuf> = on(repo, base).into_iter().collect();
     from.extend(Some(repo.to_path_buf()).filter(|r| !from.contains(r)));
+    // Their builds all running: a clean sibling's no build holds, the latest built [D56].
+    let warm = |s: &PathBuf| s.join("target").is_dir() && !building(&s.join("target"));
+    if !from.iter().any(warm) && from.iter().any(|s| building(&s.join("target"))) {
+        from.extend(sibling(repo, warm));
+    }
     let mut first = Some(first);
     let mut once = || {
         if let Some(f) = first.take() {
@@ -193,6 +198,16 @@ fn on(repo: &Path, base: &str) -> Option<PathBuf> {
                 .map(PathBuf::from)
         })
         .filter(|p| p.is_dir())
+}
+
+/// A clean worktree of `repo` that's `warm` (none of `seed`'s are), the latest built.
+fn sibling(repo: &Path, warm: impl Fn(&PathBuf) -> bool) -> Option<PathBuf> {
+    let list = git(repo, &["worktree", "list", "--porcelain"]).ok()?;
+    let all = (list.lines().filter_map(|l| l.strip_prefix("worktree "))).map(PathBuf::from);
+    let clean =
+        |p: &PathBuf| git(p, &["status", "--porcelain", "-uno"]).is_ok_and(|s| s.is_empty());
+    let built = |p: &PathBuf| p.join("target").metadata().and_then(|m| m.modified()).ok();
+    all.filter(warm).filter(clean).max_by_key(built)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -271,9 +286,13 @@ fn clone_built(
             "target" => clone_target(&dir, &tmp, 0),
             _ => cow::clone_tree(&dir, &tmp, beside.is_some()),
         };
-        // One the agent made itself meanwhile stays its own.
+        // One the agent made itself meanwhile stays its own, a `target` a build ran or runs in
+        // too; but one with no profile in it (`cargo metadata`'s) gives way to the warm one.
         let into = &mut || {
             fs::create_dir_all(at.parent().unwrap_or(to))?;
+            if name == "target" && at.is_dir() && profiles(&at).is_empty() {
+                crate::os::trash::rename_with_retry(&at, &stage.join(format!("{cloned}.old")))?;
+            }
             crate::os::trash::rename_with_retry(&tmp, &at)
         };
         let moved = done.and_then(|()| match beside {
@@ -294,18 +313,8 @@ fn clone_built(
             })?,
         }
     }
-    // When `target` was cloned from a clean checkout on the same HEAD, copy source mtimes ONLY if
-    // `to` is also clean (and when running beside an agent, never clobber any file touched since).
-    if cloned_target
-        && let (Ok(h1), Ok(h2)) = (
-            git(src, &["rev-parse", "HEAD"]),
-            git(to, &["rev-parse", "HEAD"]),
-        )
-        && h1 == h2
-        && git(src, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| s.is_empty())
-        && git(to, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| s.is_empty())
-    {
-        let _ = cow::sync_source_mtimes(src, to, beside.map(|_| started));
+    if cloned_target {
+        let _ = cow::sync_built(src, to, beside.map(|_| started));
     }
     Ok(cloned)
 }
