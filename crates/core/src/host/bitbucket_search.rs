@@ -52,15 +52,24 @@ fn missing_id_error(id_err: &Option<String>) -> String {
         .unwrap_or_else(|| MISSING_IDENTITY.to_string())
 }
 
+#[derive(Clone, Copy)]
+enum Scope {
+    ScopedRepos,
+    UnscopedAuthored,
+    UnscopedRepos,
+}
+
 fn run_endpoints(
     auth: &BbAuth,
     host: &str,
     parsed: &query::SearchQuery,
     id: &Identity,
     endpoints: &[String],
-    author_scoped: bool,
+    scope: Scope,
     after: Option<&str>,
 ) -> paging::EndpointOutcome {
+    let author_scoped = matches!(scope, Scope::UnscopedAuthored);
+    let per_source_page = matches!(scope, Scope::ScopedRepos);
     let base_qs = bb_base_qs(parsed, id, !author_scoped);
     let ctx = paging::SearchCtx {
         auth,
@@ -69,6 +78,7 @@ fn run_endpoints(
         parsed,
         id,
         skip_author_check: author_scoped,
+        per_source_page,
     };
     paging::search_endpoints(&ctx, endpoints, after)
 }
@@ -82,13 +92,15 @@ fn list_workspaces(auth: &BbAuth, host: &str) -> Result<Vec<String>, String> {
                 .into(),
         );
     }
-    Ok(paging::dedup_paths(
+    let mut workspaces = paging::dedup_paths(
         val["values"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|item| item["workspace"]["slug"].as_str().map(String::from)),
-    ))
+    );
+    workspaces.sort_by_key(|s| s.to_ascii_lowercase());
+    Ok(workspaces)
 }
 
 fn list_unscoped_repos(
@@ -137,13 +149,14 @@ fn list_unscoped_repos(
             }
         }
     }
-    let repos = paging::dedup_paths(raw_paths);
+    let mut repos = paging::dedup_paths(raw_paths);
     if repos.len() > MAX_UNSCOPED_REPOS {
         return Err(
             "Bitbucket Cloud has too many repositories for an unscoped search; narrow to a project or space."
                 .into(),
         );
     }
+    repos.sort_by_key(|s| s.to_ascii_lowercase());
     Ok(repos)
 }
 
@@ -170,7 +183,7 @@ pub(super) fn search_repos(
     let mut errors = Vec::new();
     let mut ok_count = 0usize;
     for (i, parsed) in parsed_queries.iter().enumerate() {
-        if parsed.role != Role::Any && id.is_empty() {
+        if parsed.role != Role::Any && !id.has_canonical() {
             record_error(i, missing_id_error(&id_err), &mut data, &mut errors);
             continue;
         }
@@ -179,7 +192,15 @@ pub(super) fn search_repos(
             data[format!("l{i}")] = paging::empty_page();
             continue;
         }
-        let outcome = run_endpoints(&auth, host, parsed, &id, &endpoints, false, after);
+        let outcome = run_endpoints(
+            &auth,
+            host,
+            parsed,
+            &id,
+            &endpoints,
+            Scope::ScopedRepos,
+            after,
+        );
         record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
     }
     if ok_count == 0 && !queries.is_empty() {
@@ -219,7 +240,7 @@ pub(super) fn search_account(
             data[format!("l{i}")] = paging::empty_page();
             continue;
         }
-        if parsed.role != Role::Any && id.is_empty() {
+        if parsed.role != Role::Any && !id.has_canonical() {
             record_error(i, missing_id_error(&id_err), &mut data, &mut errors);
             continue;
         }
@@ -235,7 +256,15 @@ pub(super) fn search_account(
                     .into_iter()
                     .map(|p| format!("repositories/{p}/pullrequests"))
                     .collect();
-                let outcome = run_endpoints(auth, host, parsed, &id, &endpoints, false, after);
+                let outcome = run_endpoints(
+                    auth,
+                    host,
+                    parsed,
+                    &id,
+                    &endpoints,
+                    Scope::ScopedRepos,
+                    after,
+                );
                 record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
             }
             RepoFilter::All => {
@@ -257,7 +286,15 @@ pub(super) fn search_account(
                         .iter()
                         .map(|ws| format!("workspaces/{}/pullrequests/{enc_user}", encode(ws)))
                         .collect();
-                    let outcome = run_endpoints(auth, host, parsed, &id, &endpoints, true, after);
+                    let outcome = run_endpoints(
+                        auth,
+                        host,
+                        parsed,
+                        &id,
+                        &endpoints,
+                        Scope::UnscopedAuthored,
+                        after,
+                    );
                     record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
                 } else {
                     let repos_res = cached_unscoped_repos
@@ -273,7 +310,15 @@ pub(super) fn search_account(
                         .iter()
                         .map(|p| format!("repositories/{p}/pullrequests"))
                         .collect();
-                    let outcome = run_endpoints(auth, host, parsed, &id, &endpoints, false, after);
+                    let outcome = run_endpoints(
+                        auth,
+                        host,
+                        parsed,
+                        &id,
+                        &endpoints,
+                        Scope::UnscopedRepos,
+                        after,
+                    );
                     record_outcome(i, outcome, &mut data, &mut errors, &mut ok_count);
                 }
             }

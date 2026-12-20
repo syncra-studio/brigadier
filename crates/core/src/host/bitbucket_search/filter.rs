@@ -17,15 +17,58 @@ const USER_TTL: Duration = Duration::from_secs(5 * 60);
 pub(super) const MISSING_IDENTITY: &str =
     "Bitbucket account identity is unavailable; sign in again to filter pull requests.";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EffectiveSort {
+    CreatedAsc,
+    CreatedDesc,
+    UpdatedAsc,
+    UpdatedDesc,
+}
+
+impl EffectiveSort {
+    pub(super) fn from_query(sort: Option<&str>) -> Self {
+        match sort {
+            Some("created-asc") => Self::CreatedAsc,
+            Some("created-desc") => Self::CreatedDesc,
+            Some("updated-asc") => Self::UpdatedAsc,
+            _ => Self::UpdatedDesc,
+        }
+    }
+
+    fn bb_param(self) -> &'static str {
+        match self {
+            Self::CreatedAsc => "created_on",
+            Self::CreatedDesc => "-created_on",
+            Self::UpdatedAsc => "updated_on",
+            Self::UpdatedDesc => "-updated_on",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Identity {
     pub(super) account_id: Option<String>,
     pub(super) uuid: Option<String>,
-    pub(super) viewer: Option<String>,
 }
 
 type UserCache = Mutex<HashMap<(String, String), (Identity, Instant)>>;
 static USER_CACHE: LazyLock<UserCache> = LazyLock::new(Mutex::default);
+
+fn auth_cache_key(auth: &BbAuth, account: Option<&BbAccount>, host: &str) -> (String, String) {
+    let acc = account.or(match auth {
+        BbAuth::Token(a) => Some(a),
+        BbAuth::Bkt(..) => None,
+    });
+    let who = acc
+        .and_then(|a| {
+            (!a.login.is_empty())
+                .then_some(a.login.as_str())
+                .or_else(|| (!a.email.is_empty()).then_some(a.email.as_str()))
+        })
+        .or_else(|| auth.viewer().filter(|s| !s.is_empty()))
+        .unwrap_or("");
+    (host.to_ascii_lowercase(), who.to_ascii_lowercase())
+}
 
 impl Identity {
     fn from_auth(auth: &BbAuth, account: Option<&BbAccount>) -> Self {
@@ -36,25 +79,15 @@ impl Identity {
         let non_empty = |s: &str| (!s.is_empty()).then(|| s.to_string());
         let account_id = acc.and_then(|a| non_empty(&a.account_id));
         let uuid = acc.and_then(|a| non_empty(&a.uuid));
-        let viewer = acc
-            .and_then(|a| non_empty(&a.login))
-            .or_else(|| auth.viewer().and_then(non_empty));
-        Self {
-            account_id,
-            uuid,
-            viewer,
-        }
+        Self { account_id, uuid }
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.account_id.is_none() && self.uuid.is_none() && self.viewer.is_none()
+    pub(super) fn has_canonical(&self) -> bool {
+        self.account_id.is_some() || self.uuid.is_some()
     }
 
     pub(super) fn selected(&self) -> Option<&str> {
-        self.account_id
-            .as_deref()
-            .or(self.uuid.as_deref())
-            .or(self.viewer.as_deref())
+        self.account_id.as_deref().or(self.uuid.as_deref())
     }
 
     fn merge(&mut self, other: &Identity) {
@@ -63,9 +96,6 @@ impl Identity {
         }
         if self.uuid.is_none() {
             self.uuid.clone_from(&other.uuid);
-        }
-        if self.viewer.is_none() {
-            self.viewer.clone_from(&other.viewer);
         }
     }
 
@@ -82,11 +112,7 @@ impl Identity {
         ) {
             return mine.eq_ignore_ascii_case(theirs);
         }
-        self.viewer.as_deref().is_some_and(|v| {
-            ["username", "nickname", "display_name"]
-                .into_iter()
-                .any(|k| u[k].as_str().is_some_and(|s| s.eq_ignore_ascii_case(v)))
-        })
+        false
     }
 }
 
@@ -97,13 +123,10 @@ pub(super) fn resolve_identity(
     needed: bool,
 ) -> (Identity, Option<String>) {
     let mut id = Identity::from_auth(auth, account);
-    if !needed || id.account_id.is_some() || id.uuid.is_some() {
+    if !needed || id.has_canonical() {
         return (id, None);
     }
-    let key = (
-        host.to_ascii_lowercase(),
-        id.viewer.as_deref().unwrap_or("").to_ascii_lowercase(),
-    );
+    let key = auth_cache_key(auth, account, host);
     let now = Instant::now();
     if let Some((cached, at)) = USER_CACHE
         .lock()
@@ -111,6 +134,7 @@ pub(super) fn resolve_identity(
         .get(&key)
         .cloned()
         && now.saturating_duration_since(at) < USER_TTL
+        && cached.has_canonical()
     {
         id.merge(&cached);
         return (id, None);
@@ -126,10 +150,9 @@ pub(super) fn resolve_identity(
                     .as_str()
                     .filter(|s| !s.is_empty())
                     .map(String::from),
-                viewer: bb_login(&u),
             };
             id.merge(&fetched);
-            if !id.is_empty() {
+            if id.has_canonical() {
                 USER_CACHE
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -177,15 +200,6 @@ fn bb_state_params(state: State) -> &'static str {
     }
 }
 
-fn bb_sort_param(sort: Option<&str>) -> &'static str {
-    match sort {
-        Some("created-asc") => "created_on",
-        Some("created-desc") => "-created_on",
-        Some("updated-asc") => "updated_on",
-        _ => "-updated_on",
-    }
-}
-
 fn bb_escape_q(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -227,7 +241,7 @@ pub(super) fn bb_base_qs(q: &SearchQuery, id: &Identity, push_role: bool) -> Str
     let mut qs = format!(
         "{}&sort={}&fields={FIELDS}&pagelen={FETCH_PAGE_LEN}",
         bb_state_params(q.state),
-        bb_sort_param(q.sort.as_deref()),
+        EffectiveSort::from_query(q.sort.as_deref()).bb_param(),
     );
     if let Some(filter) = bb_query_filter(q, id, push_role) {
         qs.push_str("&q=");

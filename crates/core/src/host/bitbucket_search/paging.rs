@@ -4,11 +4,11 @@
 use super::super::GH_SECS;
 use super::super::bitbucket_auth::{BbAuth, api_json};
 use super::super::query::SearchQuery;
-use super::filter::{Identity, matches_query, search_node};
+use super::filter::{EffectiveSort, Identity, matches_query, search_node};
 use crate::adapters::iso_ms;
 use serde_json::{Value, json};
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::thread;
 
 pub(super) const PAGE: usize = 30;
@@ -27,11 +27,11 @@ pub(super) struct SearchCtx<'a> {
     pub(super) parsed: &'a SearchQuery,
     pub(super) id: &'a Identity,
     pub(super) skip_author_check: bool,
+    pub(super) per_source_page: bool,
 }
 
 struct MatchedItem {
     node: Value,
-    source_idx: usize,
     seq: usize,
     next_pos: Pos,
 }
@@ -73,116 +73,72 @@ pub(super) fn dedup_paths(paths: impl IntoIterator<Item = String>) -> Vec<String
     out
 }
 
-fn parse_legacy_cursor(s: &str) -> Option<(usize, usize)> {
-    let rest = s.strip_prefix('p').unwrap_or(s);
-    if let Some((p, idx)) = rest.split_once(':') {
-        let page = p.parse::<usize>().ok().filter(|&n| n >= 1)?;
-        let skip = idx.parse::<usize>().ok()?.checked_add(1)?;
-        return Some((page, skip));
-    }
-    let page = rest.parse::<usize>().ok().filter(|&n| n >= 1)?;
-    Some((page, 0))
+fn bad_cursor() -> String {
+    "Refresh pull requests to load more.".to_string()
 }
 
-fn parse_cursors(after: Option<&str>, count: usize) -> Result<Vec<Pos>, String> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
+fn parse_cursors(after: Option<&str>, keys: &[String]) -> Result<Vec<Pos>, String> {
     let Some(raw) = after else {
-        return Ok(vec![Some((1, 0)); count]);
+        return Ok(vec![Some((1, 0)); keys.len()]);
     };
-    let bad = || "Refresh pull requests to load more.".to_string();
-    if let Some(body) = raw.strip_prefix("v1:") {
-        let parts: Vec<&str> = body.split(',').collect();
-        if parts.len() != count {
-            return Err(bad());
-        }
-        let mut out = Vec::with_capacity(count);
-        for part in parts {
-            if part == "0" {
-                out.push(None);
-                continue;
+    let body = raw.strip_prefix("v2:").ok_or_else(bad_cursor)?;
+    let parsed: Value = serde_json::from_str(body).map_err(|_| bad_cursor())?;
+    let map = parsed.as_object().ok_or_else(bad_cursor)?;
+    if map.len() != keys.len() {
+        return Err(bad_cursor());
+    }
+    let mut out = Vec::with_capacity(keys.len());
+    for key in keys {
+        let val = map.get(key).ok_or_else(bad_cursor)?;
+        match val {
+            Value::Null => out.push(None),
+            Value::String(s) => {
+                let (p, sk) = s.split_once(':').ok_or_else(bad_cursor)?;
+                let page = p
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&n| n >= 1)
+                    .ok_or_else(bad_cursor)?;
+                let skip = sk.parse::<usize>().map_err(|_| bad_cursor())?;
+                out.push(Some((page, skip)));
             }
-            let (p, s) = part.split_once(':').ok_or_else(bad)?;
-            let page = p
-                .parse::<usize>()
-                .ok()
-                .filter(|&n| n >= 1)
-                .ok_or_else(bad)?;
-            let skip = s.parse::<usize>().map_err(|_| bad())?;
-            out.push(Some((page, skip)));
+            _ => return Err(bad_cursor()),
         }
-        return Ok(out);
     }
-    if count == 1
-        && let Some(pos) = parse_legacy_cursor(raw)
-    {
-        return Ok(vec![Some(pos)]);
-    }
-    Err(bad())
+    Ok(out)
 }
 
-fn encode_cursors(states: &[Pos]) -> String {
-    let body: Vec<String> = states
-        .iter()
-        .map(|s| match s {
-            Some((page, skip)) => format!("{page}:{skip}"),
-            None => "0".to_string(),
-        })
-        .collect();
-    format!("v1:{}", body.join(","))
+fn encode_cursors(keys: &[String], states: &[Pos]) -> String {
+    let mut map: BTreeMap<&str, Value> = BTreeMap::new();
+    for (key, pos) in keys.iter().zip(states) {
+        let val = match pos {
+            Some((page, skip)) => Value::String(format!("{page}:{skip}")),
+            None => Value::Null,
+        };
+        map.insert(key.as_str(), val);
+    }
+    format!("v2:{}", serde_json::to_string(&map).unwrap_or_default())
 }
 
-fn advance_pos(cur: &mut Pos, next: Pos) {
-    match (*cur, next) {
-        (None, _) => {}
-        (Some(_), None) => *cur = None,
-        (Some(c), Some(n)) if n > c => *cur = Some(n),
-        _ => {}
-    }
-}
-
-fn sort_key(node: &Value, by: &str) -> u64 {
-    match by {
-        "created" => node["createdAt"].as_str().and_then(iso_ms).unwrap_or(0),
-        "comments" | "interactions" => node["comments"]["totalCount"].as_u64().unwrap_or(0),
-        "reactions" => 0,
-        _ => node["updatedAt"].as_str().and_then(iso_ms).unwrap_or(0),
-    }
-}
-
-fn tie_timestamp<'a>(node: &'a Value, by: &str) -> &'a str {
-    match by {
-        "created" => node["createdAt"].as_str().unwrap_or(""),
-        _ => node["updatedAt"].as_str().unwrap_or(""),
-    }
-}
-
-fn cmp_items(a: &MatchedItem, b: &MatchedItem, sort: Option<&str>) -> Ordering {
-    let raw = sort.unwrap_or("updated-desc");
-    let ascending = raw.ends_with("-asc");
-    let by = raw
-        .strip_suffix("-asc")
-        .or_else(|| raw.strip_suffix("-desc"))
-        .unwrap_or(raw);
-    if by == "relevance" {
-        return a
-            .seq
-            .cmp(&b.seq)
-            .then_with(|| a.source_idx.cmp(&b.source_idx));
-    }
-    let primary = sort_key(&a.node, by).cmp(&sort_key(&b.node, by));
-    let ord = if ascending {
-        primary
-    } else {
-        primary.reverse()
+fn sort_ts(node: &Value, sort: EffectiveSort) -> (u64, &str) {
+    let field = match sort {
+        EffectiveSort::CreatedAsc | EffectiveSort::CreatedDesc => "createdAt",
+        EffectiveSort::UpdatedAsc | EffectiveSort::UpdatedDesc => "updatedAt",
     };
-    ord.then_with(|| {
-        let ts = tie_timestamp(&a.node, by).cmp(tie_timestamp(&b.node, by));
-        if ascending { ts } else { ts.reverse() }
-    })
-    .then_with(|| a.source_idx.cmp(&b.source_idx))
-    .then_with(|| a.seq.cmp(&b.seq))
+    let raw = node[field].as_str().unwrap_or("");
+    (iso_ms(raw).unwrap_or(0), raw)
+}
+
+fn cmp_heads(a: (&str, &MatchedItem), b: (&str, &MatchedItem), sort: EffectiveSort) -> Ordering {
+    let (a_ms, a_raw) = sort_ts(&a.1.node, sort);
+    let (b_ms, b_raw) = sort_ts(&b.1.node, sort);
+    let ord = a_ms.cmp(&b_ms).then_with(|| a_raw.cmp(b_raw));
+    let ord = match sort {
+        EffectiveSort::CreatedAsc | EffectiveSort::UpdatedAsc => ord,
+        EffectiveSort::CreatedDesc | EffectiveSort::UpdatedDesc => ord.reverse(),
+    };
+    ord.then_with(|| a.0.cmp(b.0))
+        .then_with(|| a.1.seq.cmp(&b.1.seq))
 }
 
 fn pr_dedup_key(node: &Value) -> Option<String> {
@@ -193,12 +149,7 @@ fn pr_dedup_key(node: &Value) -> Option<String> {
         .or_else(|| node["number"].as_u64().map(|n| format!("#{n}")))
 }
 
-fn fetch_source_page(
-    ctx: &SearchCtx<'_>,
-    endpoint: &str,
-    source_idx: usize,
-    start: Pos,
-) -> SourcePage {
+fn fetch_source_page(ctx: &SearchCtx<'_>, endpoint: &str, start: Pos) -> SourcePage {
     let Some((mut bb_page, mut skip)) = start else {
         return SourcePage {
             items: Vec::new(),
@@ -273,7 +224,6 @@ fn fetch_source_page(
         };
         items.push(MatchedItem {
             node: collected[seq].0.take(),
-            source_idx,
             seq,
             next_pos,
         });
@@ -291,12 +241,19 @@ pub(super) fn search_endpoints(
     after: Option<&str>,
 ) -> EndpointOutcome {
     if endpoints.is_empty() {
+        if after.is_some() {
+            return EndpointOutcome {
+                page: None,
+                error: Some(bad_cursor()),
+            };
+        }
         return EndpointOutcome {
             page: Some(empty_page()),
             error: None,
         };
     }
-    let starts = match parse_cursors(after, endpoints.len()) {
+    let keys: Vec<String> = endpoints.iter().map(|ep| ep.to_ascii_lowercase()).collect();
+    let starts = match parse_cursors(after, &keys) {
         Ok(s) => s,
         Err(why) => {
             return EndpointOutcome {
@@ -314,12 +271,8 @@ pub(super) fn search_endpoints(
                 .iter()
                 .enumerate()
                 .map(|(offset, ep)| {
-                    let idx = base + offset;
-                    let start = starts[idx];
-                    (
-                        start,
-                        s.spawn(move || fetch_source_page(ctx, ep, idx, start)),
-                    )
+                    let start = starts[base + offset];
+                    (start, s.spawn(move || fetch_source_page(ctx, ep, start)))
                 })
                 .collect();
             for (start, h) in handles {
@@ -334,11 +287,11 @@ pub(super) fn search_endpoints(
     });
 
     let mut cur_state: Vec<Pos> = Vec::with_capacity(endpoints.len());
-    let mut all_items: Vec<MatchedItem> = Vec::new();
+    let mut queues: Vec<VecDeque<MatchedItem>> = Vec::with_capacity(endpoints.len());
     let mut errs: Vec<String> = Vec::new();
     for sp in source_pages {
         cur_state.push(sp.initial_pos);
-        all_items.extend(sp.items);
+        queues.push(sp.items.into());
         if let Some(e) = sp.error
             && !errs.iter().any(|x| x == &e)
         {
@@ -346,23 +299,38 @@ pub(super) fn search_endpoints(
         }
     }
 
-    all_items.sort_by(|a, b| cmp_items(a, b, ctx.parsed.sort.as_deref()));
-
+    let sort = EffectiveSort::from_query(ctx.parsed.sort.as_deref());
+    let page_limit = if ctx.per_source_page {
+        PAGE.saturating_mul(endpoints.len()).max(PAGE)
+    } else {
+        PAGE
+    };
     let mut seen = HashSet::new();
     let mut nodes: Vec<Value> = Vec::new();
     let mut edges: Vec<Value> = Vec::new();
-    for item in all_items {
-        if nodes.len() == PAGE {
+    while nodes.len() < page_limit {
+        let Some(idx) = queues
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, q)| q.front().map(|item| (idx, item)))
+            .min_by(|&(i, a), &(j, b)| {
+                cmp_heads((keys[i].as_str(), a), (keys[j].as_str(), b), sort)
+            })
+            .map(|(idx, _)| idx)
+        else {
             break;
-        }
-        advance_pos(&mut cur_state[item.source_idx], item.next_pos);
+        };
+        let Some(item) = queues[idx].pop_front() else {
+            break;
+        };
+        cur_state[idx] = item.next_pos;
         if let Some(key) = pr_dedup_key(&item.node)
             && !seen.insert(key)
         {
             continue;
         }
         nodes.push(item.node);
-        edges.push(json!({"cursor": encode_cursors(&cur_state)}));
+        edges.push(json!({"cursor": encode_cursors(&keys, &cur_state)}));
     }
 
     let err_msg = (!errs.is_empty()).then(|| errs.join("\n"));
@@ -374,7 +342,7 @@ pub(super) fn search_endpoints(
     }
 
     let has_next = cur_state.iter().any(Option::is_some);
-    let end_cursor = has_next.then(|| encode_cursors(&cur_state));
+    let end_cursor = has_next.then(|| encode_cursors(&keys, &cur_state));
     EndpointOutcome {
         page: Some(json!({
             "nodes": nodes,
