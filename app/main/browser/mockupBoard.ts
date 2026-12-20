@@ -5,12 +5,13 @@ import { loopback } from "./mockupCheck";
  * What the board's canvas reads of a frame's live page, another origin's: main runs one fixed, read-only script in
  * that frame alone. `at` answers the named things under a point, outermost first, for picking. `find` answers where
  * picked things are now. `watch` waits up to a second for the page to change, then answers where it changed since
- * `seq`, which flies its designer's cursor there. Both also say whether the page shows an error instead of itself.
- * `reload` runs nothing: it waits until the page starts to load itself again.
+ * `seq`, which flies its designer's cursor there. Both also say whether the page shows an error instead of itself,
+ * and whether it drew nothing yet (`blank`), for some seconds since it loaded (`stuck`).
+ * `reload` runs nothing: it waits until the page starts to load itself again. `refresh` loads a stuck page again.
  * Places are CSS pixels from the top left of the page's window.
  */
 type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
-type Reload = { reload: true };
+type Reload = { reload: true } | { refresh: true };
 type Rect = [number, number, number, number];
 type Spot = { name: string; selector: string; rect: Rect };
 
@@ -95,6 +96,29 @@ const SCRIPT = `(async (ask) => {
     const text = (document.body?.innerText ?? "").trim();
     return text.length < 400 && /^(cannot (get|find)|internal server error|not found|bad gateway|404|500|502|503)\\b/i.test(text);
   };
+  // Nothing a person would call a picture: still parsing, or no words, media, control, widget or more than a shell of
+  // a box or two. A script that threw before it drew (and so before its styles came) leaves the browser's white.
+  const blank = () => {
+    if (document.readyState === "loading" || !document.body) return true;
+    if (document.body.innerText.trim()) return false;
+    let boxes = 0, looked = 0;
+    for (const el of document.body.querySelectorAll("*")) {
+      if (++looked > 2000) return false;
+      const box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) continue;
+      if (el.shadowRoot || /^(img|svg|canvas|video|picture|iframe|object|embed|input|textarea|select|button)$/.test(el.localName)) return false;
+      const style = getComputedStyle(el);
+      if (style.visibility === "visible" && (style.backgroundImage !== "none" || !/, 0\\)$/.test(style.backgroundColor)) && ++boxes >= 3) return false;
+    }
+    return true;
+  };
+  // Blank 3 s after its scripts ran: a dev server's hot update never reaches a page whose script threw, so only a
+  // load mends it.
+  const shown = () => {
+    const empty = blank();
+    const ran = performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd ?? 0;
+    return { blank: empty, stuck: empty && ran > 0 && performance.now() - ran > 3000 };
+  };
 
   if (ask.at) {
     let el = document.elementFromPoint(ask.at[0], ask.at[1]);
@@ -111,7 +135,7 @@ const SCRIPT = `(async (ask) => {
     }
     return { chain: chain.slice(0, 12), height: height() };
   }
-  if (ask.find) return { rects: find(ask.find), height: height(), broken: broken() };
+  if (ask.find) return { rects: find(ask.find), height: height(), broken: broken(), ...shown() };
 
   const { page, seq } = ask.watch;
   if (page === me.page && seq >= me.seq) await new Promise((woke) => { me.wake = woke; setTimeout(woke, 1000); });
@@ -122,7 +146,7 @@ const SCRIPT = `(async (ask) => {
     const rect = el.isConnected && rectOf(el);
     if (rect && changed.length < 20) changed.push({ name: nameOf(el), selector: selectorOf(el), rect });
   }
-  return { page: me.page, seq: me.seq, changed, rects: find(ask.watch.find), height: height(), broken: broken() };
+  return { page: me.page, seq: me.seq, changed, rects: find(ask.watch.find), height: height(), broken: broken(), ...shown() };
 })`;
 
 // The page may answer anything: only short words and whole numbers reach the app.
@@ -136,10 +160,15 @@ const spots = (said: unknown): Spot[] =>
       : [];
   });
 
-async function ask(top: Electron.WebFrameMain, name: string, question: Ask) {
+/** A board frame's own page by its name, and only while it stays on this computer. */
+function pageOf(top: Electron.WebFrameMain, name: string) {
   const frame = top.frames.find((each) => each.name === name);
+  return frame && (loopback(frame.url) || frame.url.startsWith("mockup:")) ? frame : null;
+}
+
+async function ask(top: Electron.WebFrameMain, name: string, question: Ask) {
+  const frame = pageOf(top, name);
   if (!frame) return null;
-  if (!loopback(frame.url) && !frame.url.startsWith("mockup:")) return null;
   // A server that's gone leaves the browser's own error page (it answers so below): the canvas shows the frame's picture.
   if ("find" in question) question = { find: question.find.slice(0, FIND_MOST).map(String) };
   if ("watch" in question) question = { watch: { page: String(question.watch.page), seq: Number(question.watch.seq) || 0, find: question.watch.find.slice(0, FIND_MOST).map(String) } };
@@ -152,8 +181,9 @@ async function ask(top: Electron.WebFrameMain, name: string, question: Ask) {
   const height = Number.isFinite(said.height) ? Number(said.height) : 0;
   const rects = Array.isArray(said.rects) ? said.rects.map(rect) : [];
   if ("at" in question) return { chain: spots(said.chain), height };
-  if ("find" in question) return { rects, height, broken: said.broken === true };
-  return { page: String(said.page), seq: Number(said.seq) || 0, changed: spots(said.changed), rects, height, broken: said.broken === true };
+  const shown = { broken: said.broken === true, blank: said.blank === true, stuck: said.stuck === true };
+  if ("find" in question) return { rects, height, ...shown };
+  return { page: String(said.page), seq: Number(said.seq) || 0, changed: spots(said.changed), rects, height, ...shown };
 }
 
 /** Who waits for a page to load itself again, by its frame's name: the newest ask for a name ends the one before. */
@@ -174,6 +204,8 @@ function reloading(contents: Electron.WebContents, name: string) {
 }
 
 export function installMockupBoard(): void {
-  handleFromApp("brigadier:mockup-board", (event, name: string, question: Ask | Reload) =>
-    "reload" in question ? reloading(event.sender, String(name)) : ask(event.sender.mainFrame, String(name), question));
+  handleFromApp("brigadier:mockup-board", (event, name: string, question: Ask | Reload) => {
+    if ("refresh" in question) return { refreshing: pageOf(event.sender.mainFrame, String(name))?.reload() === true };
+    return "reload" in question ? reloading(event.sender, String(name)) : ask(event.sender.mainFrame, String(name), question);
+  });
 }

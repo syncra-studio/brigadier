@@ -10,7 +10,7 @@ import { act } from "./acts";
 import { stageEl } from "./engine";
 import { agentOf, frameTag } from "../../../shared/board";
 import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
-import { findIn, loadedPage, onReload, pageName, seenRect } from "./page";
+import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "./page";
 
 /** Plays a frame: its own live page fills the tab, so it keeps its state and never loads again. */
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop", pick: false }, playChat: "circle" });
@@ -25,12 +25,13 @@ const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} 
 /**
  * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded (the first
  * time, again by itself, or after its server was gone) and shown it isn't an error, it stays hidden behind what it showed
- * before: the browser paints a page with no styles yet, and its own error page, white.
+ * before: the browser paints a page with no styles yet, one whose script threw, and its own error page, white.
  */
 export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name: string; reload?: number }) {
   const session = useSession();
   const gone = useView((view) => !!view.gone[frame.id]);
   const broken = useView((view) => !!view.broken[frame.id]);
+  const blank = useBlankPage(name);
   const key = `${frame.url}:${reload}`;
   const [loaded, setLoaded] = useState("");
   const loads = useRef(0);
@@ -51,7 +52,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   );
   if (gone && loaded) setLoaded("");
   if (!frame.url || gone) return <Waiting shot={frame.shot} />;
-  const hidden = loaded !== key || broken || !!frame.error;
+  const hidden = loaded !== key || broken || blank || !!frame.error;
   return (
     <>
       {hidden && <Waiting shot={frame.shot} />}
