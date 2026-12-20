@@ -74,7 +74,8 @@ pub(crate) fn account(data: &Path, id: &str, url: &str, extra: &[String]) -> Val
         .iter()
         .position(|a| a == "--as")
         .and_then(|p| extra.get(p + 1))
-        .map(String::as_str);
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty());
     let at = host::ref_of(url)
         .and_then(|r| host::qualified(&r))
         .map(|(at, _)| at);
@@ -106,25 +107,6 @@ pub(crate) fn account(data: &Path, id: &str, url: &str, extra: &[String]) -> Val
         }
         _ => Vec::new(),
     };
-    let forge = name.to_ascii_lowercase();
-    let chosen = preferred
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|one| {
-            // Host-qualified `forge:login` (e.g. `github:work`) or plain login matching a signed-in
-            // account on this host and server; never speculate when the account isn't present here.
-            let login = match one.split_once(':') {
-                Some((prefix, rest)) if prefix.eq_ignore_ascii_case(&forge) && !rest.is_empty() => {
-                    rest
-                }
-                Some(_) => return None,
-                None => one,
-            };
-            logins
-                .iter()
-                .find(|l| l.eq_ignore_ascii_case(login))
-                .cloned()
-        });
     let project_account = || {
         let at = at.as_deref()?;
         if let Some(own) = host::named(data, id, at).ok().and_then(|pr| pr.account) {
@@ -147,9 +129,16 @@ pub(crate) fn account(data: &Path, id: &str, url: &str, extra: &[String]) -> Val
         }
         found
     };
-    // Only fall back to the local CLI login when there is a single login for this server; with
-    // multiple accounts signed in and no folder/project pick, omit the name rather than guess.
-    let sole = || (logins.len() == 1).then(|| logins[0].clone());
-    let account = chosen.or_else(project_account).or_else(sole);
+    // A missing folder login must never be replaced by a different project's account.
+    let selected = preferred.map(str::to_owned).or_else(project_account);
+    let account = match selected {
+        Some(one) => logins.iter().find(|login| {
+            one.eq_ignore_ascii_case(login)
+                || one.eq_ignore_ascii_case(&format!("{name}:{login}"))
+                || one.eq_ignore_ascii_case(&format!("{name}:{server}:{login}"))
+        }),
+        None if logins.len() == 1 => logins.first(),
+        None => None,
+    };
     json!({"ok": true, "host": name, "account": account})
 }

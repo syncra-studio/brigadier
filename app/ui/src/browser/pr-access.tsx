@@ -23,7 +23,6 @@ export type PrImportReturn =
 
 const issues = store<Record<string, PrAccessIssue>>({});
 const importReturn = store<PrImportReturn | null>(null);
-const accounts = new Map<string, HostAccount>();
 
 export const usePrAccess = (id: string): PrAccessIssue | undefined => issues.use()[id];
 export const prAccessOf = (id: string): PrAccessIssue | undefined => issues.get()[id];
@@ -50,14 +49,10 @@ function useConnectedAccount(who: string, prUrl: string | undefined, preferred?:
   const online = useOnline();
   const picked = preferred?.trim() || "";
   const key = prUrl ? `${who}\0${prUrl}\0${picked}` : "";
-  const [found, setFound] = useState<{ key: string; value: HostAccount } | null>(() => {
-    const cached = key ? accounts.get(key) : undefined;
-    return cached ? { key, value: cached } : null;
-  });
+  const [found, setFound] = useState<{ key: string; value: HostAccount } | null>(null);
   useEffect(() => {
+    setFound(null);
     if (!key || !prUrl || !online) return;
-    const cached = accounts.get(key);
-    if (cached) return setFound({ key, value: cached });
     let live = true;
     const args = ["host", who, "account", prUrl, ...(picked ? ["--as", picked] : [])];
     ask({ op: "run", args }, (reply) => {
@@ -66,7 +61,6 @@ function useConnectedAccount(who: string, prUrl: string | undefined, preferred?:
         host: typeof reply.host === "string" ? reply.host : null,
         account: typeof reply.account === "string" ? reply.account : null,
       };
-      accounts.set(key, value);
       setFound({ key, value });
     });
     return () => {
