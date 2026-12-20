@@ -2510,10 +2510,11 @@
 }
 .sidebar-column [data-space-list] {
   scroll-padding-bottom: calc(var(--edge-size-bottom) + var(--foot-float));
+  clip-path: inset(0 0 min(var(--foot-float), 45%) 0);
   mask-image: linear-gradient(
     to bottom,
     transparent,
-    black min(var(--edge-top), 50%),
+    black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-float) * 1.25 - var(--spacing-nav-row))),
     black calc(100% - min(var(--edge-bottom) + var(--foot-float), 50%)),
     transparent calc(100% - min(var(--foot-float), 45%))
   );
