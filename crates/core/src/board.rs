@@ -1,0 +1,281 @@
+//! A session's Mockups board: the directions its designers draw as live pages, the frame built from
+//! the picked one, the user's comments and the reviewer's findings, and the board's minichat. Kept in
+//! `sessions/<id>/board/` (`board.json`, under `board.lock`) and pushed with the session's thread.
+//! Only Rust writes it; its shape is app/shared/mockup.ts's `Board`, field for field.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// A frame's page size: a desktop's, the room between frames, and a phone's width.
+pub const DESKTOP: (f64, f64) = (1280.0, 800.0);
+pub const GAP: f64 = 120.0;
+/// Agents' cursor colours, as tab groups name theirs; orange is the lead's.
+const COLORS: [&str; 12] = [
+    "blue", "green", "pink", "purple", "yellow", "teal", "red", "indigo", "mint", "cyan", "brown",
+    "grey",
+];
+
+/// One element of a frame's page, as a pick, a chip, a pin or a reply names it.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct El {
+    pub frame: String,
+    pub name: String,
+    pub selector: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Frame {
+    pub id: String,
+    pub name: String,
+    /// `direction` or `built`.
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shot: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// `drawing`, `ready`, `failed` or `stopped`.
+    pub state: String,
+    pub level: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    pub drawn: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub looked_at: Option<u64>,
+    pub at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Agent {
+    pub id: String,
+    /// `designer`, `builder` or `reviewer`.
+    pub role: String,
+    pub frame: String,
+    pub name: String,
+    pub model: String,
+    pub color: String,
+    /// `working`, `idle`, `failed` or `stopped`.
+    pub state: String,
+    pub line: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Pin {
+    pub n: u32,
+    pub frame: String,
+    pub x: f64,
+    pub y: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub el: Option<El>,
+    pub text: String,
+    /// `comment` or `finding`.
+    pub kind: String,
+    /// `open`, `working`, `done` or `kept`.
+    pub state: String,
+}
+
+/// A minichat line's part: its words, or an element in place among them.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(untagged)]
+pub enum Part {
+    Words(String),
+    El(El),
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Line {
+    pub id: u32,
+    pub who: String,
+    pub parts: Vec<Part>,
+    pub at: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub queued: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Board {
+    pub session: String,
+    pub title: String,
+    /// `designing`, `designed`, `building`, `reviewing`, `reviewed` or `shipped`.
+    pub phase: String,
+    pub level: u8,
+    pub frames: Vec<Frame>,
+    pub agents: Vec<Agent>,
+    pub pins: Vec<Pin>,
+    pub chat: Vec<Line>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picked: Option<String>,
+    pub started_at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
+    /// The lead's brief, which each designer starts from and a retry starts from again.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub brief: String,
+}
+
+impl Part {
+    /// How an agent reads it: the words, or the element as its name, selector and frame.
+    pub fn read(&self) -> String {
+        match self {
+            Part::Words(w) => w.clone(),
+            Part::El(e) => format!("[{} `{}` in {}]", e.name, e.selector, e.frame),
+        }
+    }
+}
+
+impl Board {
+    pub fn frame(&self, id: &str) -> Option<&Frame> {
+        self.frames.iter().find(|f| f.id == id)
+    }
+
+    pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
+        self.frames.iter_mut().find(|f| f.id == id)
+    }
+
+    pub fn agent(&self, id: &str) -> Option<&Agent> {
+        self.agents.iter().find(|a| a.id == id)
+    }
+
+    pub fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> {
+        self.agents.iter_mut().find(|a| a.id == id)
+    }
+
+    /// The live agent of a role on a frame, its newest first.
+    pub fn on(&self, frame: &str, role: &str) -> Option<&Agent> {
+        (self.agents.iter().rev()).find(|a| a.frame == frame && a.role == role)
+    }
+
+    pub fn next_frame(&self) -> String {
+        let most = (self.frames.iter())
+            .filter_map(|f| f.id.strip_prefix('f')?.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0);
+        format!("f{}", most + 1)
+    }
+
+    pub fn next_pin(&self) -> u32 {
+        self.pins.iter().map(|p| p.n).max().unwrap_or(0) + 1
+    }
+
+    /// A new direction's empty frame, right of the last one, being drawn.
+    pub fn add_direction(&mut self, name: &str, why: Option<String>, at: u64) -> String {
+        let id = self.next_frame();
+        let x = (self.frames.iter()).map(|f| f.x + f.w + GAP).fold(0.0, f64::max);
+        self.frames.push(Frame {
+            id: id.clone(),
+            name: name.into(),
+            kind: "direction".into(),
+            why,
+            x,
+            w: DESKTOP.0,
+            h: DESKTOP.1,
+            state: "drawing".into(),
+            level: self.level,
+            at,
+            ..Frame::default()
+        });
+        id
+    }
+
+    /// An agent on the board, with the next colour no other agent has.
+    pub fn add_agent(&mut self, id: &str, role: &str, frame: &str, name: &str, model: &str) {
+        let used = |c: &&&str| self.agents.iter().filter(|a| a.color == **c).count();
+        let color = COLORS.iter().min_by_key(used).unwrap_or(&COLORS[0]).to_string();
+        self.agents.retain(|a| a.id != id);
+        self.agents.push(Agent {
+            id: id.into(),
+            role: role.into(),
+            frame: frame.into(),
+            name: name.into(),
+            model: model.into(),
+            color,
+            state: "working".into(),
+            line: "Starting".into(),
+        });
+    }
+
+    /// A minichat line: the user's (`you`) or an agent's.
+    pub fn say(&mut self, who: &str, parts: Vec<Part>, at: u64) -> u32 {
+        let id = self.chat.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+        let line = Line { id, who: who.into(), parts, at, queued: false };
+        self.chat.push(line);
+        id
+    }
+
+    /// Findings on the build: how many, fixed and kept, for the thread card's last line.
+    pub fn tally(&self) -> (usize, usize, usize) {
+        let found = self.pins.iter().filter(|p| p.kind == "finding");
+        let count = |s: &str| found.clone().filter(|p| p.state == s).count();
+        (found.clone().count(), count("done"), count("kept"))
+    }
+
+    /// The board as an agent reads it: each frame, its agent and its pins under it.
+    pub fn listing(&self) -> String {
+        let mut out = format!("Mockups board \"{}\" · {} · level {}", self.title, self.phase, self.level);
+        for f in &self.frames {
+            let picked = if self.picked.as_deref() == Some(&f.id) { " · picked" } else { "" };
+            let src = f.path.as_deref().unwrap_or(if f.url.is_empty() { "no page yet" } else { &f.url });
+            out += &format!("\n{} · {} ({}) · {}{picked} · {src}", f.id, f.name, f.kind, f.state);
+            for a in self.agents.iter().filter(|a| a.frame == f.id) {
+                out += &format!("\n  {} {} · {} · {}", a.role, a.id, a.state, a.line);
+            }
+            for p in self.pins.iter().filter(|p| p.frame == f.id) {
+                out += &format!("\n  {} {} ({}) at {},{}: {}", p.kind, p.n, p.state, p.x.round(), p.y.round(), p.text);
+            }
+        }
+        out
+    }
+}
+
+/// The folder holding session folder `session`'s board and its pictures.
+pub fn dir(session: &Path) -> PathBuf {
+    session.join("board")
+}
+
+pub fn path(session: &Path) -> PathBuf {
+    dir(session).join("board.json")
+}
+
+/// The board of session folder `session`, or None when it has none.
+pub fn read(session: &Path) -> Option<Board> {
+    serde_json::from_slice(&fs::read(path(session)).ok()?).ok()
+}
+
+pub fn write(session: &Path, board: &Board) -> io::Result<()> {
+    fs::create_dir_all(dir(session))?;
+    crate::write_atomic(&path(session), &serde_json::to_vec_pretty(board)?)
+}
+
+/// Changes the board under its lock, so the user's, the agents' and Rust's own changes never undo
+/// each other. `None` when the session has no board.
+pub fn update<T>(
+    session: &Path,
+    change: impl FnOnce(&mut Board) -> Result<T, String>,
+) -> Result<(Board, T), String> {
+    let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
+    let mut board = read(session).ok_or("This chat has no Mockups board.")?;
+    let out = change(&mut board)?;
+    write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
+    Ok((board, out))
+}
+
+/// A new board in place of any old one, under the same lock.
+pub fn start(session: &Path, board: &Board) -> Result<(), String> {
+    let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
+    write(session, board).map_err(|e| format!("Could not save the Mockups board: {e}"))
+}

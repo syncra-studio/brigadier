@@ -27,6 +27,7 @@ pub mod lid;
 #[cfg_attr(not(target_os = "linux"), path = "lid/hidden.rs")]
 pub mod lid;
 pub mod message;
+pub mod board;
 pub mod mockup;
 pub mod mods;
 pub mod nearby;
