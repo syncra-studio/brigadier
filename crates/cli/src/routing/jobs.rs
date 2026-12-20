@@ -249,9 +249,12 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
             .flatten()
             .filter(|e| e["agent"] == agent)
             .map(|e| str_of(e, "model").to_string());
-        let seeded = adapters::get(agent)
-            .into_iter()
-            .flat_map(|a| a.seeds().iter().map(|s| s.1.to_string()));
+        let seeded = adapters::get(agent).into_iter().flat_map(|a| {
+            a.seeds()
+                .iter()
+                .filter(|(jid, ..)| !matches!(*jid, WEB_ID | DRIVE_ID))
+                .map(|s| s.1.to_string())
+        });
         carried.chain(seeded).collect()
     };
     if saved["images"]["agent"] == agent {

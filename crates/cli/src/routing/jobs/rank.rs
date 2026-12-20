@@ -208,8 +208,9 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
     let mut dynamic: Vec<Candidate> = Vec::new();
 
     for (ai, a) in adapters::all().into_iter().enumerate() {
-        if !a.seeds().is_empty() {
-            for (_, id, effort, rank) in a.seeds().iter().filter(|(jid, ..)| *jid == job_id) {
+        let static_for_job: Vec<_> = a.seeds().iter().filter(|(jid, ..)| *jid == job_id).collect();
+        if !static_for_job.is_empty() {
+            for (_, id, effort, rank) in static_for_job {
                 let now = renamed::renamed(&Value::Null, groups, a.name(), id);
                 let id = now.as_deref().unwrap_or(id);
                 let Some(m) = model_of(groups, a.name(), id) else {

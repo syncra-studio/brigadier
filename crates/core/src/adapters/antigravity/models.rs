@@ -2,7 +2,7 @@
 //! plus `agy usage --json` for account quota buckets.
 
 use super::super::{
-    Check, Limit, ModelInfo, Who, iso_ms, mark_superseded, s,
+    Check, Limit, ModelInfo, Seed, Who, iso_ms, mark_superseded, s,
     setup::{newer, run as bounded},
     version,
 };
@@ -21,6 +21,12 @@ pub const MIN_VERSION: &str = "1.5.1";
 const USAGE_MIN_VERSION: &str = "1.5.22";
 
 const EFFORT_ORDER: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+
+/// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
+pub const SEEDS: &[Seed] = &[
+    ("web", "gemini-4-carbon", None, 10),
+    ("drive", "gemini-4-carbon", None, 30),
+];
 
 /// Vendor owning `model`, for cross-company review routing (Title Case, matching every adapter;
 /// `None` when unknown so an unidentifiable model is never treated as another company).

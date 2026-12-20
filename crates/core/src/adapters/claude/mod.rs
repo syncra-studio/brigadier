@@ -17,7 +17,7 @@ pub mod veto;
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Launch, ModelInfo, Retune,
-    Rewound, Timing, Who, probe_as, s, version,
+    Rewound, Seed, Timing, Who, probe_as, s, version,
 };
 use crate::Spec;
 use serde_json::Value;
@@ -42,6 +42,10 @@ impl Adapter for Claude {
 
     fn short_label(&self) -> &'static str {
         "Claude"
+    }
+
+    fn seeds(&self) -> &'static [Seed] {
+        models::SEEDS
     }
 
     fn plans(&self) -> bool {
