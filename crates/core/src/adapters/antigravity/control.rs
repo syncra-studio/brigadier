@@ -101,10 +101,9 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
 }
 
 /// A worker's `--settings` for this run only, never saved: an ask rule on each folder it mustn't
-/// change, so agy's Auto asks Brigadier before an edit there and the worker guard judges it. It's
-/// agy's own flag, not `acp`'s, so it goes before `acp`; an agy that won't start with it starts
-/// without it. Shortcut: a shell command writing there isn't caught; agy's `command` rules match a
-/// command's leading words, not the paths it names.
+/// change, so agy's Auto asks Brigadier before an edit there and the worker guard judges it. agy's
+/// own flag, not `acp`'s, so it goes first. Shortcut: a shell command writing there isn't caught;
+/// agy's `command` rules match a command's leading words, not the paths it names.
 pub fn guard_flags(spec: &Spec) -> Vec<String> {
     let ask: Vec<String> = (fences(&spec.dir).iter())
         .map(|f| format!("write_file({})", f.display()))
@@ -119,31 +118,25 @@ pub fn guard_flags(spec: &Spec) -> Vec<String> {
 /// What a worker's log and start say when its agy won't start with the guard's `--settings`.
 pub const UNGUARDED: &str = "This Antigravity won't start with the settings that make it ask before a worker edits outside its own worktree, so the worker runs without that guard on Auto.";
 
-/// Where a worker's helper notes the agy that refused the guard, by its path and change time.
-fn refused(data: &Path) -> PathBuf {
-    data.join("antigravity-unguarded")
-}
-
-fn stamp(exe: &Path) -> String {
-    let t = std::fs::metadata(exe).and_then(|m| m.modified());
-    format!("{}\n{:?}", exe.display(), t.ok())
-}
-
-/// Notes, from a worker's session `dir`, whether agy `exe` took the guard, for later starts to say.
-pub fn note_guard(dir: &Path, exe: &Path, took: bool) {
-    let Some(data) = dir.parent().and_then(Path::parent) else {
-        return;
-    };
-    let _ = match took {
-        true => std::fs::remove_file(refused(data)),
-        false => std::fs::write(refused(data), stamp(exe)),
+/// Notes in `data` the agy `exe` that refused the guard, by path and change time; `took` clears it.
+pub fn note_guard(data: &Path, exe: &Path, took: bool) {
+    let note = data.join("antigravity-unguarded");
+    let _ = if took {
+        std::fs::remove_file(note)
+    } else {
+        std::fs::write(note, stamp(exe))
     };
 }
 
 /// `UNGUARDED` when agy `exe`, as it is now, last refused the guard.
 pub fn unguarded(data: &Path, exe: &Path) -> Option<String> {
-    let noted = std::fs::read_to_string(refused(data)).ok()?;
+    let noted = std::fs::read_to_string(data.join("antigravity-unguarded")).ok()?;
     (noted == stamp(exe)).then(|| UNGUARDED.into())
+}
+
+fn stamp(exe: &Path) -> String {
+    let t = std::fs::metadata(exe).and_then(|m| m.modified()).ok();
+    format!("{}\n{t:?}", exe.display())
 }
 
 /// The folders a worker's session `dir` is fenced off: its sessions' folder (its own worktree in
