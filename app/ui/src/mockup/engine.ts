@@ -1,7 +1,7 @@
 // The canvas's motion: camera, one rAF loop, agent cursors, flashes and wipes. Places go to the DOM as data
 // attributes the theme reads with attr(), every frame, outside React.
 export type Rect = { x: number; y: number; w: number; h: number };
-type Cam = { x: number; y: number; z: number };
+export type Cam = { x: number; y: number; z: number };
 
 /** screen = world * z + (x, y), in the stage's own pixels. */
 export const cam: Cam = { x: 80, y: 120, z: 0.26 };

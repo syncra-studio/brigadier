@@ -24,6 +24,7 @@ import {
   startMomentum,
   stopMomentum,
   zoomAt,
+  type Cam,
   type Rect,
 } from "./engine";
 import { FrameView, openPlay } from "./frame";
@@ -32,16 +33,22 @@ import { follow, worldRect } from "./motion";
 import { chainAt, type Spot } from "./page";
 import { PlayLayer } from "./play";
 
+/** Where the last fit put the camera: while it's still there, a new window size fits again. */
+let home: Cam | null = null;
 /** Every frame in view, labels too; once a direction is picked, it and its build beside it. */
 export function fit(board: Board | null, animate = true) {
   if (!board?.frames.length) return;
   const chosen = board.frames.find((f) => f.id === board.picked);
-  if (chosen) return void animateCam(camFor({ x: chosen.x, y: chosen.y - 60, w: chosen.w * 2 + 120, h: chosen.h + 60 }, 40, 1), animate ? 600 : 1);
+  if (chosen) {
+    home = camFor({ x: chosen.x, y: chosen.y - 60, w: chosen.w * 2 + 120, h: chosen.h + 60 }, 40, 1);
+    return animateCam(home, animate ? 600 : 1);
+  }
   const x = Math.min(...board.frames.map((f) => f.x));
   const y = Math.min(...board.frames.map((f) => f.y)) - 60;
   const w = Math.max(...board.frames.map((f) => f.x + f.w)) - x;
   const h = Math.max(...board.frames.map((f) => f.y + f.h)) - y;
-  animateCam(camFor({ x, y, w, h }), animate ? 220 : 1);
+  home = camFor({ x, y, w, h });
+  animateCam(home, animate ? 220 : 1);
 }
 function zoomTo100() {
   const r = stageEl()!.getBoundingClientRect();
@@ -216,6 +223,14 @@ function Canvas({ active }: { active: boolean }) {
     fitted.current = true;
     fit(boardOf(session), false);
   }, [ids, session, active]);
+  useEffect(() => {
+    if (!active) return;
+    const seen = new ResizeObserver(() => {
+      if (home && Math.hypot(cam.x - home.x, cam.y - home.y) < 1 && Math.abs(cam.z / home.z - 1) < 0.001) fit(boardOf(session), false);
+    });
+    seen.observe(stage.current!);
+    return () => seen.disconnect();
+  }, [session, active]);
   // Build this: the others dim and drop out of the selection, and the camera flies to the pick and its build.
   const chosen = useBoard((board) => board?.picked ?? "");
   const shownPick = useRef(chosen);
