@@ -63,13 +63,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
                 b.level = level;
                 // Each direction drawn again from the start at the new level, once: its live designer
-                // told, a stopped or failed one started afresh. One still starting reads it as it starts.
+                // told, any other started afresh. One still starting reads it as it starts.
                 let dirs: Vec<(String, Option<String>, bool)> = (b.frames.iter())
                     .filter(|f| f.kind == "direction")
-                    .map(|f| {
-                        let ended = matches!(f.state.as_str(), "failed" | "stopped");
-                        (f.id.clone(), talk::live_on(b, &f.id), ended)
-                    })
+                    .map(|f| (f.id.clone(), talk::live_on(b, &f.id), f.state != "drawing"))
                     .collect();
                 let (mut told, mut again) = (Vec::new(), Vec::new());
                 for (id, agent, ended) in dirs {
