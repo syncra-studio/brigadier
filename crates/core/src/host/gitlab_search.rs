@@ -42,9 +42,13 @@ fn search_node(mr: &Value) -> Value {
         "closed" => "CLOSED",
         _ => "OPEN",
     };
-    let status = mr["head_pipeline"]["status"]
+    let pipeline = mr.get("head_pipeline").unwrap_or(&mr["pipeline"]);
+    // List reads cannot verify a merged-result pipeline against the source commit.
+    let status = mr["sha"]
         .as_str()
-        .or_else(|| mr["pipeline"]["status"].as_str());
+        .zip(pipeline["sha"].as_str())
+        .filter(|(head, sha)| super::row::same_commit(head, sha))
+        .and_then(|_| pipeline["status"].as_str());
     let rollup = match status {
         Some(s) => pipeline_rollup(s),
         None if gl_st == "open"
