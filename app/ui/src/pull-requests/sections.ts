@@ -143,7 +143,7 @@ export function useLiveSearch(query: string | null, on: boolean, account?: strin
     if (prev.key === key && prev.entries.length === entries.length && prev.entries.every((e, i) => e === entries[i]) && prev.more.every((m, i) => m === more[i])) {
       return prev.snap;
     }
-    const merged = mergePullUnits(key, unitKeys, folders.units);
+    const merged = mergePullUnits(key, unitKeys, folders.units, folders.rowAts);
     const loadingMore = more.some(Boolean);
     const hasErr = Boolean(merged.found?.error || merged.found?.authIssue);
     const snap: SpecSnap = {

@@ -13,17 +13,8 @@ import { hhmm } from "./words";
  */
 
 export const PULL_PREFS: PullFolderPrefs = { filter: "involved", includeDrafts: true, states: ["open"], query: "", project: null, account: null, dismissed: {} };
-export const PULL_FILTERS: { value: PullFilter; label: string }[] = [
-  { value: "review", label: "Waiting on me" },
-  { value: "authored", label: "Authored by me" },
-  { value: "involved", label: "Involved" },
-  { value: "all", label: "All" },
-];
-export const PULL_STATES: { value: PullState; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
-  { value: "merged", label: "Merged" },
-];
+export const PULL_FILTERS: { value: PullFilter; label: string }[] = [{ value: "review", label: "Waiting on me" }, { value: "authored", label: "Authored by me" }, { value: "involved", label: "Involved" }, { value: "all", label: "All" }];
+export const PULL_STATES: { value: PullState; label: string }[] = [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }, { value: "merged", label: "Merged" }];
 const ROLES: Record<PullFilter, string> = { review: "review-requested:@me", authored: "author:@me", involved: "involves:@me", all: "" };
 
 /** Canonical non-empty state list; older saved folders without `states` default to `["open"]`. */
@@ -40,12 +31,8 @@ const PULL_HOSTS = new Set<string>(["github", "gitlab", "bitbucket"]);
 /** Which known git hosts `projects` span, as reported by Rust's `host @ scopes`; empty when unknown or unscoped. */
 export function pullHosts(projects: readonly { hosts?: readonly string[] }[]): Set<PullHostKind> {
   const hosts = new Set<PullHostKind>();
-  for (const project of projects) {
-    for (const host of project.hosts ?? []) {
-      const kind = host.toLowerCase();
-      if (PULL_HOSTS.has(kind)) hosts.add(kind as PullHostKind);
-    }
-  }
+  for (const project of projects)
+    for (const host of project.hosts ?? []) { const kind = host.toLowerCase(); if (PULL_HOSTS.has(kind)) hosts.add(kind as PullHostKind); }
   return hosts;
 }
 
@@ -56,13 +43,8 @@ export const normPullRef = (ref: string, url?: string): string => (pastedRef(ref
 export function inPullRepos(ref: string, repos: readonly string[]): boolean {
   const hostPath = normPullRef(ref).split("#")[0] ?? "";
   if (!hostPath) return false;
-  const slash = hostPath.indexOf("/");
-  const host = slash >= 0 ? hostPath.slice(0, slash) : "";
-  const path = slash >= 0 ? hostPath.slice(slash + 1) : hostPath;
-  return repos.some((repo) => {
-    const target = repo.toLowerCase();
-    return target === hostPath || (host === "github.com" && target === path);
-  });
+  const slash = hostPath.indexOf("/"), host = slash >= 0 ? hostPath.slice(0, slash) : "", path = slash >= 0 ? hostPath.slice(slash + 1) : hostPath;
+  return repos.some((repo) => { const target = repo.toLowerCase(); return target === hostPath || (host === "github.com" && target === path); });
 }
 
 /** Dedupes `repos` by ASCII case-insensitive exact match, keeping first spelling and input order (matches Rust `queries_with`). */
@@ -93,13 +75,10 @@ export function pullsQueries(prefs: PullFolderPrefs, repos: string[], allowUnsco
   const uniqueRepos = dedupRepos(repos);
   if (!uniqueRepos.length && !(allowUnscoped && (prefs.filter !== "all" || Boolean(extra)))) return [];
   const role = ROLES[prefs.filter];
-  return normalizePullStates(prefs.states)
-    .map((each) => {
-      const state = each === "open" ? "is:open" : each === "closed" ? "is:closed is:unmerged" : "is:merged";
-      const drafts = !prefs.includeDrafts && each !== "merged" ? "draft:false" : "";
-      return [state, role, drafts, ...uniqueRepos.map((repo) => `repo:${repo}`), extra].filter(Boolean).join(" ");
-    })
-    .filter(Boolean);
+  return normalizePullStates(prefs.states).map((each) => {
+    const state = each === "open" ? "is:open" : each === "closed" ? "is:closed is:unmerged" : "is:merged";
+    return [state, role, !prefs.includeDrafts && each !== "merged" ? "draft:false" : "", ...uniqueRepos.map((repo) => `repo:${repo}`), extra].filter(Boolean).join(" ");
+  }).filter(Boolean);
 }
 
 /** The folder's search key (per-state queries joined by `\n`, plus `\taccount` when scoped to an account) for `pullReads`. */
@@ -118,10 +97,15 @@ export type PullsFound = { query: string; okAt: number | null; error: string | n
 
 const STALE_MS = 5 * 60_000;
 const KEPT_COALESCE_MS = 2_000;
+const PAGE_SIZE = 30;
 /** How often a folder showing looks for a newer kept read. */
 export const LOOK_MS = 60_000;
 
 const knownChecks = (c: string | null | undefined) => (c && c.toLowerCase() !== "unknown" ? c : null);
+const sameIssue = (a?: AuthIssue | null, b?: AuthIssue | null) => a?.kind === b?.kind && a?.host === b?.host && a?.message === b?.message && a?.resetAtMs === b?.resetAtMs;
+const samePrRow = (a: PrRow, b: PrRow) =>
+  a.updatedAtMs === b.updatedAtMs && a.state === b.state && a.draft === b.draft && a.title === b.title && a.checks === b.checks &&
+  a.review === b.review && a.mergeState === b.mergeState && a.mergeable === b.mergeable && a.head === b.head && a.base === b.base && a.unresolved === b.unresolved;
 const overlayRow = (old: PrRow, now: PrRow): PrRow => {
   const said = Object.fromEntries(Object.entries(now).filter(([, v]) => v != null)) as PrRow;
   const keep = (said.state ?? old.state) === "open" && (!old.head || !now.head || old.head === now.head);
@@ -129,91 +113,132 @@ const overlayRow = (old: PrRow, now: PrRow): PrRow => {
 };
 
 /** Deduplicates search rows by normalized `host/repo#num`, keeping the newest row (`updatedAtMs`, then read timestamp). */
-export function dedupPrRows(sources: { prs: PrRow[]; at: number }[]): { prs: PrRow[]; rowAt: Record<string, number> } {
+export function dedupPrRows(sources: { prs: PrRow[]; at: number; rowAt?: Readonly<Record<string, number>> }[]): { prs: PrRow[]; rowAt: Record<string, number> } {
   const by = new Map<string, { pr: PrRow; at: number }>();
-  for (const { prs, at } of sources)
+  for (const { prs, at, rowAt } of sources)
     for (const pr of prs) {
-      const k = normPullRef(pr.ref, pr.url), was = by.get(k);
-      const newer = !was || (pr.updatedAtMs ?? 0) > (was.pr.updatedAtMs ?? 0) || ((pr.updatedAtMs ?? 0) === (was.pr.updatedAtMs ?? 0) && at >= was.at);
-      by.set(k, { pr: !was ? pr : newer ? overlayRow(was.pr, pr) : overlayRow(pr, was.pr), at: Math.max(was?.at ?? 0, at) });
+      const k = normPullRef(pr.ref, pr.url), prAt = rowAt?.[k] ?? at, was = by.get(k);
+      const newer = !was || (pr.updatedAtMs ?? 0) > (was.pr.updatedAtMs ?? 0) || ((pr.updatedAtMs ?? 0) === (was.pr.updatedAtMs ?? 0) && prAt >= was.at);
+      by.set(k, { pr: !was ? pr : newer ? overlayRow(was.pr, pr) : overlayRow(pr, was.pr), at: Math.max(was?.at ?? 0, prAt) });
     }
   return { prs: [...by.values()].map((e) => e.pr), rowAt: Object.fromEntries([...by].map(([k, e]) => [k, e.at])) };
 }
 
-function normalizeUnit(u: string, raw: PullsFound, was?: PullsFound, prevRows?: PrRow[]): PullsFound {
-  if ((raw.error || raw.authIssue) && !raw.prs.length && was?.prs.length)
-    return { query: u, okAt: raw.okAt ?? was.okAt, error: raw.error ?? null, prs: was.prs, next: raw.next ?? was.next ?? null, authIssue: raw.authIssue ?? null };
-  const sources = prevRows?.length ? [{ prs: prevRows, at: was?.okAt ?? 0 }, { prs: raw.prs, at: raw.okAt ?? Date.now() }] : [{ prs: raw.prs, at: raw.okAt ?? 0 }];
-  return { query: u, okAt: raw.okAt ?? null, error: raw.error ?? null, prs: dedupPrRows(sources).prs, next: raw.next || null, authIssue: raw.authIssue ?? null };
+function normalizeUnit(u: string, raw: PullsFound, was?: PullsFound, wasRowAt?: Readonly<Record<string, number>>, continuation = false) {
+  if ((raw.error || raw.authIssue) && !raw.prs.length && was?.prs.length) {
+    return { found: { query: u, okAt: raw.okAt ?? was.okAt, error: raw.error ?? null, prs: was.prs, next: raw.next ?? was.next ?? null, authIssue: raw.authIssue ?? null }, rowAt: { ...(wasRowAt ?? {}) }, keptPrev: true };
+  }
+  const newAt = raw.okAt ?? (continuation ? Date.now() : 0);
+  const sources = continuation && was?.prs.length
+    ? (() => {
+        const prevBy = new Map(was.prs.map((pr) => [normPullRef(pr.ref, pr.url), pr]));
+        const fetched = raw.prs.filter((pr, i) => { const prev = prevBy.get(normPullRef(pr.ref, pr.url)); return !(prev && i < was.prs.length && samePrRow(prev, pr)); });
+        return [{ prs: was.prs, at: was.okAt ?? 0, rowAt: wasRowAt }, { prs: fetched, at: newAt }];
+      })()
+    : [{ prs: raw.prs, at: newAt }];
+  const { prs, rowAt } = dedupPrRows(sources);
+  return { found: { query: u, okAt: raw.okAt ?? null, error: raw.error ?? null, prs, next: raw.next || null, authIssue: raw.authIssue ?? null }, rowAt, keptPrev: false };
 }
 
-/** Merges 1..N per-state units into one `PullsFound` (preserving `next`, errors, and newest rows). */
-export function mergePullUnits(cacheKey: string, unitKeys: string[], units: ReadonlyMap<string, PullsFound>) {
-  const present = unitKeys.map((u) => units.get(u)).filter((each): each is PullsFound => each !== undefined);
-  if (!present.length) return { found: null as PullsFound | null, loaded: false, allOk: false, hasMore: false, rowAt: {} as Record<string, number> };
-  const { prs, rowAt } = dedupPrRows(present.map((e) => ({ prs: e.prs, at: e.okAt ?? 0 })));
+/** Merges 1..N per-state units into one `PullsFound` (preserving `next`, errors, per-row timestamps, and newest rows). */
+export function mergePullUnits(cacheKey: string, unitKeys: string[], units: ReadonlyMap<string, PullsFound>, unitRowAt?: ReadonlyMap<string, Readonly<Record<string, number>>>) {
+  const entries = unitKeys.flatMap((u) => { const e = units.get(u); return e ? [{ u, e }] : []; });
+  if (!entries.length) return { found: null as PullsFound | null, loaded: false, allOk: false, hasMore: false, rowAt: {} as Record<string, number> };
+  const { prs, rowAt } = dedupPrRows(entries.map(({ u, e }) => ({ prs: e.prs, at: e.okAt ?? 0, rowAt: unitRowAt?.get(u) })));
+  const present = entries.map((each) => each.e);
   const loaded = present.length === unitKeys.length, allOk = loaded && present.every((e) => e.okAt != null), hasMore = present.some((e) => Boolean(e.next));
   const found: PullsFound = { query: cacheKey, okAt: allOk ? Math.min(...present.map((e) => e.okAt!)) : null, error: present.find((e) => e.error)?.error ?? null, prs, next: present.find((e) => e.next)?.next ?? null, authIssue: present.find((e) => e.authIssue)?.authIssue ?? null };
   return { found, loaded, allOk, hasMore, rowAt };
 }
 
-type UnitMeta = { kept?: boolean; live?: boolean; more?: string; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
+type UnitMeta = { kept?: boolean; live?: boolean; more?: string; pendingAgain?: boolean; paged?: boolean; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
 
 /** One computer's folder searches, keyed per individual `(query, account)` unit so overlapping multi-state folders share reads and `--after` pagination. */
 export function pullReads(run: Runner) {
-  const all = store<Record<string, PullsFound>>({}), units = new Map<string, PullsFound>(), views = new Map<string, string[]>(), subs = new Map<string, Set<() => void>>(), meta = new Map<string, UnitMeta>();
+  const all = store<Record<string, PullsFound>>({}), units = new Map<string, PullsFound>(), unitRowAt = new Map<string, Record<string, number>>();
+  const views = new Map<string, string[]>(), subs = new Map<string, Set<() => void>>(), meta = new Map<string, UnitMeta>();
   let seq = 0;
   const of = (u: string) => meta.get(u) ?? meta.set(u, {}).get(u)!;
   const emit = (changed: Iterable<string>) => {
     const touched = new Set(changed);
     if (!touched.size) return;
     const nextAll: Record<string, PullsFound> = Object.fromEntries(units);
-    for (const [k, uKeys] of views) { const m = mergePullUnits(k, uKeys, units); if (m.found) nextAll[k] = m.found; }
+    for (const [k, uKeys] of views) { const m = mergePullUnits(k, uKeys, units, unitRowAt); if (m.found && (m.loaded || m.found.prs.length > 0)) nextAll[k] = m.found; }
     all.set(nextAll);
     const seen = new Set<() => void>();
     for (const u of touched) for (const fn of subs.get(u) ?? []) if (!seen.has(fn)) (seen.add(fn), fn());
   };
+  const closed = (r: Record<string, any>) => r.error === "disconnected" || r.error === "closed";
+  const first = (r: Record<string, any>) => (r.ok ? ((r.found as (PullsFound | null)[])?.[0] ?? null) : null);
+  const setUnit = (u: string, found: PullsFound, rowAt?: Record<string, number>) => (units.set(u, found), rowAt && unitRowAt.set(u, rowAt));
   const landLive = (u: string, reply: Record<string, any>, raw: PullsFound | null, reqSeq: number, cursor?: string) => {
-    const was = units.get(u);
-    if (!reply.ok || !raw) units.set(u, { ...(was ?? { query: u, okAt: null, prs: [], next: cursor ?? null }), error: String(reply.error ?? "It failed"), authIssue: null });
+    const was = units.get(u), m = of(u);
+    if (!reply.ok || !raw) setUnit(u, { ...(was ?? { query: u, okAt: null, prs: [], next: cursor ?? null }), error: String(reply.error ?? "It failed"), authIssue: null });
     else {
-      const norm = normalizeUnit(u, raw, was, cursor ? was?.prs : undefined);
-      if (cursor) units.set(u, { ...norm, okAt: norm.okAt ?? was?.okAt ?? null, next: !norm.error && norm.next === cursor ? null : norm.next });
-      else if (!(was?.okAt != null && norm.okAt != null && norm.okAt < was.okAt)) units.set(u, norm);
+      const { found: norm, rowAt, keptPrev } = normalizeUnit(u, raw, was, unitRowAt.get(u), Boolean(cursor));
+      if (cursor) {
+        setUnit(u, { ...norm, okAt: norm.okAt ?? was?.okAt ?? null, next: !norm.error && norm.next === cursor ? null : norm.next }, rowAt);
+        if (!keptPrev && !norm.error && !norm.authIssue) m.paged = true;
+      } else if (!(was?.okAt != null && norm.okAt != null && norm.okAt < was.okAt)) {
+        setUnit(u, norm, rowAt);
+        if (!keptPrev) m.paged = false;
+      }
     }
-    of(u).landed = reqSeq;
+    m.landed = reqSeq;
   };
-  const readUnits = (queries: string[], acct: string | null, kept: boolean, coalesce = false) => {
+  const readLive = (query: string, acct: string | null, explicit: boolean) => {
+    const u = pullReadKey(query, acct), m = of(u);
+    if (m.live) return;
+    if (m.more) { if (explicit) ((m.pendingAgain = true), (m.fresh = ++seq)); return; }
+    const reqSeq = ++seq;
+    Object.assign(m, { live: true, tried: Date.now(), fresh: reqSeq });
+    void run(["host", "@", "search", query, ...(acct ? ["--as", acct] : [])]).then((reply) => {
+      m.live = false;
+      if (closed(reply)) return void (m.tried = undefined);
+      if (reqSeq >= (m.landed ?? 0) && reqSeq >= (m.fresh ?? 0)) (landLive(u, reply, first(reply), reqSeq), emit([u]));
+    });
+  };
+  const readKept = (queries: string[], acct: string | null, coalesce = false) => {
     const now = Date.now();
     const batch = [...new Set(queries)].flatMap((query) => {
       const u = pullReadKey(query, acct), m = of(u);
-      if (kept ? m.kept || m.live || m.more || (coalesce && now - (m.lookedAt ?? 0) < KEPT_COALESCE_MS) : m.live) return [];
-      kept ? (m.kept = true) : ((m.live = true), (m.tried = now));
-      return [{ query, u }];
+      if (m.kept || m.live || m.more || m.pendingAgain || (coalesce && now - (m.lookedAt ?? 0) < KEPT_COALESCE_MS)) return [];
+      return ((m.kept = true), [{ query, u }]);
     });
     if (!batch.length) return;
     const reqSeq = ++seq;
-    if (!kept) batch.forEach(({ u }) => (of(u).fresh = reqSeq));
-    void run(["host", "@", "search", ...batch.map((e) => e.query), ...(acct ? ["--as", acct] : []), ...(kept ? ["--kept"] : [])]).then((reply) => {
+    void run(["host", "@", "search", ...batch.map((e) => e.query), ...(acct ? ["--as", acct] : []), "--kept"]).then((reply) => {
       const changed: string[] = [], stale: string[] = [];
-      batch.forEach(({ u }) => (kept ? (of(u).kept = false) : (of(u).live = false)));
-      if (reply.error === "disconnected" || reply.error === "closed") return !kept && batch.forEach(({ u }) => (of(u).tried = undefined));
+      batch.forEach(({ u }) => (of(u).kept = false));
+      if (closed(reply)) return;
       const list = reply.ok ? (reply.found as (PullsFound | null)[]) : null, doneAt = Date.now();
       batch.forEach(({ query, u }, i) => {
         const m = of(u), was = units.get(u), raw = list?.[i] ?? null;
-        if (kept) {
-          m.lookedAt = doneAt;
-          if (raw) {
-            const norm = normalizeUnit(u, raw, was);
+        if (m.live || m.more || m.pendingAgain) return;
+        m.lookedAt = doneAt;
+        if (raw) {
+          const truncated = Boolean(raw.next) && Boolean(was) && (Boolean(m.paged) || was!.prs.length > PAGE_SIZE) && was!.prs.length >= raw.prs.length;
+          if (truncated && was) {
+            if (((raw.error ?? null) !== was.error || !sameIssue(raw.authIssue, was.authIssue)) && (reqSeq >= (m.fresh ?? 0) || (raw.okAt ?? 0) > (was.okAt ?? 0))) {
+              setUnit(u, { ...was, error: raw.error ?? null, authIssue: raw.authIssue ?? null });
+              changed.push(u);
+            }
+          } else {
+            const { found: norm, rowAt, keptPrev } = normalizeUnit(u, raw, was, unitRowAt.get(u));
             const fresher = !was || (norm.okAt ?? 0) > (was.okAt ?? 0) || (norm.okAt != null && norm.okAt === was.okAt && norm.prs.length > was.prs.length);
-            const errChange = !was?.okAt && !norm.okAt && (norm.error !== was?.error || norm.authIssue !== was?.authIssue);
-            if ((fresher || errChange) && (reqSeq >= (m.fresh ?? 0) || (norm.okAt ?? 0) > (was?.okAt ?? 0))) (units.set(u, norm), changed.push(u));
+            const errChange = !was?.okAt && !norm.okAt && (norm.error !== was?.error || !sameIssue(norm.authIssue, was?.authIssue));
+            if ((fresher || errChange) && (reqSeq >= (m.fresh ?? 0) || (norm.okAt ?? 0) > (was?.okAt ?? 0))) {
+              setUnit(u, norm, rowAt);
+              if (!keptPrev && !norm.next && !norm.error && !norm.authIssue) m.paged = false;
+              changed.push(u);
+            }
           }
-          if (doneAt - Math.max(units.get(u)?.okAt ?? 0, m.tried ?? 0) > STALE_MS) stale.push(query);
-        } else if (reqSeq >= (m.landed ?? 0) && reqSeq >= (m.fresh ?? 0)) (landLive(u, reply, raw, reqSeq), changed.push(u));
+        }
+        const cur = units.get(u);
+        if (!m.paged && (cur?.prs.length ?? 0) <= PAGE_SIZE && doneAt - Math.max(cur?.okAt ?? 0, m.tried ?? 0) > STALE_MS) stale.push(query);
       });
       emit(changed);
-      if (kept && stale.length) readUnits(stale, acct, false);
+      for (const q of stale) readLive(q, acct, false);
     });
   };
   const track = (spec: string, account?: string | null) => {
@@ -226,14 +251,15 @@ export function pullReads(run: Runner) {
     for (const query of queries) {
       const u = pullReadKey(query, acct), cursor = units.get(u)?.next, m = of(u);
       if (!cursor) continue;
-      if (m.more === cursor || m.live) return false;
+      if (m.more || m.live || m.pendingAgain) return false;
+      const reqSeq = ++seq;
       m.more = cursor;
       emit([u]);
-      const reqSeq = ++seq;
       void run(["host", "@", "search", query, ...(acct ? ["--as", acct] : []), "--after", cursor]).then((reply) => {
         if (m.more === cursor) m.more = undefined;
-        if (reply.error === "disconnected" || reply.error === "closed" || reqSeq < (m.fresh ?? 0) || reqSeq < (m.landed ?? 0) || units.get(u)?.next !== cursor) return emit([u]);
-        landLive(u, reply, reply.ok ? ((reply.found as (PullsFound | null)[])?.[0] ?? null) : null, reqSeq, cursor);
+        if (m.pendingAgain) { m.pendingAgain = false; emit([u]); if (!closed(reply)) readLive(query, acct, true); return; }
+        if (closed(reply) || reqSeq < (m.fresh ?? 0) || reqSeq < (m.landed ?? 0) || units.get(u)?.next !== cursor) return emit([u]);
+        landLive(u, reply, first(reply), reqSeq, cursor);
         emit([u]);
       });
       return true;
@@ -245,10 +271,11 @@ export function pullReads(run: Runner) {
     return () => unitKeys.forEach((u) => { const s = subs.get(u); s?.delete(fn); if (s && !s.size) subs.delete(u); });
   };
   return {
-    all, units: units as ReadonlyMap<string, PullsFound>, isLoadingMore: (u: string) => Boolean(meta.get(u)?.more), more, onUnits,
-    look: (spec: string, account?: string | null) => { const p = track(spec, account); if (p.queries.length) readUnits(p.queries, p.account, true, true); },
-    lookBatch: (queries: string[], account: string | null) => { if (queries.length) readUnits(queries, account, true, false); },
-    again: (spec: string, account?: string | null) => { const p = track(spec, account); if (p.queries.length) readUnits(p.queries, p.account, false); },
+    all, units: units as ReadonlyMap<string, PullsFound>, rowAts: unitRowAt as ReadonlyMap<string, Readonly<Record<string, number>>>,
+    isLoadingMore: (u: string) => Boolean(meta.get(u)?.more), more, onUnits,
+    look: (spec: string, account?: string | null) => { const p = track(spec, account); if (p.queries.length) readKept(p.queries, p.account, true); },
+    lookBatch: (queries: string[], account: string | null) => { if (queries.length) readKept(queries, account, false); },
+    again: (spec: string, account?: string | null) => { const p = track(spec, account); for (const q of p.queries) readLive(q, p.account, true); },
   };
 }
 
@@ -262,18 +289,9 @@ export function staleWords(issue: AuthIssue | null | undefined, error: string | 
 
 /** A pull request as a live folder lists it: from a chat that has it, the folder's search, or both. */
 export type LivePull = PrRow & {
-  /** The chat it's linked to. */
-  session?: string;
-  /** Its head commit, whole; a search doesn't say. */
-  sha?: string;
-  failed: number;
-  failedCheckItems?: { name: string; url?: string | null }[] | null;
-  conflicts: boolean;
-  changes: boolean;
-  asked: boolean;
-  behind: boolean;
-  running: boolean;
-  approved: boolean;
+  /** The chat it's linked to, and its full head SHA (which search doesn't say). */
+  session?: string; sha?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[] | null;
+  conflicts: boolean; changes: boolean; asked: boolean; behind: boolean; running: boolean; approved: boolean;
 };
 
 const SHA = /^[0-9a-f]{40,}$/i;
@@ -350,22 +368,11 @@ export function prRowOf(pr: PullRequest): PrRow | null {
   const of = (state: PullRequest["checks"][number]["state"]) => pr.checks.some((each) => each.state === state);
   const changes = Boolean(pr.blockers?.changesBy.length);
   return {
-    ref: pr.ref,
-    number: pr.number,
-    title: pr.title,
-    url: pr.url,
-    state: pr.state === "draft" ? "open" : pr.state,
-    draft: pr.state === "draft",
-    author: pr.openedBy,
-    createdAtMs: pr.openedAtMs,
-    head: pr.branch,
-    base: pr.base,
-    additions: pr.additions,
-    deletions: pr.deletions,
+    ref: pr.ref, number: pr.number, title: pr.title, url: pr.url, state: pr.state === "draft" ? "open" : pr.state, draft: pr.state === "draft",
+    author: pr.openedBy, createdAtMs: pr.openedAtMs, head: pr.branch, base: pr.base, additions: pr.additions, deletions: pr.deletions,
     checks: of("failed") ? "failure" : of("running") ? "pending" : of("passed") ? "success" : null,
     mergeable: pr.blockers?.conflicts ? false : pr.mergeState && pr.mergeState !== "unknown" ? pr.mergeState !== "dirty" : null,
-    mergeState: pr.mergeState,
-    review: changes ? "changes_requested" : pr.reviewers.some((each) => each.state === "approved") ? "approved" : null,
+    mergeState: pr.mergeState, review: changes ? "changes_requested" : pr.reviewers.some((each) => each.state === "approved") ? "approved" : null,
     unresolved: new Set(pr.comments.flatMap((each) => (each.thread && each.resolved === false ? [each.thread] : []))).size,
   };
 }
@@ -415,12 +422,8 @@ export const isBack = (was: DismissedPr, pull: LivePull) =>
 /** How it stands, kept as it's dismissed; and the same as `folder pulls <id>` takes it. */
 export const dismissal = (pull: LivePull): DismissedPr => ({ atMs: Date.now(), head: pull.sha ?? null, failed: pull.failed, conflicts: pull.conflicts, unresolved: pull.unresolved ?? 0 });
 export const dismissArgs = (pull: LivePull): string[] => [
-  "dismiss",
-  pull.ref,
-  ...(pull.sha ? ["--head", pull.sha] : []),
-  ...(pull.failed ? ["--failed", String(pull.failed)] : []),
-  ...(pull.conflicts ? ["--conflicts"] : []),
-  ...(pull.unresolved ? ["--unresolved", String(pull.unresolved)] : []),
+  "dismiss", pull.ref, ...(pull.sha ? ["--head", pull.sha] : []), ...(pull.failed ? ["--failed", String(pull.failed)] : []),
+  ...(pull.conflicts ? ["--conflicts"] : []), ...(pull.unresolved ? ["--unresolved", String(pull.unresolved)] : []),
 ];
 
 /** Fresh PR detail read from hover/page (`sawPr`), applied to matching rows in live folders when newer. */
@@ -473,14 +476,12 @@ export const runStand = (row: Pick<Row, "mark"> | undefined): ScheduleStand => (
 
 /** Each schedule with how it stands and the chat that says so, the one to look at first on top. */
 export function rankSchedules<T extends RunRow>(schedules: Schedule[], rows: T[]): { schedule: Schedule; stand: ScheduleStand; run?: T }[] {
-  return schedules
-    .map((schedule) => {
-      const runs = rows.filter((row) => row.schedule === schedule.id && !row.archived);
-      const run = runs.find((row) => row.mark === "needs") ?? runs.find((row) => row.mark === "working");
-      const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.runs[0]?.how === "stopped" ? "stopped" : schedule.on && schedule.next ? "next" : "paused";
-      return { schedule, stand, run };
-    })
-    .sort((a, b) => STANDS.indexOf(a.stand) - STANDS.indexOf(b.stand) || (a.schedule.next ?? Infinity) - (b.schedule.next ?? Infinity) || 0);
+  return schedules.map((schedule) => {
+    const runs = rows.filter((row) => row.schedule === schedule.id && !row.archived);
+    const run = runs.find((row) => row.mark === "needs") ?? runs.find((row) => row.mark === "working");
+    const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.runs[0]?.how === "stopped" ? "stopped" : schedule.on && schedule.next ? "next" : "paused";
+    return { schedule, stand, run };
+  }).sort((a, b) => STANDS.indexOf(a.stand) - STANDS.indexOf(b.stand) || (a.schedule.next ?? Infinity) - (b.schedule.next ?? Infinity) || 0);
 }
 
 /** The same off the runs' chats alone, where the schedules can't be read: each schedule's chats, its most pressing first. */
