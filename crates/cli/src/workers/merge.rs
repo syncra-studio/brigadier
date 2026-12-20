@@ -278,9 +278,9 @@ fn line(data: &Path, l: &Link, wait: bool) -> io::Result<fs::File> {
     lock(&core::session_dir(data, &l.root).join("merge.lock"), wait)
 }
 
-/// Why `wid`'s merge doesn't go now, under its family's line: archived, ended, paused, at work
-/// again (but at its own finish), or with commits its review never saw.
-fn held(data: &Path, wid: &str, by: &str) -> Option<String> {
+/// Why `wid`'s merge doesn't go now, under its family's line: archived, ended, paused, or at work
+/// again; at its own finish, only work that began while it waited (`was`: busy before).
+fn held(data: &Path, wid: &str, by: &str, was: bool) -> Option<String> {
     let dir = core::session_dir(data, wid);
     if let Some(why) = core::session::retired(&dir) {
         return Some(why.into());
@@ -291,10 +291,30 @@ fn held(data: &Path, wid: &str, by: &str) -> Option<String> {
     if l.paused {
         return Some("It's paused: Resume carries it on.".into());
     }
-    if by != "auto" && working(data, wid) {
+    let again = match by {
+        "auto" => !was && super::busy(data, wid),
+        _ => working(data, wid),
+    };
+    if again {
         return Some("It's working again: it merges once it finishes.".into());
     }
     None
+}
+
+/// At its finish just after a review that found nothing: what its reviewer was given, for a repo
+/// with commits made while it reviewed, so `each` holds those off. An earlier turn's review, its
+/// head not the tip now, says nothing.
+fn reviewed(l: &Link, mut now: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let r = &l.review;
+    if r["state"] == "done" && r["verdict"] == "nothing" {
+        for (name, tip) in now.iter_mut() {
+            let saw = r["reviewed"][name.as_str()].as_str();
+            if let Some(saw) = saw.filter(|_| r["head"][name.as_str()] == *tip) {
+                *tip = saw.into();
+            }
+        }
+    }
+    now
 }
 
 /// Each repo's branch tip now, by its name.
@@ -324,6 +344,7 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
     }
     // The daemon's retry merges what it finished at, never commits made since, which no review saw.
     let tips = match tips(&repos) {
+        now if by == "auto" => reviewed(&l, now),
         now if by != "pass" || before.tips.is_empty() => now,
         _ => before.tips.clone(),
     };
@@ -340,6 +361,7 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
         save(&dir, &s);
     }
     let lead_dir = core::session_dir(data, &l.parent);
+    let was = by == "auto" && super::busy(data, wid);
     // Held till its state is saved, so a Reset can't come between.
     let in_line = line(data, &l, true);
     let (state, note) = match &in_line {
@@ -349,7 +371,14 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
         ),
         Ok(_) => {
             // What changed while it waited in line: its state as it was, the queue not shown.
-            if let Some(why) = held(data, wid, by) {
+            // Reset while it waited: its state cleared, none of it comes back.
+            if read(&dir).state.is_empty() {
+                return State {
+                    note: "Its merge was reset.".into(),
+                    ..State::default()
+                };
+            }
+            if let Some(why) = held(data, wid, by, was) {
                 if by != "pass" && !dir.join("archived").exists() {
                     save(&dir, &before);
                 }
