@@ -1,6 +1,6 @@
 // Play: a frame's own live page fills the tab under the Browser tab's own slim toolbar: Back and the steps, the
 // direction where the address goes, the sizes, Pick and Chat. Back, Escape or the dark stage round a Tablet or Phone
-// page puts it back on the canvas at once.
+// page puts it back on the canvas at once. A frame whose page's server is gone has it started again, its picture meanwhile.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Banner } from "../browser/toolbar-parts";
@@ -11,6 +11,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
 import { ArrowLeft, Chat, ChevronDown, ChevronLeft, ChevronRight, Cursor, Desktop, Grid, Phone, Reload, Tablet } from "../icons";
 import { answeringSource } from "../session/decisions";
+import { wakePage } from "./acts";
 import { pickOnly, setMinichat, setView, useBoard, useSession, useView, viewOf, type Device } from "./board";
 import { put } from "./engine";
 import { canPlay, closePlay } from "./frame";
@@ -23,7 +24,6 @@ const DEVICES = [
 ] as const;
 const CAPSULE = "flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset";
 const Divider = () => <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
-const PICTURE = "This direction shows its saved picture, so it plays at Desktop size only";
 
 export function PlayLayer() {
   const session = useSession();
@@ -43,12 +43,28 @@ export function PlayLayer() {
   const frames = board?.frames.filter((each) => canPlay(board, broken, each)) ?? [];
   const at = frames.findIndex((each) => each.id === play.frame);
   const step = (by: number) => at >= 0 && frames.length > 1 && change({ frame: frames[(at + by + frames.length) % frames.length]!.id });
-  // Reload also asks a gone server again, so a page whose server came back plays live.
-  const reload = () => setView(session, (view) => ({ gone: { ...view.gone, [play.frame]: false }, reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
-  // A picture, not a live page: a narrower size would only crop it.
   const f = board?.frames.find((each) => each.id === play.frame);
+  // A picture, not a live page: its server is started again by itself once, then on each Reload. By frame: "" while it
+  // starts, then why it's still a picture.
   const picture = !!f && (!f.url || gone);
-  const device: Device = picture ? "desktop" : play.device;
+  const [wakes, setWakes] = useState<Record<string, string | undefined>>({});
+  const woken = wakes[play.frame];
+  const failed = (picture && woken) || "";
+  const note = (frame: string, why?: string) => setWakes((all) => ({ ...all, [frame]: why }));
+  const wake = async (frame: string) => {
+    note(frame, "");
+    note(frame, (await wakePage(session, frame)) || "This page's dev server stopped again.");
+  };
+  useEffect(() => {
+    if (picture && woken === undefined) void wake(play.frame);
+  }, [picture, woken, play.frame]);
+  const reload = () => {
+    if (picture) return void (woken && wake(play.frame));
+    note(play.frame);
+    setView(session, (view) => ({ reloads: { ...view.reloads, [play.frame]: (view.reloads[play.frame] ?? 0) + 1 } }));
+  };
+  const device: Device = failed ? "desktop" : play.device;
+  const pick = play.pick && !failed;
   // A reply came since the chat was last open: the minichat's own count, as a mark.
   const unread = useSyncExternalStore(answeringSource.subscribe, () => {
     const thread = answeringSource.get();
@@ -80,14 +96,14 @@ export function PlayLayer() {
       if ((e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]")) return;
       if (e.key === "Escape") {
         e.stopPropagation();
-        if (viewOf(session).play?.pick) change({ pick: false });
+        if (viewOf(session).play?.pick && !failed) change({ pick: false });
         else closePlay(session);
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "r") {
         e.preventDefault();
         reload();
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey && !(e.target as Element).closest?.("input, textarea, [contenteditable]")) {
         if (e.key === "h") change({ pick: false });
-        if (e.key === "v") change({ pick: true });
+        if (e.key === "v" && !failed) change({ pick: true });
         if (e.key === "ArrowLeft") step(-1);
         if (e.key === "ArrowRight") step(1);
       }
@@ -157,32 +173,36 @@ export function PlayLayer() {
             </DropdownMenu>
           </div>
 
-          <div className={CAPSULE} role="radiogroup" aria-label="Device" title={picture ? PICTURE : undefined}>
+          <div className={CAPSULE} role="radiogroup" aria-label="Device" title={failed || undefined}>
             {DEVICES.map(([id, label, Icon]) => (
               <TooltipIconButton
                 key={id}
                 tooltip={label}
-                tip={!picture}
+                tip={!failed}
                 size="icon-md"
                 className={cx("rounded-capsule", device === id && "bg-fill text-primary")}
                 pressed={device === id}
-                disabled={picture}
+                disabled={!!failed}
                 onClick={() => change({ device: id })}
               >
                 <Icon />
               </TooltipIconButton>
             ))}
           </div>
-          <TooltipIconButton
-            tooltip={play.pick ? "Stop picking" : "Pick elements for the chat"}
-            shortcut="V"
-            size="icon-md"
-            className={cx("shrink-0 rounded-capsule", play.pick && "bg-fill text-primary")}
-            pressed={play.pick}
-            onClick={() => change({ pick: !play.pick })}
-          >
-            <Cursor />
-          </TooltipIconButton>
+          <span className="flex shrink-0" title={failed || undefined}>
+            <TooltipIconButton
+              tooltip={pick ? "Stop picking" : "Pick elements for the chat"}
+              shortcut="V"
+              tip={!failed}
+              size="icon-md"
+              className={cx("rounded-capsule", pick && "bg-fill text-primary")}
+              pressed={pick}
+              disabled={!!failed}
+              onClick={() => change({ pick: !pick })}
+            >
+              <Cursor />
+            </TooltipIconButton>
+          </span>
           <TooltipIconButton
             tooltip={chat ? "Hide the chat" : "Show the chat"}
             size="icon-md"
@@ -194,7 +214,8 @@ export function PlayLayer() {
             <Chat />
           </TooltipIconButton>
         </div>
-        {play.pick && (
+        {picture && <Banner text={failed ? `${failed}${f.shot ? " This is its saved picture." : ""}` : "Starting this page…"} />}
+        {pick && !picture && (
           <Banner
             text={
               <>
@@ -210,12 +231,14 @@ export function PlayLayer() {
         )}
       </div>
       <div ref={page} className="play-page">
-        {play.pick && (
+        {pick && (
           <div
             className="pointer-events-auto absolute inset-0 cursor-crosshair"
             onPointerMove={(e) => void pickAt(e).then(setHover)}
             onPointerLeave={() => setHover(null)}
             onClick={(e) => {
+              // A picture has no elements: its page is still starting.
+              if (picture) return;
               // A plain click swaps the pending chip; Shift adds one.
               const how = e.shiftKey ? "add" : "replace";
               setPicks((n) => (how === "add" ? n + 1 : Math.max(n, 1)));
@@ -226,7 +249,7 @@ export function PlayLayer() {
             }}
           />
         )}
-        {play.pick && hover && (
+        {pick && !picture && hover && (
           <div className="board-place outline-hover" data-x={hover.rect[0]} data-y={hover.rect[1]} data-w={hover.rect[2]} data-h={hover.rect[3]}>
             <span className="outline-size">{hover.name}</span>
           </div>

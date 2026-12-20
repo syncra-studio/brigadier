@@ -3,6 +3,7 @@
 //! folder of the fixtures folder, so no designer waits on a worktree or a cold server of its own.
 
 use super::{cmd, gate, setup, talk};
+use crate::sessions::servers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -23,6 +24,11 @@ const VITE: &str = r#"import { relative } from "node:path"; import { createServe
 const FAULT: &str = "[mockup error] ";
 /// Each frame's folder as its last announced step found it: when its newest file was written.
 static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
+
+/// When Play last had a session's page server up (`wake`).
+static WOKEN: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+/// How long a finished board's server stays up after that.
+const AWAKE: Duration = Duration::from_secs(60 * 60);
 
 /// A Vite app in the lead's tree: its root and its fixtures folder, which one server serves.
 pub(super) struct Shared {
@@ -403,6 +409,79 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
             Err(_) => {}
         }
     });
+}
+
+/// Whether Play had session `id`'s page server up lately: its board done, it still isn't ended.
+pub(crate) fn woken(id: &str) -> bool {
+    let woken = WOKEN.lock().unwrap_or_else(|e| e.into_inner());
+    woken.get(id).is_some_and(|at| at.elapsed() < AWAKE)
+}
+
+/// Play's frame live again: its page's server started where it no longer answers, a direction's as
+/// the shared one, a Built frame's as its builder's own `web`, and every frame that was on the old
+/// address moved to the new. One start of a server at a time (`preview::hold_on`): a second call
+/// finds the first's. Err: why its page can't be had.
+pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> {
+    let dir = core::session_dir(data, owner);
+    let b = board::read(&dir).ok_or(cmd::NONE)?;
+    let f = b.frame(frame).ok_or("That frame is gone.")?;
+    if f.url.is_empty() {
+        return Err("This frame has no live page yet.".into());
+    }
+    // The board's own copy: no server to start.
+    if f.url.starts_with("mockup://") {
+        return Ok(());
+    }
+    let built = f.kind == "built";
+    let who: &str = match built {
+        true => &b.on(frame, "builder").ok_or("Its builder is gone.")?.id,
+        false => owner,
+    };
+    // First, so what ends a finished worker's servers and frees its folder leaves them.
+    (WOKEN.lock().unwrap_or_else(|e| e.into_inner())).insert(who.into(), Instant::now());
+    let was = servers::origin(&f.url);
+    if servers::answers(was) {
+        return Ok(());
+    }
+    if !core::load(data, who).is_ok_and(|s| Path::new(&s.cwd).is_dir()) {
+        return Err("The folder this page ran from is gone.".into());
+    }
+    let s = shared(data, who)
+        .ok_or("This page isn't from a Vite app, so Brigadier can't start it again.")?;
+    let path = gate::parts(&f.url).map_or("", |(.., path)| path);
+    let file = path.split('?').next().unwrap_or("").trim_matches('/');
+    if !built && !s.root.join(file).exists() {
+        return Err("This page's files are gone.".into());
+    }
+    let (name, watched) = match built {
+        true => ("web", &s.root),
+        false => (SERVER, &s.fixtures),
+    };
+    let home = core::session_dir(data, who);
+    let (base, _) = up(&home, name, (&s.cwd, &s.root, watched))
+        .ok_or("This page's dev server didn't answer.")?;
+    if base != was {
+        let at = now_ms();
+        board::update(&dir, |b| {
+            for f in (b.frames.iter_mut()).filter(|f| servers::origin(&f.url) == was) {
+                (f.url, f.at) = (format!("{base}{}", &f.url[was.len()..]), at);
+            }
+            Ok(())
+        })?;
+    }
+    // A finished builder's servers are ended by its daemon's pass; the lead has none.
+    if !built && b.phase == "shipped" {
+        let owner = owner.to_string();
+        std::thread::spawn(move || {
+            while woken(&owner) {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+            if board::read(&dir).is_some_and(|b| b.phase == "shipped") {
+                end(&dir);
+            }
+        });
+    }
+    Ok(())
 }
 
 /// Ends the shared server, the board done with it.

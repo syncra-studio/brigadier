@@ -94,5 +94,6 @@ export type BoardAsk =
   | { verb: "fix"; n: number }
   | { verb: "keep"; n: number }
   | { verb: "retry"; frame: string }
+  | { verb: "wake"; frame: string }
   | { verb: "stop" }
   | { verb: "ship" };
