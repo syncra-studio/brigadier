@@ -9,6 +9,7 @@ brigadier mockup look <frame>
 brigadier mockup add \"<name>|<why>\"
 brigadier mockup drop <frame>
 brigadier mockup stop
+brigadier mockup build <frame>
 brigadier mockup building [<localhost address>]
 brigadier mockup built <localhost address>
 
@@ -20,6 +21,7 @@ tell: gives one frame's designer or builder, or every designer, the user's chang
 look: a frame's picture, to read. It is how you see any page on the board: never `brigadier browser` or `brigadier show` for them, which open tabs in front of the user.
 add, drop: one more direction with its own designer, or one gone with its designer.
 stop: stops every agent on the board.
+build: builds that direction instead of the one chosen, as the board's Build this instead does: it stops the earlier build's builder and reviewer, marks it Chosen and puts its Built frame on the board. Its answer is the new builder's start: run it at once, its brief as it stands.
 built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once, its brief as it stands. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` with the real screen it changes, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
 
 The user talks to you on the board: its chat is this chat. What they ask decides what you do:
@@ -27,6 +29,7 @@ The user talks to you on the board: its chat is this chat. What they ask decides
 - A message that points at elements, [name `selector` in frame]: a note under it says who has it already. Those designers are changing their page, so never pass it on: say in a line what is being changed, or answer its question.
 - A change with no such note: `tell` the one frame it is about. Use all only when the user wants every direction changed.
 - A direction more or less: `add` or `drop`.
+- A change of mind about which one to build (\"build the other one instead\"): `build <frame>`. Never build it yourself.
 
 The board's designers have commands of their own, in their brief.";
 
