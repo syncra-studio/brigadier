@@ -1,11 +1,10 @@
 //! Machine-wide build budget: one per-user named-pipe token pool owned by the daemon, shared by
 //! leads, workers, checks, previews and test copies. On Unix, `RUSTC_WRAPPER=brigadier` takes one
 //! token per `rustc` and hands the same pipe to `rustc`'s codegen threads via `CARGO_MAKEFLAGS`.
-//! On Windows, workers keep the half-cores job count in `limits.rs`.
+//! On Windows, a named semaphore plays the pipe's part (`budget/windows.rs`).
 
 #[cfg(unix)]
 mod cpu;
-#[cfg(unix)]
 mod inner;
 #[cfg(unix)]
 mod pool;
@@ -13,9 +12,10 @@ mod pool;
 mod queue;
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod windows;
 
 use std::path::Path;
-#[cfg(unix)]
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
@@ -65,14 +65,16 @@ pub fn turn(cmd: &str, pressed: &dyn Fn() -> bool) -> Turn {
 pub fn wrap() {
     #[cfg(unix)]
     unix::wrap();
+    #[cfg(windows)]
+    windows::wrap();
 }
 
 /// Starts the daemon's background pool manager and non-Rust CPU governor.
 pub fn spawn_daemon(stop: &'static AtomicBool) {
     #[cfg(unix)]
     pool::spawn(stop);
-    #[cfg(not(unix))]
-    let _ = stop;
+    #[cfg(windows)]
+    windows::spawn(stop);
 }
 
 /// Live counts of cores handed out and compiles waiting, or `None` when no pool is active.
@@ -81,9 +83,9 @@ pub fn status() -> Option<Status> {
     {
         unix::status()
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        None
+        windows::status()
     }
 }
 
@@ -98,15 +100,18 @@ pub fn is_brigadier_wrapper(path: &str) -> bool {
         || (cfg!(windows) && name.eq_ignore_ascii_case("brigadier.exe"))
 }
 
-/// Budget environment variables for a session's agent on Unix: sets `RUSTC_WRAPPER` to Brigadier's
+/// Budget environment variables for a session's agent: sets `RUSTC_WRAPPER` to Brigadier's
 /// wrapper entry point and chains any existing wrapper (`RUSTC_WRAPPER` /
 /// `CARGO_BUILD_RUSTC_WRAPPER`) inside ours.
-#[cfg(unix)]
 pub(crate) fn env_vars(
     existing_wrapper: Option<String>,
     existing_inner: Option<String>,
 ) -> Vec<(String, String)> {
-    let mut vars = vec![("RUSTC_WRAPPER".into(), unix::wrapper_path())];
+    #[cfg(unix)]
+    let path = unix::wrapper_path();
+    #[cfg(windows)]
+    let path = windows::wrapper_path();
+    let mut vars = vec![("RUSTC_WRAPPER".into(), path)];
     let inner = existing_wrapper
         .filter(|w| !is_brigadier_wrapper(w))
         .or_else(|| existing_inner.filter(|w| !is_brigadier_wrapper(w)));
@@ -118,7 +123,6 @@ pub(crate) fn env_vars(
 
 /// Applies the machine-wide budget wrapper (and user's login job settings when missing) to a
 /// command started outside a session's agent shell, such as daemon checks and previews.
-#[cfg(unix)]
 pub fn apply(cmd: &mut Command) {
     let login = crate::adapters::setup::login().vars;
     let var = |k: &str| std::env::var(k).ok().or_else(|| login.get(k).cloned());
@@ -137,6 +141,3 @@ pub fn apply(cmd: &mut Command) {
         }
     }
 }
-
-#[cfg(not(unix))]
-pub fn apply(_cmd: &mut std::process::Command) {}
