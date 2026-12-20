@@ -35,7 +35,7 @@ import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeO
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
-import { onPick, pickEl, setMinichat, standIn, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
+import { onPick, pickEl, setMinichat, setView, standIn, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -227,12 +227,21 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // Send as new, from a project session only: ⌥⌘⏎, ⌘-click on Send, or the /new chip in the text [D183, D204].
   const inProject = Boolean(row?.project) && !worker;
   const extras = useComposerCommands({ owner: id, run, field, own: !worker, extra: worker ? [] : [...(inProject ? [NEW_SESSION] : []), { ...OVERNIGHT, run: () => overnight(id, night ? "off" : "on") }], fresh: running, onFiles: (picked) => picked.forEach((file) => files.attach(crypto.randomUUID(), file, false)) });
+  /** Keeps canvas outlines matched to element chips still in the field. */
+  const syncSelection = (parts: Draft["parts"]) => {
+    if (worker) return;
+    const sel = viewOf(id).selection;
+    if (!sel.length) return;
+    const kept = sel.filter((chip) => parts.some((p) => typeof p !== "string" && p.kind === "element" && p.frame === chip.frame && p.selector === chip.selector));
+    if (kept.length !== sel.length) setView(id, { selection: kept });
+  };
   /** Empties the field for a message that's going, and answers the queued message it was edited from. */
   const take = () => {
     const pulled = editing.current;
     editing.current = null;
     field.current?.set([]);
     setEmpty(true);
+    syncSelection([]);
     return pulled;
   };
   const isNew = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "command" && part.id === NEW_SESSION.id;
@@ -435,6 +444,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         onChange={(parts) => {
           typed.current = parts;
           keepDraft(run, id, { parts, attachmentIds: files.tileIds });
+          syncSelection(parts);
           setShell(!worker && isShell(parts));
           setEmpty(blank(parts));
         }}

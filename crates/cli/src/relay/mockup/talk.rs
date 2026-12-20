@@ -29,7 +29,7 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
 
 /// Direction `frame` drawn again for a change while the board designs: its frame drawing from now,
 /// till `done` or its designer's turn ends. False: no direction open to change.
-fn redraw(b: &mut Board, frame: &str) -> bool {
+pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
     let open = matches!(b.phase.as_str(), "designing" | "designed");
     let Some(f) = (b.frame_mut(frame)).filter(|f| open && f.kind == "direction") else {
         return false;
@@ -216,7 +216,7 @@ pub(super) fn steer(data: &Path, to: &[String], words: &str) {
 
 /// The same, each under its own id of the message `cid` it came from. A designer on `owner`'s
 /// board that can't be reached is replaced by a new one with `words`, never left silent.
-fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &str, cid: Option<&str>) {
+pub(super) fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &str, cid: Option<&str>) {
     for wid in to {
         let (data, wid, words) = (data.to_path_buf(), wid.clone(), words.to_string());
         let owner = owner.map(String::from);

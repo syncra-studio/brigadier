@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Caches `projects.json` by its `(len, modified)` stat so idle ticks avoid re-parsing disk.
 #[derive(Default)]
@@ -31,6 +31,46 @@ impl ProjectsCache {
         self.list = next;
         diff
     }
+}
+
+/// Whether a board currently waits on the user (matches `statusWaits(boardStatus(board))`).
+fn board_waits(b: &brigadier_core::board::Board) -> bool {
+    if b.phase == "shipped" {
+        return false;
+    }
+    if b.picked.is_none() {
+        let dirs = || b.frames.iter().filter(|f| f.kind == "direction");
+        return !dirs().any(|f| f.state == "drawing") && dirs().any(|f| f.state == "ready");
+    }
+    let latest = |role: &str| b.agents.iter().rev().find(|a| a.role == role);
+    let (builder, reviewer) = (latest("builder"), latest("reviewer"));
+    let held = [builder, reviewer].into_iter().flatten();
+    if held.clone().any(|a| a.state == "waiting") && !held.clone().any(|a| a.state == "working") {
+        return false;
+    }
+    let built = b.frames.iter().rev().find(|f| f.kind == "built");
+    let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
+    if built.is_none_or(|f| f.state != "ready")
+        || builder.is_some_and(|a| a.state == "working")
+        || fixing
+    {
+        return false;
+    }
+    !(reviewer.is_some_and(|a| a.state == "working")
+        || (b.phase == "reviewing" && reviewer.is_none()))
+}
+
+/// If `root`'s Mockups board waits on the user, returns its board file's last write time (ms).
+fn board_waiting(data: &Path, root: &str) -> Option<u64> {
+    let dir = brigadier_core::session_dir(data, root);
+    let at = fs::metadata(brigadier_core::board::path(&dir))
+        .and_then(|m| m.modified())
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map_or(0, |d| d.as_millis() as u64);
+    let b = brigadier_core::board::read(&dir)?;
+    board_waits(&b).then_some(at.max(b.started_at))
 }
 
 /// Combines a session's fold mark with error, unseen mockup news, and backgrounded `!` commands.
@@ -152,6 +192,7 @@ impl Rollup {
             entry.2 |= w["background"].as_array().is_some_and(|a| !a.is_empty())
                 || w["watches"].as_array().is_some_and(|a| !a.is_empty());
         }
+        let mockups = crate::mods::mockups_on(data);
         for root in affected {
             let Some(mut row) = pending_roots
                 .remove(&root)
@@ -179,6 +220,18 @@ impl Rollup {
                 let state = row["state"].as_str().unwrap_or("");
                 busy = crate::workers::will_deliver(data, &root, state, f);
             }
+            let board_at = (mockups
+                && !busy
+                && !needs
+                && entry.is_none_or(|e| e.marks.archived.is_none()))
+            .then(|| board_waiting(data, &root))
+            .flatten();
+            if let Some(at) = board_at
+                && at > row["finished"].as_u64().unwrap_or(0)
+            {
+                row["finished"] = at.into();
+            }
+            let board_unread = board_at.is_some_and(|at| at > entry.map_or(0, |e| e.marks.seen));
             let effective = match own {
                 Some("needs") => Some("needs"),
                 _ if needs => Some("needs"),
@@ -186,6 +239,7 @@ impl Rollup {
                 Some("amber") => Some("amber"),
                 _ if busy => Some("working"),
                 Some("unread") => Some("unread"),
+                _ if board_unread => Some("unread"),
                 Some("background") => Some("background"),
                 None if bg => Some("background"),
                 other => other,

@@ -1,7 +1,7 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
 import { useContext, useEffect, useState, type ReactNode } from "react";
 
-import { agentOf, agentState, BOARD_NAME, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords } from "../../../shared/board";
+import { agentOf, agentState, BOARD_NAME, BOARD_ROW, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords } from "../../../shared/board";
 import { boardStatus, statusWaits, statusWorks, type Board, type BoardPin } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
@@ -142,7 +142,7 @@ export function LiveCard({ session }: { session: string }) {
     const builder = roleOf(board, "builder");
     const done = built(board);
     return (
-      <Card session={session} board={board} title={cardTitle(board)} count={done ? "Ready to review" : builder?.line || "Starting"}>
+      <Card session={session} board={board} title={cardTitle(board)} count={board.phase === "shipped" ? "Finished" : done ? "Ready to review" : builder?.line || "Starting"}>
         {chosen && <Who color={agentOf(board, chosen.id)?.color} name={chosen.name} word="Chosen" />}
         <Who color={builder?.color ?? (make && agentOf(board, make.id)?.color)} name="Build" word={done || make?.state === "ready" ? "Ready" : make?.state === "failed" ? "Failed" : "Building"} failed={make?.state === "failed"} />
       </Card>
@@ -165,7 +165,8 @@ export function ReviewCard({ session }: { session: string }) {
   const finished = board.phase === "shipped";
   const reviewer = roleOf(board, "reviewer");
   const open = board.pins.some((p) => p.kind === "finding" && (p.state === "open" || p.state === "working"));
-  const over = board.phase === "reviewed" && !working(board) && !open;
+  const waiting = board.agents.some((a) => a.state === "waiting");
+  const over = board.phase === "reviewed" && !working(board) && !waiting && !open;
   const finish = (
     <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), act(session, { verb: "ship" }))}>
       Finish review
@@ -182,7 +183,7 @@ export function ReviewCard({ session }: { session: string }) {
 }
 
 /** The id of the board's row over the composer: its Stop is the board's. */
-export const BOARD_ROW = "board";
+export { BOARD_ROW };
 /** Over the composer from the first drawing till the review is finished: the board as one row, its status in words,
  *  standing for its designers, builder and reviewer. */
 export function boardRow(board: Board | null): Worker | null {

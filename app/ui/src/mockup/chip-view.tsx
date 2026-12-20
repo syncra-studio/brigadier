@@ -5,8 +5,8 @@ import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
 import { Cursor, X } from "../icons";
 import { openTab } from "../shell/tab-store";
-import { setView, useBoardOf, useSession, viewOf, type Chip } from "./board";
-import { flyTo, stageRect } from "./engine";
+import { setView, useBoardOf, useSession, type Chip } from "./board";
+import { flyOn } from "./engine";
 import { worldRect } from "./motion";
 
 /** Hover lights its element; in a sent message a click flies there, the board's tab brought to the front first. */
@@ -26,13 +26,9 @@ export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () =>
         fly
           ? () => {
               if (!board) openTab(session, "mockups");
-              if (viewOf(session).play) return;
-              setView(session, { hover: null });
-              // From the chat, once its tab is drawn.
-              requestAnimationFrame(() => {
-                const rect = worldRect(session, chip);
-                if (rect && stageRect().width > 1) flyTo(rect);
-              });
+              setView(session, { play: null, hover: null });
+              const rect = worldRect(session, chip) ?? worldRect(session, { frame: chip.frame, selector: "" });
+              if (rect) flyOn(session, rect);
             }
           : undefined
       }

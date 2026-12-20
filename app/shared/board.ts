@@ -44,8 +44,9 @@ export function reviewLine(board: Board): string {
   return [ended, tally].filter(Boolean).join(" · ") || "No differences found";
 }
 
-/** The board's name on its row over the composer. */
+/** The board's name and row id on its row over the composer. */
 export const BOARD_NAME = "Mockups";
+export const BOARD_ROW = "board";
 
 /** The board's status in words: its row, its minichat and the phone say the same. */
 export function statusWords(status: BoardStatus): string {

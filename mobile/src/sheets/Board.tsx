@@ -76,16 +76,30 @@ export function BoardSheet({ id, onClose }: { id: string; onClose: () => void })
   return (
     <Sheet title={title} description={connected ? count || undefined : RECONNECTING} onClose={onClose}>
       <Frames board={board} />
-      <Card>
-        {board.agents.map((agent) => (
-          <Line key={agent.id} icon={<View style={[s.dot, { backgroundColor: groupColor(agent.color) }]} />} end={agentState(agent) ? <Text style={st.note}>{agentState(agent)}</Text> : <Spinning size="small" />}>
-            <View style={s.fill}>
-              <Text style={st.lineText} numberOfLines={1}>{agent.name}  <Text style={st.note}>{`${frameName(board, agent.frame)} · ${agent.model}`}</Text></Text>
-              <Text style={agent.state === "failed" ? st.error : st.note} numberOfLines={2}>{agent.line || "Waiting"}</Text>
-            </View>
-          </Line>
-        ))}
-      </Card>
+      {board.agents.length > 0 && (
+        <Card>
+          {board.agents.map((agent) => {
+            const frame = frameName(board, agent.frame);
+            const detail = [frame !== agent.name ? frame : "", agent.model].filter(Boolean).join(" · ");
+            return (
+              <Line key={agent.id} icon={<View style={[s.dot, { backgroundColor: groupColor(agent.color) }]} />} end={agentState(agent) ? <Text style={st.note}>{agentState(agent)}</Text> : <Spinning size="small" />}>
+                <View style={s.fill}>
+                  <Text style={st.lineText} numberOfLines={1}>
+                    {agent.name}
+                    {detail ? (
+                      <>
+                        {"  "}
+                        <Text style={st.note}>{detail}</Text>
+                      </>
+                    ) : null}
+                  </Text>
+                  <Text style={agent.state === "failed" ? st.error : st.note} numberOfLines={2}>{agent.line || "Waiting"}</Text>
+                </View>
+              </Line>
+            );
+          })}
+        </Card>
+      )}
       {board.pins.length > 0 && <Text style={group.heading}>Pins</Text>}
       {board.pins.length > 0 && (
         <Card>
