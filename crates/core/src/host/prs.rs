@@ -338,12 +338,28 @@ impl Pr {
     /// One PR's row, from a read of the PR alone (its tab's), kept in `prs.json` beside the others,
     /// so the card and the list never show older facts than its tab. Only the branch's own is added:
     /// another the tab lists opens without joining the card [D283].
-    pub(super) fn keep_row(&self, pr: &Value, mine: bool) {
-        self.keep_row_value(super::row::row(pr), pr["headRefOid"].clone(), mine);
+    pub(super) fn keep_row(&self, pr: &Value, mine: bool, started_ms: u64) {
+        self.keep_row_value(
+            super::row::row(pr),
+            pr["headRefOid"].clone(),
+            mine,
+            started_ms,
+        );
     }
 
-    pub(super) fn keep_row_value(&self, raw_row: Value, head: Value, mine: bool) {
-        self.keep_row_value_inner(raw_row, head, mine);
+    pub(super) fn keep_row_value(&self, raw_row: Value, head: Value, mine: bool, started_ms: u64) {
+        self.keep_row_value_inner(raw_row, head, mine, started_ms, None);
+    }
+
+    pub(super) fn keep_row_value_with_checks_at(
+        &self,
+        raw_row: Value,
+        head: Value,
+        mine: bool,
+        started_ms: u64,
+        checks_started_ms: u64,
+    ) {
+        self.keep_row_value_inner(raw_row, head, mine, started_ms, Some(checks_started_ms));
     }
 
     /// Keeps a read in `prs.json` [D1009]: written only when error/branch/head/prs changed or
