@@ -160,7 +160,7 @@ function Part({ each, laid, here, active, row, onProject }: PartLaid & { here: b
   const leave = () => (setOver(false), heldLabel.set(null));
   return (
     <section
-      className={cx("shrink-0 rounded-row transition-colors duration-150 *:[.sidebar-drop]:pb-3", over && "bg-fill-subtle")}
+      className={cx("shrink-0 rounded-row transition-colors duration-150 *:[div.sidebar-drop]:pb-3", over && "bg-fill-subtle")}
       onDragOver={(event: ReactDragEvent) => {
         if (!event.dataTransfer.types.includes(PROJECT_DRAG) || !heldProject.id || heldProject.space === each.id) return;
         event.preventDefault();
