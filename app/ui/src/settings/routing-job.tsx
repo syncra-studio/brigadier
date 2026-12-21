@@ -1,298 +1,101 @@
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentType, useState } from "react";
 
-import {
-  fixedReason,
-  IMAGES_ID,
-  type Job,
-  MAX_JOB_FOR,
-  MAX_JOB_INSTRUCTIONS,
-  MAX_JOB_NAME,
-  type NowJob,
-  ORCHESTRATE_ID,
-  REVIEW_ID,
-} from "../../../shared/routing";
-import { Badge } from "../components/badge";
+import { CODE_ID, IMAGES_ID, isBuiltIn, type Job, JOB_TEMPLATES, MAX_JOB_FOR, MAX_JOB_INSTRUCTIONS, MAX_JOB_NAME, REVIEW_ID } from "../../../shared/routing";
 import { Button } from "../components/button";
-import { effortLabel, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { cx } from "../components/cx";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
-import { RowText } from "../components/settings-card";
-import { StateDot } from "../components/state-dot";
 import { Textarea } from "../components/textarea";
-import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, ShieldExclamation, Shuffle, Sparkle } from "../icons";
+import { Bolt, Code, type IconProps, ImageSquare, MagnifyingGlassSearch, ShieldExclamation, Shuffle, Sparkle } from "../icons";
 
 /** Built-in jobs keep their icon by stable id; custom jobs get Sparkle. */
 const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
-  [ORCHESTRATE_ID]: Shuffle,
-  code: Code,
+  orchestrate: Shuffle,
+  [CODE_ID]: Code,
   debug: MagnifyingGlassSearch,
   quick: Bolt,
-  web: Globe,
-  drive: Bolt,
   [REVIEW_ID]: ShieldExclamation,
   [IMAGES_ID]: ImageSquare,
 };
+export const iconOf = (id: string) => (Object.hasOwn(ICONS, id) && ICONS[id]) || Sparkle;
 
-/** One expandable job row inside `SettingsCard`: icon tile, title, live active chip + fallback marks, chevron. */
-export function JobBlock({
-  job,
-  title,
-  description,
-  badge,
-  setting,
-  now,
-  groups,
-  editing,
-  defaultOpen = false,
-  onCloseEdit,
-  leading,
-  headerAction,
-  children,
-}: {
-  job: Job;
-  title?: string;
-  description?: string;
-  badge?: string;
-  setting?: string;
-  now?: NowJob;
-  groups: ModelGroup[];
-  editing: boolean;
-  defaultOpen?: boolean;
-  onCloseEdit?: () => void;
-  leading?: ReactNode;
-  headerAction?: ReactNode;
-  children: ReactNode;
-}) {
-  const [shown, setShown] = useState(defaultOpen || editing);
-  const open = shown || editing;
-  const fold = (next: boolean) => {
-    setShown(next);
-    if (!next && editing) onCloseEdit?.();
-  };
-  const Icon = (Object.hasOwn(ICONS, job.id) && ICONS[job.id]) || Sparkle;
-  const markOf = (agent: string) => groups.find((group) => group.provider === agent)?.mark ?? null;
-  const active = now?.active ?? null;
-  const skipped = now?.skipped ?? null;
-  const isReview = job.id === REVIEW_ID;
-  const fallbacks = job.entries
-    .filter((entry) => !active || entry.agent !== active.agent || entry.model !== active.model)
-    .slice(0, 3);
+export type Words = { name: string; for: string; instructions: string };
+type Props = {
+  /** The job whose words these are; null for a new one. */
+  job: Job | null;
+  /** Words typed before, whose save failed. */
+  typed?: Words;
+  taken: (name: string, except?: string) => boolean;
+  onDone: (words?: Words) => void;
+  onDelete: () => void;
+};
 
+/** A job's words: a new one's, with ready-made starts, or one there is. */
+export function JobDialog({ open, ...props }: Props & { open: boolean }) {
   return (
-    <div data-slot="job" data-open={open ? "" : undefined} data-setting={setting} className="flex flex-col">
-      <div data-slot="job-head" className="flex items-center gap-2.5 px-4 py-3 transition-colors hover:bg-fill-subtle">
-        {leading}
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => fold(!open)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-control text-start focus-visible:focus-ring"
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-nav bg-fill text-foreground">
-            <Icon aria-hidden className="size-4" />
-          </span>
-          <RowText
-            truncate
-            title={
-              <span className="flex items-center gap-2">
-                <span className="truncate">{title ?? job.name}</span>
-                {badge && (
-                  <Badge variant="secondary" className="shrink-0 text-2xs font-normal">
-                    {badge}
-                  </Badge>
-                )}
-              </span>
-            }
-            line={description ?? job.for}
-          />
-          <span className="flex shrink-0 items-center gap-2">
-            {isReview ? (
-              <span className="flex items-center gap-1" title={now?.runs}>
-                {job.entries.slice(0, 4).map((entry) => (
-                  <ProviderMark key={`${entry.agent}/${entry.model}`} mark={markOf(entry.agent)} className="size-3.5" />
-                ))}
-              </span>
-            ) : active ? (
-              <>
-                <span
-                  title={skipped ? `${skipped.name}: ${skipped.reason}` : now?.runs}
-                  className={cx(
-                    "inline-flex h-6 items-center gap-1.5 rounded-capsule px-2.5 text-xs",
-                    skipped ? "bg-warning-wash text-warning" : "bg-fill text-foreground",
-                  )}
-                >
-                  <StateDot tone={skipped ? "needs" : "ready"} />
-                  <ProviderMark mark={markOf(active.agent)} className="size-3.5" />
-                  <span className="max-w-36 truncate">{active.name}</span>
-                  {(active.effort || active.auto) && (
-                    <span className="text-muted-foreground">· {active.effort ? effortLabel(active.effort) : "Auto"}</span>
-                  )}
-                </span>
-                {fallbacks.length > 0 && (
-                  <span className="flex items-center gap-1 opacity-disabled" title="Fallback models">
-                    {fallbacks.map((entry) => (
-                      <ProviderMark key={`${entry.agent}/${entry.model}`} mark={markOf(entry.agent)} className="size-3.5" />
-                    ))}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-capsule bg-fill px-2.5 text-xs text-muted-foreground">
-                <StateDot tone={job.entries.length > 0 ? "needs" : "off"} />
-                <span>{now?.runs ?? "No model"}</span>
-              </span>
-            )}
-          </span>
-        </button>
-        {headerAction}
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={open ? `Collapse ${title ?? job.name}` : `Expand ${title ?? job.name}`}
-          onClick={() => fold(!open)}
-          className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-muted-foreground focus-visible:focus-ring"
-        >
-          <ChevronRight aria-hidden className={cx("size-icon-sm transition-transform", open && "rotate-90")} />
-        </button>
-      </div>
-      <div data-slot="collapsible-content" inert={!open} className="fold-motion">
-        <div className="flex min-h-0 flex-col overflow-hidden">{children}</div>
-      </div>
-    </div>
+    <Dialog open={open} onOpenChange={(next) => !next && props.onDone()}>
+      <DialogContent frame="project-dialog max-w-project-dialog gap-5 overflow-y-auto p-5">
+        <JobForm {...props} />
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/** Inline editor for job name, "Use this for" description, and optional instructions. */
-export function JobEditor({
-  job,
-  isNew = false,
-  instructionsOnly = false,
-  formId,
-  error = null,
-  busy = false,
-  onType,
-  onCommit,
-  onCancel,
-  actions,
-}: {
-  job: Job;
-  isNew?: boolean;
-  instructionsOnly?: boolean;
-  formId?: string;
-  error?: string | null;
-  busy?: boolean;
-  onType?: (job: Job) => void;
-  onCommit: (job: Job) => void;
-  onCancel: () => void;
-  actions?: ReactNode;
-}) {
-  const initialInstructions = job.instructions ?? "";
-  const [typed, setTyped] = useState({ name: job.name, for: job.for, instructions: initialInstructions });
-  const fixed = !isNew ? fixedReason(job) : undefined;
-  const changed = instructionsOnly
-    ? typed.instructions !== initialInstructions
-    : typed.name !== job.name || typed.for !== job.for || typed.instructions !== initialInstructions;
-  const type = (next: { name: string; for: string; instructions: string }) => {
-    setTyped(next);
-    onType?.({ ...job, ...next });
-  };
-  const commit = () => {
-    if (busy || (!isNew && !changed)) return;
-    onCommit(
-      instructionsOnly
-        ? { ...job, instructions: typed.instructions }
-        : { ...job, name: typed.name, for: typed.for, instructions: typed.instructions },
-    );
-  };
+function JobForm({ job, typed: before, taken, onDone, onDelete }: Props) {
+  const [typed, setTyped] = useState<Words>(before ?? { name: job?.name ?? "", for: job?.for ?? "", instructions: job?.instructions ?? "" });
+  const fixed = job !== null && isBuiltIn(job);
+  const clash = !fixed && taken(typed.name, job?.id);
+  const ready = typed.name.trim() && typed.for.trim() && !clash;
   return (
     <form
-      id={formId}
       data-slot="job-editor"
-      className="flex flex-col gap-2.5 pb-2"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          onCancel();
-        }
-      }}
+      className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        commit();
+        if (ready) onDone({ name: typed.name.trim(), for: typed.for.trim(), instructions: typed.instructions });
       }}
     >
-      {!instructionsOnly && (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="flex items-center justify-between text-xs text-quiet-foreground">
-              <span>Name</span>
-              {!fixed && (
-                <span className="font-mono text-2xs tabular-nums">
-                  {typed.name.length}/{MAX_JOB_NAME}
-                </span>
-              )}
-            </span>
-            <Input
-              autoFocus={isNew}
-              placeholder={isNew ? "e.g. Frontend & UI" : undefined}
-              maxLength={MAX_JOB_NAME}
-              value={typed.name}
-              readOnly={Boolean(fixed)}
-              disabled={busy}
-              onValueChange={(name) => type({ ...typed, name })}
-            />
-          </label>
-          {fixed && <p className="text-xs text-quiet-foreground">{fixed}</p>}
-          <label className="flex flex-col gap-1.5">
-            <span className="flex items-center justify-between text-xs text-quiet-foreground">
-              <span>Use this for · read live by running leads</span>
-              <span className="font-mono text-2xs tabular-nums">
-                {typed.for.length}/{MAX_JOB_FOR}
-              </span>
-            </span>
-            <Input
-              autoFocus={!isNew && Boolean(fixed)}
-              placeholder={isNew ? "e.g. Building layouts, styling, components, and visual polish." : undefined}
-              maxLength={MAX_JOB_FOR}
-              value={typed.for}
-              disabled={busy}
-              onValueChange={(line) => type({ ...typed, for: line })}
-            />
-          </label>
-        </>
+      <DialogHeader>
+        <DialogTitle>{job ? job.name : "New job"}</DialogTitle>
+        <DialogDescription>{job ? "What this job is for, and what its agents should keep in mind." : "A kind of work of your own. Start from one of these, or write it."}</DialogDescription>
+      </DialogHeader>
+      {!job && (
+        <div className="flex flex-wrap gap-1.5">
+          {JOB_TEMPLATES.filter((each) => !taken(each.name)).map((each) => (
+            <Button key={each.name} variant="soft" size="sm" aria-pressed={typed.name === each.name} onClick={() => setTyped({ ...typed, ...each })}>
+              {each.name}
+            </Button>
+          ))}
+        </div>
+      )}
+      {!fixed && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs text-quiet-foreground">Name</span>
+          <Input autoFocus={!job} maxLength={MAX_JOB_NAME} placeholder="iPhone app" value={typed.name} onValueChange={(name) => setTyped({ ...typed, name })} />
+          <ErrorLine error={clash ? "Another job has this name." : null} />
+        </label>
       )}
       <label className="flex flex-col gap-1.5">
-        <span className="flex items-center justify-between text-xs text-quiet-foreground">
-          <span>Instructions · optional, clear to leave blank</span>
-          <span className="font-mono text-2xs tabular-nums">
-            {typed.instructions.length}/{MAX_JOB_INSTRUCTIONS}
-          </span>
-        </span>
-        <Textarea
-          autoFocus={instructionsOnly}
-          rows={3}
-          placeholder="Optional guidance sent to agents running this job."
-          maxLength={MAX_JOB_INSTRUCTIONS}
-          value={typed.instructions}
-          disabled={busy}
-          onChange={(event) => type({ ...typed, instructions: event.target.value })}
-        />
+        <span className="text-xs text-quiet-foreground">What it's for</span>
+        <Input maxLength={MAX_JOB_FOR} placeholder="Screens and builds for the phone app" value={typed.for} onValueChange={(line) => setTyped({ ...typed, for: line })} />
       </label>
-      {!isNew && (
-        <>
-          <ErrorLine error={error} />
-          <div className="flex items-center gap-2 pt-1">
-            <Button variant="default" size="sm" type="submit" disabled={busy || !changed}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
-              Cancel
-            </Button>
-            {actions}
-          </div>
-        </>
-      )}
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs text-quiet-foreground">Instructions, if you have any</span>
+        <Textarea maxLength={MAX_JOB_INSTRUCTIONS} placeholder="Check every screen in dark and light" value={typed.instructions} onChange={(event) => setTyped({ ...typed, instructions: event.target.value })} />
+      </label>
+      <DialogFooter>
+        {job && !fixed && (
+          <Button variant="soft-destructive" className="me-auto" onClick={onDelete}>
+            Delete job
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => onDone()}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!ready}>
+          {job ? "Save" : "Add job"}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
