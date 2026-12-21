@@ -30,11 +30,8 @@ pub fn steer_as(
     core::message::take(data, &spec.dir, parts, None).map_err(unsent)?;
     // With no turn to take it the user's starts one, which carries on a block its subagents or
     // workers hold open [D521]; a turn that began meanwhile takes it as any steer.
-    let idle = core::fold(&spec.dir, true)
-        .map_err(unsent)?
-        .fold
-        .turn
-        .is_none();
+    let f = core::fold(&spec.dir, true).map_err(unsent)?.fold;
+    let idle = f.turn.is_none() && !core::rebirth::compacting(&f);
     let mut unanswered = false;
     if origin == "user" && idle {
         let (p, c) = (parts.clone(), Some(cid.as_str()));
@@ -88,10 +85,21 @@ pub fn steer_turn(
     let reply = written(data, &spec.id, req, false, |f| {
         let running = f.turn.as_ref().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
-        // A summary turn takes nothing: the message waits, then goes to the fresh one [rev 3 §2.2].
-        let summary = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
+        // Summary, compaction, or a pending user question takes no steer: waits or answers [rev 3 §2.2].
+        let question = origin == "user"
+            && f.turn.as_ref().is_some_and(|t| {
+                t.asks
+                    .values()
+                    .any(|r| r["items"].is_array() && r["to"] != "parent")
+            });
+        let busy = f
+            .turn
+            .as_ref()
+            .is_some_and(|t| matches!(t.origin.as_str(), "summary" | "compact"))
+            || core::rebirth::compacting(f)
+            || question;
         match (running, can) {
-            _ if summary => Err(refused("busy", Value::Null)),
+            _ if busy => Err(refused("busy", Value::Null)),
             (false, _) => Err(refused("not_running", Value::Null)),
             (_, false) => Err(refused("unsupported", Value::Null)),
             _ => {

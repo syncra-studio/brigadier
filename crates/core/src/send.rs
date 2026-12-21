@@ -144,11 +144,21 @@ fn sent(
                 && f.turn.is_none()
                 && !command
                 && (cut || crate::rebirth::renews(spec, f))));
+    if origin != "compact" && crate::rebirth::compacting(f) {
+        return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
+    }
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
         match idle(spec, call, false) {
-            Ok((len, again)) if again.picked.is_some() || reborn => {
+            Ok((_, again)) if origin != "compact" && crate::rebirth::compacting(&again) => {
+                return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
+            }
+            Ok((len, again))
+                if (picking && again.picked.is_some())
+                    || (reborn
+                        && (lost || cut || redo.is_some() || crate::rebirth::renews(spec, &again))) =>
+            {
                 replace = Some(len);
                 picked_fold = again;
                 &picked_fold
@@ -313,23 +323,18 @@ fn sent(
     if let Some(change) = change {
         base["switch"] = change;
     }
-    // The first snapshot can take 20 s on Windows: it runs while the launch is built, and every
-    // way out of here waits for it, so no agent gets the message before it is taken.
+    // First snapshot runs beside launch so no agent sees the message before it's taken.
     let mut snap = Snap(f.turn.is_none().then(|| {
         let (spec, f, cid) = (spec.clone(), f.clone(), cid.to_string());
         thread::spawn(move || crate::rewind::before(&spec, &f, &cid))
     }));
     let running = child.is_some() && !picking && !reborn;
-    if a.acks() {
-        base["ack"] = true.into();
-    }
+    if a.acks() { base["ack"] = true.into(); }
     if running && f.child.as_ref().is_some_and(|c| c.backend != b) {
         return json!({"ok": false, "result": "refused", "error": "another backend's process is running; stop it first"});
     }
     let delivered = move |reply: Value| {
-        if recovering && reply["ok"] == true {
-            recover::given(spec, f, origin, text, command);
-        }
+        if recovering && reply["ok"] == true { recover::given(spec, f, origin, text, command); }
         reply
     };
     let refolded;
@@ -465,24 +470,15 @@ fn sent(
     if picking && reply["error"] == "changed" {
         reply["message"] = "The chat changed while switching. Try again.".into();
     }
-    // "sent", as an input's: its caller waits for the agent's reply once it holds no lock, so a
-    // Stop never waits behind a slow start [D66].
+    // "sent", as an input's: caller waits outside locks so Stop never waits on a slow start [D66].
     delivered(reply)
 }
-
-/// A turn's first snapshot, taken beside the launch.
 struct Snap(Option<thread::JoinHandle<()>>);
-
 impl Snap {
-    fn join(&mut self) {
-        self.0.take().map(|h| h.join());
-    }
+    fn join(&mut self) { self.0.take().map(|h| h.join()); }
 }
-
 impl Drop for Snap {
-    fn drop(&mut self) {
-        self.join();
-    }
+    fn drop(&mut self) { self.join(); }
 }
 
 /// A call that carried the message and got no answer: its host may still take it and log it, so

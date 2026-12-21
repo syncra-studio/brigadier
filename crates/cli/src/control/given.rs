@@ -1,6 +1,6 @@
 //! An answer's images and files, on their way with it.
 
-use super::{deliver, new_cid, pending, refused};
+use super::{new_cid, pending, refused, written};
 use brigadier_core::message::answers::Answers;
 use serde_json::{Value, json};
 use std::io;
@@ -28,7 +28,7 @@ pub fn beside(data: &Path, id: &str, given: &Answers, request: Option<&str>) -> 
         &mut json!({"kind": "beside"}),
         given,
     );
-    deliver(data, id, req, true, |f| {
+    written(data, id, req, true, |f| {
         if !f.turn.as_ref().is_some_and(|t| t.began) {
             return Err(refused("not_running", Value::Null));
         }

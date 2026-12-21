@@ -22,8 +22,12 @@ pub fn reconnect(fold: &Fold, now: bool) -> Option<Value> {
     let died = last["outcome"] == "interrupted"
         && unchosen(&last["reason"])
         && fold.resume.contains_key(backend);
-    let passing =
-        last["outcome"] == "failed" && last["why"].as_str().is_some_and(adapters::temporary);
+    let has_prompt = last["origin"] == "user"
+        || last["origin"].as_str().is_some_and(|o| o.starts_with("peer:"))
+        || last["parts"]["parts"].is_array();
+    let passing = last["outcome"] == "failed"
+        && last["why"].as_str().is_some_and(adapters::temporary)
+        && (fold.resume.contains_key(backend) || has_prompt);
     if !died && !passing {
         return None;
     }

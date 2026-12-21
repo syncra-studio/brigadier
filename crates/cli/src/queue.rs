@@ -284,7 +284,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 };
                 let item = q.items.remove(from);
                 let named = before.and_then(|b| q.items.iter().position(|i| i.id == *b));
-                let to = named.unwrap_or(to).min(q.items.len());
+                let to = named.unwrap_or(to).clamp(inbox::floor(q), q.items.len());
                 q.items.insert(to, item);
                 Ok(true)
             })?;
@@ -322,6 +322,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let qid = qid()?;
             let slot = change(&dir, |q| {
                 step::mine(q, &qid)?;
+                inbox::editable(q, &qid)?;
                 let native = inbox::cancel(data, id, q, &qid)?;
                 if native == Some(false) {
                     return Ok(None);
@@ -377,18 +378,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // A stopped turn carries on first, under the queue's lock and before it unpauses, so nothing
         // queued can go ahead of it; refused, the queue stays paused and says why [D237, D373].
         "resume" => {
+            if crate::workers::link(data, id).is_some_and(|l| l.paused) {
+                return Err(io::Error::other("It's paused: resume it from its parent."));
+            }
             let _lock = cut::hold_all(data, id)?;
             let refused = locked(&dir, |q| {
                 let (f, state) = cut::now(data, id)?;
                 if fold::resumable(&f, &state) || cut::resumes(&dir, &f, &state, q) {
                     let reply = recover(data, id, true)?;
-                    let went = matches!(
-                        reply["result"].as_str(),
-                        Some("delivered" | "logged" | "sent")
-                    );
+                    let went = matches!(reply["result"].as_str(), Some("delivered" | "logged" | "sent"));
                     if reply["ok"] != true && !went {
-                        // Its first message can't go either: it waits saying why, as a refused send's does [D392 P9].
-                        if let Some(first) = q.items.first_mut() {
+                        if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
                             let why = reply["message"].as_str().or(reply["error"].as_str());
                             first.error = Some(why.unwrap_or("refused").into());
                         }
@@ -452,7 +452,7 @@ pub fn release(dir: &Path) -> io::Result<()> {
 
 fn go_on(q: &mut Queue) {
     (q.paused, q.stopping) = (false, false);
-    if let Some(first) = q.items.first_mut() {
+    if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
         first.error = None;
     }
 }

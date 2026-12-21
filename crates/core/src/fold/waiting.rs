@@ -20,6 +20,9 @@ impl Fold {
             self.close("withdrawn", Value::Null, ts);
         }
         if self.turn.is_none() {
+            self.promote();
+        }
+        if self.turn.is_none() {
             self.turn = Some(Turn {
                 id: format!("a{}", self.items),
                 origin: "agent".into(),
@@ -80,9 +83,14 @@ impl Fold {
     }
 
     /// The first message still waiting is the open turn now: its CLI starts it next.
+    /// Inbox rows never promote off a stopped or interrupted turn [D65 Q19, D75 T2].
     pub(super) fn promote(&mut self) {
-        if self.turn.is_none() && !self.waiting.is_empty() {
-            self.turn = Some(self.waiting.remove(0));
+        let ended = self.last.as_ref().and_then(|l| l["outcome"].as_str());
+        let halted = matches!(ended, Some("stopped" | "interrupted"));
+        if self.turn.is_none()
+            && let Some(at) = self.waiting.iter().position(|w| !(halted && w.inbox))
+        {
+            self.turn = Some(self.waiting.remove(at));
         }
     }
 

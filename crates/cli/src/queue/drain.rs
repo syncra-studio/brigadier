@@ -81,13 +81,12 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
         // its turn runs: Enter means after this turn, on the agent's own timing [D65 Q19, D34].
         let inbox =
             core::adapters::get(row["backend"].as_str().unwrap_or("")).is_some_and(|a| a.inbox());
-        let waits = |i: &Item| i.own() && i.handed.is_none() && i.error.is_none();
         if inbox
             && matches!(state, "working" | "silent")
             && row["picked"].is_null()
             && !q.paused
             && !q.stopping
-            && q.items.iter().any(waits)
+            && !q.ready("queue").is_empty()
             && let Some(going) = enter(&HANDING, id.clone())
         {
             // One hand-over at a time each, so its inbox takes them in the strip's order.
@@ -255,7 +254,7 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
             true => state == "interrupted" && f.fold.turn.is_none(),
             false => DRAINS.contains(&state) || limited,
         };
-        if live.owner != Owner::Alive || !free {
+        if live.owner != Owner::Alive || !free || core::rebirth::compacting(&f.fold) {
             return Ok(false);
         }
         if cut {
@@ -292,7 +291,7 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
             crate::workers::carry_cut(data, id, &f.fold, turn, &cid)?;
         }
         // What's held for the parent's next message goes with it [D329].
-        let held = crate::workers::with_next(data, id, Some(&item.id), &mut msg);
+        let held = crate::workers::with_next(data, id, Some(&cid), &mut msg);
         let reply = core::send(
             &crate::routing::told(data, &spec),
             &f.fold,

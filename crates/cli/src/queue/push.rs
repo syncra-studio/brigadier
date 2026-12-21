@@ -58,7 +58,7 @@ pub(super) fn steer(
             let item = q.items.iter().find(|i| i.id == qid);
             // One typed out in full is the session's own agent's: a worker's row is the worker's to take.
             let command = match item {
-                Some(i) if core::message::commands_in(&i.parts) => true,
+                Some(i) if i.command.is_some() || core::message::commands_in(&i.parts) => true,
                 Some(i) => i.to.is_none() && core::message::typed_in(&spec, &i.text, &i.parts)?,
                 None => false,
             };
