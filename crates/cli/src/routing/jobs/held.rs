@@ -51,10 +51,12 @@ fn lists(g: &Value) -> bool {
     g["models"].as_array().is_some_and(|m| !m.is_empty())
 }
 
-/// Whether the job can use an entry; None while its agent lists nothing, so nobody can tell.
+/// Whether the job can use an entry; None while its agent lists nothing, not even a model the user
+/// hid, so nobody can tell.
 fn usable(rules: &[Value], groups: &[Value], id: &str, e: &Value) -> Option<bool> {
     let (agent, model) = (str_of(e, "agent"), str_of(e, "model"));
-    if (groups.iter()).any(|g| g["provider"] == agent && !lists(g)) {
+    let hides = |g: &Value| g["hidden"].as_array().is_some_and(|h| !h.is_empty());
+    if (groups.iter()).any(|g| g["provider"] == agent && !lists(g) && !hides(g)) {
         return None;
     }
     let m = model_of(groups, agent, model).filter(|_| !barred(rules, agent, model));
@@ -161,7 +163,7 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
         }
         if picks == "brigadier" || j["mode"] == "auto" {
             j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready).into();
-            if rec["from"].is_object() {
+            if rec["from"].is_object() && same(&rec["first"], &j["entries"][0]) {
                 moved.push(
                     json!({"job": id, "from": rec["from"], "to": rec["first"], "on": judged(&id)}),
                 );
@@ -218,6 +220,10 @@ fn pick(
             rec[k] = json!({"agent": agent, "model": now, "effort": null});
         }
     }
+    // Both now one model: there's no move left to tell.
+    if rec["from"].is_object() && same(&rec["from"], &rec["first"]) {
+        rec.as_object_mut().map(|o| o.remove("from"));
+    }
     let skip = listed_in(rec, "back");
     let mut order = ranked(rules, groups, id, &[]);
     // One the user switched back from never comes first again, unless it's all that's left; it
@@ -249,7 +255,8 @@ fn pick(
             }
         }
     }
-    if rec["first"].is_object() {
+    // With nothing else to use, one that can't be used is still held for its return, but not tried.
+    if rec["first"].is_object() && usable(rules, groups, id, &rec["first"]) != Some(false) {
         order.retain(|e| !same(e, &rec["first"]));
         order.insert(0, rec["first"].clone());
     }
