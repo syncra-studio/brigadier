@@ -54,7 +54,7 @@ const hostOf = (at: Element): Element | null => {
   const root = at.getRootNode();
   return root instanceof ShadowRoot ? root.host : null;
 };
-/** Whether something under the pointer scrolls sideways itself towards `dx`'s side: a code block, a table, the tab strip, the board. */
+/** Whether something under the pointer scrolls sideways itself towards `dx`'s side: a code block, a table. */
 function scrollsSideways(from: Element, dx: number): boolean {
   for (let at: Element | null = from; at; at = at.parentElement ?? hostOf(at)) {
     const { overflowX } = getComputedStyle(at);
