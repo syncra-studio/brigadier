@@ -9,27 +9,27 @@ import { matches, pressOf } from "../shortcuts";
 import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
-import { askFolder, askRename, pin, rename, unread, useShown } from "./actions";
+import { askFolder, askRename, pin, rename, useShown } from "./actions";
 import { SidebarBottom } from "./bottom";
-import { placeOf, useDropZones } from "./drop";
+import { useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
 import { LabelAsk } from "./labels";
+import { LivePullsEditor } from "./live";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
-import { Pins } from "./pins";
+import { Pins, usePins } from "./pins";
 import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
-import { ALL } from "./here";
 import { finished, type Space, TopPill } from "./space";
-import { spaceGround, spaceScheme } from "./space-mark";
+import { spaceGround } from "./space-mark";
 import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glide, press, SPRINGS } from "./motion";
-import { useLibrarySwipe, useSpaceSwipe } from "./swipe";
+import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
 import type { Space as UserSpace } from "../../../shared/spaces";
@@ -39,8 +39,8 @@ import { CreateSpace } from "./create-space";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
- * (slide.tsx). Every space is walled: its own projects, folders and chats. The foot has the Library, every space's icon and +. Two fingers across the
- * list, ⌃1–9 or a foot icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
+ * (slide.tsx). Every space is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, a dot
+ * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or a dot change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
 
@@ -63,7 +63,6 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
   return [value, update];
 }
 
-
 const NO_ROWS: SessionRow[] = [];
 // The window's tint while a swipe goes by, worked out on this.
 let tintProbe: HTMLElement | undefined;
@@ -81,8 +80,6 @@ type SidebarProps = {
   offline: boolean;
   onOpen: (id: string) => void;
   onNewSession: () => void;
-  /** The Library shown while hidden, given every project (in the sidebar or not) with its chats, the user's spaces (`walled`) and the rename, which only the sidebar has the rows for. */
-  rail?: (sidebar: { spaces: Space[]; walled: Space[]; onRename: (row: SessionRow) => void }) => ReactNode;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
 };
@@ -108,7 +105,7 @@ export function AppSidebar({ rows, onNewSession, ...props }: SidebarProps) {
   return <SidebarBody {...props} rows={shown.current} onNewSession={newSession} />;
 }
 
-const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, onSpace, offline, onOpen, onNewSession, rail, nav }: SidebarProps) {
+const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, onSpace, offline, onOpen, onNewSession, nav }: SidebarProps) {
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
   // The last nav stays drawn while it fades out, then goes.
   const lastNav = useRef(nav);
@@ -134,22 +131,20 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const draft = draftSpace.use();
   const edited = editedSpace.use();
   const more = expanded.use();
-  // Every project with its chats, in Rust's order: the Library's.
-  const everyProject = useMemo<Space[]>(() => {
-    const all = shown ?? NO_ROWS;
-    return projects.filter((project) => !leaving.has(project.id)).map((project) => ({ id: project.id, project, rows: all.filter((row) => row.project === project.id) }));
-  }, [shown, projects, leaving]);
   // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
   // view a run that needs you too.
+  // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
+  const pins = usePins();
   const slides = useMemo<Space[]>(() => {
-    const listed = everyProject.map((each) => each.project!);
-    return spaceSlides(draft ? [...seen.list, draft] : seen.list, shown ?? NO_ROWS, listed, seen);
-  }, [shown, everyProject, seen, draft]);
+    const listed = projects.filter((project) => !leaving.has(project.id));
+    const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
+    return spaceSlides(draft ? [...seen.list, draft] : seen.list, (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id)), listed, seen);
+  }, [shown, projects, leaving, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
   const editing = edited !== null && space === edited.id;
   const current = slides[spaceAt]!;
-  // ⌘K and the Library list projects not added yet: looked for as the app starts.
+  // ⌘K lists projects not added yet: looked for as the app starts.
   useWarmProjects();
   // Left untouched, a new space goes as soon as another shows.
   const was = useRef(space);
@@ -166,7 +161,12 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   }, [edited, editing]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
-  const laid = useMemo(() => slides.map((each) => lay(each, active, more, seen)), [slides, active, more, seen]);
+  // A favorite live folder lives in the grid alone, leaving its space list, like a favorite chat.
+  const laid = useMemo(() => {
+    const favoriteFolders = new Set(pins.flatMap((pin) => (pin.kind === "folder" ? [pin.folder] : [])));
+    const listedSeen = favoriteFolders.size ? { ...seen, folders: seen.folders.filter((folder) => !favoriteFolders.has(folder.id)) } : seen;
+    return slides.map((each) => lay(each, active, more, listedSeen));
+  }, [slides, active, more, seen, pins]);
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -177,9 +177,9 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     [slides, onSpace],
   );
   // As theme.css's [data-tint] works out a space's look (spaceGround): read off a probe.
-  const cssTint = useCallback((look: Parameters<typeof spaceGround>[0] & Parameters<typeof spaceScheme>[0]) => {
+  const cssTint = useCallback((look: Parameters<typeof spaceGround>[0]) => {
     const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
-    for (const [name, value] of Object.entries({ ...spaceGround(look), ...spaceScheme(look) })) {
+    for (const [name, value] of Object.entries(spaceGround(look))) {
       if (value === undefined) probe.removeAttribute(name);
       else probe.setAttribute(name, String(value));
     }
@@ -208,8 +208,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     },
     [current.id, spaceAt, cancelSwipe, onSpace],
   );
-  const library = useRef<HTMLDivElement>(null);
-  useLibrarySwipe(library);
   // Rows moving to their place or coming in inside the active space; not as the space changes or on unrelated row ticks.
   const activeLaid = laid[spaceAt]!;
   const glideKey = [
@@ -226,7 +224,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     if (el) glide(el, current.id);
   }, [glideKey]);
 
-  const { setOpen, setLibrary } = useSidebar();
+  const { setOpen } = useSidebar();
   const { focusRows, walk } = useWalk(pickedList.length > 0);
 
   // Holding ⌘: the first nine rows' ⌘1–9.
@@ -257,16 +255,11 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         cur.onOpen(next.id);
         reveal(next.id);
       };
-      // U and E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
+      // E, Linear's one-key triage: only with a row focused (elsewhere a letter goes to the composer [D234]), on
       // the picked rows, else the focused one; never under the commander, a sheet, a dialog or a menu.
       const focused = document.activeElement?.closest("[data-sidebar=sidebar] [data-row-id]")?.getAttribute("data-row-id");
       const triage = !!focused && !typing(document.activeElement) && !tabsBlocked();
       const targets = cur.pickedList.length > 0 ? cur.pickedList : cur.order.filter((each) => each.id === focused);
-      const markUnread = () => {
-        const done = targets.filter((each) => each.finished > 0);
-        const on = !done.every((each) => each.mark === "unread");
-        for (const each of done) unread(each, on);
-      };
       // The row below the last of them, else above the first: the keyboard stays in the list.
       const archiveNext = () => {
         const gone = new Set(targets.map((each) => each.id));
@@ -276,7 +269,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         if (!next || at < 0) return;
         cur.onOpen(next.id);
         reveal(next.id);
-        // Focus follows, so the next E or U lands on it.
+        // Focus follows, so the next E lands on it.
         requestAnimationFrame(() => viewport.current?.querySelector<HTMLElement>(`[data-space-active] [data-row-id="${CSS.escape(next.id)}"] > [data-nav-row]`)?.focus());
       };
       // ⌘1–9 the first nine rows; ⌃1–9 the spaces (⌥1–9 off macOS, where Ctrl is ⌘1–9's key).
@@ -299,7 +292,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         "focus-sidebar": () => focusRows(),
         "copy-current": copyCurrent,
         rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
-        "mark-unread": triage && targets.length > 0 && markUnread,
         "archive-next": triage && targets.length > 0 && archiveNext,
       }).find(([id, run]) => run && matches(event, id))?.[1];
       if (!action) return;
@@ -320,25 +312,14 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   // ⌘K's New folder: the sidebar shown.
   useEffect(() => {
     const add = () => {
-      setLibrary(false);
       setOpen(true);
       void newFolder({ space: latestRef.current.current.id, project: null, parent: null, place: Date.now() }, []);
     };
     askFolder.addEventListener("ask", add);
     return () => askFolder.removeEventListener("ask", add);
-  }, [setOpen, setLibrary]);
+  }, [setOpen]);
 
   useNewChatInFolder(active, seen.ofRow);
-  // New Folder from a chat's menu: where the chat is, holding it.
-  const seenRef = useRef(seen);
-  seenRef.current = seen;
-  const newFolderOf = useCallback((each: SessionRow) => {
-    const { ofRow, within, folders } = seenRef.current;
-    // A run in a live folder: the new one beside that folder, the run taken out.
-    const at = folders.find((one) => one.id === within(each));
-    const parent = at?.live ? folders.find((one) => one.id === at.parent) : at;
-    void newFolder({ space: ofRow(each), project: parent?.project ?? null, parent: parent?.id ?? null, place: placeOf(each) }, [each.id]);
-  }, []);
   const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
     const cur = latestRef.current;
     clickRow(event, each, cur.order, cur.active, cur.onOpen);
@@ -348,7 +329,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       key={each.id}
       row={each}
       indent={indent}
-      onNewFolder={!each.pinned && !each.archived ? newFolderOf : undefined}
       project={each.project === null ? undefined : projectOf.get(each.project)}
       active={each.id === active}
       badged={badged}
@@ -365,11 +345,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const into = (to: string) => (to === draft?.id ? keepDraft() : Promise.resolve(true));
   return (
     <SidebarPanel
-      rail={
-        <div ref={library} className="h-full">
-          {rail?.({ spaces: [{ id: ALL, rows: shown ?? NO_ROWS }, ...everyProject], walled: slides.filter((each) => each.id !== draft?.id), onRename: setRenaming })}
-        </div>
-      }
       onKeyDown={walk}
       // A tile or a row's Pin or Archive gives as it's pressed, springing back.
       onPointerDown={(event) => {
@@ -386,7 +361,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
           <div className="grid min-h-0 flex-1 grid-rows-1">
             <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "undrawn")}>
               <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
-              <Pins active={active} rows={shown} />
+              <Pins active={active} rows={shown} row={row} />
               <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
                 {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
                 <div className="sidebar-slides flex min-w-0 flex-1">
@@ -457,6 +432,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         }}
       />
       <LabelAsk />
+      <LivePullsEditor />
       <ProjectAsk />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>

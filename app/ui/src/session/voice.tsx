@@ -165,6 +165,15 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     setMode("asking");
   };
 
+  // Recording with nothing typed marks its card, whose other rows step aside for one pill (pill-only in theme.css).
+  const pill = (mode === "recording" || mode === "turning") && empty;
+  useLayoutEffect(() => {
+    const card = box.current?.closest("[data-slot=composer-card]");
+    if (!pill || !card) return;
+    card.setAttribute("data-pill", "");
+    return () => card.removeAttribute("data-pill");
+  }, [pill]);
+
   // Each new bar slides in from the right, so the wave glides and never steps.
   useLayoutEffect(() => {
     if (mode !== "recording" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -207,7 +216,7 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
         <Mic />
       </TooltipIconButton>
       {(mode === "recording" || mode === "turning") && (
-        <div data-slot="voice-bar" data-pill={empty || undefined} className="absolute inset-0 z-10 flex items-center gap-1 bg-composer">
+        <div data-slot="voice-bar" className="absolute inset-0 z-10 flex items-center gap-1 bg-composer">
           <Round tip={W.cancel} ring onClick={cancel}>
             <X className="size-icon-sm" />
           </Round>

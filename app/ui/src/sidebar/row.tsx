@@ -186,7 +186,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick,
   onRename,
   keycap,
-  onNewFolder,
 }: {
   row: SessionRow;
   project: Project | undefined;
@@ -207,8 +206,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   onClick?: (event: MouseEvent, row: SessionRow) => void;
   /** ⌘ held: its ⌘1–9, in the mark's slot. */
   keycap?: string | undefined;
-  /** In a space: New Folder first in its menu, holding it. */
-  onNewFolder?: ((row: SessionRow) => void) | undefined;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
@@ -218,7 +215,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no menu button or Archive.
   const live = !menu && !row.archived;
-  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} onNewFolder={onNewFolder && (() => onNewFolder(row))} />;
+  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)}/>;
   return (
     <ContextMenu>
       <ContextMenuTrigger

@@ -291,7 +291,7 @@ async function openUnseen(op: Op, owner: string, driver: string, label: string):
   const current = op.named ? tabOf(String(op.tab)) : op.new || typeof op.subprofile === "string" ? undefined : unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
   if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
   const tab = `t-${newId()}`;
-  const sub = typeof op.subprofile === "string" ? op.subprofile : undefined, profile = sub ? undefined : await pinTab(owner, tab);
+  const sub = typeof op.subprofile === "string" ? op.subprofile : undefined, profile = sub ? undefined : await pinTab(owner, tab, { url: op.url });
   addUnseen(tab, { driver, owner, url: op.url, profile });
   try {
     await openPage(owner, tab, op.url, backgroundBounds(), false, sub ?? profile);

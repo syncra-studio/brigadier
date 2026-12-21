@@ -62,6 +62,7 @@ export function NoteEditor({
   body,
   label,
   active,
+  placeholder,
   editorRef,
   onChange,
   onDirty,
@@ -70,6 +71,8 @@ export function NoteEditor({
   body: string;
   label: string;
   active: boolean;
+  /** Shown in the note while it's empty. */
+  placeholder?: string;
   editorRef: RefObject<LexicalEditor | null>;
   onChange?: (markdown: string) => void;
   onDirty?: () => void;
@@ -98,7 +101,7 @@ export function NoteEditor({
           if (safeLink(href)) openLink(href);
         }}
       >
-        <RichTextPlugin contentEditable={<ContentEditable aria-label={label} className="note-content" spellCheck />} placeholder={null} ErrorBoundary={LexicalErrorBoundary} />
+        <RichTextPlugin contentEditable={<ContentEditable aria-label={label} className="note-content" spellCheck />} placeholder={placeholder ? <div aria-hidden className="note-placeholder">{placeholder}</div> : null} ErrorBoundary={LexicalErrorBoundary} />
       </div>
       <HistoryPlugin />
       <ListPlugin />

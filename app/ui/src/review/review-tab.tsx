@@ -50,9 +50,6 @@ type ReviewTabProps = {
   target?: string;
   /** Under the last file: what the list leaves out. */
   more?: ReactNode;
-  /** More sources under the scopes (Pull requests [D172]), and the one picked there, named in the menu's place. */
-  sources?: ReactNode;
-  picked?: string | null;
 };
 
 const SCOPES: { value: ReviewScope; label: (base: string | null) => string }[] = [
@@ -100,7 +97,7 @@ export function ReviewTab(props: ReviewTabProps) {
   }, [review, contents, loading, connected, expanded]);
   // A night is offered where its morning opened it.
   const scopes = scope.startsWith("night:") ? [{ value: scope, label: () => "Overnight" }, ...SCOPES] : SCOPES;
-  const label = props.picked ?? scopes.find((entry) => entry.value === scope)?.label(review?.base ?? null);
+  const label = scopes.find((entry) => entry.value === scope)?.label(review?.base ?? null);
 
   return (
     <div data-slot="review-tab" data-split={split || undefined} className="flex min-h-0 flex-1 flex-col bg-background">
@@ -112,14 +109,13 @@ export function ReviewTab(props: ReviewTabProps) {
               <ChevronDown className="size-icon-xs" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuRadioGroup value={props.picked ? null : scope} onValueChange={(value: ReviewScope) => props.onScope?.(value)}>
+              <DropdownMenuRadioGroup value={scope} onValueChange={(value: ReviewScope) => props.onScope?.(value)}>
                 {scopes.map((entry) => (
                   <DropdownMenuRadioItem key={entry.value} value={entry.value}>
                     {entry.label(review?.base ?? null)}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
-              {props.sources}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

@@ -11,8 +11,7 @@ import { useArchiveSplit } from "./archive";
 import { DeleteForm } from "./archived";
 
 /*
- * The archived chats and all that's done with them, once, for the two views that draw them: Settings → Archived and the
- * Library's Archive.
+ * The archived chats and all that's done with them, for Settings → Archived.
  */
 
 /** One archived session as Rust's `archived` op gives it; the groups come filtered, sorted and grouped. */
@@ -24,11 +23,11 @@ type Reply = { groups: ArchivedGroup[]; projects: { value: string; label: string
 const TYPING_MS = 150;
 export const titleOf = (row: { title: string }) => row.title || "New chat";
 
-export function useArchived(order: ArchivedFilter["order"]) {
+export function useArchived() {
   const { daemon, rows } = useDaemon();
   const online = Boolean(daemon);
   const [typed, setTyped] = useState("");
-  const [filter, setFilter] = useState<ArchivedFilter>({ query: "", kind: "all", project: "all", order });
+  const [filter, setFilter] = useState<ArchivedFilter>({ query: "", kind: "all", project: "all", order: "updated" });
   const [reply, setReply] = useState<Reply>();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

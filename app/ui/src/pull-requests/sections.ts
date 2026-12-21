@@ -1,182 +1,174 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
-import { ask, useDaemonStatus, useOnline, useRows } from "../daemon";
-import { store } from "../onboarding/api";
-import { freshRows, type LivePull, LOOK_MS, prRowOf, pullReads, type PullsFound } from "../../../shared/live-folders";
+import { ask, useDaemon, useOnline } from "../daemon";
+import { useStored } from "../sidebar/sidebar";
+import { LOOK_MS, mergePullUnits, normPullRef, parsePullRead, prRowOf, type PullHostKind, pullReadKey, pullReads, type PullsFound, type SeenPull, wholeSha } from "../../../shared/live-folders";
 import type { PullRequest } from "../../../shared/pull-requests";
-import type { PrRow } from "./route";
 
-/* The searches behind the Pull Requests page's sections [D159 D262]. */
-
-/** The page's sections, the state's qualifier put before the first three; Recently merged is merged already. */
-export const SECTIONS = [
-  { id: "authored", title: "Authored by me", query: "author:@me" },
-  { id: "review", title: "Needs my review", query: "user-review-requested:@me" },
-  { id: "team", title: "Needs my team's review", query: "review-requested:@me -user-review-requested:@me" },
-  { id: "merged", title: "Recently merged", query: "is:merged involves:@me" },
-] as const;
-export type View = "compact" | "detailed";
+/* Shared live PR folder searches, hover-detail updates (`sawPr`), and host account/project scopes [D159 D262]. */
 
 /** `authIssue`: the account or the host's limit stands in the way; `prs` are then the last read's. */
 export type Found = PullsFound | null;
-/** One read of every shown section: the host's rows by query, or why it failed. */
-type Read = { found: Record<string, Found>; error?: string };
 
-// A read younger than this isn't asked again on remount or when the window comes back.
-const FRESH_MS = 60_000;
-// Each view's last read this run, by its queries and flags: a view seen before paints at once on a revisit [D262].
-const last = new Map<string, Read>();
-// When each view's live read last landed whole, so remounts and filter switches skip redundant fetches while fresh.
-const cachedAt = new Map<string, number>();
-// Reads asked so far, and each view's newest to have landed whole: an older one that lands after it is dropped.
-let asks = 0;
-const landed = new Map<string, number>();
-// When each view last asked the host, so one on its way isn't asked again; one that failed takes it back.
-const askedAt = new Map<string, number>();
-// When a PR was last written to on its page: a read before it is stale.
-let wroteAt = 0;
-const writes = store(0);
-/** Each PR's last page read this run, as a row by its ref with when it was read: what's done there shows in the lists at once. */
-const seen = store<Record<string, { row: PrRow; at: number }>>({});
+const seenDetail = new Map<string, SeenPull>();
+const seenSubs = new Map<string, Set<() => void>>();
+const EMPTY_SEEN: ReadonlyMap<string, SeenPull> = new Map();
 
-/** PR page read `pr` as the lists' rows take it; one read no later than theirs is left. */
+/** PR hover read `pr` as the lists' rows take it; one read no later than theirs is left. */
 export function sawPr(pr: PullRequest): void {
   const row = prRowOf(pr);
   const at = pr.checkedAtMs ?? 0;
-  if (!row) return;
-  const key = row.ref.toLowerCase();
-  const was = seen.get()[key];
-  if (!was || at > was.at) seen.set({ ...seen.get(), [key]: { row, at } });
+  if (!row || at <= 0) return;
+  const key = normPullRef(row.ref, row.url);
+  const prev = seenDetail.get(key);
+  if (prev && at <= prev.at) return;
+  const failing = pr.checks.filter((each) => each.state === "failed").map((each) => ({ name: each.name, url: each.url }));
+  const viewer = pr.viewer?.trim().toLowerCase();
+  const asked = viewer ? pr.reviewers.some((each) => each.state === "requested" && each.login.toLowerCase() === viewer) : undefined;
+  seenDetail.set(key, { row, at, sha: wholeSha(pr.head), failed: failing.length, failedCheckItems: row.checks != null ? failing : undefined, asked });
+  for (const fn of seenSubs.get(key) ?? []) fn();
 }
 
-/** A PR was written to on its page: the lists showing read again, the rest when next shown. */
-export function prWritten(): void {
-  wroteAt = Date.now();
-  writes.set(writes.get() + 1);
-}
-
-/** Rows with the newest word on each, as the live folders show them: a chat's watch read, or the PR page's last read. */
-export function useFresh(): (rows: PrRow[], readAt?: number | null) => LivePull[] {
-  const rows = useRows();
-  const pages = seen.use();
-  return useMemo(() => {
-    const chats = (rows ?? []).filter((row) => row.prs?.prs.length && !row.archived);
-    const read = Object.values(pages);
-    return (found: PrRow[], readAt: number | null = null) => freshRows(found, readAt, chats, read);
-  }, [rows, pages]);
-}
-
-/**
- * The sections' rows: the kept read at once, then live if missing or stale; the kept read again on focus and every minute
- * while shown, live once stale, and unconditionally on `again` or a write on a PR's page. `flags` go with each read
- * (`--as <login>`); a reply to queries or flags since changed is dropped. `reading`: this view's is on its way.
- */
-export function useSections(queries: string[], flags: string[] = []): { read: Read | null; reading: boolean; again: () => void } {
-  const { daemon } = useDaemonStatus();
-  const key = [...queries, "", ...flags].join("\n");
-  const [read, setRead] = useState<Read | null>(() => last.get(key) ?? null);
-  // Each view's reads on their way.
-  const [reads, setReads] = useState<Record<string, number>>({});
-  const asking = useRef(key);
-  asking.current = key;
-  // Other queries or flags start from their own last read, or nothing: another view's rows aren't these.
-  const [readKey, setReadKey] = useState(key);
-  if (readKey !== key) {
-    setReadKey(key);
-    setRead(last.get(key) ?? null);
-  }
-  // A reply for a view since left is still remembered for it, but only the view asked for is shown.
-  const land = (asked: string, askedQueries: string[], reply: Record<string, any>, turn?: number) => {
-    const keptOnly = turn === undefined;
-    if (!keptOnly && turn < (landed.get(asked) ?? 0)) return;
-    if (!keptOnly && reply.ok && (reply.found as Found[]).every((each) => !each?.error)) {
-      landed.set(asked, turn);
-      cachedAt.set(asked, Date.now());
+/** Subscribes to `sawPr` updates only for `refs` (no re-renders when unrelated PRs are hovered); disabled on account-filtered folders. */
+export function useSeenPrs(refs: readonly string[], enabled: boolean): ReadonlyMap<string, SeenPull> {
+  const refsKey = enabled ? refs.join("\n") : "";
+  const list = useMemo(() => (refsKey ? refsKey.split("\n") : []), [refsKey]);
+  const cache = useRef<{ sig: string; map: ReadonlyMap<string, SeenPull> }>({ sig: "", map: EMPTY_SEEN });
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!list.length) return () => {};
+      for (const ref of list) (seenSubs.get(ref) ?? seenSubs.set(ref, new Set()).get(ref)!).add(listener);
+      return () => list.forEach((ref) => { const s = seenSubs.get(ref); s?.delete(listener); if (s && !s.size) seenSubs.delete(ref); });
+    },
+    [list],
+  );
+  const getSnapshot = useCallback((): ReadonlyMap<string, SeenPull> => {
+    if (!list.length) return EMPTY_SEEN;
+    let sig = "";
+    for (const ref of list) {
+      const hit = seenDetail.get(ref);
+      if (hit) sig += `${ref}:${hit.at}\n`;
     }
-    const now = last.get(asked);
-    if (!reply.ok) return !keptOnly && asked === asking.current && setRead({ found: now?.found ?? {}, error: String(reply.error) });
-    const found = { ...(now?.found ?? {}) };
-    // A kept read fills what isn't shown yet, or takes the place of an older one (another window's read).
-    let changed = !keptOnly;
-    (reply.found as Found[]).forEach((each, i) => {
-      const query = askedQueries[i]!;
-      if (keptOnly && !(each && (each.okAt ?? 0) > (found[query]?.okAt ?? -1))) return;
-      found[query] = each;
-      changed = true;
-    });
-    if (!changed) return;
-    last.set(asked, { found });
-    if (asked === asking.current) setRead({ found });
-  };
-  const again = () => {
-    if (!queries.length) return;
-    const was = askedAt.get(key) ?? 0;
-    askedAt.set(key, Date.now());
-    const turn = ++asks;
-    const snapshot = queries;
-    const count = (by: number) => setReads((all) => ({ ...all, [key]: (all[key] ?? 0) + by }));
-    count(1);
-    ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags] }, (reply) => {
-      count(-1);
-      // One that failed doesn't hold the next back: focus or the next look asks again.
-      if (!reply.ok || (reply.found as Found[]).some((each) => each?.error)) askedAt.set(key, was);
-      if (reply.error !== "disconnected") land(key, snapshot, reply, turn);
-    });
-  };
-  // Stale: asked, read whole and every section's read all older than a minute, or than the last write on a PR's page.
-  const stale = () => {
-    const found = last.get(key)?.found ?? {};
-    const okAt = Math.min(...queries.map((query) => found[query]?.okAt ?? 0));
-    const freshAt = Math.max(askedAt.get(key) ?? 0, cachedAt.get(key) ?? 0, okAt);
-    return freshAt <= wroteAt || Date.now() - freshAt > FRESH_MS;
-  };
-  useEffect(() => {
-    if (!daemon || !queries.length) return;
-    const snapshot = queries;
-    const look = () =>
-      ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags, "--kept"] }, (reply) => {
-        if (reply.error === "disconnected") return;
-        land(key, snapshot, reply);
-        if (stale()) again();
-      });
-    look();
-    if (stale()) again();
-    const timer = setInterval(() => document.hidden || look(), LOOK_MS);
-    addEventListener("focus", look);
-    return () => (clearInterval(timer), removeEventListener("focus", look));
-  }, [daemon, key]);
-  // A write on a PR's page: read again now.
-  const wrote = writes.use();
-  const heard = useRef(wrote);
-  useEffect(() => {
-    if (heard.current === wrote) return;
-    heard.current = wrote;
-    if (daemon) again();
-  }, [wrote]);
-  return { read, reading: (reads[key] ?? 0) > 0, again };
+    if (!sig) return EMPTY_SEEN;
+    if (cache.current.sig === sig) return cache.current.map;
+    const map = new Map<string, SeenPull>();
+    for (const ref of list) {
+      const hit = seenDetail.get(ref);
+      if (hit) map.set(ref, hit);
+    }
+    cache.current = { sig, map };
+    return map;
+  }, [list]);
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 const folders = pullReads((args) => new Promise((resolve) => ask({ op: "run", args }, resolve)));
 
-/**
- * A live folder's one search: the kept read at once, on focus and every minute, as Rust reads kept folders again with no
- * word of it; the host asked only when that's missing or stale, and on `again`. Off, it's as last read.
- */
-export function useLiveSearch(query: string | null, on: boolean): { found: Found | undefined; again: () => void } {
-  const online = useOnline();
-  const all = useSyncExternalStore(folders.all.subscribe, folders.all.get);
-  useEffect(() => {
-    if (!online || !on || !query) return;
-    const look = () => folders.look(query);
-    look();
-    const timer = setInterval(() => document.hidden || look(), LOOK_MS);
-    addEventListener("focus", look);
-    return () => (clearInterval(timer), removeEventListener("focus", look));
-  }, [online, on, query]);
-  return { found: query ? all[query] : undefined, again: () => query && folders.again(query) };
+export type LiveSearch = {
+  found: Found | undefined;
+  again: () => void;
+  more: () => void;
+  hasMore: boolean;
+  loadingMore: boolean;
+  complete: boolean;
+  lowerBound: boolean;
+  loaded: boolean;
+  online: boolean;
+  rowAt: Readonly<Record<string, number>>;
+};
+
+type SpecSnap = {
+  found: Found | undefined;
+  hasMore: boolean;
+  loadingMore: boolean;
+  complete: boolean;
+  lowerBound: boolean;
+  loaded: boolean;
+  rowAt: Readonly<Record<string, number>>;
+};
+
+const EMPTY_SNAP: SpecSnap = { found: undefined, hasMore: false, loadingMore: false, complete: false, lowerBound: false, loaded: false, rowAt: {} };
+const activeSpecs = new Map<string, number>();
+let ticker: ReturnType<typeof setInterval> | null = null;
+let focusBound = false;
+
+function lookActive() {
+  if (document.hidden || !activeSpecs.size) return;
+  const byAccount = new Map<string | null, Set<string>>();
+  for (const spec of activeSpecs.keys()) {
+    const { queries, account } = parsePullRead(spec);
+    if (!queries.length) continue;
+    const set = byAccount.get(account) ?? byAccount.set(account, new Set()).get(account)!;
+    for (const q of queries) set.add(q);
+  }
+  for (const [acct, set] of byAccount) folders.lookBatch([...set], acct);
 }
 
-export type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
+function watchSpec(key: string): () => void {
+  const prev = activeSpecs.get(key) ?? 0;
+  activeSpecs.set(key, prev + 1);
+  if (prev === 0) folders.look(key);
+  if (!ticker) ticker = setInterval(lookActive, LOOK_MS);
+  if (!focusBound) (addEventListener("focus", lookActive), (focusBound = true));
+  return () => {
+    const left = (activeSpecs.get(key) ?? 1) - 1;
+    if (left <= 0) activeSpecs.delete(key);
+    else activeSpecs.set(key, left);
+    if (!activeSpecs.size) {
+      if (ticker) (clearInterval(ticker), (ticker = null));
+      if (focusBound) (removeEventListener("focus", lookActive), (focusBound = false));
+    }
+  };
+}
+
+/**
+ * A live folder's search backed by the shared per-unit store and one app-wide timer/focus watcher: reads kept cache
+ * without double fetches across overlapping folders and favorite tiles, refreshes stale units, and paginates on demand.
+ */
+export function useLiveSearch(query: string | null, on: boolean, account?: string | null): LiveSearch {
+  const online = useOnline();
+  const key = query ? pullReadKey(query, account) : null;
+  const unitKeys = useMemo(() => {
+    if (!key) return [];
+    const parsed = parsePullRead(key);
+    return parsed.queries.map((q) => pullReadKey(q, parsed.account));
+  }, [key]);
+  const cache = useRef<{ key: string | null; entries: (PullsFound | undefined)[]; more: boolean[]; snap: SpecSnap }>({ key: null, entries: [], more: [], snap: EMPTY_SNAP });
+  const subscribe = useCallback((listener: () => void) => (unitKeys.length ? folders.onUnits(unitKeys, listener) : () => {}), [unitKeys]);
+  const getSnapshot = useCallback((): SpecSnap => {
+    if (!key || !unitKeys.length) return EMPTY_SNAP;
+    const entries = unitKeys.map((u) => folders.units.get(u));
+    const more = unitKeys.map((u) => folders.isLoadingMore(u));
+    const prev = cache.current;
+    if (prev.key === key && prev.entries.length === entries.length && prev.entries.every((e, i) => e === entries[i]) && prev.more.every((m, i) => m === more[i])) {
+      return prev.snap;
+    }
+    const merged = mergePullUnits(key, unitKeys, folders.units, folders.rowAts);
+    const loadingMore = more.some(Boolean);
+    const hasErr = Boolean(merged.found?.error || merged.found?.authIssue);
+    const snap: SpecSnap = {
+      found: merged.found ?? undefined,
+      hasMore: merged.hasMore,
+      loadingMore,
+      complete: merged.allOk && !merged.hasMore && !hasErr,
+      lowerBound: merged.hasMore || !merged.allOk,
+      loaded: merged.loaded,
+      rowAt: merged.rowAt,
+    };
+    cache.current = { key, entries, more, snap };
+    return snap;
+  }, [key, unitKeys]);
+  const snap = useSyncExternalStore(subscribe, getSnapshot);
+  useEffect(() => {
+    if (!online || !on || !key) return;
+    return watchSpec(key);
+  }, [online, on, key]);
+  const again = useCallback(() => { if (key) folders.again(key); }, [key]);
+  const more = useCallback(() => { if (key) folders.more(key); }, [key]);
+  return { ...snap, online, again, more };
+}
+
+export type Scopes = { accounts: string[]; githubAccounts?: string[]; projects: { id: string; name: string; repos: string[]; hosts?: PullHostKind[] }[] };
 export const SCOPES_TTL_MS = 60_000;
 export let scopesCache: { value: Scopes; at: number } | null = null;
 let scopesPending: Promise<Scopes | null> | null = null;
@@ -189,7 +181,11 @@ export function fetchScopes(fresh = false): Promise<Scopes | null> {
       ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) => {
         scopesPending = null;
         if (reply.ok) {
-          const next: Scopes = { accounts: reply.accounts, projects: reply.projects };
+          const next: Scopes = {
+            accounts: reply.accounts,
+            ...(Array.isArray(reply.githubAccounts) ? { githubAccounts: reply.githubAccounts } : {}),
+            projects: reply.projects,
+          };
           scopesCache = { value: next, at: Date.now() };
           resolve(next);
         } else {
@@ -199,4 +195,32 @@ export function fetchScopes(fresh = false): Promise<Scopes | null> {
     });
   }
   return scopesPending;
+}
+
+/** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
+export function useScopes(): Scopes | null {
+  const { daemon, projects } = useDaemon();
+  // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
+  const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);
+  // Read again as projects come, past the cache when the last read missed one, as the live folders do.
+  const ids = (projects ?? []).map((each) => each.id).join(" ");
+  const shown = scopesCache?.value ?? scopes;
+  const fresh = !!shown && (projects ?? []).some((each) => !shown.projects.some((one) => one.id === each.id));
+  useEffect(() => {
+    if (!daemon) return;
+    if (!fresh && scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) {
+      if (scopes !== scopesCache.value) setScopes(scopesCache.value);
+      return;
+    }
+    let live = true;
+    void fetchScopes(fresh).then((next) => {
+      if (!live) return;
+      // Unread, the menus offer All alone and the search still goes.
+      setScopes(next ?? scopes ?? { accounts: [], projects: [] });
+    });
+    return () => {
+      live = false;
+    };
+  }, [daemon, ids]);
+  return shown;
 }

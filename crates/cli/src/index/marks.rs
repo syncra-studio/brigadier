@@ -4,12 +4,56 @@ use brigadier_core as core;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+type FileStamp = Option<(SystemTime, u64)>;
+
+/// Full-precision modification stamp for `Marks`: the session folder, its PR files, and every
+/// claimed repository's `prs.json`.
+#[derive(Default, Clone, PartialEq, Eq)]
+pub(super) struct Stamp {
+    dir: Option<SystemTime>,
+    prs: FileStamp,
+    pr_seen: FileStamp,
+    claims: Vec<(String, FileStamp)>,
+}
+
+fn file_stamp(path: &Path) -> FileStamp {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+impl Stamp {
+    pub(super) fn of(dir: &Path) -> Stamp {
+        let claims = match fs::metadata(dir.join("repos")).is_ok_and(|m| m.is_dir()) {
+            true => core::folder::claims(dir)
+                .into_iter()
+                .map(|(name, rec)| (name, file_stamp(&rec.join("prs.json"))))
+                .collect(),
+            false => Vec::new(),
+        };
+        Stamp {
+            dir: fs::metadata(dir).and_then(|m| m.modified()).ok(),
+            prs: file_stamp(&dir.join("prs.json")),
+            pr_seen: file_stamp(&dir.join("pr-seen")),
+            claims,
+        }
+    }
+
+    pub(super) fn touched(&self) -> u64 {
+        self.dir
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+}
 
 /// Marks published by creating or renaming entries in the session folder.
 #[derive(Default)]
 pub(super) struct Marks {
     /// The folder's modification time (ms) these were read at.
     pub(super) at: u64,
+    /// Full-precision stamp (folder, PR files, and claims) these were read at.
+    pub(super) stamp: Stamp,
     pub(super) title: Option<String>,
     pub(super) pinned: Option<u64>,
     /// Where a drag put it, and when (ms): its list's key until a later send.
@@ -35,7 +79,7 @@ pub(super) struct Marks {
 }
 
 impl Marks {
-    pub(super) fn read(dir: &Path, at: u64) -> Marks {
+    pub(super) fn read(dir: &Path, stamp: Stamp) -> Marks {
         let text = |name: &str| fs::read_to_string(dir.join(name)).ok();
         let ms = |name: &str| text(name).and_then(|s| s.trim().parse().ok());
         let (archived, lifecycle) = core::session::lifecycle(dir);
@@ -44,7 +88,8 @@ impl Marks {
         let archived = archived.or(begun.flatten());
         let prs = core::host::listed(dir);
         Marks {
-            at,
+            at: stamp.touched(),
+            stamp,
             title: text("title").filter(|t| !t.is_empty()),
             pinned: ms("pinned"),
             placed: text("placed").and_then(|t| {

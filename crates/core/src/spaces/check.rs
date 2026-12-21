@@ -51,7 +51,15 @@ pub fn check_look(space: &Space) -> io::Result<()> {
     if space.hue.is_some_and(|h| h >= 360) {
         return err("A hue is 0 to 359.");
     }
-    if (space.github_account.iter().chain(&space.browser_profile)).any(|p| check_id(p).is_err()) {
+    if space
+        .github_account
+        .as_deref()
+        .is_some_and(|a| !crate::host::is_valid_github_account(a))
+        || space
+            .browser_profile
+            .as_deref()
+            .is_some_and(|p| check_id(p).is_err())
+    {
         return err("That isn't a GitHub login or a browser profile.");
     }
     Ok(())

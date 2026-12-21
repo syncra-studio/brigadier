@@ -1,8 +1,9 @@
 import { useRef } from "react";
 
+import { copyWithToast } from "../components/copy-button";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { DotsHorizontal, Minus, Pin, Plus, Reload, Search, Terminal, Unpin } from "../icons";
+import { ArrowUpRight, Copy, DotsHorizontal, Minus, Pin, Plus, Reload, Search, Terminal, Unpin } from "../icons";
 import { openBrowserSettings, openVaultSettings } from "../settings/browser-parts";
 import { findWebPin, toggleWebPin, usePins } from "../sidebar/pins";
 import { PIN_WORDS } from "../../../shared/pins";
@@ -28,6 +29,7 @@ export function BrowserOptions({
   onFind,
   onPrint,
   onZoom,
+  onBeforeSettings,
 }: {
   id: string;
   /** A page is open to act on. */
@@ -39,6 +41,8 @@ export function BrowserOptions({
   onFind: () => void;
   onPrint: () => void;
   onZoom: (zoom: number) => void;
+  /** Before the menu opens Settings. */
+  onBeforeSettings?: () => void;
 }) {
   const pins = usePins();
   const dev = useBrowserDev(id);
@@ -76,19 +80,34 @@ export function BrowserOptions({
           Print
         </DropdownMenuItem>
         {pinnable && (
-          <DropdownMenuItem
-            className="h-browser-menu-item"
-            onClick={() => toggleWebPin(url!, title || shownAddress(url!, false), favicon)}
-          >
-            {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
-            {pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem
+              className="h-browser-menu-item"
+              onClick={() => toggleWebPin(url!, title || shownAddress(url!, false), favicon)}
+            >
+              {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
+              {pinned ? PIN_WORDS.removeFromFavorites : PIN_WORDS.addToFavorites}
+            </DropdownMenuItem>
+            <DropdownMenuItem className="h-browser-menu-item" onClick={() => copyWithToast(url!, "URL")}>
+              <Copy aria-hidden />
+              Copy URL
+            </DropdownMenuItem>
+            <DropdownMenuItem className="h-browser-menu-item" onClick={() => window.brigadier?.openLink(url!)}>
+              <ArrowUpRight aria-hidden />
+              Open in default browser
+            </DropdownMenuItem>
+          </>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuCheckboxItem disabled={!ready} checked={dev.devtools} onCheckedChange={() => changeDev(id, { devtools: !dev.devtools })}>
           <Terminal aria-hidden />
           DevTools
         </DropdownMenuCheckboxItem>
+        {dev.devtools && (
+          <DropdownMenuItem className="h-browser-menu-item" onClick={() => changeDev(id, { dock: dev.dock === "right" ? "bottom" : "right" })}>
+            {dev.dock === "right" ? "Dock DevTools below" : "Dock DevTools beside"}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuCheckboxItem disabled={!ready} checked={dev.device !== null} onCheckedChange={() => toggleDevice(id)}>
           Device sizes
         </DropdownMenuCheckboxItem>
@@ -111,17 +130,17 @@ export function BrowserOptions({
           </button>
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openVaultSettings("explorer")}>
+        <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openVaultSettings("explorer"))}>
           Brigadier Vault
         </DropdownMenuItem>
-        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings("import")}>
+        <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openBrowserSettings("import"))}>
           Import from another browser…
         </DropdownMenuItem>
-        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings("clear")}>
+        <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openBrowserSettings("clear"))}>
           Clear browsing data
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings()}>
+        <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openBrowserSettings())}>
           Settings
         </DropdownMenuItem>
       </DropdownMenuContent>

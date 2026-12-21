@@ -4,6 +4,7 @@ import { selectTab } from "../shell/tab-store";
 import { promoteUnseen, unseenBy } from "./agent-load";
 import { agentPage } from "./layer";
 import { driverOf, isDriven, levelOf, pausedFor, type SignInStop } from "./pause";
+import { forgetPrAccess, type PrAccessIssue, prAccessSeen } from "./pr-access";
 
 /**
  * Pages only the user goes through (main's browser/browserSignIn.ts), ported from the old app's browserSignIn: an
@@ -11,7 +12,7 @@ import { driverOf, isDriven, levelOf, pausedFor, type SignInStop } from "./pause
  * agent's next call waits for Continue. Nothing resumes by itself. At Auto and Full the agent goes on through them,
  * unless Settings › Brigadier Vault › Agent sign-in pauses; Google's refusal stops it at every level.
  */
-export type SignInSeen = { look?: boolean; stop?: SignInStop; rejected?: boolean };
+export type SignInSeen = { look?: boolean; stop?: SignInStop; rejected?: boolean; prAccess?: PrAccessIssue | null };
 
 /** The Browser tabs showing Google's refusal, in their page or a popup of theirs, whose card the user hasn't dismissed. */
 const rejected = store<Record<string, true>>({});
@@ -51,6 +52,7 @@ export const signInCleared = (tab: string) => answered.delete(tab);
 export function forgetSignIn(tab: string): void {
   answered.delete(tab);
   dismissSignInRejected(tab);
+  forgetPrAccess(tab);
 }
 
 /** What a page asks of the user now, looked into while an agent drives its tab. */
@@ -75,7 +77,8 @@ export async function canVaultSignIn(stop: SignInStop): Promise<boolean> {
   }
 }
 
-export function signInSeen(tab: string, { look, stop, rejected: refused }: SignInSeen): void {
+export function signInSeen(tab: string, { look, stop, rejected: refused, prAccess }: SignInSeen): void {
+  if (prAccess !== undefined) prAccessSeen(tab, prAccess);
   if (refused === true) rejected.set({ ...rejected.get(), [tab]: true });
   if (refused === false) dismissSignInRejected(tab);
   // A worker's offscreen page becomes its tab first, so the stop hands the user that very page.

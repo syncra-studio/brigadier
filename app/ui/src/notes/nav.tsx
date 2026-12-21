@@ -46,6 +46,9 @@ type NoteRow = Listed & { project: string };
 // Hovered or focused, a row's badge gives way to its ⋯ over its end, the title making room for it.
 const ROOM_FOR_ONE = "group-hover/row:pe-8 group-has-focus-visible/row:pe-8 group-has-data-popup-open/row:pe-8";
 
+/** The open note's row comes into view as it opens: one function for good, or each render would scroll back to it. */
+const reveal = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
+
 /** A note's row: its emoji or a note glyph, its title, and at its end what's given (its project's badge). Its ⋯ and a
  *  right-click open its tab's File actions, with Pin; Rename takes the name where it is. */
 function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: boolean; end?: ReactNode; onOpen: () => void }) {
@@ -116,7 +119,7 @@ function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: bo
     );
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<li className="group/row relative" />}>
+      <ContextMenuTrigger render={<li ref={current ? reveal : undefined} className="group/row relative" />}>
         <NavRow aria-current={current ? "page" : undefined} className={ROOM_FOR_ONE} onClick={onOpen} onDoubleClick={() => setRenaming(true)}>
           {emoji ? (
             <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">

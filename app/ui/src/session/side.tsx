@@ -12,7 +12,6 @@ import { daemonRun } from "./composer";
 import { newId } from "./store";
 import { dropPanel } from "../panel/memory";
 import { dropTabs } from "../shell/tab-store";
-import { leavePlace } from "../sidebar/in-place";
 import { NEW_SESSION_WORDS } from "../../../shared/session/composer";
 import { startedStatus, startError } from "../../../shared/words";
 
@@ -121,7 +120,7 @@ export function SideLine({ item }: { item: Started }) {
       base={item.base}
       starting={item.state === "starting"}
       status={status}
-      onOpen={() => (leavePlace(), (window.location.hash = `#thread/${encodeURIComponent(item.session)}`))}
+      onOpen={() => (window.location.hash = `#thread/${encodeURIComponent(item.session)}`)}
     />
   );
 }

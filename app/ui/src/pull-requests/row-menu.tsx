@@ -53,7 +53,7 @@ export function PrRowItems({ row, onOpen, onChanged }: { row: PrRow; onOpen: () 
         {isPinned ? <Unpin /> : <Pin />}
         {isPinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
-      <PinMenuItem place={{ kind: "pr", ref: row.ref, label: prName(row.ref) }} />
+      <PinMenuItem place={{ kind: "web", url: row.url, label: prName(row.ref) }} />
       <DropdownMenuItem onClick={() => copyWithToast(row.url, "link")}>
         <Link />
         Copy link

@@ -44,9 +44,9 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("menu", heard);
   },
   onScrollWheel: (
-    listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => void,
+    listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number; pages: boolean }) => void,
   ) => {
-    const heard = (_event: unknown, raw: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number }) => {
+    const heard = (_event: unknown, raw: Parameters<typeof listener>[0]) => {
       const zoom = webFrame.getZoomFactor() || 1;
       listener(zoom === 1 ? raw : { ...raw, x: raw.x / zoom, y: raw.y / zoom });
     };
@@ -176,6 +176,8 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   guestFavicon: (id: number, href: string) => ipcRenderer.invoke("brigadier:guest-favicon", id, href),
   siteFavicon: (profileId: string, href: string) => ipcRenderer.invoke("brigadier:site-favicon", profileId, href),
   tabSeen: (guest: number, seen: boolean) => ipcRenderer.send("brigadier:tab-seen", guest, seen),
+  peekOpen: (on: boolean) => ipcRenderer.send("peek-open", on),
+  peekGuest: (guest: number, on: boolean) => ipcRenderer.send("brigadier:peek-guest", guest, on),
   onGuestPopup: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-popup", (_event, details) => listener(details)),
   onGuestWindow: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-window", (_event, details) => listener(details)),
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),
@@ -209,7 +211,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
   checkMockup: (url: string, viewport?: "desktop" | "mobile") => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
-  captureRect: (rect: { x: number; y: number; width: number; height: number }): Promise<string | null> =>
+  captureRect: (rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null> =>
     ipcRenderer.invoke("brigadier:capture-rect", rect),
   mockupPins: (frame: string, ask: unknown) => ipcRenderer.invoke("brigadier:mockup-pins", frame, ask),
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),

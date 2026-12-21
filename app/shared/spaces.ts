@@ -19,8 +19,6 @@ export type Space = {
   hue?: number | null;
   /** How far its colour is mixed into black, 0 to 100, to a soft near-black; null: 0. */
   depth?: number | null;
-  /** Its window light, dark, or as the system is; null: dark. */
-  mode?: "auto" | "light" | "dark" | null;
   /** The GitHub account and browser profile a project takes as it comes in; its loose chats' tabs open in the profile. */
   github_account?: string | null;
   browser_profile?: string | null;
@@ -44,12 +42,26 @@ export type Space = {
 export type Folder = { id: string; name: string; space: string; project: string | null; parent: string | null; place: number; open: boolean; pinned?: number | null; live?: Live | null };
 export type Live = { kind: "runs"; schedule: string } | { kind: "pulls" };
 
-/** Which pull requests a folder of them searches for: review waiting on you or your team, yours, any you're in, every open one. */
+/** Which pull requests a folder of them searches for: review waiting on you or your team, yours, any you're in, every one in scope. */
 export type PullFilter = "review" | "authored" | "involved" | "all";
+/** Which pull request states a live folder includes. */
+export type PullState = "open" | "closed" | "merged";
 /** How one stood when it was dismissed: it shows again once something here is worse or new (live-folders.ts). */
 export type DismissedPr = { atMs: number; head?: string | null; failed: number; conflicts: boolean; unresolved: number };
 /** What a pull requests folder lists; `dismissed` by `host/owner/name#n`. */
-export type PullFolderPrefs = { filter: PullFilter; includeDrafts: boolean; dismissed: Record<string, DismissedPr> };
+export type PullFolderPrefs = {
+  filter: PullFilter;
+  includeDrafts: boolean;
+  /** Defaults to `["open"]` when omitted in older saved data. */
+  states?: PullState[];
+  /** Search text and host qualifiers kept for this folder. */
+  query?: string;
+  /** Project scope: null/undefined = this space's projects, "all" = all repositories, or a project id. */
+  project?: string | null;
+  /** Connected host account login, or null/undefined for all accounts. */
+  account?: string | null;
+  dismissed: Record<string, DismissedPr>;
+};
 
 /** Where a folder goes: `folder add` and `folder move` take it as JSON. */
 export type FolderSpot = Pick<Folder, "space" | "project" | "parent" | "place">;

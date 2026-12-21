@@ -70,13 +70,14 @@ fn read_config(cli: &Cli) -> String {
         .unwrap_or_default()
 }
 
-/// Every host configured under `cli.under` in `cli`'s config file.
+/// Every host configured under `cli.under` in `cli`'s config file, lowercased.
 pub(super) fn hosts(cli: &Cli) -> Vec<String> {
     let text = read_config(cli);
     let mut out = Vec::new();
     for (k, _) in children(&text, cli.under) {
-        if !k.is_empty() && !out.iter().any(|h: &String| h.eq_ignore_ascii_case(&k)) {
-            out.push(k);
+        let host = k.to_ascii_lowercase();
+        if !host.is_empty() && !out.iter().any(|h: &String| h == &host) {
+            out.push(host);
         }
     }
     out
@@ -95,12 +96,13 @@ pub(super) fn has_host(cli: &Cli, host: &str) -> bool {
 pub fn logins(cli: &Cli, host: &str) -> Vec<String> {
     let text = read_config(cli);
     let entry = [cli.under, &[host]].concat();
-    let active = (children(&text, &entry).into_iter())
-        .filter_map(|(k, v)| matches!(k.as_str(), "user" | "username").then_some(v));
+    let active = (children(&text, &entry).into_iter()).filter_map(|(k, v)| {
+        (k.eq_ignore_ascii_case("user") || k.eq_ignore_ascii_case("username")).then_some(v)
+    });
     let users = (children(&text, &[&entry[..], &["users"]].concat()).into_iter()).map(|(k, _)| k);
     let mut all = vec![];
     for login in active.chain(users) {
-        if !login.is_empty() && !all.contains(&login) {
+        if !login.is_empty() && !all.iter().any(|a: &String| a.eq_ignore_ascii_case(&login)) {
             all.push(login);
         }
     }
@@ -119,7 +121,7 @@ fn destination(checkout: &git::Checkout) -> io::Result<(String, String)> {
 /// push destination when it is on GitHub, else the first GitHub remote (with remotes on several
 /// GitHub hosts, the first decides), else github.com, since a pick names a login and no host.
 /// Only git itself failing is an error.
-fn picked_repo(checkout: &git::Checkout) -> io::Result<Repo> {
+fn picked_repo(checkout: &git::Checkout, fallback_host: &str) -> io::Result<Repo> {
     let github = |url: &str| super::repo(url).filter(|r| r.kind == Kind::GitHub);
     if let Some(repo) = destination(checkout).ok().and_then(|(_, url)| github(&url)) {
         return Ok(repo);
@@ -134,7 +136,7 @@ fn picked_repo(checkout: &git::Checkout) -> io::Result<Repo> {
     }
     Ok(Repo {
         kind: Kind::GitHub,
-        host: "github.com".into(),
+        host: fallback_host.to_ascii_lowercase(),
         path: String::new(),
     })
 }
@@ -378,6 +380,7 @@ pub(super) const ENTERPRISE: &str = "GH_ENTERPRISE_TOKEN";
 
 /// The variable gh takes `host`'s token from: another server's gh call must never be sent it.
 pub(super) fn token_key(host: &str) -> &'static str {
+    let host = host.to_ascii_lowercase();
     match host == "github.com" || host.ends_with(".ghe.com") {
         true => "GH_TOKEN",
         false => ENTERPRISE,
@@ -422,7 +425,10 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         let _ = find(data, &p.id);
         project = of().map_err(|error| error.to_string())?;
     }
-    let pick = project.as_ref().and_then(|p| p.github_account.clone());
+    let raw_pick = project.as_ref().and_then(|p| p.github_account.clone());
+    let pick_host = raw_pick
+        .as_deref()
+        .and_then(super::sources::github_pick_host);
     // Opened ahead (`WARM`), its worktree isn't made yet, and a scratch folder is no checkout: the
     // project's own has its remote.
     let none = spec.dir.join(crate::WARM).exists() || crate::share::apart(spec);
@@ -433,15 +439,15 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
     // A folder chat's is for all its project's repositories, whichever it claimed: its own folder
     // is no checkout.
     let folder = project.filter(|p| p.kind == crate::folder::KIND);
-    let repos: Vec<Repo> = match &folder {
-        Some(folder) => (covered(data, folder).repos.into_iter())
+    let repos: Vec<Repo> = match (&folder, pick_host) {
+        (Some(folder), _) => (covered(data, folder).repos.into_iter())
             .map(|(_, r)| r)
             .collect(),
-        None if pick.is_some() => {
+        (None, Some(default_host)) => {
             let checkout = git::checkout(data, &target).map_err(|error| error.to_string())?;
-            vec![picked_repo(&checkout).map_err(|error| error.to_string())?]
+            vec![picked_repo(&checkout, default_host).map_err(|error| error.to_string())?]
         }
-        None => {
+        (None, None) => {
             let url = git::checkout(data, &target)
                 .and_then(|checkout| destination(&checkout).map(|(_, url)| url));
             match url {
@@ -454,14 +460,17 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
     let Some(host) = repos.first().map(|r| &r.host) else {
         return Ok(None);
     };
+    let pick = raw_pick
+        .as_deref()
+        .and_then(|raw| super::sources::github_login_for(raw, host));
     let token = match folder.is_some() && pick.is_none() {
         true => None,
         false => {
-            let gh = super::gh(repos[0], pick.as_deref());
+            let gh = super::gh(repos[0], pick);
             if gh.is_none()
                 && let Some(login) = pick
             {
-                return Err(signed_out(&login, host));
+                return Err(signed_out(login, host));
             }
             gh.and_then(|gh| gh.token)
         }
@@ -471,7 +480,7 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
 
 /// Why `gh(repo, pick)` gave none: a picked account is named, as it's never read as another [D631].
 pub(super) fn no_gh(repo: &Repo, pick: Option<&str>) -> String {
-    match pick {
+    match pick.and_then(|raw| super::sources::github_login_for(raw, &repo.host)) {
         Some(login) if repo.kind == Kind::GitHub && find_cli("gh").is_some() => {
             signed_out(login, &repo.host)
         }

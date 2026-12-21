@@ -129,6 +129,13 @@ fn account(data: &Path, p: &Project, dir: &Path, at: &str) -> Option<String> {
 }
 
 impl Pr {
+    fn noted(&self, res: io::Result<()>) -> io::Result<()> {
+        if res.is_ok() {
+            super::search::note_write(&self.data);
+        }
+        res
+    }
+
     fn resolve_named(&self, at: &str) -> io::Result<Repo> {
         if !super::hosted_slug(at) {
             return err("A PR is named host/owner/name#n.");
@@ -138,32 +145,32 @@ impl Pr {
 
     pub fn comment(&self, at: &str, number: u64, body: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::comment(self, at, number, body),
             Kind::GitLab => gitlab_write::comment(&repo, number, body),
             Kind::Bitbucket => bitbucket_write::comment(self, &repo, number, body),
             _ => err("Comments aren't supported on this host yet."),
-        }
+        })
     }
 
     pub fn comment_edit(&self, at: &str, number: u64, id: &str, body: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::comment_edit(self, at, id, body),
             Kind::GitLab => gitlab_write::comment_edit(&repo, number, id, body),
             Kind::Bitbucket => bitbucket_write::comment_edit(self, &repo, number, id, body),
             _ => err("Editing comments isn't supported on this host yet."),
-        }
+        })
     }
 
     pub fn comment_delete(&self, at: &str, number: u64, id: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::comment_delete(self, at, id),
             Kind::GitLab => gitlab_write::comment_delete(&repo, number, id),
             Kind::Bitbucket => bitbucket_write::comment_delete(self, &repo, number, id),
             _ => err("Deleting comments isn't supported on this host yet."),
-        }
+        })
     }
 
     pub fn react(
@@ -175,12 +182,12 @@ impl Pr {
         on: bool,
     ) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::react(self, at, subject, content, on),
             Kind::GitLab => gitlab_write::react(&repo, number, subject, content, on),
             Kind::Bitbucket => bitbucket_write::react(),
             _ => err("Reactions aren't supported on this host yet."),
-        }
+        })
     }
 
     pub fn edit(
@@ -191,32 +198,32 @@ impl Pr {
         body: Option<&str>,
     ) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::edit(self, at, number, title, body),
             Kind::GitLab => gitlab_write::edit(&repo, number, title, body),
             Kind::Bitbucket => bitbucket_write::edit(self, &repo, number, title, body),
             _ => err("Editing pull requests isn't supported on this host yet."),
-        }
+        })
     }
 
     pub fn reply(&self, at: &str, number: u64, thread: &str, body: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::reply(self, at, number, thread, body),
             Kind::GitLab => gitlab_write::reply(&repo, number, thread, body),
             Kind::Bitbucket => bitbucket_write::reply(self, &repo, number, thread, body),
             _ => err("Replying isn't supported on this host yet."),
-        }
+        })
     }
 
     pub fn resolve(&self, at: &str, number: u64, thread: &str, resolved: bool) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::resolve(self, at, thread, resolved),
             Kind::GitLab => gitlab_write::resolve(&repo, number, thread, resolved),
             Kind::Bitbucket => bitbucket_write::resolve(self, &repo, number, thread, resolved),
             _ => err("Resolving threads isn't supported on this host yet."),
-        }
+        })
     }
 
     pub fn viewed(&self, at: &str, number: u64, path: &str, viewed: bool) -> io::Result<()> {
@@ -239,34 +246,34 @@ impl Pr {
         body: &str,
     ) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::pending(self, at, number, path, lines, side, body),
             Kind::GitLab => gitlab_write::pending(&repo, number, path, lines, side, body),
             Kind::Bitbucket => {
                 bitbucket_write::pending(self, &repo, number, path, lines, side, body)
             }
             _ => err("Inline comments aren't supported on this host yet."),
-        }
+        })
     }
 
     pub fn review(&self, at: &str, number: u64, verdict: Verdict, body: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::review(self, at, number, verdict, body),
             Kind::GitLab => gitlab_write::review(&repo, number, verdict, body),
             Kind::Bitbucket => bitbucket_write::review(self, &repo, number, verdict, body),
             _ => err("Reviews aren't supported on this host yet."),
-        }
+        })
     }
 
     pub fn review_discard(&self, at: &str, number: u64) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::review_discard(self, at, number),
             Kind::GitLab => gitlab_write::review_discard(),
             Kind::Bitbucket => bitbucket_write::review_discard(),
             _ => err("Pending reviews aren't supported on this host."),
-        }
+        })
     }
 
     pub fn reviewers(&self, at: &str, number: u64, add: bool, who: &[&str]) -> io::Result<()> {
@@ -274,32 +281,32 @@ impl Pr {
             return err("Name a reviewer.");
         }
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::reviewers(self, at, number, add, who),
             Kind::GitLab => gitlab_write::reviewers(&repo, number, add, who),
             Kind::Bitbucket => bitbucket_write::reviewers(self, &repo, number, add, who),
             _ => err("Reviewers aren't supported on this host yet."),
-        }
+        })
     }
 
     pub fn merge(&self, at: &str, number: u64, method: &str, head: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::merge(self, at, number, method, head),
             Kind::GitLab => gitlab_write::merge(&repo, number, method, head),
             Kind::Bitbucket => bitbucket_write::merge(self, &repo, number, method),
             _ => err("Merging isn't supported on this host yet."),
-        }
+        })
     }
 
     pub fn automerge(&self, at: &str, number: u64, method: Option<&str>) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::automerge(self, at, number, method),
             Kind::GitLab => gitlab_write::automerge(&repo, number, method),
             Kind::Bitbucket => bitbucket_write::automerge(),
             _ => err("Auto-merge isn't supported on this host yet."),
-        }
+        })
     }
 
     /// Brings the PR's branch up to date with its base on the host. With `head`, only while the
@@ -309,21 +316,21 @@ impl Pr {
             return err("--head takes a commit's whole id.");
         }
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::update_branch(self, at, number, head),
             Kind::GitLab => gitlab_write::update_branch(&repo, number, head),
             Kind::Bitbucket => bitbucket_write::update_branch(),
             _ => err("This remote's host isn't supported yet."),
-        }
+        })
     }
 
     pub fn state(&self, at: &str, number: u64, to: &str) -> io::Result<()> {
         let repo = self.resolve_named(at)?;
-        match repo.kind {
+        self.noted(match repo.kind {
             Kind::GitHub => github_write::state(self, at, number, to),
             Kind::GitLab => gitlab_write::state(&repo, number, to),
             Kind::Bitbucket => bitbucket_write::state(self, &repo, number, to),
             _ => err("State changes aren't supported on this host yet."),
-        }
+        })
     }
 }

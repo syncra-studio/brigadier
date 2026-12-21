@@ -1,6 +1,6 @@
 import { newWindow, useElsewhere, useWindowShows } from "./windows/windows";
 import { PrDialogHost } from "./panel/create-pr";
-import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import { readAccounts, useFreshAccounts } from "./accounts/api";
@@ -11,7 +11,6 @@ import { TooltipProvider } from "./components/tooltip";
 import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
-import { prPageOf, reviewChats } from "./pull-requests/route";
 import { newNote, notesPageOf } from "./notes/route";
 import { openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
 import { ScheduleWaiting } from "./scheduled/bar";
@@ -33,7 +32,7 @@ import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ImageViewerHost } from "./components/image-viewer";
-import { RowsHere, SessionThread, useRowHere } from "./session/thread";
+import { RowsHere, SessionThread } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
 import { HOME } from "./shell/tab-store";
 import { TabbedMain } from "./shell/tab-views";
@@ -43,25 +42,22 @@ import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
 import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
+import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
-import { spaceGround, spaceScheme, useSystemLight } from "./sidebar/space-mark";
+import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
-import { leavePlace } from "./sidebar/in-place";
 import type { SessionRow } from "./sidebar/words";
 import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
-import { Library, useLibrary } from "./sidebar/library";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
 import { installLinks } from "./browser/links";
+import { PeekHost } from "./browser/peek-view";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const PrCards = lazy(() => import("./pull-requests/list").then((m) => ({ default: m.PrCards })));
-const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
-const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
 const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
 const ScheduledPage = lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
@@ -73,9 +69,10 @@ const onHash = (listener: () => void) => {
 };
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and a night's morning.
+// The screen that was open comes back when the app reopens. Accounts was a page [D2004, D2054], and a night's morning,
+// and pull requests.
 if (!window.location.hash && !newWindow) window.location.hash = localStorage.getItem("route") ?? "";
-if (/^#(accounts$|morning)/.test(window.location.hash)) window.location.hash = "";
+if (/^#(accounts$|morning|pull-requests)/.test(window.location.hash)) window.location.hash = "";
 // A link to a Settings page opens its sheet over New chat; the hash is dropped without a hashchange, which would close it.
 const linked = settingsPageOf(window.location.hash);
 if (linked !== null) {
@@ -86,8 +83,8 @@ if (linked !== null) {
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
 window.addEventListener("hashchange", () => localStorage.setItem("route", window.location.hash));
 
-// Pull Requests, Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
-const isSheet = (hash: string) => prPageOf(hash) !== null || notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
+// Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
+const isSheet = (hash: string) => notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
 /** The chat open at `hash`, or under its sheet. */
 const openOf = (hash: string): string | null => {
   const under = isSheet(hash) ? appPlace() : hash;
@@ -113,34 +110,6 @@ function Live({ children }: { children: ReactNode }) {
     </OpenHere>
   );
 }
-
-/** A PR's review chat. Before the rows are read it's taken as live, so a send in that moment can't start a second one. */
-function useReviewChat(pr: string | null): string | undefined {
-  const chats = reviewChats.use();
-  const chat = pr ? chats[pr] : undefined;
-  const row = useRowHere(chat);
-  const read = useHasRows();
-  return (row ? !row.archived : !read) ? chat : undefined;
-}
-
-// The list [D243], and the PR picked with its review chat floating over it [D237], on the sheet.
-function Pulls({ pr }: { pr: string }) {
-  const chat = useReviewChat(pr);
-  return (
-    <PrCards current={pr}>
-      {pr && (
-        <Suspense fallback={<main className="page-card flex-1" />}>
-          <PrPage key={pr} target={pr} chat={chat}>
-            {chat ? <SessionThread id={chat} docked /> : <ReviewDraft review={pr} />}
-          </PrPage>
-        </Suspense>
-      )}
-    </PrCards>
-  );
-}
-
-// One thread is open at a time: a review chat's, on the sheet, leaves the chat under it undrawn.
-const ThreadUnder = ({ id, pr }: { id: string; pr: string | null }) => (useReviewChat(pr) ? null : <SessionThread id={id} />);
 
 function App() {
   const { daemon, refused } = useDaemonStatus();
@@ -210,16 +179,13 @@ function App() {
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
-  const prs = prPageOf(sheetHash.current);
   const notes = notesPageOf(sheetHash.current);
   const scheduled = scheduledPageOf(sheetHash.current);
   const sheet = (
-    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={prs !== null ? "Pull requests" : scheduled !== null ? "Scheduled" : "Notes"} page>
+    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={scheduled !== null ? "Scheduled" : "Notes"} page>
       <div className="@container flex min-h-0 flex-1">
         <Suspense fallback={null}>
-          {prs !== null ? (
-            <Pulls pr={prs} />
-          ) : notes !== null ? (
+          {notes !== null ? (
             <NotesPage open={notes || null} active={onSheet} />
           ) : (
             scheduled !== null && <ScheduledPage picked={scheduled} />
@@ -231,7 +197,7 @@ function App() {
   if (open !== null) {
     return (
       <Shell hash={hash} active={open} sheet={sheet}>
-        <ThreadUnder id={open} pr={onSheet ? prs : null} />
+        <SessionThread id={open} />
       </Shell>
     );
   }
@@ -254,8 +220,8 @@ function App() {
   );
 }
 
-// The sidebar, or hidden the Library, beside every screen after onboarding [D173, D174]; shown and its width kept across
-// launches. The shell [D69]: no frame, the Library or sidebar flush at the window's start and the main area from its edge to the window's
+// The sidebar beside every screen after onboarding [D173, D174]; shown and its width kept across
+// launches. The shell [D69]: no frame, the sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both.
 function Shell({ hash, active, sheet, children }: { hash: string; active: string | null; sheet: ReactNode; children: ReactNode }) {
   const offline = useDaemonStatus().daemon === null;
@@ -272,9 +238,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   // Space settings show the look they'd keep.
   const edited = editedSpace.use();
   const worn = edited && edited.id === here?.id ? edited : here;
-  const light = useSystemLight();
-  const scheme = worn ? spaceScheme(worn, light)["data-scheme"] : undefined;
-  useLayoutEffect(() => void (scheme ? (document.documentElement.dataset.scheme = scheme) : delete document.documentElement.dataset.scheme), [scheme]);
   const leaving = useLeaving();
   seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();
@@ -296,9 +259,8 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
     const row = rowOf(leftIn(to)?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
     const chat = row && !row.archived && !row.worker && !row.noteChat && seen.ofRow(row) === to && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
     switched.current = to;
-    leavePlace();
     // Home's draft, ⌘K's and ⌘N's are the space's own project, with a chat brought back too.
-    setHomeDraft({ project: spaceProject(to), review: undefined });
+    setHomeDraft({ project: spaceProject(to) });
     if (!chat) keepLeft(to, { chat: null });
     setSpaceHere(to);
     window.location.hash = chat ? `#thread/${encodeURIComponent(chat)}` : "";
@@ -331,7 +293,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
     if (project === null ? moved : !inSpace.some((each) => each.id === project)) setHomeDraft({ project: spaceProject(space) });
   }, [space, ids]);
   const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
-  const { pane } = useLibrary();
   return (
     <div
       className="fixed inset-0"
@@ -340,7 +301,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? { ...spaceGround(worn), ...spaceScheme(worn, light) } : {})} data-library={pane === "mac" || pane === "archive" || (pane === "projects" && !projects?.length) ? "pane" : pane === "settings" ? "settings" : "page"}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? spaceGround(worn) : {})}>
         <Sidebar
           projects={projects ?? []}
           active={active}
@@ -348,12 +309,11 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
           onSpace={setSpace}
           offline={offline}
           onOpen={openSession}
-          rail={({ spaces, walled, onRename }) => <Library spaces={spaces} walled={walled} space={space} active={active} offline={offline} onOpen={openSession} onRename={onRename} onSpace={setSpace} />}
         />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
-        {/* In the sidebar's reach: the tour opens and closes the Library. */}
+        {/* In the sidebar's reach: the tour shows it. */}
         <TourHost home={home} />
       </SidebarProvider>
       {sheet}
@@ -392,17 +352,20 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const rows = use(RowsHere);
   // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
   useEffect(() => void (settled && space !== kept && setSpaceHere(space)), [settled, space, kept]);
-  // Opening a chat in another space goes to it, and its space keeps it; Home between, the same chat again goes too.
+  // Opening a chat in another space goes to it, and its space keeps it; Home between, the same chat again goes too. A
+  // favorite is every space's: the space stays.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);
+  const favorite = usePins().some((pin) => pin.kind === "session" && pin.session === active);
   useEffect(() => {
     if (!active) followed.current = null;
     if (!activeRow || followed.current === activeRow.id) return;
     followed.current = activeRow.id;
+    if (favorite) return;
     const its = seen.ofRow(activeRow);
     keepLeft(its, { chat: activeRow.id });
     if (its !== space) setSpaceHere(its);
-  }, [active, activeRow, space, seen]);
+  }, [active, activeRow, space, seen, favorite]);
   // Home, and the draft picked on it, is what this space shows.
   const { project } = useHomeDraft();
   const home = active === null;
@@ -427,7 +390,6 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
 // Home is a new session's draft [D161], a project's or Chats', with its own tabs [D706].
 // A removed project's draft goes with it, as the shell keeps the draft one of the space's.
 function Home({ children }: { children: ReactNode }) {
-  useLayoutEffect(() => setHomeDraft({ review: undefined }), []);
   return (
     <TabbedMain owner={HOME} archived={false}>
       {children}
@@ -494,6 +456,7 @@ createRoot(document.getElementById("root")!).render(
         <Toaster className="top-titlebar pt-2" />
         <ImageViewerHost />
         <PrDialogHost />
+        <PeekHost />
       </>
     )}
   </TooltipProvider>,

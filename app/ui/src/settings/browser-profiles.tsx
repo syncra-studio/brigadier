@@ -8,6 +8,7 @@ import { type BrowserProfile, makeDefaultProfile, moveProfile, recolourProfile, 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
+import { grab } from "../components/grab";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { Select } from "../components/select";
 import { RowText, SettingsCard } from "../components/settings-card";
@@ -55,7 +56,9 @@ export function ProfilesSection() {
     >
       <SettingsCard>
         <DragDropProvider
+          onDragStart={() => grab(true)}
           onDragEnd={({ operation, canceled }) => {
+            grab(false);
             const { source } = operation;
             if (!canceled && isSortable(source) && source.index !== source.initialIndex) moveProfile(String(source.id), source.index);
           }}

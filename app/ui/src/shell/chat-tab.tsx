@@ -146,12 +146,12 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
           <DropdownMenuSeparator />
         </>
       )}
-      <RowMenuItems row={row} onRename={() => setRenaming(true)} />
+      <RowMenuItems row={row} chatTab onRename={() => setRenaming(true)} />
     </DropdownMenuContent>
   );
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} className={cx(TAB, LOOK(active))} />}>
+      <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} data-marked={shown ? true : undefined} className={cx(TAB, LOOK(active))} />}>
         <button
           type="button"
           role="tab"

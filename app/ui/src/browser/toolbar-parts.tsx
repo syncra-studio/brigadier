@@ -1,19 +1,21 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
-import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Reload, Search, Sparkle, Spinner, X } from "../icons";
+import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
 import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
+import { webAddress } from "./address";
 import { giveTabToChat } from "./give";
 import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
+import { dismissBlocked, useBrowserPage } from "./pages";
+import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
 
 /** Back, Forward and Reload: round, and faint while they can't act (the button's own disabled look). */
@@ -30,27 +32,25 @@ export function NavigationCapsule({ disabled, canGoBack, canGoForward, loading, 
   onAct: (action: NavAction) => void;
 }) {
   return (
-    <div inert={disabled} data-gone={disabled || undefined} className={cx("makes-way flex shrink-0", disabled ? "-me-1.5 w-0" : "w-auto")}>
-      <div role="group" aria-label="Navigation" data-slot="browser-navigation" className="flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset">
-        <TooltipIconButton tooltip="Back" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoBack} onClick={() => onAct("back")}>
-          <ArrowLeft />
-        </TooltipIconButton>
-        <TooltipIconButton tooltip="Forward" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoForward} onClick={() => onAct("forward")}>
-          <ArrowRight />
-        </TooltipIconButton>
-        <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
-        {/* While the page loads the spinner stands in for Reload, and stops the load. */}
-        <TooltipIconButton
-          tooltip={loading ? "Stop loading" : "Reload"}
-          size="icon-md"
-          className={NAV_BUTTON}
-          aria-busy={loading}
-          disabled={disabled}
-          onClick={() => onAct(loading ? "stop" : "reload")}
-        >
-          {loading ? <Spinner className="animate-spin" /> : <Reload />}
-        </TooltipIconButton>
-      </div>
+    <div role="group" aria-label="Navigation" data-slot="browser-navigation" className="flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset">
+      <TooltipIconButton tooltip="Back" size="icon-md" className={NAV_BUTTON} disabled={!canGoBack} onClick={() => onAct("back")}>
+        <ArrowLeft />
+      </TooltipIconButton>
+      <TooltipIconButton tooltip="Forward" size="icon-md" className={NAV_BUTTON} disabled={!canGoForward} onClick={() => onAct("forward")}>
+        <ArrowRight />
+      </TooltipIconButton>
+      <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
+      {/* While the page loads the spinner stands in for Reload, and stops the load. */}
+      <TooltipIconButton
+        tooltip={loading ? "Stop loading" : "Reload"}
+        size="icon-md"
+        className={NAV_BUTTON}
+        aria-busy={loading}
+        disabled={disabled}
+        onClick={() => onAct(loading ? "stop" : "reload")}
+      >
+        {loading ? <Spinner className="animate-spin" /> : <Reload />}
+      </TooltipIconButton>
     </div>
   );
 }
@@ -132,6 +132,53 @@ export function Banner({ text, children, onDismiss, slot }: { text: ReactNode; c
         </TooltipIconButton>
       )}
     </div>
+  );
+}
+
+/** A Browser tab's area while it has no page. */
+export function StartBrowsing() {
+  return (
+    <div className="m-auto p-6 text-center text-sm text-muted-foreground">
+      <Globe aria-hidden className="mx-auto mb-3 size-6" />
+      <p className="font-medium text-foreground">Start browsing</p>
+      <p className="mt-1">Enter a URL to open a page</p>
+    </div>
+  );
+}
+
+/** What went wrong on tab `id`'s page: it crashed, Google refused its sign-in, or a link of it can't open here. */
+export function PageBanners({ id, onReload }: { id: string; onReload: () => void }) {
+  const page = useBrowserPage(id);
+  const signInRejected = useSignInRejected(id);
+  const outside = (url: string) => (
+    <Button size="sm" variant="ghost" onClick={() => window.brigadier?.openLink(url)}>
+      Open in browser
+    </Button>
+  );
+  return (
+    <>
+      {page?.crashed && (
+        <Banner slot="browser-crashed" text="This page stopped responding and had to close.">
+          <Button size="sm" onClick={onReload}>
+            Reload page
+          </Button>
+        </Banner>
+      )}
+      {signInRejected && (
+        <Banner
+          slot="browser-signin-rejected"
+          text={<><span className="font-medium">Google refused this sign-in.</span> It decides which browsers it allows and has decided against this one. Your account and password are fine, but trying again here will probably get the same answer. Use your usual browser for this site if you need it now.</>}
+          onDismiss={() => dismissSignInRejected(id)}
+        >
+          {outside("https://accounts.google.com/")}
+        </Banner>
+      )}
+      {page?.blocked && (
+        <Banner text={<>This can't open here: <span className="text-muted-foreground">{page.blocked}</span></>} onDismiss={() => dismissBlocked(id)}>
+          {webAddress(page.blocked) && outside(page.blocked)}
+        </Banner>
+      )}
+    </>
   );
 }
 

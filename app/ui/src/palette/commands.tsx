@@ -52,7 +52,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
   const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
   const moveNote = useMoveNote();
-  const tab = (kind: "background" | "mockups" | "pr" | "review" | "workers", title: string, also: string, run: () => void): Command => {
+  const tab = (kind: "background" | "mockups" | "review" | "workers", title: string, also: string, run: () => void): Command => {
     const Icon = TAB_KINDS[kind].icon;
     return { id: `open:${kind}`, title, also, icon: <Icon />, run };
   };
@@ -74,7 +74,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
       ? [
           press("new-tab", "New tab", <Plus />),
           ...(archived ? [] : [press("terminal", "Toggle terminal", <TAB_KINDS.terminal.icon />, "panel shell show hide"), press("new-terminal", "New terminal", <TAB_KINDS.terminal.icon />, "panel shell")]),
-          ...(project ? [tab("review", "Review changes", "diff files tab", () => openReview(owner)), tab("pr", "Pull requests tab", "pr github", () => openTab(owner, "pr", "list"))] : []),
+          ...(project ? [tab("review", "Review changes", "diff files tab", () => openReview(owner))] : []),
           ...(thread
             ? [
                 tab("workers", "Agents", "workers subagents tab", () => openTab(thread, "workers")),

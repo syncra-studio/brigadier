@@ -23,7 +23,7 @@ import { serveNotices } from "./notices";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
 import { askQuit, keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
-import { addMain, bringForward, frontMain, isMain, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
+import { addMain, bringForward, firstPlace, frontMain, isMain, keepPlace, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
@@ -158,17 +158,18 @@ function serveUi(): void {
   });
 }
 
+/** The smallest a main window goes. */
+const LEAST = { width: 900, height: 560 };
+
 function openWindow(route = "", replay = false, near: BrowserWindow | null = null): void {
   // On macOS a first launch holds the window clear for the intro.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged;
   // a replay is the user's own press, so it stages there too. Only the first window plays it.
   const hold = process.platform === "darwin" && !introSeen(dataDir) && (replay || (!behind && mainCount() === 0));
   const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    ...nextTo(near),
-    minWidth: 900,
-    minHeight: 560,
+    ...(nextTo(near) ?? firstPlace(dataDir, LEAST)),
+    minWidth: LEAST.width,
+    minHeight: LEAST.height,
     title: APP_NAME,
     // The page's fill, one surface with the sidebar, before and under it.
     backgroundColor: hold ? introColours.clear : themeBackground,
@@ -207,6 +208,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
     if (event.url !== window.webContents.getURL()) event.preventDefault();
   });
   guardMockupFrames(window.webContents);
+  keepPlace(window, dataDir);
 
   connect(window, socketPath);
   window.webContents.once("did-finish-load", () => {
@@ -225,7 +227,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
   // Native NSEvent scroll phases for the sidebar's and Back and Forward's swipes [D3110].
   forwardScrollWheel(window);
   // A reload starts with no tab bar until the new page says so.
-  window.webContents.on("did-navigate", () => closesTab.delete(window.webContents));
+  window.webContents.on("did-navigate", () => void (closesTab.delete(window.webContents), peekOpen.delete(window.webContents)));
   if (hold) holdForIntro(window, themeBackground, introColours);
   else {
     // One that never paints still shows, once.
@@ -329,6 +331,9 @@ ipcMain.on("haptic", (_event, pattern: "generic" | "alignment" | "level") => pan
 // The windows whose ⌘W closes a tab (the tab bar says so) [D360].
 const closesTab = new WeakSet<Electron.WebContents>();
 ipcMain.on("closes-tab", (event, on: boolean) => void (on ? closesTab.add(event.sender) : closesTab.delete(event.sender)));
+// The windows with Peek open, which ⌘W closes first (browser/peek-view.tsx).
+const peekOpen = new WeakSet<Electron.WebContents>();
+ipcMain.on("peek-open", (event, on: boolean) => void (on ? peekOpen.add(event.sender) : peekOpen.delete(event.sender)));
 
 /** What a menu or a device's window asks of the app: the front main window comes forward and does it; with none, a new one does. */
 function toMain(command: string, args?: string[]): void {
@@ -356,7 +361,7 @@ function setMenu(): void {
     else if (!main) openWindow();
     else if (introSeen(dataDir)) tell(main, "new-window");
   };
-  const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && closesTab.has(window.webContents) ? tell(window, "close-tab") : window?.close());
+  const closeTabOrWindow = (window: BrowserWindow | undefined) => (window && (closesTab.has(window.webContents) || peekOpen.has(window.webContents)) ? tell(window, "close-tab") : window?.close());
   const openFolder = async (window: BrowserWindow | undefined) => {
     const paths = await pickFolders(window ?? null, { multi: true });
     if (paths.length > 0) tell(window, "open-folders", paths);
@@ -392,7 +397,7 @@ function setMenu(): void {
           { type: "separator" },
           // Off the Mac there's no app menu: Settings… is here, on the same key.
           ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
-          // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab) ⌘W closes the window.
+          // A window with a tab or page to close says so; anywhere else (Accounts, onboarding, Home's Chat tab with no Peek) ⌘W closes the window.
           { label: "Close", accelerator: keysOf("close"), click: (_item, window) => closeTabOrWindow(window as BrowserWindow | undefined) },
           ...(process.platform === "darwin" ? [] : [{ label: process.platform === "win32" ? "Exit" : "Quit", accelerator: process.platform === "win32" ? undefined : "Ctrl+Q", click: () => void askQuit() }]),
         ],

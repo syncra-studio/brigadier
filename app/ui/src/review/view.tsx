@@ -6,7 +6,6 @@ import { addChip, dropChips, useChips, useCommentDraft } from "../panel/chips";
 import { readFrom, sourceArgs, useGit } from "../panel/git";
 import { leaveNight, useNight } from "../panel/open";
 import { HOME, openFile, setTabScope } from "../shell/tab-store";
-import { PrSource, type SourcePr } from "./pr-source";
 import { ReviewTab } from "./review-tab";
 import { captured, type FileContents, type PatchContents, type Review, type ReviewFile, type ReviewScope } from "./types";
 
@@ -30,8 +29,6 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   useEffect(() => setScope(fits), [repo]);
   const [review, setReview] = useState<Review | null>(null);
   const [contents, setContents] = useState<ReadonlyMap<string, FileContents | PatchContents | { error: string }>>(new Map());
-  // A PR picked under Pull requests: its host's diff in the scope's place [D172].
-  const [pr, setPr] = useState<SourcePr | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
@@ -56,7 +53,7 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   useEffect(() => () => cancelAnimationFrame(flushFilesFrame.current), []);
 
   const load = (file: ReviewFile, at: number, turn = review?.turn, force = false) => {
-    if (!checkout || pr || file.binary) return;
+    if (!checkout || file.binary) return;
     if (!force && inFlight.current.get(file.path) === at) return;
     // Last turn's and a night's files are read between the two captures its list was read from, not a fresh one each (D1192).
     const where = captured(scope) ? (turn ? [turn.before, turn.after] : []) : [];
@@ -96,16 +93,6 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
     inFlight.current.clear();
     pendingFiles.current.clear();
     setLoading(true);
-    if (pr)
-      // Read as the Pull Requests page reads any PR: the repository's open PRs aren't all the session's own.
-      return void ask({ op: "run", args: ["host", "@", "files", pr.ref] }, (reply) => {
-        if (read.current !== at) return;
-        setLoading(false);
-        if (!reply.ok) return setError(String(reply.error));
-        setError(null);
-        setReview(reply.files);
-        setContents(new Map(reply.files.files.map((file: ReviewFile & PatchContents) => [file.path, { patch: file.patch }])));
-      });
     ask({ op: "run", args: sourceArgs(checkout, "review", scope) }, (reply) => {
       if (read.current !== at) return;
       setLoading(false);
@@ -120,7 +107,7 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
       setContents((now) => new Map([...now].filter(([path]) => open.has(path) && next.files.some((file) => file.path === path && !file.large))));
       for (const file of next.files) if (open.has(file.path) && !file.binary) load(file, at, next.turn);
     });
-  }, [key, daemon, scope, pr, git.version, tick, row?.sent, row?.finished]);
+  }, [key, daemon, scope, git.version, tick, row?.sent, row?.finished]);
 
   // Session checkouts already watch baseAt/baseUpstreamAt via watch.rs; only Home's project checkout needs a calm fallback poll.
   const since = scope === "branch" && owner === HOME ? review?.since : undefined;
@@ -152,10 +139,9 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   }, [night]);
 
   // Another scope's diff isn't shown under this one's loading or error.
-  const show = (next: ReviewScope, picked: SourcePr | null = null) => {
+  const show = (next: ReviewScope) => {
     if (next !== night) leaveNight(owner);
     setScope(next);
-    setPr(picked);
     setReview(null);
     setContents(new Map());
     setError(null);
@@ -198,8 +184,6 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
       onRemoveComment={(id) => dropChips(owner, [id])}
       target={target}
       {...(owner === HOME ? {} : kept)}
-      picked={pr && `#${pr.number} ${pr.title}`}
-      sources={owner !== HOME && !repo && <PrSource owner={owner} picked={pr} onPick={(picked) => show(scope === night ? own : scope, picked)} />}
       />
     </div>
   );

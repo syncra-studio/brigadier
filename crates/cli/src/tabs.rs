@@ -7,6 +7,7 @@
 mod group;
 mod home;
 mod list;
+mod pulls;
 mod read;
 pub(crate) mod target;
 pub(crate) mod terminal;
@@ -14,6 +15,7 @@ pub(crate) mod terminal;
 use home::is_home;
 pub use home::{back, carry};
 pub use read::phone;
+use read::read;
 pub(crate) use read::{browser, mockup_open, profile};
 
 use crate::{HOME_DRAFT, USAGE, arg};
@@ -27,16 +29,14 @@ use std::path::{Path, PathBuf};
 use target::{check_target, relative};
 
 const CHAT: &str = "chat";
-/// The old app's New tab chooser, and a terminal, its shell on its own host (`terminal`) [D315]; a pull request with its
-/// number, or `list` for the session's PRs [D205]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
+/// The old app's New tab chooser, and a terminal, its shell on its own host (`terminal`) [D315]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; a mockup, by its worker [D2066]; the session's Mockups list; the one Agents tab, `workers` on a worker or
-/// none, `subagents` on a subagent [D80].
+/// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one.
 const KINDS: [&str; 14] = [
     "new",
     "terminal",
-    "pr",
     "review",
     "attachment",
     "background",
@@ -48,6 +48,7 @@ const KINDS: [&str; 14] = [
     "workers",
     "subagents",
     "device",
+    "schedule",
 ];
 const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
@@ -60,7 +61,7 @@ struct Tab {
     kind: String,
     /// The tab it was opened from: where a close goes back to.
     opener: String,
-    /// What a file or PR tab shows: its file's path, or the PR's number.
+    /// What it shows, as its kind names it: a file tab's path, a browser tab's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<String>,
     /// A file tab's line last asked for, and whether it's the preview the next file opened takes
@@ -72,7 +73,7 @@ struct Tab {
     /// A Review tab's scope last picked, so it comes back after a restart [D1187].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scope: Option<String>,
-    /// A browser tab's profile; none is the default one [D516].
+    /// A browser tab's profile, or the one a New tab's page will open in; none is the default one [D516].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<String>,
     /// The session of the agent working a browser tab, its own or a worker's; none for the user's own [D516].
@@ -81,6 +82,9 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
+    /// A legacy `pr` tab's original target, kept across migration so the phone opens its native PR sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pr: Option<String>,
     /// An old mockup's tab group [D2066], read only to undo it: its tab is the user's again.
     #[serde(default, skip_serializing)]
     group: Option<String>,
@@ -111,6 +115,9 @@ struct Tabs {
     /// The file tab the last change asked to show its line: the app scrolls there, again too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reveal: Option<String>,
+    /// Valid legacy `pr` tabs whose host or checkout was unavailable on read; kept on disk for retry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deferred_prs: Vec<pulls::DeferredPr>,
 }
 
 impl Tabs {
@@ -147,57 +154,6 @@ fn lock(data: &Path, id: &str) -> io::Result<File> {
     }
 }
 
-/// None yet, or not readable as tabs: only the Chat tab, which is never lost.
-fn read(path: &Path) -> Tabs {
-    let mut tabs: Tabs = crate::workers::read_json(path).unwrap_or_default();
-    // A saved tab of a kind this build no longer draws would crash the app: it's dropped [D30].
-    let known = |t: &Tab| t.kind == FILE || KINDS.contains(&t.kind.as_str());
-    tabs.tabs.retain(known);
-    // Saved Workers and Subagents tabs are one Agents tab now: the first is kept.
-    let mut team = false;
-    tabs.tabs
-        .retain(|t| !list::same_kind(&t.kind, "workers") || !std::mem::replace(&mut team, true));
-    tabs.closed.retain(|c| known(&c.tab));
-    // A profile names the browser's storage folder (main's browser/profiles.ts): one that isn't plain is the default.
-    let plain = |id: &str| {
-        (1..=64).contains(&id.len())
-            && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    };
-    let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
-    for tab in tabs.tabs.iter_mut().chain(saved) {
-        if !tab.profile.as_deref().is_none_or(plain) {
-            tab.profile = None;
-        }
-        if tab
-            .driver
-            .as_deref()
-            .is_some_and(|d| core::check_id(d).is_err())
-        {
-            tab.driver = None;
-        }
-    }
-    if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
-        tabs.active = CHAT.into();
-    }
-    // A strip saved with a terminal in front; a newer one keeps the terminal a change brought up.
-    if tabs
-        .tabs
-        .iter()
-        .any(|t| t.id == tabs.active && t.kind == TERMINAL)
-    {
-        tabs.front_terminal();
-    }
-    // A tab of an old mockup's group is a plain browser tab of the user's. Not written here, off
-    // the lock: the next change writes it so, `group` never serialized.
-    let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
-    for tab in tabs.tabs.iter_mut().chain(saved) {
-        if tab.group.take().is_some() {
-            tab.driver = None;
-        }
-    }
-    tabs
-}
-
 fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
     core::write_atomic(path, &serde_json::to_vec(tabs)?)
 }
@@ -217,7 +173,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let path = file(data, id);
     let Some(op) = args.get(2).map(String::as_str) else {
         // Groups as a change would leave them: a strip saved before groups had drivers, no colours.
-        let mut tabs = read(&path);
+        let mut tabs = read::read_persisting(data, id);
         tabs.regroup(id);
         return Ok(state(&tabs));
     };
@@ -245,13 +201,16 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         allowed(kind)?;
         Ok::<_, io::Error>(kind.to_string())
     };
-    let was = read(&path);
+    let (was, migrated) = read::read_migrated(data, id);
     let mut now = was.clone();
     now.reveal = None;
     match op {
         "reopen" => {
+            // Those Forward opened again by their own id are open already.
+            let mut closed = std::mem::take(&mut now.closed);
+            closed.retain(|c| !now.exists(&c.tab.id));
+            now.closed = closed;
             if let Some(Closed { mut tab, index, .. }) = now.closed.pop()
-                && !now.exists(&tab.id)
                 && allowed(&tab.kind).is_ok()
             {
                 if let Some(same) = now.same(&tab.kind, &tab.target) {
@@ -374,21 +333,28 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
         }
         "replace" => {
-            let (tab, kind) = (arg(args, 3)?, kind()?);
-            // A New tab becomes what was picked on it, or the page typed in it; a note's, another note.
+            let tab = arg(args, 3)?;
+            let kind = match arg(args, 4)? {
+                FILE => FILE.into(),
+                _ => kind()?,
+            };
+            // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own.
+            // Back returns a page to its New tab, on its profile still, and a file tab to the file before.
             let target = args.get(5).cloned();
             check_target(&kind, target.as_deref())?;
-            // One already open (a kind there's one of, a PR, a note) comes to the front and the New tab stays; a typed page
-            // opens here even if another tab shows it.
+            // One already open comes to the front and the New tab stays; a typed page opens here all the same.
             let key = target.clone().filter(|_| kind != "browser");
             if let Some(same) = now.same(&kind, &key) {
                 now.active = same;
             } else if let Some(at) = now.at(tab)
-                // A note's tab shows another note picked in its list [D913].
-                && (now.tabs[at].kind == NEW || (now.tabs[at].kind == "note" && kind == "note"))
+                && (now.tabs[at].kind == NEW
+                    || (now.tabs[at].kind == "browser" && kind == NEW)
+                    || (now.tabs[at].kind == kind
+                        && matches!(kind.as_str(), "note" | "schedule" | FILE)))
             {
                 now.tabs[at].kind = kind;
                 now.tabs[at].target = target;
+                now.tabs[at].line = None;
                 now.active = tab.into();
             }
         }
@@ -397,7 +363,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let (tab, url) = (arg(args, 3)?, arg(args, 4)?);
             check_target("browser", Some(url))?;
             if let Some(at) = now.at(tab).filter(|&at| now.tabs[at].kind == "browser") {
-                now.tabs[at].target = Some(url.into());
+                now.tabs[at].set_url(url);
             }
         }
         "profile" => {
@@ -405,7 +371,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             crate::browser::profiles::check_id(profile)?;
             let at = now
                 .at(arg(args, 3)?)
-                .filter(|&at| now.tabs[at].kind == "browser")
+                .filter(|&at| matches!(now.tabs[at].kind.as_str(), "browser" | NEW))
                 .ok_or_else(|| io::Error::other("No such browser tab"))?;
             now.tabs[at].profile = Some(profile.into());
         }
@@ -491,7 +457,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     now.reveal = now.reveal.take().filter(|tab| *tab == now.active);
     now.regroup(id);
     // Brought to the front again, it's said again: the user may have hidden the panel since, or scrolled off its line.
-    if now != was || now.terminal.is_some() || now.reveal.is_some() {
+    if now != was || migrated || now.terminal.is_some() || now.reveal.is_some() {
         now.rev = was.rev + 1;
         write(&path, &now)?;
         terminal::closed(data, &was, &now);

@@ -7,6 +7,11 @@
 .note-scroll {
   @apply min-h-0 flex-1 overflow-y-auto px-5 pt-15 pb-32;
 }
+/* A tab's note is on dotted paper, which scrolls with it. */
+.note-scroll[data-dotted] {
+  background: radial-gradient(circle, var(--color-border) calc(var(--spacing) * 0.25), transparent calc(var(--spacing) * 0.3)) local;
+  background-size: calc(var(--spacing) * 4.5) calc(var(--spacing) * 4.5);
+}
 .note-column {
   @apply relative mx-auto w-full max-w-184;
 }
@@ -142,6 +147,9 @@
    beside the block under the pointer. */
 .note-body {
   @apply relative -ms-9 ps-9;
+}
+.note-placeholder {
+  @apply pointer-events-none absolute start-9 top-0 text-plan text-placeholder select-none;
 }
 .note-drag-handle {
   @apply pointer-events-none absolute start-1 top-0 flex size-6 cursor-grab touch-none items-center justify-center rounded-sm text-quiet-foreground opacity-0 hover:bg-fill hover:text-foreground active:cursor-grabbing;

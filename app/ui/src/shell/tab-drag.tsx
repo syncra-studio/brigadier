@@ -5,6 +5,7 @@ import { bringTab, giveTabToChat, takeBackTab } from "../browser/give";
 import { browserPage } from "../browser/pages";
 import { SLIDE } from "./tab-group";
 import { stripOf } from "../terminal/dock";
+import { grab } from "../components/grab";
 import { groupOf, moveGroup, moveTab, type Tab, type TabGroup, tabsOf, type useTabs } from "./tab-store";
 
 /*
@@ -76,6 +77,12 @@ export function useTabDrag(owner: string, strip: RefObject<HTMLDivElement | null
   const grip = useRef<Grip | null>(null);
   const stop = useRef<() => void>(undefined);
   useEffect(() => () => stop.current?.(), [owner]);
+  const holding = held !== null;
+  useEffect(() => {
+    if (!holding) return;
+    grab(true);
+    return () => grab(false);
+  }, [holding]);
 
   /** Puts what's held at the pointer, as far as its places go, and in the place that's nearest. */
   const follow = (settling: boolean) => {

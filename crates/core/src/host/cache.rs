@@ -90,7 +90,7 @@ pub(super) fn invalidate_cli_if_missing(name: &str, path: &str) {
 
 /// `user`'s token for `host` from `gh auth token`, cached for 5 minutes; never logged or written.
 pub(super) fn token(gh: &str, host: &str, user: &str) -> Option<String> {
-    let key = (host.to_ascii_lowercase(), user.to_string());
+    let key = (host.to_ascii_lowercase(), user.to_ascii_lowercase());
     let now = Instant::now();
     if let Some((tok, at)) = TOKENS
         .lock()
@@ -102,7 +102,13 @@ pub(super) fn token(gh: &str, host: &str, user: &str) -> Option<String> {
         return Some(tok);
     }
     let mut command = tool(gh);
-    command.args(["auth", "token", "--hostname", host, "--user", user]);
+    command
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_ENTERPRISE_TOKEN")
+        .env_remove("GITHUB_ENTERPRISE_TOKEN")
+        .env_remove("GH_HOST")
+        .args(["auth", "token", "--hostname", host, "--user", user]);
     let out = match setup::run(&mut command, super::GH_SECS) {
         Ok(out) => out,
         Err(_) => {
@@ -127,7 +133,7 @@ pub(super) fn invalidate_token(host: &str, user: Option<&str>) {
     let mut map = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
     match user {
         Some(u) => {
-            map.remove(&(host_lc, u.to_string()));
+            map.remove(&(host_lc, u.to_ascii_lowercase()));
         }
         None => map.retain(|(h, _), _| h != &host_lc),
     }
@@ -185,7 +191,7 @@ pub(super) fn note_quota(host: &str, login: Option<&str>, said: &Headers) {
 fn quota_key(host: &str, login: Option<&str>, resource: &str) -> (String, String, String) {
     (
         host.to_ascii_lowercase(),
-        login.unwrap_or("").to_string(),
+        login.unwrap_or("").to_ascii_lowercase(),
         resource.to_string(),
     )
 }
@@ -207,12 +213,25 @@ fn quota_reserved(host: &str, login: Option<&str>, resource: &str) -> bool {
 }
 
 /// Whether a background look at `repo`, read as `account`, waits: its host asked for a pause, or what
-/// is left of the quota is the user's.
+/// is left of the quota is the user's. Uses only local state, never probing the host.
 pub(super) fn waits(repo: &super::Repo, account: Option<&str>) -> bool {
-    rate_limited(&repo.host)
-        || repo.kind == super::Kind::GitHub
-            && super::gh(repo, account)
-                .is_some_and(|gh| quota_reserved(&repo.host, gh.login.as_deref(), "graphql"))
+    if rate_limited(&repo.host) {
+        return true;
+    }
+    if repo.kind != super::Kind::GitHub {
+        return false;
+    }
+    let login = account
+        .and_then(|raw| super::sources::github_login_for(raw, &repo.host))
+        .map(String::from)
+        .or_else(|| super::remembered_login(repo));
+    if quota_reserved(&repo.host, login.as_deref(), "graphql") {
+        return true;
+    }
+    login.is_none()
+        && super::accounts::logins(&super::accounts::GH, &repo.host)
+            .first()
+            .is_some_and(|active| quota_reserved(&repo.host, Some(active.as_str()), "graphql"))
 }
 
 /// When `host` answers again: its spent quota's reset, or the cooldown's end.
@@ -256,21 +275,39 @@ pub(super) fn note_sso(host: &str, url: &str) {
     }
 }
 
+fn host_from_key<'a>(key: &'a str, fallback: &'a str) -> &'a str {
+    if let Some((forge, rest)) = key.split_once(':')
+        && matches!(forge, "github" | "gitlab" | "bitbucket")
+    {
+        if let Some((of, _)) = rest.rsplit_once(':')
+            && of.contains('.')
+            && !of.contains(' ')
+        {
+            return of;
+        }
+        if rest.contains('.') && !rest.contains(' ') {
+            return rest;
+        }
+        return match forge {
+            "github" => "github.com",
+            "bitbucket" => "bitbucket.org",
+            _ => fallback,
+        };
+    }
+    if key.contains('.') && !key.contains(' ') {
+        return key;
+    }
+    fallback
+}
+
 /// `authIssue`: the first thing the user can do about `error`, a read's words or null. A search of
-/// several accounts names each line's own (`github:<login>: …`, `gitlab:<host>:<login>: …`, or the
-/// host itself); any other line is `host`'s.
+/// several accounts names each line's own (`<forge>:<host>:<login>: …`, `<forge>:<host>: …`, or
+/// the host itself); any other line is `host`'s.
 pub(super) fn auth_issue(host: &str, error: &Value) -> Value {
     let lines = error.as_str().unwrap_or("").lines();
     let issue = |line: &str| {
         let key = line.split_once(": ").map_or("", |(key, _)| key);
-        let mut parts = key.split(':');
-        let of = match (parts.next(), parts.next()) {
-            (Some("github"), Some(_)) => "github.com",
-            (Some("bitbucket"), Some(_)) => "bitbucket.org",
-            (Some("gitlab"), Some(of)) => of,
-            (Some(of), None) if of.contains('.') && !of.contains(' ') => of,
-            _ => host,
-        };
+        let of = host_from_key(key, host);
         Some(issue(of, line)).filter(|i| !i.is_null())
     };
     lines.map(issue).find_map(|i| i).unwrap_or(Value::Null)

@@ -1,5 +1,4 @@
 import { newId } from "../session/store";
-import { openInPlace } from "../sidebar/in-place";
 
 /*
  * The Notes page: `#notes`, and `#notes/<project>/<note>` with a note open. Every project's notes in the sidebar, a note
@@ -45,12 +44,10 @@ export function ownNote(actions: OwnNote): () => void {
 }
 export const openOwn = () => own;
 
-/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept: in the Library's
- *  pane where it shows, else the sheet. */
+/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept. */
 export function openNote(open?: OpenNote): void {
   const segment = open ? (open.project === "" ? NONE_SEGMENT : encodeURIComponent(open.project)) : "";
   const go = () => {
-    if (notesPageOf(window.location.hash) === null && openInPlace("notes", open ?? null)) return;
     window.location.hash = open ? `${PREFIX}/${segment}/${encodeURIComponent(open.note)}` : PREFIX;
   };
   if (leaving) leaving(go);
@@ -68,7 +65,7 @@ export function setPick(next: string): void {
   picked.forEach((on) => on());
 }
 
-// What each list in sight shows, the last shown last: the Library keeps its page mounted, hidden under another pane.
+// What each list in sight shows, the last shown last.
 const lists = new Set<{ project: string }>();
 export function showsNotes(project: string): () => void {
   const list = { project };

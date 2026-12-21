@@ -2,7 +2,6 @@
 
 use super::accounts;
 use super::cache::ssh_host;
-use crate::git::{self, Target, push};
 use std::path::Path;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -149,17 +148,37 @@ pub(super) fn split_pr_url(url: &str) -> Option<(&str, &str, &str)> {
     None
 }
 
-/// The project whose repository is `path` (its `origin`), for a PR's review chat [D198]; None
-/// when none is.
-pub fn project_of(data: &Path, path: &str) -> Option<String> {
-    let projects = crate::projects::list(data).ok()?;
-    projects.into_iter().find_map(|p| {
-        let checkout = git::checkout(data, &Target::Project(&p.id)).ok()?;
-        let url = push::url(&checkout, "origin").ok()?;
-        repo(&url)
-            .is_some_and(|r| r.path.eq_ignore_ascii_case(path))
-            .then_some(p.id)
-    })
+/// Ask in chat uses the same repositories as the live folder, including folder projects.
+/// Older callers supply only a path. Don't guess when it belongs to more than one host.
+pub fn project_of(data: &Path, at: &str) -> Option<String> {
+    let qualified = at.split_once('/').filter(|(_, path)| path.contains('/'));
+    let mut found: Option<(String, String)> = None;
+    for project in crate::projects::list(data).ok()? {
+        for key in super::project_repos(data, &project.id) {
+            // Scopes omit the host only for github.com.
+            let (host, path) = key
+                .split_once('/')
+                .filter(|(_, p)| p.contains('/'))
+                .unwrap_or((super::github::HOST, &key));
+            if let Some((server, slug)) = qualified {
+                if server.eq_ignore_ascii_case(host) && slug.eq_ignore_ascii_case(path) {
+                    return Some(project.id);
+                }
+                continue;
+            }
+            if !at.eq_ignore_ascii_case(path) {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_some_and(|(prev, _)| !prev.eq_ignore_ascii_case(host))
+            {
+                return None;
+            }
+            found.get_or_insert_with(|| (host.to_owned(), project.id.clone()));
+        }
+    }
+    found.map(|(_, id)| id)
 }
 
 /// A PR tab's target [D213]: `n` for the session's own repository's PR `n`, `<slug>#n` for

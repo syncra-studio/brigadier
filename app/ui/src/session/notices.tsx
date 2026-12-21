@@ -18,7 +18,6 @@ import { sendMessage } from "./sent";
 import { newId } from "./store";
 import { putBack } from "./side";
 import { useGitNotice } from "../panel/notice";
-import { leavePlace } from "../sidebar/in-place";
 import { DISK_FULL } from "../../../shared/session/run";
 import { QUIT_WORDS } from "../../../shared/rows";
 import { type Retrying, retryState } from "../../../shared/thread-rows";
@@ -61,7 +60,7 @@ function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed[
   const at = useContext(SessionOfThread);
   const session = useSyncExternalStore(answeringSource.subscribe, answeringSource.get);
   const retrying = useRetrying(at?.id);
-  if (why === "ended-for-safety") return <ErrorAction onClick={() => (leavePlace(), (window.location.hash = "#"))}>Start a new one</ErrorAction>;
+  if (why === "ended-for-safety") return <ErrorAction onClick={() => (window.location.hash = "#")}>Start a new one</ErrorAction>;
   // The last turn a passing failure ended carries on where it was cut, its work kept, never rewound [D339].
   const last = session?.items.findLast((item) => item.kind === "notice" && "why" in item);
   if (cause && at && !at.offline && state === "failed" && last?.turnId === turn) return <TryAgain key={turn} id={at.id} />;

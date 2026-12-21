@@ -160,6 +160,31 @@ export function pastedRef(text: string): string | null {
   return short ? `github.com/${short[1]}/${short[2]}#${short[3]}` : null;
 }
 
+const BITBUCKET_SERVER_PR = /^https?:\/\/[^/\s]+\/projects\/[^/\s]+\/repos\/[^/\s]+\/pull-requests\/\d+(?:[/?#].*)?$/i;
+
+/** Whether `url` is a pull or merge request page on GitHub, GitLab or Bitbucket (including self-hosted). */
+export function isPrUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  return BITBUCKET_SERVER_PR.test(trimmed) || pastedRef(trimmed.replace(/^https?:\/\//i, (s) => s.toLowerCase())) !== null;
+}
+
+/** A pasted pull request link or shorthand (`owner/name#n`, `host/path#n`) as its host web URL; null for anything else. */
+export function pastedPrUrl(text: string): string | null {
+  const ref = pastedRef(text);
+  if (!ref) return null;
+  const trimmed = text.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/\/(?:-\/merge_requests|merge_requests|pull-requests|pull)\/\d+/.test(trimmed)) return `https://${trimmed}`;
+  const [repoPath, num] = ref.split("#");
+  const slash = repoPath!.indexOf("/");
+  const host = repoPath!.slice(0, slash);
+  const path = repoPath!.slice(slash + 1);
+  const lc = host.toLowerCase();
+  const seg = lc === "gitlab.com" || lc.includes("gitlab") ? "-/merge_requests" : lc === "bitbucket.org" || lc.includes("bitbucket") ? "pull-requests" : "pull";
+  return `https://${host}/${path}/${seg}/${num}`;
+}
+
 /** The words of Create PR and Attach pull request [D168, D169]. */
 export const PR_WORDS = {
   title: "Pull requests",
