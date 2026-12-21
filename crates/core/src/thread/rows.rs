@@ -32,7 +32,8 @@ impl Thread {
             }
             return;
         };
-        let ms = ts.saturating_sub(o.started);
+        let wait = o.waited + o.wait.map_or(0, |s| ts.saturating_sub(s));
+        let ms = ts.saturating_sub(o.started).saturating_sub(wait);
         let row = super::changes::stop_row(reason, ms, o);
         self.kept_row(row);
     }
@@ -42,12 +43,15 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
-        // The agent's next output ends a wait on the user [D77].
-        if matches!(
-            kind,
-            "text" | "text_delta" | "reasoning" | "tool" | "tool_done" | "compaction" | "unknown"
-        ) {
+        // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
+        if matches!(kind, "text" | "text_delta" | "reasoning" | "tool" | "tool_done" | "compaction" | "unknown") {
             self.end_wait(ts);
+        }
+        let own_tool = kind == "tool" && item["parent"].is_null() && !item["step"].as_str().unwrap_or("").is_empty();
+        if self.open.is_some()
+            && (own_tool || matches!(kind, "text" | "text_delta" | "reasoning" | "reasoning_delta" | "question" | "approval" | "compaction" | "image" | "unknown" | "unknown_frame"))
+        {
+            self.end_limit();
         }
         let Some(turn) = self.turn_id() else {
             return;
@@ -183,18 +187,12 @@ impl Thread {
                 self.break_group();
                 let mut request = item["request"].clone();
                 // A plan after its review carries the review's line, from the fold [§6].
-                let asked = self
-                    .fold
-                    .turn
-                    .as_ref()
-                    .and_then(|t| t.asks.get(&str_of("id")));
+                let asked = self.fold.turn.as_ref().and_then(|t| t.asks.get(&str_of("id")));
                 if let Some(line) = asked.map(|r| &r["reviewed"]).filter(|l| l.is_string()) {
                     request["reviewed"] = line.clone();
                 }
                 // A revised plan takes the row of the one sent back: one plan card, updated [D401].
-                let revised = (request["action"] == "plan")
-                    .then(|| self.revising.take())
-                    .flatten();
+                let revised = (request["action"] == "plan").then(|| self.revising.take()).flatten();
                 let at = match revised {
                     Some(at) => {
                         let row = &mut self.items[at];
@@ -256,24 +254,20 @@ impl Thread {
             }
             // A limit (or a refused resume) is no error of the turn: one row that a switch turns into the switched line in place, as compaction's row changes, never a second row [D51, D132].
             "limited" | "unresumable" => {
-                if self.limit_again(item, &turn) {
+                if self.limit_again(item, kind, &turn, ts) {
                     return;
                 }
                 self.break_group();
                 self.end_limit();
                 let backend = self.fold.backend.clone();
-                let account = self
-                    .fold
-                    .accounts
-                    .get(&backend)
-                    .cloned()
-                    .unwrap_or_default();
+                let account = self.fold.accounts.get(&backend).cloned().unwrap_or_default();
+                let why = if item["credits"] == true { "credits" } else { super::turn::reason(Some(kind)) };
                 // `backend` and `account` name the side at its limit until a switch names both.
-                let at = self.add(json!({"kind": "switch", "state": "limit",
-                    "reason": if item["credits"] == true { "credits" } else { super::turn::reason(Some(kind)) }, "backend": backend, "account": account,
-                    "handoff": false, "automatic": false, "text": item["message"], "resets": item["resets"]}));
+                let at = self.add(json!({"kind": "switch", "state": "limit", "reason": why,
+                    "backend": backend, "account": account, "handoff": false, "automatic": false,
+                    "text": item["message"], "resets": item["resets"]}));
                 self.limit_row = Some(at);
-                self.reset_at = item["resets"].as_u64();
+                self.reset_at = item["resets"].as_u64().filter(|&r| r > ts);
             }
             // Kept out of the work fold: where the model changed shows once the turn is done [D92].
             "rerouted" => {
@@ -302,15 +296,14 @@ impl Thread {
                     return;
                 }
                 self.break_group();
+                self.end_limit();
                 let why = item["why"].as_str().unwrap_or("");
                 // A passing cause, its row's words; Try again carries it on [D339].
                 let cause = json!(Some(why).filter(|w| crate::adapters::temporary(w)));
                 let failed = |reason: &str| json!({"kind": "notice", "reason": "failed", "why": reason, "cause": cause, "text": item["message"]});
                 self.add(match why {
                     "review" => json!({"kind": "line", "reason": "review-ended"}),
-                    "blocked" => {
-                        json!({"kind": "notice", "reason": "blocked", "text": item["message"]})
-                    }
+                    "blocked" => json!({"kind": "notice", "reason": "blocked", "text": item["message"]}),
                     "model" => failed("model-unavailable"),
                     "ended" => failed("ended-for-safety"),
                     "context" => failed("context-full"),
@@ -319,6 +312,7 @@ impl Thread {
             }
             // The agent's own sign-in, or a library server's (its key) a session's proxy found ended [D381, wave4 D2043].
             k @ ("sign_in" | "note") if k == "sign_in" || item["event"] == "sign_in" => {
+                if k == "sign_in" { self.end_limit(); }
                 self.sign_in_row(&turn, item);
             }
             // Compacting inside a renewal (its summary turn): that divider is the seam [D112].
@@ -334,11 +328,8 @@ impl Thread {
                     }
                     // Where it summarised: it folds with the steps around it, as a rebirth's does [D92, D170].
                     None => {
-                        self.add(
-                            json!({"kind": "compaction", "summary": null, "progress": progress}),
-                        );
-                        self.keys
-                            .insert(key("compaction".into()), self.items.len() - 1);
+                        let at = self.add(json!({"kind": "compaction", "summary": null, "progress": progress}));
+                        self.keys.insert(key("compaction".into()), at);
                     }
                 }
             }
@@ -356,6 +347,13 @@ impl Thread {
                 };
                 self.add(json!({"kind": "unknown", "raw": raw}));
             }
+            "note" if item["event"] == "limit_resets" => if let Some(r) = item["resets"].as_u64() {
+                if let Some(at) = self.limit_row {
+                    self.items[at]["resets"] = r.into();
+                    self.changed_items.insert(at);
+                }
+                self.reset_at = (r > ts).then_some(r);
+            },
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
             "note" if item["event"] == "spawn_failed" => self.switch_orphaned(),
             // The app's quit, right after its stop: the line that stop drew, in the turn it ended.

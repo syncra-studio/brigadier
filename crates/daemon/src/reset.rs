@@ -23,7 +23,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
     let mut asked = lock(&ASKED);
     asked.retain(|id, _| rows.contains_key(id));
     let mut due = |id: &String, r: &Value| {
-        let limited = r["state"] == "limited";
+        let limited = r["state"] == "limited" && !super::switch::going(id);
         if limited && r["reset"]["held"] == "unknown" {
             let fresh = (asked.get(id))
                 .is_none_or(|(at, when)| *at != r["finished"] || now >= when.saturating_add(again));
