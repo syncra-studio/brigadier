@@ -5,6 +5,7 @@ import { cx } from "../components/cx";
 import { DropdownMenuItem } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { openLink, swapped } from "../browser/links";
+import type { PeekPlace } from "../browser/peek";
 import { useDaemonProjects, useRow, useRows } from "../daemon";
 import { Branch, Chat, Check, Comment, Eye, EyeOff, Filter, Reload, SidebarSpinner, Warning, XCircleFilled } from "../icons";
 import { Star } from "../icons/composer";
@@ -18,7 +19,7 @@ import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
 import { AutoFolder, openChat, QuietLine } from "./live-parts";
-import { isPullsFiltered, openPrInPeek, openPullsFilter, useLiveScopes } from "./live-pulls-filter";
+import { isPullsFiltered, openPrInPeek, openPullsFilter, projectOfPr, useLiveScopes } from "./live-pulls-filter";
 import { pinPlace } from "./pin-store";
 import { stepIn } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
@@ -98,8 +99,11 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   const loadingMore = Boolean(query && search.loadingMore);
   const lowerBound = Boolean(query && search.lowerBound);
   const complete = Boolean(scoped && scopes && search.online && !stale && (!query || search.complete));
+  const projectOf = (url: string) => projectOfPr(url, prefs, scopes, inside);
   return {
     pulls,
+    space,
+    projectOf,
     prefs,
     scopes,
     scoped,
@@ -128,11 +132,12 @@ export const TroubleMark = ({ pulls }: { pulls: LivePull[] }) =>
   ) : null;
 
 /** A folder's rows: its pull requests, on-demand Load more when incomplete, defined loading/offline/empty/error lines. */
-export function pullRows(id: string, depth: number, { pulls, prefs, scoped, again, more, hasMore, loadingMore, stale, why, read, complete, online }: Pulls, onPicked?: () => void): ReactNode[] {
+export function pullRows(id: string, depth: number, { pulls, space, projectOf, prefs, scoped, again, more, hasMore, loadingMore, stale, why, read, complete, online }: Pulls, onPicked?: () => void): ReactNode[] {
   if (!scoped) return [<QuietLine key="unscoped" id={`unscoped:${id}`} depth={depth}>No connected git host repository</QuietLine>];
   const urls = pulls.map((pull) => pull.url);
+  const place = { account: prefs.account, space, projectOf };
   const empty = isPullsFiltered(prefs) ? "None match these filters" : "No pull requests";
-  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} account={prefs.account} depth={depth} again={again} onPicked={onPicked} />);
+  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} depth={depth} again={again} onPicked={onPicked} />);
   if (hasMore) {
     rows.push(
       <QuietLine key="more" id={`more:${id}`} depth={depth} onClick={loadingMore || !online ? undefined : more}>
@@ -151,17 +156,17 @@ export function pullRows(id: string, depth: number, { pulls, prefs, scoped, agai
 }
 
 /** One: its state mark, title and what's most urgent about it; a click opens its page in Peek, which steps through the folder's (`urls`); resting on it, its card. */
-function PullRow({ id, pull, urls, account, depth, again, onPicked }: { id: string; pull: LivePull; urls: string[]; account?: string | null; depth: number; again: () => void; onPicked?: () => void }) {
+function PullRow({ id, pull, urls, place, depth, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; depth: number; again: () => void; onPicked?: () => void }) {
   const badge = pullBadge(pull);
   return (
     <li data-flip={`p:${id}:${pull.ref}`}>
-      <PrHoverCard refName={pull.ref} row={pull} account={account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} account={account} again={again} close={close} onPicked={onPicked} />}>
+      <PrHoverCard refName={pull.ref} row={pull} account={place.account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} place={place} again={again} close={close} onPicked={onPicked} />}>
         <NavRow
           {...stepIn(depth)}
           onClick={(event) => {
             onPicked?.();
             if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
-            else openPrInPeek(pull.url, urls, account);
+            else openPrInPeek(pull.url, urls, place);
           }}
         >
           <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} />
@@ -180,7 +185,7 @@ const FACT = "flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground sv
 const MOST_CHECKS = 4;
 
 /** Its card's rest: its checks with the failing ones' pages, its open threads and base, its chat, and what can be done. */
-function PullFacts({ id, pull, pr, urls, account, again, close, onPicked }: { id: string; pull: LivePull; pr: PullRequest | null | undefined; urls: string[]; account?: string | null; again: () => void; close: () => void; onPicked?: () => void }) {
+function PullFacts({ id, pull, pr, urls, place, again, close, onPicked }: { id: string; pull: LivePull; pr: PullRequest | null | undefined; urls: string[]; place: PeekPlace; again: () => void; close: () => void; onPicked?: () => void }) {
   const chat = useRow(pull.session);
   const sha = pull.sha ?? wholeSha(pr?.head);
   const { busy, update } = useUpdateBranch(pull.session, pull.ref, sha, again);
@@ -232,7 +237,7 @@ function PullFacts({ id, pull, pr, urls, account, again, close, onPicked }: { id
             close();
             onPicked?.();
             if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
-            else openPrInPeek(pull.url, urls, account);
+            else openPrInPeek(pull.url, urls, place);
           }}
         >
           Open on {pr?.host ?? pull.ref.split("/")[0]}

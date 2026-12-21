@@ -136,7 +136,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       navigatePage(id, url, bounds);
       return;
     }
-    await openInLayer(id, url, partition ?? (await pinTab(owner, id)), bounds, (event) => {
+    await openInLayer(id, url, partition ?? (await pinTab(owner, id, { url })), bounds, (event) => {
       if (event.type === "load") {
         const shown = pages.get(id);
         if (!event.loading) syncZoom(id);
