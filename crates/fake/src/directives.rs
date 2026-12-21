@@ -186,6 +186,11 @@ impl Agent {
                 emit(json!({"t": "done"}));
                 return false;
             }
+            // `hush`: the turn ends here with no reply, as one whose agent only waits for its subagent.
+            "hush" => {
+                emit(json!({"t": "done"}));
+                return false;
+            }
             // `out:N`: a passing shell step with N KiB of numbered output, for reads that give it whole.
             "out" => {
                 self.tools += 1;
