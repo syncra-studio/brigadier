@@ -149,7 +149,8 @@ function record(place: Place, pending: boolean): void {
     // The page's own Back or Forward, or the tab's back to its New tab: the cursor follows.
     for (const near of [at - 1, at + 1]) {
       const each = places[near];
-      if (each && sameFrame(each, place) && same(each, place) && (sameWeb(each, place) || (!place.peek && place.kind !== now.kind))) return commit(places, near, kept(each));
+      const stepped = each && !each.web && place.web && now.web && place.web.guest === now.web.guest && (near < at ? place.web.at < now.web.at : place.web.at > now.web.at);
+      if (each && sameFrame(each, place) && same(each, place) && (sameWeb(each, place) || stepped || (!place.peek && place.kind !== now.kind))) return commit(places, near, kept(each));
     }
     // A redirect, or an address the page changed in place: no step of its own.
     if (id !== undefined && id === pageOf(now) && urlOf(now) !== urlOf(place) && (!now.web || (!pending && (now.web.guest !== place.web?.guest || sameWeb(now, place))))) {
