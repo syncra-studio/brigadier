@@ -54,10 +54,13 @@ pub struct Frame {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub looked_at: Option<u64>,
     pub at: u64,
-    /// The round of directions it was drawn in, one row each: a new level draws a new round under
-    /// the last, leaving those before as they are. 0 is the first round, as boards before rounds.
+    /// The round of directions it was drawn in, one row each: a new round goes under the last,
+    /// leaving those before as they are. 0 is the first round, as boards before rounds.
     #[serde(skip_serializing_if = "is_zero")]
     pub round: u32,
+    /// Its round's own brief, when that round came with one: else the board's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
     /// Its page was whole once (`done`), and is kept as it was then: a stop mid-change puts it back.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub good: bool,
@@ -120,7 +123,8 @@ pub struct Board {
     pub started_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<u64>,
-    /// The lead's brief, which each designer starts from and a retry starts from again.
+    /// The lead's brief, which each designer starts from and a retry starts from again, but in a
+    /// round with a brief of its own.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub brief: String,
 }
@@ -174,16 +178,17 @@ impl Board {
     }
 
     /// A new direction's empty frame in `round`: right of the last in its row, or a new row under
-    /// the board's.
+    /// the board's. It takes its round's brief.
     pub fn add_in(&mut self, round: u32, name: &str, why: Option<String>, at: u64) -> String {
         let id = self.next_frame();
         let row = (self.frames.iter())
             .find(|f| f.kind == "direction" && f.round.max(1) == round)
-            .map(|f| f.y);
-        let y = row.unwrap_or_else(|| {
-            (self.frames.iter())
+            .map(|f| (f.y, f.brief.clone()));
+        let (y, brief) = row.unwrap_or_else(|| {
+            let under = (self.frames.iter())
                 .map(|f| f.y + f.h + GAP)
-                .fold(0.0, f64::max)
+                .fold(0.0, f64::max);
+            (under, None)
         });
         let x = (self.frames.iter().filter(|f| f.y == y))
             .map(|f| f.x + f.w + GAP)
@@ -200,6 +205,7 @@ impl Board {
             state: "drawing".into(),
             level: self.level,
             round,
+            brief,
             at,
             ..Frame::default()
         });

@@ -6,20 +6,24 @@ pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<screen>\" 
 brigadier mockup [list]
 brigadier mockup tell <frame|all> \"<words>\"
 brigadier mockup look <frame>
-brigadier mockup add \"<name>|<why>\"
+brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2]
+brigadier mockup add \"<name>|<why>\" [--level 0|1|2]
 brigadier mockup drop <frame>
 brigadier mockup stop
 brigadier mockup build <frame>
 brigadier mockup building [<localhost address>]
 brigadier mockup built <localhost address>
 
-The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Ask on the same card how far the designers may stray from the user's design, and pass the answer as --level: Stay in my design (0), Mix in new ideas (1), Surprise me (2). Never for a small fix.
+The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Ask on the same card how far the designers may stray from the user's design, and pass the answer as --level: Stay in my design (0), Mix in new ideas (1), Surprise me (2). Ask this once, before `start`, and never again: what the user wants next they say in the chat. Never for a small fix.
 
-start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. The user can move it on the board once a round is drawn: that draws a new round, the newest round's directions again at the new level by new designers, in a row under the last. The rounds before stay as they are, ready to play and build; their pages change only when the user points at them, comments or asks. add and drop act on the newest round. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
+start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. One `start` per board: never run it again to draw more, as it replaces the board and every page on it. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
 list: the board as it stands, each frame with its agent and pins.
 tell: gives one frame's designer or builder, or every designer, the user's change in your words.
 look: a frame's picture, to read. It is how you see any page on the board: never `brigadier browser` or `brigadier show` for them, which open tabs in front of the user.
-add, drop: one more direction with its own designer, or one gone with its designer.
+round: 1 to 4 new directions with new designers, in a row under the earlier rounds. Those stay as they are, ready to play and build. Pass a brief when the user asks for something the board's brief doesn't say, and make it whole: the new designers read it in place of the board's. Pass --level when their words move how far to stray (\"more experimental\" is a level up, \"closer to my app\" one down); without it the level stays.
+add: one more direction with its own designer, beside the newest round's, 4 to a round. --level is for that frame alone.
+round and add work until a direction is picked.
+drop: one direction gone, with its designer.
 stop: ends the turn of every agent at work on the board. Pages and their servers stay; a page whole before goes back to that, and the user can Continue the rest.
 build: builds that direction instead of the one chosen, as the board's Build this instead does: it stops the earlier build's builder and reviewer, marks it Chosen and puts its Built frame on the board. Its answer is the new builder's start: run it at once, its brief as it stands.
 built: when the user picks a direction to build, you get the build as the user's message, with its builder's brief: start that worker at once, its brief as it stands. The builder runs `brigadier mockup building` first, `brigadier mockup building <address>` with the real screen it changes, and `brigadier mockup built http://localhost:<port>/<page>` once the built screen runs: a reviewer then compares it with the mockup and pins what differs on the board.
@@ -27,8 +31,9 @@ built: when the user picks a direction to build, you get the build as the user's
 The user talks to you on the board: its chat is this chat. What they ask decides what you do:
 - A question (\"which one do you recommend?\"): answer it yourself, from `list` and `look`. Never tell a designer, so no page is redrawn for it.
 - A message that points at elements, [name `selector` in frame]: a note under it says who has it already. Those designers are changing their page, so never pass it on: say in a line what is being changed, or answer its question.
-- A change with no such note: `tell` the one frame it is about. Use all only when the user wants every direction changed.
-- A direction more or less: `add` or `drop`.
+- Another round, fresher ideas, more experimental directions, other concepts: `round`, with directions you name yourself from what they said. One extra direction: `add`. Never `start`, and never `tell` a drawn frame to become the new idea: every frame already there stays.
+- A change to a frame they name, with no such note: `tell` that one frame. Use all only when the user wants every direction changed. An existing frame changes only when the user points at it, comments on it or asks to change it.
+- A direction gone: `drop`.
 - A change of mind about which one to build (\"build the other one instead\"): `build <frame>`. Never build it yourself.
 Never change a direction's page yourself, even when a change seems slow or missing: `tell` its frame again and wait. Its frame shows Drawing until the change is in; a designer that's gone is started again with it.
 
@@ -91,7 +96,7 @@ End each turn with one short plain sentence on what you drew or changed. Don't c
 /// What a designer of a later round reads after its brief.
 pub(super) fn round(n: u32) -> String {
     format!(
-        "\n\nThis is round {n}: the user moved how far the designers may stray, so this direction is drawn afresh at the new level, in a frame of its own. The earlier rounds' frames stay as they are: never change their pages."
+        "\n\nThis is round {n}: the user saw the earlier directions and asked in the chat for new ones. Draw this one afresh, in a frame of its own. The earlier rounds' frames stay as they are: never change their pages."
     )
 }
 

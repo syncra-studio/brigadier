@@ -47,8 +47,6 @@ enum Then {
     Stop(Vec<String>, Vec<String>),
     Retry(Vec<String>),
     Again(String, String),
-    /// A new round's frames, each to get its designer.
-    Round(Vec<String>),
     /// A stopped frame's agent told to go on: (frame, its agent, the words); none, a new designer.
     Go(String, Option<String>, String),
     /// A new reviewer, the stopped one never having had its brief: the builder's id.
@@ -72,37 +70,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let changed = board::update(&dir, |b| {
         let mut then = Then::Nothing;
         match verb {
-            "level" => {
-                let level = v["level"]
-                    .as_u64()
-                    .filter(|l| *l <= 2)
-                    .ok_or("level is 0, 1 or 2.")? as u8;
-                if b.picked.is_some() {
-                    return Err("A direction is picked: the level only changes how they're drawn.".into());
-                }
-                // Set with the first ask, then only between rounds: never under a designer mid-drawing.
-                if b.phase == "designing" {
-                    return Err("The designers are still drawing: change it when they finish.".into());
-                }
-                b.level = level;
-                // A new round in a row of its own, the newest round's directions again at the new
-                // level, by new designers, named with their round: the rounds before stay as they are.
-                let round = b.round();
-                let dirs: Vec<(String, Option<String>)> = (b.frames.iter())
-                    .filter(|f| f.kind == "direction" && f.round.max(1) == round)
-                    .map(|f| {
-                        let name = f.name.rsplit_once(" · round ").map_or(&*f.name, |(n, _)| n);
-                        (format!("{name} · round {}", round + 1), f.why.clone())
-                    })
-                    .collect();
-                let frames: Vec<String> = (dirs.into_iter())
-                    .map(|(name, why)| b.add_in(round + 1, &name, why, at))
-                    .collect();
-                if !frames.is_empty() {
-                    b.phase = "designing".into();
-                }
-                then = Then::Round(frames);
-            }
             "pin" => {
                 if b.phase == "shipped" {
                     return Err("The board is finished: comments are closed.".into());
@@ -367,21 +334,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
         Then::LeadFix(cid, said, line) => talk::lead_fix(data, session, &cid, &said, &line),
         Then::Stop(live, back) => talk::stop(data, session, &live, back),
-        Then::Round(frames) => {
-            super::live::open(data, session);
-            let (data, session) = (data.to_path_buf(), session.to_string());
-            std::thread::spawn(move || {
-                for frame in &frames {
-                    // Not one stopped, or halted by a pick, since the round began.
-                    let b = board::read(&core::session_dir(&data, &session)).filter(|b| {
-                        b.picked.is_none() && b.frame(frame).is_some_and(|f| f.state == "drawing")
-                    });
-                    if let Some(b) = b {
-                        super::designers::retry(&data, &session, &b, frame);
-                    }
-                }
-            });
-        }
         Then::Review(builder) => {
             let (data, session) = (data.to_path_buf(), session.to_string());
             std::thread::spawn(move || {
