@@ -92,8 +92,8 @@ export function animateCam(to: Cam, dur = 220, ease = easeOutCubic) {
 /** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for the chrome. */
 export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
   const s = stageRect();
-  // Clear of the composer at rest: the latest reply's line over it, the tools under it.
-  const top = 16;
+  // Clear of the feature's name above, and of the composer at rest: the latest reply's line over it, the tools under it.
+  const top = 40;
   const bottom = Math.min(164, s.height * 0.45);
   const w = s.width - pad * 2;
   const h = s.height - top - bottom - pad * 2;
