@@ -400,7 +400,7 @@ fn ended(data: &Path, pid: &str, ids: &[String], by: &str) {
 pub(crate) fn working(data: &Path, id: &str) -> Vec<String> {
     let all = procs::all();
     (below(data, id).into_iter())
-        .filter(|r| matches!(r.state.as_str(), "starting" | "held") || at_work(data, &r.wid, &all))
+        .filter(|r| r.state == "starting" || at_work(data, &r.wid, &all))
         .map(|r| r.wid)
         .collect()
 }

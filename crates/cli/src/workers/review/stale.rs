@@ -36,26 +36,63 @@ pub(super) fn save_review(
         review["state_at"] = cur.review["state_at"].clone();
     }
     cur.review = review;
-    if let Some(t) = drop_turn.filter(|t| !t.is_empty()) {
-        // A turn carried on (rebirth, limit switch) is the same turn under its new id.
+    let drop_turn = drop_turn.filter(|t| !t.is_empty());
+    let add_turn = add_turn.filter(|t| !t.is_empty());
+    if drop_turn.is_some() || add_turn.is_some() {
+        // A turn carried on (rebirth, limit switch, steer) is the same turn under its new id.
         let f = core::fold(&dir, true).map(|f| f.fold).unwrap_or_default();
-        let t = carried(&f, t);
-        cur.report.retain(|r| carried(&f, r) != t);
-    }
-    if let Some(t) = add_turn.filter(|t| !t.is_empty())
-        && !cur.report.iter().any(|r| r == t)
-    {
-        cur.report.push(t.into());
+        if let Some(t) = drop_turn {
+            let t = carried(&f, t);
+            cur.report.retain(|r| carried(&f, r) != t);
+        }
+        if let Some(t) = add_turn {
+            let ct = carried(&f, t);
+            if !cur.report.iter().any(|r| r == t || carried(&f, r) == ct) {
+                cur.report.push(t.into());
+            }
+        }
     }
     write_json(&dir.join("worker.json"), &cur)
 }
 
-/// Follows a turn id across carried-on turns (rebirth or limit switch), as `result::reported` does.
-pub(super) fn carried<'a>(f: &'a Fold, mut id: &'a str) -> String {
-    while let Some(next) = f.carried.get(id) {
-        id = next;
+/// One step forward from `id`: a limit switch/reconnect or own-turn steer (`result::step`), else a
+/// logged rebirth (`rb-<id>` or `rb-<wake>`).
+fn follow(f: &Fold, id: &str) -> Option<String> {
+    if let Some(next) = result::step(f, id) {
+        return Some(next);
     }
-    id.to_string()
+    let has = |cid: &str| f.cids.contains_key(cid) || f.turns().any(|t| t.id == cid);
+    let rb = format!("rb-{id}");
+    if has(&rb) {
+        return Some(rb);
+    }
+    f.ends.get(id).into_iter().flatten().rev().find_map(|e| {
+        let rb = format!("rb-{}", e.id);
+        (e.id != id && has(&rb)).then_some(rb)
+    })
+}
+
+/// True when `report` is an unlogged rebirth id (`rb-<turn>` or `rb-<wake>`) already written by
+/// `rebirth::run` for `turn`.
+fn pending_rebirth(f: &Fold, turn: &str, report: &str) -> bool {
+    let Some(base) = report.strip_prefix("rb-") else {
+        return false;
+    };
+    base == turn || f.ends.get(turn).into_iter().flatten().any(|e| e.id == base)
+}
+
+/// Follows a turn id across carried-on turns (limit switch, reconnect, steer as own turn, rebirth).
+pub(super) fn carried(f: &Fold, id: &str) -> String {
+    let mut cur = id.to_string();
+    let mut seen = Vec::new();
+    while let Some(next) = follow(f, &cur) {
+        if next == cur || seen.contains(&next) {
+            break;
+        }
+        seen.push(cur);
+        cur = next;
+    }
+    cur
 }
 
 /// The latest recorded root of a review's fix pass: the last queued carry-on (`fix_on`), else its
@@ -69,8 +106,8 @@ fn fix_base(r: &Value) -> Option<&str> {
 }
 
 /// Every turn id belonging to a review's fix pass in chronological order: `fix`, each queued
-/// continuation in `fix_on`, and every limit-switch / rebirth carry-on of each.
-pub(super) fn fix_turns<'a>(r: &'a Value, f: &'a Fold) -> Vec<String> {
+/// continuation in `fix_on`, and every limit-switch, reconnect, steer, or rebirth carry-on of each.
+pub(super) fn fix_turns(r: &Value, f: &Fold) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let roots = r["fix"].as_str().into_iter().chain(
         r["fix_on"]
@@ -80,11 +117,12 @@ pub(super) fn fix_turns<'a>(r: &'a Value, f: &'a Fold) -> Vec<String> {
             .filter_map(Value::as_str),
     );
     for root in roots {
-        let mut cur = root;
-        while !out.iter().any(|t| t == cur) {
-            out.push(cur.to_string());
-            match f.carried.get(cur) {
-                Some(next) => cur = next.as_str(),
+        let mut cur = root.to_string();
+        while !out.iter().any(|t| t == &cur) {
+            let next = follow(f, &cur);
+            out.push(cur);
+            match next {
+                Some(n) => cur = n,
                 None => break,
             }
         }
@@ -188,17 +226,21 @@ pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
         let parent = a.parent.clone();
         off(data, &mut a, wid, "it was stopped");
         let fold = core::fold(&core::session_dir(data, wid), true).ok();
+        let fix_turn = fold
+            .as_ref()
+            .filter(|_| !fix.is_empty())
+            .map(|f| carried(&f.fold, &fix))
+            .unwrap_or_default();
         let fix_ran = matches!(was.as_str(), "sending" | "sent")
             && !fix.is_empty()
             && fold.as_ref().is_some_and(|f| {
-                let t = carried(&f.fold, &fix);
-                f.fold.cids.contains_key(&t) || f.fold.cids.contains_key(&fix)
+                f.fold.cids.contains_key(&fix_turn) || f.fold.cids.contains_key(&fix)
             });
         // Ensure a turn that actually entered the log is in `report` so `write_ended` writes the
-        // stopped result: `fix` if it ran, else the held `turn`.
+        // stopped result: `fix` (or its carry-on) if it ran, else the held `turn`.
         let ensure = if matches!(was.as_str(), "sending" | "sent") {
             if fix_ran {
-                Some(fix.as_str())
+                Some(fix_turn.as_str())
             } else {
                 held.as_deref()
             }
@@ -312,8 +354,12 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
             }
             if !fix.is_empty() && f.cids.contains_key(&fix_turn) {
                 // Fix turn already ended: ensure it is reported and re-drive result writing off-loop.
-                if !l.report.iter().any(|r| r == fix || r == &fix_turn) {
-                    let _ = save_review(data, wid, &l, None, Some(fix));
+                if !l
+                    .report
+                    .iter()
+                    .any(|r| carried(f, r) == fix_turn || pending_rebirth(f, &fix_turn, r))
+                {
+                    let _ = save_review(data, wid, &l, None, Some(&fix_turn));
                 }
                 result::recheck(wid);
                 result::written(data, wid, row);

@@ -31,7 +31,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-pub(super) use take::finishing;
+pub(super) use take::{finishing, step};
 pub use take::{
     carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unrun, went_with,
     with_next,
