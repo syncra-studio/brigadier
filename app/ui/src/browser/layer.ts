@@ -54,7 +54,7 @@ declare global {
       /** Offscreen thumbnail capture for a lightweight HTML mockup (mockupCheck.ts). */
       checkMockup(url: string, viewport?: "desktop" | "mobile"): Promise<{ ok: boolean; blank: boolean; fatal: string[]; errors: string[]; png: string | null }>;
       auditPage(req: Record<string, unknown>): Promise<Record<string, unknown>>;
-      captureRect?(rect: { x: number; y: number; width: number; height: number }): Promise<string | null>;
+      captureRect?(rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null>;
       mockupPins?: import("../mockup/places").AskPins;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;

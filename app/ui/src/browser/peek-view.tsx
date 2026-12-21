@@ -203,8 +203,14 @@ function PeekCard({ now }: { now: Peek }) {
 
   const shoot = async () => {
     const { x, y, width, height } = area.current!.getBoundingClientRect();
-    const png = await window.brigadierShell?.captureRect?.({ x, y, width, height }).catch(() => null);
-    if (png) shot.current = png;
+    let guest: number;
+    try {
+      guest = guestOf(id);
+    } catch {
+      return;
+    }
+    const jpeg = await window.brigadierShell?.captureRect?.({ x, y, width, height, guest, jpeg: true }).catch(() => null);
+    if (jpeg) shot.current = jpeg;
   };
 
   const open = () => {
@@ -304,8 +310,13 @@ function PeekCard({ now }: { now: Peek }) {
   // A big page's picture can take longer than closing waits, so one is kept from its load, and from the pointer leaving it.
   useEffect(() => {
     if (!live) return;
-    if (page?.loading) shot.current = null;
-    else void shoot();
+    if (page?.loading) {
+      shot.current = null;
+      return;
+    }
+    let alive = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => alive && void shoot()));
+    return () => void (alive = false);
   }, [live, page?.loading]);
 
   useLayoutEffect(() => {
@@ -383,7 +394,7 @@ function PeekCard({ now }: { now: Peek }) {
             {(!live || picture) && (
               <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">
                 {picture ? (
-                  <img ref={image} src={`data:image/png;base64,${picture}`} alt="" className="absolute inset-0 size-full max-w-none" />
+                  <img ref={image} src={`data:image/jpeg;base64,${picture}`} alt="" className="absolute inset-0 size-full max-w-none" />
                 ) : leaving && ready ? null : broken === null ? (
                   <Spinner role="status" aria-label="Opening the page" className="size-icon-lg animate-spin text-muted-foreground" />
                 ) : (
