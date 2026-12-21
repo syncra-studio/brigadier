@@ -420,22 +420,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ),
         "read" => out::read(data, arg(args, 1)?, args),
         // (proposed) A diagnostic: the thread the app draws, from the same fold [D64, D65].
-        "thread" => {
-            let id = arg(args, 1)?;
-            let spec = core::load(data, id)?;
-            let mut saved = core::thread::Saved::default();
-            // A visible setup marker guarantees SPAWNED is logged before this read starts.
-            let setup = core::worktrees::setup_state(&spec.dir, true);
-            saved.advance(&spec.dir, false)?;
-            let mut thread = saved.thread;
-            let f = thread.status_fold();
-            let live = fold::live(f, owner::state(data, id), &spec.dir, &procs::all());
-            if thread.running() && fold::status(f, &live)["state"] == "interrupted" {
-                thread.interrupt(log::now_ms());
-            }
-            thread.sync_setup(setup, live.child.is_some());
-            Ok(thread.session(id, "", None, None))
-        }
+        "thread" => out::thread(data, arg(args, 1)?),
         "index" => index::rebuild(data, has(args, "--cold")),
         "git" => git::run(data, args),
         "source" => git::source(data, args),

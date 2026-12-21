@@ -230,7 +230,7 @@ impl Rollup {
                 .is_some_and(|e| e.marks.overnight.night() && e.marks.archived.is_none());
             let carded = entries
                 .get(wid)
-                .is_none_or(|e| !e.ahead.as_ref().unwrap_or(&e.done).fold.kept.is_empty());
+                .is_none_or(|e| e.ahead.as_ref().unwrap_or(&e.done).fold.left_to_user());
             let answers = night && w["state"] == "waiting_answer" && !carded;
             let (kind, mark) = (&w["worker"]["kind"], &w["mark"]);
             let entry = flags.entry(root.as_str()).or_default();

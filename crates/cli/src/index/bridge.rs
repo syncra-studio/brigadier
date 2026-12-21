@@ -67,7 +67,7 @@ pub(super) fn mark(
 ) -> Option<&'static str> {
     let id = row["id"].as_str().unwrap_or("").to_string();
     let state = row["state"].as_str().unwrap_or("").to_string();
-    let clear = f.kept.is_empty(); // no approval card left up
+    let clear = !f.left_to_user(); // no approval card left up for the user
     // The daemon's switch of its limit: its notice waits, told once if the switch fails [C6, D51].
     if hooks.switching(row) {
         if row["notice"]["kind"] == "failed" {

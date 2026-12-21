@@ -230,7 +230,9 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         if t.origin == "summary" {
             let ran = now_ms().saturating_sub(t.ts.max(woke_ms()));
             let tool = t.first_tool > 0 || t.asked_at > 0;
-            let late = ran > crate::summary::LIMIT.as_millis() as u64 || tool;
+            // Its host or agent died before it took the ask: nothing more comes of it.
+            let lost = t.orphaned && t.delivered.is_none();
+            let late = ran > crate::summary::LIMIT.as_millis() as u64 || tool || lost;
             return late.then_some("late");
         }
         // A safe point: no tool runs, nothing waits on the user, and no turn its CLI queued

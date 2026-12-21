@@ -136,14 +136,17 @@ impl Fold {
     /// parent agent answers says so (`to: parent`). Brigadier's own with no turn waits by itself.
     pub(super) fn ask(&mut self, item: &Value, ts: u64) {
         let id = item["id"].as_str().unwrap_or("");
-        if outlives(&item["request"]) && self.turn.is_none() {
-            self.kept.insert(id.into(), item["request"].clone());
-            return;
+        let alone = outlives(&item["request"]) && self.turn.is_none();
+        if !alone {
+            self.held_ask(ts);
         }
-        self.held_ask(ts);
         let mut request = item["request"].clone();
         if let Some(to) = self.to(item) {
             request["to"] = to.into();
+        }
+        if alone {
+            self.kept.insert(id.into(), request);
+            return;
         }
         self.plan_asked(&mut request);
         if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
@@ -220,6 +223,11 @@ impl Fold {
             || [&g["level"], &g["lead"]]
                 .iter()
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
+    }
+
+    /// Whether a card its ended turn left up waits on the user, not on its parent agent.
+    pub fn left_to_user(&self) -> bool {
+        self.kept.values().any(|r| r["to"].is_null())
     }
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
