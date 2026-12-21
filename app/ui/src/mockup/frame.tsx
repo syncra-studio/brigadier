@@ -182,7 +182,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
         {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
         {f.state === "stopped" && !shipped && (
-          <button className="frame-btn cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
+          <button className="frame-btn frame-continue cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
             Continue
           </button>
         )}
@@ -194,13 +194,13 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
         )}
         <span className="flex-1" />
         {f.state !== "drawing" && (f.url || f.shot) && !broken && (
-          <button className="frame-btn frame-play cursor-pointer" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
+          <button className="frame-btn frame-play cursor-pointer" title="Play" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
             <Play className="size-3.5" />
             <span className="frame-word">Play</span>
           </button>
         )}
         {gone && f.url && (
-          <button className="frame-btn cursor-pointer" title="Its page's server stopped: start it again" disabled={waking} onClick={() => void wake()}>
+          <button className="frame-btn frame-reload cursor-pointer" title="Its page's server stopped: start it again" disabled={waking} onClick={() => void wake()}>
             <Reload className="size-3" />
             <span className="frame-word">{waking ? "Starting…" : "Reload"}</span>
           </button>

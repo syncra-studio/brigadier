@@ -4654,11 +4654,14 @@
   font-size: 12px;
   line-height: 18px;
 }
-/* The header row is the frame's width on screen; as it narrows it drops whole items, never cutting words. */
+/* The header row is the frame's width on screen; as it narrows it drops whole items, never cutting one. Each width
+   below is what the fullest row still showing the item needs (the name at its smallest), plus some room to spare.
+   The fuller rows, with Continue or Reload, drop theirs sooner. */
 .frame-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  /* 8px, and 6px on a row under 320px: a container can't ask its own width, but its gap's % is that width. */
+  gap: clamp(6px, 100% - 312px, 8px);
   min-height: 26px;
   width: calc(var(--fw) * var(--z));
   overflow: hidden;
@@ -4666,9 +4669,14 @@
   & > * {
     flex-shrink: 0;
   }
-  /* The name gives way last, when nothing else is left to drop. */
+  /* The name gives way first, down to its smallest, then alone on the narrowest row. */
   & > .frame-name {
     flex-shrink: 1;
+  }
+}
+@container (width < 740px) {
+  .frame-row:has(> .frame-continue, > .frame-reload) > .frame-level {
+    display: none;
   }
 }
 @container (width < 560px) {
@@ -4677,29 +4685,73 @@
   }
 }
 /* Its Continue already says it stopped. */
-@container (width < 420px) {
+@container (width < 540px) {
+  .frame-row:has(> .frame-reload) > .frame-state:has(+ .frame-btn) {
+    display: none;
+  }
+}
+@container (width < 470px) {
+  .frame-reload ~ .frame-build > .frame-instead {
+    display: none;
+  }
+}
+@container (width < 430px) {
   .frame-row > .frame-state:has(+ .frame-btn) {
     display: none;
   }
 }
-@container (width < 350px) {
+@container (width < 420px) {
+  .frame-row:has(> .frame-reload) .frame-word {
+    display: none;
+  }
+}
+@container (width < 360px) {
   .frame-instead {
     display: none;
   }
 }
-@container (width < 250px) {
-  .frame-row > .frame-state {
+/* A build's step can be a whole sentence. */
+@container (width < 345px) {
+  .frame-row:has(> .frame-reload) > .frame-drawing {
     display: none;
   }
 }
-@container (width < 185px) {
-  .frame-row .frame-word {
+@container (width < 320px) {
+  .frame-row:has(> .frame-continue) .frame-word,
+  .frame-row:has(> .frame-continue ~ .frame-reload) > .frame-state,
+  .frame-continue ~ .frame-reload ~ .frame-build {
     display: none;
   }
 }
-@container (width < 140px) {
+@container (width < 305px) {
+  .frame-row > .frame-drawing {
+    display: none;
+  }
+}
+@container (width < 270px) {
+  .frame-row > .frame-state,
+  .frame-continue ~ .frame-build,
+  .frame-reload ~ .frame-build {
+    display: none;
+  }
+}
+@container (width < 245px) {
+  .frame-row .frame-word,
+  .frame-continue ~ .frame-reload {
+    display: none;
+  }
+}
+@container (width < 200px) {
+  .frame-row > :is(.frame-build, .frame-continue, .frame-reload) {
+    display: none;
+  }
+}
+@container (width < 120px) {
   .frame-row > .frame-play {
     display: none;
+  }
+  .frame-row > .frame-name {
+    min-width: 0;
   }
 }
 .frame-name {
