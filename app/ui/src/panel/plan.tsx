@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { CheckCircle, Spinner, Warning, X } from "../icons";
+import { CheckCircle, PauseCircle, Spinner, Warning, X } from "../icons";
 import { Tasks } from "../icons/tab";
 import { PLAN_DONE, PLAN_ENDED, PLAN_TITLE, planSaid } from "../../../shared/rows";
 import { SCROLLS, Turn, useCardOpen } from "./card-faces";
@@ -9,10 +9,10 @@ import { SCROLLS, Turn, useCardOpen } from "./card-faces";
 type Step = { text: string; status: string };
 
 /** A step's mark by its status, as Rust gives it (pen ZaIZ3): done a green ringed check, popping in while `fresh`,
- *  under way a spinner (spinning only while its agent works), given up or failed theirs, else the check's empty ring. */
+ *  under way a spinner, or paused once its agent stops, given up or failed theirs, else the check's empty ring. */
 function StepMark({ status, working, fresh }: { status: string; working: boolean; fresh?: boolean }) {
   if (status === "completed") return <CheckCircle className={cx("text-success", fresh && "animate-copied-in motion-reduce:animate-none")} />;
-  if (status === "in_progress") return <Spinner className={cx(working && "animate-spin motion-reduce:animate-none")} />;
+  if (status === "in_progress") return working ? <Spinner className="animate-spin motion-reduce:animate-none" /> : <PauseCircle className="text-muted-foreground" />;
   if (status === "failed") return <Warning className="text-warning" />;
   if (status === "cancelled") return <X />;
   return (
