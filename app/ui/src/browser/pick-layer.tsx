@@ -11,6 +11,7 @@ import { followLayout } from "./follow";
 import type { BrowserBounds } from "./layer";
 import { useBrowserPage } from "./pages";
 import { describe, failed, keepPick, pickOff, type Scroll, scrollOf, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
+import { peek } from "./peek";
 import { type PagePick, pickNumber } from "../../../shared/chips";
 
 /** A press that moves less than this is a click (it picks the element), not a drag (it draws a box). */
@@ -250,6 +251,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       ref={frame}
       tabIndex={-1}
       data-slot="browser-pick-layer"
+      data-peek={peek.get()?.id === id || undefined}
       {...placed(bounds)}
       className="mockup-over pointer-events-auto absolute cursor-crosshair overflow-hidden outline-none"
       onPointerMove={(event) => {

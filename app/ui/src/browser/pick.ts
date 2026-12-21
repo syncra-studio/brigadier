@@ -8,6 +8,7 @@ import { agentLetGo, agentShown } from "./hands";
 import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
 import { isDriven, userUsed } from "./pause";
+import { peek } from "./peek";
 import { type DesignChange, type PagePick, withChips } from "../../../shared/chips";
 
 /**
@@ -74,9 +75,10 @@ export type Designed = { computed: Record<string, string>; text: string | null; 
  */
 export const designOn = (id: string, node: number, styles: Record<string, string> = {}, text?: string, end?: "restore" | "keep") => call<Designed>("design", id, { node, styles, text, end });
 
-/** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. */
+/** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. Peek's go where it opened from. */
 function chatOf(id: string): string | null {
-  const owner = tabAnywhere(id)?.owner;
+  const shown = peek.get();
+  const owner = tabAnywhere(id)?.owner ?? (shown?.id === id ? shown.owner : undefined);
   return owner?.startsWith(HOME) ? HOME : (owner ?? null);
 }
 

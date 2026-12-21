@@ -6,7 +6,7 @@ import { failed } from "./pick";
 import { useDeviceSize } from "./device-sizes";
 import { followLayout } from "./follow";
 import { type BrowserBounds, focusPage } from "./layer";
-import { useBrowserPage } from "./pages";
+import { browserPage, useBrowserPage } from "./pages";
 import { useAgentPause } from "./pause";
 
 function boundsOf(element: HTMLElement): BrowserBounds {
@@ -14,10 +14,11 @@ function boundsOf(element: HTMLElement): BrowserBounds {
   return { x: box.left, y: box.top, width: box.width, height: box.height };
 }
 
-/** A menu, popover, tooltip, toast, or dialog over DevTools' pane: the pane is a native view above the app, so it steps aside. */
-function layerOver(box: BrowserBounds): boolean {
-  if (document.querySelector("[role=dialog], [role=alertdialog]")) return true;
-  for (const layer of document.querySelectorAll("[role=menu], [role=listbox]:not(:empty), [data-slot=popover-content], [role=tooltip], [data-above-page]")) {
+/** A menu, popover, tooltip, toast, or dialog over DevTools' pane: the pane is a native view above the app, so it steps aside. Not Peek's card around it, nor what Peek lies over. */
+function layerOver(box: BrowserBounds, pane: HTMLElement): boolean {
+  const over = (selector: string) => [...document.querySelectorAll(selector)].filter((layer) => !layer.contains(pane) && !layer.closest("[data-under-peek]"));
+  if (over("[role=dialog], [role=alertdialog]").length > 0) return true;
+  for (const layer of over("[role=menu], [role=listbox]:not(:empty), [data-slot=popover-content], [role=tooltip], [data-above-page]")) {
     const rect = layer.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     if (rect.left < box.x + box.width && rect.right > box.x && rect.top < box.y + box.height && rect.bottom > box.y) return true;
@@ -91,7 +92,7 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
     const place = () => {
       const box = element.closest("[inert]") ? null : boundsOf(element);
       const usable = box && box.width > 0 && box.height > 0 ? box : null;
-      const bounds = usable && !layerOver(usable) ? usable : null;
+      const bounds = usable && !layerOver(usable, element) ? usable : null;
       const key = JSON.stringify(bounds);
       if (key === placed) return;
       placed = key;
@@ -100,7 +101,8 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
     const stop = followLayout(() => [element], place);
     return () => {
       stop();
-      void placeDevTools(id, null).catch(() => {});
+      // A page closed first took its DevTools with it.
+      if (browserPage(id)) void placeDevTools(id, null).catch(() => {});
     };
   }, [id, devtools, ready, active, dock]);
 
@@ -113,6 +115,7 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
   useEffect(() => {
     if (devtools || !opened.current) return;
     opened.current = false;
+    if (!browserPage(id)) return;
     void closeDevTools(id).catch(failed);
     focusPage(id);
   }, [id, devtools]);
@@ -155,9 +158,9 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
             aria-orientation={dock === "right" ? "vertical" : "horizontal"}
             aria-label="Resize DevTools"
             onPointerDown={drag}
-            className={cx("shrink-0 bg-border transition-colors hover:bg-resize-line active:bg-resize-line", dock === "right" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize")}
+            className={cx("pointer-events-auto shrink-0 bg-border transition-colors hover:bg-resize-line active:bg-resize-line", dock === "right" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize")}
           />
-          <div ref={pane} data-slot="browser-devtools" data-share={share} className="browser-devtools-share" />
+          <div ref={pane} data-slot="browser-devtools" data-share={share} className="browser-devtools-share in-data-above-page:bg-popover" />
         </>
       )}
     </div>

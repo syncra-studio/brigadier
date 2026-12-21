@@ -7,12 +7,15 @@ import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
-import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Reload, Search, Sparkle, Spinner, X } from "../icons";
+import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
 import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
+import { webAddress } from "./address";
 import { giveTabToChat } from "./give";
 import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
+import { dismissBlocked, useBrowserPage } from "./pages";
+import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
 
 /** Back, Forward and Reload: round, and faint while they can't act (the button's own disabled look). */
@@ -129,6 +132,53 @@ export function Banner({ text, children, onDismiss, slot }: { text: ReactNode; c
         </TooltipIconButton>
       )}
     </div>
+  );
+}
+
+/** A Browser tab's area while it has no page. */
+export function StartBrowsing() {
+  return (
+    <div className="m-auto p-6 text-center text-sm text-muted-foreground">
+      <Globe aria-hidden className="mx-auto mb-3 size-6" />
+      <p className="font-medium text-foreground">Start browsing</p>
+      <p className="mt-1">Enter a URL to open a page</p>
+    </div>
+  );
+}
+
+/** What went wrong on tab `id`'s page: it crashed, Google refused its sign-in, or a link of it can't open here. */
+export function PageBanners({ id, onReload }: { id: string; onReload: () => void }) {
+  const page = useBrowserPage(id);
+  const signInRejected = useSignInRejected(id);
+  const outside = (url: string) => (
+    <Button size="sm" variant="ghost" onClick={() => window.brigadier?.openLink(url)}>
+      Open in browser
+    </Button>
+  );
+  return (
+    <>
+      {page?.crashed && (
+        <Banner slot="browser-crashed" text="This page stopped responding and had to close.">
+          <Button size="sm" onClick={onReload}>
+            Reload page
+          </Button>
+        </Banner>
+      )}
+      {signInRejected && (
+        <Banner
+          slot="browser-signin-rejected"
+          text={<><span className="font-medium">Google refused this sign-in.</span> It decides which browsers it allows and has decided against this one. Your account and password are fine, but trying again here will probably get the same answer. Use your usual browser for this site if you need it now.</>}
+          onDismiss={() => dismissSignInRejected(id)}
+        >
+          {outside("https://accounts.google.com/")}
+        </Banner>
+      )}
+      {page?.blocked && (
+        <Banner text={<>This can't open here: <span className="text-muted-foreground">{page.blocked}</span></>} onDismiss={() => dismissBlocked(id)}>
+          {webAddress(page.blocked) && outside(page.blocked)}
+        </Banner>
+      )}
+    </>
   );
 }
 

@@ -4306,12 +4306,12 @@
 :root[data-page-beneath] #root {
   clip-path: url(#brigadier-hole);
 }
-/* Peek (browser/peek-view.tsx): its page lies over the tabs' and no agent's frame over it. Its backdrop and the dialogs
+/* Peek (browser/peek-view.tsx): its page lies over the tabs' and nothing of theirs over it, only its own Pick. Its backdrop and the dialogs
    it was opened over are cut where the page shows, whose edges it keeps on :root, as #root is by its hole. */
 #brigadier-tab-layer webview[data-peek] {
   z-index: 1;
 }
-:root[data-peek] #brigadier-agent-layer {
+:root[data-peek] #brigadier-agent-layer > :not([data-peek]) {
   display: none;
 }
 :root {

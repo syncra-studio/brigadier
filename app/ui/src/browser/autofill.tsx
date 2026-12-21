@@ -20,7 +20,7 @@ const seen = new Map<string, { vault: VaultItem[]; items: VaultItem[] }>();
 const MAX_SEEN = 128;
 
 /** The address bar's autofill key for tab `id` showing `url`; nothing when no saved login matches. */
-export function BrowserAutofillButton({ id, url, active }: { id: string; url: string; active: boolean }) {
+export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { id: string; url: string; active: boolean; /** Before it opens Settings, on the Vault. */ onBeforeSettings?: () => void }) {
   const settings = useSettings().value;
   const [open, setOpen] = useState(false);
   const page = useMemo(() => {
@@ -135,6 +135,7 @@ export function BrowserAutofillButton({ id, url, active }: { id: string; url: st
           type="button"
           onClick={() => {
             setOpen(false);
+            onBeforeSettings?.();
             openVaultSettings("explorer");
           }}
           className="flex cursor-pointer items-center justify-between gap-2 rounded-menu-item px-2.5 py-1.5 text-start text-label hover:bg-fill"

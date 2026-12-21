@@ -1,30 +1,28 @@
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
-import { ArrowUpRight, Globe } from "../icons";
+import { ArrowUpRight } from "../icons";
 import { run } from "../onboarding/api";
 import { Path, PathBar } from "../shell/path-bar";
 import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
-import { browserAddress, shownAddress, webAddress } from "./address";
+import { browserAddress, shownAddress } from "./address";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
 import { followLayout } from "./follow";
 import { showPage } from "./hole";
 import { type BrowserKey, browserKey, stepZoom } from "./keys";
 import { type BrowserBounds, focusPage, go, placePage, printPage } from "./layer";
-import { closeBrowserPage, dismissBlocked, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
+import { closeBrowserPage, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
 import { agentDrive } from "./hands";
 import { agentShields } from "./overlay";
 import { handBack, pageShows, useAgentPause, userUsed } from "./pause";
-import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
-import { ProfileButton } from "./profile-button";
-import { AgentPill, Banner, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PausedBanner } from "./toolbar-parts";
+import { PeekProfileButton, ProfileButton } from "./profile-button";
+import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
@@ -54,13 +52,33 @@ function failed(cause: unknown) {
   showToast(cause instanceof Error ? cause.message : String(cause), { tone: "error" });
 }
 
-const openOutside = (url: string) => window.brigadier?.openLink(url);
+/** What Peek does itself with the page it shows (peek-view.tsx), which no tab holds: its `tab` is only its link and profile. */
+export type PeekParts = {
+  area: RefObject<HTMLDivElement | null>;
+  /** Does a browser key here, for Peek, which hears every key itself. */
+  keys: RefObject<((key: BrowserKey) => void) | null>;
+  /** Whose profile a pick is kept for. */
+  site: string | null;
+  account?: string | null;
+  onOpen: (url: string) => void;
+  onPlace: (bounds: BrowserBounds | null) => void;
+  onSwitchProfile: (profile: string) => void;
+  onTab: (id: string) => void;
+  /** Before Settings opens, which Peek would cover. */
+  onLeave: () => void;
+};
 
-/** `children` show until a page is made; `onNavigate` takes the first address instead (the New tab, which becomes a page). */
-export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner: string; tab: Tab; active: boolean; children?: ReactNode; onNavigate?: (url: string) => void }) {
+type BrowserTabProps = { owner: string; tab: Tab; active: boolean; children?: ReactNode; onNavigate?: (url: string) => void; peek?: PeekParts };
+
+/**
+ * `children` show until a page is made, and in Peek over its area; `onNavigate` takes the first address instead (the New
+ * tab, which becomes a page).
+ */
+export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: BrowserTabProps) {
   const id = tab.id;
   const page = useBrowserPage(id);
-  const area = useRef<HTMLDivElement>(null);
+  const ownArea = useRef<HTMLDivElement>(null);
+  const area = peek?.area ?? ownArea;
   const field = useRef<HTMLInputElement>(null);
   const address = useRef<HTMLDivElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -76,7 +94,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   const pause = useAgentPause();
   const paused = id in pause.paused;
   const signInStop = pause.asked[id];
-  const signInRejected = useSignInRejected(id);
   const driver = useDriverName(tab.driver);
   const driverDone = useDriverDone(tab.driver);
   const doneRef = useRef(driverDone);
@@ -86,41 +103,46 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     if (driverDone && agentShields(id)) agentDrive(id, false, false, () => !doneRef.current).catch(() => {});
   }, [id, driverDone]);
 
+  const openAt = (to: string) => {
+    if (peek) peek.onOpen(to);
+    else if (area.current) openPage(owner, id, to, boundsOf(area.current)).catch(failed);
+  };
   useEffect(() => {
     const targetUrl = page?.url || initialUrl;
-    if (!active || !targetUrl || made || !area.current) return;
-    openPage(owner, id, targetUrl, boundsOf(area.current)).catch(failed);
+    // Peek opens its own, once its profile is known.
+    if (!peek && active && !made && targetUrl) openAt(targetUrl);
   }, [owner, id, initialUrl, page?.url, made, active]);
 
   // The page goes with its tab, not when the session's tabs are no longer on screen; a paused one is handed back as closed.
   const closed = useEffectEvent(() => handBack(id, true, tab.driver ?? ""));
   useEffect(() => () => void (tabOpenAnywhere(id) || (closed(), closeBrowserPage(id))), [id]);
 
-  // Keep the page over this tab's area, and hide it when the tab goes.
-  useEffect(() => {
+  // Keep the page over this tab's area, and hide it when the tab goes: before paint, so Peek never moves with it still showing.
+  const onPlace = peek?.onPlace;
+  useLayoutEffect(() => {
     const element = area.current;
     if (!page?.ready || !element || !active) return;
     let placed = "";
-    const place = () => {
-      const rect = boundsOf(element);
-      const bounds = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
-      const key = JSON.stringify(bounds);
-      if (key === placed) return;
-      placed = key;
+    const show = (bounds: BrowserBounds | null) => {
+      onPlace?.(bounds);
       placePage(id, bounds);
       showPage(id, bounds);
       pageShows(id, bounds !== null);
     };
-    const stop = followLayout(() => [element], place);
+    const stop = followLayout(() => [element], () => {
+      const rect = boundsOf(element);
+      const bounds = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+      const key = JSON.stringify(bounds);
+      if (key !== placed) show(bounds);
+      placed = key;
+    });
     return () => {
       stop();
-      placePage(id, null);
-      showPage(id, null);
-      pageShows(id, false);
+      show(null);
     };
-  }, [id, page?.ready, active]);
+  }, [id, page?.ready, active, onPlace]);
 
-  const url = page?.url ?? "";
+  const url = page?.url || (peek && initialUrl) || "";
   const loading = page?.loading === true;
   const zoom = page?.zoom ?? 1;
   const ready = page?.ready === true;
@@ -131,18 +153,23 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   const prAccess = usePrAccess(id);
   const saveUrl = prAccess?.reason === "sign-in" ? prAccess.prUrl : url;
   useEffect(() => {
-    if (!/^https?:/i.test(saveUrl) || saveUrl.length > URL_MAX || saveUrl === followed.current) return;
+    if (peek || !/^https?:/i.test(saveUrl) || saveUrl.length > URL_MAX || saveUrl === followed.current) return;
     followed.current = saveUrl;
     setTabUrl(owner, id, saveUrl);
   }, [owner, id, saveUrl]);
 
+  // Kept in the tab's own profile, which Rust can't look up for Peek's page.
+  const keep = useEffectEvent((...words: string[]) => {
+    if (peek && !tab.profile) return;
+    run(["browser", owner, "history", ...words, ...(tab.profile && peek ? ["--profile", tab.profile] : ["--tab", id])]).catch(() => {});
+  });
   useEffect(() => {
-    if (loading || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    if (!made || loading || !/^https?:/i.test(url) || url.length > URL_MAX) return;
     const key = `${url}\0${page?.title ?? ""}`;
     if (key === recorded.current) return;
     recorded.current = key;
-    run(["browser", owner, "history", "record", url, page?.title ?? "", "--tab", id]).catch(() => {});
-  }, [owner, id, url, page?.title, loading]);
+    keep("record", url, page?.title ?? "");
+  }, [url, page?.title, loading, made]);
 
   // The site's icon, kept beside its history for the New tab's tiles and the address field's recents.
   const favicon = page?.favicon;
@@ -152,8 +179,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     const key = `${originOf(url)}\0${favicon}`;
     if (key === iconRecorded.current) return;
     iconRecorded.current = key;
-    run(["browser", owner, "history", "icon", url, favicon, "--tab", id]).catch(() => {});
-  }, [owner, id, url, favicon]);
+    keep("icon", url, favicon);
+  }, [url, favicon]);
 
   useEffect(() => {
     if (active && ready) syncZoom(id);
@@ -236,9 +263,14 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     }
   });
 
+  const peekKeys = peek?.keys;
   // The tab's keys while it is in front (see `browserKey`): ⌘L the address, ⌘←/⌘→, ⌘R and ⇧⌘R
   // the page, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
   useEffect(() => {
+    if (peekKeys) {
+      peekKeys.current = (key) => void onBrowserKey(key);
+      return () => void (peekKeys.current = null);
+    }
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -250,7 +282,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active]);
+  }, [active, peekKeys]);
 
   // A page loaded while the find bar is open: its matches are looked for again.
   const wasLoading = useRef(loading);
@@ -264,7 +296,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
 
   const goTo = (text: string) => {
     const to = browserAddress(text);
-    if (!to || !area.current) return;
+    if (!to) return;
     userUsed(id);
     setTyped(null);
     field.current?.blur();
@@ -274,7 +306,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
       keyboardToPage();
       return;
     }
-    openPage(owner, id, to, boundsOf(area.current)).catch(failed);
+    openAt(to);
     keyboardToPage();
   };
   // At rest a page shows its path: its site, then its title where that says more.
@@ -288,7 +320,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     if (row.kind === "tab") {
       setTyped(null);
       field.current?.blur();
-      selectTab(owner, row.id);
+      if (peek) peek.onTab(row.id);
+      else selectTab(owner, row.id);
       return;
     }
     goTo(row.kind === "go" ? row.text : row.url);
@@ -298,198 +331,167 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
 
   return (
     <div data-pane="browser" data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
-      {/* No line under it on the New tab page, only over a page [D216]. */}
-      <PathBar
-        slot="browser-toolbar"
-        className={cx("@container/browser-toolbar", !onNavigate && "border-b border-border")}
-        start={
-          <NavigationCapsule
-            disabled={!made}
-            canGoBack={page?.canGoBack === true}
-            canGoForward={page?.canGoForward === true}
-            loading={loading}
-            onAct={(action) => {
-              act(action);
-              keyboardToPage();
-            }}
-          />
-        }
-        end={
-          <>
-            <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />
-            <ProfileButton owner={owner} tab={tab} />
-            <BrowserShotButton id={id} ready={ready} />
-            <BrowserPickButton id={id} ready={ready} />
-            <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
-          </>
-        }
-      >
-        <form
-          className={cx("flex max-w-browser-address min-w-0 justify-center", !resting && "w-full")}
-          onSubmit={(event) => {
-            event.preventDefault();
-            goTo(typed ?? url);
-          }}
-        >
-          <div
-            ref={address}
-            data-slot="browser-address"
-            title={resting ? url : undefined}
-            className={cx("group/address relative flex h-control-md min-w-0 items-center rounded-capsule p-0.5", resting ? "hover:bg-fill" : "w-full bg-control ring-1 ring-glass-stroke ring-inset")}
-          >
-            {resting && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} /></span>}
-            {resting && <span aria-hidden className="flex min-w-0"><Path parts={[{ label: site }, ...(page?.title && page.title !== site && page.title !== url ? [{ label: page.title }] : [])]} /></span>}
-            <input
-              ref={field}
-              // A new tab opens to type an address at once. A tab with an address has its page coming.
-              autoFocus={active && !made && !initialUrl}
-              value={typed ?? url}
-              placeholder="Search or enter a URL"
-              aria-label="Address"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={suggestionsOpen}
-              aria-controls={suggestionsOpen ? "browser-suggestions" : undefined}
-              aria-activedescendant={suggestionsOpen && highlight >= 0 ? `browser-suggestion-${highlight}` : undefined}
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="off"
-              autoComplete="off"
-              onChange={(event) => {
-                if (signInStop) userUsed(id);
-                setTyped(event.target.value);
-                setHighlight(-1);
-                setSuggesting(true);
+      {/* In Peek nothing lies behind these but its blurred backdrop, and clicks go through where nothing takes them. */}
+      <div className={peek ? "pointer-events-auto flex shrink-0 flex-col bg-popover" : "contents"}>
+        {/* No line under it on the New tab page, only over a page [D216]. */}
+        <PathBar
+          slot="browser-toolbar"
+          className={cx("@container/browser-toolbar", !onNavigate && "border-b border-border")}
+          start={
+            <NavigationCapsule
+              disabled={!made}
+              canGoBack={page?.canGoBack === true}
+              canGoForward={page?.canGoForward === true}
+              loading={loading}
+              onAct={(action) => {
+                act(action);
+                keyboardToPage();
               }}
-              onFocus={(event) => {
-                setFocused(true);
-                // The whole URL replaces the site first, then is selected.
-                const input = event.target;
-                // select() also focuses: by the next frame Return may have sent the keyboard to the page.
-                requestAnimationFrame(() => {
-                  if (document.activeElement === input) input.select();
-                });
-              }}
-              onMouseDown={() => setSuggesting(true)}
-              onBlur={() => {
-                setFocused(false);
-                setSuggesting(false);
-                setTyped(null);
-                setHighlight(-1);
-              }}
-              onKeyDown={(event) => {
-                if (suggestionsOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                  event.preventDefault();
-                  setHighlight((at) => stepSuggestion(at, event.key === "ArrowDown" ? 1 : -1, suggestions.length));
-                  return;
-                }
-                const row = suggestionsOpen && highlight >= 0 ? suggestions[highlight] : undefined;
-                if (event.key === "Enter" && row) {
-                  event.preventDefault();
-                  pick(row);
-                  return;
-                }
-                if (event.key === "Escape" && suggestionsOpen) {
-                  // The first Esc closes the suggestions; the next puts the page's address back.
-                  event.stopPropagation();
-                  setSuggesting(false);
-                  setHighlight(-1);
-                  return;
-                }
-                if (event.key === "Escape" && (url || typed !== null)) {
-                  event.stopPropagation();
-                  setTyped(null);
-                  // Back to the page, its path showing again.
-                  if (url) (field.current?.blur(), keyboardToPage());
-                }
-              }}
-              className={cx(
-                "browser-address-field h-full min-w-0 bg-transparent px-2 text-label outline-none placeholder:text-muted-foreground",
-                // At rest it lies unseen over the path, so a click or Tab there opens it.
-                resting ? "absolute inset-0 w-full cursor-default opacity-0" : "flex-1",
-                focused ? "text-start" : "text-center",
-              )}
             />
-            {made && <span className="relative z-10 flex shrink-0"><BrowserAutofillButton id={id} url={url} active={active} /></span>}
-            {outside && (url || typed !== null) && (
-              <TooltipIconButton
-                tooltip="Open in external browser"
-                size="icon-md"
-                className={cx("relative z-10 shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100")}
-                // Typing goes on after the click.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => openOutside(outside)}
-              >
-                <ArrowUpRight />
-              </TooltipIconButton>
-            )}
-          </div>
-          <AddressSuggestions
-            anchor={address}
-            rows={suggestions}
-            open={suggestionsOpen}
-            highlight={highlight}
-            onPick={pick}
-            onHighlight={setHighlight}
-            onClose={() => setSuggesting(false)}
-          />
-          {/* Only over its own tab: a question waits, unanswered, while another tab is in front. */}
-          <PermissionPrompt id={id} asking={active ? page?.asking : null} anchor={address} />
-          <OsRefusedNotice id={id} refused={active && page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
-        </form>
-      </PathBar>
-      {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
-      {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
-      {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
-      {page?.crashed && (
-        <Banner slot="browser-crashed" text="This page stopped responding and had to close.">
-          <Button
-            size="sm"
-            onClick={() => {
-              if (ready) act("reload");
-              else if (area.current) openPage(owner, id, page.url || tab.target || "about:blank", boundsOf(area.current)).catch(failed);
+          }
+          end={
+            <>
+              {!peek && <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />}
+              {!peek ? (
+                <ProfileButton owner={owner} tab={tab} />
+              ) : (
+                tab.profile && <PeekProfileButton profileId={tab.profile} site={peek.site} onPick={peek.onSwitchProfile} onBeforeSettings={peek.onLeave} />
+              )}
+              <BrowserShotButton id={id} ready={ready} />
+              <BrowserPickButton id={id} ready={ready} />
+              <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} />
+            </>
+          }
+        >
+          <form
+            className={cx("flex max-w-browser-address min-w-0 justify-center", !resting && "w-full")}
+            onSubmit={(event) => {
+              event.preventDefault();
+              goTo(typed ?? url);
             }}
           >
-            Reload page
-          </Button>
-        </Banner>
-      )}
-      {signInRejected && (
-        <Banner
-          slot="browser-signin-rejected"
-          text={<><span className="font-medium">Google refused this sign-in.</span> It decides which browsers it allows and has decided against this one. Your account and password are fine, but trying again here will probably get the same answer. Use your usual browser for this site if you need it now.</>}
-          onDismiss={() => dismissSignInRejected(id)}
-        >
-          <Button size="sm" variant="ghost" onClick={() => openOutside("https://accounts.google.com/")}>
-            Open in browser
-          </Button>
-        </Banner>
-      )}
-      <PrAccessBanner id={id} owner={owner} />
-      <BrowserPickBar id={id} owner={owner} />
-      <BrowserDeviceBar id={id} />
-      {page?.blocked && (
-        <Banner text={<>This can't open here: <span className="text-muted-foreground">{page.blocked}</span></>} onDismiss={() => dismissBlocked(id)}>
-          {webAddress(page.blocked) && (
-            <Button size="sm" variant="ghost" onClick={() => page.blocked && openOutside(page.blocked)}>
-              Open in browser
-            </Button>
-          )}
-        </Banner>
-      )}
+            <div
+              ref={address}
+              data-slot="browser-address"
+              title={resting ? url : undefined}
+              className={cx("group/address relative flex h-control-md min-w-0 items-center rounded-capsule p-0.5", resting ? "hover:bg-fill" : "w-full bg-control ring-1 ring-glass-stroke ring-inset")}
+            >
+              {resting && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} /></span>}
+              {resting && <span aria-hidden className="flex min-w-0"><Path parts={[{ label: site }, ...(page?.title && page.title !== site && page.title !== url ? [{ label: page.title }] : [])]} /></span>}
+              <input
+                ref={field}
+                // A new tab opens to type an address at once. A tab with an address has its page coming.
+                autoFocus={active && !made && !initialUrl}
+                value={typed ?? url}
+                placeholder="Search or enter a URL"
+                aria-label="Address"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={suggestionsOpen}
+                aria-controls={suggestionsOpen ? "browser-suggestions" : undefined}
+                aria-activedescendant={suggestionsOpen && highlight >= 0 ? `browser-suggestion-${highlight}` : undefined}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                autoComplete="off"
+                onChange={(event) => {
+                  if (signInStop) userUsed(id);
+                  setTyped(event.target.value);
+                  setHighlight(-1);
+                  setSuggesting(true);
+                }}
+                onFocus={(event) => {
+                  setFocused(true);
+                  // The whole URL replaces the site first, then is selected.
+                  const input = event.target;
+                  // select() also focuses: by the next frame Return may have sent the keyboard to the page.
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === input) input.select();
+                  });
+                }}
+                onMouseDown={() => setSuggesting(true)}
+                onBlur={() => {
+                  setFocused(false);
+                  setSuggesting(false);
+                  setTyped(null);
+                  setHighlight(-1);
+                }}
+                onKeyDown={(event) => {
+                  if (suggestionsOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                    event.preventDefault();
+                    setHighlight((at) => stepSuggestion(at, event.key === "ArrowDown" ? 1 : -1, suggestions.length));
+                    return;
+                  }
+                  const row = suggestionsOpen && highlight >= 0 ? suggestions[highlight] : undefined;
+                  if (event.key === "Enter" && row) {
+                    event.preventDefault();
+                    pick(row);
+                    return;
+                  }
+                  if (event.key === "Escape" && suggestionsOpen) {
+                    // The first Esc closes the suggestions; the next puts the page's address back.
+                    event.stopPropagation();
+                    setSuggesting(false);
+                    setHighlight(-1);
+                    return;
+                  }
+                  if (event.key === "Escape" && (url || typed !== null)) {
+                    event.stopPropagation();
+                    setTyped(null);
+                    // Back to the page, its path showing again.
+                    if (url) (field.current?.blur(), keyboardToPage());
+                  }
+                }}
+                className={cx(
+                  "browser-address-field h-full min-w-0 bg-transparent px-2 text-label outline-none placeholder:text-muted-foreground",
+                  // At rest it lies unseen over the path, so a click or Tab there opens it.
+                  resting ? "absolute inset-0 w-full cursor-default opacity-0" : "flex-1",
+                  focused ? "text-start" : "text-center",
+                )}
+              />
+              {made && <span className="relative z-10 flex shrink-0"><BrowserAutofillButton id={id} url={url} active={active} onBeforeSettings={peek?.onLeave} /></span>}
+              {outside && (url || typed !== null) && (
+                <TooltipIconButton
+                  tooltip="Open in external browser"
+                  size="icon-md"
+                  className={cx("relative z-10 shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100")}
+                  // Typing goes on after the click.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => window.brigadier?.openLink(outside)}
+                >
+                  <ArrowUpRight />
+                </TooltipIconButton>
+              )}
+            </div>
+            <AddressSuggestions
+              anchor={address}
+              rows={suggestions}
+              open={suggestionsOpen}
+              highlight={highlight}
+              onPick={pick}
+              onHighlight={setHighlight}
+              onClose={() => setSuggesting(false)}
+            />
+            {/* Only over its own tab: a question waits, unanswered, while another tab is in front. */}
+            <PermissionPrompt id={id} asking={active ? page?.asking : null} anchor={address} />
+            <OsRefusedNotice id={id} refused={active && page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
+          </form>
+        </PathBar>
+        {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
+        {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
+        {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
+        <PageBanners id={id} onReload={() => (ready ? act("reload") : openAt(page?.url || initialUrl || "about:blank"))} />
+        <PrAccessBanner id={id} owner={owner} {...(peek && { peek: true, account: peek.account, currentProfile: tab.profile, onSwitchProfile: peek.onSwitchProfile, onBeforeImport: peek.onLeave })} />
+        <BrowserPickBar id={id} owner={owner} />
+        <BrowserDeviceBar id={id} />
+      </div>
       <PickLayer id={id} owner={owner} area={area} active={active} />
       <BrowserDevFrame id={id} active={active}>
-        <div ref={area} data-slot="browser-page" className="browser-device flex min-h-0 w-full flex-1">
+        <div ref={area} data-slot="browser-page" className={cx("browser-device flex min-h-0 w-full flex-1", peek && "relative data-width:outline-1000 data-width:outline-popover")}>
           {active && made && <SavePrompt tab={id} anchor={area} />}
           {active && made && <PasskeyPrompt tab={id} anchor={area} />}
-          {!made &&
-            (children ?? (
-              <div className="m-auto p-6 text-center text-sm text-muted-foreground">
-                <Globe aria-hidden className="mx-auto mb-3 size-6" />
-                <p className="font-medium text-foreground">Start browsing</p>
-                <p className="mt-1">Enter a URL to open a page</p>
-              </div>
-            ))}
+          {peek && children}
+          {!peek && !made && (children ?? <StartBrowsing />)}
         </div>
       </BrowserDevFrame>
     </div>
