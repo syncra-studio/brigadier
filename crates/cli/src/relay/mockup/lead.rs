@@ -2,7 +2,7 @@
 
 use super::cmd::Args;
 use super::{designers, live};
-use brigadier_core::board::{self, Board};
+use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use std::path::Path;
@@ -130,30 +130,69 @@ pub(super) fn add(
     Ok(format!("{frame} · {name} is being drawn on the board."))
 }
 
-/// The lead's `drop <frame>`: the direction, its designer and its comments leave the board.
-pub(super) fn drop_frame(data: &Path, owner: &str, frame: Option<&str>) -> Result<String, String> {
-    let named = frame.ok_or("Name the frame: `brigadier mockup drop <frame>`.")?;
+/// The lead's `drop <frame>…` or `drop stopped`: those directions, or every one stopped or failed,
+/// leave the board with their agents, comments and pages. All of them, or none.
+pub(super) fn drop_frames(data: &Path, owner: &str, named: &[&str]) -> Result<String, String> {
+    if named.is_empty() {
+        return Err("Name the frames: `brigadier mockup drop <frame> [<frame>…]`, or `brigadier mockup drop stopped` for every direction stopped or failed.".into());
+    }
     let dir = core::session_dir(data, owner);
-    let (_, (frame, name, gone)) = board::update(&dir, |b| {
-        let frame = super::cmd::frame_id(b, named)?;
-        let f = b.frame(&frame).ok_or("That frame is gone.")?;
-        if f.kind != "direction" || b.picked.as_ref() == Some(&frame) {
-            return Err("Only a direction that isn't picked is dropped.".into());
+    let (_, (dropped, gone)) = board::update(&dir, |b| {
+        let open = |f: &Frame| f.kind == "direction" && b.picked.as_ref() != Some(&f.id);
+        let dropped: Vec<Frame> = if named == ["stopped"] {
+            (b.frames.iter())
+                .filter(|f| open(f) && matches!(f.state.as_str(), "stopped" | "failed"))
+                .cloned()
+                .collect()
+        } else {
+            let ids = (named.iter())
+                .map(|n| super::cmd::frame_id(b, n))
+                .collect::<Result<Vec<_>, _>>()?;
+            (b.frames.iter()).filter(|f| ids.contains(&f.id)).cloned().collect()
+        };
+        if dropped.is_empty() {
+            return Err("No direction is stopped or failed: nothing was dropped.".into());
         }
-        let name = f.name.clone();
+        if let Some(f) = dropped.iter().find(|f| !open(f)) {
+            return Err(format!(
+                "Only a direction that isn't picked is dropped, and {} · {} isn't one: nothing was dropped.",
+                f.id, f.name
+            ));
+        }
+        let on = |frame: &str| dropped.iter().any(|f| f.id == frame);
         let gone: Vec<String> = (b.agents.iter())
-            .filter(|a| a.frame == frame)
+            .filter(|a| on(&a.frame))
             .map(|a| a.id.clone())
             .collect();
-        b.frames.retain(|f| f.id != frame);
-        b.agents.retain(|a| a.frame != frame);
-        b.pins.retain(|p| p.frame != frame);
+        b.frames.retain(|f| !on(&f.id));
+        b.agents.retain(|a| !on(&a.frame));
+        b.pins.retain(|p| !on(&p.frame));
         super::designed(b);
-        Ok((frame, name, gone))
+        Ok((dropped, gone))
     })?;
-    super::talk::stop(data, owner, &gone, Vec::new());
-    super::kept::forget(&dir, Some(&frame));
-    Ok(format!("Dropped {frame} · {name} from the board."))
+    stopped(data, owner, &gone);
+    for f in &dropped {
+        super::kept::forget(&dir, Some(&f.id));
+        // A new direction may take its id, and so its folder: it starts with none of its files.
+        let page = f.path.as_deref().and_then(|p| Path::new(p).parent());
+        if let Some(page) = page.filter(|p| p.ends_with(&f.id)) {
+            let _ = std::fs::remove_dir_all(page);
+        }
+    }
+    let names: Vec<String> = (dropped.iter())
+        .map(|f| format!("{} · {}", f.id, f.name))
+        .collect();
+    Ok(format!("Dropped {} from the board.", names.join(", ")))
+}
+
+/// Stops the board's agents `live` and waits till their turns have ended: new frames may take their
+/// frames' ids, and so their folders.
+fn stopped(data: &Path, owner: &str, live: &[String]) {
+    super::talk::stop(data, owner, live, Vec::new());
+    let until = Instant::now() + Duration::from_secs(20);
+    while live.iter().any(|w| super::talk::stopping(w)) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 pub(super) fn start(
@@ -189,12 +228,7 @@ pub(super) fn start(
             .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
             .map(|a| a.id.clone())
             .collect();
-        super::talk::stop(data, owner, &live, Vec::new());
-        // Ended first: the new board's frames take the same ids, and so the same folders.
-        let until = Instant::now() + Duration::from_secs(20);
-        while live.iter().any(|w| super::talk::stopping(w)) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        stopped(data, owner, &live);
     }
     let at = now_ms();
     let mut b = super::ask::new_board(owner, title, brief, level, at);

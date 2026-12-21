@@ -62,9 +62,13 @@ pub fn started(data: &Path) {
 /// Why a lead or worker isn't given a tab of a page the board already shows.
 const IN_MOCKUPS: &str = "This page is on the Mockups board, so no browser tab opened. `brigadier mockup look <frame>` gives you its picture; `brigadier mockup list` has the frames.";
 
+/// Why the board's lead isn't given a tab of any other local page while the board is on.
+const ON_BOARD: &str = "Designs are shown on the Mockups board, so no browser tab opened. Draw there: `brigadier mockup round` for new directions, `add` for one more, `tell` to change one. `brigadier mockup look <frame or local address>` gives you a page's picture. Only if the user asked for a browser tab in their own words: `brigadier browser open <address> --asked \"<three or more of their words, as written>\"`.";
+
 /// Why `me`'s `brigadier browser|show …` (`args`) opens no tab, if it doesn't: a designer or the
 /// reviewer opens none; anyone, no `browser open|navigate` of a page the board has (`board_page`),
-/// except a lead or worker the user asked in their own words (`--asked`). `show` checks its own.
+/// except a lead or worker the user asked in their own words (`--asked`). `show`, which takes no
+/// `--asked`, checks the board's own pages itself.
 pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static str> {
     let named = crate::routing::asked::without_asked(args);
     let words: Vec<&str> = named.iter().take(2).map(String::as_str).collect();
@@ -74,11 +78,15 @@ pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static 
     if crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string()) {
         return Some(NO_TABS);
     }
-    if !matches!(words[..], ["browser", "open" | "navigate"]) {
+    let show = words[0] == "show";
+    if !show && !matches!(words[..], [_, "open" | "navigate"]) {
         return None;
     }
-    let url = named[2..].iter().find(|a| a.contains("://"))?;
+    let url = named[1..].iter().find(|a| a.contains("://"))?;
     let no = board_page(data, me, url)?;
+    if show {
+        return (no == ON_BOARD).then_some(no);
+    }
     let asked = crate::routing::asked::user_asked(&core::session_dir(data, me), args);
     (no == NO_TABS || !asked).then_some(no)
 }
@@ -86,7 +94,8 @@ pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static 
 /// Why `me` gets no tab of `url`, if it doesn't: an agent of the board (its builder too, who joins
 /// by `mockup building`) gets no local page, as its work shows on the board; anyone else in the
 /// chat, none of a page a frame shows, whatever its `index.html`, query or anchor, nor the root of
-/// the board's shared server, while a direction is on it.
+/// the board's shared server, while a direction is on it; the lead, no local page at all till the
+/// board is shipped.
 pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static str> {
     let owner = crate::workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent);
     let dir = core::session_dir(data, &owner);
@@ -101,7 +110,10 @@ pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static st
         Some((port, _)) => f.kind == "direction" && port == at.0 && at.1.is_empty() && shared(),
         None => false,
     };
-    b.frames.iter().any(on).then_some(IN_MOCKUPS)
+    if b.frames.iter().any(on) {
+        return Some(IN_MOCKUPS);
+    }
+    (me == owner && b.phase != "shipped").then_some(ON_BOARD)
 }
 
 /// A local address as one page: its port and path, without `index.html`, query or anchor.
