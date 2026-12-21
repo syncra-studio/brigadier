@@ -1,5 +1,5 @@
 //! A direction's page that broke: the shared server's log watched for build errors, the frame kept
-//! at its last good picture, and its designer told once.
+//! at its last good picture, and its designer told once. The same watch lets that server go.
 
 use super::{live, setup, talk};
 use brigadier_core::board::{self, Board};
@@ -7,16 +7,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Before a build error in the server's log.
 const FAULT: &str = "[mockup error] ";
 /// The session folders whose server's log is being watched.
 static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-/// Until every feature is shipped, a build error the server logs for a direction's page goes to its
-/// frame and its designer at once: directions are drawn and changed during a build too. One watch a
-/// session: a direction or feature added later is watched already.
+/// While the shared server is up, a build error it logs for a direction's page goes to its frame and
+/// its designer at once: directions are drawn and changed during a build, and after it, too. Once
+/// every feature is built and nothing has been at work for `live::AWAKE`, nor played, it ends the
+/// server. One watch a session: a direction or feature added later is watched already.
 pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     let watched = || WATCHED.lock().unwrap_or_else(|e| e.into_inner());
     if !watched().insert(dir.into()) {
@@ -24,11 +25,21 @@ pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     }
     let mut from = fs::metadata(log).map_or(0, |m| m.len());
     let marker = format!("{}/", setup::FOLDER);
+    let mut busy = Instant::now();
     loop {
         // Asked under the lock: a feature started just now finds this watch gone, or is seen here.
         let mut dirs = watched();
-        if !board::read(dir).is_some_and(|b| b.all().any(|b| b.phase != "shipped")) {
+        let b = board::read(dir);
+        if b.as_ref().is_some_and(|b| !live::done(b)) {
+            busy = Instant::now();
+        }
+        let over = busy.elapsed() >= live::AWAKE && !live::woken(owner);
+        if b.is_none() || over {
             dirs.remove(dir);
+            drop(dirs);
+            if over {
+                live::end(dir);
+            }
             return;
         }
         drop(dirs);

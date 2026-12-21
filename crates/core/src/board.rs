@@ -1,8 +1,8 @@
 //! A session's Mockups board: the directions its designers draw as live pages, the frame built from
-//! the picked one, and the user's comments and the reviewer's findings. A session draws one or more
-//! features, each a `Board` of its own: the file's top one is the feature being worked on. Kept in
-//! `sessions/<id>/board/` (`board.json`, under `board.lock`) and pushed with the session's thread.
-//! Only Rust writes it; its shape is app/shared/mockup.ts's `Board`, field for field.
+//! the picked one, and the user's comments. A session draws one or more features, each a `Board` of
+//! its own: the file's top one is the feature being worked on. Kept in `sessions/<id>/board/`
+//! (`board.json`, under `board.lock`) and pushed with the session's thread. Only Rust writes it; its
+//! shape is app/shared/mockup.ts's `Board`, field for field.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -80,7 +80,7 @@ fn is_zero(n: &u32) -> bool {
 #[serde(default)]
 pub struct Agent {
     pub id: String,
-    /// `designer`, `builder` or `reviewer`.
+    /// `designer` or `builder`.
     pub role: String,
     pub frame: String,
     pub name: String,
@@ -101,13 +101,10 @@ pub struct Pin {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub el: Option<El>,
     pub text: String,
-    /// `comment` or `finding`.
+    /// `comment`.
     pub kind: String,
-    /// `open`, `working`, `done` or `kept`.
+    /// `open`, `working` or `done`.
     pub state: String,
-    /// The lead's fix message id when no builder took it; cleared once resolved, stopped or ended.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fix: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -119,7 +116,7 @@ pub struct Board {
     pub id: u32,
     pub session: String,
     pub title: String,
-    /// `designing`, `designed`, `building`, `reviewing`, `reviewed` or `shipped`.
+    /// `designing`, `designed`, `building` or `built`.
     pub phase: String,
     pub level: u8,
     pub frames: Vec<Frame>,
@@ -128,8 +125,6 @@ pub struct Board {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<String>,
     pub started_at: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ended_at: Option<u64>,
     /// The lead's brief, which each designer starts from and a retry starts from again, but in a
     /// round with a brief of its own.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -348,13 +343,6 @@ impl Board {
         });
     }
 
-    /// Findings on the build: how many, fixed and kept, for the thread card's last line.
-    pub fn tally(&self) -> (usize, usize, usize) {
-        let found = self.pins.iter().filter(|p| p.kind == "finding");
-        let count = |s: &str| found.clone().filter(|p| p.state == s).count();
-        (found.clone().count(), count("done"), count("kept"))
-    }
-
     /// The board as an agent reads it: each feature, oldest first, saying which one is worked on
     /// where there are several.
     pub fn listing(&self) -> String {
@@ -418,7 +406,24 @@ pub fn path(session: &Path) -> PathBuf {
 
 /// The board of session folder `session`, or None when it has none.
 pub fn read(session: &Path) -> Option<Board> {
-    serde_json::from_slice(&fs::read(path(session)).ok()?).ok()
+    let mut board: Board = serde_json::from_slice(&fs::read(path(session)).ok()?).ok()?;
+    board.each(unreviewed);
+    Some(board)
+}
+
+/// A board saved while builds were reviewed opens as built: no reviewer, none of its findings, and
+/// a builder that was only fixing those is done.
+fn unreviewed(b: &mut Board) {
+    if matches!(b.phase.as_str(), "reviewing" | "reviewed" | "shipped") {
+        b.phase = "built".into();
+        let fixing =
+            |a: &Agent| a.role == "builder" && matches!(a.state.as_str(), "working" | "waiting");
+        for a in b.agents.iter_mut().filter(|a| fixing(a)) {
+            (a.state, a.line) = ("idle".into(), "Built".into());
+        }
+    }
+    b.agents.retain(|a| a.role != "reviewer");
+    b.pins.retain(|p| p.kind != "finding");
 }
 
 pub fn write(session: &Path, board: &Board) -> io::Result<()> {

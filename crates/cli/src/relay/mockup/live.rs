@@ -26,8 +26,8 @@ static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new()
 
 /// When Play last had a session's page server up (`wake`).
 static WOKEN: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
-/// How long a finished board's server stays up after that.
-const AWAKE: Duration = Duration::from_secs(60 * 60);
+/// How long a server stays up after that, and the shared one once every feature is built.
+pub(super) const AWAKE: Duration = Duration::from_secs(60 * 60);
 
 /// A Vite app in the lead's tree: its root and its fixtures folder, which one server serves.
 pub(super) struct Shared {
@@ -353,6 +353,15 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
     });
 }
 
+/// Whether every feature is built and nothing on the board is at work: its live pages can go.
+pub(super) fn done(b: &Board) -> bool {
+    b.all().all(|b| {
+        b.phase == "built"
+            && !(b.agents.iter()).any(|a| matches!(a.state.as_str(), "working" | "waiting"))
+            && !b.frames.iter().any(|f| f.state == "drawing")
+    })
+}
+
 /// Whether Play had session `id`'s page server up lately: its board done, it still isn't ended.
 pub(crate) fn woken(id: &str) -> bool {
     let woken = WOKEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -400,7 +409,7 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
         false => (SERVER, &s.fixtures),
     };
     let home = core::session_dir(data, who);
-    let (base, _) = up(&home, name, (&s.cwd, &s.root, watched))
+    let (base, log) = up(&home, name, (&s.cwd, &s.root, watched))
         .map_err(|_| "This page's dev server didn't answer.")?;
     if base != was {
         let at = now_ms();
@@ -413,18 +422,10 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
             Ok(())
         })?;
     }
-    // A finished builder's servers are ended by its daemon's pass; the lead has none.
-    let done = |b: &Board| b.all().all(|b| b.phase == "shipped");
-    if !built && done(&b) {
-        let owner = owner.to_string();
-        std::thread::spawn(move || {
-            while woken(&owner) {
-                std::thread::sleep(Duration::from_secs(60));
-            }
-            if board::read(&dir).is_some_and(|b| done(&b)) {
-                end(&dir);
-            }
-        });
+    // A finished builder's servers are ended by its daemon's pass; the lead's by its watch.
+    if let Some(log) = log.filter(|_| !built) {
+        let (data, owner) = (data.to_path_buf(), owner.to_string());
+        std::thread::spawn(move || watch(&data, &dir, &owner, &log));
     }
     Ok(())
 }

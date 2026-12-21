@@ -3,7 +3,7 @@
 // on the computer; no live canvas, cursors or element picking here.
 import { useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { agentOf, agentState, featureId, features, FRAME_STATE, frameName, frameTag, header, pinState, statusWords } from "../../../app/shared/board";
+import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, pinState, statusWords } from "../../../app/shared/board";
 import { boardStatus, type Board } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
@@ -21,7 +21,7 @@ const RECONNECTING = "Reconnecting to your computer…";
 
 function Frames({ board }: { board: Board }) {
   const [width, setWidth] = useState(0);
-  // The built page first once there is one: it's what the review is about.
+  // The built page first once there is one.
   const start = Math.max(0, board.frames.findIndex((f) => f.kind === "built"));
   const [at, setAt] = useState(start);
   const pictures = board.frames.map(pictureOf);
@@ -75,9 +75,8 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
     );
   }
 
-  const [state, count] = header(board);
   return (
-    <Sheet title={board.title || TAB_NAMES.mockups} description={connected ? [state, count].filter(Boolean).join(" · ") : RECONNECTING} onClose={onClose}>
+    <Sheet title={board.title || TAB_NAMES.mockups} description={connected ? statusWords(boardStatus(board)) : RECONNECTING} onClose={onClose}>
       {all.length > 1 && (
         <Card>
           {all.map((each) => (
@@ -116,7 +115,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
       {board.pins.length > 0 && (
         <Card>
           {board.pins.map((p) => (
-            <Line key={p.n} icon={<View style={[s.pin, { backgroundColor: p.kind === "finding" ? groupColor(agentOf(board, p.frame)?.color) : color.mockupPin }]}><Text style={s.pinN}>{p.n}</Text></View>} end={<Text style={st.note}>{pinState(p) ?? "Open"}</Text>}>
+            <Line key={p.n} icon={<View style={[s.pin, { backgroundColor: color.mockupPin }]}><Text style={s.pinN}>{p.n}</Text></View>} end={<Text style={st.note}>{pinState(p)}</Text>}>
               <View style={s.fill}>
                 <Text style={st.body}>{p.text}</Text>
                 <Text style={st.note} numberOfLines={1}>{[frameName(board, p.frame), p.el?.name].filter(Boolean).join(" · ")}</Text>
@@ -125,7 +124,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
           ))}
         </Card>
       )}
-      <Text style={[st.note, s.center]}>Ask for changes in the chat. Build, fix and ship on your computer.</Text>
+      <Text style={[st.note, s.center]}>Ask for changes in the chat. Build on your computer.</Text>
     </Sheet>
   );
 }

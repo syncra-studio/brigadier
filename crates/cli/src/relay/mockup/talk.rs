@@ -5,9 +5,7 @@ use crate::attach::book::present;
 use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Mutex;
 
 /// How a designer ends every change.
 const CHECKED: &str = "Then run `brigadier mockup look`, read the picture, fix what is off, and run `brigadier mockup done`.";
@@ -20,7 +18,7 @@ fn live(state: &str) -> bool {
 /// The live agent drawing or building frame `frame`.
 pub(super) fn live_on(b: &Board, frame: &str) -> Option<String> {
     (b.agents.iter().rev())
-        .find(|a| a.frame == frame && a.role != "reviewer" && live(&a.state))
+        .find(|a| a.frame == frame && live(&a.state))
         .map(|a| a.id.clone())
 }
 
@@ -32,19 +30,17 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
         .collect()
 }
 
-/// Direction `frame` drawn again for a change, till the board is finished: its frame drawing from now,
-/// till `done`, which wants it looked at again, or its designer's turn ends. False: no direction
-/// open to change.
+/// Direction `frame` drawn again for a change: its frame drawing from now, till `done`, which wants
+/// it looked at again, or its designer's turn ends. False: not a direction.
 pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
-    let open = b.phase != "shipped";
-    let Some(f) = (b.frame_mut(frame)).filter(|f| open && f.kind == "direction") else {
+    let Some(f) = (b.frame_mut(frame)).filter(|f| f.kind == "direction") else {
         return false;
     };
     if f.state != "drawing" {
         (f.state, f.step) = ("drawing".into(), None);
     }
     f.looked_at = None;
-    // A build or review under way goes on.
+    // A build under way goes on.
     if b.phase == "designed" {
         b.phase = "designing".into();
     }
@@ -69,13 +65,7 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let mut told: Vec<Value> = Vec::new();
     let mut fresh: Vec<String> = Vec::new();
     let heard = board::update(&dir, |b| {
-        // A finished feature's agents are done: the lead alone hears it.
-        let mut open = frames;
-        open.retain(|f| !(b.all()).any(|b| b.phase == "shipped" && b.has(f)));
-        if open.is_empty() {
-            return Err(String::new());
-        }
-        for frame in open {
+        for frame in frames {
             if told.iter().any(|t| t["frame"] == frame) {
                 continue;
             }
@@ -157,9 +147,6 @@ pub(super) fn tell(
         "From the lead, for the user: {words}\n(This comes before what you're drawing now: change your page for it at once, then draw any sections still missing. {CHECKED})"
     );
     let change = |b: &mut Board, to: &str| {
-        if b.phase == "shipped" {
-            return Err(format!("\"{}\" is finished: its agents are done.", b.title));
-        }
         let directions = |on: &dyn Fn(&Frame) -> bool| -> Vec<String> {
             (b.frames.iter())
                 .filter(|f| f.kind == "direction" && on(f))
@@ -244,10 +231,9 @@ pub(super) fn go_on(role: &str) -> String {
         "designer" => {
             "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then look at the whole page with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`."
         }
-        "builder" => {
+        _ => {
             "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`."
         }
-        _ => "Pin what is left to pin, as your brief says, then end your turn.",
     };
     format!("The user stopped you, and now asks you to go on. {what}")
 }
@@ -269,17 +255,6 @@ pub(super) fn comment(pin: &Pin) -> String {
 
 pub(super) fn retry() -> String {
     "The user asked for your page again from the start. Draw it again, announcing each section, then look at it with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`.".into()
-}
-
-pub(super) fn fix(pin: &Pin) -> String {
-    let on = pin
-        .el
-        .as_ref()
-        .map_or(String::new(), |e| format!(" ({} `{}`)", e.name, e.selector));
-    format!(
-        "Fix finding {} on the built screen{on}: {}\nOne pass: change the build so it matches the picked mockup there, then `brigadier mockup resolve {} \"<what you changed>\"`.",
-        pin.n, pin.text, pin.n
-    )
 }
 
 /// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn.
@@ -316,6 +291,13 @@ pub(super) fn steer_as(
                 if let Some(owner) = owner {
                     super::designers::unheard(&data, &owner, &wid, &words);
                 }
+            } else if let Some(owner) = owner {
+                // Its page's server, let go with a built board, back up: the user sees the change.
+                let on = |b: &Board| b.agent(&wid).is_some();
+                let b = board::read_on(&core::session_dir(&data, &owner), on);
+                if let Some(a) = b.as_ref().and_then(|b| b.agent(&wid)) {
+                    let _ = super::live::wake(&data, &owner, &a.frame);
+                }
             }
         });
     }
@@ -334,32 +316,7 @@ fn under(cid: &str, wid: &str) -> String {
     format!("{cid}-{wid}")
 }
 
-/// Lead fix messages whose `send::message` call is still in flight: `lines::pass` waits for it
-/// before judging whether the message reached the log or queue.
-static SENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-pub(super) fn begin_send(cid: &str) {
-    SENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(cid.into());
-}
-
-pub(super) fn end_send(cid: &str) {
-    SENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(cid);
-}
-
-pub(super) fn sending(cid: &str) -> bool {
-    SENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(cid)
-}
-
-/// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
+/// The owner's message to its own session, as if typed: the board's Build.
 /// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
 pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     let parts = json!({"parts": [said], "brief": brief}).to_string();
@@ -369,52 +326,5 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
         if let Err(e) = crate::send::message(&data, &args, false) {
             eprintln!("brigadierd: board message to {session}: {e}");
         }
-    });
-}
-
-/// Like `lead`, under `cid` so the board tracks that message's own turn: if sending fails or is
-/// refused, its working finding reopens at once.
-pub(super) fn lead_fix(data: &Path, session: &str, cid: &str, said: &str, brief: &str) {
-    let parts = json!({"parts": [said], "brief": brief}).to_string();
-    let (data, session, cid, said) = (
-        data.to_path_buf(),
-        session.to_string(),
-        cid.to_string(),
-        said.to_string(),
-    );
-    std::thread::spawn(move || {
-        let args = ["send", &session, &said, "--parts", &parts, "--cid", &cid].map(String::from);
-        let sent = crate::send::message(&data, &args, false);
-        let ok = sent.as_ref().is_ok_and(|v| {
-            v["ok"] == true
-                || matches!(
-                    v["result"].as_str(),
-                    Some("delivered" | "logged" | "sent" | "queued")
-                )
-        });
-        if !ok {
-            if let Err(e) = sent {
-                eprintln!("brigadierd: board message to {session}: {e}");
-            }
-            let dir = core::session_dir(&data, &session);
-            let on = |b: &Board| b.pins.iter().any(|p| p.fix.as_ref() == Some(&cid));
-            let _ = board::update_on(&dir, on, |b| {
-                let mut reopened = false;
-                for p in (b.pins.iter_mut()).filter(|p| {
-                    p.kind == "finding"
-                        && p.state == "working"
-                        && p.fix.as_deref() == Some(cid.as_str())
-                }) {
-                    (p.state, p.fix) = ("open".into(), None);
-                    reopened = true;
-                }
-                if !reopened {
-                    return Err(String::new());
-                }
-                super::build::reviewed(b);
-                Ok(())
-            });
-        }
-        end_send(&cid);
     });
 }

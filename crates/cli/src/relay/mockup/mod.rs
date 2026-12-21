@@ -1,6 +1,6 @@
 //! `brigadier mockup`: the Mockups board. Designers draw directions as live pages side by side in
-//! a tab beside the lead's chat (`sessions/<owner>/board/`); the user steers them, picks one to
-//! build, and a reviewer compares the build with it.
+//! a tab beside the lead's chat (`sessions/<owner>/board/`); the user steers them and picks one to
+//! build.
 
 mod app;
 mod ask;
@@ -31,10 +31,10 @@ pub(crate) use stop::ending;
 pub(crate) use talk::hear;
 pub use words::HELP;
 
-/// A card in the owner's thread for a feature: "live" once it starts, "review" once its reviewer does.
-fn card(data: &std::path::Path, owner: &str, feature: u32, card: &str) {
+/// A feature's one card in the owner's thread, from its start: its directions, then its build.
+fn card(data: &std::path::Path, owner: &str, feature: u32) {
     let note = serde_json::json!({"op": "note",
-        "data": {"event": "board", "card": card, "feature": (feature > 0).then_some(feature)}});
+        "data": {"event": "board", "card": "live", "feature": (feature > 0).then_some(feature)}});
     let _ = crate::owner::call(data, owner, note);
 }
 

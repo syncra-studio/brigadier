@@ -317,7 +317,7 @@ function Canvas({ active }: { active: boolean }) {
         const first = view.selection[0];
         if (first) openPlay(session, first.frame);
       } else if (e.key === "Escape") {
-        setView(session, { compare: null, draft: null });
+        setView(session, { comment: null, draft: null });
         pickEl(session, null, "drop");
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
         const key = e.key.toLowerCase();
@@ -419,7 +419,7 @@ function Canvas({ active }: { active: boolean }) {
     if (tool === "comment") {
       if (!hit) return;
       const [x, y] = hit.at;
-      setView(session, { compare: null, draft: { frame: hit.frame.id, x, y, el: null } });
+      setView(session, { comment: null, draft: { frame: hit.frame.id, x, y, el: null } });
       void chainOf(session, hit).then((chain) => {
         const el = pickSpot(chain, undefined, hit.frame.id, wider);
         const draft = viewOf(session).draft;
@@ -428,7 +428,7 @@ function Canvas({ active }: { active: boolean }) {
       return;
     }
     if (!hit) {
-      setView(session, { compare: null });
+      setView(session, { comment: null });
       pickEl(session, null, "drop");
       return;
     }

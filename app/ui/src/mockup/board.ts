@@ -1,5 +1,5 @@
 // The session's mockup board as Rust pushes it (`board` on each thread snapshot and change), and what only the canvas
-// holds: its tool, the picks, play, the open comparison and a comment being written.
+// holds: its tool, the picks, play, the open comment and one being written.
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 import { featureId, features } from "../../../shared/board";
@@ -19,13 +19,13 @@ export type View = {
   /** Lit from outside the canvas: a chip, a row, a named thing in a reply. */
   hover: Chip | null;
   play: { frame: string; device: Device } | null;
-  /** The finding whose comparison is open. */
-  compare: number | null;
+  /** The comment pin that's open. */
+  comment: number | null;
   /** The minichat's mode, size and place on the canvas; kept per session. */
   minichat: Minichat;
   /** The lead's newest reply seen open: the logo and the bar count the ones after it; null until there's one to count from. */
   seenReply: string | null;
-  /** The board came to wait on the user (ready, or findings to decide) since its tab was last in front. */
+  /** The board came to wait on the user (ready or stopped) since its tab was last in front. */
   unseen: boolean;
   /** A comment pin placed and being written. */
   draft: { frame: string; x: number; y: number; el: Chip | null } | null;
@@ -81,7 +81,7 @@ const fresh = (session: string): View => ({
   selection: [],
   hover: null,
   play: null,
-  compare: null,
+  comment: null,
   minichat: keptMinichat(session),
   seenReply: null,
   unseen: false,

@@ -261,8 +261,8 @@ as live pages; a brand new look can be plain HTML or images. A broken or blank p
   agent, routing into an open question card's **Other** field without dropping standing answers), and use
   **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and Svelte component &
   `file:line` detection) when refining the built UI.
-- Mockup reviews run in a normal agent browser tab with its live cursor and take-over, and close when done
-  unless you take the tab over.
+- The agent that builds your pick compares its screen with the mockup and fixes what differs before it finishes.
+  Comment on the Built page to ask for more.
 - Everyday UI changes skip mockups completely: build on a branch, preview live in the Browser tab or
   Simulator, and let standard Adversarial Review verify the diff.
 - Compare, view live HTML or stills, and build from iPhone too.

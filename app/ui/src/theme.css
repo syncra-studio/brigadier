@@ -4961,19 +4961,8 @@
   animation: pin-drop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   transition: background 250ms;
 }
-/* A finding's pin, and its number in the thread's review card. */
-.review-pin {
-  background: var(--color-group-purple);
-}
 .pin-done {
   background: var(--color-success);
-}
-.pin-kept {
-  background: var(--color-fill);
-  color: var(--color-faint-foreground);
-}
-.pin-working {
-  animation: board-breathe 1.2s ease-in-out infinite;
 }
 @keyframes pin-drop {
   from {
@@ -4998,34 +4987,6 @@
   left: auto;
   right: 32px;
 }
-.compare-pop {
-  width: 360px;
-  box-shadow: var(--shadow-mockup-control);
-}
-/* One side of a comparison: the page's thing, cropped and scaled to fit. */
-.compare-crop {
-  position: relative;
-  overflow: hidden;
-  height: attr(data-h px, 80px);
-  --pw: attr(data-pw px, 1280px);
-  --ph: attr(data-ph px, 900px);
-  --k: attr(data-k type(<number>), 1);
-  --x: attr(data-x px, 0px);
-  --y: attr(data-y px, 0px);
-  & > * {
-    position: absolute;
-    top: 0;
-    inset-inline-start: 0;
-    border: 0;
-    pointer-events: none;
-    transform-origin: 0 0;
-    width: var(--pw);
-    height: var(--ph);
-    max-width: none;
-    transform: scale(var(--k)) translate(var(--x), var(--y));
-  }
-}
-
 /* Chrome over the canvas */
 .canvas-chrome {
   position: absolute;

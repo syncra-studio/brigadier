@@ -30,7 +30,7 @@ export function FeaturePill() {
         <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuRadioGroup value={String(featureId(shown))} onValueChange={(id) => setView(session, { feature: Number(id), play: null, draft: null, compare: null })}>
+        <DropdownMenuRadioGroup value={String(featureId(shown))} onValueChange={(id) => setView(session, { feature: Number(id), play: null, draft: null, comment: null })}>
           {all.map((each) => (
             <DropdownMenuRadioItem key={featureId(each)} value={String(featureId(each))}>
               <span className="min-w-0 flex-1 truncate">{each.title}</span>

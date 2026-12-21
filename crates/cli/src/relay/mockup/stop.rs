@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A page whole
-/// before goes back to that, ready; one mid-draw keeps what it drew, with Continue; a finding being
-/// fixed is open again. Adds the agents stopped and the pages to put back. `only`: that one agent.
+/// before goes back to that, ready; one mid-draw keeps what it drew, with Continue. Adds the agents
+/// stopped and the pages to put back. `only`: that one agent.
 pub(super) fn mark(
     b: &mut Board,
     only: Option<&str>,
@@ -41,13 +41,7 @@ pub(super) fn mark(
             back.push(f.id.clone());
         }
     }
-    for p in
-        (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working" && its(&p.frame))
-    {
-        (p.state, p.fix) = ("open".into(), None);
-    }
     super::designed(b);
-    super::build::reviewed(b);
     stopped.extend(live);
 }
 

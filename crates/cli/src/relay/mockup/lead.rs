@@ -41,13 +41,12 @@ fn called(b: &Board, name: &str) -> bool {
     b.title.to_lowercase() == name.to_lowercase() || name.parse() == Ok(b.id)
 }
 
-/// The number of `--feature`'s feature, an unfinished one first; None without it.
+/// The number of `--feature`'s feature; None without it.
 pub(super) fn feature(b: &Board, a: &Args) -> Result<Option<u32>, String> {
     let Some(name) = a.value("--feature").map(str::trim) else {
         return Ok(None);
     };
-    let of = |open: bool| (b.all()).find(|b| called(b, name) && (!open || b.phase != "shipped"));
-    let found = of(true).or_else(|| of(false)).ok_or_else(|| {
+    let found = b.all().find(|b| called(b, name)).ok_or_else(|| {
         let titles: Vec<String> = b.all().map(|b| format!("\"{}\"", b.title)).collect();
         format!(
             "No feature \"{name}\". This chat has {}.",
@@ -58,20 +57,13 @@ pub(super) fn feature(b: &Board, a: &Args) -> Result<Option<u32>, String> {
 }
 
 /// Puts `--feature`'s feature on top, which makes it the one worked on: as it is without it.
-/// Directions are drawn till its review is finished; a build or review under way goes on.
+/// Directions are drawn in any phase; a build under way goes on.
 fn open(b: &mut Board, a: &Args) -> Result<(), String> {
     if let Some(id) = feature(b, a)? {
         b.bring(|b| b.id == id);
     }
-    match b.phase.as_str() {
-        "shipped" => {
-            return Err(format!(
-                "The review of \"{}\" is finished: it's closed. Name another feature with --feature, or `brigadier mockup start` a new one.",
-                b.title
-            ));
-        }
-        "designed" => b.phase = "designing".into(),
-        _ => {}
+    if b.phase == "designed" {
+        b.phase = "designing".into();
     }
     Ok(())
 }
@@ -270,7 +262,7 @@ pub(super) fn start(
     }
     let dir = core::session_dir(data, owner);
     let old = board::read(&dir);
-    let same = |b: &&Board| b.phase != "shipped" && called(b, title);
+    let same = |b: &&Board| called(b, title);
     let replaced = match &old {
         // `--feature`'s, else the one of this title, else the one worked on.
         Some(b) if a.has("--replace") => {
@@ -315,7 +307,7 @@ pub(super) fn start(
         data,
         &["tabs", owner, "open", &tab, "mockups", "--behind"].map(String::from),
     );
-    super::card(data, owner, b.id, "live");
+    super::card(data, owner, b.id);
     live::open(data, owner);
     let beside = match b.more.len() {
         0 => "",

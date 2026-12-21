@@ -35,15 +35,14 @@ pub(crate) fn off(data: &Path) {
     }
 }
 
-/// At the daemon's start: each unfinished board's page error watch, gone with the last daemon,
-/// back on its server's log while that server still answers.
+/// At the daemon's start: each board's watch over its shared server, gone with the last daemon, back
+/// on that server's log while it still answers.
 pub fn started(data: &Path) {
     let data = data.to_path_buf();
     std::thread::spawn(move || {
         for owner in core::sessions(&data) {
             let dir = core::session_dir(&data, &owner);
-            let Some(b) = board::read(&dir).filter(|b| b.all().any(|b| b.phase != "shipped"))
-            else {
+            let Some(b) = board::read(&dir) else {
                 continue;
             };
             let up = (b.all().flat_map(|b| &b.frames)).any(|f| {
@@ -66,8 +65,8 @@ const IN_MOCKUPS: &str = "This page is on the Mockups board, so no browser tab o
 /// Why the board's lead isn't given a tab of any other local page while the board is on.
 const ON_BOARD: &str = "Designs are shown on the Mockups board, so no browser tab opened. Draw there: `brigadier mockup round` for new directions of the same screen, `add` for one more, `tell` to change one, `start` for a different screen or request. `brigadier mockup look <frame or local address>` gives you a page's picture. Only if the user asked for a browser tab in their own words: `brigadier browser open <address> --asked \"<three or more of their words, as written>\"`.";
 
-/// Why `me`'s `brigadier browser|show …` (`args`) opens no tab, if it doesn't: a designer or the
-/// reviewer opens none; anyone, no `browser open|navigate` of a page the board has (`board_page`),
+/// Why `me`'s `brigadier browser|show …` (`args`) opens no tab, if it doesn't: a designer
+/// opens none; anyone, no `browser open|navigate` of a page the board has (`board_page`),
 /// except a lead or worker the user asked in their own words (`--asked`). `show`, which takes no
 /// `--asked`, checks the board's own pages itself.
 pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static str> {
@@ -96,7 +95,7 @@ pub(crate) fn no_tab(data: &Path, me: &str, args: &[String]) -> Option<&'static 
 /// by `mockup building`) gets no local page, as its work shows on the board; anyone else in the
 /// chat, none of a page a frame shows, whatever its `index.html`, query or anchor, nor the root of
 /// the board's shared server, while a direction is on it; the lead, no local page at all till the
-/// feature it works on is shipped.
+/// feature it works on is built.
 pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static str> {
     let owner = crate::workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent);
     let dir = core::session_dir(data, &owner);
@@ -114,7 +113,7 @@ pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static st
     if b.all().flat_map(|b| &b.frames).any(on) {
         return Some(IN_MOCKUPS);
     }
-    (me == owner && b.phase != "shipped").then_some(ON_BOARD)
+    (me == owner && b.phase != "built").then_some(ON_BOARD)
 }
 
 /// A local address as one page: its port and path, without `index.html`, query or anchor.

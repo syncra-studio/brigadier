@@ -1,5 +1,5 @@
-// The board: one canvas per session where designers draw directions as live pages, the user points and comments, one
-// direction is built, and a reviewer pins what the build got wrong. Rust owns it and pushes it with the session's thread.
+// The board: one canvas per session where designers draw directions as live pages, the user points and comments, and
+// one direction is built. Rust owns it and pushes it with the session's thread.
 
 /** How far a frame strays from the project's own design: 0 its components only, 1 those plus new pieces in its style, 2 a new look. */
 export type BoardLevel = 0 | 1 | 2;
@@ -46,7 +46,7 @@ export type BoardFrame = {
 export type BoardAgent = {
   /** Its worker id. */
   id: string;
-  role: "designer" | "builder" | "reviewer";
+  role: "designer" | "builder";
   frame: string;
   /** Its cursor label: the name, then the model it runs on. */
   name: string;
@@ -59,7 +59,7 @@ export type BoardAgent = {
   line: string;
 };
 
-/** A numbered pin at a point of a frame's page (CSS pixels from its top left): the user's comment, or a reviewer's finding. */
+/** A numbered pin at a point of a frame's page (CSS pixels from its top left): the user's comment. */
 export type BoardPin = {
   n: number;
   frame: string;
@@ -67,8 +67,8 @@ export type BoardPin = {
   y: number;
   el?: BoardEl | null;
   text: string;
-  kind: "comment" | "finding";
-  state: "open" | "working" | "done" | "kept";
+  kind: "comment";
+  state: "open" | "done";
 };
 
 /** What's typed in the minichat: words, and elements in place among them. */
@@ -80,7 +80,7 @@ export type Board = {
   /** The feature's number in its session; absent on a board from before features. */
   id?: number;
   title: string;
-  phase: "designing" | "designed" | "building" | "reviewing" | "reviewed" | "shipped";
+  phase: "designing" | "designed" | "building" | "built";
   /** The Experiment level the next request is drawn at. */
   level: BoardLevel;
   frames: BoardFrame[];
@@ -89,7 +89,6 @@ export type Board = {
   /** The direction picked to build. */
   picked?: string | null;
   startedAt: number;
-  endedAt?: number | null;
   /** The thread row of its card, to go back to it. */
   n?: number;
   more?: Board[];
@@ -99,29 +98,24 @@ export type Board = {
 export type BoardAsk =
   | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string }
   | { verb: "build"; frame: string }
-  | { verb: "fix"; n: number }
-  | { verb: "keep"; n: number }
   | { verb: "retry"; frame: string }
   | { verb: "wake"; frame: string }
   | { verb: "stop" }
-  | { verb: "continue"; frame: string }
-  | { verb: "ship"; feature: number };
+  | { verb: "continue"; frame: string };
 
-/** Where the whole board stands, the one status every place shows: read from its frames, its build and its review. */
+/** Where the whole board stands, the one status every place shows: read from its frames and its build. */
 export type BoardStatus =
   | { phase: "drawing"; ready: number; of: number }
   | { phase: "building"; name: string }
-  | { phase: "reviewing" }
   | { phase: "waiting"; line: string }
-  | { phase: "deciding"; open: number }
   | { phase: "ready" }
   | { phase: "stopped"; failed: boolean; count?: string }
-  | { phase: "finished" };
+  | { phase: "built"; name: string };
 
 /** At work: the tab spins and the board's row can be stopped. */
-export const statusWorks = (status: BoardStatus) => status.phase === "drawing" || status.phase === "building" || status.phase === "reviewing";
-/** Waiting on the user: a pick, findings to decide, or Finish review. */
-export const statusWaits = (status: BoardStatus) => status.phase === "ready" || status.phase === "deciding" || status.phase === "stopped";
+export const statusWorks = (status: BoardStatus) => status.phase === "drawing" || status.phase === "building";
+/** Waiting on the user: a pick, or work that stopped. */
+export const statusWaits = (status: BoardStatus) => status.phase === "ready" || status.phase === "stopped";
 
 /** A stopped direction drawn far enough to play and build. */
 export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);
@@ -134,30 +128,22 @@ export function readyCount(dirs: BoardFrame[]): string {
 }
 
 export function boardStatus(board: Board): BoardStatus {
-  if (board.phase === "shipped") return { phase: "finished" };
-  const latest = (role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
   // Held at a usage limit, nothing else at work: waiting, not drawing or building.
   const waits = (...of: (BoardAgent | undefined)[]) => {
     const held = of.find((a) => a?.state === "waiting");
     return held && !of.some((a) => a?.state === "working") ? ({ phase: "waiting", line: held.line } as const) : null;
   };
-  if (!board.picked) {
-    const dirs = board.frames.filter((f) => f.kind === "direction");
-    const ready = dirs.filter((f) => f.state === "ready").length;
-    if (dirs.some((f) => f.state === "drawing")) return waits(...board.agents.filter((a) => a.role === "designer")) ?? { phase: "drawing", ready, of: dirs.length };
-    return ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) };
-  }
+  const dirs = board.frames.filter((f) => f.kind === "direction");
+  const ready = dirs.filter((f) => f.state === "ready").length;
+  const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length } as const)) : null);
+  if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) });
+  const name = board.frames.find((f) => f.id === board.picked)?.name ?? "";
   const built = board.frames.findLast((f) => f.kind === "built");
-  const builder = latest("builder");
-  const findings = board.pins.filter((p) => p.kind === "finding");
-  const held = waits(builder, latest("reviewer"));
+  const builder = board.agents.findLast((a) => a.role === "builder");
+  const held = waits(builder);
   if (held) return held;
-  // A finding being fixed is the build at work again.
-  if (!built || built.state === "drawing" || builder?.state === "working" || findings.some((p) => p.state === "working"))
-    return { phase: "building", name: board.frames.find((f) => f.id === board.picked)?.name ?? "" };
+  if (!built || built.state === "drawing" || builder?.state === "working") return { phase: "building", name };
   if (built.state !== "ready") return { phase: "stopped", failed: built.state === "failed" };
-  const reviewer = latest("reviewer");
-  if (reviewer?.state === "working" || (board.phase === "reviewing" && !reviewer)) return { phase: "reviewing" };
-  const open = findings.filter((p) => p.state === "open").length;
-  return open ? { phase: "deciding", open } : { phase: "ready" };
+  // More directions can be drawn after the build.
+  return drawing() ?? { phase: "built", name };
 }

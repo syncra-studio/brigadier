@@ -12,14 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Flags that take a value.
-const VALUES: [&str; 6] = [
-    "--title",
-    "--direction",
-    "--level",
-    "--feature",
-    "--el",
-    "--dir",
-];
+const VALUES: [&str; 5] = ["--title", "--direction", "--level", "--feature", "--dir"];
 pub(super) const NONE: &str = "This chat has no Mockups board.";
 const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. Then announce each with `brigadier mockup section \"<section>\"` and build just it.";
 const UNSEEN: &str = "You haven't looked at your page since you last changed it. Run `brigadier mockup look` and read the picture it saves as a strict reviewer: layout, alignment, spacing, contrast, clipped or missing text, and components that don't look like the project's own. Fix every flaw, then run `brigadier mockup done`.";
@@ -126,11 +119,10 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         },
         "building" => super::build::building(data, &owner, me, rest),
         "built" => super::build::built(data, &owner, me, rest),
-        "finding" => super::build::finding(&dir, me, rest, a.value("--el")),
         "plan" => plan(data, &dir, me, &a.words[1..]),
         "section" => section(data, &owner, me, rest),
         "page" => page(data, &owner, me, rest),
-        "look" => look(&dir, me, rest),
+        "look" => look(data, &dir, me, rest),
         "done" => finish(data, &owner, me),
         "resolve" => resolve(data, &owner, me, rest, a.words.get(2).copied()),
         other => Err(format!(
@@ -285,7 +277,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
 }
 
 /// A frame's picture, or a localhost page's, as the user sees it: its file, to read.
-fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
+fn look(data: &Path, dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     let b = my_board(dir, me)?;
     // The lead, with no frame of its own, names one.
     let own = match (mine(&b, me), what) {
@@ -308,6 +300,9 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     };
     let (url, mobile, name) = match &fid {
         Some(id) => {
+            // Its server, let go with a built board, back for the look.
+            let _ = live::wake(data, &b.session, id);
+            let b = my_board(dir, me)?;
             let f = b.find_frame(id).ok_or("That frame is gone.")?;
             (f.url.clone(), f.w < 600.0, f.id.clone())
         }
@@ -413,7 +408,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     ))
 }
 
-/// A frame's picture kept as the session's attachment, for the phone and the reviewer: its address and file.
+/// A frame's picture kept as the session's attachment, for the phone: its address and file.
 pub(super) fn keep(
     dir: &Path,
     owner: &str,
@@ -445,7 +440,7 @@ fn resolve(
         .filter(|w| !w.is_empty())
         .ok_or("Say what you changed.")?;
     let dir = core::session_dir(data, owner);
-    // The lead too: a finding it was sent to fix, its builder gone.
+    // The lead too: a comment it was sent, its builder gone.
     let on = |b: &Board| b.pins.iter().any(|p| p.n == n);
     let (b, said) = board::update_on(&dir, on, |b| {
         if me != owner {
@@ -456,25 +451,20 @@ fn resolve(
             .iter_mut()
             .find(|p| p.n == n)
             .ok_or_else(|| format!("No pin {n}."))?;
-        (pin.state, pin.fix) = ("done".into(), None);
-        let kind = if pin.kind == "finding" {
-            "Finding"
-        } else {
-            "Comment"
-        };
-        // Its last fix settles the builder at once, before its turn ends.
-        let fixing = (b.pins.iter()).any(|p| p.kind == "finding" && p.state == "working");
+        pin.state = "done".into();
+        let frame = pin.frame.clone();
+        // Its last comment settles the builder at once, before its turn ends.
+        let more = (b.pins.iter()).any(|p| p.frame == frame && p.state == "open");
         if let Some(a) = b.agent_mut(me) {
-            a.line = format!("Resolved {} {n}", kind.to_lowercase());
-            if a.role == "builder" && !fixing {
+            a.line = format!("Resolved comment {n}");
+            if a.role == "builder" && !more {
                 a.state = "idle".into();
             }
         }
-        super::build::reviewed(b);
-        Ok(format!("{kind} {n} is marked done on the board."))
+        Ok(format!("Comment {n} is marked done on the board."))
     })?;
-    // A fixed finding changed the build: the Built frame's picture shows it now.
-    let built = (b.pins.iter().find(|p| p.n == n && p.kind == "finding"))
+    // It changed the build: the Built frame's picture shows it now.
+    let built = (b.pins.iter().find(|p| p.n == n))
         .and_then(|p| b.frame(&p.frame))
         .filter(|f| f.kind == "built" && !f.url.is_empty());
     if let Some(f) = built

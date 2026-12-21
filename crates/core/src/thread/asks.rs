@@ -88,11 +88,11 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // The old mockup sets' notes, which the Mockups board replaced, and what one of the board's
-        // agents "said" as it simply ended, which the board shows: only its failures stay. The
-        // board's card is drawn from the board itself ("live" or "review"), one review a feature.
+        // The old mockup sets' notes and "review" cards, which the board's one card a feature
+        // replaced, and what its agents "said" as they simply ended: only their failures stay.
         let said = item["event"] == "board" && item["card"] == "said";
-        if item["event"] == "mockup" || (said && item["error"] != true) || self.reviewed(item) {
+        let old = item["event"] == "mockup" || item["card"] == "review";
+        if old || (said && item["error"] != true) {
             return;
         }
         if item["event"] == "board" {

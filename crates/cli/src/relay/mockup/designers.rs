@@ -73,7 +73,7 @@ pub(super) fn start(
             let Some(f) = b.frame(frame) else {
                 return Err(String::new());
             };
-            if b.phase == "shipped" || f.state != "drawing" {
+            if f.state != "drawing" {
                 return Err(f.step.clone().unwrap_or_default());
             }
             if talk::live_on(b, frame).is_some() {
@@ -318,28 +318,16 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             {
                 a.line = "Ready".into();
             }
-            // A builder that ended without `built` or `resolve`: its Built frame and the findings it
-            // was fixing settle, for the user to act on.
-            if role == "builder" {
-                if let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
-                    let state = if how == "stopped" {
-                        "stopped"
-                    } else {
-                        "failed"
-                    };
-                    (f.state, f.step) = (state.into(), None);
-                }
-                for p in (b.pins.iter_mut()).filter(|p| {
-                    p.frame == frame
-                        && p.kind == "finding"
-                        && p.state == "working"
-                        && p.fix.is_none()
-                }) {
-                    p.state = "open".into();
-                }
-            }
-            if matches!(role.as_str(), "reviewer" | "builder") && b.phase == "reviewing" {
-                super::build::reviewed(b);
+            // A builder that ended without `built`: its Built frame settles, for the user to act on.
+            if role == "builder"
+                && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
+            {
+                let state = if how == "stopped" {
+                    "stopped"
+                } else {
+                    "failed"
+                };
+                (f.state, f.step) = (state.into(), None);
             }
             super::designed(b);
             Ok(back)

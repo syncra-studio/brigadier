@@ -40,8 +40,6 @@ enum Then {
     Nothing,
     /// The user's click as the thread shows it, and the lead's brief.
     Lead(String, String),
-    /// A lead-assigned finding fix under its own message id so cleanup waits for that turn.
-    LeadFix(String, String, String),
     /// The build's order, and the earlier build's agents to stop.
     Build(String, Vec<String>),
     Stop(Vec<String>, Vec<String>),
@@ -49,10 +47,6 @@ enum Then {
     Again(String, String),
     /// A stopped frame's agent told to go on: (frame, its agent, the words); none, a new designer.
     Go(String, Option<String>, String),
-    /// A new reviewer, the stopped one never having had its brief: the Built frame and the builder's
-    /// id.
-    Review(String, String),
-    End,
 }
 
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
@@ -67,7 +61,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let gone = || "That frame is gone.".to_string();
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
-    let mut fix_cid: Option<String> = None;
     // The feature it's about: its frame's, its pin's, or the one named; else the one worked on.
     let on = |b: &Board| match (v["frame"].as_str(), v["n"].as_u64(), v["feature"].as_u64()) {
         (Some(f), ..) => b.has(f),
@@ -79,9 +72,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         let mut then = Then::Nothing;
         match verb {
             "pin" => {
-                if b.phase == "shipped" {
-                    return Err("The board is finished: comments are closed.".into());
-                }
                 let frame = frame_of(v)?;
                 let f = b.frame(&frame).ok_or_else(gone)?.clone();
                 let text = v["text"]
@@ -98,7 +88,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     text: text.into(),
                     kind: "comment".into(),
                     state: "open".into(),
-                    fix: None,
                 };
                 let words = talk::comment(&pin);
                 match talk::live_on(b, &frame) {
@@ -123,48 +112,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 let (line, stop) = super::build::pick(b, &frame_of(v)?, at, &dir)?;
                 return Ok(Then::Build(line, stop));
             }
-            "fix" | "keep" => {
-                let n = v["n"].as_u64().ok_or("n must be a finding's number.")? as u32;
-                if b.phase == "shipped" {
-                    return Err("The review is finished: the board can't change now.".into());
-                }
-                // Its builder while it can still hear (not held at its limit); else the lead.
-                let builder = (b.agents.iter().rev())
-                    .find(|a| {
-                        a.role == "builder"
-                            && a.id != b.session
-                            && matches!(a.state.as_str(), "working" | "idle")
-                    })
-                    .map(|a| a.id.clone());
-                let pin = (b.pins.iter_mut())
-                    .find(|p| p.n == n && p.kind == "finding")
-                    .ok_or("No such finding.")?;
-                // A second click on one already decided does nothing.
-                if pin.state != "open" {
-                    return Ok(Then::Nothing);
-                }
-                if verb == "keep" {
-                    pin.state = "kept".into();
-                } else {
-                    pin.state = "working".into();
-                    let line = talk::fix(pin);
-                    match builder {
-                        Some(w) => tell.push((vec![w], line)),
-                        None => {
-                            let cid = crate::control::new_cid();
-                            pin.fix = Some(cid.clone());
-                            talk::begin_send(&cid);
-                            fix_cid = Some(cid.clone());
-                            return Ok(Then::LeadFix(cid, format!("Fix finding {n}"), line));
-                        }
-                    }
-                }
-                super::build::reviewed(b);
-            }
             "retry" => {
-                if b.phase == "shipped" {
-                    return Err("The board is finished: directions can't be drawn again.".into());
-                }
                 let frame = frame_of(v)?;
                 if b.picked.as_ref() == Some(&frame) {
                     return Err("This direction is picked: it can't be drawn again.".into());
@@ -205,8 +153,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
                 return Ok(Then::Stop(live, back));
             }
-            // A stopped frame's work goes on where it stopped: a direction's designer, the build's
-            // builder, or the review's reviewer.
+            // A stopped frame's work goes on where it stopped: a direction's designer, or the build's
+            // builder.
             "continue" => {
                 let frame = frame_of(v)?;
                 let f = b.frame(&frame).ok_or_else(gone)?.clone();
@@ -224,7 +172,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                         .map(|a| a.id.clone())
                 };
                 let (who, words) = match (f.kind.as_str(), f.state.as_str()) {
-                    ("direction", "stopped") if b.phase != "shipped" => {
+                    ("direction", "stopped") => {
                         if b.phase == "designed" {
                             b.phase = "designing".into();
                         }
@@ -255,18 +203,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                             }
                         }
                     }
-                    ("built", "ready")
-                        if stopped(b, "reviewer").is_some() && b.phase != "shipped" =>
-                    {
-                        b.phase = "reviewing".into();
-                        if !stopped(b, "reviewer").is_some_and(|w| ran(&w)) {
-                            let builder = b
-                                .on(&frame, "builder")
-                                .map_or(b.session.clone(), |a| a.id.clone());
-                            return Ok(Then::Review(frame, builder));
-                        }
-                        (stopped(b, "reviewer"), talk::go_on("reviewer"))
-                    }
                     _ => return Err("Nothing stopped there to continue.".into()),
                 };
                 if f.state == "stopped" {
@@ -277,24 +213,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     (a.state, a.line) = ("working".into(), "Going on".into());
                 }
                 return Ok(Then::Go(frame, who, words));
-            }
-            // Finish review: the board done, its live previews and their workers let go. Nothing at
-            // work is ended: it waits for the review to be over.
-            "ship" => {
-                if b.phase == "shipped" {
-                    return Ok(Then::Nothing);
-                }
-                let busy = (b.agents.iter())
-                    .any(|a| matches!(a.state.as_str(), "working" | "waiting"))
-                    || (b.frames.iter()).any(|f| f.kind == "built" && f.state == "drawing")
-                    || (b.pins.iter()).any(|p| {
-                        p.kind == "finding" && matches!(p.state.as_str(), "open" | "working")
-                    });
-                if b.phase != "reviewed" || busy {
-                    return Err("The review isn't over yet: finish it once every finding is fixed or kept and nothing is working.".into());
-                }
-                (b.phase, b.ended_at) = ("shipped".into(), Some(at));
-                return Ok(Then::End);
             }
             _ => return Err(format!("Unknown mockup verb: {verb}")),
         }
@@ -316,15 +234,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         }
         Ok(then)
     });
-    let (mut b, then) = match changed {
-        Ok(ok) => ok,
-        Err(e) => {
-            if let Some(cid) = fix_cid {
-                talk::end_send(&cid);
-            }
-            return Err(io::Error::other(e));
-        }
-    };
+    let (mut b, then) = changed.map_err(io::Error::other)?;
     for (to, words) in tell {
         talk::steer_as(data, Some(session), &to, &words, None);
     }
@@ -336,16 +246,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             talk::lead(data, session, &said, &line);
         }
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
-        Then::LeadFix(cid, said, line) => talk::lead_fix(data, session, &cid, &said, &line),
         Then::Stop(live, back) => stop::stop(data, session, &live, back),
-        Then::Review(frame, builder) => {
-            let (data, session) = (data.to_path_buf(), session.to_string());
-            std::thread::spawn(move || {
-                if let Err(e) = super::build::review(&data, &session, &frame, &builder) {
-                    eprintln!("brigadierd: board review: {e}");
-                }
-            });
-        }
         Then::Go(frame, who, words) => match who {
             Some(w) => talk::steer_as(data, Some(session), &[w], &words, None),
             None => super::designers::again(data, session, &frame, &words),
@@ -359,11 +260,6 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             b = board::read(&dir).unwrap_or(b);
         }
         Then::Again(frame, words) => super::designers::again(data, session, &frame, &words),
-        // The directions' pages are pictures from here on, once no feature is still drawn on.
-        Then::End if b.all().any(|b| b.phase != "shipped") => {}
-        Then::End => {
-            std::thread::spawn(move || super::live::end(&dir));
-        }
         Then::Nothing => {}
     }
     Ok(json!({"ok": true, "board": b}))
