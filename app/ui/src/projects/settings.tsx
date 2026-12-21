@@ -371,7 +371,8 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
                           </span>
                         ),
                       }))}
-                      onChange={(to) => void putProject(project, to)}
+                      // Picking the one it's in would give it that space's account and profile again.
+                      onChange={(to) => to !== seen.ofProject(project) && void putProject(project, to)}
                     />
                   </Row>
                   <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "chat", "chats")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
