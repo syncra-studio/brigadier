@@ -5014,65 +5014,50 @@
   color: white;
   background: var(--color-ring);
 }
-/* The minichat's place: bottom centre, moved by where it was dragged; its thread open below, it hangs from the top. */
+/* The minichat: its top-left in the tab, and the size its window has there (mockup/minichat.tsx). */
 .minichat-place {
-  inset-inline: 0;
-  top: 12px;
-  bottom: 12px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  translate: attr(data-x px, 0px) attr(data-y px, 0px);
-  &[data-below] {
-    align-items: flex-start;
-    & .minichat-card,
-    & div:has(> div > [data-slot="composer"]) {
-      flex-direction: column-reverse;
-    }
-    & div:has(> [data-slot="composer"]) {
-      padding-block: calc(var(--spacing) * 3) 0;
-    }
-  }
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate3d(attr(data-x px, 0px), attr(data-y px, 0px), 0);
 }
 .minichat-card {
-  /* Wide enough for the composer's bottom row, as the Chat tab draws it, on one line. */
-  width: 36rem;
-  max-width: calc(100% - 1.5rem);
-  max-height: 100%;
-  /* Open, as tall as today's card, or the room on its side of the bar. */
-  &[data-open] {
-    height: min(32rem, attr(data-room px, 32rem));
+  /* The thread's fades end in the window's own ground. */
+  --tint-ground: var(--color-card);
+  width: attr(data-w px, 620px);
+  max-height: attr(data-room px, none);
+  /* Open and folded, its height eases between the two; still while it is dragged or sized. */
+  interpolate-size: allow-keywords;
+  transition: height var(--duration-fold) var(--ease-sidebar);
+  [data-dragging] > .minichat-place > & {
+    transition: none;
   }
-  /* Closed, the bar: only the composer, which alone takes the pointer, with room on the left for its drag grip. */
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+  &[data-open] {
+    height: attr(data-h px, 500px);
+  }
+  /* The bar: only the composer. */
   &:not([data-open]) div:has(~ div > [data-slot="composer"]) {
     display: none;
   }
-  &:not([data-open]) [data-slot="composer"] {
-    padding-inline-start: 2.25rem;
-  }
-  /* Floating over the canvas or a bright played page: solid card ground so light pages don't wash through. */
-  &:not([data-open]) :is([data-slot="composer-card"], [data-slot="composer-rail-item"]) {
-    background-color: var(--color-card);
-    backdrop-filter: none;
-  }
-  &:not([data-open]) [data-slot="composer-card"] {
-    box-shadow: var(--shadow-overlay);
-  }
-  /* The chat page's own composer, only bounded to the card: what's over its field scrolls rather than pushing the
-     thread out. */
+  /* The chat page's own composer, without the page's gutters, at the window's foot; what's over its field scrolls
+     rather than pushing the thread out. */
   & div:has(> [data-slot="composer"]) {
     display: flex;
     flex-direction: column;
+    flex-shrink: 1;
     min-height: 0;
-    max-height: 100%;
+    margin-top: auto;
+    padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
   }
   & [data-slot="composer"] {
-    flex: 0 1 auto;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
     min-height: 0;
-    max-height: 100%;
-    /* Stretched across, as a block is on the chat page (auto margins would shrink a flex item to its content). */
-    margin-inline: 0;
-    pointer-events: auto;
+    padding-inline: 0;
   }
   & [data-slot="composer-rail"] {
     flex: 0 1 auto;

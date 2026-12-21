@@ -35,7 +35,7 @@ import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeO
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
-import { onPick, pickEl, setMinichat, setView, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
+import { onPick, pickEl, setView, unfoldMinichat, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -100,12 +100,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       const picked = field.current?.pick(chip ? { kind: "element", frame: chip.frame, selector: chip.selector, label: chip.name } : null, how);
       if (picked === false) {
         setPickError("Can’t add a picked element to a shell command. Clear or send the command first.");
-        if (viewOf(id).minichat.size === "circle") setMinichat(id, { size: "card" });
+        unfoldMinichat(id);
         return;
       }
       setPickError(null);
       if (!chip || how === "drop") return;
-      if (viewOf(id).minichat.size === "circle") setMinichat(id, { size: "card" });
+      unfoldMinichat(id);
       requestAnimationFrame(() => field.current?.focus());
     });
   }, [id, worker]);
