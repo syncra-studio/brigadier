@@ -72,14 +72,22 @@ pub(super) fn catch_up(server: &Server, state: &Shared) {
             // The turn ended while away: its outcome as the session recorded it, never guessed.
             Some("idle") if state.lock().unwrap().busy => {
                 let outcome = m["outcome"].as_str().unwrap_or("failed");
+                let mut d = base;
+                d["error"] = m["error"].clone();
                 event(
                     server,
                     state,
-                    json!({"type": format!("session.execution.{outcome}"), "data": base}),
+                    json!({"type": format!("session.execution.{outcome}"), "data": d}),
                 );
             }
+            // A background subagent's report, which ends the call that ran it.
+            Some("synthetic") => report(server, state, &session, m),
             _ => {}
         }
+    }
+    // One not yet taken in, still in its inbox.
+    for item in super::inbox::waiting(server, &session).unwrap_or_default() {
+        report(server, state, &session, &item["payload"]);
     }
     super::inbox::took_while_away(server, state);
     let permissions = get("/permission");
@@ -136,5 +144,19 @@ pub(super) fn catch_up(server: &Server, state: &Shared) {
                 json!({"type": "form.created", "data": {"form": f}}),
             );
         }
+    }
+}
+
+/// A background subagent's report (`payload`) its stream missed, as that stream gives it.
+fn report(server: &Server, state: &Shared, session: &str, payload: &Value) {
+    if payload["metadata"]["source"] == "subagent" {
+        let item = json!({"payload": payload});
+        let data = json!({"sessionID": session, "item": item});
+        let created = &payload["time"]["created"];
+        event(
+            server,
+            state,
+            json!({"type": "session.inbox.enqueued", "created": created, "data": data}),
+        );
     }
 }
