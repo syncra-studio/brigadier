@@ -29,10 +29,11 @@ export const tabsBlocked = () => document.querySelector(`[role="dialog"], ${MENU
 
 // Swiping Back and Forward [D3110]: this much sideways travel goes, on lift; short of it, or back under it, nothing does.
 const HISTORY_SWIPE_PT = 75;
-// A swipe from this far sideways and at most this steep, off once this much more up or down than across.
-const SWIPE_STARTS_PT = 4;
-const STARTS_STEEP = 1.5;
-const OFF_STEEP = 2;
+// A scroll's first points say what it is, once: a swipe only when at most this steep, else a scroll to its end. A swipe is
+// off once it goes more up or down than across.
+const SWIPE_STARTS_PT = 10;
+const STARTS_STEEP = 0.5;
+const OFF_STEEP = 1;
 // Its arrow shrinks away this long, gone or not (swipe-round's data-gone).
 const GONE_MS = 200;
 const PHASE_BEGAN = 1;
@@ -41,6 +42,8 @@ const PHASE_ENDED = 8;
 const PHASE_CANCELLED = 16;
 /** Where the app's own swipe goes: the main area, and a sheet over it (Notes, Scheduled, Settings, Extensions). */
 const SWIPED = ".content-card, [data-sheet]";
+/** What a two finger scroll moves every way itself, or has its own swipe: a web page, the tab strip, the Mockups canvas, a device's screen. */
+const MOVES = 'webview, .brigadier-agent-frame, .session-tab-list, .board-stage, [data-pane="device"]';
 /** What's under the pointer inside `top`'s shadow root, where a diff's code scrolls, or `top`. */
 function within(top: Element, x: number, y: number): Element {
   const inner = top.shadowRoot?.elementFromPoint(x, y);
@@ -168,18 +171,20 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         if (swipe?.side) release();
         const top = document.elementFromPoint(x, y);
         const over = top?.closest(SWIPED);
-        swipe = pages && top && over && !top.closest("webview, .brigadier-agent-frame, .session-tab-list") && !trailBlocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, way: 0, side: 0, off: false } : null;
+        swipe = pages && top && over && !top.closest(MOVES) && !trailBlocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, way: 0, side: 0, off: false } : null;
       }
       if (!swipe || swipe.off) return;
       if (phase & (PHASE_BEGAN | PHASE_CHANGED)) {
         swipe.dx += dx;
         swipe.dy += dy;
         if (!swipe.side) {
-          if (swipe.dx === 0) return;
+          const decides = Math.max(Math.abs(swipe.dx), Math.abs(swipe.dy)) >= SWIPE_STARTS_PT;
+          if (swipe.dx === 0) return void (swipe.off = decides);
           const way = swipe.dx > 0 ? -1 : 1;
           if (way !== swipe.way && scrollsSideways(swipe.at, way)) return void (swipe.off = true);
           swipe.way = way;
-          if (Math.abs(swipe.dx) < SWIPE_STARTS_PT || Math.abs(swipe.dy) > Math.abs(swipe.dx) * STARTS_STEEP || !canStep(way)) return;
+          if (!decides) return;
+          if (Math.abs(swipe.dy) > Math.abs(swipe.dx) * STARTS_STEEP || !canStep(way)) return void (swipe.off = true);
           swipe.side = way;
         }
         if (Math.abs(swipe.dy) > Math.abs(swipe.dx) * OFF_STEEP) {
