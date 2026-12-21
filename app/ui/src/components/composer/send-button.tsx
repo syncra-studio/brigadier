@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type Ref, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { ArrowUp, ArrowUpRight, PlayTriangle, Stop } from "../../icons";
 import { keysOf, matches } from "../../shortcuts";
@@ -14,25 +14,51 @@ const TAKES_ESC = ["[role=dialog]", "[role=menu]", "[role=listbox]", "[data-slot
 const TEXT_FIELD = "input, textarea, select, [contenteditable=true], [contenteditable='']";
 
 /**
+ * An Esc on the approval card in the composer's place, told to the two-press stop: true when it was the second press,
+ * so the card leaves it alone; else, with `arms`, it counts as the first.
+ */
+export type CardEsc = (arms: boolean) => boolean;
+
+/**
  * The two-press stop: while the run can be stopped, the first Esc outside menus and dialogs leaves the field
  * (keeping its text) and arms Stop; a second within two seconds stops. With nothing to stop, Esc puts the
- * cursor in the field. Returns whether Stop is armed.
+ * cursor in the field. A first Esc on an approval card (`cardEsc`) arms it too; if the turn ends before the second,
+ * that one does nothing. Returns whether Stop is armed.
  */
-function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<HTMLElement | null>): boolean {
+function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<HTMLElement | null>, cardEsc?: Ref<CardEsc>): boolean {
   const [armedAt, setArmedAt] = useState<number | null>(null);
+  const [byCard, setByCard] = useState(false);
+  useImperativeHandle(cardEsc, () => (arms) => {
+    const now = performance.now(); // the clock of `event.timeStamp`
+    if (armedAt !== null && now - armedAt < ESC_WINDOW_MS && (stoppable || byCard)) {
+      setArmedAt(null);
+      if (stoppable) onStop();
+      return true;
+    }
+    if (arms && stoppable) {
+      setArmedAt(now);
+      setByCard(true);
+    }
+    return false;
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "stop") || event.defaultPrevented || document.querySelector(TAKES_ESC)) return;
-      if (!button.current?.checkVisibility() || button.current.closest("[inert]")) return;
+      const armed = armedAt !== null && event.timeStamp - armedAt < ESC_WINDOW_MS;
+      // Armed by a card, the next card may still hide the button: the column it sits in is what has to show.
+      const shown = armed && byCard ? button.current?.closest("[data-slot=composer]") : button.current;
+      if (!button.current || !shown?.checkVisibility() || button.current.closest("[inert]")) return;
+      // The Esc that denied, still held down, isn't a second press.
+      if (armed && byCard && event.repeat) return;
       const host = button.current.closest("[data-minichat]");
       const inHost = (node: EventTarget | null) => node instanceof Element && node.closest("[data-minichat]") === host;
-      const armed = armedAt !== null && event.timeStamp - armedAt < ESC_WINDOW_MS;
       // On the Mockups canvas, Esc outside the minichat clears the canvas pick instead of focusing or arming Stop;
       // once armed from inside this minichat, the second Esc stops even after the first blurred the field.
       if (host && !inHost(event.target) && !inHost(document.activeElement) && !(stoppable && armed)) return;
       const field = button.current?.closest("[data-slot=composer-card]")?.querySelector<HTMLElement>("[contenteditable]");
       const active = document.activeElement;
       if (!stoppable) {
+        if (armed && byCard) return setArmedAt(null);
         if (!host && !(active instanceof HTMLElement && active.matches(TEXT_FIELD))) field?.focus();
         return;
       }
@@ -43,11 +69,12 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
         onStop();
       } else {
         setArmedAt(event.timeStamp);
+        setByCard(false);
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [stoppable, armedAt, onStop, button]);
+  }, [stoppable, armedAt, byCard, onStop, button]);
   useEffect(() => {
     if (armedAt === null) return;
     const timer = setTimeout(() => setArmedAt(null), ESC_WINDOW_MS);
@@ -99,6 +126,7 @@ export function SendButton({
   onSendNew,
   onStop,
   onResume,
+  cardEsc,
 }: {
   empty: boolean;
   running: boolean;
@@ -115,9 +143,11 @@ export function SendButton({
   onSendNew?: () => void;
   onStop: () => void;
   onResume?: () => void;
+  /** Takes the Esc presses of the approval card in the composer's place. */
+  cardEsc?: Ref<CardEsc>;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const armed = useEscToStop(canStop, onStop, button);
+  const armed = useEscToStop(canStop, onStop, button, cardEsc);
   const state = armed || (canStop && empty && !shell) ? "stop" : !running && empty && canResume && !shell ? "resume" : "send";
   const modHeld = useModHeld(onSendNew !== undefined, button);
   const run = state === "send" && shell;

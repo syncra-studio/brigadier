@@ -8,7 +8,7 @@ import { ComposerField, type ComposerFieldHandle } from "../components/composer/
 import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
-import { SendButton } from "../components/composer/send-button";
+import { type CardEsc, SendButton } from "../components/composer/send-button";
 import { ask, showStop, useDaemonStatus, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
@@ -63,6 +63,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // An approval takes the composer's place [D199, D317].
   const waiting = useDecisions(id, source);
   const approval = waiting.approvals.length > 0;
+  const cardEsc = useRef<CardEsc>(null);
   const [initial] = useState(() => draftOf(id));
   const [empty, setEmpty] = useState(() => blank(initial?.parts ?? []));
   const [shell, setShell] = useState(() => !worker && isShell(initial?.parts ?? []));
@@ -393,7 +394,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.picked?.backend ?? row?.backend} images={takesImages(row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
-      above={<SessionApprovals id={id} run={run} waiting={waiting} />}
+      above={<SessionApprovals id={id} run={run} waiting={waiting} onEsc={(arms) => cardEsc.current?.(arms) ?? false} />}
       // Kept while an approval has its place, so the draft and its caret stay.
       hidden={approval}
       shell={shell && !toWorker}
@@ -415,7 +416,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       }
       model={model}
       voice={<VoiceInput empty={isBlank} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
-      send={<SendButton shell={shell && !toWorker} empty={isBlank} running={(turning && !ownQuestion) || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      send={<SendButton cardEsc={cardEsc} shell={shell && !toWorker} empty={isBlank} running={(turning && !ownQuestion) || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
           waiting={asking === null || items.length === 0 ? null : items.length}
