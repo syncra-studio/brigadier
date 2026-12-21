@@ -269,18 +269,23 @@ export function AssistantMessage({
   children: ReactNode;
 }) {
   return (
-    <div className="group/answer flex flex-col gap-1.5">
+    <div className="group/answer relative flex flex-col gap-1.5">
       <div data-chat className="text-chat wrap-break-word text-chat-foreground">{children}</div>
-      {final && <AnswerMarks text={text} time={time} fork={fork} older={older} />}
+      {final && !older && <AnswerMarks text={text} time={time} fork={fork} />}
+      {/* Only the latest answer keeps them in view [D82]. An older one's float over its corner, so the rows under it keep one spacing. */}
+      {final && older && (
+        <div className="pointer-events-none absolute end-0 -top-7 z-10 rounded-control border border-border bg-popover px-1.5 py-0.5 opacity-0 transition-opacity group-focus-within/answer:pointer-events-auto group-focus-within/answer:opacity-100 group-hover/answer:pointer-events-auto group-hover/answer:opacity-100">
+          <AnswerMarks text={text} time={time} fork={fork} />
+        </div>
+      )}
     </div>
   );
 }
 
 /** A finished answer's actions: copy, save as a note, then fork where offered [D1069], and its time [D102]. */
-export function AnswerMarks({ text, time, fork, older = false }: { text: string; time?: number; fork?: ReactNode; older?: boolean }) {
+function AnswerMarks({ text, time, fork }: { text: string; time?: number; fork?: ReactNode }) {
   return (
-    // Only the latest answer keeps them in view; an older one's show on hover or focus [D82].
-    <div className={cx("group/answer -ms-1 flex items-center gap-0.5 text-faint-foreground", older && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100")}>
+    <div className="-ms-1 flex items-center gap-0.5 text-faint-foreground">
       <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />
       <SaveAsNote text={text} />
       {fork}

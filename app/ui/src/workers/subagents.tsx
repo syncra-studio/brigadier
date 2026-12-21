@@ -6,6 +6,7 @@ import type { Worker } from "./chip";
 import { subagentOf } from "../../../shared/workers";
 import { Opens } from "./live";
 import { BatchRow } from "./sentence";
+import { subagentParts } from "./team-words";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 /*
@@ -42,9 +43,10 @@ export function useAgents(owner: string): Agent[] {
 /** A batch's row in the thread: "Find the parser and Count lines started working", each opening in the Agents tab [D81, D103]. */
 export function SubagentRow({ items }: { items: readonly Agent[] }) {
   const owner = useThreadId() ?? "";
+  const workers = items.map(asSubagent);
   return (
     <Opens owner={owner} tab="subagents">
-      <BatchRow keep={items[0]!.id} workers={items.map(asSubagent)} />
+      <BatchRow keep={items[0]!.id} workers={workers} {...subagentParts(workers)} />
     </Opens>
   );
 }

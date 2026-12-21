@@ -1,55 +1,23 @@
-import { useThreadId } from "../../daemon";
-import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
-import { type Group, shutKey, workKey } from "../../thread/lines";
+import type { Group } from "../../thread/lines";
 import { workHeaderWords } from "../../../../shared/words";
 import { groupRowMeta, thoughtTitle } from "../../../../shared/thread-rows";
-import { useSecond } from "../../thread/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
-import { workHeaderStats } from "../../../../shared/workers";
 
 const RULE = "flex w-fit max-w-full items-center";
 // One line at any width: a ticking label that wraps would change the row's height every second.
 const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabular-nums";
 
-/**
- * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start, never reset [D128], with what it
- * waits on, a count per kind: "· 2 workers · 1 subagent running", "· 1 worker paused" [D67, D550, D553], and
- * "· waiting for you" while it waits on the user's answer, a worker's or subagent's too [D551]; held 30 minutes with no
- * word from any of them, "· no activity for 30 min" [D552]. Then "Worked for 3m 4s ›" (with "· waited for 1m 2s" when
- * it waited), which opens and shuts the turn's folded work; while it runs, a click shuts its work away till it ends [D93].
- */
-export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
-  const live = turn.status === "running" || Boolean(turn.held);
-  const now = useSecond(live);
-  // Only a live turn counts its workers: an earlier turn's header never hears their ticks.
-  const thread = useThreadId();
-  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live ? thread : undefined), thread ?? "");
-  const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
-  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
-  if (open === null) {
-    return (
-      <p className={RULE}>
-        <span className={LABEL}>{label}</span>
-      </p>
-    );
-  }
+/** How a turn that ended before any step went: "Stopped after 12s", "Worked for 3s · 1 denied". */
+export function WorkHeader({ turn, work, fold }: { turn: Turn; work: Work | undefined; fold?: WorkFold }) {
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={() => onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id))))}
-      className={cx(RULE, "group cursor-pointer gap-1 rounded-control text-start focus-visible:focus-ring")}
-    >
-      <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>
-      <span className="flex shrink-0 text-faint-foreground">
-        <Chevron always small />
-      </span>
-    </button>
+    <p className={RULE}>
+      <span className={LABEL}>{workHeaderWords(turn, work, turn.endedAt ?? Date.now(), 0, 0, 0, fold)}</span>
+    </p>
   );
 }
 
