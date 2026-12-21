@@ -25,7 +25,7 @@ export function LevelPicker({
   /** Going up opens its menu: the chat's /permissions [D54]. */
   asked?: number;
   levels: readonly PermissionLevel[];
-  /** The level shown: Rust's, or the user's pick until Rust has it. */
+  /** The level shown: Rust's, or the user's pick until Rust has it; one the model doesn't have runs, and shows, as the first. */
   level: PermissionLevel | null;
   held: boolean;
   onChange: (level: PermissionLevel) => void;
@@ -33,7 +33,7 @@ export function LevelPicker({
   select?: string;
 }) {
   if (levels.length === 0) return null;
-  return <PermissionPicker value={level ?? levels[0]!} levels={levels} untrusted={held} onChange={onChange} asked={asked} select={select} />;
+  return <PermissionPicker value={levels.find((each) => each === level) ?? levels[0]!} levels={levels} untrusted={held} onChange={onChange} asked={asked} select={select} />;
 }
 
 /**

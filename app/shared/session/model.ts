@@ -84,9 +84,10 @@ export function fitEffort(wanted: string | null | undefined, model: Pick<Model, 
   return ranked[0]?.each ?? (want === "high" || want === "xhigh" ? efforts.at(-1)! : efforts[Math.floor(efforts.length / 2)]!);
 }
 
-/** The effort a picked model takes: the one clicked, else the one in use for the model in use; any other model, of any agent, the nearest it has. */
-export const effortOf = (model: Model, _provider: string, value: ModelChoice, inUse: boolean, clicked?: string): string | null =>
-  clicked ?? (inUse ? value.effort : fitEffort(value.effort, model));
+/** The effort a picked model takes: the one clicked, else the one in use for the model in use; any other model, of any agent, the nearest it has.
+ * `used`: the model in use, whose own default an effort never picked stands for. */
+export const effortOf = (model: Model, _provider: string, value: ModelChoice, inUse: boolean, clicked?: string, used?: Model): string | null =>
+  clicked ?? (inUse ? value.effort : fitEffort(value.effort ?? (used ? fitEffort(null, used) : null), model));
 
 /** An older model, under Older models: unless it's the one in use or starred. */
 export const isOld = (model: Model, inUse: boolean, starred: boolean): boolean => model.legacy === true && !inUse && !starred;

@@ -59,7 +59,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true, current
 
   /** Picks a model and closes. Within the agent a new model keeps the effort when it has that level, else takes its own default. */
   const pick = ({ group, model }: Row) => {
-    const effort = effortOf(model, group.provider, value, inUse({ group, model }));
+    const effort = effortOf(model, group.provider, value, inUse({ group, model }), undefined, used?.model);
     const choice = { provider: group.provider, model: model.id, effort, ...(model.fast && value.fast ? { fast: true } : {}) };
     setCursor(keyOf({ group, model }));
     if (group.provider !== (currentProvider ?? value.provider) && group.provider !== value.provider && asksSwitch) return setSwitching(choice);
