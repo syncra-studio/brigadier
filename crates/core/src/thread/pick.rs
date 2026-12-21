@@ -14,7 +14,18 @@ impl Thread {
         let b = s(note, &["backend"]);
         let ran = || self.ran.clone().filter(|(r, _)| r == b).map(|(_, m)| m);
         let same = note["was"].is_string() && note["was"] == note["name"];
-        let was = (self.fold.models.get(b).cloned()).or_else(|| ran().filter(|_| !same));
+        // While an unapplied pick is on screen, compare against the model that actually ran.
+        let given = (self.pick_row.is_some() && self.fold.backend == b)
+            .then(|| {
+                self.fold
+                    .given
+                    .as_ref()
+                    .and_then(|g| g["model"].as_str().map(String::from))
+            })
+            .flatten();
+        let was = given
+            .or_else(|| self.fold.models.get(b).cloned())
+            .or_else(|| ran().filter(|_| !same));
         (was, self.fold.picked.is_some())
     }
 
@@ -35,30 +46,50 @@ impl Thread {
         let Some(model) = model.or_else(|| self.fold.models.get(&backend).cloned()) else {
             return;
         };
-        // Back to the conversation that runs: the pick it undoes never took effect, so it hides,
-        // and only a model changed says so.
+        let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
+        let live = self.open.is_some();
+        let to_name = named("name", model.clone());
+        let prev_line = self
+            .pick_row
+            .filter(|&at| self.items[at]["kind"] == "line");
+        // Same pending model, only effort or Fast changed: keep the row in place and settle by op.
+        if let Some(at) = prev_line
+            && self.items[at]["to"] == to_name
+            && self.items[at]["live"] == live
+        {
+            self.items[at]["op"] = note["op"].clone();
+            self.changed_items.insert(at);
+            self.ran = Some((backend, model));
+            return;
+        }
+        // Back to the conversation that runs (from another agent or a superseded model pick):
+        // the pick it undoes never took effect, so it hides, and only a model changed says so.
         let pending = |at: &mut usize| {
             self.items[*at]["state"] == "next" || self.items[*at]["kind"] == "line"
         };
-        let undone = (back && note["to_label"].is_string()).then(|| self.pick_row.take_if(pending));
+        let reverted = was.as_deref() == Some(model.as_str())
+            || prev_line.is_some_and(|at| self.items[at]["from"] == to_name);
+        let prev_from =
+            prev_line.and_then(|at| self.items[at]["from"].as_str().map(String::from));
+        let undone = (reverted || (back && note["to_label"].is_string()))
+            .then(|| self.pick_row.take_if(pending));
         if let Some(at) = undone.flatten() {
             self.hide(at);
             self.changed_items.insert(at);
         }
-        let Some(from) = was.filter(|m| !m.is_empty() && *m != model) else {
+        let Some(from) = was.filter(|m| !m.is_empty() && *m != model && !reverted) else {
             // The next turn names it by this id, no change from the CLI's own for it.
             self.ran = Some((backend, model));
             return;
         };
-        let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
+        let from_name = prev_from.unwrap_or_else(|| named("was", from));
         // Waiting for the next turn while one runs, which it doesn't reach [D241;
         // session-design-research D103].
-        let live = self.open.is_some();
         let at = self.pick_line(
             json!({"kind": "line", "reason": "model", "why": "changed", "live": live,
-            "from": named("was", from), "to": named("name", model.clone()), "op": note["op"]}),
+            "from": from_name, "to": to_name, "op": note["op"]}),
         );
-        self.pick_row = live.then_some(at);
+        self.pick_row = Some(at);
         self.ran = Some((backend, model));
     }
 
@@ -167,6 +198,11 @@ impl Thread {
             }
             self.pick_row = None;
             self.pick_row = Some(self.pick_line(row));
+        } else if let Some(at) =
+            picked.filter(|&at| self.open.is_none() && self.items[at]["turnId"] != "")
+        {
+            self.items[at]["turnId"] = "".into();
+            self.changed_items.insert(at);
         }
         // An agent's or login's switch waits for the next input and runs on till the new one's
         // first output, a model's for the next turn [D229; session-design-research D98, D99, D103].

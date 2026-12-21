@@ -29,7 +29,7 @@ const FOOT = "foot";
 type ColumnsProps = PickerProps & { close: () => void };
 
 /** The menu's state: the agent browsed, the search, the row under the keyboard, picks. */
-function useColumns({ groups, value, onChange, close, asksSwitch = true }: ColumnsProps) {
+function useColumns({ groups, value, onChange, close, asksSwitch = true, currentProvider }: ColumnsProps) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   const inUseKey = `${value.provider}/${value.model}`;
   const used = pickerRows(groups, { tab: undefined, needle: "", stars, inUseKey, opened: [] }).used;
@@ -62,7 +62,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
     const effort = effortOf(model, group.provider, value, inUse({ group, model }));
     const choice = { provider: group.provider, model: model.id, effort, ...(model.fast && value.fast ? { fast: true } : {}) };
     setCursor(keyOf({ group, model }));
-    if (group.provider !== value.provider && asksSwitch) return setSwitching(choice);
+    if (group.provider !== (currentProvider ?? value.provider) && group.provider !== value.provider && asksSwitch) return setSwitching(choice);
     onChange(choice);
     close();
   };

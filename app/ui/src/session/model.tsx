@@ -125,7 +125,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   // The last list names the model while this chat's catalogue loads.
   const groups = ownGroups ?? modelLists.last();
   const [listError, setListError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ op: string; choice: ModelChoice; account?: string } | null>(null);
+  const [pending, setPending] = useState<{ id: string; op: string; choice: ModelChoice; account?: string } | null>(null);
   // Another login whose connections differ, asked about first [D225].
   const [asking, setAsking] = useState<{ account: string; connections: Connections; choice: ModelChoice } | null>(null);
   // A login's look on its way: said, so a slow one isn't a lost click.
@@ -176,8 +176,8 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     return () => window.removeEventListener("focus", load);
   }, [missing, scope, offline, starting]);
 
-  // Settled once Rust's row has taken it.
-  if (pending && row?.setup_op === pending.op) setPending(null);
+  // Settled once Rust's row has taken it (or if the component moved to another session).
+  if (pending && (pending.id !== id || row?.setup_op === pending.op)) setPending(null);
 
   const picked = row?.picked;
   const shown = choiceOf(row);
@@ -206,16 +206,20 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     setChecking(false);
     const chosenAccount = account ?? (choice.provider !== row?.backend ? otherAccounts[choice.provider] : undefined);
     const op = newId();
-    setPending({ op, choice, account: chosenAccount });
+    setPending({ id, op, choice, account: chosenAccount });
     setError(null);
     const line = pickedLine({ groups, row, accounts: allAccounts, choice, op, account: chosenAccount, held: pending });
     if (line) pick(id, line);
-    trackSet(id, run(setArgs(id, choice, op, chosenAccount)).then(() => settle(id, op), (cause) => {
+    void trackSet(id, () => run(setArgs(id, choice, op, chosenAccount))).then(() => {
+      settle(id, op);
+      // If another device superseded this op before a row snapshot landed, reconcile to Rust's row.
+      setTimeout(() => setPending((now) => (now?.op === op ? null : now)), 3000);
+    }, (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));
       if (picks.get().get(id)?.op === op) pick(id, null);
       setError(errorText(cause));
-    }));
+    });
   };
 
   const disabled = offline || starting || ownGroups === null || locked;
@@ -275,7 +279,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     <div className="flex min-w-0 items-center justify-end gap-1">
       {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
       {pickedLabel && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(pickedLabel)}</span> : null}
-      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} usageFor={usageFor} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
+      <ModelPill groups={groups ?? []} value={value} currentProvider={row?.backend} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} usageFor={usageFor} login={row?.backend && row.account_label ? { provider: row.backend, name: logins.find((each) => each.value === login)?.label ?? maskEmails(row.account_label) } : undefined} />
       <SwitchAgentDialog
         to={asking && loginName(asking.account, asking.choice.provider)}
         connections={asking?.connections}

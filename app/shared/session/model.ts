@@ -216,7 +216,7 @@ export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined,
   const group = (provider?: string) => groups?.find((each) => each.provider === provider);
   const name = (provider?: string, model?: string | null) => group(provider)?.models.find((each) => each.id === model)?.name ?? model ?? null;
   const to = name(choice.provider, choice.model) ?? choice.model;
-  const agent = choice.provider !== row?.backend || row?.picked?.account != null ? (group(choice.provider)?.label ?? choice.provider) : undefined;
+  const agent = choice.provider !== row?.backend || (row?.picked?.backend === row?.backend && row?.picked?.account != null) ? (group(choice.provider)?.label ?? choice.provider) : undefined;
   // The model its agent runs: one picked there, else its own, never another agent's picked one.
   const was = row?.picked?.backend === choice.provider ? row.picked.model : row?.model;
   return agent || choice.model !== was ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(choice.provider, was), to, agent, backend: choice.provider, effort: choice.effort } : null;

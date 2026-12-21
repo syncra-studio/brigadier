@@ -58,7 +58,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   // The composer's image and Auto checks read this chat's own list.
   if (ownGroups) lists.keep(ownGroups, scope);
   const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
-  const [pending, setPending] = useState<{ op: string; choice: ModelChoice; account?: string } | null>(null);
+  const [pending, setPending] = useState<{ id: string; op: string; choice: ModelChoice; account?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(opened);
   // Another agent's model, waiting on its confirm, as the desktop asks.
@@ -79,8 +79,8 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     });
     return () => { live = false; };
   }, [scope, connected]);
-  // Settled once Rust's row has taken it.
-  if (pending && row?.setup_op === pending.op) setPending(null);
+  // Settled once Rust's row has taken it (or if the component moved to another session).
+  if (pending && (pending.id !== id || row?.setup_op === pending.op)) setPending(null);
   const shown = choiceOf(row);
   // No model Rust can name (one started on its CLI's default): the pill stays, its agent's, to choose one [plan D74].
   const real = pending?.choice ?? shown;
@@ -110,7 +110,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   /** Another login of the chat's agent or another provider: what its connections change, then "Switch to X?" signed [D225, D226]. */
   const pickLogin = (provider: string, account: string, choice?: ModelChoice) => {
     const targetGroup = ownGroups?.find((each) => each.provider === provider);
-    const firstModel = targetGroup?.models[0];
+    const firstModel = targetGroup?.models.find((each) => each.default && !each.legacy) ?? targetGroup?.models.find((each) => !each.legacy) ?? targetGroup?.models[0];
     const targetChoice = choice ?? (real?.provider === provider
       ? real
       : provider === row?.backend && row?.model
@@ -140,16 +140,20 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   /** Sends a pick at once: one on the chat's own agent as is, another agent or login signed with no prompt [D225]. */
   const go = (to: { op: string; choice: ModelChoice; account?: string }) => {
     drawPick(to);
-    setPending(to);
+    setPending({ ...to, id });
     setError(null);
     const args = setArgs(id, to.choice, to.op, to.account);
-    trackSet(id, (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args)).then((reply) => {
-      if (reply.ok) return modelPicks.settle(id, to.op);
+    void trackSet(id, () => (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args))).then((reply) => {
+      if (reply.ok) {
+        modelPicks.settle(id, to.op);
+        setTimeout(() => setPending((now) => (now?.op === to.op ? null : now)), 3000);
+        return;
+      }
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === to.op ? null : now));
       if (modelPicks.picks.get().get(id)?.op === to.op) modelPicks.pick(id, null);
       setError(refusal(reply));
-    }));
+    });
   };
   const change = (choice: ModelChoice) => {
     looked.current++;
@@ -222,8 +226,12 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
           name={switching.account !== undefined ? loginName(switching.account, switching.choice.provider) : undefined}
           onDone={(reply) => {
             setSwitching(null);
-            if (reply?.ok) (drawPick(switching), setPending(switching), modelPicks.settle(id, switching.op));
-            else if (reply) setError(refusal(reply));
+            if (reply?.ok) {
+              drawPick(switching);
+              setPending({ ...switching, id });
+              modelPicks.settle(id, switching.op);
+              setTimeout(() => setPending((now) => (now?.op === switching.op ? null : now)), 3000);
+            } else if (reply) setError(refusal(reply));
           }}
         />
       ) : null}

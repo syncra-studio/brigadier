@@ -4,6 +4,7 @@ import { type PermissionLevel, PermissionPicker } from "../components/composer/p
 import { errorText, run } from "../onboarding/api";
 import { levelsOf, listOf } from "./model";
 import { modelScope } from "../../../shared/session/model";
+import { trackLevel } from "../../../shared/session/start";
 import { newId } from "./store";
 import { useRefusal } from "./notices";
 import type { LevelRow } from "../../../shared/session/composer";
@@ -44,7 +45,7 @@ export function LevelPicker({
 export const askLevel = new EventTarget();
 
 export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefined }) {
-  const [pending, setPending] = useState<{ op: string; level: PermissionLevel } | null>(null);
+  const [pending, setPending] = useState<{ id: string; op: string; level: PermissionLevel } | null>(null);
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     const ask = () => setAsked((n) => n + 1);
@@ -54,20 +55,23 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
 
-  if (pending && row?.level_op === pending.op) setPending(null);
+  if (pending && (pending.id !== id || row?.level_op === pending.op)) setPending(null);
   useRefusal(id, "level", error ?? row?.level_refused ?? null, () => setError(null));
 
   const pick = (level: PermissionLevel) => {
     const op = newId();
     latest.current = op;
-    setPending({ op, level });
+    setPending({ id, op, level });
     setError(null);
-    run(["level", id, level, "--op", op]).catch((cause) => {
-      if (latest.current !== op) return;
-      setPending(null);
-      setError(errorText(cause));
-    });
+    void trackLevel(id, () => run(["level", id, level, "--op", op])).then(
+      () => setTimeout(() => setPending((now) => (now?.op === op ? null : now)), 3000),
+      (cause) => {
+        if (latest.current !== op) return;
+        setPending(null);
+        setError(errorText(cause));
+      },
+    );
   };
 
-  return <LevelPicker levels={levelsOf(row?.levels ?? [], row?.backend, row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} asked={asked} />;
+  return <LevelPicker levels={levelsOf(row?.levels ?? [], row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, listOf(modelScope(id, row)))} level={pending?.level ?? row?.level ?? null} held={row?.held === true} onChange={pick} asked={asked} />;
 }
