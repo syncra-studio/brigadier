@@ -10,7 +10,7 @@ impl Thread {
     /// What a pick's line needs from before it's folded: the model the agent ran, and whether
     /// another agent was picked. A chat never picked for knows its model only by the CLI's own id,
     /// so one named as the pick is the same model: an effort's change alone says nothing.
-    pub(super) fn before_pick(&self, note: &Value) -> (Option<String>, bool) {
+    pub(super) fn before_pick(&self, note: &Value) -> (Option<String>, bool, bool) {
         let b = s(note, &["backend"]);
         let ran = || self.ran.clone().filter(|(r, _)| r == b).map(|(_, m)| m);
         let same = note["was"].is_string() && note["was"] == note["name"];
@@ -26,22 +26,51 @@ impl Thread {
         let was = given
             .or_else(|| self.fold.models.get(b).cloned())
             .or_else(|| ran().filter(|_| !same));
-        (was, self.fold.picked.is_some())
+        // The note's `was` names `fold.models[b]` (or the first pick): use it only when it names `was`.
+        let was_named = self
+            .fold
+            .models
+            .get(b)
+            .is_none_or(|m| was.as_deref() == Some(m.as_str()));
+        (was, self.fold.picked.is_some(), was_named)
     }
 
-    pub(super) fn picked(&mut self, note: &Value, (was, back): (Option<String>, bool)) {
+    pub(super) fn picked(
+        &mut self,
+        note: &Value,
+        (was, back, was_named): (Option<String>, bool, bool),
+    ) {
         // A pick at a limit is the user's answer to it: no later switch takes that row [D51].
         self.end_limit();
         match note["pick"] == true {
-            false => self.model_picked(s(note, &["backend"]).into(), was, note, back),
+            false => self.model_picked(s(note, &["backend"]).into(), was, note, back, was_named),
             true if note["to_label"].is_string() => self.agent_picked(note),
             true => {}
         }
     }
 
+    /// The `from` model name carried by a pending model divider (or a switch row that replaced it).
+    fn pick_from(&self) -> Option<String> {
+        self.pick_row.and_then(|at| {
+            let row = &self.items[at];
+            match row["kind"] == "line" {
+                true => row["from"].as_str(),
+                false => row["wasModel"].as_str(),
+            }
+            .map(String::from)
+        })
+    }
+
     /// Its line names both models as the picker does; picked back from another agent, it reads as
     /// that switch's own, even on the same model.
-    fn model_picked(&mut self, backend: String, was: Option<String>, note: &Value, back: bool) {
+    fn model_picked(
+        &mut self,
+        backend: String,
+        was: Option<String>,
+        note: &Value,
+        back: bool,
+        was_named: bool,
+    ) {
         let model = note["model"].as_str().map(String::from);
         let Some(model) = model.or_else(|| self.fold.models.get(&backend).cloned()) else {
             return;
@@ -67,10 +96,9 @@ impl Thread {
         let pending = |at: &mut usize| {
             self.items[*at]["state"] == "next" || self.items[*at]["kind"] == "line"
         };
+        let prev_from = self.pick_from();
         let reverted = was.as_deref() == Some(model.as_str())
-            || prev_line.is_some_and(|at| self.items[at]["from"] == to_name);
-        let prev_from =
-            prev_line.and_then(|at| self.items[at]["from"].as_str().map(String::from));
+            || prev_from.as_deref() == Some(to_name.as_str());
         let undone = (reverted || (back && note["to_label"].is_string()))
             .then(|| self.pick_row.take_if(pending));
         if let Some(at) = undone.flatten() {
@@ -82,7 +110,10 @@ impl Thread {
             self.ran = Some((backend, model));
             return;
         };
-        let from_name = prev_from.unwrap_or_else(|| named("was", from));
+        let from_name = prev_from.unwrap_or_else(|| match was_named {
+            true => named("was", from),
+            false => from,
+        });
         // Waiting for the next turn while one runs, which it doesn't reach [D241;
         // session-design-research D103].
         let at = self.pick_line(
@@ -111,12 +142,18 @@ impl Thread {
             self.changed_items.insert(at);
             return;
         }
+        // Keep any replaced model divider's `from` name so picking back to this agent names it.
+        let was_model = self.pick_from();
         // Waiting for the next turn; only becomes "switching" once that turn actually launches
         // [D241, D98, D229; session-design-research D98, D99].
-        let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": "next",
+        let mut row = json!({"kind": "switch", "reason": "picked", "state": "next",
             "from": note["from_label"], "to": to, "model": model, "handoff": true,
             "automatic": false, "text": format!("Switched to {to} · {model}"), "op": note["op"],
-            "agent": agent, "login": login, "toBackend": note["backend"], "effort": note["effort"]}));
+            "agent": agent, "login": login, "toBackend": note["backend"], "effort": note["effort"]});
+        if let Some(was) = was_model {
+            row["wasModel"] = was.into();
+        }
+        let at = self.pick_line(row);
         self.pick_row = Some(at);
     }
 

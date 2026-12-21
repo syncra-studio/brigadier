@@ -20,8 +20,8 @@ pub(super) fn retuned(
     ids: &[String],
 ) -> Result<(), Value> {
     let took = confirm(spec, call, base, child, bytes, ids);
-    if let Err((reply, false)) = took {
-        return Err(reply);
+    if took.as_ref().is_err_and(|(r, _)| r["error"] == "no_child") {
+        return Err(took.unwrap_err().0);
     }
     if let Ok(Some(level)) = &took {
         base["setup"]["level"] = level.as_str().into();
