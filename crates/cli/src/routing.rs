@@ -221,8 +221,9 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
 fn table(data: &Path, groups: &[Value]) -> Value {
     jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
-    let rules = rules_of(&saved);
-    json!({"jobs": jobs::of(&saved, groups), "rules": rules, "review": saved["reviews"] != false})
+    let now = jobs::held::settle(&saved, groups);
+    json!({"picks": now.picks, "jobs": now.jobs, "news": now.news, "rules": rules_of(&saved),
+        "review": saved["reviews"] != false})
 }
 
 /// The table, for agents and results.
@@ -290,7 +291,7 @@ fn drawing_error(groups: &[Value], e: &Value) -> Option<String> {
 fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Value, String> {
     let kept = |x: &Value| {
         (now["jobs"].as_array().into_iter().flatten())
-            .map(|j| &j["entries"])
+            .flat_map(|j| [&j["entries"], &j["own"]])
             .any(|l| l.as_array().is_some_and(|l| l.contains(x)))
     };
     let mut out = match saved {
@@ -298,10 +299,20 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         _ => json!({}),
     };
     let rules = rules::checked(groups, v, now)?;
-    if let Some(list) = v["jobs"].as_array() {
-        let list = jobs::limits(list, now["jobs"].as_array().map_or(&[], Vec::as_slice))?;
+    out["picks"] = match v["picks"].as_str() {
+        Some("brigadier" | "me") => v["picks"].clone(),
+        None if v["picks"].is_null() => now["picks"].clone(),
+        _ => return Err("Who picks is \"brigadier\" or \"me\".".into()),
+    };
+    if let Some(sent) = v["jobs"].as_array() {
+        let was = now["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+        let list = jobs::limits(sent, was)?;
+        // An older app's new order counts, even where Brigadier picked for every job.
+        if v["picks"].is_null() && jobs::held::reordered(sent, &list, was) {
+            out["picks"] = "me".into();
+        }
         if let Some(why) = (list.iter())
-            .flat_map(|j| j["entries"].as_array().cloned().unwrap_or_default())
+            .flat_map(|j| j["own"].as_array().cloned().unwrap_or_default())
             .filter(|e| !kept(e))
             .find_map(|e| {
                 entry_error(groups, &e).or_else(|| rules::barred_error(groups, &rules, &e))
@@ -311,10 +322,10 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         }
         // Only a model that makes images joins Images, wherever it was before [D298].
         let images = |l: &[Value]| {
-            (jobs::named(l, jobs::IMAGES).and_then(|j| j["entries"].as_array().cloned()))
+            (jobs::named(l, jobs::IMAGES).and_then(|j| j["own"].as_array().cloned()))
                 .unwrap_or_default()
         };
-        let had = images(now["jobs"].as_array().map_or(&[], Vec::as_slice));
+        let had = images(was);
         if let Some(why) = (images(&list).iter())
             .filter(|e| !had.contains(e))
             .find_map(|e| drawing_error(groups, e))
@@ -339,7 +350,8 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
 /// Saves a new table checked against `now`, or says why not; the caller holds the lock.
 fn save(data: &Path, groups: &[Value], v: &Value, now: &Value) -> io::Result<Option<String>> {
     match checked(groups, v, now, &read(&data.join(FILE))) {
-        Ok(kept) => {
+        Ok(mut kept) => {
+            jobs::held::after_set(&mut kept, groups, now);
             core::write_atomic(&data.join(FILE), kept.to_string().as_bytes())?;
             crate::queue::wake::now();
             Ok(None)
@@ -348,7 +360,7 @@ fn save(data: &Path, groups: &[Value], v: &Value, now: &Value) -> io::Result<Opt
     }
 }
 
-/// `routing [--json]`, `routing set <json>`, `routing results`, `routing resume`, `routing answer`.
+/// `routing [--json]`, `routing set <json>`, `routing news <job> <answer>`, `routing results`, `routing resume`, `routing answer`.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     match arg(1) {
@@ -365,11 +377,23 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let why = save(data, &groups, &v, &table(data, &groups))?;
             Ok(shown(data, &groups, why))
         }
+        "news" => {
+            let groups = groups(data, None);
+            let _one = lock(data)?;
+            renamed::remember(data, &groups)?;
+            let mut saved = read(&data.join(FILE));
+            let why = jobs::held::answer(&mut saved, &groups, arg(2), arg(3)).err();
+            if why.is_none() {
+                core::write_atomic(&data.join(FILE), saved.to_string().as_bytes())?;
+                crate::queue::wake::now();
+            }
+            Ok(shown(data, &groups, why))
+        }
         "results" => Ok(crate::outcomes::results(data)),
         "resume" => hold::resume(data, arg(2)),
         "answer" => hold::answer(data, arg(2), arg(3), arg(4)),
         _ => Err(io::Error::other(
-            "usage: brigadier routing [set <json> | results | resume <wid> | answer <wid> <request> <choice>]",
+            "usage: brigadier routing [set <json> | news <job> back|ok|take|dismiss|undo | results | resume <wid> | answer <wid> <request> <choice>]",
         )),
     }
 }

@@ -58,7 +58,7 @@ const TIERS: [(&str, &str); 2] = [
     ("Standard", "Most work."),
 ];
 
-pub(super) fn migrate(jobs: &mut Vec<Value>, rules: &[Value], groups: &[Value]) {
+pub(super) fn migrate(jobs: &mut Vec<Value>) {
     for (id, names, lines) in RENEWED {
         let Some(i) = jobs.iter().position(|j| j["id"] == id) else {
             continue;
@@ -78,7 +78,7 @@ pub(super) fn migrate(jobs: &mut Vec<Value>, rules: &[Value], groups: &[Value]) 
     for (id, names, lines) in RETIRED {
         retire(jobs, id, names, lines);
     }
-    add_orchestrate(jobs, rules, groups);
+    add_orchestrate(jobs);
     quick::fill_instructions(jobs);
 }
 
@@ -137,21 +137,23 @@ fn default_job(id: &str, entries: Value) -> Value {
     })
 }
 
-/// Adds `orchestrate` where the table has none and has room, on `Write code`'s models, else on the
-/// ones ranked for it.
-fn add_orchestrate(jobs: &mut Vec<Value>, rules: &[Value], groups: &[Value]) {
+/// Adds `orchestrate` where the table has none and has room, on `Write code`'s models, else on
+/// Brigadier's pick.
+fn add_orchestrate(jobs: &mut Vec<Value>) {
     if by_id(jobs, ORCHESTRATE_ID).is_some() || !fits(jobs, ORCHESTRATE_NAME) {
         return;
     }
-    let entries = by_id(jobs, CODE_ID)
-        .and_then(|j| j["entries"].as_array().cloned())
-        .filter(|e| !e.is_empty())
-        .unwrap_or_else(|| rank::rank_job(rules, groups, ORCHESTRATE_ID));
+    let code = by_id(jobs, CODE_ID).cloned().unwrap_or_default();
+    let mut job = default_job(ORCHESTRATE_ID, code["entries"].clone());
+    job["mode"] = match code["entries"].as_array().is_none_or(Vec::is_empty) {
+        true => "auto".into(),
+        false => code["mode"].clone(),
+    };
     let at = jobs
         .iter()
         .position(|j| j["id"] == REVIEW_ID || j["id"] == IMAGES_ID)
         .unwrap_or(jobs.len());
-    jobs.insert(at, default_job(ORCHESTRATE_ID, entries.into()));
+    jobs.insert(at, job);
 }
 
 /// The default job that does the work of one no longer shipped.
