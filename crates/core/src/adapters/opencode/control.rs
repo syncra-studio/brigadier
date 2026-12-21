@@ -327,11 +327,24 @@ fn said(spec: &Spec, text: &str) -> Value {
     json!({"command": command, "id": spec.cid})
 }
 
+/// A local file path as a percent-encoded `file://` URI (triple-slashed for Windows drive paths).
+fn file_uri(p: &std::path::Path) -> String {
+    let raw = p.to_string_lossy().replace('\\', "/");
+    let mut parts = raw.splitn(2, ':');
+    let encoded = match (parts.next(), parts.next()) {
+        (Some(d), Some(rest)) if d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic() => {
+            format!("/{d}:{}", super::super::files::encode(rest))
+        }
+        _ => super::super::files::encode(&raw),
+    };
+    format!("file://{encoded}")
+}
+
 /// A message as OpenCode's prompt: its text, each image as a v2 attachment by its `file:` uri
 /// [D2008], each skill its chips name by its id [D2009].
 pub fn prompt(spec: &Spec, text: &str) -> Value {
     let files: Vec<Value> = (spec.images.iter())
-        .map(|p| json!({"uri": format!("file://{}", p.display()), "name": p.file_name().map(|n| n.to_string_lossy())}))
+        .map(|p| json!({"uri": file_uri(p), "name": p.file_name().map(|n| n.to_string_lossy())}))
         .collect();
     let skills: Vec<Value> = (spec.commands.iter())
         .filter(|c| c["kind"] == "skill")
@@ -360,7 +373,7 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
 /// The strip's waiting row (`priority: "queue"`) goes into its inbox for the turn's end, then is
 /// cancelled with `DELETE inbox/:id` or made a steer with `PATCH` (`inbox` lines) [D65 Q19].
 pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
-    if msg["description"].is_string() {
+    if msg["description"].is_string() && spec.images.is_empty() {
         let synthetic =
             json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
         return json!({"synthetic": synthetic, "session": session});

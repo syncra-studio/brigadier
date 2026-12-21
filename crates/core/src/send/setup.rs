@@ -20,8 +20,8 @@ pub(super) fn retuned(
     ids: &[String],
 ) -> Result<(), Value> {
     let took = confirm(spec, call, base, child, bytes, ids);
-    if took.as_ref().is_err_and(|r| r["error"] == "no_child") {
-        return Err(took.unwrap_err());
+    if took.as_ref().is_err_and(|(r, _)| r["error"] == "no_child") {
+        return Err(took.unwrap_err().0);
     }
     if let Ok(Some(level)) = &took {
         base["setup"]["level"] = level.as_str().into();
@@ -29,7 +29,7 @@ pub(super) fn retuned(
     let now = base["setup"].clone();
     let now = took.as_ref().map_or(json!({"unknown": true}), |_| now);
     let noted = call(json!({"op": "note", "data": {"event": "retuned", "setup": now}}));
-    took?;
+    took.map_err(|(err, _)| err)?;
     noted.map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
     // The confirming moved the log: the message goes only if nothing else did.
     base["if_len"] = idle(spec, call, true)?.0.into();
@@ -38,7 +38,8 @@ pub(super) fn retuned(
 
 /// Hands a setup to the idle child on its own, then waits for its reply to each request: the turn
 /// goes on only once every one succeeded, at the level the child says it took. An error or no
-/// reply refuses the turn, and nothing is recorded as applied [D175, D222].
+/// reply refuses the turn, and nothing is recorded as applied [D175, D222]. The error's bool says
+/// whether the child's setup is now uncertain (a timeout, uncertain delivery, or partial batch).
 fn confirm(
     spec: &Spec,
     call: Call,
@@ -46,7 +47,7 @@ fn confirm(
     child: Running,
     bytes: String,
     ids: &[String],
-) -> Result<Option<String>, Value> {
+) -> Result<Option<String>, (Value, bool)> {
     let refused = |why: String| {
         let message = format!("Its agent didn't take the new model or level ({why})");
         json!({"ok": false, "result": "refused", "error": "setup", "why": why, "message": message})
@@ -62,21 +63,25 @@ fn confirm(
     if let Some(spawn) = child.filter(|spawn| *spawn > 0) {
         req["spawn"] = spawn.into();
     }
-    let reply = call(req).map_err(|e| refused(e.to_string()))?;
+    let reply = call(req).map_err(|e| (refused(e.to_string()), true))?;
     if reply["error"] == "no_child" {
-        return Err(reply);
+        return Err((reply, false));
     }
     if reply["result"] != "delivered" {
-        return Err(refused(format!("the new setup wasn't delivered: {reply}")));
+        let uncertain = reply["result"] == "logged";
+        return Err((
+            refused(format!("the new setup wasn't delivered: {reply}")),
+            uncertain,
+        ));
     }
     let started = Instant::now();
     loop {
-        let f = crate::fold(&spec.dir, true).map_err(|e| refused(e.to_string()))?;
+        let f = crate::fold(&spec.dir, true).map_err(|e| (refused(e.to_string()), true))?;
         let got: Vec<Value> = (ids.iter())
             .filter_map(|id| f.fold.replies.get(id).cloned())
             .collect();
         if let Some(e) = got.iter().find_map(|r| r["error"].as_str()) {
-            return Err(refused(e.into()));
+            return Err((refused(e.into()), ids.len() > 1));
         }
         if got.len() == ids.len() {
             return Ok(got
@@ -84,7 +89,10 @@ fn confirm(
                 .find_map(|r| r["level"].as_str().map(String::from)));
         }
         if started.elapsed() > CONFIRM_WAIT {
-            return Err(refused("the agent didn't confirm its new setup".into()));
+            return Err((
+                refused("the agent didn't confirm its new setup".into()),
+                true,
+            ));
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -162,9 +170,17 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     };
     // A model picked while it runs waits for the next turn, its effort with it
     // [session-design-research D103].
-    let same = f.models.get(backend).map(String::as_str) == given("model").as_deref();
+    let cur_model = f
+        .models
+        .get(backend)
+        .or_else(|| spec.model.as_ref().filter(|_| backend == &spec.backend));
+    let same = cur_model.map(String::as_str) == given("model").as_deref();
     let effort = match same {
-        true => f.efforts.get(backend).cloned(),
+        true => f.efforts.get(backend).cloned().or_else(|| {
+            spec.effort
+                .clone()
+                .filter(|_| backend == &spec.backend && !f.models.contains_key(backend))
+        }),
         false => given("effort"),
     };
     // An effort it takes only with a restart waits too; a new level still goes now.
@@ -174,13 +190,17 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let base = json!({"cid": cid, "origin": "user", "backend": backend});
     // Unconfirmed, what the child runs with is unknown: the next message restarts it, as `retuned`'s.
     // The wider level it may have is kept apart, for a stricter one to still stop its step.
-    let took = confirm(spec, call, &base, child, bytes, &ids).inspect_err(|_| {
-        let mut setup = g.clone();
-        setup["unknown"] = true.into();
-        if w > was {
-            setup["tried"] = want.into();
+    // A definite refusal leaves the child on its old setup, so nothing is marked unknown or tried.
+    let took = confirm(spec, call, &base, child, bytes, &ids).map_err(|(err, uncertain)| {
+        if uncertain {
+            let mut setup = g.clone();
+            setup["unknown"] = true.into();
+            if w > was {
+                setup["tried"] = want.into();
+            }
+            let _ = call(json!({"op": "note", "data": {"event": "retuned", "setup": setup}}));
         }
-        let _ = call(json!({"op": "note", "data": {"event": "retuned", "setup": setup}}));
+        err
     })?;
     let mut setup = g.clone();
     // A level confirmed now: one an earlier unconfirmed change tried is no longer in doubt.
@@ -197,15 +217,44 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     Ok(())
 }
 
-/// Whether another agent, login or model is picked for the next turn: what the running one never
-/// read goes there, never on as this one's. Read in an agent's helper, from its session's folder.
+/// Whether another agent, login, model, effort, speed or level is picked for the next turn: what
+/// the running one never read goes there, never on as this one's. Read in an agent's helper, from
+/// its session's folder.
 pub(crate) fn switching(dir: &std::path::Path) -> bool {
     let Ok(f) = crate::fold(dir, true).map(|f| f.fold) else {
         return false;
     };
-    let given = f.given.as_ref().map(|g| &g["model"]);
-    let model = f.models.get(&f.backend).zip(given);
-    f.picked.is_some() || model.is_some_and(|(m, g)| *g != m.as_str())
+    if f.picked.is_some() {
+        return true;
+    }
+    let Some(g) = f.given.as_ref() else {
+        return false;
+    };
+    let backend = f.turn.as_ref().map_or(&f.backend, |t| &t.backend);
+    if let Some(m) = f.models.get(backend) {
+        let effort = f.efforts.get(backend).map(String::as_str);
+        if g["model"].as_str() != Some(m.as_str())
+            || g["effort"].as_str() != effort
+            || (g["fast"] == true) != f.fast.contains(backend)
+        {
+            return true;
+        }
+    }
+    let spec: Option<Spec> = std::fs::read(dir.join("session.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .map(|mut s: Spec| {
+            s.dir = dir.to_path_buf();
+            s
+        });
+    if let (Some(spec), Some(a)) = (spec, adapters::get(backend)) {
+        let held = crate::projects::held(&crate::data_of(&spec), &spec);
+        let want = level(&spec, a, held).unwrap_or(Some("ask"));
+        if g["level"].as_str() != want {
+            return true;
+        }
+    }
+    false
 }
 
 /// Marks a launch's setup: held to Ask by its project [D166], and a worker's lead's level now,
