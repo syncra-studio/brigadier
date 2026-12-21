@@ -45,7 +45,7 @@ fn withdraw(data: &Path, id: &str) {
         return;
     };
     let asked = (f.turn.as_ref().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
-    let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c);
+    let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c) || crate::sim::live(c);
     let left: Vec<_> = asked.filter(|(c, r)| outlives(r) && !ours(c)).collect();
     // Its host may have gone meanwhile: it writes what's withdrawn.
     let host = || core::load(data, id).and_then(|spec| owner::ensure(data, &spec));

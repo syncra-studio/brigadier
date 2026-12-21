@@ -7,9 +7,9 @@ use std::fs;
 use std::path::Path;
 
 /// A lead's start: the worker's task with the lead's brief for the whole after it, as the start
-/// reserves it, so a later brief never reaches it (a review's gets none). `--brief` keeps a new one
-/// first, for this start and the later ones; with no task it prints the one kept. With no brief yet
-/// the start goes, with one line asking for it: never a gate [D72, NH D42, D14].
+/// reserves it, so a later brief never reaches it (a review's gets none). `--brief` gives a new one,
+/// for this start and, once it went, the later ones; with no task it prints the one kept. With no
+/// brief yet the start goes, with one line asking for it: never a gate [D72, NH D42, D14].
 pub(super) fn lead(
     data: &Path,
     me: &str,
@@ -35,17 +35,15 @@ pub(super) fn lead(
             false => json!({"ok": false, "error": "--brief goes with the first worker's task."}),
         };
     }
-    if let Some(b) = given.filter(|b| !b.is_empty() && !skip) {
+    let given = given.filter(|b| !b.is_empty() && !skip);
+    if let Some(b) = &given {
         let n = b.chars().count();
         if n > 2500 {
             return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 2,500: a line each.")});
         }
-        if let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes()) {
-            return json!({"ok": false, "error": format!("The brief wasn't kept: {e}")});
-        }
     }
-    let kept = fs::read_to_string(&file)
-        .ok()
+    let kept = (given.clone())
+        .or_else(|| fs::read_to_string(&file).ok())
         .filter(|b| !b.trim().is_empty());
     // Who works beside it now, so it keeps off their files from the start.
     let task = match (!skip).then(|| beside(data, me)).flatten() {
@@ -65,6 +63,13 @@ pub(super) fn lead(
     {
         reply["text"] =
             format!("{t} No brief yet: give it with --brief on your next start.").into();
+    }
+    // Only a start that went keeps its brief: a refused one changes nothing.
+    if let Some(b) = given.filter(|_| reply["ok"] == true)
+        && let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes())
+    {
+        let t = reply["text"].as_str().unwrap_or("");
+        reply["text"] = format!("{t} The brief wasn't kept for later starts: {e}").into();
     }
     reply
 }

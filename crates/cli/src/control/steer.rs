@@ -123,6 +123,18 @@ pub fn steer_turn(
 /// a turn of its own once it's between turns and nothing of the user's waits to go, as a worker's
 /// result wakes its parent. In the background: a summary turn, or one about to end, is waited out.
 pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
+    tell_or(data, id, cid, text, wake, || ());
+}
+
+/// The same, `missed` run once if it never went in: with no `wake`, its turn ended first.
+pub fn tell_or(
+    data: &Path,
+    id: &str,
+    cid: &str,
+    text: &str,
+    wake: bool,
+    missed: impl FnOnce() + Send + 'static,
+) {
     let (data, id) = (data.to_path_buf(), id.to_string());
     let (cid, text) = (cid.to_string(), text.to_string());
     // A CLI that runs this itself, with no daemon, waits for it before it exits.
@@ -141,7 +153,7 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
                 Some(turn) if wake => {
                     crate::queue::own(&data, &id, turn, &cid, &text, false, &takes)
                 }
-                Some(_) => return,
+                Some(_) => return missed(),
                 None => steer_as(&data, &id, &text, &Value::Null, Some(&cid), "system", false)
                     .map(|r| matches!(r["result"].as_str(), Some("delivered" | "logged" | "sent"))),
             };
@@ -151,5 +163,6 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         eprintln!("brigadierd: {id} wasn't told {cid}");
+        missed();
     }));
 }

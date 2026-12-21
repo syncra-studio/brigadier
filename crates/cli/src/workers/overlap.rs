@@ -212,13 +212,13 @@ fn tell(data: &Path, wid: &str, files: &[String]) {
                 "[Worker {title} ({from}), of the same lead, changed files you changed too:{rows}\nKeep your edits there to what your task needs. If you both need the same lines, agree on who changes them: `brigadier send {from} \"…\"`. Your lead knows. This needs no reply: go on with your task.]"
             );
             let key = format!("overlap-{from}-{nth}");
-            let runs =
-                core::fold(&core::session_dir(data, to), true).is_ok_and(|f| f.fold.turn.is_some());
-            if runs {
-                crate::control::tell(data, to, &key, &text, false);
-            } else if let Err(e) = super::result::told::notice(data, to, from, &key, &text) {
-                eprintln!("brigadierd: telling {to} of an overlap: {e}");
-            }
+            let (d, t, f) = (data.to_path_buf(), to.to_string(), from.to_string());
+            let (k, words) = (key.clone(), text.clone());
+            crate::control::tell_or(data, to, &key, &text, false, move || {
+                if let Err(e) = super::result::told::notice(&d, &t, &f, &k, &words) {
+                    eprintln!("brigadierd: telling {t} of an overlap: {e}");
+                }
+            });
         };
         let rows = list(&|(mine, its)| format!("yours {mine}, theirs {its}"));
         word(wid, other, &o.title, rows);
@@ -285,6 +285,8 @@ pub(super) fn facts(dir: &Path, l: &Link, kind: &str) -> Value {
         kind,
         "working" | "needsYou" | "limit" | "paused" | "doneNotMerged"
     ) && !l.review["of"].is_string()
+        // Nor a Mockups board's reviewer, which changes nothing of its own.
+        && l.asked["board"] != "reviewer"
         && !dir.join("archived").exists();
     let path = dir.join(FILE);
     let mine = live.then(|| read_json::<Touched>(&path)).flatten();
