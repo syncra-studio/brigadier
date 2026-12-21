@@ -333,7 +333,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
         }
         "replace" => {
-            let (tab, kind) = (arg(args, 3)?, kind()?);
+            let tab = arg(args, 3)?;
+            let kind = match arg(args, 4)? {
+                FILE => FILE.into(),
+                _ => kind()?,
+            };
             // A New tab becomes what was picked on it, or typed in it; a note's, another note [D913]; a new schedule's, its own.
             // Back returns a page to its New tab, on its profile still, and a file tab to the file before.
             let target = args.get(5).cloned();
