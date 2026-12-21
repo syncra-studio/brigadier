@@ -1572,16 +1572,29 @@
 
 /* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
    over the page, nothing for a scroll fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
-   Extensions' (plugins-sheet). */
+   Extensions' (plugins-sheet). Always 80% of the window. */
 @utility sheet-ground {
+  && {
+    width: 80vw;
+    max-width: none;
+    height: 80vh;
+  }
   & .page-card {
     border-radius: 0;
     background-color: transparent;
   }
   & nav.page-card {
     width: --spacing(62);
+    /* A list beside a page takes some of a big window's extra room, so its names read whole. */
+    &:is([aria-label="Scheduled"], [aria-label="Notes"]) {
+      width: clamp(15.5rem, 14.4vw, 20rem);
+    }
     padding: --spacing(4) --spacing(2.5) --spacing(2.5);
     border-inline-end: 1px solid var(--color-divider);
+  }
+  /* Scheduled's page keeps Settings' width, in the middle, as every other page does. */
+  & nav[aria-label="Scheduled"] ~ main section > * {
+    padding-inline: max(1rem, (100% - var(--container-settings)) / 2);
   }
   /* The close X, centred in the strip the sheet keeps for it (SHEET_FRAME's end padding). */
   & > [data-slot="dialog-close"] {
@@ -2298,70 +2311,68 @@
     }
   }
 }
-/* The spaces' dots (space-dots.tsx): centred in the foot row, never moving. */
-@utility sidebar-dots {
-  margin-inline: auto;
-  /* A little past the dots, so one dragged slightly off keeps its place. */
-  padding-block: var(--spacing);
-  width: calc(attr(data-shows type(<number>), 1) * 16px);
-  transition: width var(--duration-fold) var(--ease-sidebar);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-}
-@utility sidebar-dots-track {
+/* The spaces' icons in the foot row (foot-spaces.tsx), scrolling with more than fit. */
+@utility sidebar-spaces {
   display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: calc(var(--spacing) * 7.5);
   overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  /* The fade at an edge with more: the dot there shows half faded. */
+  /* The fade at an edge with more: the icon there shows half faded. */
   --edge-size-x: 12px;
 }
-@utility sidebar-dot-slot {
-  flex-shrink: 0;
-  width: 16px;
-  scroll-snap-align: start;
-}
-/* A space's dot: its hit is the whole slot, as tall as a pill; the dot is drawn inside. */
-@utility sidebar-dot {
+/* A space's icon, dimmed till it shows or is pointed at. */
+@utility sidebar-space {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: calc(var(--spacing) * 5.5);
+  width: 22px;
+  height: 22px;
   border-radius: var(--radius-control);
   cursor: pointer;
   transition:
     background-color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
-  &::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: var(--radius-capsule);
-    background-color: var(--color-strip-foreground);
+  & > :first-child {
+    font-size: calc(var(--text-badge) * 0.825);
     opacity: 0.45;
+    filter: saturate(0.5);
     transition:
-      background-color var(--duration-sidebar-strip),
+      color var(--duration-sidebar-strip),
       opacity var(--duration-sidebar-strip),
+      filter var(--duration-sidebar-strip),
       scale var(--duration-sidebar-strip);
+  }
+  &:hover > :first-child,
+  &[aria-pressed="true"] > :first-child {
+    opacity: 1;
+    filter: none;
+  }
+  /* All spaces: its four dots bare, coloured as the usage button and +, a touch apart so they read as four. */
+  & > [data-all] {
+    width: 16px;
+    height: 16px;
+    color: var(--color-strip-foreground);
+    opacity: 1;
+    filter: none;
+    & circle {
+      r: 3.5px;
+    }
+  }
+  &:is(:hover, [aria-pressed="true"]) > [data-all] {
+    color: var(--color-foreground);
   }
   &:hover {
     background-color: var(--color-fill);
   }
-  /* An agent works there. */
-  &[data-runs]::before {
-    opacity: 1;
-  }
-  /* Something there needs you. */
-  &[data-needs]::before {
-    background-color: var(--color-link);
-    opacity: 1;
-  }
   /* The space showing: lit, and a touch larger. */
-  &[aria-pressed="true"]::before {
-    background-color: var(--color-foreground);
-    opacity: 1;
-    scale: 1.34;
+  &[aria-pressed="true"] {
+    background-color: var(--color-fill-active);
+    & > :first-child {
+      scale: 1.1;
+    }
   }
   &:active {
     scale: var(--scale-press-button);
@@ -2371,6 +2382,27 @@
     background-color: var(--color-fill-active);
     box-shadow: inset 0 0 0 1.5px var(--color-link);
   }
+}
+/* Something there needs you. */
+@utility sidebar-space-needs {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 16px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-link);
+  outline: 1.5px solid var(--color-ground);
+}
+/* An agent works there: the rows' own turning mark, small and grey, on the other corner. */
+@utility sidebar-space-works {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 14px;
+  display: flex;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-ground);
+  color: var(--color-strip-foreground);
 }
 /* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
    foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The

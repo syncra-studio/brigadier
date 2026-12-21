@@ -44,7 +44,7 @@ import { attentionOf } from "../../../shared/rows";
 /** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
-/** A space's row in the switcher, and its foot dot: one of the user's, with its projects. */
+/** A space's row in the switcher, and its foot icon: one of the user's, with its projects. */
 export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
 export const nameOf = (each: Space) => (each.space ?? each.project)?.name ?? "";
 

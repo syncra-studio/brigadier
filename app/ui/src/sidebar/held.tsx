@@ -8,7 +8,7 @@ import { grab, layer, SPRINGS, spring } from "./motion";
 /*
  * What a drag in the sidebar holds follows the pointer as the browser's own picture of it, the row or tile at its size,
  * held where it was taken; its own place stays as it is. A chat, a live folder or a favorite is drawn here instead, and
- * turns into a tile over the favorites and into a row off them. Over a space's dot a chip above it says what letting go
+ * turns into a tile over the favorites and into a row off them. Over a space's icon a chip above it says what letting go
  * does. Where each is and its shape go on it as data, which theme.css (sidebar-held-*) draws.
  */
 

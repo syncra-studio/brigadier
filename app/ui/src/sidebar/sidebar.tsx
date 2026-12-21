@@ -41,8 +41,8 @@ import { SpacePage } from "./space-page";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
- * (slide.tsx), All spaces first with everything of theirs together. Every other is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, a dot
- * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or a dot change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
+ * (slide.tsx), All spaces first with everything of theirs together. Every other is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, an icon
+ * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or an icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
 

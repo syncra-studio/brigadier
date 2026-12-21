@@ -33,7 +33,7 @@ const VIEWS = [
   ["projects", "Projects view", Folders],
 ] as const;
 
-/** A space's own actions, in the pill's menu, its right-click and its dot's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. All spaces has no settings page or place to move to, and is removed. */
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. All spaces has no settings page or place to move to, and is removed. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
   const { list, all } = useSpaces();
   const isAll = space.id === ALL_SPACES;

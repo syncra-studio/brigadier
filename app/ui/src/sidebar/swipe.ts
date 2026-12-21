@@ -3,6 +3,7 @@ import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import { useSidebar } from "../components/sidebar";
 import { rubber, spring, type Spring, SPRINGS, SWIPE } from "./motion";
 import { useSideways } from "./sideways";
+import { ALL_SPACES } from "../../../shared/spaces";
 
 /*
  * Horizontal space track driven by native macOS NSEvent phases (sideways.ts).
@@ -26,6 +27,8 @@ type SpaceGesture = {
   lo: number; hi: number; toNew: boolean;
   /** The space the swipe heads to and its tint, faded in over the ground as it goes. */
   nextI: number; nextTint: string;
+  /** Whether it's on All spaces, as last felt. */
+  inAll: boolean;
 };
 
 type NewStep = {
@@ -228,6 +231,13 @@ export function useSpaceSwipe(
   };
   const settleTint = (target: number, how: Spring) => settleTintTo(latest.current.tintOf(target), how);
 
+  /** The trackpad taps as a swipe enters or leaves All spaces: at half way, while the fingers are still on it to feel it. */
+  const feelAll = (gesture: SpaceGesture, index: number) => {
+    const inAll = latest.current.spaceIds[index] === ALL_SPACES;
+    if (inAll !== gesture.inAll) window.brigadier?.haptic("level");
+    gesture.inAll = inAll;
+  };
+
   const abortWheel = useSideways(area, {
     start: () => {
       const cur = latest.current;
@@ -244,7 +254,7 @@ export function useSpaceSwipe(
       const slideW = vp.clientWidth || 1;
       const from = Math.round(startP);
       gestureRef.current = {
-        baseAt: cur.at, slideW, startP, p: startP, damped: 0, armed: false, nextI: -1, nextTint: "",
+        baseAt: cur.at, slideW, startP, p: startP, damped: 0, armed: false, nextI: -1, nextTint: "", inAll: cur.spaceIds[from] === ALL_SPACES,
         lo: clamp(from - 1, 0, maxP), hi: clamp(from + 1, 0, maxP), toNew: from >= maxP,
       };
       holdTrack(startP);
@@ -289,6 +299,7 @@ export function useSpaceSwipe(
       gesture.p = clamp(spaceP, gesture.lo, gesture.hi);
       holdTrack(gesture.p);
       scrubTint(gesture, gesture.p);
+      feelAll(gesture, Math.round(gesture.p));
     },
     end: (x, vel) => {
       const gesture = gestureRef.current;
@@ -321,6 +332,7 @@ export function useSpaceSwipe(
         target = clamp(Math.round(gesture.p), 0, maxP);
       }
       target = clamp(target, gesture.lo, gesture.hi);
+      feelAll(gesture, target);
       const slide = springTrack(gesture.p, target, SPRINGS.swipe);
       settleTint(target, SPRINGS.swipe);
       if (target !== cur.at) {
@@ -359,7 +371,7 @@ export function useSpaceSwipe(
     return gesture;
   };
 
-  /** Abort any active swipe cleanly (e.g. clicking a dot or pressing a shortcut mid-swipe). */
+  /** Abort any active swipe cleanly (e.g. clicking a space or pressing a shortcut mid-swipe). */
   const cancel = useCallback(
     (targetAt?: number) => {
       const gesture = dropGesture();
@@ -371,7 +383,7 @@ export function useSpaceSwipe(
     [abortWheel],
   );
 
-  // Initial mount, dot clicks, shortcuts, switcher picks, New space open/close, and project add/remove/reorder.
+  // Initial mount, foot clicks, shortcuts, switcher picks, New space open/close, and project add/remove/reorder.
   useLayoutEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
