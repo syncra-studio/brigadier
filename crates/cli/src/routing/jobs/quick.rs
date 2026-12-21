@@ -156,8 +156,9 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
             return Err(format!("Duplicate job id {id:?}."));
         }
         seen_names.push(name.to_lowercase());
-        let entries = j["entries"].as_array().cloned().unwrap_or_default();
         let old = by_id(now, &id).or_else(|| named(now, name));
+        let (mode, own) = held::sent(j, old);
+        let yours = mode == "yours";
         let instructions = match j.get("instructions") {
             Some(Value::String(s)) => {
                 let s = s.trim();
@@ -178,11 +179,15 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
                 .and_then(|o| o["instructions"].as_str())
                 .map(String::from),
         };
-        let was_empty = old.is_some_and(|o| o["entries"].as_array().is_none_or(Vec::is_empty));
-        if id != IMAGES_ID && entries.is_empty() && !was_empty {
+        let empty = |l: &Value| l.as_array().is_some_and(Vec::is_empty);
+        if id != IMAGES_ID && yours && empty(&own) && !old.is_some_and(|o| empty(&o["own"])) {
             return Err(format!("Add at least one model to {name:?}."));
         }
-        let mut job = json!({"id": id, "name": name, "for": line, "entries": entries});
+        let entries = match yours {
+            true => own.clone(),
+            false => old.map_or_else(|| json!([]), |o| o["entries"].clone()),
+        };
+        let mut job = json!({"id": id, "name": name, "for": line, "entries": entries, "mode": mode, "own": own});
         if let Some(instructions) = instructions {
             job["instructions"] = instructions.into();
         }

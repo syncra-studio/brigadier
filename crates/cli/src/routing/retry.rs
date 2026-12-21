@@ -164,7 +164,7 @@ pub(crate) fn plan(
         },
     };
     let order = (head.ran["default_order"].as_array())
-        .filter(|_| job.is_some() && !read(&data.join(FILE))["jobs"].is_array());
+        .filter(|_| job.is_some_and(|j| jobs::held::acts_auto(&t, j)));
     let entries = (order.cloned())
         .or_else(|| job?["entries"].as_array().cloned())
         .unwrap_or_default();

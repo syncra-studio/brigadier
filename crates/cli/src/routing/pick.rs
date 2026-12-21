@@ -26,6 +26,37 @@ const SAME_AGENT: &str = "is on its author's agent";
 const SAME_COMPANY: &str = "is of its author's company";
 const NO_COMPANY: &str = "is of a company that can't be told from its author's";
 
+/// An entry's or an author's company; None where it can't be told.
+fn maker(e: &Value) -> Option<&'static str> {
+    adapters::get(str_of(e, "agent"))?.maker(str_of(e, "model"))
+}
+
+/// Review's entries by who wrote the work: those on another agent and of another company [D385],
+/// then its company's other models [D40], each in job order; and the author's own, or of a company
+/// that can't be told [D399], passed by.
+pub(super) fn reviewers(
+    groups: &[Value],
+    list: Vec<Value>,
+    authors: &[Value],
+) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let other = |e: &Value| {
+        let m = maker(e);
+        let apart = |a: &Value| {
+            a["agent"] != e["agent"] && maker(a).is_some_and(|x| m.is_some_and(|m| m != x))
+        };
+        m.is_some() && authors.iter().all(apart)
+    };
+    let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
+    let same = |e: &Value| {
+        (authors.iter()).any(|a| maker(a).is_some() && maker(a) == maker(e))
+            && (authors.iter()).all(|a| maker(a).is_some() && !jobs::one_model(groups, a, e))
+    };
+    let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
+    same.iter_mut()
+        .for_each(|e| e["same_company"] = true.into());
+    (others, same, own)
+}
+
 /// The pick for a worker of `parent` [D339, D387]: the agent's `--model` when it's allowed
 /// (refused with the reason otherwise, never replaced), else its `--job`'s order; the first entry
 /// with an account that has room, a later one with a note [D375]. A start naming neither is
@@ -76,8 +107,6 @@ pub(crate) fn resolve(
     let name = job.as_ref().map(|j| str_of(j, "name").to_string());
     let job_id = job.as_ref().map(|j| str_of(j, "id").to_string());
     let mine = models::next_agent(parent, f).to_string();
-    let maker =
-        |e: &Value| adapters::get(str_of(e, "agent")).and_then(|x| x.maker(str_of(e, "model")));
     // Its authors' companies, else their agents' names, for the why lines.
     let mut by: Vec<String> = vec![];
     for a in review.into_iter().flatten() {
@@ -98,8 +127,7 @@ pub(crate) fn resolve(
         job.as_ref()
     };
     // A score refresh may change the defaults between attempts. Explicit edits still win.
-    let automatic =
-        source.is_some() && review.is_none() && !read(&data.join(FILE))["jobs"].is_array();
+    let automatic = review.is_none() && source.is_some_and(|j| jobs::held::acts_auto(&t, j));
     let order: Option<Vec<Value>> = flags("job-order")
         .filter(|_| automatic)
         .and_then(|s| serde_json::from_str(&s).ok());
@@ -116,28 +144,7 @@ pub(crate) fn resolve(
                 list = jobs::after_entries(list, &ran);
             }
             if let Some(authors) = review {
-                // Never on its author's agent [D385] nor of its company, nor of one that can't be
-                // told [D399]; overnight last, with nobody to ask for another.
-                let other = |e: &Value| {
-                    let m = maker(e);
-                    let apart = |a: &Value| {
-                        a["agent"] != e["agent"]
-                            && maker(a).is_some_and(|x| m.is_some_and(|m| m != x))
-                    };
-                    m.is_some() && authors.iter().all(apart)
-                };
-                let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
-                // Then its company's other models, in job order [D40].
-                let same = |e: &Value| {
-                    authors
-                        .iter()
-                        .any(|a| maker(a).is_some() && maker(a) == maker(e))
-                        && (authors.iter())
-                            .all(|a| maker(a).is_some() && !jobs::one_model(&groups, a, e))
-                };
-                let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
-                same.iter_mut()
-                    .for_each(|e| e["same_company"] = true.into());
+                let (others, same, own) = reviewers(&groups, list, authors);
                 (list, passed) = (others, !own.is_empty() || !same.is_empty());
                 list.extend(same);
                 if crate::overnight::of(data, me).is_some() {

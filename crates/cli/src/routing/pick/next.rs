@@ -55,18 +55,17 @@ pub(crate) fn next(
         Some(id) => jobs::by_id_or_alias(&all, id),
         None => l.ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
     };
-    let default_order = (!read(&data.join(FILE))["jobs"].is_array())
+    let source = match images {
+        true => jobs::by_id(&all, jobs::IMAGES_ID),
+        false => job,
+    };
+    let default_order = (source.is_some_and(|j| jobs::held::acts_auto(&t, j)))
         .then(|| l.ran["default_order"].as_array().filter(|a| !a.is_empty()))
         .flatten()
         .cloned();
     let list = match &default_order {
         Some(saved) => saved.clone(),
-        None => match images {
-            true => jobs::by_id(&all, jobs::IMAGES_ID),
-            false => job,
-        }
-        .and_then(|j| j["entries"].as_array().cloned())
-        .unwrap_or_default(),
+        None => (source.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default(),
     };
     let job_id = job.map(|j| str_of(j, "id").to_string());
     let job = job.map(|j| str_of(j, "name").to_string());

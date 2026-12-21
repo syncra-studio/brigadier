@@ -1,15 +1,17 @@
 //! The user's jobs [D378, D383, D387, D388]: each has a stable `id`, a `name`, a "use this for"
 //! line its agents read, and an ordered list of `{agent, model, effort}` where `effort: null` is
-//! Auto (the orchestrator chooses effort per worker). Seeds from each adapter until the first save.
+//! Auto (the orchestrator chooses effort per worker). The defaults until the first save; who picks
+//! the models is `held`'s.
 
 use super::*;
 use std::collections::BTreeSet;
 
+pub(super) mod held;
 mod migrate;
 mod quick;
 pub(super) use migrate::{after_entries, moved};
 pub(super) use quick::{instructions_of, job_of, limits};
-mod rank;
+pub(super) mod rank;
 pub(super) mod scores;
 
 /// Stable IDs for built-in jobs so renames, retries, failover, and UI state stay intact.
@@ -115,18 +117,17 @@ pub(super) fn default_of(groups: &[Value], agent: Option<&str>) -> Option<Value>
     Some(json!({"agent": g["provider"], "model": m["id"], "effort": null}))
 }
 
-/// The default jobs: ranked from cached public benchmark scores matched to live catalogs,
-/// falling back to adapter defaults or fast/cheap capabilities offline or when unmeasured.
-fn seeds(rules: &[Value], groups: &[Value]) -> Vec<Value> {
+/// The default jobs, each on Brigadier's pick (`held::settle` fills it in).
+fn seeds() -> Vec<Value> {
     (SEEDED.iter())
         .map(|(job_id, name, line)| {
-            let entries = rank::rank_job(rules, groups, job_id);
             json!({
                 "id": job_id,
                 "name": name,
                 "for": line,
                 "instructions": quick::default_instructions(job_id),
-                "entries": entries
+                "entries": [],
+                "mode": "auto"
             })
         })
         .collect()
@@ -135,16 +136,16 @@ fn seeds(rules: &[Value], groups: &[Value]) -> Vec<Value> {
 /// The jobs whole: the saved list, else the seeds, rebuilt until first save.
 pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
     let has_saved = saved["jobs"].is_array();
-    let rules = rules_of(saved);
     let mut jobs: Vec<Value> = match saved["jobs"].as_array() {
         Some(l) => l.clone(),
         None => {
-            let mut jobs = seeds(&rules, groups);
+            let mut jobs = seeds();
             // The quick row from before jobs is the Quick actions job's order [D388 Q4].
             if saved["rows"]["quick"].is_array()
                 && let Some(j) = jobs.iter_mut().find(|j| j["id"] == QUICK_ID)
             {
                 j["entries"] = saved["rows"]["quick"].clone();
+                j["mode"] = Value::Null;
             }
             jobs
         }
@@ -160,17 +161,26 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         let (agent, id) = (str_of(old, "agent"), str_of(old, "model"));
         let now = renamed::renamed(saved, groups, agent, id);
         let first = json!({"agent": agent, "model": now.as_deref().unwrap_or(id)});
-        let entries = drawing(&rules, groups, &first);
+        // An Images pick from before jobs stays first; with none it's Brigadier's to pick.
+        let picked = !id.is_empty();
+        let entries = match picked {
+            true => rank::rank_drawing(&rules_of(saved), groups, &first),
+            false => vec![],
+        };
         jobs.push(json!({
             "id": IMAGES_ID,
             "name": IMAGES,
             "for": IMAGES_FOR,
             "instructions": quick::default_instructions(IMAGES_ID),
-            "entries": entries
+            "entries": entries,
+            "mode": (!picked).then_some("auto")
         }));
     }
     ensure_ids(&mut jobs);
-    for l in jobs.iter_mut().filter_map(|j| j["entries"].as_array_mut()) {
+    for l in (jobs.iter_mut().filter_map(Value::as_object_mut))
+        .flat_map(|j| j.iter_mut().filter(|(k, _)| *k == "entries" || *k == "own"))
+        .filter_map(|(_, l)| l.as_array_mut())
+    {
         for i in 0..l.len() {
             let agent = str_of(&l[i], "agent").to_string();
             let Some(id) = renamed::renamed(saved, groups, &agent, str_of(&l[i], "model")) else {
@@ -191,24 +201,8 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         }
     }
     if has_saved {
-        migrate::migrate(&mut jobs, &rules, groups);
+        migrate::migrate(&mut jobs);
         ensure_ids(&mut jobs);
-    }
-    jobs
-}
-
-/// The jobs as they stand, dropping entries an enabled agent no longer lists.
-pub(super) fn of(saved: &Value, groups: &[Value]) -> Vec<Value> {
-    let mut jobs = all(saved, groups);
-    for j in &mut jobs {
-        if let Some(l) = j["entries"].as_array_mut() {
-            l.retain(|e| {
-                let a = str_of(e, "agent");
-                let lists = |g: &Value| g["models"].as_array().is_some_and(|m| !m.is_empty());
-                !groups.iter().any(|g| g["provider"] == a && lists(g))
-                    || model_of(groups, a, str_of(e, "model")).is_some()
-            });
-        }
     }
     jobs
 }
@@ -220,7 +214,8 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
     let mut ids: Vec<String> = if saved["jobs"].is_array() {
         all(&saved, &[])
             .iter()
-            .flat_map(|j| j["entries"].as_array().into_iter().flatten())
+            .flat_map(|j| [&j["entries"], &j["own"]])
+            .flat_map(|l| l.as_array().into_iter().flatten())
             .filter(|e| e["agent"] == agent)
             .map(|e| str_of(e, "model").to_string())
             .collect()
@@ -232,6 +227,12 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
             .flat_map(|a| a.seeds().iter().map(|s| s.1.to_string()));
         row.chain(seeded).collect()
     };
+    // A model Brigadier holds isn't hidden for turning older either.
+    ids.extend(
+        (saved["held"].as_object().into_iter().flatten())
+            .filter(|(_, h)| h["first"]["agent"] == agent)
+            .map(|(_, h)| str_of(&h["first"], "model").to_string()),
+    );
     if saved["images"]["agent"] == agent {
         ids.push(str_of(&saved["images"], "model").into());
     }
@@ -331,12 +332,6 @@ pub(super) fn refusal(jobs: &[Value]) -> String {
         "Name a work job with --job \"<job>\". Your jobs:\n{}\nOr --model, for a model the user asked for.",
         listed(jobs)
     )
-}
-
-/// Seeds the Images job from allowed image-capable models: direct `text_to_image` score first,
-/// else capability fallback (`draws_first()` leading), keeping any saved legacy pick first.
-fn drawing(rules: &[Value], groups: &[Value], first: &Value) -> Vec<Value> {
-    rank::rank_drawing(rules, groups, first)
 }
 
 pub(super) use super::words::{and, one_model, reasons};

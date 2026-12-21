@@ -129,7 +129,7 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Val
     let (levels, level) = levels(&check["name"], held, chosen);
     json!({"provider": check["name"], "label": check["label"], "short": check["short"], "mark": check["mark"],
         "unavailable": unavailable, "models": models, "hidden": off, "error": check["error"],
-        "levels": levels, "level": level, "held": held, "from": check["from"], "account": check["account"]})
+        "levels": levels, "level": level, "held": held, "from": check["from"], "account": check["account"], "at": check["at"]})
 }
 
 fn active_agent<'a>(spec: &'a Spec, fold: &'a Fold) -> &'a str {

@@ -433,9 +433,8 @@ fn axis_score(s: &Scores, job_id: &str) -> Option<f64> {
             (Some(c), Some(h)) => Some((c + h) * 0.5),
             _ => None,
         },
-        "quick" => s.overall,
         "images" => s.text_to_image,
-        _ => None,
+        _ => s.overall,
     }
 }
 

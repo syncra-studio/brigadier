@@ -32,9 +32,11 @@ pub(super) fn renamed(saved: &Value, groups: &[Value], agent: &str, id: &str) ->
     }
 }
 
-/// On each page read, saves what's saved settled, with each listed model's name in `seen` (one gone
+/// On each page read, and when the scores or an agent change, saves what's saved settled, who picks
+/// each job and the picks Brigadier holds, with each listed model's name in `seen` (one gone
 /// keeps the name it last had), so `renamed` finds it under a new id; the caller holds the lock.
 pub(super) fn remember(data: &Path, groups: &[Value]) -> io::Result<()> {
+    jobs::scores::use_dir(data);
     let path = data.join(FILE);
     let before = read(&path);
     let mut saved = settled(data, groups);
@@ -53,6 +55,13 @@ pub(super) fn remember(data: &Path, groups: &[Value]) -> io::Result<()> {
             .unwrap_or_default();
         names.extend((models.iter()).map(|m| (str_of(m, "id").to_string(), m["name"].clone())));
         saved["seen"][agent] = json!({"names": names});
+    }
+    let now = jobs::held::settle(&saved, groups);
+    if !now.held.is_empty() || saved["held"].is_object() {
+        saved["held"] = now.held.clone().into();
+    }
+    if saved["jobs"].is_array() && now.sure {
+        jobs::held::keep(&mut saved, &now);
     }
     if saved != before {
         core::write_atomic(&path, saved.to_string().as_bytes())?;
