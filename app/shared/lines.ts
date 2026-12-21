@@ -364,7 +364,8 @@ export function withSetup(rows: Line[], id: string, setup: Setup | null | undefi
   const turn = input.type === "item" ? input.turn : undefined;
   const line: Line = { type: "setup", id: `${id}:setup`, gap: next?.type === "work" || turn ? "part" : "turn", setup };
   if (next?.type === "work") return [...rows.slice(0, at + 2), line, ...rows.slice(at + 2)];
-  if (!turn) return [...rows.slice(0, at + 1), line, ...rows.slice(at + 1)];
+  // Its header is further down, under a row that came before its work: never a second one.
+  if (!turn || rows.some((row, i) => i > at && row.type === "work" && row.turn.id === turn.id)) return [...rows.slice(0, at + 1), line, ...rows.slice(at + 1)];
   // The header is there before the turn's first step, under the id that step's header has, so nothing moves when it comes [D85].
   const head: Line = { type: "work", id: workKey(turn.id), gap: "turn", turn, work: undefined, open: null };
   return [...rows.slice(0, at + 1), head, line, ...rows.slice(at + 1)];

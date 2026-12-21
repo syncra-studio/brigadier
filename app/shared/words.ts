@@ -258,15 +258,15 @@ export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (tu
 /** "Working for 12s" while the turn runs (from `now`), then its fold's: "Worked for 3m 4s", "Stopped after 45s". */
 function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkFold): string {
   // One clock from the turn's start that never resets [D128]; like Rust's `Work.ms`, its waits on the user don't count, so it stands still through one.
-  const end = turn.status === "running" || turn.held ? now : (turn.endedAt ?? now);
-  const ms = fold?.ms ?? work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
   // Answered, it still waits on what it started, counting on [D114]; WorkHeader says on what.
-  if (turn.held) return `Working for ${duration(ms)}`;
+  const going = turn.status === "running" || turn.held;
+  const end = going ? now : (turn.endedAt ?? now);
+  const ms = fold?.ms ?? work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
   if (turn.status === "running" && ms < 1000) return "Working";
   const kind = fold?.kind ?? foldKind(turn, work);
   // The actions turned down in it, beside the time (D487).
   const denied = fold ? fold.denied : (turn.denied ?? work?.denied);
-  return `${turn.status === "running" ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
+  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
 }
 
 /** Held this long with no word from what holds it, its header says so; no Stop, no limit [D552]. */

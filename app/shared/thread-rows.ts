@@ -91,8 +91,11 @@ export function groupRowMeta(members: readonly Item[]) {
   return { words: groupWords(members), kind, mcp };
 }
 
+/** Markdown's marks dropped; an underscore inside a word (`tool_sleep`) is the word's own. */
+export const unmarked = (text: string) => text.replace(/[*`#>]+|(?<!\w)_+|_+(?!\w)/g, "");
+
 /** A thought's line: its heading or first words [D752]. */
-export const thoughtTitle = (item: { heading?: string | null; text: string }) => item.heading || item.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim() || "Thought";
+export const thoughtTitle = (item: { heading?: string | null; text: string }) => item.heading || unmarked(item.text).replace(/\s+/g, " ").trim() || "Thought";
 
 type Handoff = Extract<Item, { kind: "browser_handoff" }>;
 const HANDOFF: Record<Handoff["status"], { words: string; tone: "needs" | "ready" | "off" }> = {
