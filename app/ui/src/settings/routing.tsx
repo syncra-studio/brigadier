@@ -28,6 +28,8 @@ export const preloadRouting = () => void Promise.all([readRouting(), readModels(
 /** The other windows' model pickers list again at once, without what a rule now bars or caps: as a model hidden in Providers does. */
 const relist = (groups: ModelGroup[]) => groups[0] && localStorage.setItem("agentChanged", `${groups[0].provider} ${Date.now()}`);
 
+type RoutingPatch = (current: Routing) => Partial<Pick<Routing, "jobs" | "rules" | "review">>;
+
 /**
  * Settings › Routing: Work jobs, System jobs (Adversarial review + Images) and Rules.
  * Pure props for routing state; optimistic edits settle on Rust's reply or roll back with inline errors [D30].
@@ -41,7 +43,7 @@ function RoutingPage({
 }: {
   value: Routing | null;
   groups: ModelGroup[];
-  onChange: (next: Routing) => Promise<Routing>;
+  onChange: (patch: RoutingPatch) => Promise<Routing>;
   error?: string | null;
   offline?: boolean;
 }) {
@@ -52,13 +54,13 @@ function RoutingPage({
   const ops = useRef(0);
   const shown = mine && mine.base === value ? mine.shown : value;
 
-  const change = (next: Routing, target: string, optimistic = true): Promise<boolean> => {
-    if (!value) return Promise.resolve(false);
+  const change = (patch: RoutingPatch, target: string, optimistic = true): Promise<boolean> => {
+    if (!value || !shown) return Promise.resolve(false);
     const op = ++ops.current;
     const base = value;
-    if (optimistic) setMine({ base, shown: next });
+    if (optimistic) setMine({ base, shown: { ...shown, ...patch(shown) } });
     setFailed(null);
-    return onChange(next).then(
+    return onChange(patch).then(
       (back) => {
         if (op === ops.current) setMine({ base, shown: back });
         return true;
@@ -108,14 +110,14 @@ function RoutingPage({
               setDraft(next);
               if (failed?.target === "draft") setFailed(null);
             }}
-            onSave={(jobs, target, optimistic = true) => change({ ...shown, jobs }, target, optimistic)}
-            onReview={(on) => change({ ...shown, review: on }, "review")}
+            onSave={(apply, target, optimistic = true) => change((cur) => ({ jobs: apply(cur.jobs) }), target, optimistic)}
+            onReview={(on) => change(() => ({ review: on }), "review")}
           />
           <Rules
             rules={shown.rules}
             groups={groups}
             error={failed?.target === "rules" ? failed.text : null}
-            onSave={(rules) => change({ ...shown, rules }, "rules").then((ok) => (ok && relist(groups), ok))}
+            onSave={(rules) => change(() => ({ rules }), "rules").then((ok) => (ok && relist(groups), ok))}
           />
         </div>
       )}
@@ -178,10 +180,14 @@ export function RoutingSettings() {
     return () => window.removeEventListener("storage", onStorage);
   }, [online]);
 
-  const send = (args: string[]) => {
+  const send = (patch: RoutingPatch) => {
     const mine = saving.current;
     const n = ++mine.latest;
-    const sent = mine.chain.then(() => run(args).then((back) => (kept.table = back as Routing)));
+    const sent = mine.chain.then(() => {
+      const current = kept.table ?? value;
+      if (!current) throw new Error("Routing table not loaded");
+      return run(routingArgs(current, patch(current))).then((back) => (kept.table = back as Routing));
+    });
     mine.chain = sent.then(
       (back) => (mine.kept = back),
       () => undefined,
@@ -194,7 +200,7 @@ export function RoutingSettings() {
     <RoutingPage
       value={value}
       groups={groups}
-      onChange={(next) => send(routingArgs(next, {}))}
+      onChange={send}
       error={error}
       offline={!online}
     />

@@ -4,8 +4,8 @@ import { effortLabel } from "./session/composer";
 /** One place in a job's order (C5); `effort` null is Auto (the orchestrator chooses effort per worker). */
 export type Entry = { agent: string; model: string; effort: string | null };
 
-/** A job: its stable id, display name, the line agents read to pick it, and the models it tries in order [D383, D387]. */
-export type Job = { id: string; name: string; for: string; entries: Entry[] };
+/** A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries in order [D383, D387]. */
+export type Job = { id: string; name: string; for: string; instructions?: string; entries: Entry[] };
 
 /** A rule: a model never used, an effort never gone above (`agent` null: every agent's), or the user's own words, which leads read. */
 export type Rule =
@@ -39,7 +39,8 @@ export type Now = Readonly<Record<string, NowJob>>;
 export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; notes: { review: string }; now?: Now };
 
 /** Built-in stable job IDs. */
-export const WORK_JOB_IDS = ["code", "debug", "web", "drive", "quick"] as const;
+export const ORCHESTRATE_ID = "orchestrate";
+export const WORK_JOB_IDS = [ORCHESTRATE_ID, "code", "debug", "quick", "web", "drive"] as const;
 export const REVIEW_ID = "review";
 export const IMAGES_ID = "images";
 export const REVIEW_JOB = "Review";
@@ -51,14 +52,14 @@ export const isSystemJob = (job: Pick<Job, "id" | "name">): boolean =>
 
 /** The page's subtitle. */
 export const ROUTING_LINE =
-  "Which models handle each kind of work for workers, reviews and failover. Effort defaults to Auto so the lead picks per task—pin any model anytime.";
+  "Which models and instructions handle each kind of work for workers, reviews, and failover. Effort defaults to Auto so the lead picks per task—pin any model anytime.";
 
 /** The page's rows, for Settings search; the page draws these words. */
 export const ROUTING_ROWS = {
   jobs: {
     label: "Work jobs",
     description:
-      "Leads start each worker on the job that fits and pick effort when a model is on Auto. Each job tries its models in order; the next runs only when one is full or unavailable.",
+      "Leads start on the model you pick, and start workers on the job that fits. Each job tries its models in order; when all accounts run out and provider switching is on, Plan & orchestrate orders backup providers for leads, even if the lead's model isn't in a job.",
   },
   review: {
     label: "Adversarial review",
@@ -88,6 +89,7 @@ export const JOB_TEMPLATES: readonly { name: string; for: string }[] = [
 export const MAX_JOBS = 12;
 export const MAX_JOB_NAME = 40;
 export const MAX_JOB_FOR = 160;
+export const MAX_JOB_INSTRUCTIONS = 2000;
 
 /** The longest rule in the user's own words, as Rust `routing/rules.rs` holds it. */
 export const MAX_RULE = 300;
@@ -109,28 +111,38 @@ export function ruleTitle(
 export const routingArgs = (table: Routing, change: Partial<Pick<Routing, "jobs" | "rules" | "review">>) =>
   ["routing", "set", JSON.stringify({ jobs: table.jobs, rules: table.rules, review: table.review, ...change })];
 
+const BUILT_IN_JOB = "This is a built-in job, so it keeps its name. You can reorder it and edit its description, instructions, and models.";
+const ORCHESTRATE_JOB =
+  "This is a built-in job, so it keeps its name. Lead sessions also use its order for backup providers when other accounts run out. You can reorder it and edit its description, instructions, and models.";
+const REVIEW_FIXED = "Adversarial review runs on this job, so it can't be renamed or deleted. You can edit its instructions and models.";
+const IMAGES_FIXED = "Image work runs on this job, so it can't be renamed or deleted. Only models that make images can be added, and you can edit its instructions.";
+
 /** Why a built-in job keeps its name, keyed by id or legacy name. */
 export const FIXED_JOBS: Readonly<Record<string, string>> = {
-  code: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  debug: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  web: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  drive: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  quick: "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  [REVIEW_ID]: "Adversarial review runs on this job, so it can't be renamed or deleted.",
-  [IMAGES_ID]: "Image work runs on this job, so it can't be renamed or deleted. Only models that make images can be added.",
-  "Write code": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Debug & codebase research": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Look into the codebase": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Web research": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Research the web": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Drive apps & devices": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Drive apps & quick actions": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  "Quick actions": "This is a built-in job, so it keeps its name. You can reorder it and edit its description and models.",
-  [REVIEW_JOB]: "Adversarial review runs on this job, so it can't be renamed or deleted.",
-  [IMAGES_JOB]: "Image work runs on this job, so it can't be renamed or deleted. Only models that make images can be added.",
+  [ORCHESTRATE_ID]: ORCHESTRATE_JOB,
+  code: BUILT_IN_JOB,
+  debug: BUILT_IN_JOB,
+  web: BUILT_IN_JOB,
+  drive: BUILT_IN_JOB,
+  quick: BUILT_IN_JOB,
+  [REVIEW_ID]: REVIEW_FIXED,
+  [IMAGES_ID]: IMAGES_FIXED,
+  "Plan & orchestrate": ORCHESTRATE_JOB,
+  "Write code": BUILT_IN_JOB,
+  "Investigate & solve": BUILT_IN_JOB,
+  "Debug & codebase research": BUILT_IN_JOB,
+  "Look into the codebase": BUILT_IN_JOB,
+  "Web research": BUILT_IN_JOB,
+  "Research the web": BUILT_IN_JOB,
+  "Drive apps & devices": BUILT_IN_JOB,
+  "Drive apps & quick actions": BUILT_IN_JOB,
+  "Quick actions": BUILT_IN_JOB,
+  [REVIEW_JOB]: REVIEW_FIXED,
+  [IMAGES_JOB]: IMAGES_FIXED,
 };
 
 /** Whether `job` is a built-in job whose name cannot be changed or deleted. */
-export const fixedReason = (job: Pick<Job, "id" | "name">): string | undefined =>
-  (Object.hasOwn(FIXED_JOBS, job.id) ? FIXED_JOBS[job.id] : undefined) ??
-  (Object.hasOwn(FIXED_JOBS, job.name) ? FIXED_JOBS[job.name] : undefined);
+export const fixedReason = (job: Pick<Job, "id" | "name">): string | undefined => {
+  const key = (job.id ?? "").trim() || job.name;
+  return Object.hasOwn(FIXED_JOBS, key) ? FIXED_JOBS[key] : undefined;
+};

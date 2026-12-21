@@ -16,8 +16,8 @@ static CHECKED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 /// The same for the effort caps, kept apart so a steer that has to wait never asks for them again.
 static CAPPED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 
-/// Change stamp for `routing.json` (mtime + len), mirroring `usage::stamp`.
-pub fn stamp(data: &Path) -> u64 {
+/// Change stamp for `routing.json` alone (mtime + len).
+fn file_stamp(data: &Path) -> u64 {
     let Ok(m) = fs::metadata(data.join(FILE)) else {
         return 0;
     };
@@ -27,6 +27,12 @@ pub fn stamp(data: &Path) -> u64 {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos() as u64);
     t ^ m.len().rotate_left(17)
+}
+
+/// Change stamp for `routing.json` plus `benchmarks.json` (stat-only; refreshes unsaved default
+/// views when fresh benchmark scores land on disk).
+pub fn stamp(data: &Path) -> u64 {
+    file_stamp(data) ^ jobs::scores::stamp(data)
 }
 
 /// Startable job snapshot stored in `jobs-told.json` and compared for CRUD diffs.
@@ -262,7 +268,8 @@ pub(crate) fn on_start_note(data: &Path, sid: &str) -> String {
 /// a concise CRUD update into any currently running lead session's open turn (`priority: "next"` /
 /// `turn/steer` / `/synthetic`).
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
-    let cur = stamp(data);
+    jobs::scores::maybe_refresh(data);
+    let cur = file_stamp(data);
     if cur == 0 {
         return;
     }

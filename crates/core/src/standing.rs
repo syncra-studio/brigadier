@@ -33,6 +33,8 @@ pub struct Told {
     pub simulators: bool,
     /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
     pub drive: Option<String>,
+    /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
+    pub job: Option<(String, String)>,
 }
 
 /// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
@@ -105,8 +107,14 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     } else {
         String::new()
     };
+    let job_notes = match (&spec.told.job, spec.naked) {
+        (Some((name, text)), true) if !text.trim().is_empty() => {
+            format!("\n\nJob instructions ({name}):\n{}", text.trim())
+        }
+        _ => String::new(),
+    };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{widgets}\n\n{own}"
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{widgets}{job_notes}\n\n{own}"
     )
 }
 

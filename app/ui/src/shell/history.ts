@@ -5,7 +5,7 @@ import { agentShields } from "../browser/overlay";
 import { browserPage, closeBrowserPage, pageReady, useBrowserPage } from "../browser/pages";
 import { userUsed } from "../browser/pause";
 import { type Peek, peek, peekHost } from "../browser/peek";
-import { useDaemon, view } from "../daemon";
+import { useDaemonProjects, view } from "../daemon";
 import { draftKey, homeProject, setHomeDraft, useHomeDraft } from "../home/start";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { store } from "../onboarding/api";
@@ -174,7 +174,7 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   latest = { hash, rows };
   useHomeDraft();
   useTabs(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : hash === "" ? HOME : "");
-  useDaemon();
+  useDaemonProjects();
   peek.use();
   dialog.use();
   sheet.use();

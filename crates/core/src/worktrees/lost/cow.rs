@@ -281,6 +281,45 @@ fn clone_windows_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// After `target` is cloned from `src`, its source mtimes into `dst`, on any commit: all but the
+/// files that differ and the folders holding them, which turn newer than any build in it, so Cargo
+/// rebuilds just what differs. `max_dst_mtime` as `sync_source_mtimes` takes it.
+pub(super) fn sync_built(
+    src: &Path,
+    dst: &Path,
+    max_dst_mtime: Option<std::time::SystemTime>,
+) -> io::Result<()> {
+    let head = super::git(src, &["rev-parse", "HEAD"])?;
+    let changed = |d: &Path, since: &str| {
+        let diff = ["diff", "--name-only", "--no-renames", "-z", since, "--"];
+        super::git(d, &diff)
+    };
+    let others = |d: &Path| super::git(d, &["ls-files", "-z", "--others", "--directory"]);
+    let (a, b, c, d) = (
+        changed(src, "HEAD")?,
+        changed(dst, head.trim())?,
+        others(src)?,
+        others(dst)?,
+    );
+    let skip: Vec<&Path> = (a.split('\0').chain(b.split('\0')))
+        .chain(c.split('\0').chain(d.split('\0')))
+        .map(|p| p.trim_end_matches('/'))
+        .filter(|p| !p.is_empty())
+        .map(Path::new)
+        .collect();
+    sync_except(src, dst, max_dst_mtime, &skip)?;
+    let differ: std::collections::BTreeSet<&Path> = (skip.iter().flat_map(|p| p.ancestors()))
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect();
+    let now = std::time::SystemTime::now();
+    for rel in differ {
+        if let Some(meta) = local_meta(dst, rel) {
+            set_time(&dst.join(rel), &meta, now, max_dst_mtime);
+        }
+    }
+    Ok(())
+}
+
 /// Copies tracked source file and parent directory mtimes from `src` to `dst` so Cargo/build
 /// tools reuse CoW-cloned `target/` artifacts instead of recompiling workspace crates. When
 /// `max_dst_mtime` is set (background seeding beside a live agent), skips any file whose size
@@ -290,6 +329,16 @@ pub(super) fn sync_source_mtimes(
     dst: &Path,
     max_dst_mtime: Option<std::time::SystemTime>,
 ) -> io::Result<()> {
+    sync_except(src, dst, max_dst_mtime, &[])
+}
+
+/// `sync_source_mtimes` but for the paths in `skip` and the folders holding them.
+fn sync_except(
+    src: &Path,
+    dst: &Path,
+    max_dst_mtime: Option<std::time::SystemTime>,
+    skip: &[&Path],
+) -> io::Result<()> {
     use std::collections::BTreeSet;
     let files = super::git(src, &["ls-files", "-z"])?;
     let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
@@ -297,7 +346,7 @@ pub(super) fn sync_source_mtimes(
     for rel in files
         .iter()
         .chain(&dirs)
-        .filter(|r| !r.as_os_str().is_empty())
+        .filter(|r| !r.as_os_str().is_empty() && !skip.iter().any(|s| s.starts_with(r)))
     {
         let (from, to) = (src.join(rel), dst.join(rel));
         let Ok(src_meta) = fs::symlink_metadata(&from) else {
@@ -306,31 +355,56 @@ pub(super) fn sync_source_mtimes(
         if src_meta.is_symlink() {
             continue;
         }
-        let Ok(dst_meta) = fs::symlink_metadata(&to) else {
+        let Some(dst_meta) = local_meta(dst, rel) else {
             continue;
         };
-        if dst_meta.is_symlink() || (src_meta.is_file() && dst_meta.len() != src_meta.len()) {
+        if src_meta.is_file() && dst_meta.len() != src_meta.len() {
             continue;
         }
         let Ok(time) = src_meta.modified() else {
             continue;
         };
-        if let Ok(dst_time) = dst_meta.modified() {
-            if dst_time == time {
-                continue;
-            }
-            if max_dst_mtime.is_some_and(|cut| dst_time > cut) {
-                continue;
-            }
-        }
-        #[cfg(unix)]
-        let file = fs::File::open(&to);
-        #[cfg(windows)]
-        let file = match dst_meta.is_dir() {
-            true => fs::File::open(&to),
-            false => fs::File::options().write(true).open(&to),
-        };
-        let _ = file.and_then(|f| f.set_modified(time));
+        set_time(&to, &dst_meta, time, max_dst_mtime);
     }
     Ok(())
+}
+
+/// Metadata for `rel` inside `root`, only when neither `rel` nor any parent inside `root` is a
+/// symlink (so timestamp updates never follow links outside the worktree).
+fn local_meta(root: &Path, rel: &Path) -> Option<fs::Metadata> {
+    let mut cur = root.to_path_buf();
+    let mut meta = None;
+    for part in rel.components() {
+        let std::path::Component::Normal(name) = part else {
+            return None;
+        };
+        cur.push(name);
+        let m = fs::symlink_metadata(&cur).ok()?;
+        if m.is_symlink() {
+            return None;
+        }
+        meta = Some(m);
+    }
+    meta
+}
+
+/// Gives `at`, whose metadata is `meta`, the mtime `time`, but where it's newer than `max`.
+fn set_time(
+    at: &Path,
+    meta: &fs::Metadata,
+    time: std::time::SystemTime,
+    max: Option<std::time::SystemTime>,
+) {
+    let skip = |t| t == time || max.is_some_and(|cut| t > cut);
+    if meta.modified().is_ok_and(skip) {
+        return;
+    }
+    #[cfg(unix)]
+    let file = fs::File::open(at);
+    #[cfg(windows)]
+    let file = match meta.is_dir() {
+        true => fs::File::open(at),
+        false => fs::File::options().write(true).open(at),
+    };
+    let _ = file.and_then(|f| f.set_modified(time));
 }

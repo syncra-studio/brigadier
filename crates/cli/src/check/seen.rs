@@ -26,10 +26,24 @@ pub(super) fn seen(cmd: &str) -> String {
             .flat_map(|a| a.keys())
             .filter(|k| !homes.contains(&k.as_str())),
     );
+    // Job counts and our own rustc wrapper only schedule work, never change a check's result:
+    // ignoring them keeps leads and workers sharing the same check cache on the same commit.
+    let scheduling = |k: &str| {
+        matches!(
+            k,
+            "CARGO_BUILD_JOBS"
+                | "RAYON_NUM_THREADS"
+                | "BRIGADIER_BUDGET_HELD"
+                | "BRIGADIER_RUSTC_INNER"
+        )
+    };
     // And the build and test settings the caller exported (`RUSTFLAGS=-Dwarnings`, `NODE_ENV`): a
     // result under others isn't this check's. No CLI sets these in its shell, so sharing holds.
     let build = |k: &str| {
         let k = k.to_ascii_uppercase();
+        if scheduling(&k) {
+            return false;
+        }
         ["FLAGS", "_OPTIONS", "_OPTS", "_ENV"]
             .iter()
             .any(|s| k.ends_with(s))
@@ -59,11 +73,29 @@ pub(super) fn seen(cmd: &str) -> String {
     names.extend(env::vars_os().filter_map(|(k, _)| k.into_string().ok().filter(|k| build(k))));
     names.sort();
     names.dedup();
-    let vars = names.iter().map(|k| match env::var_os(k) {
-        Some(v) => format!("{k}={}\0", v.to_string_lossy()),
-        // Unset counts as nothing: the list of names grows as the agent check finds more (OpenCode's
-        // keys), so a name alone would part two runs in one environment.
-        None => String::new(),
+    let vars = names.iter().map(|k| {
+        let val = env::var_os(k).and_then(|v| {
+            let s = v.to_string_lossy().into_owned();
+            let wrapper = k.eq_ignore_ascii_case("RUSTC_WRAPPER")
+                || k.eq_ignore_ascii_case("CARGO_BUILD_RUSTC_WRAPPER");
+            if wrapper && brigadier_core::agent::budget::is_brigadier_wrapper(&s) {
+                env::var_os(brigadier_core::agent::budget::INNER_WRAPPER)
+                    .map(|inner| inner.to_string_lossy().into_owned())
+            } else if k.eq_ignore_ascii_case("MAKEFLAGS")
+                || k.eq_ignore_ascii_case("MFLAGS")
+                || k.eq_ignore_ascii_case("CARGO_MAKEFLAGS")
+            {
+                strip_make_scheduling(&s)
+            } else {
+                Some(s)
+            }
+        });
+        match val {
+            Some(v) => format!("{k}={v}\0"),
+            // Unset counts as nothing: the list of names grows as the agent check finds more (OpenCode's
+            // keys), so a name alone would part two runs in one environment.
+            None => String::new(),
+        }
     });
     let path = env::var_os("PATH").unwrap_or_default();
     let programs = (brigadier_core::adapters::programs(cmd).into_iter())
@@ -96,4 +128,42 @@ pub(super) fn seen(cmd: &str) -> String {
         });
     let all: String = vars.chain(programs).collect();
     hex([all.as_bytes()])
+}
+
+/// Drops only standalone job/jobserver flags from `MAKEFLAGS`/`MFLAGS`/`CARGO_MAKEFLAGS`,
+/// keeping semantic flags like `-n` (dry run) and variable overrides in the check key.
+fn strip_make_scheduling(val: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut skip_num = false;
+    let mut after_sep = false;
+    for tok in val.split_whitespace() {
+        if after_sep {
+            out.push(tok);
+            continue;
+        }
+        if skip_num {
+            skip_num = false;
+            if tok.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+        }
+        if tok == "--" {
+            after_sep = true;
+            out.push(tok);
+            continue;
+        }
+        if tok == "-j" || tok == "--jobs" {
+            skip_num = true;
+            continue;
+        }
+        let is_jobs = tok
+            .strip_prefix("-j")
+            .or_else(|| tok.strip_prefix("--jobs="))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if is_jobs || tok.starts_with("--jobserver-auth=") || tok.starts_with("--jobserver-fds=") {
+            continue;
+        }
+        out.push(tok);
+    }
+    (!out.is_empty()).then(|| out.join(" "))
 }

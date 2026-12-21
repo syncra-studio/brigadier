@@ -1,6 +1,16 @@
 import { type ComponentType, type ReactNode, useState } from "react";
 
-import { fixedReason, IMAGES_ID, type Job, MAX_JOB_FOR, MAX_JOB_NAME, type NowJob, REVIEW_ID } from "../../../shared/routing";
+import {
+  fixedReason,
+  IMAGES_ID,
+  type Job,
+  MAX_JOB_FOR,
+  MAX_JOB_INSTRUCTIONS,
+  MAX_JOB_NAME,
+  type NowJob,
+  ORCHESTRATE_ID,
+  REVIEW_ID,
+} from "../../../shared/routing";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { effortLabel, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
@@ -9,12 +19,15 @@ import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { RowText } from "../components/settings-card";
 import { StateDot } from "../components/state-dot";
-import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, ShieldExclamation, Sparkle } from "../icons";
+import { Textarea } from "../components/textarea";
+import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, ShieldExclamation, Shuffle, Sparkle } from "../icons";
 
 /** Built-in jobs keep their icon by stable id; custom jobs get Sparkle. */
 const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
+  [ORCHESTRATE_ID]: Shuffle,
   code: Code,
   debug: MagnifyingGlassSearch,
+  quick: Bolt,
   web: Globe,
   drive: Bolt,
   [REVIEW_ID]: ShieldExclamation,
@@ -150,10 +163,11 @@ export function JobBlock({
   );
 }
 
-/** Inline editor for job name and "Use this for" description. */
+/** Inline editor for job name, "Use this for" description, and optional instructions. */
 export function JobEditor({
   job,
   isNew = false,
+  instructionsOnly = false,
   formId,
   error = null,
   busy = false,
@@ -164,6 +178,7 @@ export function JobEditor({
 }: {
   job: Job;
   isNew?: boolean;
+  instructionsOnly?: boolean;
   formId?: string;
   error?: string | null;
   busy?: boolean;
@@ -172,16 +187,23 @@ export function JobEditor({
   onCancel: () => void;
   actions?: ReactNode;
 }) {
-  const [typed, setTyped] = useState({ name: job.name, for: job.for });
+  const initialInstructions = job.instructions ?? "";
+  const [typed, setTyped] = useState({ name: job.name, for: job.for, instructions: initialInstructions });
   const fixed = !isNew ? fixedReason(job) : undefined;
-  const changed = typed.name !== job.name || typed.for !== job.for;
-  const type = (next: { name: string; for: string }) => {
+  const changed = instructionsOnly
+    ? typed.instructions !== initialInstructions
+    : typed.name !== job.name || typed.for !== job.for || typed.instructions !== initialInstructions;
+  const type = (next: { name: string; for: string; instructions: string }) => {
     setTyped(next);
     onType?.({ ...job, ...next });
   };
   const commit = () => {
     if (busy || (!isNew && !changed)) return;
-    onCommit({ ...job, name: typed.name, for: typed.for });
+    onCommit(
+      instructionsOnly
+        ? { ...job, instructions: typed.instructions }
+        : { ...job, name: typed.name, for: typed.for, instructions: typed.instructions },
+    );
   };
   return (
     <form
@@ -200,40 +222,61 @@ export function JobEditor({
         commit();
       }}
     >
-      <label className="flex flex-col gap-1.5">
-        <span className="flex items-center justify-between text-xs text-quiet-foreground">
-          <span>Name</span>
-          {!fixed && (
-            <span className="font-mono text-2xs tabular-nums">
-              {typed.name.length}/{MAX_JOB_NAME}
+      {!instructionsOnly && (
+        <>
+          <label className="flex flex-col gap-1.5">
+            <span className="flex items-center justify-between text-xs text-quiet-foreground">
+              <span>Name</span>
+              {!fixed && (
+                <span className="font-mono text-2xs tabular-nums">
+                  {typed.name.length}/{MAX_JOB_NAME}
+                </span>
+              )}
             </span>
-          )}
-        </span>
-        <Input
-          autoFocus={isNew}
-          placeholder={isNew ? "e.g. Frontend & UI" : undefined}
-          maxLength={MAX_JOB_NAME}
-          value={typed.name}
-          readOnly={Boolean(fixed)}
-          disabled={busy}
-          onValueChange={(name) => type({ ...typed, name })}
-        />
-      </label>
-      {fixed && <p className="text-xs text-quiet-foreground">{fixed}</p>}
+            <Input
+              autoFocus={isNew}
+              placeholder={isNew ? "e.g. Frontend & UI" : undefined}
+              maxLength={MAX_JOB_NAME}
+              value={typed.name}
+              readOnly={Boolean(fixed)}
+              disabled={busy}
+              onValueChange={(name) => type({ ...typed, name })}
+            />
+          </label>
+          {fixed && <p className="text-xs text-quiet-foreground">{fixed}</p>}
+          <label className="flex flex-col gap-1.5">
+            <span className="flex items-center justify-between text-xs text-quiet-foreground">
+              <span>Use this for · read live by running leads</span>
+              <span className="font-mono text-2xs tabular-nums">
+                {typed.for.length}/{MAX_JOB_FOR}
+              </span>
+            </span>
+            <Input
+              autoFocus={!isNew && Boolean(fixed)}
+              placeholder={isNew ? "e.g. Building layouts, styling, components, and visual polish." : undefined}
+              maxLength={MAX_JOB_FOR}
+              value={typed.for}
+              disabled={busy}
+              onValueChange={(line) => type({ ...typed, for: line })}
+            />
+          </label>
+        </>
+      )}
       <label className="flex flex-col gap-1.5">
         <span className="flex items-center justify-between text-xs text-quiet-foreground">
-          <span>Use this for · read live by running leads</span>
+          <span>Instructions · optional, clear to leave blank</span>
           <span className="font-mono text-2xs tabular-nums">
-            {typed.for.length}/{MAX_JOB_FOR}
+            {typed.instructions.length}/{MAX_JOB_INSTRUCTIONS}
           </span>
         </span>
-        <Input
-          autoFocus={!isNew && Boolean(fixed)}
-          placeholder={isNew ? "e.g. Building layouts, styling, components, and visual polish." : undefined}
-          maxLength={MAX_JOB_FOR}
-          value={typed.for}
+        <Textarea
+          autoFocus={instructionsOnly}
+          rows={3}
+          placeholder="Optional guidance sent to agents running this job."
+          maxLength={MAX_JOB_INSTRUCTIONS}
+          value={typed.instructions}
           disabled={busy}
-          onValueChange={(line) => type({ ...typed, for: line })}
+          onChange={(event) => type({ ...typed, instructions: event.target.value })}
         />
       </label>
       {!isNew && (

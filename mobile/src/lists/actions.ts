@@ -280,7 +280,7 @@ export async function deleteRows(rows: readonly Row[], mac: string): Promise<Fra
   let at = 0;
   for (; at < rows.length; at++) {
     // On the Mac's own link, whichever computer is in front meanwhile.
-    reply = await signed(["delete", rows[at]!.id, "--branch", "keep"], undefined, mac);
+    reply = await signed(["delete", rows[at]!.id, "--branch", "delete"], undefined, mac);
     for (const branch of Array.isArray(reply.kept_branches) ? reply.kept_branches : []) kept.add(String(branch));
     if (!reply.ok) break;
   }

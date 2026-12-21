@@ -64,6 +64,7 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         let mut st = state.lock().unwrap();
         st.session_id = sid.clone();
         st.session_dir = PathBuf::from(s(o, &["dir"]));
+        st.fences = crate::adapters::antigravity::worker::fences(&st.session_dir);
         st.auto_available = auto_avail;
         st.current_mode = cur_mode;
         st.model = cur_model;
@@ -104,7 +105,7 @@ pub(super) fn config_val(opened: &Value, id: &str) -> Option<String> {
 /// Applies live model, thinking level, and permission mode changes via ACP without restarting;
 /// each is kept only once agy confirms it, and a refusal is the error.
 pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> {
-    let (sid, cur_model, cur_mode, auto_avail, prev_level) = {
+    let (sid, cur_model, cur_mode, auto_avail, prev_level, worker) = {
         let st = state.lock().unwrap();
         (
             st.session_id.clone(),
@@ -112,6 +113,7 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
             st.current_mode.clone(),
             st.auto_available,
             st.level.clone(),
+            !st.fences.is_empty(),
         )
     };
     if sid.is_empty() {
@@ -151,11 +153,14 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
     } else {
         next_level.as_str()
     };
-    let want_mode = if effective == "auto" && cfg["summary"] != true && cfg["sealed"] != true {
-        "auto"
-    } else {
-        "default"
-    };
+    // A worker stays in agy's default mode so its own settings ask Brigadier for every command and
+    // fenced edit without agy's auto sandbox, which breaks git in a linked worktree.
+    let want_mode =
+        if effective == "auto" && !worker && cfg["summary"] != true && cfg["sealed"] != true {
+            "auto"
+        } else {
+            "default"
+        };
     if want_mode != cur_mode {
         let params = json!({"sessionId": sid, "modeId": want_mode});
         call(state, "session/set_mode", params, WAIT)

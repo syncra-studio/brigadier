@@ -1,6 +1,6 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { threadSource, useThread } from "../daemon";
+import { threadSource, useThreadId } from "../daemon";
 import type { Item, Turn } from "../thread/item";
 import type { Worker } from "./chip";
 import { subagentOf } from "../../../shared/workers";
@@ -21,19 +21,27 @@ export const asSubagent: (item: Agent) => Worker = subagentOf;
 
 const NONE: readonly Item[] = [];
 
+const NO_AGENTS: Agent[] = [];
+
 /**
  * The open thread's shown subagent rows (not a moved one's old row), when it's `owner`'s.
  * shortcut: only the rows the view holds (the newest 2000 and any paged in); have Rust send the session's list if older ones must count.
  */
 export function useAgents(owner: string): Agent[] {
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  const items = session?.id === owner ? session.items : NONE;
-  return useMemo(() => items.filter((item): item is Agent => item.kind === "childAgent" && !item.hidden), [items]);
+  const last = useRef<Agent[]>(NO_AGENTS);
+  return useSyncExternalStore(threadSource.subscribe, () => {
+    const session = threadSource.get();
+    const items = session?.id === owner ? session.items : NONE;
+    const next = items.filter((item): item is Agent => item.kind === "childAgent" && !item.hidden);
+    if (next.length === 0) return (last.current = NO_AGENTS);
+    if (next.length === last.current.length && next.every((item, at) => item === last.current[at])) return last.current;
+    return (last.current = next);
+  });
 }
 
 /** A batch's row in the thread: "Find the parser and Count lines started working", each opening in the Agents tab [D81, D103]. */
 export function SubagentRow({ items }: { items: readonly Agent[] }) {
-  const owner = useThread()?.id ?? "";
+  const owner = useThreadId() ?? "";
   return (
     <Opens owner={owner} tab="subagents">
       <BatchRow keep={items[0]!.id} workers={items.map(asSubagent)} />

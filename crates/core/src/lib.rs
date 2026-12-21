@@ -74,7 +74,7 @@ pub use send::warm::{CLAIMED, SWEPT, WARM, warm};
 pub use send::{
     Call, CallIn, Running, applied, level, reconnect, recover, relevel, send, with_back,
 };
-pub use version::cli_version;
+pub use version::{cli_version, cli_version_in};
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Spec {

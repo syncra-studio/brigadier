@@ -192,17 +192,37 @@ export function BrigadierMark({
  * colours sweep in, hold and drain out the same way, again, and it waves only while they are in.
  */
 const LOOP_S = 4.6;
+// After the last column finishes draining (LOOP_S/2 + 0.45 + 0.2), a looping mark rests until the next cycle.
+const LOOP_REST_S = LOOP_S / 2 + 0.65;
+let pausedLoopMarks = 0;
+const loopListeners = new Set<() => void>();
+
+/** Pauses background looping marks (Home's behind the tour veil) so they rest instead of repainting under blur. */
+export function pauseLoopMarks(on: boolean): void {
+  pausedLoopMarks = Math.max(0, pausedLoopMarks + (on ? 1 : -1));
+  loopListeners.forEach((fn) => fn());
+}
+
+function setBarHeight(el: SVGRectElement | null, height: number): void {
+  if (!el) return;
+  el.setAttribute("y", String(128 - height / 2));
+  el.setAttribute("height", String(height));
+}
+
 export function IntroMark({
   clock,
   settled,
   still,
   loop,
+  keepRunning,
   className,
 }: {
   clock: (() => number) | null;
   settled: boolean;
   still: boolean;
   loop?: boolean;
+  /** Runs even while `pauseLoopMarks` holds background marks (the tour's own mark during lights). */
+  keepRunning?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -213,10 +233,33 @@ export function IntroMark({
   const stripRefs = useRef<(SVGRectElement | null)[]>([]);
 
   useEffect(() => {
+    let atRest = false;
+    // Start dirty so an effect restart mid-wave always resets the SVG back to rest on its first rest().
+    const prevThin = STRIPES.map(() => -1);
+    const prevFat = CORE_ENTRIES.map(() => -1);
+    const prevLit = STRIPES.map(() => -1);
+
     const rest = () => {
-      STRIPES.forEach((height, i) => setRect(thinRefs.current[i] ?? null, FIRST_COLUMN_X + i * COLUMN_GAP, 4.4, height));
-      CORE_ENTRIES.forEach(({ x, height }, j) => setRect(fatRefs.current[j] ?? null, x, 9.6, height));
-      stripRefs.current.forEach((el) => el?.setAttribute("fill-opacity", "0"));
+      if (atRest) return;
+      atRest = true;
+      STRIPES.forEach((height, i) => {
+        if (prevThin[i] !== height) {
+          prevThin[i] = height;
+          setBarHeight(thinRefs.current[i] ?? null, height);
+        }
+      });
+      CORE_ENTRIES.forEach(({ height }, j) => {
+        if (prevFat[j] !== height) {
+          prevFat[j] = height;
+          setBarHeight(fatRefs.current[j] ?? null, height);
+        }
+      });
+      prevLit.forEach((was, i) => {
+        if (was !== 0) {
+          prevLit[i] = 0;
+          stripRefs.current[i]?.setAttribute("fill-opacity", "0");
+        }
+      });
     };
 
     if (settled || still || !clock) {
@@ -225,17 +268,48 @@ export function IntroMark({
     }
 
     let raf = 0;
+    let wakeTimer: ReturnType<typeof setTimeout> | undefined;
     let done = false;
+    const stop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      if (wakeTimer !== undefined) {
+        clearTimeout(wakeTimer);
+        wakeTimer = undefined;
+      }
+    };
+    const blocked = () => document.hidden || done || (Boolean(loop) && !keepRunning && pausedLoopMarks > 0);
+    const schedule = () => {
+      if (blocked() || raf) return;
+      raf = requestAnimationFrame(step);
+    };
     const step = () => {
       raf = 0;
-      if (document.hidden || done) return;
+      if (blocked()) {
+        if (loop && !keepRunning && pausedLoopMarks > 0) rest();
+        return;
+      }
       const t = clock();
       if (!loop && t >= INTRO_T.markUp[1]) {
         done = true;
         rest();
         return;
       }
+      if (loop) {
+        const turn = t % LOOP_S;
+        if (turn >= LOOP_REST_S) {
+          rest();
+          wakeTimer = setTimeout(() => {
+            wakeTimer = undefined;
+            schedule();
+          }, Math.max(16, Math.ceil((LOOP_S - turn) * 1000)));
+          return;
+        }
+      }
       if (loop || t >= INTRO_T.markIn[0]) {
+        atRest = false;
         const mi = loop ? 1 : easeOut(seg(t, INTRO_T.markIn));
         const mu = loop ? 0 : easeInOut(seg(t, INTRO_T.markUp));
         const amount = mi * (1 - mu);
@@ -254,33 +328,46 @@ export function IntroMark({
         const wave = (column: number) => (loop ? lit[column]! : amount);
 
         STRIPES.forEach((height, i) => {
-          const x = FIRST_COLUMN_X + i * COLUMN_GAP;
-          setRect(thinRefs.current[i] ?? null, x, 4.4, height * (1 + wave(i) * 0.22 * Math.sin(t * 6.5 - i * 0.5)));
+          const next = height * (1 + wave(i) * 0.22 * Math.sin(t * 6.5 - i * 0.5));
+          if (next !== prevThin[i]) {
+            prevThin[i] = next;
+            setBarHeight(thinRefs.current[i] ?? null, next);
+          }
         });
-        CORE_ENTRIES.forEach(({ column, x, height }, j) => {
-          setRect(fatRefs.current[j] ?? null, x, 9.6, height * (1 + wave(column) * 0.1 * Math.sin(t * 6.5 - j * 0.6 + 1.2)));
+        CORE_ENTRIES.forEach(({ column, height }, j) => {
+          const next = height * (1 + wave(column) * 0.1 * Math.sin(t * 6.5 - j * 0.6 + 1.2));
+          if (next !== prevFat[j]) {
+            prevFat[j] = next;
+            setBarHeight(fatRefs.current[j] ?? null, next);
+          }
         });
-        lit.forEach((on, i) => stripRefs.current[i]?.setAttribute("fill-opacity", String(on * (1 - 0.25 * beat))));
+        lit.forEach((on, i) => {
+          const next = on * (1 - 0.25 * beat);
+          if (next !== prevLit[i]) {
+            prevLit[i] = next;
+            stripRefs.current[i]?.setAttribute("fill-opacity", String(next));
+          }
+        });
       }
       raf = requestAnimationFrame(step);
     };
-    const onVis = () => {
-      if (document.hidden) {
-        if (raf) {
-          cancelAnimationFrame(raf);
-          raf = 0;
-        }
-      } else if (!done && !raf) {
-        raf = requestAnimationFrame(step);
+    const onState = () => {
+      if (blocked()) {
+        stop();
+        if (loop && !keepRunning && pausedLoopMarks > 0) rest();
+      } else if (!raf && wakeTimer === undefined) {
+        schedule();
       }
     };
-    document.addEventListener("visibilitychange", onVis);
-    raf = requestAnimationFrame(step);
+    document.addEventListener("visibilitychange", onState);
+    if (loop && !keepRunning) loopListeners.add(onState);
+    onState();
     return () => {
-      document.removeEventListener("visibilitychange", onVis);
-      if (raf) cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onState);
+      loopListeners.delete(onState);
+      stop();
     };
-  }, [clock, settled, still, loop]);
+  }, [clock, settled, still, loop, keepRunning]);
 
   return (
     <svg viewBox="0 0 256 256" aria-hidden className={className}>

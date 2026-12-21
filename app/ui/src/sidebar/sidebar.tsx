@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { SidebarPanel, useSidebar } from "../components/sidebar";
@@ -63,22 +63,11 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
   return [value, update];
 }
 
-
 const NO_ROWS: SessionRow[] = [];
 // The window's tint while a swipe goes by, worked out on this.
 let tintProbe: HTMLElement | undefined;
 
-export function AppSidebar({
-  rows,
-  projects,
-  active,
-  space,
-  onSpace,
-  offline,
-  onOpen,
-  onNewSession,
-  nav,
-}: {
+type SidebarProps = {
   /** undefined until the first list arrives. */
   rows: SessionRow[] | undefined;
   /** In Rust's order. */
@@ -93,7 +82,30 @@ export function AppSidebar({
   onNewSession: () => void;
   /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
-}) {
+};
+
+/**
+ * The sidebar, drawn again only when a row it shows changes: a worker's tick, not a row of its own [D3012], keeps the
+ * same list, so it never redraws the sidebar.
+ */
+export function AppSidebar({ rows, onNewSession, ...props }: SidebarProps) {
+  const { active } = props;
+  const previousRows = useRef(rows);
+  useEffect(() => {
+    // Deleting the open conversation returned Home in the old app.
+    if (active && rows && previousRows.current?.some((row) => row.id === active) && !rows.some((row) => row.id === active)) onNewSession();
+    previousRows.current = rows;
+  }, [rows, active, onNewSession]);
+  const latest = useRef(onNewSession);
+  useLayoutEffect(() => void (latest.current = onNewSession));
+  const newSession = useCallback(() => latest.current(), []);
+  const shown = useRef(rows);
+  const next = rows?.filter((row) => !(row as { worker?: unknown }).worker);
+  if (!next || !shown.current || next.length !== shown.current.length || next.some((row, at) => row !== shown.current![at])) shown.current = next;
+  return <SidebarBody {...props} rows={shown.current} onNewSession={newSession} />;
+}
+
+const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, onSpace, offline, onOpen, onNewSession, nav }: SidebarProps) {
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
   // The last nav stays drawn while it fades out, then goes.
   const lastNav = useRef(nav);
@@ -105,12 +117,6 @@ export function AppSidebar({
   const track = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
   const edge = useRef<HTMLDivElement>(null);
-  const previousRows = useRef(rows);
-  useEffect(() => {
-    // Deleting the open conversation returned Home in the old app.
-    if (active && rows && previousRows.current?.some((row) => row.id === active) && !rows.some((row) => row.id === active)) onNewSession();
-    previousRows.current = rows;
-  }, [rows, active, onNewSession]);
   // A worker is its parent's, in its Workers tab, not a row of its own [D3012]; a project's leaving takes its sessions.
   const leaving = useLeaving();
   const sessions = useMemo(
@@ -202,11 +208,21 @@ export function AppSidebar({
     },
     [current.id, spaceAt, cancelSwipe, onSpace],
   );
-  // Rows moving to their place or coming in inside the active space; not as the space changes.
+  // Rows moving to their place or coming in inside the active space; not as the space changes or on unrelated row ticks.
+  const activeLaid = laid[spaceAt]!;
+  const glideKey = [
+    current.id,
+    shown === undefined ? "1" : "0",
+    order.map((each) => each.id).join(","),
+    activeLaid.pinned.map((each) => each.id).join(","),
+    activeLaid.folders.map((f) => f.folder.id).join(","),
+    activeLaid.groups.map((g) => g.key).join(","),
+    activeLaid.sections.filter(([, items]) => items.length > 0).map(([title, items]) => `${title}:${items.map((each) => each.id).join(",")}`).join("|"),
+  ].join("\0");
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
     if (el) glide(el, current.id);
-  });
+  }, [glideKey]);
 
   const { setOpen } = useSidebar();
   const { focusRows, walk } = useWalk(pickedList.length > 0);
@@ -421,4 +437,4 @@ export function AppSidebar({
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>
   );
-}
+});

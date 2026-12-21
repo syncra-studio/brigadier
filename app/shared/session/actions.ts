@@ -71,9 +71,9 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     /** Gives the session a label, or takes it off [D3101, D3103]. */
     label: (row: Marked, name: string, on: boolean) =>
       queue(row.id, ["label", row.id, name, ...(on ? [] : ["--off"])], { label: { name, on } }, on ? `Couldn't add the label “${name}”` : `Couldn't remove the label “${name}”`),
-    /** `workers`: those whose losses archive's confirm named [D1197]; none given, no confirm was shown, so nothing is lost: what would be stays in its folder. */
+    /** `workers`: those whose losses archive's confirm named [D1197]; none given, no confirm was shown. Either way archive frees the worktree; gitignored files outside `.worktreeinclude` go. */
     archive: (row: Marked, workers?: string[]) =>
-      queue(row.id, ["archive", row.id, ...(workers ? [`--named=${workers.join(",")}`] : ["--named=", "--lossless"])], { archived: Date.now() }, `Couldn't archive ${named(row)}`),
+      queue(row.id, ["archive", row.id, workers ? `--named=${workers.join(",")}` : "--named="], { archived: Date.now() }, `Couldn't archive ${named(row)}`),
     restore: (row: Marked) => queue(row.id, ["restore", row.id], { archived: null }, `Couldn't bring back ${named(row)}`),
     /** `branch`: the name Rust's preview gave, `-` for none, pinned so a changed preview refuses [D1217]. */
     rename: (row: Marked, title: string, branch?: string) => queue(row.id, ["rename", row.id, title, ...(branch === undefined ? [] : ["--branch", branch])], { title }, "Couldn't rename"),
@@ -166,8 +166,8 @@ export const lostText = (lost: Lost) =>
   lost.error !== undefined ? `Couldn't list its ignored files: ${lost.error}` : `${lostLead(lost)}: ${listed(lost.repos ?? lost.files ?? [])}.`;
 
 /**
- * Delete's confirm, for one session or several [D35]: one line. Delete keeps a branch with work that never landed
- * [D181]; Rust's check only adds the workers it stops (`running`, beside those deleted).
+ * Delete's confirm, for one session or several [D35]: one line. Delete drops its branches too, unmerged ones as well,
+ * save a pull request's or one another session shares [D181]; Rust's check only adds the workers it stops (`running`, beside those deleted).
  */
 export function deleteAsk(rows: { title: string }[], running: number) {
   const one = rows.length === 1 ? rows[0]! : null;

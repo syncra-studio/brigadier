@@ -16,6 +16,9 @@ import { onCard } from "../liveActivity";
 import { keepRoute } from "../pair/pair";
 import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
+import { applySide, followSide, isSide, send, side, sideMacNow } from "./side";
+
+export { followSide, side, sideOlder } from "./side";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]; `picks`: what a new chat starts on, Rust's. */
 /** `indexing`: while Rust rebuilds its list, the partial rows it has so far, the sidebar's alone; `rows` stays the last whole list. */
@@ -237,15 +240,6 @@ function clearPendingThread() {
   pendingThread = null;
 }
 
-function send(pk: string, req: object, onReply: (f: Frame) => void): number {
-  try {
-    return linkOf(pk).request(req, onReply);
-  } catch {
-    // Not connected: the next sign-in starts over.
-    return 0;
-  }
-}
-
 /** Computer `pk` (named `name`) signed in: its lists, and the open thread if it is on it, start again from fresh snapshots. */
 export function start(pk: string, name: string) {
   linkOf(pk).settle();
@@ -257,13 +251,15 @@ export function start(pk: string, name: string) {
     } catch (error) {
       console.warn("push fault:", error);
       const open = thread.get();
-      if (frame.thread !== undefined) open && threadMac === pk && watch(open.id, open.session, pk);
+      if (frame.thread !== undefined && isSide(pk, frame)) followSide(side.get()?.id ?? null, pk);
+      else if (frame.thread !== undefined) open && threadMac === pk && watch(open.id, open.session, pk);
       else subscribe(pk);
     }
   });
   subscribe(pk);
   const open = thread.get();
   if (open && threadMac === pk) watch(open.id, open.session, pk);
+  if (sideMacNow() === pk) followSide(side.get()!.id, pk);
 }
 
 /** Computer `pk`'s stream ended: what is shown stays, marked not live (unless its end is hushed), until its next sign-in. */
@@ -423,7 +419,7 @@ function onFrame(pk: string, frame: Frame) {
   if (frame.sim !== undefined) return pk === macNow() && simHandlers.forEach((handler) => handler(frame));
   if (frame.screenAudio !== undefined) return pk === macNow() && screenAudioHandlers.forEach((handler) => handler(frame));
   if (frame.tcp !== undefined) return pk === macNow() && onTcp(frame);
-  if (frame.thread !== undefined) return pk === threadMac && applyThread(frame);
+  if (frame.thread !== undefined) return isSide(pk, frame) ? applySide(frame) : pk === threadMac && applyThread(frame);
   const sub = subOf(pk);
   if (frame.re !== undefined || typeof frame.n !== "number" || sub.n === undefined) return;
   if (frame.n !== sub.n + 1) return subscribe(pk);

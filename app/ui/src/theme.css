@@ -605,14 +605,12 @@
   --ease-enter: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
-  /* One sweep in the first second of every four, in 48 steps; at rest the band is past the end. */
-  --animate-shimmer: shimmer 4s 600ms infinite;
+  /* One sweep in the first second of every four, triggered by daemon-hooks so Blink doesn't tick at 120Hz during the 3s rest. */
+  --animate-shimmer: shimmer 1s steps(30, end) 1 both;
   @keyframes shimmer {
     0% {
       background-position: -100% 0;
-      animation-timing-function: steps(48, end);
     }
-    25%,
     100% {
       background-position: 250% 0;
     }
@@ -724,20 +722,25 @@
       transform: translate(calc(var(--spacing) * -2), var(--spacing)) scale(0.92);
     }
   }
-  /* The jump button's three dots while a reply streams: each rises in turn. */
-  --animate-wave-dot: wave-dot 1s ease-in-out infinite;
+  /* The jump button's three dots while a reply streams: each rises in turn, stepped at ~30fps to avoid 120fps window swaps. */
+  --animate-wave-dot: wave-dot 1s linear infinite;
   @keyframes wave-dot {
     0%,
-    10%,
-    70%,
-    100% {
+    10% {
       transform: translateY(0);
+      animation-timing-function: steps(5, end);
     }
     25% {
       transform: translateY(1.2px);
+      animation-timing-function: steps(9, end);
     }
     55% {
-      transform: translateY(calc(var(--spacing) * -0.5));
+      transform: translateY(-0.125rem);
+      animation-timing-function: steps(5, end);
+    }
+    70%,
+    100% {
+      transform: translateY(0);
     }
   }
   --animate-spin: spin 1s linear infinite;
@@ -870,9 +873,12 @@
   background-repeat: no-repeat;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: var(--animate-shimmer);
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
+  animation: none;
+  contain: paint;
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-shimmer] {
+      animation: var(--animate-shimmer);
+    }
   }
 }
 
@@ -1056,6 +1062,19 @@
 /* A closed Devices panel stays mounted (D97); a spinner in it would redraw the page every frame unseen (D127). */
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
+}
+/* Pause infinite CSS animations while the window is hidden or occluded so they don't tick unseen. */
+:root[data-hidden] *,
+:root[data-hidden] *::before,
+:root[data-hidden] *::after {
+  animation-play-state: paused !important;
+}
+/* Behind another window, calm ambient motion keeps working cues visible at lower swap cost. */
+:root[data-unfocused] .motion-safe\:animate-row-spin {
+  animation-timing-function: steps(24, end);
+}
+:root[data-unfocused] .wave-dot {
+  animation-play-state: paused;
 }
 [data-dnd-dragging]:not([data-dnd-dropping]) {
   translate: var(--dnd-translate) !important;
@@ -2631,7 +2650,7 @@
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
-  &:has([data-slot="tabbed-main"]) {
+  &:has(> [data-slot="tabbed-main"]) {
     background-color: transparent;
   }
 }
@@ -3807,37 +3826,40 @@
   /* Never slides between parts: it goes out where it is and comes up on the next, a touch larger settling in. */
   opacity: 0;
   scale: 1.02;
+  will-change: scale, opacity;
   transition:
     opacity 0.2s,
-    scale 0.2s,
-    border-color 0.6s,
-    box-shadow 0.6s;
+    scale 0.2s;
   .tour[data-veil] &[data-on] {
     opacity: 1;
     scale: 1;
     transition:
       opacity 0.6s var(--intro-ease),
-      scale 0.7s var(--intro-ease),
-      border-color 0.6s,
-      box-shadow 0.6s;
+      scale 0.7s var(--intro-ease);
   }
 }
 .tour-mark {
-  left: calc(attr(data-x px, 0px) - attr(data-size px, 0px) / 2);
-  top: calc(attr(data-y px, 0px) - attr(data-size px, 0px) / 2);
-  width: attr(data-size px, 0px);
-  height: attr(data-size px, 0px);
+  /* Fixed 112px box placed and sized via transform so gliding between stops stays on the GPU compositor (0 layouts). */
+  left: 0;
+  top: 0;
+  width: 112px;
+  height: 112px;
+  transform: translate3d(calc(attr(data-x px, 0px) - 56px), calc(attr(data-y px, 0px) - 56px), 0) scale(calc(attr(data-size type(<number>), 112) / 112));
+  will-change: transform;
   transition:
-    left 1s var(--intro-ease),
-    top 1s var(--intro-ease),
-    width 1s var(--intro-ease),
-    height 1s var(--intro-ease),
+    transform 1s var(--intro-ease),
     color 0.45s ease,
-    opacity 0.5s,
-    filter 0.6s;
+    opacity 0.5s;
+  .tour[data-film] & {
+    transition:
+      transform 1s var(--intro-ease),
+      color 0.45s ease,
+      opacity 0.5s,
+      filter 0.6s;
+  }
   &[data-tint] {
     color: var(--tint-hue);
-    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--tint-hue) 66%, transparent));
+    filter: drop-shadow(0 0 38px color-mix(in srgb, var(--tint-hue) 66%, transparent));
   }
   &[data-home] {
     color: var(--color-foreground);
@@ -3891,6 +3913,7 @@
   justify-content: center;
   align-items: center;
   gap: 0.5rem;
+  contain: layout style;
   font-size: 0.8125rem;
   color: var(--color-intro-subtitle);
   transition: opacity 0.4s;

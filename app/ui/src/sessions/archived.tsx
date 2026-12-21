@@ -7,7 +7,7 @@ import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem } from "../components/menu";
 import { EmptyState } from "../components/empty-state";
 import { showToast } from "../components/toast";
-import { ask } from "../daemon";
+import { ask, view } from "../daemon";
 import { Archive, Trash } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed, deleteFailureReason, listed } from "../../../shared/session/actions";
@@ -42,8 +42,8 @@ export function DeleteAsk() {
 type Deleted = { id: string; title: string };
 
 /**
- * Delete's confirm, for one session or several [D35]: one line, as rivals' and Remove project's. Delete keeps a
- * branch with work that never landed [D181]; Rust's check only adds the workers it stops, and Delete doesn't wait
+ * Delete's confirm, for one session or several [D35]: one line, as rivals' and Remove project's. Delete drops its
+ * branches, save a pull request's or a shared one [D181]; Rust's check only adds the workers it stops, and Delete doesn't wait
  * for it. Each row leaves at once and comes back if it fails, with delete's own reason.
  */
 export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => void }) {
@@ -84,6 +84,9 @@ export function deleteRows(rows: Deleted[]) {
   if (rows.length === 0) return;
   leaveIfOpen(rows.map((row) => row.id));
   for (const row of rows) hideDeleting(row.id, true);
+  // Their workers leave with them, and come back with a parent whose delete fails.
+  const workersOf = (id: string) => (view.rows ?? []).filter((w) => w.worker && (w.worker.parent === id || w.worker.root === id)).map((w) => w.id);
+  for (const row of rows) for (const w of workersOf(row.id)) hideDeleting(w, true);
   const failed: { row: Deleted; reply: Record<string, any> }[] = [];
   const kept = new Set<string>();
   let cursor = 0;
@@ -109,12 +112,13 @@ export function deleteRows(rows: Deleted[]) {
   const pump = () => {
     const row = rows[cursor++];
     if (!row) return;
-    ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
+    ask({ op: "run", args: ["delete", row.id, "--branch", "delete"] }, (reply) => {
       if (Array.isArray(reply.kept_branches)) {
         for (const branch of reply.kept_branches) kept.add(String(branch));
       }
       if (!reply.ok) {
         hideDeleting(row.id, false);
+        for (const w of workersOf(row.id)) hideDeleting(w, false);
         failed.push({ row, reply });
       }
       remaining -= 1;

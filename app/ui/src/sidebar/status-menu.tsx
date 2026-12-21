@@ -18,13 +18,13 @@ import {
   DropdownMenuSubTrigger,
 } from "../components/menu";
 import { UsageBar } from "../components/usage-bar";
-import { useDaemon } from "../daemon";
+import { useLid as useDaemonLid } from "../daemon-hooks";
 import { Check, ChevronRight } from "../icons";
 import { readAgents } from "../onboarding/api";
 import { lidHint, lidShown, loadSettings, seenSlept, setLid, setSetting, useLid } from "../settings/api";
 import { useSave } from "../settings/general";
 import { openSettings } from "../settings/shell";
-import { AT_LIMIT_OPTIONS, type AtLimit, type Limit, PICK_FULL } from "../../../shared/accounts";
+import { AT_LIMIT_OPTIONS, type AtLimit, type Limit } from "../../../shared/accounts";
 import { KEEP_AWAKE, type Settings, sleptLine } from "../../../shared/settings";
 import type { AwakeState, FallbackState, UsageAccount, UsageState } from "./foot-menus";
 
@@ -88,7 +88,7 @@ const NoLimits = ({ row, now }: { row: UsageAccount; now: number }) =>
 /** Accessible summary of a details-only provider submenu: account limit notice plus each meter and reset. */
 function detailsSummary(label: string, row: UsageAccount, limitedWords: string | null, showLimited: boolean, now: number) {
   const parts = [label];
-  if (routedAway(row)) parts.push(PICK_FULL.line(row.nowName));
+  if (routedAway(row)) parts.push(row.away);
   if (showLimited && limitedWords !== null) parts.push(`At limit, ${lower(limitedWords)}`);
   if (row.limits.length === 0) {
     parts.push(limitedWords !== null ? `At limit, ${lower(limitedWords)}` : "No usage yet");
@@ -129,7 +129,7 @@ export function MinimalSubmenus({ usage, awake, fallback, close }: { usage: Usag
   const awakeSave = useSave();
   const lidSave = useSave();
   const lid = useLid();
-  const slept = useDaemon().lid?.slept;
+  const slept = useDaemonLid()?.slept;
   const { settings } = awake;
   const awakeSummary = awake.night ? "Overnight" : awake.mode ? SHORT_AWAKE[awake.mode] : "";
 
@@ -161,7 +161,7 @@ export function MinimalSubmenus({ usage, awake, fallback, close }: { usage: Usag
             <span className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
               <span className="truncate">{group.rows.length > 1 ? `${group.label} · ${focused.name}` : group.label}</span>
             </span>
-            {routed && <span className="text-2xs text-warning">{PICK_FULL.line(focused.nowName)}</span>}
+            {routed && <span className="text-2xs text-warning">{focused.away}</span>}
             {showLimited && <span className="text-xs text-destructive tabular-nums">At limit · {lower(limitedWords)}</span>}
             <NoLimits row={focused} now={usage.now} />
             {focused.limits.map((limit) => (

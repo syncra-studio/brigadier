@@ -1,6 +1,6 @@
 //! What a finished worker left running is ended by itself, once its parent has its result and
-//! nothing holds it; a mockup's only once it's picked and its tab closed. What can't be ended stays
-//! on its lead's card.
+//! nothing holds it; a mockup's only once it's picked, or its chat went on to later ones, and its
+//! tab closed.
 //! Its agent's process is closed once nothing has run in it for a while: the next message starts it
 //! again on the same conversation, its worktree, freed with it, back first. Its worktree's build
 //! output goes at once. A picked mockup's worktree stays whole till the mockup ends.
@@ -67,9 +67,17 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     if finished && fs::read_dir(&previews).is_ok_and(started) {
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
+            let dir = core::session_dir(&data, &wid);
             if !holds(&data, &wid) {
-                crate::preview::end_all(&core::session_dir(&data, &wid));
+                crate::preview::end_all(&dir, false);
+            } else {
+                crate::preview::release_stale(&dir);
             }
+        });
+    } else if finished && crate::preview::holds_stale(data, wid) {
+        let (data, wid) = (data.to_path_buf(), wid.to_string());
+        std::thread::spawn(move || {
+            crate::preview::release_stale(&core::session_dir(&data, &wid));
         });
     }
     let mut jobs = (row["background"].as_array().into_iter().flatten())
@@ -102,7 +110,13 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     }
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let running = row["background"].as_array().is_some_and(|l| !l.is_empty());
-    if finished && !running && row["archived"].is_null() {
+    // A failed one may be tried again: its build output stays till it's idle past `IDLE`.
+    let retried = row["worker"]["kind"] == "failed" && quiet < IDLE.as_millis() as u64;
+    // One the queue merges now, or asks to rebase, runs its checks again: its build output stays.
+    let m = crate::workers::merge::read(&core::session_dir(data, wid));
+    let next =
+        matches!(m.state.as_str(), "queued" | "merging") || m.state == "conflict" && !m.steered;
+    if finished && !running && !retried && row["archived"].is_null() && !next {
         unbuild(data, wid, &row["items"], quiet < IDLE.as_millis() as u64);
     }
     let idle = finished && row["child"] == true && !running && row["queue"].is_null();
@@ -144,11 +158,7 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
         // Kept for its lead's next worker till its close [D15], looked at again meanwhile.
-        let gone = match young && slot(&data, &wid) {
-            true => Ok(false),
-            false => unbuilt(&data, &wid),
-        };
-        match gone {
+        match unbuilt_if(&data, &wid, young) {
             Ok(false) => {}
             // A build can still append to the set-aside folder: the existing retry must finish it.
             Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
@@ -164,12 +174,18 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
     });
 }
 
-/// Whether its build output may go, by its record: its result says it finished, as one stopped,
-/// failed or waiting for an answer may go on, and nothing waits on it.
+/// Whether its build output may go, by its record: its result says it finished, stopped or failed
+/// (setup runs again if it goes on), not waiting for an answer, and nothing waits on it.
 pub fn ready(data: &Path, wid: &str) -> bool {
     let dir = core::session_dir(data, wid);
+    let ended = |l: &Link| {
+        matches!(
+            l.last["how"].as_str(),
+            Some("finished" | "stopped" | "failed")
+        )
+    };
     matches!(core::session::lifecycle(&dir), (None, Value::Null))
-        && link(data, wid).is_some_and(|l| l.last["how"] == "finished" && is_over(data, wid, &l))
+        && link(data, wid).is_some_and(|l| ended(&l) && is_over(data, wid, &l))
 }
 
 /// Whether the parent's turn that took its result is over: that turn may start a review of it,
@@ -184,12 +200,21 @@ fn parent_idle(data: &Path, wid: &str) -> bool {
 
 /// Whether nothing is left to take: it's gone, or the worker has none. Free up space's too.
 pub fn unbuilt(data: &Path, wid: &str) -> io::Result<bool> {
+    unbuilt_if(data, wid, false)
+}
+
+/// `unbuilt`, keeping a young slot's build output under `over`'s locks so `slot` never races
+/// result delivery or a sibling taking the slot.
+fn unbuilt_if(data: &Path, wid: &str, keep_slot: bool) -> io::Result<bool> {
     let Some(held) = over(data, wid)? else {
         return Ok(false);
     };
     let spec = core::load(data, wid)?;
     if !ready(data, wid) {
         return Ok(true);
+    }
+    if keep_slot && slot(data, wid) {
+        return Ok(false);
     }
     let f = core::fold(&spec.dir, true)?.fold;
     let live = core::fold::live(&f, owner::state(data, wid), &spec.dir, &procs::all());
@@ -257,15 +282,19 @@ pub(crate) fn worktree(
 
 /// Whether a finished worker's worktree waits for its lead's next worker: its result taken, its
 /// work merged and its folder as git has it; nothing of its own (a worker, a terminal, a review of
-/// it whose findings it may be sent) needs it.
+/// it still running, whose findings it may be sent) needs it. A review that's over leaves it free.
 fn slot(data: &Path, wid: &str) -> bool {
     let Ok(spec) = core::load(data, wid) else {
         return false;
     };
     let siblings = link(data, wid).map(|l| crate::workers::records(data, &l.parent));
-    let reviewed = (siblings.iter().flatten()).any(|r| r.review["of"] == wid);
+    let reviewing = (siblings.iter().flatten()).any(|r| {
+        r.review["of"] == wid
+            && !matches!(r.state.as_str(), "failed" | "stopped")
+            && !ready(data, &r.wid)
+    });
     ready(data, wid)
-        && !reviewed
+        && !reviewing
         && !spec.dir.join(core::session::FREED).exists()
         && core::worktrees::present(&spec.dir)
         && crate::workers::records(data, wid).is_empty()
@@ -337,13 +366,16 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
 }
 
 /// Whether a mockup it drew still needs its server and worktree: one with a live page open in a
-/// tab on its parent's chat, or its latest set there not picked yet.
+/// tab on its parent's chat, or its latest set there not picked yet, unless the chat showed another
+/// over `IDLE` later: the user went on without a pick, and its options stay as pictures.
 fn holds(data: &Path, wid: &str) -> bool {
     let Some(l) = link(data, wid) else {
         return false;
     };
     let parent = core::session_dir(data, &l.parent);
-    let mine: Vec<_> = (core::mockup::all(&parent).into_iter())
+    let all = core::mockup::all(&parent);
+    let newest = all.iter().map(|m| m.at).max().unwrap_or(0);
+    let mine: Vec<_> = (all.into_iter())
         .filter(|m| m.worker.as_deref() == Some(wid))
         .collect();
     let live: Vec<_> = mine
@@ -355,7 +387,10 @@ fn holds(data: &Path, wid: &str) -> bool {
     }
     let open = |m: &&core::mockup::Mockup| crate::tabs::mockup_open(data, &l.parent, &m.id);
     live.iter().any(open)
-        || unpicked(&parent).is_none_or(|ids| mine.last().is_some_and(|m| ids.contains(&m.id)))
+        || mine.last().is_some_and(|m| {
+            newest - m.at < IDLE.as_millis() as u64
+                && unpicked(&parent).is_none_or(|ids| ids.contains(&m.id))
+        })
 }
 
 /// The mockups on `parent`'s chat not picked yet, worked out again only once its log moved: a long
