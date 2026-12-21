@@ -11,7 +11,7 @@ impl Thread {
     /// stays one open block. Independent background workers live in their own sessions, so the
     /// lead's block settles cleanly; a subagent still running stays out of the fold till it ends.
     pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
-        if status != "done" {
+        if status != "done" && !o.cut() {
             self.end_turn_children(&o.id, o.at, status, ts);
         }
         let helpers = self.helpers(&o.id);
