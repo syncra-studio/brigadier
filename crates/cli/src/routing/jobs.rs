@@ -191,7 +191,7 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         }
     }
     if has_saved {
-        migrate::migrate(&mut jobs);
+        migrate::migrate(&mut jobs, &rules, groups);
         ensure_ids(&mut jobs);
     }
     jobs
