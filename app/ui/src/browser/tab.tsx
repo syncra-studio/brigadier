@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
@@ -280,6 +281,21 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, peekKeys]);
 
+  // The New tab in front has the keyboard in its address field, or takes it on the first character or ⌘V, as the chat composer does.
+  const onNewTab = active && !peek && Boolean(onNavigate);
+  useEffect(() => {
+    if (!onNewTab) return;
+    const elsewhere = () => document.activeElement?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [data-own-keys]") || document.querySelector(OVERLAYS);
+    if (!elsewhere()) field.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      const paste = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v";
+      const char = event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey;
+      if ((char || paste) && !event.defaultPrevented && !event.isComposing && !elsewhere()) field.current?.focus();
+    };
+    addEventListener("keydown", onKeyDown, true);
+    return () => removeEventListener("keydown", onKeyDown, true);
+  }, [onNewTab]);
+
   // A page loaded while the find bar is open: its matches are looked for again.
   const wasLoading = useRef(loading);
   useEffect(() => {
@@ -403,7 +419,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
                   const input = event.target;
                   // select() also focuses: by the next frame Return may have sent the keyboard to the page.
                   requestAnimationFrame(() => {
-                    if (document.activeElement === input) input.select();
+                    // With no page, what's in it by then was just typed.
+                    if (url && document.activeElement === input) input.select();
                   });
                 }}
                 onMouseDown={() => setSuggesting(true)}
