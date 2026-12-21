@@ -50,6 +50,7 @@ impl Fold {
         self.stop_from = item["from"].as_str().map(Into::into);
         self.agents.clear();
         self.pending = Default::default();
+        self.unsettled();
         self.halt();
         self.close_all("stopped", item["by"].clone(), ts)
     }
@@ -99,8 +100,8 @@ impl Fold {
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());
         let first = self.turn.as_ref().and_then(|t| t.cid.clone());
-        // Gone with an error before printing anything but it: it never read its message.
-        let mute = item["code"].as_i64().is_some_and(|c| c != 0)
+        // Gone with an error, or killed, before printing anything else: it never read its message.
+        let mute = (item["code"].as_i64().is_some_and(|c| c != 0) || !item["signal"].is_null())
             && self.turn.as_ref().is_some_and(|t| !t.printed && !delivered);
         if per_turn && clean && delivered {
             self.close("done", Value::Null, ts);

@@ -3,6 +3,7 @@
 
 use super::{Fold, Live};
 use crate::adapters;
+use brigadier_frames::log::woke_ms;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -373,7 +374,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         // A live host still starts the agent, or writes to one that reads only once it's up, however
         // long that takes (its servers, a loaded Mac): one that acks settles it itself, not a clock.
         let up = hosted && live.child.as_ref().is_some_and(|c| !c.stopped);
-        let waited = live.now.saturating_sub(turn.ts);
+        let waited = live.now.saturating_sub(turn.ts.max(woke_ms()));
         return match () {
             _ if hosted && waited < wait => ("logged", Value::Null),
             _ if (up || hosted && turn.spawning) && waited <= timing.no_start_ms => {
@@ -442,7 +443,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if turn.checking {
         return ("checking", Value::Null);
     }
-    let silence = live.now.saturating_sub(fold.last_out.max(delivered));
+    let silence = (live.now).saturating_sub(fold.last_out.max(delivered).max(woke_ms()));
     if !turn.began {
         return if silence > timing.no_start_ms {
             ("no_turn_started", silence.into())

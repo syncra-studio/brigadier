@@ -61,6 +61,8 @@ impl Fold {
         // The user's pick at a limit is their way on, as their Stop is: no switch, and the queue goes [D51].
         (self.limit, self.resets) = (None, None);
         if item["pick"] == true {
+            // So is a pick of another agent or login after a refused resume.
+            self.refused = None;
             self.picked = Some(Picked {
                 name: item["name"].as_str().unwrap_or(&model).into(),
                 backend: b,
