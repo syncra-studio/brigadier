@@ -35,15 +35,14 @@ pub(crate) fn off(data: &Path) {
     }
 }
 
-/// At the daemon's start: each designing board's page error watch, gone with the last daemon,
+/// At the daemon's start: each unshipped board's page error watch, gone with the last daemon,
 /// back on its server's log while that server still answers.
 pub fn started(data: &Path) {
     let data = data.to_path_buf();
     std::thread::spawn(move || {
         for owner in core::sessions(&data) {
             let dir = core::session_dir(&data, &owner);
-            let designs = |b: &board::Board| matches!(b.phase.as_str(), "designing" | "designed");
-            let Some(b) = board::read(&dir).filter(designs) else {
+            let Some(b) = board::read(&dir).filter(|b| b.phase != "shipped") else {
                 continue;
             };
             let up = (b.frames.iter()).any(|f| {

@@ -9,15 +9,15 @@ use std::path::Path;
 
 /// Picks `frame` to build, or switches the build to it: a Built frame goes right beside it at once,
 /// showing its picture dimmed until the builder gives it the screen, and the frames after it move
-/// along. A switch takes the earlier build off the board first. Returns the lead's build request,
-/// as the owner's message, the agents to stop: the other designers, and on a switch the
-/// earlier build's builder and reviewer; and the pages to put back once they have.
+/// along. A switch takes the earlier build off the board first. The other directions and their
+/// designers go on as they were. Returns the lead's build request, as the owner's message, and the
+/// agents to stop: on a switch, the earlier build's builder and reviewer.
 pub(super) fn pick(
     b: &mut Board,
     frame: &str,
     at: u64,
     dir: &Path,
-) -> Result<(String, Vec<String>, Vec<String>), String> {
+) -> Result<(String, Vec<String>), String> {
     if b.phase == "shipped" {
         return Err("The review is finished: the board can't change now.".into());
     }
@@ -67,28 +67,8 @@ pub(super) fn pick(
         at,
         ..Frame::default()
     });
-    stop.extend((b.agents.iter())
-        .filter(|a| {
-            a.role == "designer"
-                && a.frame != frame
-                && matches!(a.state.as_str(), "working" | "idle" | "waiting")
-        })
-        .map(|a| a.id.clone()));
-    for a in b.agents.iter_mut().filter(|a| stop.contains(&a.id)) {
-        (a.state, a.line) = ("stopped".into(), "Stopped for the build".into());
-    }
-    let mut back = Vec::new();
-    for o in b
-        .frames
-        .iter_mut()
-        .filter(|o| o.kind == "direction" && o.state == "drawing")
-    {
-        if super::designers::halt(o) {
-            back.push(o.id.clone());
-        }
-    }
     (b.picked, b.phase) = (Some(frame.into()), "building".into());
-    Ok((order(&f, was, dir), stop, back))
+    Ok((order(&f, was, dir), stop))
 }
 
 /// The lead's order to build direction `f`: its builder's start, with its brief. `was`: the
@@ -116,11 +96,11 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
         "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
     )?;
     let dir = core::session_dir(data, owner);
-    let (_, (line, stop, back)) = board::update(&dir, |b| {
+    let (_, (line, stop)) = board::update(&dir, |b| {
         let id = cmd::frame_id(b, frame)?;
         pick(b, &id, now_ms(), &dir)
     })?;
-    super::talk::stop(data, owner, &stop, back);
+    super::talk::stop(data, owner, &stop, Vec::new());
     Ok(line)
 }
 

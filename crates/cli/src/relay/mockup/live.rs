@@ -286,16 +286,14 @@ fn serve(data: &Path, owner: &str, s: Shared) {
     }
 }
 
-/// While the board designs, a build error the server logs for a direction's page goes to its
-/// frame and its designer at once.
+/// Until the board is shipped, a build error the server logs for a direction's page goes to its
+/// frame and its designer at once: directions are drawn and changed during a build too.
 pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     let mut from = fs::metadata(log).map_or(0, |m| m.len());
     let marker = format!("{}/", setup::FOLDER);
     let started = board::read(dir).map(|b| b.started_at);
-    // This board's, while it designs: a new board's start watches on its own.
-    let on = |b: Board| {
-        b.started_at == started.unwrap_or(0) && matches!(b.phase.as_str(), "designing" | "designed")
-    };
+    // This board's, until it ships: a new board's start watches on its own.
+    let on = |b: Board| b.started_at == started.unwrap_or(0) && b.phase != "shipped";
     while board::read(dir).is_some_and(on) {
         std::thread::sleep(Duration::from_secs(1));
         let Ok(text) = fs::read(log) else {

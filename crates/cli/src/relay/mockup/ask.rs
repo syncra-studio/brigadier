@@ -42,8 +42,8 @@ enum Then {
     Lead(String, String),
     /// A lead-assigned finding fix under its own message id so cleanup waits for that turn.
     LeadFix(String, String, String),
-    /// The build's order, the agents to stop and the pages to put back once they have.
-    Build(String, Vec<String>, Vec<String>),
+    /// The build's order, and the earlier build's agents to stop.
+    Build(String, Vec<String>),
     Stop(Vec<String>, Vec<String>),
     Retry(Vec<String>),
     Again(String, String),
@@ -112,8 +112,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 b.pins.push(pin);
             }
             "build" => {
-                let (line, stop, back) = super::build::pick(b, &frame_of(v)?, at, &dir)?;
-                return Ok(Then::Build(line, stop, back));
+                let (line, stop) = super::build::pick(b, &frame_of(v)?, at, &dir)?;
+                return Ok(Then::Build(line, stop));
             }
             "fix" | "keep" => {
                 let n = v["n"].as_u64().ok_or("n must be a finding's number.")? as u32;
@@ -327,8 +327,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         talk::steer_as(data, Some(session), &to, &words, None);
     }
     match then {
-        Then::Build(line, stop, back) => {
-            talk::stop(data, session, &stop, back);
+        Then::Build(line, stop) => {
+            talk::stop(data, session, &stop, Vec::new());
             let name = (b.picked.as_deref()).and_then(|p| b.frame(p));
             let said = name.map_or("Build this".into(), |f| format!("Build {}", f.name));
             talk::lead(data, session, &said, &line);

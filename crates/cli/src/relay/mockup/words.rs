@@ -44,11 +44,15 @@ The board's designers have commands of their own, in their brief.";
 /// The ladder of levels, as a designer reads it.
 fn level(level: u8) -> &'static str {
     match level {
-        0 => "Level 0: use only the project's own components, theme, icons and fonts. Nothing new.",
-        1 => {
-            "Level 1: use the project's own components, and add new pieces where they help, made in the project's style from its own tokens."
+        0 => {
+            "Level 0: use only the project's own components, theme, icons and fonts. Nothing new. Only if the project has no components yet, improvise: draw simple, clean ones of your own, with whatever theme, icons and fonts it does have."
         }
-        _ => "Level 2: a new look. You may leave the project's current design behind.",
+        1 => {
+            "Level 1: use the project's own components, and add new pieces where they help, made in the project's style from its own tokens. If the project has no components or tokens yet, improvise a small, clean set of your own and keep to it."
+        }
+        _ => {
+            "Level 2: a new look. You may leave the project's current design behind: invent fresh components, layout and visual language."
+        }
     }
 }
 
@@ -64,11 +68,21 @@ pub(super) fn designer(
     (w, h): (f64, f64),
 ) -> String {
     let why = why.map_or(String::new(), |w| format!(" ({w})"));
+    // What the page is made of, and how a section goes from sketch to finished, at this level.
+    let from = match lvl {
+        0 => "the app's real components, theme, fonts and icons (clean ones of your own if it has no components yet)",
+        1 => "the app's real components, theme, fonts and icons, plus your new pieces in their style (clean ones of your own if it has no components yet)",
+        _ => "fresh components, styles, fonts and icons of your own (your page may link the app's theme: drop it where it holds your new look back)",
+    };
+    let finish = match lvl {
+        0 | 1 => "Then read only what that section needs and swap in the app's real components, or your own where your level has you draw them (mounted into that element, over the sketch), in small edits that each leave the page working. Never the whole page at once: the user watches it fill in. A component whose file pulls in the rest of the app breaks the page (`Cannot access … before initialization`): draw that one yourself with its classes.",
+        _ => "Then give that section its new look: swap in your own components and styles (mounted into that element, over the sketch), in small edits that each leave the page working. Never the whole page at once: the user watches it fill in. Read the app's code only for what the screen does and says: you need none of its components.",
+    };
     let page = match folder {
         Some(f) => format!(
-            "Your page is {f}/index.html, already showing in your frame: the board's dev server serves it, so start none of your own. Write only in {f}, nowhere else in the project, and never commit. Build your page there from the app's real components, theme, fonts and icons, with made-up data: a module script in index.html (./main.tsx) mounts them."
+            "Your page is {f}/index.html, already showing in your frame: the board's dev server serves it, so start none of your own. Write only in {f}, nowhere else in the project, and never commit. Build your page there from {from}, with made-up data: a module script in index.html (./main.tsx) mounts them."
         ),
-        None => "Run `brigadier mockup setup`: it finds the app's UI kit and theme and makes a fixtures folder for your page, kept out of git. Start the app's dev server with `brigadier preview web -- '<its dev command, on $PORT>'`, and build your page there from the app's real components, theme, fonts and icons, with made-up data. As soon as it loads, show it: `brigadier mockup page <its localhost address>`. With no app in the project, write one standalone .html file and show that.".into(),
+        None => format!("Run `brigadier mockup setup`: it finds the app's UI kit and theme and makes a fixtures folder for your page, kept out of git. Start the app's dev server with `brigadier preview web -- '<its dev command, on $PORT>'`, and build your page there from {from}, with made-up data. As soon as it loads, show it: `brigadier mockup page <its localhost address>`. With no app in the project, write one standalone .html file and show that."),
     };
     format!(
         "You are a designer on the Mockups board \"{board}\". Draw one direction, \"{name}\"{why}, as a live page the user sees in the board's frame {frame}. Other designers draw the other directions.
@@ -82,7 +96,7 @@ How:
 1. {page}
 2. Plan first, before you read any code: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3. The frame shows one screen, {w}×{h}, like the real app's window. Your page is that screen itself: it fills the frame edge to edge and resizes with it, with no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it. The sections are the parts of that one screen, all in sight at once (its nav, its header, its list), never other screens or states stacked below. What is longer scrolls inside its own part. Other states open on a real click.
 3. At once, still before you read any code: sketch the whole screen in index.html in one quick edit, under 60 lines of plain HTML: boxes in their places with the real words, one element with an id per section. The user sees your idea in the first seconds.
-4. Then one section at a time, in order: `brigadier mockup section \"<section>\"`, and at once fill its box in the sketch with its real words and rows, one quick edit of plain HTML. Then read only what that section needs and swap in the app's real components (mounted into that element, over the sketch), in small edits that each leave the page working. Never the whole page at once: the user watches it fill in. A component whose file pulls in the rest of the app breaks the page (`Cannot access … before initialization`): draw that one yourself with its classes.
+4. Then one section at a time, in order: `brigadier mockup section \"<section>\"`, and at once fill its box in the sketch with its real words and rows, one quick edit of plain HTML. {finish}
 5. To see your page as the user does: `brigadier mockup look`. Read the picture it names. Fix what you didn't mean. The board tells you when the page breaks, so look once per section at most, and write no test scripts or browsers of your own: the user plays the page.
 6. Finish with `brigadier mockup done`. It checks every planned section was drawn and the page drew, and keeps its picture. A refusal says why: fix it and run it again.
 
