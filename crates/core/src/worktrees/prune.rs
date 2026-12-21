@@ -2,6 +2,7 @@
 
 use super::{Owned, err, git, live, registration};
 use crate::os;
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -247,6 +248,74 @@ pub fn prune_brigadier(data: &Path, repo: &Path) -> usize {
     }
     pruned
 }
+
+/// Our refs in `repo` no session names any more: a freed branch no record keeps, a checkpoint's
+/// index whose session is gone. Brigadier's and Brigadier Dev's sessions both count, so neither
+/// takes the other's; any record that can't be read keeps them all. How many went.
+pub fn prune_refs(data: &Path, repo: &Path) -> usize {
+    let Ok(_repo_lock) = super::names::repo_lock(repo) else {
+        return 0;
+    };
+    let (mut ids, mut freed) = (HashSet::new(), HashSet::new());
+    // A test copy's data sits elsewhere, so the real ones are looked in by name too.
+    let real = crate::default_data_dir();
+    let roots = [
+        data,
+        &data.with_file_name("Brigadier"),
+        &data.with_file_name("Brigadier Dev"),
+        &real,
+        &real.with_file_name("Brigadier Dev"),
+    ];
+    for (i, root) in roots.iter().enumerate() {
+        let Ok(all) = fs::read_dir(root.join("sessions")) else {
+            match i {
+                0 => return 0,
+                _ => continue,
+            }
+        };
+        for dir in all.flatten().map(|e| e.path()) {
+            ids.extend(dir.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let claims = crate::folder::claims(&dir).into_iter().map(|(_, r)| r);
+            for rec in claims.chain([dir]) {
+                let Ok(bytes) = fs::read(rec.join(super::RECORD)) else {
+                    continue;
+                };
+                let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return 0;
+                };
+                freed.extend(v["freed"]["branch"].as_str().map(String::from));
+                ids.extend(v["checkpoint"]["id"].as_str().map(String::from));
+            }
+        }
+    }
+    let ours = [
+        "for-each-ref",
+        "--format=%(refname)",
+        super::freed::REFS,
+        INDEX,
+    ];
+    let Ok(refs) = git(repo, &ours) else {
+        return 0;
+    };
+    // An index's key is its session's id, or `<id>--<repo>` for a claim's; one by commit is old.
+    let named = |key: &str| {
+        ids.contains(key)
+            || key
+                .match_indices("--")
+                .any(|(i, _)| ids.contains(&key[..i]))
+    };
+    let orphan = |name: &&str| match name.strip_prefix(super::freed::REFS) {
+        Some(branch) => !freed.contains(branch),
+        None => (name.strip_prefix(INDEX).and_then(|k| k.split_once('/')))
+            .is_some_and(|(k, _)| !named(k)),
+    };
+    (refs.lines().filter(orphan))
+        .filter(|name| git_ref(repo, &["update-ref", "-d", name]).is_ok())
+        .count()
+}
+
+/// Where checkpoints keep their index (`checkpoint::INDEX`).
+const INDEX: &str = "refs/brigadier/index/";
 
 fn worktrees_admin_dir(repo: &Path) -> Option<PathBuf> {
     if !repo.exists() {

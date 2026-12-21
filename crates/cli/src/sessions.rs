@@ -126,8 +126,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             // A folder chat's, each repository's as chosen.
             let repos = args.windows(2).filter(|w| w[0] == "--delete-in");
             let repos: Vec<String> = repos.map(|w| w[1].clone()).collect();
+            // Its branches go unless `--branch keep` keeps those with work that never landed.
             let chosen = match repos.is_empty() {
-                true => Chosen::All(flag(args, "--branch") == Some("delete")),
+                true => Chosen::All(flag(args, "--branch") != Some("keep")),
                 false => Chosen::In(repos),
             };
             let done = workers::delete(data, id, &chosen);
@@ -227,6 +228,7 @@ fn archive(
 /// exits only once nothing of its own runs, else the release fails, its terminals untouched.
 fn stop(data: &Path, id: &str, by: &str) -> io::Result<()> {
     let dir = core::session_dir(data, id);
+    crate::preview::release_held(&dir);
     // Fast path for already-archived/idle sessions whose host is dead: prove unowned via
     // `owner.lock` directly without redundant socket connection attempts or release waits.
     let dead = owner::state(data, id) == fold::Owner::Dead;
@@ -279,21 +281,30 @@ pub(crate) fn unswept(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Res
 
 fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Value> {
     let spec = core::load(data, id)?;
+    // All going (an archived one's, or its branches dropped): nothing below stops it, only said.
+    let force = *drop == Chosen::All(true) || session::lifecycle(&spec.dir).0.is_some();
+    let or_say = |done: io::Result<()>| match done {
+        Err(e) if force => {
+            eprintln!("brigadierd: delete of {id}: {e}");
+            Ok(())
+        }
+        done => done,
+    };
     // A rewind cut short finishes or rolls back first, or its unheard conversation leaks [D35].
-    crate::rewind::settled(data, &spec)?;
+    or_say(crate::rewind::settled(data, &spec))?;
     // A Replace all cut short too: its record goes with the folder.
-    core::git::recover::settled(data, id)?;
+    or_say(core::git::recover::settled(data, id))?;
     // Its notes are its project's: one still waiting to move keeps the session until it has [D916].
     crate::attach::note::settle(data);
     if crate::attach::note::holds(&spec.dir) {
-        return Err(io::Error::other(
+        or_say(Err(io::Error::other(
             "a note of this chat waits for it to stop before it moves to the project; try again then",
-        ));
+        )))?;
     }
     // Marked first: its row goes at once, and a crash during the stop goes on at the next start.
     // Nothing went if its stop or its log fails, a resumed one's too: the row comes back to retry.
     session::begin_delete(&spec.dir, drop)?;
-    let f = match stop(data, id, by).and_then(|()| core::fold(&spec.dir, false)) {
+    let f = match or_say(stop(data, id, by)).and_then(|()| core::fold(&spec.dir, false)) {
         Ok(f) => f,
         Err(e) => return session::unbegin_delete(&spec.dir).and(Err(e)),
     };

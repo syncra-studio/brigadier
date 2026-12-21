@@ -159,7 +159,7 @@ pub(in crate::workers) fn write_as(
     // Proposed: the extras past how it ended, its last message, branch and commits: the diff
     // stat, uncommitted files, the receipt and the `read` pointer [D3029].
     let (mut added, mut removed, mut commits) = (0u64, 0u64, 0usize);
-    let landed = core::worktrees::merged(&dir).unwrap_or(true);
+    let landed = crate::workers::merge::first(data, l, wid, how, direct); // the queue's, first
     // Its own commits since it began; merged once they're all in the parent's branch [D97].
     let start = (core::worktrees::lands(&dir).ok().flatten()).map(|l| l.base_commit);
     let list = (start.as_deref()).map_or(vec![], |c| mine(&cwd, Some(c), &format!("{c}..HEAD")));
@@ -233,7 +233,8 @@ pub(in crate::workers) fn write_as(
             let why = if git(&to, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
                 format!("{to} is mid-merge")
             } else {
-                format!("{ahead} commits of its own {base} doesn't have")
+                crate::workers::merge::why(data, wid)
+                    .unwrap_or_else(|| format!("{ahead} commits of its own {base} doesn't have"))
             };
             top += &format!("Merged into {base}: no, {why}.\n");
             merge = format!("unmerged={base}");
@@ -334,7 +335,7 @@ pub(in crate::workers) fn write_as(
         &cwd,
         &f,
         turn,
-        review::held(l, turn),
+        review::held(l, turn, &f),
         (ended.as_ref()).filter(|e| e["id"] == turn),
         |d, c| crate::check::kept_for_worker(d, wid, c),
     );

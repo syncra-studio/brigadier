@@ -1,5 +1,7 @@
-//! A block's last reply, and the wakes that carry it on.
+//! A block's last reply, the wakes that carry it on, and the rows that come after its end.
 
+use super::project::{always_kept, opening};
+use super::subagents::take_in;
 use super::{Open, Thread};
 use crate::fold::Turn;
 use serde_json::Value;
@@ -32,14 +34,81 @@ impl Thread {
     }
 
     /// The block `o` its turn ended carries on for the turn `t` opens: a send-back, a message it
-    /// showed already, or its agent waking on its own before it said anything [D316]. Each
-    /// worker's result that wakes it is a block of its own.
-    pub(super) fn resumes(&self, o: &Open, t: &Turn, back: bool, carried: bool) -> bool {
+    /// showed already, or its agent waking on its own before it said anything [D316].
+    fn resumes(&self, o: &Open, t: &Turn, back: bool, carried: bool) -> bool {
         let last = o.at + 1 == self.turns.len();
         let free = !self.held.contains_key(&o.id);
         match back {
             true => last && self.turns[o.at]["status"] == "done",
             false => last && (carried || free && t.origin == "agent" && !o.spoke),
+        }
+    }
+
+    /// The newest block a worker's result opened, with only turns nobody sees after it.
+    pub(super) fn last_woken(&mut self) -> Option<Open> {
+        let aside = self.aside.take();
+        self.ended.clone().filter(|o| o.woken).or(aside)
+    }
+
+    /// The ended block the turn `t` goes on in, if any. Results that wake the lead one after
+    /// another, no user's message between, share one block, each reply in it staying shown.
+    /// `held`: `t` is a wake while a block is held.
+    pub(super) fn carries(&mut self, t: &Turn, carried: bool, held: bool) -> Option<Open> {
+        // An older Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
+        let back = t.origin == "system" && crate::rules::sent_back(&t.text);
+        let woken = self.last_woken();
+        let resumed =
+            (self.ended.take()).filter(|o| !(o.quiet && held) && self.resumes(o, t, back, carried));
+        if resumed.is_some() {
+            return resumed;
+        }
+        if t.origin.starts_with("result:asks:") {
+            self.aside = woken;
+            return None;
+        }
+        let hides = |t: &Value| t["summary"] == true || t["quiet"] == true;
+        let mut o = woken.filter(|o| {
+            t.origin.starts_with("result:")
+                && o.stop.0.is_none()
+                && self.turns[o.at]["status"] == "done"
+                && !self.held.contains_key(&o.id)
+                && self.turns[o.at + 1..].iter().all(hides)
+        })?;
+        o.kept.extend(o.answer);
+        o.spoke = false;
+        Some(o)
+    }
+
+    /// A worker's row added once its turn was over (a send whose note came just after) folds into
+    /// that turn's block, as it would have a moment before; a reply's alone gets one for it.
+    pub(super) fn late_row(&mut self, at: usize) {
+        let row = &self.items[at];
+        let turn = row["turnId"].as_str().unwrap_or("").to_string();
+        let last = self.turns.last().filter(|t| t["id"] == turn.as_str());
+        if self.open.is_some()
+            || self.held.contains_key(&turn)
+            || last.is_none_or(|t| t["quiet"] == true)
+            || row["hidden"] == true
+            || always_kept(row)
+        {
+            return;
+        }
+        let from = self.first_rows.get(&turn).copied().unwrap_or(at);
+        let input = (from..at)
+            .take_while(|&i| self.items[i]["hidden"] == true || opening(&self.items[i]))
+            .last();
+        if let Some(i) = input {
+            self.setup_work(i);
+        }
+        let Some(i) = self.work.iter().position(|w| in_block(w, &turn)) else {
+            return;
+        };
+        let shows = |n: &u64| {
+            let r = &self.items[*n as usize - 1];
+            r["hidden"] != true && in_block(r, &turn)
+        };
+        if take_in(&mut self.work[i], at as u64 + 1, shows) {
+            self.sent_work = self.sent_work.min(i);
         }
     }
 

@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { Schedule, Schedules, When } from "../../../shared/schedules";
-import { ask, type Row, useDaemon } from "../daemon";
+import { ask, type Row, useDaemonStatus, useRows } from "../daemon";
+import { useRowsWord } from "../daemon-hooks";
 import { failure } from "../session/composer";
 
 /*
@@ -75,12 +76,12 @@ export const rereadScheduled = () => pending.length === 0 && read();
 
 /** Reads the schedules once Rust is there, again on focus, as sessions come and go (a run starts one) and as a run's chat moves. */
 export function useScheduledFromRust(): void {
-  const { daemon, rows } = useDaemon();
+  const { daemon } = useDaemonStatus();
   // A run starting, waiting or over changes its chat's row, and with it what Rust says came of it.
-  const moved = rows?.flatMap((row) => (row.schedule ? [`${row.id}:${row.mark}:${row.finished}`] : [])).join(" ");
-  const count = rows?.length;
   // A chat's agent adds one (`brigadier schedule add`) in its turn: read again as any turn ends.
-  const ended = rows?.reduce((last, row) => Math.max(last, row.finished), 0);
+  const moved = useRowsWord((rows) =>
+    rows ? `${rows.length}\n${rows.reduce((last, row) => Math.max(last, row.finished), 0)}\n${rows.flatMap((row) => (row.schedule ? [`${row.id}:${row.mark}:${row.finished}`] : [])).join(" ")}` : "",
+  );
   useEffect(() => {
     if (!daemon) return;
     read();
@@ -88,7 +89,7 @@ export function useScheduledFromRust(): void {
     window.addEventListener("focus", rereadScheduled);
     return () => window.removeEventListener("focus", rereadScheduled);
   }, [daemon]);
-  useEffect(() => void (daemon && rereadScheduled()), [count, moved, ended]);
+  useEffect(() => void (daemon && rereadScheduled()), [moved]);
 }
 
 /** A schedule's run started this session. */
@@ -97,7 +98,7 @@ export const useScheduledRun = (session: string): boolean => useSyncExternalStor
 /** The schedules' runs waiting for you. */
 export function useWaitingRuns(): Row[] {
   const { schedules } = useScheduled();
-  return useDaemon().rows?.filter((row) => row.mark === "needs" && !row.archived && schedules?.some((each) => each.id === row.schedule)) ?? [];
+  return useRows()?.filter((row) => row.mark === "needs" && !row.archived && schedules?.some((each) => each.id === row.schedule)) ?? [];
 }
 
 const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedule[]) => now.map((each) => (each.id === id ? change(each) : each));

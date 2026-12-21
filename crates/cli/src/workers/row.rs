@@ -78,7 +78,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
     let shown = ran["name"].as_str().or(ran["model"].as_str());
     let effort = ran["effort"].as_str().map(crate::routing::level);
     let model: Vec<&str> = [shown, effort.as_deref()].into_iter().flatten().collect();
-    json!({"parent": l.parent, "root": l.root, "depth": l.depth, "brief": l.brief, "started": l.at,
+    let mut row = json!({"parent": l.parent, "root": l.root, "depth": l.depth, "brief": l.brief, "started": l.at,
         "kind": kind, "word": word, "ended": last["at"],
         // A line its row shows under its name, finished or not.
         "note": dir.join(super::rewound::MARK).exists().then_some("Cut off by a rewind"), "model": model.join(" · "),
@@ -97,7 +97,13 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
             of => json!(of),
         },
         // When its wait is over, for the daemon's pass.
-        "due": waits.map(|h| h["resets"].as_u64().unwrap_or(0))})
+        "due": waits.map(|h| h["resets"].as_u64().unwrap_or(0))});
+    // Its branch, merge and the files it touches, a sibling's too (`overlap`).
+    if let (Some(o), Value::Object(f)) = (row.as_object_mut(), super::overlap::facts(dir, &l, kind))
+    {
+        o.extend(f);
+    }
+    row
 }
 
 /// `busy`, for the row in `dir`, or an ended turn's result still on its way to its parent.
@@ -137,7 +143,7 @@ pub fn holding(data: &Path, id: &str) -> bool {
 }
 
 /// A worker done but not merged is looked at again now and then, so once its parent merges it
-/// with git, its row says Done [D3003].
+/// with git, its row says Done [D3003]; and its merge queue's wait or conflict goes on (`merge`).
 pub(super) fn merged(data: &Path, wid: &str) {
     static CHECKED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
     {
@@ -150,10 +156,15 @@ pub(super) fn merged(data: &Path, wid: &str) {
         *at = Instant::now();
     }
     let dir = core::session_dir(data, wid);
-    if core::worktrees::unlanded(&dir).is_ok_and(|b| b.is_none())
-        && let Some(mut l) = link(data, wid)
-    {
-        l.last["landed"] = true.into();
-        let _ = write_json(&dir.join("worker.json"), &l);
+    if core::worktrees::unlanded(&dir).is_ok_and(|b| b.is_none()) {
+        // Under its queue lock, as every change to its link, so none is lost.
+        if let Ok(_queue) = crate::queue::hold(&dir)
+            && let Some(mut l) = link(data, wid)
+        {
+            l.last["landed"] = true.into();
+            let _ = write_json(&dir.join("worker.json"), &l);
+        }
+    } else {
+        super::merge::pass(data, wid);
     }
 }

@@ -60,6 +60,8 @@ export type Row = {
   workerNeeds?: boolean;
   /** One or more workers in its family have background processes or watches running. */
   workerBg?: boolean;
+  /** Its family's workers by how they stand, Rust's rollup. */
+  workerCounts?: { active: number; needs: number; failed: number; paused: number; unmerged: number; overlaps: number } | null;
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */
   background?: Job[];
   /** Something has run in its background: the card keeps its Background history button [D200]. */ background_ran?: boolean;
@@ -174,9 +176,9 @@ export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 /**
  * One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id;
  * `copy`, a Brigadier test copy's data folder: its app, daemon and hosts are this one job; `task`, the id the agent's CLI gave a
- * command or watch it sent to the background.
+ * command or watch it sent to the background; `under`, its agent still holds it, where the rest is what a command left behind.
  */
-export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string };
+export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string; under?: boolean };
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 /** The CLI's words that stop session `session`'s job: a `!` command by its id, else its process, a test copy with its data. */
@@ -186,8 +188,8 @@ export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 /** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
 export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>
   job.pid > 0 && (Boolean(job.copy) || job.apps.length > 0 || job.ports.length > 0);
-/** Active ephemeral background work (watch/monitor, background command, or plain process without ports/apps), shown in the live work strip. */
-export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
+/** What the agent or the user put in the background, shown in the live work strip; a process a command merely left behind is only in the history. */
+export const isActiveBackground = (job: Job): boolean => !isQuietService(job) && Boolean(job.under || job.task || job.command);
 
 /**
  * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions, the night starting
@@ -231,6 +233,17 @@ export type WorkerRow = {
   note?: string | null;
   /** Its newest call at work, while it works [D143]. */
   now?: { step: StepKind; name: string; input: string; description?: string | null } | null;
+  /** Its branch, the branch it merges into, its commits on top, and how many files its worktree has uncommitted. */
+  branch?: string | null;
+  base?: string | null;
+  commits?: number | null;
+  dirty?: number | null;
+  /** Where its merge stands in the merge queue, and why, in a line. */
+  merge?: "queued" | "merging" | "merged" | "conflict" | "waiting_lead" | null;
+  mergeNote?: string | null;
+  /** The files it changed, and those another worker changed too. */
+  files?: string[];
+  overlaps?: { file: string; workers: string[] }[];
 };
 
 /** What Rust read of a project's repository: `projects branches`. */

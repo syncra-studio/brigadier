@@ -2,8 +2,8 @@
 //! account's connectors its CLI holds by itself (its web account's), a server only an agent can load
 //! (legacy SSE, a `${VAR}` it expands), and a library server Brigadier holds no sign-in for, which
 //! goes through whichever agent holds one (`through.rs`) [D37]. Each `tools` or `call` is that
-//! CLI's direct call, else a cheap helper child on that account, which has that server's tools and
-//! ToolSearch alone, started as a skill run is.
+//! CLI's direct call (Codex's apps), else a cheap helper child on that account (claude.ai's
+//! connectors), which has that server's tools and ToolSearch alone, started as a skill run is.
 
 use super::through;
 use brigadier_core::adapters::{self, Adapter};
@@ -20,11 +20,16 @@ const CALL: Duration = Duration::from_secs(60);
 
 /// The agents whose CLI runs a helper turn for a call.
 pub(super) fn helpers() -> impl Iterator<Item = &'static dyn Adapter> {
-    (adapters::all().into_iter()).filter(|a| a.reach().is_some_and(|r| r.helper().is_some()))
+    reaching().filter(|a| a.reach().is_some_and(|r| r.helper().is_some()))
+}
+
+/// The agents whose CLI reaches a server or connector for a call, by a helper turn or directly.
+fn reaching() -> impl Iterator<Item = &'static dyn Adapter> {
+    (adapters::all().into_iter()).filter(|a| a.reach().is_some())
 }
 
 /// The caller as it runs, its live agent and account, which its saved spec doesn't hold, or as it
-/// would on `on`; then each helper agent on the account a call's child runs on there
+/// would on `on`; then each agent that reaches one on the account a call runs on there
 /// (`routing::account_for`, as it's pinned to).
 pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> Vec<core::Spec> {
     let f = spec.and_then(|s| Some((s, core::fold(&s.dir, true).ok()?.fold)));
@@ -42,7 +47,7 @@ pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> Vec<core::
     let mut run = core::as_run(s, &f, &agent, None);
     run.backend = agent;
     let mut all = vec![run];
-    for a in helpers() {
+    for a in reaching() {
         let id = crate::routing::account_for(data, s, &f, a.name());
         let mut child = core::as_run(s, &f, a.name(), Some(&id));
         child.backend = a.name().into();
@@ -73,13 +78,12 @@ pub(super) fn own(runs: &[core::Spec], a: &dyn Adapter, folder: &Path) -> Vec<Va
     }
 }
 
-/// The connectors each helper agent's CLI holds by itself on the account a call runs on, as
-/// servers.
+/// The connectors each agent's CLI holds by itself on the account a call runs on, as servers.
 pub(super) fn listed(data: &Path, me: &str, on: On) -> Vec<Value> {
     let spec = core::load(data, me).ok();
     let runs = runs(data, spec.as_ref(), on);
     let mut all = vec![];
-    for a in helpers() {
+    for a in reaching() {
         let run = runs.iter().skip(1).find(|r| r.backend == a.name());
         // Not a login Remove took, whose own config this reads with no account [#1056].
         if run.is_none_or(|r| r.account.is_none()) && core::account::login_off(data, a.name()) {
@@ -137,24 +141,30 @@ pub fn run(
                 return Some(json!({"ok": false, "error": "Stopped before this call started."}));
             }
             if way.agent.reach().is_some_and(|r| r.helper().is_none()) {
-                let r = way.agent.reach()?;
-                let (until, given) = (Instant::now() + CALL, rest.map(|_| &args));
-                return Some(match r.call(&way.spec, &way.name, tool, given, until) {
-                    Ok(t) => json!({"ok": true, "text": crate::agent::cap(&t)}),
-                    Err(e) => {
-                        json!({"ok": false, "error": format!("{s} through {}: {e}", through::through(&way))})
-                    }
-                });
+                let by = through::through(&way);
+                let given = rest.map(|_| &args);
+                return Some(direct(way.agent, &way.spec, &way.name, tool, given, s, &by));
             }
             let pick = json!({"agent": way.agent.name(), "account": way.account, "name": way.name});
             let _ = std::fs::write(pick_file(data, me, server), pick.to_string());
             (way.agent.name(), Some(way.account), way.name)
         }
-        false => (
-            server["via"].as_str()?,
-            None,
-            server["name"].as_str()?.into(),
-        ),
+        false => {
+            let (via, name) = (
+                adapters::get(server["via"].as_str()?)?,
+                server["name"].as_str()?,
+            );
+            // An account's own app its CLI calls directly, on the account `listed` read it from.
+            if via.reach().is_some_and(|r| r.helper().is_none()) {
+                let spec = core::load(data, me).ok();
+                let runs = runs(data, spec.as_ref(), None);
+                let run = runs.into_iter().skip(1).find(|r| r.backend == via.name());
+                let given = rest.map(|_| &args);
+                let run = run.unwrap_or_default();
+                return Some(direct(via, &run, name, tool, given, s, via.label()));
+            }
+            (via.name(), None, name.into())
+        }
     };
     let ask = match (tool, rest) {
         (Some(t), None) => format!(
@@ -202,6 +212,26 @@ pub fn run(
         let _ = std::fs::remove_file(pick_file(data, me, server));
     }
     Some(out)
+}
+
+/// `agent`'s direct call of `name` on `spec`'s account, no model turn; `s` as the caller named it,
+/// reached through `by`.
+fn direct(
+    agent: &dyn Adapter,
+    spec: &core::Spec,
+    name: &str,
+    tool: Option<&str>,
+    args: Option<&Value>,
+    s: &str,
+    by: &str,
+) -> Value {
+    let Some(r) = agent.reach() else {
+        return json!({"ok": false, "error": format!("{s}: {} has no direct call.", agent.label())});
+    };
+    match r.call(spec, name, tool, args, Instant::now() + CALL) {
+        Ok(t) => json!({"ok": true, "text": crate::agent::cap(&t)}),
+        Err(e) => json!({"ok": false, "error": format!("{s} through {by}: {e}")}),
+    }
 }
 
 /// Where a chat keeps the agent, account and name its last check picked for `server`.

@@ -11,7 +11,7 @@ import { ChevronRight } from "../icons";
 import { errorText, readAgents, useAgents } from "../onboarding/api";
 import { useSettings } from "../settings/api";
 import { openSettings } from "../settings/shell";
-import { type Account, accountId, accountName, atLimit, type AtLimit, type Limit, limitsOf, nowOn, SWITCH_ASKS, visibleAccounts } from "../../../shared/accounts";
+import { type Account, accountId, accountName, atLimit, type AtLimit, DEFAULT, fullUntil, isBurned, type Limit, limitsOf, nowOn, SWITCH_ASKS, visibleAccounts } from "../../../shared/accounts";
 import { keptAwakeTip, type Settings } from "../../../shared/settings";
 import { ink, lower, MinimalSubmenus, tightestOf } from "./status-menu";
 
@@ -51,6 +51,8 @@ export type UsageAccount = {
   picked: boolean;
   disabled: boolean;
   nowName: string;
+  /** New chats start on `nowName` meanwhile, and till when. */
+  away: string;
   limits: Limit[];
   limited: number | null;
   top: number;
@@ -82,7 +84,7 @@ function useUsage(): UsageState {
       if (!limits.length) return [];
       const most = Math.max(-1, ...limits.map((each) => each.used));
       const limited = limits.find((each) => each.used >= 100)?.resets ?? null;
-      return [{ key: `${agent.name}:`, agent: agent.name, id: "", label: agent.label, mark: card?.mark ?? null, name: agent.label, many: false, inUse: true, picked: true, disabled: false, nowName: "", limits, limited, top: limited !== null ? 101 : most }];
+      return [{ key: `${agent.name}:`, agent: agent.name, id: "", label: agent.label, mark: card?.mark ?? null, name: agent.label, many: false, inUse: true, picked: true, disabled: false, nowName: "", away: "", limits, limited, top: limited !== null ? 101 : most }];
     }
     const signedIn = visibleAccounts(agent).filter((each) => each.check.signed_in === true);
     const on = nowOn(agent);
@@ -93,6 +95,7 @@ function useUsage(): UsageState {
       const limits = activeLimits(limitsOf(account), now);
       const most = Math.max(-1, ...limits.map((each) => each.used));
       const limited = account.limited_until !== null && account.limited_until > now ? account.limited_until : (limits.find((each) => each.used >= 100)?.resets ?? null);
+      const till = fullUntil(account, now);
       return {
         key: `${agent.name}:${account.id}`,
         agent: agent.name,
@@ -105,6 +108,7 @@ function useUsage(): UsageState {
         picked: account.id === pickedId,
         disabled: account.check.kept_apart === false || Boolean(account.check.profile_unavailable),
         nowName: onNow ? accountName(onNow) : "",
+        away: onNow ? DEFAULT.away(isBurned(account, now), till === null ? null : resetsWords(till, now), accountName(onNow)) : "",
         limits,
         limited,
         top: limited !== null ? 101 : most,

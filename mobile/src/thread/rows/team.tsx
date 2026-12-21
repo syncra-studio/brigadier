@@ -1,5 +1,5 @@
 // Subagents and workers in the thread, after the desktop's workers/{subagents,sentence,live,chip}.tsx.
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
@@ -19,11 +19,16 @@ type Worker = { id: string; name: string; kind: WorkerStateKind; word: string };
 
 /** The workers a row names, by their rows; one the phone no longer has reads "a worker", ended, as the desktop's useNamed. */
 function useNamed(ids: readonly string[]): Worker[] {
-  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  return ids.map((id) => {
-    const row: Row | undefined = rows.find((each) => each.id === id);
-    return row?.worker ? { id, name: row.title, kind: row.worker.kind, word: row.worker.word } : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended" };
-  });
+  // As one word, so another row's tick, or theirs that moves none of it, draws nothing here.
+  const word = useSyncExternalStore(lists.subscribe, () =>
+    JSON.stringify(
+      ids.map((id): Worker => {
+        const row: Row | undefined = lists.get().rows.find((each) => each.id === id);
+        return row?.worker ? { id, name: row.title, kind: row.worker.kind, word: row.worker.word } : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended" };
+      }),
+    ),
+  );
+  return useMemo(() => JSON.parse(word) as Worker[], [word]);
 }
 
 /** The glyphs of a sentence's workers, up front: one each, the first four, 2 apart [D103]. */

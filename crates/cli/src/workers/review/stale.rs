@@ -51,11 +51,50 @@ pub(super) fn save_review(
 }
 
 /// Follows a turn id across carried-on turns (rebirth or limit switch), as `result::reported` does.
-fn carried<'a>(f: &'a Fold, mut id: &'a str) -> String {
+pub(super) fn carried<'a>(f: &'a Fold, mut id: &'a str) -> String {
     while let Some(next) = f.carried.get(id) {
         id = next;
     }
     id.to_string()
+}
+
+/// The latest recorded root of a review's fix pass: the last queued carry-on (`fix_on`), else its
+/// initial `fix` turn.
+fn fix_base(r: &Value) -> Option<&str> {
+    r["fix_on"]
+        .as_array()
+        .and_then(|a| a.last())
+        .and_then(Value::as_str)
+        .or_else(|| r["fix"].as_str())
+}
+
+/// Every turn id belonging to a review's fix pass in chronological order: `fix`, each queued
+/// continuation in `fix_on`, and every limit-switch / rebirth carry-on of each.
+pub(super) fn fix_turns<'a>(r: &'a Value, f: &'a Fold) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let roots = r["fix"].as_str().into_iter().chain(
+        r["fix_on"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str),
+    );
+    for root in roots {
+        let mut cur = root;
+        while !out.iter().any(|t| t == cur) {
+            out.push(cur.to_string());
+            match f.carried.get(cur) {
+                Some(next) => cur = next.as_str(),
+                None => break,
+            }
+        }
+    }
+    out
+}
+
+/// Whether `turn` is part of `r`'s fix pass (initial `fix`, queued carry-on, or switch carry-on).
+pub(crate) fn is_fix(r: &Value, f: &Fold, turn: &str) -> bool {
+    fix_turns(r, f).iter().any(|t| t == turn)
 }
 
 /// True when `mid` is not in the worker's log, not queued to run, and not waiting as a held peer
@@ -138,7 +177,7 @@ pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
         };
         let was = a.review["state"].as_str().unwrap_or("").to_string();
         let held = a.review["turn"].as_str().map(String::from);
-        let fix = a.review["fix"].as_str().unwrap_or("").to_string();
+        let fix = fix_base(&a.review).unwrap_or("").to_string();
         let by = a.review["by"].as_str().unwrap_or("").to_string();
         off(data, &mut a, wid, "it was stopped");
         let fold = core::fold(&core::session_dir(data, wid), true).ok();
@@ -243,9 +282,21 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
             if f.turn.is_some() {
                 return;
             }
-            let fix = l.review["fix"].as_str().unwrap_or("");
+            let fix = fix_base(&l.review).unwrap_or("");
             let fix_turn = carried(f, fix);
             if result::holds(f, &fix_turn) || result::wakes(f) {
+                return;
+            }
+            // A fix turn at a usage limit moves on or holds for the user's call, never stuck.
+            let ended_stop = l.last["how"] == "stopped"
+                && f.end(&fix_turn)
+                    .is_some_and(|e| l.last["at"].as_u64().is_some_and(|at| at >= e.at));
+            if f.hold.is_some()
+                || (!ended_stop
+                    && f.limit.is_some()
+                    && !l.ran["label"].is_null()
+                    && super::moves(&l))
+            {
                 return;
             }
             if !fix.is_empty() && f.cids.contains_key(&fix_turn) {
@@ -305,7 +356,7 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
         .or_else(|| worker_mtime_ms(data, wid))
         .unwrap_or(0);
     let since = match cur_state {
-        "sent" => idle_since(data, wid, base, cur.review["fix"].as_str()),
+        "sent" => idle_since(data, wid, base, fix_base(&cur.review)),
         "running" if !cur_by.is_empty() => idle_since(data, cur_by, base, None),
         _ => base,
     };

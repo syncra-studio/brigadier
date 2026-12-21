@@ -1,7 +1,7 @@
 //! A turn's shape, worked out whole from its rows each time it changes, never kept up piece by
 //! piece: whether it shows at all (a quiet turn), which rows stay shown, where its live "Working
-//! for" starts, and once settled its folds, split at each steer: "Worked for", "Continued for",
-//! "Stopped after" or "Failed after". Streamed text never changes it, so it never runs per token.
+//! for" starts, and once settled its single fold: "Worked for", "Stopped after" or "Failed after".
+//! Streamed text never changes it, so it never runs per token.
 
 use super::{Open, Thread};
 use serde_json::{Value, json};
@@ -10,14 +10,14 @@ fn kind(r: &Value) -> &str {
     r["kind"].as_str().unwrap_or("")
 }
 
-/// The user's own words taken mid-turn: a fold ends above it and the next starts below it.
+/// The user's own words taken mid-turn: kept visible inside the turn's single work block.
 fn steer(r: &Value) -> bool {
     kind(r) == "message" && r["role"] == "user" && r["steer"] == true && r["origin"] != "system"
 }
 
 /// A row above the turn's work that opens it: its message and the lines about the model or limit
 /// it runs on. A worker's result is the first step of its wake turn's work [D151], never above it.
-fn opening(r: &Value) -> bool {
+pub(super) fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
         "line" => matches!(
@@ -192,55 +192,37 @@ impl Thread {
         // Where it began, before its clock skipped any idle gap.
         let skipped: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
         let began = o.started.saturating_sub(skipped);
-        let sent = |i: usize| row(i)["sentAt"].as_u64().unwrap_or(began);
         let mut folds: Vec<Value> = vec![];
-        let segs = cuts.len() + 1;
         let settled = end.filter(|_| o.input && !quiet && !o.internal);
-        for k in (0..segs).filter(|_| settled.is_some()) {
-            let (status, ended) = settled.unwrap_or_default();
-            let s = if k == 0 { 0 } else { cuts[k - 1] + 1 };
-            let e = cuts.get(k).copied().unwrap_or(body.len());
-            let free: Vec<usize> = (s..e).filter(|&i| vis[i] && !kept[i]).collect();
-            if !free.iter().any(|&i| real(row(i))) {
-                continue;
+        if let Some((status, ended)) = settled {
+            let free: Vec<usize> = (0..body.len()).filter(|&i| vis[i] && !kept[i]).collect();
+            if free.iter().any(|&i| real(row(i))) {
+                let (a, b) = (free[0], free[free.len() - 1]);
+                let wait = waited(&o.waits, began, ended);
+                let denied = (0..body.len())
+                    .filter(|&i| kind(row(i)) == "approval" && row(i)["decision"] == "denied")
+                    .count()
+                    + (o.denials.iter()).filter(|&&p| p >= o.from).count();
+                let fold_kind = match status {
+                    "cancelled" => "stopped",
+                    "failed" if !self.worked(&self.turns[o.at]) => "failed",
+                    _ => "work",
+                };
+                let mut fold = json!({"id": format!("work:{}", o.id), "kind": fold_kind,
+                    "folded": [n(a), n(b)],
+                    "ms": (ended.saturating_sub(began)).saturating_sub(wait + waited(&o.idle, began, ended)),
+                    "kept": (a..=b).filter(shown).map(n).collect::<Vec<_>>()});
+                if wait > 0 {
+                    fold["waitedMs"] = wait.into();
+                }
+                if denied > 0 {
+                    fold["denied"] = denied.into();
+                }
+                if matches!(fold_kind, "stopped" | "failed") {
+                    fold["openWhenLatest"] = true.into();
+                }
+                folds.push(fold);
             }
-            let (a, b) = (free[0], free[free.len() - 1]);
-            let from = if k == 0 { began } else { sent(cuts[k - 1]) };
-            let to = cuts.get(k).map_or(ended, |&c| sent(c));
-            let wait = waited(&o.waits, from, to);
-            let lo = if k == 0 {
-                o.from
-            } else {
-                body[cuts[k - 1]] + 1
-            };
-            let hi = cuts.get(k).map_or(usize::MAX, |&c| body[c] + 1);
-            let denied = (s..e)
-                .filter(|&i| kind(row(i)) == "approval" && row(i)["decision"] == "denied")
-                .count()
-                + (o.denials.iter()).filter(|&&p| p >= lo && p < hi).count();
-            let fold_kind = match (status, k + 1 == segs) {
-                ("cancelled", true) => "stopped",
-                ("failed", true) => "failed",
-                _ if k == 0 => "work",
-                _ => "continued",
-            };
-            let id = match k {
-                0 => format!("work:{}", o.id),
-                _ => format!("work:{}:{k}", o.id),
-            };
-            let mut fold = json!({"id": id, "kind": fold_kind, "folded": [n(a), n(b)],
-                "ms": (to.saturating_sub(from)).saturating_sub(wait + waited(&o.idle, from, to)),
-                "kept": (a..=b).filter(shown).map(n).collect::<Vec<_>>()});
-            if wait > 0 {
-                fold["waitedMs"] = wait.into();
-            }
-            if denied > 0 {
-                fold["denied"] = denied.into();
-            }
-            if matches!(fold_kind, "stopped" | "failed") {
-                fold["openWhenLatest"] = true.into();
-            }
-            folds.push(fold);
         }
         // "Stopped after" says how long it ran: its stop's line says it no more.
         let stop_line = (folds.last())
@@ -282,6 +264,13 @@ impl Thread {
             "kept": kept_ns.iter().filter(|&&k| k >= lo_n && k <= hi_n).collect::<Vec<_>>(),
             "denied": self.turns[o.at]["denied"], "folds": folds});
         self.put_work(work);
+    }
+
+    /// A turn done, or ended by a limit, which is no error of it [D51]: its block reads as worked.
+    pub(super) fn worked(&self, t: &Value) -> bool {
+        let limit =
+            |r: &Value| r["turnId"] == t["id"] && kind(r) == "switch" && r["reason"] != "picked";
+        t["status"] == "done" || t["status"] == "failed" && self.items.iter().any(limit)
     }
 
     /// A row hidden for itself: showing its quiet turn whole never shows it.

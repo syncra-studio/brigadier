@@ -1,8 +1,9 @@
-import { type ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { doingWords, VERBS } from "../components/thread/tool";
 import { ParentName } from "../components/thread/cards";
-import { ask, type Row, useDaemonStatus, useRow, useRows, useThread, view } from "../daemon";
+import { ask, type Row, sideSource, useDaemonStatus, useRow, useThreadId, view } from "../daemon";
+import { useFamilyRows, useRowsOf } from "../daemon-hooks";
+import { sideNow } from "../thread/side";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { type BackgroundProcess, useBackgroundStop, watchesOf } from "../panel/background";
 import { CardSection } from "../panel/card";
@@ -32,43 +33,31 @@ import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 ;
 import { isActiveBackground, type WorkerRow } from "../../../shared/rows";
-import { asWorker as toWorker, familyOf, reviewersOf, teamNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
+import { asWorker, familyOf, reviewersOf, teamNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
-
-/**
- * The old strip's words for a call: a command reads by what the agent said it does, as its thread row [D214]; one
- * with no description and shell bits, "Running a command" (its D195).
- */
-const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>) =>
-  step === "run" && description
-    ? `${VERBS.run[0]}: ${description}`
-    : step === "run" && /[;&|<>`$(]/.test(input)
-      ? "Running a command"
-      : doingWords(step, name, input);
-
-const asWorker = (row: Row & { worker: WorkerRow }): Worker => toWorker(row, nowOf);
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
 export function useWorkers(parent: string): Worker[] {
-  return workersOf(useRows() ?? [], parent, nowOf);
+  const family = useFamilyRows(parent);
+  return useMemo(() => workersOf(family, parent), [family, parent]);
 }
 
 /** The workers under a session, theirs too, oldest first, each with its row. */
 export function useFamily(id: string): { worker: Worker; row: Row }[] {
-  return familyOf(useRows() ?? [], id).map((row) => ({ worker: asWorker(row), row }));
+  const family = useFamilyRows(id);
+  return useMemo(() => familyOf(family, id).map((row) => ({ worker: asWorker(row), row })), [family, id]);
 }
 
 /** Workers named by id, a gone one as "a worker" that ended: how it went is gone with it. */
 function useNamed(ids: readonly string[]): Worker[] {
-  const rows = useRows() ?? [];
-  return ids.map((id) => {
-    const row = rows.find((each) => each.id === id);
+  return useRowsOf(ids).map((row, at) => {
+    const id = ids[at]!;
     return row?.worker ? asWorker(row as Row & { worker: WorkerRow }) : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
   });
 }
 
 /** The user's End, Pause and Resume: Rust does each and logs "You ended …", "Paused …" or "Resumed …" in the parent [D3011, D3041]. */
-const act = (parent: string) => (how: "stop" | "pause" | "resume", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
+const act = (parent: string) => (how: "stop" | "pause" | "resume" | "land" | "retry" | "reset", ids: readonly string[]) => run(["workers", parent, how, ...ids]);
 
 /** The user's Stop them: as End, its failure a toast. */
 const stop = (parent: string, ids: readonly string[]) =>
@@ -109,7 +98,7 @@ export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "w
 type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
 export function TeamRow({ item }: { item: TeamItem }) {
-  const owner = useThread()?.id ?? "";
+  const owner = useThreadId() ?? "";
   const workers = useNamed(item.workers);
   const row =
     item.kind === "team" ? (
@@ -159,8 +148,9 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
  * from the session and its active workers; a mockup's is its own strip.
  */
 export function SessionWorkersStrip({ id }: { id: string }) {
-  const rows = useRows() ?? [];
-  const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
+  const chat = useRow(id);
+  const family = useFamily(id);
+  const use = (of: string) => (of === id ? chat : family.find((each) => each.row.id === of)?.row)?.computerUse;
   // Active reviewers stay in the strip so a running review isn't invisible while spinning the session.
   const workers = useWorkers(id)
     .filter((worker) => !reviewer(worker) || onHand(worker))
@@ -170,8 +160,6 @@ export function SessionWorkersStrip({ id }: { id: string }) {
     });
   const mine = use(id);
   // Its Stop is named by the session it stops, a worker's by its own title.
-  const chat = rows.find((each) => each.id === id);
-  const family = useFamily(id);
   const allBackground: BackgroundProcess[] = [
     ...[...(chat?.background ?? []).filter(isActiveBackground), ...watchesOf(chat)].map((job) => ({ ...job, session: id, owner: null })),
     ...family
@@ -245,45 +233,65 @@ const NO_ITEMS: Item[] = [];
 const NO_TURNS: Turn[] = [];
 
 /**
- * A worker opened: its header, and its thread or its details, Rust's snapshot of it, asked again as its row changes
+ * Session `id`'s thread as a source: followed live beside the open thread while `follow` (one such at a time), else
+ * Rust's snapshot read for each `at`, and while `at` again as its row changes, at most every 1.5s; its kept rows
+ * meanwhile. One followed while another holds the side (a second review, a note's chat) reads so too.
+ */
+function useLive(id: string, follow: boolean, at?: unknown): Source {
+  const read = useMemo(() => {
+    let session: Session | null = null;
+    const listeners = new Set<() => void>();
+    return {
+      subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
+      get: () => session ?? sideSource(id, false).get(),
+      set(next: Session) {
+        session = next;
+        for (const listener of listeners) listener();
+      },
+    } satisfies Source & { set(next: Session): void };
+  }, [id]);
+  const tick = useRow(at ? id : undefined)?.updated;
+  const last = useRef({ at: 0, asked: 0 });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (follow && sideNow() === id) return;
+      const asked = ++last.current.asked;
+      last.current.at = performance.now();
+      ask({ op: "peek", session: id }, (reply) => asked === last.current.asked && reply.ok && read.set(reply.session));
+    }, Math.max(0, last.current.at + 1500 - performance.now()));
+    return () => clearTimeout(timer);
+  }, [id, follow, at, tick, read]);
+  return useMemo(() => {
+    if (!follow) return read;
+    const followed = sideSource(id);
+    // While another holds the side, the rows read here are the newer.
+    return { ...followed, subscribe: (listener) => ((off, offRead) => () => (off(), offRead()))(followed.subscribe(listener), read.subscribe(listener)), get: () => (sideNow() === id ? followed.get() : read.get()) } satisfies Source;
+  }, [id, follow, read]);
+}
+
+/**
+ * A worker opened: its header, and its thread or its details, streamed as it goes, a review's instead while one runs
  * [D3013]; under its thread the lead's own composer, to message it directly [D293]. Its asks in a turn the user
  * started, and its hold, are answered there [D305, D130].
  */
 function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   const { daemon } = useDaemonStatus();
   const row = useRow(worker.id) as ComposerRow | undefined;
-  const updated = row?.updated;
   // Its asks name the session that answers them [D131].
   const parent = useRow(row?.worker?.parent ?? owner)?.title || PARENT;
-  const source = useMemo(() => {
-    let session: Session | null = null;
-    const listeners = new Set<() => void>();
-    return {
-      subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
-      get: () => session,
-      set(next: Session) {
-        session = next;
-        for (const listener of listeners) listener();
-      },
-    } satisfies Source & { set(next: Session): void };
-  }, [worker.id]);
+  const reviewers = useReviewers(worker.id);
+  // One thread streams beside the open one: its newest review's while one runs, which is what it waits on.
+  const reviewing = reviewers.findLast(onHand)?.id;
+  const source = useLive(worker.id, reviewing === undefined, onHand(worker));
   const [details, setDetails] = useState(false);
-  useEffect(() => {
-    let live = true;
-    ask({ op: "peek", session: worker.id }, (reply) => live && reply.ok && source.set(reply.session));
-    return () => {
-      live = false;
-    };
-  }, [worker.id, updated, source]);
   // Its asks answered here show answered at once, till its next peek has them [D305].
   const answered = useMemo(() => withAnswers(source), [source]);
   const shown = useSyncExternalStore(answered.subscribe, answered.get);
   const items = shown?.items ?? NO_ITEMS;
-  const reviewers = useReviewers(worker.id);
   const by = reviewers.map((reviewer) => reviewer.id).join(" ");
   // Its first message is the brief, which the view shows above; a review's findings are in its block, not again as the message they reached it in.
   const rest = useMemo(() => workerThread(items, new Set(by.split(" "))).rest, [items, by]);
-  const reviews = reviewers.map((reviewer) => ({ id: reviewer.id, at: reviewer.startedAt, live: onHand(reviewer), node: <TimelineReview reviewer={reviewer} owner={owner} /> }));
+  const reviews = reviewers.map((reviewer) => ({ id: reviewer.id, at: reviewer.startedAt, live: onHand(reviewer), node: <TimelineReview reviewer={reviewer} owner={owner} follow={reviewer.id === reviewing} /> }));
   // A message on its way shows under its thread until Rust's has it, Try again if refused [D108].
   const sending = useSending(worker.id);
   const arriving = useArriving(worker.id, answered);
@@ -305,7 +313,7 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
             <WorkerThread worker={worker} items={rest} turns={shown?.turns ?? NO_TURNS} setup={shown?.setup} reviews={reviews} footer={(sending || arriving.length > 0) && <><SentBubbles id={worker.id} source={answered} hover /><ArrivingBubbles list={arriving} /></>} />
           )}
         </ParentName>
-        {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker />}
+        {!details && <SessionComposer id={worker.id} row={row} offline={daemon === null} source={answered} placeholder={`Message ${worker.name}`} worker isolated />}
       </SessionOfThread>
     </section>
   );
@@ -313,19 +321,14 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
 
 /** Worker `id`'s reviews, oldest first: Rust's `reviews` on each reviewer's row names whose it is [D48]. */
 function useReviewers(id: string): Worker[] {
-  return reviewersOf(useRows() ?? [], id).map(asWorker);
+  const family = useFamilyRows(id);
+  return useMemo(() => reviewersOf(family, id).map((row) => asWorker(row)), [family, id]);
 }
 
-/** One review in its worker's timeline: the reviewer's own thread, asked again as its row changes; End review stops it. */
-function TimelineReview({ reviewer, owner }: { reviewer: Worker; owner: string }) {
-  const [session, setSession] = useState<Session | null>(null);
-  useEffect(() => {
-    let live = true;
-    ask({ op: "peek", session: reviewer.id }, (reply) => live && reply.ok && setSession(reply.session));
-    return () => {
-      live = false;
-    };
-  }, [reviewer.id, reviewer.heardAt]);
+/** One review in its worker's timeline: the reviewer's own thread, streamed while `follow`, else read as it starts and ends; End review stops it. */
+function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: string; follow: boolean }) {
+  const source = useLive(reviewer.id, follow, onHand(reviewer));
+  const session = useSyncExternalStore(source.subscribe, source.get);
   return <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => void stop(owner, [reviewer.id])} />;
 }
 

@@ -114,6 +114,7 @@ impl Thread {
             joins: None,
             after: None,
             spoke: false,
+            woken: t.origin.starts_with("result:") && !t.quiet,
         });
     }
 
@@ -240,13 +241,10 @@ impl Thread {
             self.changed_items.insert(at);
         }
         let resume = reconnect || t.origin == "system" && t.text == crate::send::RESUME;
-        // An older Brigadier's send-back of a turn's reply goes on in its block [D529, D20-D22].
-        let back = t.origin == "system" && crate::rules::sent_back(&t.text);
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
         let carried = self.cids.contains(&t.id);
-        let free = |o: &Open| !(o.quiet && wakes && last.is_some());
-        let resumed = (self.ended.take()).filter(|o| free(o) && self.resumes(o, t, back, carried));
+        let resumed = self.carries(t, carried, wakes && last.is_some());
         let resuming = resumed.is_some();
         let held = last
             .filter(|_| wakes && !resuming)
@@ -269,7 +267,9 @@ impl Thread {
                 // Its reply may go on in the row its cut left mid-way [D124].
                 let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
                 let from = joins.map_or(self.items.len(), |j| j.0 as usize - 1);
-                self.starts.push((t.id.clone(), block, from, true));
+                // A result's reply is its own, never the answer of the wake whose block it goes on in.
+                let on = !(resuming && t.origin.starts_with("result:"));
+                self.starts.push((t.id.clone(), block, from, on));
             }
             None => {
                 (!asks).then(|| self.settle_held_all());
@@ -286,19 +286,18 @@ impl Thread {
             .cloned()
             .unwrap_or_default();
         // One sent mid-turn runs on the setup the child kept, which says nothing of a pick.
-        if !model.is_empty() && !t.mid {
-            let ran = self.ran.replace((t.backend.clone(), model.clone()));
-            let moved = ran.filter(|(b, m)| *b == t.backend && *m != model);
-            if let Some((_, from)) = moved.filter(|_| t.switch.is_null()) {
-                self.add(json!({"kind": "line", "reason": "model", "why": "changed", "from": from, "to": model}));
+        if !t.mid {
+            if !model.is_empty() {
+                let ran = self.ran.replace((t.backend.clone(), model.clone()));
+                let moved = ran.filter(|(b, m)| *b == t.backend && *m != model);
+                if let Some((_, from)) = moved.filter(|_| t.switch.is_null()) {
+                    self.add(json!({"kind": "line", "reason": "model", "why": "changed", "from": from, "to": model}));
+                }
             }
-        }
-        // A model of this agent picked mid-turn: live till the turn carrying it on draws a row [D241].
-        if let Some(at) = self
-            .pick_row
-            .take_if(|at| self.items[*at]["kind"] == "line")
-        {
-            self.set_switching(Some(at));
+            // A model of this agent picked mid-turn: live till the next turn draws a row [D241].
+            if let Some(at) = self.pick_row.take_if(|a| self.items[*a]["kind"] == "line") {
+                self.set_switching(Some(at));
+            }
         }
         // A rebirth shows as one divider, its message under it; a cut another turn beat fails, a pick's ends done [D88, D112, D203].
         // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
@@ -469,13 +468,13 @@ impl Thread {
 
     /// The turn a worktree was made for has a work block even with nothing else in it, so the
     /// worktree's row folds into it [D85]: added once that turn is done.
-    fn setup_work(&mut self, at: usize) {
+    pub(super) fn setup_work(&mut self, at: usize) {
         let row = &self.items[at];
         let (n, turn) = (row["n"].as_u64().unwrap_or(0), row["turnId"].clone());
         let Some(t) = self
             .turns
             .iter()
-            .find(|t| t["id"] == turn && t["status"] == "done")
+            .find(|t| t["id"] == turn && self.worked(t))
         else {
             return;
         };

@@ -1,7 +1,8 @@
 //! A worktree starts from a build of its project, not from nothing: made or restored, it takes the
-//! build output of the checkout on its base (a worker's lead), then of the repository's own.
+//! build output of the checkout on its base (a worker's lead), then of the repository's own; a
+//! sibling's where neither has a warm `target`.
 
-use super::{cow, exact, foreign, found_missing, git};
+use super::{cow, exact, foreign, found_missing, git, target};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -69,10 +70,13 @@ pub(super) const REBUILT: &[&str] = &[
     ".mypy_cache",
     ".ruff_cache",
     ".gradle",
+    ".expo",
+    ".wrangler",
+    "Pods",
 ];
 
-/// Their tools check each file against its sources, so any commit's do: cargo builds the project's
-/// own crates again, as their sources are newer, and takes the rest as built.
+/// Their tools check each file against its sources, so any commit's do: cargo builds the crates
+/// whose files differ again (`sync_built`), and takes the rest as built.
 const CHECKED: &[&str] = &[
     "target",
     "__pycache__",
@@ -119,8 +123,8 @@ const BUILD_MANIFESTS: &[&str] = &[
     "pubspec.yaml",
 ];
 
-/// A `target`, `node_modules`, `dist`, `build`, `out`, or `coverage` folder is the tool's only
-/// beside its manifest, else maybe anyone's folder.
+/// A `target`, `node_modules`, `Pods`, `dist`, `build`, `out`, or `coverage` folder is the tool's
+/// only beside its manifest, else maybe anyone's folder.
 pub(super) fn made_by_tool(dir: &Path) -> bool {
     let Some(up) = dir.parent() else {
         return false;
@@ -128,6 +132,7 @@ pub(super) fn made_by_tool(dir: &Path) -> bool {
     match dir.file_name().and_then(|n| n.to_str()) {
         Some("target") => up.join("Cargo.toml").is_file(),
         Some("node_modules") => up.join("package.json").is_file(),
+        Some("Pods") => up.join("Podfile").is_file(),
         Some("dist" | "build" | "out" | "coverage") => {
             BUILD_MANIFESTS.iter().any(|m| up.join(m).is_file())
         }
@@ -153,6 +158,21 @@ pub fn seed(
 ) -> usize {
     let mut from: Vec<PathBuf> = on(repo, base).into_iter().collect();
     from.extend(Some(repo.to_path_buf()).filter(|r| !from.contains(r)));
+    if to.join("Cargo.toml").is_file() {
+        let fresh = |s: &PathBuf| target::fresh(s, to);
+        let usable = |s: &PathBuf| target::usable(&s.join("target"));
+        // Neither built from this `Cargo.lock`, or theirs building: a sibling that has [D56], and
+        // one built from another only where they have none at all.
+        if !from.iter().any(fresh) {
+            from.extend(
+                sibling(repo, fresh).or_else(|| match from.iter().any(usable) {
+                    true => None,
+                    false => sibling(repo, usable),
+                }),
+            );
+        }
+        from.sort_by_cached_key(|s| !fresh(s));
+    }
     let mut first = Some(first);
     let mut once = || {
         if let Some(f) = first.take() {
@@ -195,6 +215,16 @@ fn on(repo: &Path, base: &str) -> Option<PathBuf> {
         .filter(|p| p.is_dir())
 }
 
+/// The worktree of `repo` that's `warm` with the most crates built: a `cargo check -p` builds some
+/// its whole project's doesn't. One with edits too, as `sync_built` has those files built again.
+fn sibling(repo: &Path, warm: impl Fn(&PathBuf) -> bool) -> Option<PathBuf> {
+    let list = git(repo, &["worktree", "list", "--porcelain"]).ok()?;
+    (list.lines().filter_map(|l| l.strip_prefix("worktree ")))
+        .map(PathBuf::from)
+        .filter(warm)
+        .max_by_key(|p| target::size(&p.join("target")))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn clone_built(
     repo: &Path,
@@ -218,7 +248,6 @@ fn clone_built(
     let session_dir = stage.parent();
     let mut exact_cache: Option<bool> = None;
     let mut cloned = 0;
-    let mut cloned_target = false;
     for dir in found_missing(src, repo, picks, REBUILT, Some(to), selected_cache)? {
         if session_dir.is_some_and(|d| {
             !d.join("session.json").exists()
@@ -232,7 +261,7 @@ fn clone_built(
         };
         let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let fits = match name {
-            "target" => !building(&dir),
+            "target" => target::usable(&dir),
             "node_modules" => same_locks(src, to, rel.parent().unwrap_or(Path::new(""))),
             _ if CHECKED.contains(&name) => true,
             _ => match exact_cache {
@@ -245,7 +274,10 @@ fn clone_built(
             },
         };
         let at = to.join(rel);
-        if !fits || at.symlink_metadata().is_ok() || foreign(&dir, &[&top, src]) {
+        if !fits
+            || at.symlink_metadata().is_ok() && !target::stub(&at)
+            || foreign(&dir, &[&top, src])
+        {
             continue;
         }
         // A link on the way (a tracked `pkg` linking out) would take the clone outside the session.
@@ -267,26 +299,24 @@ fn clone_built(
             return Err(e);
         }
         let tmp = stage.join(cloned.to_string());
-        let done = match name {
-            "target" => clone_target(&dir, &tmp, 0),
-            _ => cow::clone_tree(&dir, &tmp, beside.is_some()),
-        };
-        // One the agent made itself meanwhile stays its own.
-        let into = &mut || {
-            fs::create_dir_all(at.parent().unwrap_or(to))?;
-            crate::os::trash::rename_with_retry(&tmp, &at)
-        };
-        let moved = done.and_then(|()| match beside {
+        let place = |into: &mut dyn FnMut() -> io::Result<()>| match beside {
             Some(place) => place(into),
             None => into(),
-        });
+        };
+        let moved = match name {
+            "target" => target::share(&dir, &at, &tmp, &place, || {
+                cow::sync_built(src, to, beside.map(|_| started))
+            }),
+            // One the agent made itself meanwhile stays its own.
+            _ => cow::clone_tree(&dir, &tmp, beside.is_some()).and_then(|()| {
+                place(&mut || {
+                    fs::create_dir_all(at.parent().unwrap_or(to))?;
+                    crate::os::trash::rename_with_retry(&tmp, &at)
+                })
+            }),
+        };
         match moved {
-            Ok(()) => {
-                cloned += 1;
-                if name == "target" {
-                    cloned_target = true;
-                }
-            }
+            Ok(()) => cloned += 1,
             // A part clone would pass for a whole one.
             Err(_) => crate::os::remove_tree(&tmp).or_else(|e| match e.kind() {
                 io::ErrorKind::NotFound => Ok(()),
@@ -294,112 +324,12 @@ fn clone_built(
             })?,
         }
     }
-    // When `target` was cloned from a clean checkout on the same HEAD, copy source mtimes ONLY if
-    // `to` is also clean (and when running beside an agent, never clobber any file touched since).
-    if cloned_target
-        && let (Ok(h1), Ok(h2)) = (
-            git(src, &["rev-parse", "HEAD"]),
-            git(to, &["rev-parse", "HEAD"]),
-        )
-        && h1 == h2
-        && git(src, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| s.is_empty())
-        && git(to, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| s.is_empty())
-    {
-        let _ = cow::sync_source_mtimes(src, to, beside.map(|_| started));
-    }
     Ok(cloned)
-}
-
-/// `target` for a host dev build. No `incremental` caches, rebuilt anyway as the project's own
-/// crates are, and most of its files; no `release`, `tmp`, app bundle or other machine's target.
-pub(super) fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> {
-    fs::create_dir(to)?;
-    let profile = |d: &Path| d.join("incremental").is_dir();
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let (name, dir) = (entry.file_name(), entry.file_type()?.is_dir());
-        let name = name.to_string_lossy();
-        let top =
-            depth == 0 && (name == "tmp" || name.ends_with(".app") || dir && other_host(&name));
-        if top || name == "incremental" || name == "release" {
-            continue;
-        }
-        let (src, dst) = (entry.path(), to.join(entry.file_name()));
-        // Only the top's children are looked into, never a `deps` of thousands.
-        let holds = dir
-            && (profile(&src)
-                || (depth == 0 && fs::read_dir(&src)?.flatten().any(|e| profile(&e.path()))));
-        match holds {
-            true => clone_target(&src, &dst, depth + 1)?,
-            false if dir && depth > 0 => clone_unlinked(&src, &dst)?,
-            false => cow::clone_tree(&src, &dst, false)?,
-        }
-    }
-    Ok(())
-}
-
-/// A cross target's dir, named by its triple (`x86_64-pc-windows-msvc`), for another machine.
-fn other_host(name: &str) -> bool {
-    let os = match std::env::consts::OS {
-        "macos" => "darwin",
-        os => os,
-    };
-    name.matches('-').count() >= 2
-        && !(name.starts_with(std::env::consts::ARCH) && name.contains(os))
-}
-
-/// A profile's dir (`deps`, `.fingerprint`, `build`, ...) in one atomic clone, but where it holds
-/// loose `.o`: those are skipped. macOS debug builds leave them, never read by cargo, their
-/// binaries' debug info pointing at the source's own. A `deps` of 315k took 8.7 s whole, 2.5 s
-/// without; each clone also deletes far faster.
-fn clone_unlinked(from: &Path, to: &Path) -> io::Result<()> {
-    let (mut objects, mut kept) = (false, vec![]);
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        match entry.file_name().as_encoded_bytes().ends_with(b".o") {
-            true => objects = true,
-            false => kept.push(entry),
-        }
-    }
-    if !objects {
-        return cow::clone_tree(from, to, false);
-    }
-    fs::create_dir(to)?;
-    for entry in kept {
-        cow::clone_tree(&entry.path(), &to.join(entry.file_name()), false)?;
-    }
-    Ok(())
 }
 
 /// One move of a whole clone into the worktree, for a copy beside its agent: under its lock, while
 /// it's still there [D56].
 pub type Place<'a> = dyn Fn(&mut dyn FnMut() -> io::Result<()>) -> io::Result<()> + 'a;
-
-/// A profile's locks, by cargo's version: one, then a build's and an artifacts' (1.9x).
-const CARGO_LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
-
-/// A profile's dirs in `target`, a cross target's profile's too.
-pub(super) fn profiles(target: &Path) -> Vec<PathBuf> {
-    let dirs = |d: &Path| -> Vec<PathBuf> {
-        let all = fs::read_dir(d).into_iter().flatten().flatten();
-        // Only real ones: a linked dir may be another checkout's.
-        let real = all.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
-        real.map(|e| e.path()).collect()
-    };
-    (dirs(target).into_iter())
-        .flat_map(|p| dirs(&p).into_iter().chain([p]).collect::<Vec<_>>())
-        .collect()
-}
-
-/// Whether a cargo build holds a profile's lock in `target`: a clone then may take half its writes.
-fn building(target: &Path) -> bool {
-    let locks = profiles(target)
-        .into_iter()
-        .flat_map(|d| CARGO_LOCKS.map(|l| d.join(l)));
-    locks
-        .filter_map(|l| fs::File::open(l).ok())
-        .any(|f| matches!(f.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
-}
 
 /// Whether the lockfiles in `rel` and at the top are the same in both, one of them there at least.
 fn same_locks(src: &Path, to: &Path, rel: &Path) -> bool {
@@ -440,7 +370,7 @@ pub(in crate::worktrees) fn kept(
         };
         let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let fits = match name {
-            "target" if building(&dir) => return Ok(None),
+            "target" if target::building(&dir) => return Ok(None),
             "node_modules" => locks_stay(from, to, rel.parent().unwrap_or(Path::new(""))),
             _ => exact || name == "target" || CHECKED.contains(&name),
         };

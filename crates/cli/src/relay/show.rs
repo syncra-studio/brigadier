@@ -9,7 +9,8 @@ use std::path::Path;
 pub(super) const HELP: &str = "brigadier show [<file>[:<line>] | <url> | review[:<scope>][:<file>] | terminal[:<id>] | tab:<id>] [--behind] [--keep] [--json]
 
 Shows the user a file of your checkout in the file viewer, at its line, or a web page (http or https,
-such as your dev server's) in a browser tab of your session, one already on that page reused. A
+such as your dev server's) in a browser tab of your session, one already on that page reused.
+Directions already in Mockups share that tab. Use --keep only if the user wants a separate page. A
 file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
 `review` opens the Review diff, at a scope (last-turn, uncommitted, unstaged, staged, branch) and a
 file if given (`review:staged:src/a.rs`); `terminal` brings up a terminal tab, the newest or <id>;
@@ -32,7 +33,8 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
     if what.is_empty() {
         return tabs(data, me).unwrap_or_else(|e| refuse(e.to_string()));
     }
-    let behind = behind || crate::workers::link(data, me).is_some();
+    let worker = crate::workers::link(data, me);
+    let behind = behind || worker.is_some();
     if let Some(shown) = panel(data, me, what, behind) {
         return shown.unwrap_or_else(|e| refuse(e.to_string()));
     }
@@ -66,7 +68,18 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
     let picture =
         || (brigadier_core::message::is_image(file) || crate::attach::svg(file)) && ours();
     let tab = format!("t-{}", crate::control::new_cid());
-    let mut args: Vec<String> = if web {
+    let owner = worker.as_ref().map_or(me, |w| w.parent.as_str());
+    let direction = web && !keep && in_mockups(data, owner, what);
+    if direction && worker.is_some() {
+        return refuse(
+            "This page is already in your lead's Mockups. No browser tab opened.".into(),
+        );
+    }
+    let mut args: Vec<String> = if direction {
+        ["tabs", me, "open", &tab, "mockups"]
+            .map(String::from)
+            .into()
+    } else if web {
         ["tabs", me, "open", &tab, "browser", what]
             .map(String::from)
             .into()
@@ -108,9 +121,26 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
         _ => Ok(state),
     };
     match run(data, &args).and_then(|state| if web { kept(state) } else { Ok(state) }) {
+        Ok(_) if direction => shown(me, "Mockups", behind),
         Ok(_) => shown(me, what, behind),
         Err(e) => refuse(e.to_string()),
     }
+}
+
+/// Only redirect an address the session owns. A dev server can also serve ordinary pages.
+fn in_mockups(data: &Path, owner: &str, url: &str) -> bool {
+    if !brigadier_core::agent::local_address(url) {
+        return false;
+    }
+    let Ok(view) = super::mockup::app(data, &["mockup".into(), owner.into()]) else {
+        return false;
+    };
+    let frames = view["board"]["frames"].as_array().into_iter().flatten();
+    let sets = view["mockups"].as_array().into_iter().flatten();
+    frames
+        .filter(|f| f["kind"] == "direction")
+        .chain(sets.flat_map(|m| m["items"].as_array().into_iter().flatten()))
+        .any(|f| f["url"] == url)
 }
 
 /// A picture or video at `path`, copied under the session's `viewed/` and opened in an attachment

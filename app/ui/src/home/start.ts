@@ -8,7 +8,7 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemonProjects, useOnline, useRows, useThread, view } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemonProjects, useOnline, useSessionRows, useThreadStatus, view } from "../daemon";
 import { activeSpace, keepPick, spaceProject } from "../sidebar/active";
 import { keepDraft as keepSpace } from "../sidebar/spaces";
 import { store } from "../onboarding/api";
@@ -420,9 +420,9 @@ export function discard(id: string): void {
 const NOOP = () => () => {}, NO_TURN = () => false;
 /** Rust's rows with each start Rust has no row for yet [D30]; reopens the open thread when Rust's row arrives. */
 export function useStartingRows(open: string | null): Row[] | undefined {
-  const [daemon, rows, projects] = [useOnline(), useRows(), useDaemonProjects()];
+  const [daemon, rows, projects] = [useOnline(), useSessionRows(), useDaemonProjects()];
   const pending = starting.use();
-  const thread = useThread();
+  const missingOpen = useThreadStatus() === `${open ?? ""}\0missing`;
   const openPending = open ? pending.get(open) : undefined;
   const watchOpen = openPending?.outcome === "delivered";
   // Subscribe to the live thread only while the open session is still starting, returning a boolean so streaming never re-renders App.
@@ -438,7 +438,7 @@ export function useStartingRows(open: string | null): Row[] | undefined {
     }
   }, [pending, rows, open, openHasTurn]);
   const known = Boolean(open && rows?.some((row) => row.id === open));
-  useEffect(() => { if (known && open && thread?.id === open && thread.status === "missing") openThread(open); }, [known, open, thread?.status]);
+  useEffect(() => { if (known && open && missingOpen) openThread(open); }, [known, open, missingOpen]);
   if (!rows) return rows;
   for (const entry of pending.values()) if (entry.title) titles.set(entry.id, entry.title);
   // While Rust finishes creating a new session (before its first message is logged), keep its optimistic title, timestamp and mark.

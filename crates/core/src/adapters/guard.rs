@@ -8,6 +8,7 @@ pub mod browser;
 pub mod device;
 pub mod line;
 pub mod steer;
+pub mod worker;
 
 /// Its refusal, naming the CLI.
 pub fn refusal(cli: &str) -> String {
@@ -24,6 +25,9 @@ const SHELL_VALUES: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-fil
 
 /// Shells, whose `-c` script is read too.
 pub(crate) const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
+
+/// Windows' shells, whose script is every word after `-Command` (`-c`), or cmd's `/c` (`/k`).
+const WINDOWS_SHELLS: [&str; 3] = ["powershell", "pwsh", "cmd"];
 
 /// Words that run the next word as the program, each with its options that take a value.
 // Long options too: GNU's take their value as the next word as well as after `=`.
@@ -178,7 +182,22 @@ pub(crate) fn started(
     depth: u8,
     windows_paths: bool,
 ) -> Option<String> {
+    scan(command, found, None, depth, windows_paths)
+}
+
+/// `started`, giving `writes` too each part's words whole, a nested shell's or `eval`'s script's as
+/// well: its redirections, a lone or leading one too, before `found` drops them.
+pub(crate) fn scan(
+    command: &str,
+    found: Found,
+    writes: Option<Found>,
+    depth: u8,
+    windows_paths: bool,
+) -> Option<String> {
     parts(command, windows_paths).into_iter().find_map(|words| {
+        if let Some(why) = writes.and_then(|w| w("", words.clone().into_iter())) {
+            return Some(why);
+        }
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
             if let Some(apart) = redirection(&word) {
@@ -201,12 +220,20 @@ pub(crate) fn started(
                     "" => words.next().unwrap_or_default(),
                     l => l.to_string(),
                 };
-                let mut more = split_string(&line);
+                let mut more = line::split_string(&line);
                 more.extend(words);
                 words = more.into_iter();
                 continue;
             }
             let file = word.rsplit('/').next().unwrap_or(&word).to_string();
+            // On Windows `C:\…\PowerShell.exe` is `powershell`: names are any case, `.exe` optional.
+            let file = match windows_paths {
+                true => {
+                    let f = file.rsplit('\\').next().unwrap_or_default().to_lowercase();
+                    f.strip_suffix(".exe").map(String::from).unwrap_or(f)
+                }
+                false => file,
+            };
             let assigns = word.find('=').is_some_and(|at| !word[..at].contains('/'));
             let length = word
                 .trim_end_matches(['s', 'm', 'h', 'd'])
@@ -215,6 +242,28 @@ pub(crate) fn started(
             if takes.contains(&word.as_str()) {
                 words.next(); // the option's value
                 continue;
+            }
+            // Windows' shell round a script, as Codex wraps each command there
+            // (`powershell.exe -Command "<script>"`), read as a command of its own.
+            if windows_paths && WINDOWS_SHELLS.contains(&file.as_str()) {
+                let runs = |w: &String| {
+                    let w = w.to_lowercase();
+                    let flag = w.strip_prefix(['-', '/']).unwrap_or_default();
+                    matches!(w.as_str(), "/c" | "/k" | "/r")
+                        || !flag.is_empty() && "command".starts_with(flag)
+                };
+                let script: Vec<String> = words.skip_while(|w| !runs(w)).skip(1).collect();
+                if script.is_empty() {
+                    return found(&file, vec![].into_iter());
+                }
+                // cmd runs the rest of its line as it stands, quotes kept; PowerShell joins its words.
+                if file == "cmd" && script.len() > 1 {
+                    words = script.into_iter();
+                    continue;
+                }
+                return (depth < 4)
+                    .then(|| scan(&script.join(" "), found, writes, depth + 1, windows_paths))
+                    .flatten();
             }
             if file == "eval" || SHELLS.contains(&file.as_str()) {
                 // Its script (`-c`'s, a heredoc's it reads, or eval's words), read as a command of its own.
@@ -242,7 +291,7 @@ pub(crate) fn started(
                     }
                 };
                 return (depth < 4)
-                    .then(|| started(&script, found, depth + 1, windows_paths))
+                    .then(|| scan(&script, found, writes, depth + 1, windows_paths))
                     .flatten();
             }
             // `command -v claude` only looks it up; `command claude` runs it.
@@ -263,45 +312,13 @@ pub(crate) fn started(
 }
 
 /// A redirection word (`2>/dev/null`, `>`): whether its target is the next word.
-/// `env -S`'s words as env splits them: at spaces outside quotes, the quotes dropped; `;` and the
-/// like are plain characters there, not a command's end.
-fn split_string(line: &str) -> Vec<String> {
-    let (mut words, mut word, mut quote, mut any) = (vec![], String::new(), None, false);
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            // env's escapes: `\\` and `\'` only inside single quotes; `\_` a space, `\c` the end.
-            (Some('\''), '\\') => match chars.next() {
-                Some(n @ ('\\' | '\'')) => word.push(n),
-                Some(n) => word.extend(['\\', n]),
-                None => word.push('\\'),
-            },
-            (_, '\\') => match chars.next() {
-                Some('c') | None => break,
-                Some('_') => word.push(' '),
-                Some('n') => word.push('\n'),
-                Some('t') => word.push('\t'),
-                Some(n) => word.push(n),
-            },
-            (None, '\'' | '"') => (quote, any) = (Some(c), true),
-            (Some(q), c) if c == q => quote = None,
-            (None, c) if c.is_whitespace() => {
-                if any || !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-                any = false;
-            }
-            (_, c) => word.push(c),
-        }
-    }
-    if any || !word.is_empty() {
-        words.push(word);
-    }
-    words
-}
-
 fn redirection(word: &str) -> Option<bool> {
     let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    // `&>f`, `&>>f`: both outputs to one file.
+    let op = op
+        .strip_prefix('&')
+        .filter(|o| o.starts_with('>'))
+        .unwrap_or(op);
     op.starts_with(['<', '>'])
         .then(|| op.chars().all(|c| "<>&|".contains(c)))
 }
@@ -331,8 +348,8 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
         match (quote, ch) {
             (Some('\''), '\'') => quote = None,
             (Some('\''), ch) => word.push(ch),
-            // Windows paths can reach the device guard from cmd as well as a Unix-style shell.
-            (None, '\\') if windows_paths => word.push(ch),
+            // Windows paths reach the guards from cmd and PowerShell, where a backslash escapes nothing.
+            (Some('"') | None, '\\') if windows_paths => word.push(ch),
             (Some('"') | None, '\\') => {
                 // A newline after it joins the lines; in double quotes only `$`, a backtick, `"`
                 // and `\` are escaped.
@@ -386,6 +403,7 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
                 if !word.is_empty()
                     && !word.ends_with(['<', '>'])
                     && !word.chars().all(|c| c.is_ascii_digit())
+                    && word != "&"
                     && !(ch == '<' && c.get(i) == Some(&'<')) =>
             {
                 words.push(std::mem::take(&mut word));
@@ -393,6 +411,13 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
             }
             // `>&2`, `2<&0`: a redirection's, not a separator.
             (None, '&') if word.ends_with(['<', '>']) => word.push(ch),
+            // `&>f`, `&>>f`: a redirection of both outputs, not a separator.
+            (None, '&') if c.get(i) == Some(&'>') => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                word.push(ch);
+            }
             (None, '#') if word.is_empty() => {
                 while c.get(i).is_some_and(|n| *n != '\n') {
                     i += 1;

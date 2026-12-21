@@ -1,5 +1,7 @@
 //! A title rename follows onto a branch only while publication and active turns allow [D1217].
 
+pub mod auto;
+
 use super::{arg, flag, has, index, parts, sessions, title};
 use brigadier_core::git::{self, Target, branch, sync};
 use brigadier_core::{self as core, projects, worktrees};
@@ -136,6 +138,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     {
         worktrees::rename_held(&spec.dir, next)?;
     }
+    let _ = std::fs::remove_file(spec.dir.join(auto::MARK));
     core::write_atomic(&spec.dir.join("title"), name.as_bytes())?;
     drop(repo_lock);
     drop(checkout_lock);
