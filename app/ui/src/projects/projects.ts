@@ -58,7 +58,7 @@ export async function orderProjects(all: readonly Project[], ids: string[]): Pro
       await run(["projects", "order", ...sent]);
     }
   } catch (cause) {
-    showToast(`Couldn't reorder the projects: ${errorText(cause)}`, { tone: "error" });
+    showToast(`Couldn't reorder the projects: ${errorText(cause)}`, { tone: "error", id: "order-projects" });
   } finally {
     ordering = false;
     dragged.set(null);

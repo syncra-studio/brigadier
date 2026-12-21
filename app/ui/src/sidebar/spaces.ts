@@ -32,13 +32,13 @@ const changes = store<Change[]>([]);
 export const openLive = store<string[]>([]);
 export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
 
-/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words. */
+/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words, once however often it repeats. */
 export function change(args: string[], what: Change, failed: string): Promise<boolean> {
   changes.set([...changes.get(), what]);
   return run(args)
     .then(
       () => true,
-      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error" }), false),
+      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error", id: failed }), false),
     )
     .finally(() => changes.set(changes.get().filter((each) => each !== what)));
 }
