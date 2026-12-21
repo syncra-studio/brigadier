@@ -73,7 +73,7 @@ struct Tab {
     /// A Review tab's scope last picked, so it comes back after a restart [D1187].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scope: Option<String>,
-    /// A browser tab's profile; none is the default one [D516].
+    /// A browser tab's profile, or the one a New tab's page will open in; none is the default one [D516].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<String>,
     /// The session of the agent working a browser tab, its own or a worker's; none for the user's own [D516].
@@ -360,7 +360,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             crate::browser::profiles::check_id(profile)?;
             let at = now
                 .at(arg(args, 3)?)
-                .filter(|&at| now.tabs[at].kind == "browser")
+                .filter(|&at| matches!(now.tabs[at].kind.as_str(), "browser" | NEW))
                 .ok_or_else(|| io::Error::other("No such browser tab"))?;
             now.tabs[at].profile = Some(profile.into());
         }
