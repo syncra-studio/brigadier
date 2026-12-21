@@ -8,6 +8,7 @@ import { held, ROW_DRAG } from "./row";
 import { nameOf, type Space, useSpaceDrag } from "./space";
 import { SpaceMenuItems } from "./space-menu";
 import { attentionOf } from "../../../shared/rows";
+import { ALL_SPACES } from "../../../shared/spaces";
 
 export type FootProps = {
   /** The user's spaces, and a new one at the end while it shows. */
@@ -76,6 +77,8 @@ export function SpaceDots({ spaces, current, draft, active, onSpace, onChat, onP
   const [drop, setDrop] = useState<{ id: string; as: "join" | "refused" } | null>(null);
   const [tip, setTip] = useState<string | null>(null);
   const over = (each: Space) => (event: DragEvent<HTMLElement>) => {
+    // Nothing is kept in All spaces, so nothing moves there.
+    if (each.id === ALL_SPACES) return;
     const types = event.dataTransfer.types;
     let as: "join" | "refused";
     let label: string;
