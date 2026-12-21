@@ -8,7 +8,7 @@ import type { BoardEl } from "../../../shared/mockup";
 export type Rect = [number, number, number, number];
 export type Spot = { name: string; selector: string; rect: Rect };
 export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reload: true } | { refresh: true };
-export type PageAnswer = { gone?: true; reloading?: true; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
+export type PageAnswer = { gone?: true; dead?: true; reloading?: true; crashed?: true; wait?: number; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
 /** Escape pressed in a frame's page, which keeps its keys from the app (main's browser/mockupBoard.ts); returns the stop. */
@@ -42,11 +42,15 @@ export function useBlankPage(name: string) {
   return blank;
 }
 
-/** Tells each time a frame's page starts to load itself again, as a dev server makes it; returns the stop. */
-export function onReload(name: string, told: () => void): () => void {
+/** Tells each time a frame's page starts to load itself again, or its renderer process dies; returns the stop. */
+export function onReload(name: string, told: (how: { crashed?: true; wait?: number }) => void): () => void {
   let alive = true;
   void (async () => {
-    while (alive && (await ask(name, { reload: true }))) if (alive) told();
+    while (alive) {
+      const said = await ask(name, { reload: true });
+      if (!alive || !said) return;
+      told({ crashed: said.crashed, wait: said.wait });
+    }
   })();
   return () => void (alive = false);
 }
@@ -64,7 +68,7 @@ function remember(session: string, frame: string, spots: { selector: string; rec
   seen.set(key, map);
 }
 
-/** The named things under a point of a frame's page, outermost first. One ask at a time: a newer point waits for it. */
+/** The named things under a point of a frame's page, innermost first. One ask at a time: a newer point waits for it. */
 const asking = new Map<string, { busy: boolean; next: [number, number] | null; done: ((chain: Spot[]) => void)[] }>();
 export function chainAt(session: string, frame: string, point: [number, number]): Promise<Spot[]> {
   const name = pageName(session, frame);
@@ -89,6 +93,16 @@ export function chainAt(session: string, frame: string, point: [number, number])
     };
     void go();
   });
+}
+
+/** What hover outlines and click picks: the element right under the pointer, or the next enclosing one when widening (⌘ / double click). */
+export function pickSpot(chain: Spot[], sel: BoardEl | undefined, frame: string, wider: boolean): Spot | undefined {
+  if (!wider) return chain[0];
+  if (sel?.frame === frame && sel.selector) {
+    const i = chain.findIndex((spot) => spot.selector === sel.selector);
+    if (i >= 0) return chain[i + 1];
+  }
+  return chain[1] ?? chain[0];
 }
 
 /** Where these things of a frame's page are now. */
@@ -124,7 +138,7 @@ export function watchPage(session: string, frame: string, wanted: () => string[]
       const find = wanted();
       const said = await ask(name, { watch: { page, seq, find } });
       if (!alive()) return;
-      if (!said) {
+      if (!said || said.dead) {
         await rest(name);
         continue;
       }
