@@ -399,7 +399,8 @@ impl Index {
             let first = f.fold.turn.as_ref();
             let lost = (state == "undelivered"
                 && first.is_some_and(|t| t.switch["why"] == "cut" || t.switch["quiet"] == true))
-                || (state == "interrupted" && first.is_some_and(|t| t.origin == "summary"));
+                || (first.is_some_and(|t| t.origin == "summary")
+                    && cut_off(&f.fold, &live, state.as_str().unwrap_or("")));
             let due = e.spec.as_ref().and_then(|s| core::rebirth::due(s, &f.fold));
             row["rebirth"] = json!(due.or(lost.then_some("cut")));
             // Carried on by itself once its API answers [D339]; a death nobody chose has none [D58].

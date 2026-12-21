@@ -1,8 +1,8 @@
 //! What a command prints.
 
-use super::{flag, has};
-use brigadier_core as core;
-use brigadier_frames::log;
+use super::{flag, has, index, owner};
+use brigadier_core::{self as core, fold};
+use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
@@ -16,6 +16,24 @@ pub fn heard(wrote: io::Result<()>) -> io::Result<bool> {
         Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(false),
         wrote => wrote.map(|()| true),
     }
+}
+
+/// `thread <id>`: the thread the app draws, from the same fold.
+pub(crate) fn thread(data: &Path, id: &str) -> io::Result<Value> {
+    let spec = core::load(data, id)?;
+    let mut saved = core::thread::Saved::default();
+    // A visible setup marker guarantees SPAWNED is logged before this read starts.
+    let setup = core::worktrees::setup_state(&spec.dir, true);
+    saved.advance(&spec.dir, false)?;
+    let mut thread = saved.thread;
+    let f = thread.status_fold();
+    let live = fold::live(f, owner::state(data, id), &spec.dir, &procs::all());
+    let state = &fold::status(f, &live)["state"];
+    if thread.running() && index::cut_off(f, &live, state.as_str().unwrap_or("")) {
+        thread.interrupt(log::now_ms());
+    }
+    thread.sync_setup(setup, live.child.is_some());
+    Ok(thread.session(id, "", None, None))
 }
 
 /// `read <id> [--follow] [--hash] [--tail N]`: a session's items, one a line.

@@ -173,14 +173,15 @@ pub fn mark(
         .unwrap_or(0);
     match state {
         "waiting_answer" | "sign_in" => Some("needs"),
-        // An approval card its ended turn left up still needs the user between turns and mid-turn.
-        "idle" | "idle_jobs" if !fold.kept.is_empty() => Some("needs"),
+        // An approval card its ended turn left up still needs the user between turns and mid-turn;
+        // one its parent answers doesn't.
+        "idle" | "idle_jobs" if fold.left_to_user() => Some("needs"),
         // A start past its clock still has its agent alive: calm, never amber [D148].
         "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
-        | "checking" | "asking" | "reconnecting" => Some(if fold.kept.is_empty() {
-            "working"
-        } else {
+        | "checking" | "asking" | "reconnecting" => Some(if fold.left_to_user() {
             "needs"
+        } else {
+            "working"
         }),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
         "idle" | "idle_jobs" | "stopped" | "failed" if holding => Some("working"),

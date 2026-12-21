@@ -30,7 +30,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                 None => "Limit".into(),
             },
         ),
-        _ if f.kept.values().any(|r| r["to"].is_null()) => ("needsYou", "Needs you".to_string()),
+        _ if f.left_to_user() => ("needsYou", "Needs you".to_string()),
         _ if l.paused => ("paused", "Paused".into()),
         "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "stalled"
         | "asking" => ("working", "Working".into()),
@@ -105,6 +105,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
             Some("session") => l.review["plan_of"].as_str().unwrap_or(&l.parent).into(),
             of => json!(of),
         },
+        // A card its ended turn left up waits on its parent, for the daemon's pass (`asks::pass`).
+        "asks": f.kept.values().any(|r| r["to"] == "parent"),
         // When its wait is over, for the daemon's pass.
         "due": waits.map(|h| h["resets"].as_u64().unwrap_or(0))});
     // Its branch, merge and the files it touches, a sibling's too (`overlap`).
