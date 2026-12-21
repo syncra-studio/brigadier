@@ -277,6 +277,7 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
             coder={coder}
             does={{
               review,
+              words: write,
               own: (job) => {
                 void change(() => ({ picks: "me" }));
                 openJob(job.id);

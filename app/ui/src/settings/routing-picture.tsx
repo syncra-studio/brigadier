@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { type Entry, IMAGES_ID, type Job, REVIEW_ID, ROUTING_ROWS } from "../../../shared/routing";
+import { type Entry, IMAGES_ID, isBuiltIn, type Job, REVIEW_ID, ROUTING_ROWS } from "../../../shared/routing";
 import { Button } from "../components/button";
 import { type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
@@ -12,7 +12,7 @@ import { Check } from "../icons";
 import { iconOf } from "./routing-job";
 import { agentName, because, keyOf, markOf, type ModelRef, nameOf, offWords, type Row } from "./routing-now";
 
-type Does = { pick: (row: Row, entry: Entry) => void; own: (job: Job) => void; review: (on: boolean) => void };
+type Does = { pick: (row: Row, entry: Entry) => void; own: (job: Job) => void; words: (job: Job) => void; review: (on: boolean) => void };
 
 /** More jobs than this and each takes one line. */
 const ROOMY = 8;
@@ -187,17 +187,28 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
                 {said}
                 {entries.length > 1 && " Press another model to use it instead."}
               </p>
-              <Button
-                variant="soft"
-                size="sm"
-                className="self-start"
-                onClick={() => {
-                  setOpen(false);
-                  does.own(job);
-                }}
-              >
-                Set my own order
-              </Button>
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  variant="soft"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    does.own(job);
+                  }}
+                >
+                  Set my own order
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    does.words(job);
+                  }}
+                >
+                  {isBuiltIn(job) ? "Instructions" : "Edit job"}
+                </Button>
+              </div>
             </>
           )}
         </div>
