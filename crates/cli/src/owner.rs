@@ -107,7 +107,30 @@ fn spawn_host(data: &Path, dir: &Path, scoped: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Held by the app's quit from its start until the daemon, its last, is gone. The kernel frees it
+/// however the quit ends.
+pub(crate) const QUIT_LOCK: &str = "quit.lock";
+
+/// Whether the app's quit runs now: no turn starts, and no daemon.
+pub fn quitting(data: &Path) -> bool {
+    lock_held(&data.join(QUIT_LOCK))
+}
+
+/// Whether `req` could start or carry on work: all but the stops the quit itself sends.
+fn works(req: &Value) -> bool {
+    matches!(req["op"].as_str(), Some("input" | "spawn"))
+        && !matches!(
+            req["control"]["kind"].as_str(),
+            Some("interrupt" | "stop_task")
+        )
+}
+
 pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
+    // "busy" passes by itself: a queued message stays queued.
+    if works(&req) && quitting(data) {
+        return Ok(json!({"ok": false, "result": "refused", "error": "busy",
+                         "message": "Brigadier is quitting. Try again once it's open again.", "logged": false}));
+    }
     // A spawn may first wait out a handoff: a stop, then the last child's final drain.
     let timeout = match req["op"].as_str() {
         Some("stop") => 10,

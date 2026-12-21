@@ -35,21 +35,22 @@
 //! `resize` go to its host, named by the terminal's spawn id [D45].
 //!
 //! The app starts one at every launch: it leaves at once if this build or a newer one runs, and
-//! replaces an older one (`replace_older`). A packaged app starts it with `--install` (`install`), as
+//! replaces an older one (`replace`). A packaged app starts it with `--install` (`install`), as
 //! a launchd job of its own, so an update's restart leaves it and every session running [D60, D606];
-//! a real Quit stops it last (`brigadier quit`).
+//! a real Quit stops it last (`brigadier quit`): till then it starts no turn and takes no new
+//! connection, and none starts beside it.
 //! While it runs it keeps the Mac awake as `brigadier awake` says: off, while a session works, or
 //! always (`awake`) [D30, D36], and with the lid closed too when set (`lid`) [D333].
 //!
 //! With Allow connections on, it runs the phone gateway (`remote`).
 
 use brigadier::index::Index;
-use brigadier_core::{awake_mode, data_dir, host::accounts, projects};
-use brigadier_frames::{lock_held, take_lock, wire};
+use brigadier_core::{data_dir, host::accounts, projects};
+use brigadier_frames::{take_lock, wire};
 use lists::publish;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -68,6 +69,7 @@ mod ops;
 mod ops_run;
 mod prs;
 mod remote;
+mod replace;
 mod reset;
 mod store;
 mod switch;
@@ -176,6 +178,11 @@ fn main() -> io::Result<()> {
     fs::create_dir_all(&data)?;
     #[cfg(unix)]
     fs::set_permissions(&data, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    // An app opened again while its last Quit still runs asks again till that's over: this one would
+    // be stopped with the rest.
+    if brigadier::owner::quitting(&data) {
+        return Ok(());
+    }
     if install {
         return install::install_and_exec(&data);
     }
@@ -185,7 +192,7 @@ fn main() -> io::Result<()> {
     let mut awake = awake::Awake::default();
     let _lock = match take_lock(&lock)? {
         Some(held) => held,
-        None if replace_older(&data, &mut awake)? => match take_lock(&lock)? {
+        None if replace::replace_older(&data, &mut awake)? => match take_lock(&lock)? {
             Some(held) => held,
             None => return Ok(()),
         },
@@ -240,6 +247,10 @@ fn main() -> io::Result<()> {
         let (state, data, store) = (state.clone(), data.clone(), store.clone());
         thread::spawn(move || {
             for (conn, stream) in (0u64..).zip(listener.incoming().flatten()) {
+                // Dropped, an app opened again waits for its own daemon.
+                if brigadier::owner::quitting(&data) {
+                    continue;
+                }
                 let (state, data, store) = (state.clone(), data.clone(), store.clone());
                 // A client that drops mid-handshake or mid-frame only ends its own connection.
                 thread::spawn(move || ops::serve(stream, conn, &state, &data, &store, None));
@@ -383,6 +394,11 @@ fn main() -> io::Result<()> {
         if index.behind || SHUTDOWN.load(Ordering::Relaxed) {
             continue;
         }
+        // Nor do they start a turn, or a host, the quit already went past.
+        if brigadier::owner::quitting(&data) {
+            changed = brigadier::queue::wake::changed(changed, TICK);
+            continue;
+        }
         switch::auto_switch(&data, &index.rows, &mut seen);
         // A switch begun shows at once, one that failed tells its limit, whatever the log says.
         let again = switch::again();
@@ -425,52 +441,6 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-/// An app update starts its daemon while the old one still runs. Stops the running one if its build
-/// number is lower, and says whether it did. A daemon from before build numbers (no `build` in its
-/// hello or refusal) counts as older. A refusal alone is never a reason, and a daemon that doesn't
-/// answer or is the same build (Intel's aside) or newer stays, so two app copies never replace
-/// each other's.
-fn replace_older(data: &Path, awake: &mut awake::Awake) -> io::Result<bool> {
-    let Some((pid, build)) = answering(data)? else {
-        return Ok(false);
-    };
-    if !install::outdated(pid, build) {
-        install::stays(data, pid, build);
-        return Ok(false);
-    }
-    // The old one may hold the Mac awake: hold first, until this one's first pass decides.
-    if awake_mode(data) != "off" || brigadier_core::overnight::any_night(data) {
-        awake.hold_confirmed();
-    }
-    stop(data, pid);
-    Ok(true)
-}
-
-/// The pid and build (none before build numbers) of the daemon answering on the socket, if one does.
-fn answering(data: &Path) -> io::Result<Option<(i32, Option<u64>)>> {
-    // A daemon starting up doesn't answer, an elevated one's user can't be told: leave either be.
-    let Ok(mut stream) = wire::connect_socket(&data.join("daemon.sock")) else {
-        return Ok(None);
-    };
-    if !wire::same_user(&stream).unwrap_or(false) {
-        return Ok(None);
-    }
-    // The kernel names the listener, whatever version it is.
-    let pid = wire::peer_pid(&stream).unwrap_or(0);
-    if pid <= 0 {
-        return Ok(None);
-    }
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    stream.write_all(&PROTOCOL_VERSION.to_be_bytes())?;
-    let Some(first) = wire::read_frame(&mut stream)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-    else {
-        return Ok(None);
-    };
-    Ok(Some((pid, first["build"].as_u64())))
-}
-
 #[cfg(unix)]
 fn lock_still_ours(path: &Path, ours: Option<(u64, u64)>) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -478,23 +448,4 @@ fn lock_still_ours(path: &Path, ours: Option<(u64, u64)>) -> bool {
         return true;
     };
     fs::metadata(path).ok().map(|m| (m.dev(), m.ino())) == Some(ours)
-}
-
-/// Stops the daemon `pid`, harder if it doesn't let go of its lock.
-fn stop(data: &Path, pid: i32) {
-    let lock = data.join("daemon.lock");
-    let start = brigadier_frames::procs::info(pid).map_or(0, |p| p.start_us);
-    for kill in [false, true] {
-        match kill {
-            true => brigadier_frames::procs::kill_checked(pid, start),
-            false => brigadier_frames::procs::term_checked(pid, start),
-        }
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while lock_held(&lock) && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(20));
-        }
-        if !lock_held(&lock) {
-            break;
-        }
-    }
 }

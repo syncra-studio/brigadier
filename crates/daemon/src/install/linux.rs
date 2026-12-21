@@ -17,9 +17,9 @@ pub(super) fn start_unit(data: &Path, bin: &Path) -> io::Result<bool> {
     }
     let lock = data.join("daemon.lock");
     if lock_held(&lock) {
-        match crate::answering(data)? {
+        match crate::replace::answering(data)? {
             Some((pid, build)) if outdated(pid, build) => {
-                crate::stop(data, pid);
+                crate::replace::stop(data, pid);
                 if lock_held(&lock) {
                     return Ok(true);
                 }
