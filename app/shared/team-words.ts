@@ -1,6 +1,6 @@
-import type { Item } from "../../../shared/thread";
-import { batchNames, batchWords, lowerFirst, onHand, outcomeWords, teamNamed, type Worker } from "../../../shared/workers";
-import { duration } from "../../../shared/words";
+import type { Item } from "./thread";
+import { batchNames, batchWords, lowerFirst, onHand, outcomeWords, teamNamed, type Worker } from "./workers";
+import { duration } from "./words";
 
 /** One clause of a worker line: "Retry backoff finished", and how long it took after a dot. */
 export type Part = { name: string; words: string; time?: string };

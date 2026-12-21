@@ -186,7 +186,7 @@ export type Thread =
 export const thread = store<Thread | null>(null);
 // The open thread's newest rows, kept on the device as each snapshot and push lands, so it opens on them next time.
 const TRIM = 200;
-type ThreadPlace = { from: number; rows: number; opened: ReadonlySet<string>; flat: boolean; away: boolean; anchor?: { id: string; offset: number } };
+type ThreadPlace = { from: number; rows: number; flat: boolean; away: boolean; anchor?: { id: string; offset: number } };
 const places = new Map<string, ThreadPlace>();
 const placeKey = (mac: string, id: string) => `${mac}\n${id}`;
 

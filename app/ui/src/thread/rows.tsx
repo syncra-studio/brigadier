@@ -19,7 +19,7 @@ import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
 import { A2uiRow } from "./a2ui";
 import { Block } from "./block";
-import type { Row } from "./blocks";
+import type { Row } from "../../../shared/blocks";
 import type { Gap } from "./lines";
 import "./markdown.css";
 
