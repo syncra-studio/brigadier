@@ -14,6 +14,7 @@ import { setView, useBoard, useSession, useView, type Device } from "./board";
 import { put } from "./engine";
 import { onPageEscape } from "./page";
 import { canPlay, closePlay } from "./frame";
+import { toBar } from "./minichat";
 
 const DEVICES = [
   ["desktop", "Desktop", Desktop],
@@ -75,14 +76,16 @@ export function PlayLayer() {
   }, [f, session]);
   // Hidden tabs must not react to keys, and open popovers/menus/dialogs take them first.
   const heeds = () => !!layer.current?.checkVisibility() && !layer.current.closest("[inert]") && !document.querySelector(OVERLAYS);
-  // A clicked page holds the keyboard and passes no keys up: main tells of its Escape.
-  useEffect(() => onPageEscape(() => heeds() && closePlay(session)), [session]);
+  // A clicked page holds the keyboard and passes no keys up: main tells of its Escape, which folds an open thread first.
+  useEffect(() => onPageEscape(() => heeds() && (toBar(session, layer.current!.parentElement!) || closePlay(session))), [session]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !heeds()) return;
-      // The minichat takes keys first; once its thread is closed, only typing there keeps Escape from leaving Play.
+      // The minichat takes keys first: Escape folds its open thread, then leaves its field, then Play.
       const inChat = (e.target instanceof Element && e.target.closest("[data-minichat]")) || document.activeElement?.closest("[data-minichat]");
-      if (inChat && (e.key !== "Escape" || inChat.querySelector("[data-open]") || document.activeElement?.closest("input, textarea, [contenteditable]"))) return;
+      if (inChat && (e.key !== "Escape" || inChat.querySelector("[data-open]"))) return;
+      const field = inChat && e.target instanceof Element && e.target.closest<HTMLElement>("input, textarea, [contenteditable]");
+      if (field) return field.blur();
       if (e.key === "Escape") {
         e.stopPropagation();
         closePlay(session);

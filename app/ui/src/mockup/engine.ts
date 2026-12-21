@@ -93,7 +93,7 @@ export function animateCam(to: Cam, dur = 220, ease = easeOutCubic) {
 export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
   const s = stageRect();
   // Clear of the tool rail at the left and the zoom pill below.
-  const dock = { left: 64, right: 0, top: 44, bottom: 56 };
+  const dock = { left: 64, right: 0, top: 16, bottom: 56 };
   const camIn = (e: typeof dock): Cam => {
     const w = s.width - e.left - e.right - pad * 2;
     const h = s.height - e.bottom - e.top - pad * 2;
@@ -102,7 +102,7 @@ export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
   };
   const chat = stage?.parentElement?.querySelector("[data-minichat]")?.firstElementChild?.getBoundingClientRect();
   if (!chat?.height) return camIn(dock);
-  // Room for the minichat where it is now (open or folded): above or below it, up to 45% of the stage, or beside it
+  // Room for the minichat where it is now (open, a bar or the logo): above or below it, up to 45% of the stage, or beside it
   // when it keeps to a side; whichever shows the frames bigger.
   const room = (px: number) => Math.min(s.height * 0.45, px + 12);
   const across =
