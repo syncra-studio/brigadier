@@ -366,6 +366,9 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **Spaces.** A space holds your projects, each with its chats, and loose chats too. You see
   one space at a time: swipe the sidebar, pick one from the name at its top, or press Ctrl+1 to 9 (Alt on Windows and Linux).
   Drag spaces into your order.
+- **All spaces.** The first space shows the projects and chats of every space in one list. Remove it whenever you like and
+  add it back from **+** at the foot; nothing in it goes. A trackpad swipe into or out of it gives a tap (macOS).
+- **Space settings.** Open them from the space's name to set its look, its projects and each project's settings.
 - **Folders.** They sit at the top of a space, above its chats and projects, and take any chat of that space; one
   tied to a project takes only that project's chats. Folders nest, and a live folder fills itself with the pull
   requests waiting on your review or a schedule's runs. A **Pull requests** folder shows by itself in the Inbox
