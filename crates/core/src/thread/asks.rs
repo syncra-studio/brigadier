@@ -45,16 +45,6 @@ impl Thread {
         }
     }
 
-    /// A worker of the running or newest held block waits on the user: the block waits from `ts`.
-    pub(super) fn worker_waits(&mut self, ts: u64) {
-        let held = self.held.values_mut().map(|(o, _)| o).max_by_key(|o| o.at);
-        if let Some(o) = self.open.as_mut().or(held).filter(|o| o.wait.is_none()) {
-            o.wait = Some(ts);
-            self.turns[o.at]["waitingSince"] = ts.into();
-            self.changed_turns.insert(o.at);
-        }
-    }
-
     /// A plan's review moved on (fold `plan.rs`): its card names its reviewer, or the plan goes to
     /// its answerer with the review's line [§6].
     pub(super) fn plan_review(&mut self, item: &Value, ts: u64) {
@@ -144,15 +134,14 @@ impl Thread {
     }
 
     /// The turn's wait on the user ends once nothing waits on them any more [D128]; so does a held
-    /// turn's, whose subagent asked.
+    /// turn's, whose subagent asked. A worker's wait keeps only a held one waiting: a turn that
+    /// runs works on meanwhile [D551].
     pub(super) fn end_wait(&mut self, ts: u64) {
-        // Only a worker that still holds the block: a Stop or a failure lets go of them all [D3011].
-        if self.asking.iter().any(|w| self.fold.workers.contains(w))
-            || (self.pending.iter()).any(|&at| self.items[at]["to"].is_null())
-        {
+        if (self.pending.iter()).any(|&at| self.items[at]["to"].is_null()) {
             return;
         }
-        let held = self.held.values_mut().map(|(o, _)| o);
+        let asks = self.worker_asks();
+        let held = (self.held.values_mut().map(|(o, _)| o)).filter(|_| !asks);
         for o in self.open.iter_mut().chain(held) {
             if let Some(since) = o.wait.take() {
                 o.waited += ts.saturating_sub(since);

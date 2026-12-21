@@ -218,6 +218,7 @@ impl Thread {
         if t.origin == "summary" {
             return self.summary_opened(t, ts);
         }
+        self.settle_unwoken(false, ts);
         // A turn no one sent, or a worker's result, while a turn is held for its helpers, or right
         // after they ended: the agent woke for them, and carries that block on [D106, D118, D151].
         // So does the input that carries on a turn Brigadier cut [D108, D124]. Only a wake
@@ -274,6 +275,7 @@ impl Thread {
                 }
                 o.woke();
                 self.rejoin(o);
+                self.end_wait(ts); // its worker's, as it works again
                 // Its reply may go on in the row its cut left mid-way [D124].
                 let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
                 let from = joins.map_or(self.items.len(), |j| j.0 as usize - 1);

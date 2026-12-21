@@ -69,6 +69,20 @@ impl Thread {
         })
     }
 
+    /// Between turns, ends what no frame may ever say ended, as `interrupt` does for a turn: the
+    /// subagents of an agent no longer alive, at its last output, and the blocks no wake or
+    /// carry-on (`cuts`: none is due) comes for.
+    pub fn unwoken(&mut self, alive: bool, cuts: bool, now: u64) {
+        if self.open.is_some() {
+            return;
+        }
+        if !alive && !self.children.is_empty() {
+            self.end_children("failed", self.fold.last_out);
+            self.settle_held(false);
+        }
+        self.settle_unwoken(cuts, now);
+    }
+
     /// A worker's row added once its turn was over (a send whose note came just after) folds into
     /// that turn's block, as it would have a moment before. Under a reply it stays where it came.
     pub(super) fn late_row(&mut self, at: usize) {

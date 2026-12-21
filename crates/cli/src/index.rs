@@ -16,7 +16,7 @@ use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
 use marks::{Marks, Stamp};
-pub use rollup::cut_off;
+pub use rollup::{cut_off, end_lost};
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 use rusqlite::Connection;
 pub use search::search;
