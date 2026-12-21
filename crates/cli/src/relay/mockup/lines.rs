@@ -122,20 +122,9 @@ fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w:
     } else {
         return;
     };
-    let target = |b: &Board| -> Option<String> {
-        if b.phase != "building" || b.agent(id).is_some() {
-            return None;
-        }
-        if !super::build::brief_for(brief, super::build::picked(b)?) {
-            return None;
-        }
-        let built = (b.frames.iter().rev()).find(|f| f.kind == "built" && f.state == "drawing")?;
-        let has_builder = (b.agents.iter()).any(|a| {
-            a.frame == built.id
-                && a.role == "builder"
-                && matches!(a.state.as_str(), "working" | "idle" | "waiting")
-        });
-        (!has_builder).then(|| built.id.clone())
+    let target = |b: &Board| match b.agent(id) {
+        Some(_) => None,
+        None => super::build::awaits(b, brief),
     };
     if !board::read(dir).is_some_and(|b| b.all().any(|b| target(b).is_some())) {
         return;

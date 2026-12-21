@@ -148,6 +148,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "stop" => {
                 let (mut live, mut back) = (Vec::new(), Vec::new());
                 match v["feature"].as_u64() {
+                    Some(id) if id != u64::from(b.id) => return Err("That feature is gone.".into()),
                     Some(_) => stop::mark(b, None, &mut live, &mut back),
                     None => b.each(|b| stop::mark(b, None, &mut live, &mut back)),
                 }

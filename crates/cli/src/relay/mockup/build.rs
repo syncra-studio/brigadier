@@ -228,6 +228,21 @@ pub(super) fn brief_for(brief: &str, f: &Frame) -> bool {
         || brief.contains(&format!("{named} {BOARD}"))
 }
 
+/// The Built frame feature `b` waits with for the builder `brief` started, which joins the board
+/// only at its `brigadier mockup building`; None once a builder is there.
+pub(crate) fn awaits(b: &Board, brief: &str) -> Option<String> {
+    if b.phase != "building" || !brief_for(brief, picked(b)?) {
+        return None;
+    }
+    let built = (b.frames.iter().rev()).find(|f| f.kind == "built" && f.state == "drawing")?;
+    let joined = (b.agents.iter()).any(|a| {
+        a.frame == built.id
+            && a.role == "builder"
+            && matches!(a.state.as_str(), "working" | "idle" | "waiting")
+    });
+    (!joined).then(|| built.id.clone())
+}
+
 /// How a builder's brief names where its mockup is.
 pub(super) const BOARD: &str = "from the Mockups board";
 

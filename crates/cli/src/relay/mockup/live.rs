@@ -27,7 +27,7 @@ static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new()
 /// When Play last had a session's page server up (`wake`).
 static WOKEN: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 /// How long a server stays up after that, and the shared one once every feature is built.
-pub(super) const AWAKE: Duration = Duration::from_secs(60 * 60);
+pub(crate) const AWAKE: Duration = Duration::from_secs(60 * 60);
 
 /// A Vite app in the lead's tree: its root and its fixtures folder, which one server serves.
 pub(super) struct Shared {
@@ -248,7 +248,8 @@ pub(super) fn build(data: &Path, owner: &str, me: &str, feature: u32) -> Option<
             |b| b.id == feature,
             |b| {
                 let f = (b.frames.iter_mut().rev())
-                    .find(|f| f.kind == "built" && f.url.is_empty())
+                    // None once its feature was replaced while the server started.
+                    .find(|f| b.id == feature && f.kind == "built" && f.url.is_empty())
                     .ok_or("")?;
                 f.step = Some(line.into());
                 if let Some(a) = b.agent_mut(&me) {

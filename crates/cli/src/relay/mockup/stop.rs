@@ -103,21 +103,26 @@ fn stopped(data: &Path, session: &str, ids: &[String], back: &[String]) {
 }
 
 /// Worker `wid`'s own End (`halt`), from its row or its lead: where it's at work on its lead's
-/// board, that shows it as the board's Stop of it alone would.
+/// board, that shows it as the board's Stop of it alone would. A builder ended before it joined
+/// stops the Built frame waiting for it.
 pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() -> T) -> T {
     let dir = core::session_dir(data, lead);
-    if stopping(wid) || board::read(&dir).is_none_or(|b| b.having(wid).is_none()) {
+    let brief = crate::workers::link(data, wid).map_or(String::new(), |l| l.brief);
+    let on = |b: &Board| b.agent(wid).is_some() || super::awaits(b, &brief).is_some();
+    if stopping(wid) || !board::read(&dir).is_some_and(|b| b.all().any(on)) {
         return halt();
     }
-    let marked = board::update_on(
-        &dir,
-        |b| b.agent(wid).is_some(),
-        |b| {
-            let (mut live, mut back) = (Vec::new(), Vec::new());
-            mark(b, Some(wid), &mut live, &mut back);
-            (!live.is_empty()).then_some(back).ok_or_else(String::new)
-        },
-    );
+    let marked = board::update_on(&dir, on, |b| {
+        let (mut live, mut back) = (Vec::new(), Vec::new());
+        if b.agent(wid).is_none()
+            && let Some(f) = super::awaits(b, &brief).and_then(|f| b.frame_mut(&f))
+        {
+            (f.state, f.step) = ("stopped".into(), None);
+            return Ok(back);
+        }
+        mark(b, Some(wid), &mut live, &mut back);
+        (!live.is_empty()).then_some(back).ok_or_else(String::new)
+    });
     let Ok((_, back)) = marked else {
         return halt();
     };
