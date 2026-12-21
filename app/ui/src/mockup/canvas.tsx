@@ -31,7 +31,7 @@ import {
 import { canPlay, closePlay, FrameView, openPlay } from "./frame";
 import { Minichat } from "./minichat";
 import { follow, worldRect } from "./motion";
-import { chainAt, type Spot } from "./page";
+import { chainAt, pickSpot, type Spot } from "./page";
 import { PlayLayer } from "./play";
 
 /** Where the last fit put each session's camera: while it's still there, a new window size fits again. */
@@ -77,18 +77,12 @@ function frameAt(board: Board | null, cx: number, cy: number): Hit | null {
   const f = board?.frames.findLast((each) => w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
   return f ? { frame: f, at: [w.x - f.x, w.y - f.y] } : null;
 }
-/** The named things under a point, outermost first, without the page's own full-size wrappers. */
+/** The named things under a point, innermost first, without the page's own full-size wrappers. */
 async function chainOf(session: string, hit: Hit): Promise<Spot[]> {
   const chain = await chainAt(session, hit.frame.id, hit.at);
   return chain.filter(({ rect: [, , w, h] }) => w * h < hit.frame.w * hit.frame.h * 0.9);
 }
 const chipOf = (frame: BoardFrame, spot: Spot | undefined): Chip => (spot ? { frame: frame.id, name: spot.name, selector: spot.selector } : wholeFrame(frame));
-/** Click: the outermost thing, or a sibling at the depth already drilled into. */
-function clickPick(chain: Spot[], drilled: string[]): Spot | undefined {
-  const d = drilled.length - 1;
-  if (d > 0 && chain.length > d && drilled.slice(0, d).every((selector, i) => chain[i]!.selector === selector)) return chain[d];
-  return chain[0];
-}
 
 // ---------- outlines ----------
 function Outline({ rect, kind, label }: { rect: () => Rect | null; kind: "hover" | "selected"; label?: string }) {
@@ -207,9 +201,10 @@ function Canvas({ active }: { active: boolean }) {
   const [hover, setHover] = useState<{ chip: Chip; rect: Rect } | null>(null);
   const [space, setSpace] = useState(false);
   const [dragging, setDragging] = useState(false);
-  // The ancestors of the last pick, for a click to stay at the depth drilled into.
-  const drilled = useRef<string[]>([]);
-  // The last press that picked: a second one on the same spot at once is a double click's, which goes deeper instead.
+  // Latest pointer over the stage and sequence id for async hover lookups, so ⌘ updates the outline live and stale asks drop.
+  const hoverSeq = useRef(0);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  // The last press that picked: a second one on the same spot at once is a double click's, which steps outward instead.
   const pressed = useRef({ at: 0, x: 0, y: 0 });
   const fitted = useRef(false);
   const spaceRef = useRef(false);
@@ -276,13 +271,31 @@ function Canvas({ active }: { active: boolean }) {
     return () => el.removeEventListener("wheel", wheel);
   }, [session]);
 
+  const clearHover = () => ((hoverSeq.current++, (pointer.current = null)), setHover(null));
+  const refreshHover = (cx: number, cy: number, wider: boolean) => {
+    const seq = ++hoverSeq.current;
+    const hit = frameAt(boardOf(session), cx, cy);
+    if (!hit) return setHover(null);
+    void chainOf(session, hit).then((chain) => {
+      if (seq !== hoverSeq.current) return;
+      const spot = pickSpot(chain, viewOf(session).selection[0], hit.frame.id, wider);
+      const f = hit.frame;
+      setHover({ chip: chipOf(f, spot), rect: spot ? { x: f.x + spot.rect[0], y: f.y + spot.rect[1], w: spot.rect[2], h: spot.rect[3] } : { x: f.x, y: f.y, w: f.w, h: f.h } });
+    });
+  };
   // Keys, while this tab shows.
   useEffect(() => {
     if (!active) return;
     const typing = (e: KeyboardEvent) => (e.target as HTMLElement).closest?.("input, textarea, [contenteditable], [data-minichat]");
+    const rehover = (wider: boolean) => {
+      const at = pointer.current;
+      const view = viewOf(session);
+      if (at && !spaceRef.current && view.tool === "select" && !view.play) refreshHover(at.x, at.y, wider);
+    };
     const down = (e: KeyboardEvent) => {
       const view = viewOf(session);
       if (view.play) return;
+      if (e.key === "Meta" || e.key === "Control") rehover(true);
       if (e.key === " " && !typing(e)) {
         e.preventDefault();
         setSpace(true);
@@ -291,8 +304,7 @@ function Canvas({ active }: { active: boolean }) {
       if (e.shiftKey && (e.code === "Digit1" || e.key === "!")) fit(boardOf(session));
       else if (e.shiftKey && (e.code === "Digit2" || e.key === "@")) zoomToSelection(session);
       else if (["=", "+", "-", "_"].includes(e.key)) {
-        // With ⌘ it would zoom the whole window.
-        if (e.metaKey || e.ctrlKey) e.preventDefault();
+        if (e.metaKey || e.ctrlKey) e.preventDefault(); // With ⌘ it would zoom the whole window.
         zoomBy(e.key === "=" || e.key === "+" ? 1.25 : 1 / 1.25);
       } else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
         e.preventDefault();
@@ -310,13 +322,13 @@ function Canvas({ active }: { active: boolean }) {
         if (key === "c") setView(session, { tool: "comment" });
       }
     };
-    const up = (e: KeyboardEvent) => e.key === " " && setSpace(false);
+    const up = (e: KeyboardEvent) => {
+      if (e.key === " ") setSpace(false);
+      if (e.key === "Meta" || e.key === "Control") rehover(false);
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-    };
+    return () => (window.removeEventListener("keydown", down), window.removeEventListener("keyup", up));
   }, [active, session]);
 
   const pan = space || tool === "hand";
@@ -399,13 +411,13 @@ function Canvas({ active }: { active: boolean }) {
     stopMomentum();
     if (pan || e.button === 1) return panFrom(e);
     const hit = frameAt(boardOf(session), e.clientX, e.clientY);
-    const deepest = e.metaKey || e.ctrlKey;
+    const wider = e.metaKey || e.ctrlKey;
     if (tool === "comment") {
       if (!hit) return;
       const [x, y] = hit.at;
       setView(session, { compare: null, draft: { frame: hit.frame.id, x, y, el: null } });
       void chainOf(session, hit).then((chain) => {
-        const el = chain.at(-1);
+        const el = pickSpot(chain, undefined, hit.frame.id, wider);
         const draft = viewOf(session).draft;
         if (el && draft?.x === x && draft.y === y) setView(session, { draft: { ...draft, el: chipOf(hit.frame, el) } });
       });
@@ -418,38 +430,28 @@ function Canvas({ active }: { active: boolean }) {
     }
     const was = pressed.current;
     pressed.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
-    if (e.timeStamp - was.at < 500 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 5) return;
+    if (!wider && e.timeStamp - was.at < 500 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 5) return;
     void chainOf(session, hit).then((chain) => {
-      const spot = deepest ? chain.at(-1) : clickPick(chain, drilled.current);
-      drilled.current = spot ? chain.slice(0, chain.indexOf(spot) + 1).map((each) => each.selector) : [];
+      const spot = pickSpot(chain, viewOf(session).selection[0], hit.frame.id, wider);
       // Every click adds its chip; Shift keeps the others selected too.
       pickEl(session, chipOf(hit.frame, spot), "add", e.shiftKey);
+      if (wider && pointer.current) refreshHover(pointer.current.x, pointer.current.y, true);
     });
   };
   const onDoubleClick = (e: React.MouseEvent) => {
-    if (tool !== "select" || pan || play) return;
+    if (tool !== "select" || pan || play || e.metaKey || e.ctrlKey) return;
     const hit = frameAt(boardOf(session), e.clientX, e.clientY);
     const sel = viewOf(session).selection[0];
-    if (!hit || !sel || sel.frame !== hit.frame.id) return;
+    if (!hit || !sel || sel.frame !== hit.frame.id || !sel.selector) return;
     void chainOf(session, hit).then((chain) => {
-      const i = chain.findIndex((spot) => spot.selector === sel.selector);
-      const next = i >= 0 ? chain[i + 1] : chain[0];
-      if (!next) return;
-      drilled.current = chain.slice(0, chain.indexOf(next) + 1).map((each) => each.selector);
+      const next = pickSpot(chain, sel, hit.frame.id, true);
       pickEl(session, chipOf(hit.frame, next), "replace");
     });
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (pan || dragging || tool !== "select" || play) return void (hover && setHover(null));
-    const hit = frameAt(boardOf(session), e.clientX, e.clientY);
-    if (!hit) return void (hover && setHover(null));
-    const deepest = e.metaKey || e.ctrlKey;
-    void chainOf(session, hit).then((chain) => {
-      const spot = deepest ? chain.at(-1) : clickPick(chain, drilled.current);
-      const f = hit.frame;
-      const rect = spot ? { x: f.x + spot.rect[0], y: f.y + spot.rect[1], w: spot.rect[2], h: spot.rect[3] } : { x: f.x, y: f.y, w: f.w, h: f.h };
-      setHover({ chip: chipOf(f, spot), rect });
-    });
+    if (pan || dragging || tool !== "select" || play) return clearHover();
+    pointer.current = { x: e.clientX, y: e.clientY };
+    refreshHover(e.clientX, e.clientY, e.metaKey || e.ctrlKey);
   };
   const picked = (chip: Chip) => selection.some((each) => each.frame === chip.frame && each.selector === chip.selector);
 
@@ -464,7 +466,7 @@ function Canvas({ active }: { active: boolean }) {
         data-playing={!!play || undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => setHover(null)}
+        onPointerLeave={clearHover}
         onDoubleClick={onDoubleClick}
       >
         <div ref={world} className="board-world">

@@ -41,24 +41,41 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   const broken = useView((view) => !!view.broken[frame.id]);
   const fixingErr = useBoard((board) => fixing(board, frame));
   const blank = useBlankPage(name);
-  const key = `${frame.url}:${reload}`;
+  const [retry, setRetry] = useState(0);
+  const key = `${frame.url}:${reload}:${retry}`;
   const [loaded, setLoaded] = useState("");
   const loads = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const uncover = async () => {
     const load = ++loads.current;
     const said = await loadedPage(name);
     if (load !== loads.current) return;
     if (said?.broken) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
-    if (!said?.gone) setLoaded(key);
+    if (!said?.gone && !said?.dead) setLoaded(key);
   };
-  useEffect(
-    () =>
-      onReload(name, () => {
-        loads.current++;
-        setLoaded("");
-      }),
-    [name],
-  );
+  // Reloaded meanwhile (Play's Reload, or a new url): cancel any queued crash reload.
+  useEffect(() => () => clearTimeout(retryTimer.current), [key]);
+  useEffect(() => {
+    const bump = () => {
+      if (name === pageName(session, frame.id)) {
+        setView(session, (view) => ({ reloads: { ...view.reloads, [frame.id]: (view.reloads[frame.id] ?? 0) + 1 } }));
+      } else {
+        setRetry((n) => n + 1);
+      }
+    };
+    const stop = onReload(name, (how) => {
+      loads.current++;
+      setLoaded("");
+      if (!how.crashed) return;
+      clearTimeout(retryTimer.current);
+      if (how.wait) retryTimer.current = setTimeout(bump, how.wait);
+      else bump();
+    });
+    return () => {
+      clearTimeout(retryTimer.current);
+      stop();
+    };
+  }, [name, session, frame.id]);
   if (gone && loaded) setLoaded("");
   if (!frame.url || gone) return <Waiting shot={frame.shot} />;
   const hidden = loaded !== key || broken || blank || fixingErr;

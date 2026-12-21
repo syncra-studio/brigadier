@@ -102,13 +102,32 @@ function staffed(board: Board | null): Board | null {
   return { ...board, agents: [...board.agents, { id: `stand-in:${board.session}`, role: "builder", frame: made.id, name: "Builder", model: "", color, state: "working", line: made.step ?? "" }] };
 }
 
+/** Room between frame rows so fixed-size labels and size badges never overlap the row above at low zoom (e.g. 25%). */
+const ROW_GAP = 300;
+function spaced(board: Board | null): Board | null {
+  if (!board || board.frames.length < 2) return board;
+  const rows = [...new Set(board.frames.map((f) => f.y))].sort((a, b) => a - b);
+  if (rows.length < 2) return board;
+  const shift = new Map<number, number>([[rows[0]!, 0]]);
+  let moved = false;
+  let bottom = Math.max(...board.frames.filter((f) => f.y === rows[0]).map((f) => f.y + f.h));
+  for (let i = 1; i < rows.length; i++) {
+    const y = rows[i]!;
+    const next = Math.max(y, bottom + ROW_GAP);
+    shift.set(y, next - y);
+    if (next !== y) moved = true;
+    bottom = Math.max(...board.frames.filter((f) => f.y === y).map((f) => next + f.h));
+  }
+  return moved ? { ...board, frames: board.frames.map((f) => ({ ...f, y: f.y + (shift.get(f.y) ?? 0) })) } : board;
+}
+
 const pushed = new Map<string, Board | null>();
 /** Rust's push: a board, or null once there's none. Undefined is a frame that didn't carry one. */
 export function setBoard(session: string, board: Board | null | undefined): void {
   if (board === undefined || pushed.get(session) === board) return;
   const was = boards.get(session);
   pushed.set(session, board);
-  boards.set(session, staffed(board));
+  boards.set(session, spaced(staffed(board)));
   // Its tab's blue dot: lit as the board comes to wait on the user, out once it doesn't or its tab is looked at.
   const now = board && boardStatus(board);
   if (was && now?.phase !== boardStatus(was).phase) setView(session, { unseen: Boolean(now && statusWaits(now)) });
@@ -142,7 +161,7 @@ export const onBoards = subscribe;
 
 /**
  * A pick on the canvas, for the minichat's input: `add` puts a new chip at the caret, every click; `replace` (a double
- * click going deeper) swaps the chip it just added, nothing typed after it; `drop` takes that chip out.
+ * click stepping outward) swaps the chip it just added, nothing typed after it; `drop` takes that chip out.
  */
 export type PickHow = "replace" | "add" | "drop";
 type Picker = (chip: Chip | null, how: PickHow) => void;
