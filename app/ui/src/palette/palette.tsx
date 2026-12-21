@@ -1,6 +1,6 @@
 // ⌘K: search over projects, sessions, commands and every place of the app, the old app's palette with message text from Rust [D196, D197]; Tab makes it a new session.
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
@@ -11,11 +11,13 @@ import { Chat, MagnifyingGlassSmSearch } from "../icons";
 import { HomeDraft } from "../home/home";
 import { setHomeDraft, spaceProject, useHomeDraft } from "../home/start";
 import { InBar } from "../home/view";
+import { useNotes } from "../notes/nav";
 import { store, useProfile } from "../onboarding/api";
 import { addAndLand, type Candidate, labelOf, useCandidates } from "../projects/adding";
 import { CandidateIcon } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { showProject } from "../projects/store";
+import { useExtensionNames } from "../settings/plugins";
 import { matches } from "../shortcuts";
 import { useShown } from "../sidebar/actions";
 import { useStored } from "../sidebar/sidebar";
@@ -167,8 +169,8 @@ function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, 
   const text = useTextSearch(only ? "" : query, search, offline);
   // Typed, the projects not added yet by that name come after the rest.
   const more = useCandidates(onAdd && !only ? query : "", false).order.slice(0, 5);
-  const order = useRef({ query, of: new Map<string, number>() });
-  if (order.current.query !== query) order.current = { query, of: new Map() };
+  const order = useRef({ query, only, of: new Map<string, number>() });
+  if (order.current.query !== query || order.current.only !== only) order.current = { query, only, of: new Map() };
   const found = rows ? steady(results({ rows, projects, commands, only, ...been }, query, onAdd && !only ? more : [], (!only && text.hits) || []), order.current.of) : [];
   // The last answer's matches stay under the new query's names till its own land, never first, where Enter opens one.
   const groups = !text.answered && found[0]?.value === "In messages" ? [] : found;
@@ -331,6 +333,12 @@ export const openSearch = () => opened.set("search");
 /** Closes it: ⌘N on Home, where the hash doesn't change. */
 export const closeSearch = () => opened.set(false);
 
+/** How many of the places last visited are read before it opens. */
+const AHEAD = 20;
+/** Keeps every note, or extension, read while one is among the places last visited: one read late would go last in Recent. */
+const NotesAhead = ({ projects }: { projects: Project[] }) => (useNotes(["", ...projects.map((each) => each.id)], ""), null);
+const ExtensionsAhead = () => (useExtensionNames(), null);
+
 /**
  * The palette over every screen after onboarding, mounted once [D196]. A session opens its thread; a project opens
  * Home's form in it and shows it in the sidebar, as the old app did.
@@ -363,7 +371,7 @@ export function GlobalSearch() {
   // The tabs last visited may be of chats not opened this run: read ahead, so Recent has them as it opens.
   useEffect(() => {
     if (!onboarded || !online) return;
-    const tabs = visits().slice(0, 20).filter(({ key }) => key.startsWith("tab:"));
+    const tabs = visits().slice(0, AHEAD).filter(({ key }) => key.startsWith("tab:"));
     for (const owner of new Set(tabs.map(({ key }) => key.slice("tab:".length, key.lastIndexOf(":"))))) void tabsSettled(owner);
   }, [onboarded, online]);
   // A new session started from it, or anything else that leaves the page, closes it.
@@ -373,31 +381,37 @@ export function GlobalSearch() {
     addEventListener("hashchange", close);
     return () => removeEventListener("hashchange", close);
   }, [open]);
+  // Looked at again as the user moves on or opens it.
+  const last = useMemo(() => visits().slice(0, AHEAD), [hash, open]);
   if (!onboarded) return null;
   const inFront = hash.startsWith("#thread/") ? thread?.project : hash === "" ? home : null;
   return (
-    <SearchPalette
-      open={open !== false}
-      onOpenChange={(now) => opened.set(now && "search")}
-      mode={mode}
-      onMode={() => {
-        keep(mode === "new" ? "search" : "new");
-        opened.set("search");
-      }}
-      projects={projects ?? []}
-      offline={!online}
-      search={searchText}
-      // The chat itself, whichever of its tabs was in front: a tab has a row of its own.
-      onOpenSession={(id) => (closeSheets(), selectTab(id, CHAT), openChat(id))}
-      onOpenProject={(id) => {
-        openHome(id);
-        showProject(id, false);
-        selectTab(HOME, CHAT);
-      }}
-      front={projects?.find((each) => each.id === inFront)}
-      only={only}
-      onAdd={(candidate) => void addAndLand(candidate)}
-    />
+    <>
+      {online && projects && last.some(({ key }) => key.startsWith("note:")) && <NotesAhead projects={projects} />}
+      {last.some(({ key }) => key.startsWith("extension:")) && <ExtensionsAhead />}
+      <SearchPalette
+        open={open !== false}
+        onOpenChange={(now) => opened.set(now && "search")}
+        mode={mode}
+        onMode={() => {
+          keep(mode === "new" ? "search" : "new");
+          opened.set("search");
+        }}
+        projects={projects ?? []}
+        offline={!online}
+        search={searchText}
+        // The chat itself, whichever of its tabs was in front: a tab has a row of its own.
+        onOpenSession={(id) => (closeSheets(), selectTab(id, CHAT), openChat(id))}
+        onOpenProject={(id) => {
+          openHome(id);
+          showProject(id, false);
+          selectTab(HOME, CHAT);
+        }}
+        front={projects?.find((each) => each.id === inFront)}
+        only={only}
+        onAdd={(candidate) => void addAndLand(candidate)}
+      />
+    </>
   );
 }
 

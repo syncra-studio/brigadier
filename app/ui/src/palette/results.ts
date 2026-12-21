@@ -55,18 +55,21 @@ function matchOf(text: string, query: string, also = ""): Match | null {
   if (begins.every(([at]) => at >= 0)) return found(1, begins, name.startsWith(typed) ? 0 : 1);
 
   const letters = words.join("");
+  // Each search's dead ends, by place and letters taken: a name of repeated letters would be tried without end.
+  const ended = new Set<string>();
   // One letter is inside nearly every name.
   if (letters.length > 1) {
     const inRow = (word: number, taken: number): [number, number][] | null => {
       if (taken === letters.length) return [];
       const start = starts[word];
-      if (start === undefined) return null;
+      if (start === undefined || ended.has(`row ${word} ${taken}`)) return null;
       let length = 0;
       while (taken + length < letters.length && name[start + length] === letters[taken + length]) length++;
       for (; length > 0; length--) {
         const rest = inRow(word + 1, taken + length);
         if (rest) return [[start, length], ...rest];
       }
+      ended.add(`row ${word} ${taken}`);
       return null;
     };
     for (let word = 0; word < starts.length; word++) {
@@ -82,10 +85,12 @@ function matchOf(text: string, query: string, also = ""): Match | null {
   if (letters.length < 4) return null;
   const near = (from: number, taken: number): [number, number][] | null => {
     if (taken === letters.length) return [];
+    if (ended.has(`near ${from} ${taken}`)) return null;
     for (let at = from; at <= from + 2; at++) {
       const rest = name[at] === letters[taken] ? near(at + 1, taken + 1) : null;
       if (rest) return [[at, 1], ...rest];
     }
+    ended.add(`near ${from} ${taken}`);
     return null;
   };
   for (const start of starts) {
