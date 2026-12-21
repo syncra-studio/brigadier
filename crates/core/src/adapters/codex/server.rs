@@ -358,10 +358,8 @@ fn notification(state: &Shared, v: &mut Value) {
             st.turn = p["turn"]["id"].as_str().unwrap_or("").into();
         }
         "turn/completed" => {
-            steer::yielded(st);
-            if p["turn"]["status"] == "completed" {
-                child::left(st);
-            }
+            steer::yielded(st, &p["turn"]["status"]);
+            child::left(st, p["turn"]["status"] == "completed");
             // A stopped turn's words so far go back into its history, so the next turn carries
             // on from them, as on other agents [D124].
             let writing = std::mem::take(&mut st.writing);
