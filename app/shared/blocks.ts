@@ -180,7 +180,9 @@ export function shownSteps(block: BlockLine, open: boolean | undefined): StepLin
 /** The one step a block is, drawn as that step alone; none when it has more to say, as a stop does. */
 export function loneStep(block: BlockLine): StepLine | undefined {
   const [only, ...more] = block.steps.filter(({ item }) => item.kind !== "reasoning");
-  return more.length > 0 || block.denied || block.kind === "stopped" || block.kind === "failed" ? undefined : only;
+  // A start line says "finished" in place once its worker is over, the same words as the result line under the reply: folded, they show once.
+  const start = only?.item.kind === "team" && only.item.word === "started";
+  return more.length > 0 || start || block.denied || block.kind === "stopped" || block.kind === "failed" ? undefined : only;
 }
 
 /** "Read 3 files, searched 2 times, ran a command": what a block did, and its first kind's icon. */
