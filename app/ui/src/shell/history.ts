@@ -172,7 +172,10 @@ function look(): void {
   record(place, pending);
   // The trail's own place, as a step still on its way shows others.
   const key = keyOf(trail.get().places[trail.get().at]!);
-  if (key !== null && key !== visited) visit((visited = key));
+  if (key === visited) return;
+  // One with no key counts as leaving, so coming back to the last place is a visit again.
+  visited = key;
+  if (key !== null) visit(key);
 }
 
 /** The place last kept for ⌘K's Recent. */

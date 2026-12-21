@@ -354,19 +354,22 @@ export function GlobalSearch() {
   const mode = only ? "search" : kept;
   const home = useHomeDraft().project;
   const onboarded = useProfile().value?.onboarded;
+  // Heard from the start: a press while the app still loads opens it as soon as it can show.
   useEffect(() => {
-    if (!onboarded) return;
+    if (onboarded === false) return closeSearch();
     const onKeyDown = (event: KeyboardEvent) => {
       const to = matches(event, "search") ? "search" : matches(event, "command-palette") ? "commands" : null;
-      if (!to) return;
+      // A terminal's ⌘K clears it.
+      if (!to || (to === "search" && (event.target as HTMLElement).closest?.(".xterm"))) return;
       event.preventDefault();
       const now = opened.get();
-      // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns an open one to the commands.
-      opened.set(now === to || (now && to === "search") ? false : to);
+      // Open, its key closes it, the draft kept as on Esc; ⇧⌘P turns an open one to the commands. Not on screen yet, pressed again it still opens.
+      opened.set(onboarded && (now === to || (now && to === "search")) ? false : to);
       if (now && opened.get()) focusField();
     };
-    addEventListener("keydown", onKeyDown);
-    return () => removeEventListener("keydown", onKeyDown);
+    // Before the page: an open menu's own field (the spaces') keeps every key it hears.
+    addEventListener("keydown", onKeyDown, true);
+    return () => removeEventListener("keydown", onKeyDown, true);
   }, [onboarded]);
   // The tabs last visited may be of chats not opened this run: read ahead, so Recent has them as it opens.
   useEffect(() => {
