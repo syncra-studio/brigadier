@@ -92,7 +92,7 @@ function ExtensionsInside({ detail, onDetail }: { detail: string | null; onDetai
       <nav aria-label="Extensions" className="page-card w-62 shrink-0 gap-2 px-2 pt-2 pb-3">
         <div className="flex shrink-0 items-center justify-between ps-2">
           <h2 className="text-nav-title font-semibold">Extensions</h2>
-          <Visits here={{ detail, show, browse: add === "catalog" }} go={(to) => (setCapsView({ show: to.show, add: to.browse ? "catalog" : null }), onDetail(to.detail))} />
+          <Visits />
         </div>
         <div className="flex shrink-0">
           <SearchField label="Search extensions" value={query} onChange={setQuery} />

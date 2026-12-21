@@ -2,85 +2,18 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { guestPage } from "../browser/layer";
-import { useDaemon } from "../daemon";
+import { peek } from "../browser/peek";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
-import { draftKey, newChat, setHomeDraft, useHomeDraft } from "../home/start";
-import { store } from "../onboarding/api";
-import { showProject } from "../projects/store";
+import { newChat } from "../home/start";
 import { openSearch } from "../palette/palette";
-import { deletedNotes, notesPageOf } from "../notes/route";
-import { scheduledPageOf, waitingOf } from "../scheduled/route";
+import { notesPageOf } from "../notes/route";
+import { scheduledPageOf } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-store";
-
-// A browser's history [D170 replaced]: Back and Forward walk every page, chat and tab as they were visited, in order,
-// the tab that had focus coming back with its page; any other move clears what's ahead. A place gone since (a chat
-// deleted, a tab closed, a note deleted) and one the same as where you are are passed over, so no press is dead.
-/**
- * A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read); a file
- * tab's file too, as a preview tab takes the next file in place.
- */
-type Place = { hash: string; project?: string | null; tab?: string; file?: string };
-const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
-const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : null);
-// A tab not known yet is the same as any: the place is the page until its tabs are read.
-const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && a.file === b.file));
-// Long enough to forget a lost one, never so many a long day grows it without end.
-const KEPT = 200;
-const history = store<{ places: Place[]; at: number }>({ places: [], at: 0 });
-// The place a step goes to while its page, draft and tab change, which no one move records.
-let landing: { place: Place; at: number } | null = null;
-const LANDING_MS = 1000;
-
-function record(place: Place): void {
-  const { places, at } = history.get();
-  const now = places[at];
-  if (landing && performance.now() - landing.at < LANDING_MS && !same(place, landing.place)) return;
-  landing = null;
-  if (now && same(now, place)) {
-    if (now.tab === undefined && place.tab !== undefined) history.set({ places: places.with(at, place), at });
-    return;
-  }
-  const kept = [...places.slice(0, at + 1), place].slice(-KEPT);
-  history.set({ places: kept, at: kept.length - 1 });
-}
-
-function reachable(place: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined): boolean {
-  const owner = ownerOf(place);
-  if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
-  // A schedule's wait goes on to its first run once there is one.
-  const wait = waitingOf(place.hash);
-  if (wait !== null && rows?.some((row) => row.schedule === wait && !row.archived)) return false;
-  if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
-  const note = notesPageOf(place.hash);
-  if (note && deletedNotes.has(note.note)) return false;
-  const tabs = owner === null ? null : readTabsOf(owner);
-  return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab && (tab.kind !== "file" || tab.target === place.file));
-}
-
-/** The nearest place on `side` that's still there, isn't where you are and `fits`. */
-function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined, fits = (_place: Place) => true): number | null {
-  const { places, at } = history.get();
-  for (let each = at + side; each >= 0 && each < places.length; each += side) if (reachable(places[each]!, rows, projects) && !same(places[each]!, here) && fits(places[each]!)) return each;
-  return null;
-}
-
-/** Back to `place`: Home's draft first, then the tab on its page, then the page. */
-function land(place: Place, index: number): void {
-  history.set({ ...history.get(), at: index });
-  landing = { place, at: performance.now() };
-  if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null });
-  // Its project's Home is in that project's space.
-  if (place.hash === "" && place.project) showProject(place.project, false);
-  const owner = ownerOf(place);
-  const tabs = owner === null ? null : readTabsOf(owner);
-  if (owner !== null && place.tab && tabs && tabs.active !== place.tab) selectTab(place.hash === "" ? HOME : owner, place.tab);
-  if (window.location.hash !== place.hash) window.location.hash = place.hash;
-}
+import { canStep, stepHistory, stepTo, trailBlocked, useTrail } from "./history";
 
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
@@ -106,8 +39,8 @@ const PHASE_BEGAN = 1;
 const PHASE_CHANGED = 4;
 const PHASE_ENDED = 8;
 const PHASE_CANCELLED = 16;
-/** Where the app's own swipe goes: the main area, and a page's sheet over it (Notes, Scheduled). */
-const SWIPED = ".content-card, [data-page]";
+/** Where the app's own swipe goes: the main area, and a sheet over it (Notes, Scheduled, Settings, Extensions). */
+const SWIPED = ".content-card, [data-sheet]";
 /** What's under the pointer inside `top`'s shadow root, where a diff's code scrolls, or `top`. */
 function within(top: Element, x: number, y: number): Element {
   const inner = top.shadowRoot?.elementFromPoint(x, y);
@@ -133,56 +66,30 @@ const LIGHTS_X = 16;
 /**
  * Back and Forward right after the traffic lights by their buttons, keys, mouse buttons and menu items, then the sidebar
  * toggle, on every page with the sidebar shown or hidden, and Search after them while it's hidden; the pair walks the
- * history of pages, chats and tabs [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
+ * one trail of all the app shows (history.ts) [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
  */
 export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
   const { open, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
-  // Where you are: the page, Home's draft, and the tab with focus once its tabs are read.
-  const draft = useHomeDraft();
-  const onHome = hash === "";
-  const owner = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : onHome ? HOME : "";
-  const { active, tabs } = useTabs(owner);
-  const read = useTabsRead(owner) && owner !== "";
-  const file = tabs.find((tab) => tab.id === active && tab.kind === "file")?.target;
-  const here: Place = { hash, ...(onHome && { project: draft.project }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
-  const hereKey = JSON.stringify(here);
-  // ⌘K's composer moves no place: its draft is the space's, under the glass.
-  useEffect(() => void (document.querySelector(".commander-composer") || record(here)), [hereKey]);
-  // A step moves the cursor without a new place: drawn again so the arrows know.
-  history.use();
-  const { projects } = useDaemon();
-  const up = nextOf(-1, here, rows, projects);
-  const forward = nextOf(1, here, rows, projects);
-  const stepBack = () => {
-    if (up !== null) land(history.get().places[up]!, up);
-  };
-  const stepForward = () => {
-    if (forward !== null) land(history.get().places[forward]!, forward);
-  };
-  const step = (delta: -1 | 1) => {
-    if (!blocked()) (delta === -1 ? stepBack : stepForward)();
-  };
+  useTrail(hash, rows);
   // Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
   // and ⌘W leaves the page for the place before it, or Home.
   const tabless = notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
-  const goTo = (at: number | null) => at !== null && (land(history.get().places[at]!, at), true);
-  const toSession = (side: -1 | 1) => goTo(nextOf(side, here, rows, projects, (place) => place.hash.startsWith("#thread/")));
+  const toSession = (side: -1 | 1) => stepTo(side, (to) => to.startsWith("#thread/"));
   const leave = () => {
-    if (!goTo(nextOf(-1, here, rows, projects, (place) => place.hash.split("/")[0] !== hash.split("/")[0]))) window.location.hash = "";
+    if (!stepTo(-1, (to) => to.split("/")[0] !== hash.split("/")[0])) window.location.hash = "";
   };
   const press = (from: "mouse" | "app", side: -1 | 1) => {
     const twin = lastPress && lastPress.from !== from && lastPress.side === side && performance.now() - lastPress.at < TWIN_MS;
     lastPress = twin ? null : { from, side, at: performance.now() };
-    if (!twin) step(side);
+    if (!twin) stepHistory(side);
   };
   // Swiping's arrow at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
   // The listeners below are added once, so a lift is never missed; they read the latest render here.
-  const latest = useRef({ step, press, toggleSidebar, up, forward, tabless, toSession, leave });
-  latest.current = { step, press, toggleSidebar, up, forward, tabless, toSession, leave };
+  const latest = useRef({ press, toggleSidebar, tabless, toSession, leave });
+  latest.current = { press, toggleSidebar, tabless, toSession, leave };
   useEffect(() => {
-    const step = (delta: -1 | 1) => latest.current.step(delta);
     const press = (from: "mouse" | "app", side: -1 | 1) => latest.current.press(from, side);
     const el = arrow.current!;
     let shown = false;
@@ -223,7 +130,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       if (event.defaultPrevented) return;
       const { tabless, toSession } = latest.current;
       let run: (() => void) | undefined;
-      if (delta !== 0) run = () => step(delta);
+      if (delta !== 0) run = () => stepHistory(delta);
       else if (tabless && !blocked()) {
         if (matches(event, "new-tab")) run = newChat;
         // Ctrl+Tab, as the tab to the right, goes to the session last visited; Ctrl+Shift+Tab forward again.
@@ -242,15 +149,14 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     const offMenu = window.brigadier?.onMenu((command) => {
       if (command === "toggle-sidebar") latest.current.toggleSidebar();
       if (command === "close-tab" && latest.current.tabless && !blocked()) latest.current.leave();
-      if (command === "back") step(-1);
-      if (command === "forward") step(1);
+      // Peek hears its own (peek-view.tsx).
+      if (command === "back" && !peek.get()) stepHistory(-1);
+      if (command === "forward" && !peek.get()) stepHistory(1);
       if (command === "browser-backward") press("app", -1);
       if (command === "browser-forward") press("app", 1);
     });
-    // Back with the fingers moving right, Forward moving left, as in browsers: the app's own step over the chat, or over a
-    // tab's page that page's history. The arrow shows only where there's somewhere to go [D3110 D926 D927].
-    type Walk = { can: (side: -1 | 1) => boolean; go: (side: -1 | 1) => void };
-    const app: Walk = { can: (side) => (side < 0 ? latest.current.up : latest.current.forward) !== null, go: step };
+    // Back with the fingers moving right, Forward moving left, as in browsers: the same step over the chat and over a
+    // tab's page. The arrow shows only where there's somewhere to go [D3110 D926 D927].
     // Only a fresh trackpad gesture over the chat, not the sidebar, a mouse or a flick's coasting, with macOS's swiping between
     // pages on. `side` is set once it's a swipe, and kept; `way` is the one last looked at for something that scrolls there,
     // which has the gesture to its end.
@@ -262,7 +168,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         if (swipe?.side) release();
         const top = document.elementFromPoint(x, y);
         const over = top?.closest(SWIPED);
-        swipe = pages && top && over && !top.closest("webview, .brigadier-agent-frame, .session-tab-list") && !blocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, way: 0, side: 0, off: false } : null;
+        swipe = pages && top && over && !top.closest("webview, .brigadier-agent-frame, .session-tab-list") && !trailBlocked() ? { at: within(top, x, y), over, dx: 0, dy: 0, way: 0, side: 0, off: false } : null;
       }
       if (!swipe || swipe.off) return;
       if (phase & (PHASE_BEGAN | PHASE_CHANGED)) {
@@ -273,7 +179,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
           const way = swipe.dx > 0 ? -1 : 1;
           if (way !== swipe.way && scrollsSideways(swipe.at, way)) return void (swipe.off = true);
           swipe.way = way;
-          if (Math.abs(swipe.dx) < SWIPE_STARTS_PT || Math.abs(swipe.dy) > Math.abs(swipe.dx) * STARTS_STEEP || !app.can(way)) return;
+          if (Math.abs(swipe.dx) < SWIPE_STARTS_PT || Math.abs(swipe.dy) > Math.abs(swipe.dx) * STARTS_STEEP || !canStep(way)) return;
           swipe.side = way;
         }
         if (Math.abs(swipe.dy) > Math.abs(swipe.dx) * OFF_STEEP) {
@@ -287,7 +193,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         const ended = swipe;
         swipe = null;
         if (!ended.side) return;
-        if (progress(ended) >= 1 && app.can(ended.side)) app.go(ended.side);
+        if (progress(ended) >= 1 && canStep(ended.side)) stepHistory(ended.side);
         release();
       }
     });
@@ -299,9 +205,9 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       const page = guestPage(from);
       const side = dx < 0 ? -1 : 1;
       // A mouse's notch is one wheel event, its own scroll, never a swipe.
-      const can = page !== undefined && dx !== 0 && events > 1 && (side < 0 ? page.canGoBack() : page.canGoForward());
+      const can = page !== undefined && dx !== 0 && events > 1 && !trailBlocked() && canStep(side);
       if (!end) return void (can ? show(side, Math.abs(dx) / HISTORY_SWIPE_PT, page) : release());
-      if (page && can && Math.abs(dx) >= HISTORY_SWIPE_PT) (side < 0 ? page.goBack() : page.goForward());
+      if (page && can && Math.abs(dx) >= HISTORY_SWIPE_PT) stepHistory(side);
       release();
     });
     addEventListener("keydown", onKeyDown);
@@ -336,10 +242,10 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
           <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" className="app-no-drag" onClick={toggleSidebar}>
             {open ? <Sidebar /> : <SidebarFloatingLeft />}
           </TooltipIconButton>
-          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={up === null} onClick={() => step(-1)}>
+          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={!canStep(-1)} onClick={() => stepHistory(-1)}>
             <ArrowLeft />
           </TooltipIconButton>
-          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={forward === null} onClick={() => step(1)}>
+          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={!canStep(1)} onClick={() => stepHistory(1)}>
             <ArrowRight />
           </TooltipIconButton>
           <span inert={open} className="titlebar-search app-no-drag flex shrink-0">

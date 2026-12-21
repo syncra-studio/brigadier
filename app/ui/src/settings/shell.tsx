@@ -28,7 +28,7 @@ const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
 /** Settings: open, and the route after `#settings/` it shows. */
-const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
+export const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
 export const settingsOpen = (): boolean => dialog.get().open;
 /** Out of the way of something the app itself is to show (a chat, the tour, the feedback bar). */
 export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: false });
@@ -143,7 +143,7 @@ export function SettingsNav({ current }: { current: string }) {
     <>
       <div className="flex shrink-0 items-center justify-between ps-2">
         <h2 className="text-nav-title font-semibold">Settings</h2>
-        <Visits here={current} go={(route) => openSettingsRoute(route)} />
+        <Visits />
       </div>
       <div className="flex shrink-0">
         <label data-slot="settings-search" className="flex h-nav-search min-w-0 flex-1 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
