@@ -25,9 +25,10 @@ pub(super) fn lost(spec: &Spec, resume: &str) -> bool {
 }
 
 /// Thread `old`'s newest compaction item, its summary sealed (`encrypted_content`), for a rebirth's
-/// fresh thread to be given unread [archived-bench D55]; None when there's no old thread or no compaction.
+/// fresh thread to be given unread [archived-bench D55]; None when there's no old thread or no compaction,
+/// or under skeleton renewal, whose hand-off already holds that history.
 pub(super) fn compaction(spec: &Spec, old: Option<&String>) -> Option<Value> {
-    let old = old?;
+    let old = old.filter(|_| !crate::handoff::skeleton::on())?;
     let path = rollouts(&cli_home(spec, ".codex", ""), &[format!("-{old}.jsonl")]).pop()?;
     let text = std::fs::read_to_string(path).ok()?;
     let lines = text

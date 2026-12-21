@@ -78,17 +78,10 @@ pub fn events(v: &Value) -> Vec<Event> {
         // A transient error it retries by itself; one it won't retry ends the turn [D487].
         "error" if p["willRetry"] == true => {
             let e = &p["error"];
-            let info = e["codexErrorInfo"]
-                .as_object()
-                .into_iter()
-                .flat_map(|o| o.values());
             // A 401 it retries anyway is a sign-in at once: retries don't mend a credential.
-            match info.filter_map(|i| i["httpStatusCode"].as_u64()).next() {
+            match http(e) {
                 Some(401) => vec![Event::SignIn(s(e, &["additionalDetails"]).into())],
-                status => vec![retrying(
-                    s(e, &["message"]),
-                    status == Some(429) || throttled(e),
-                )],
+                _ => vec![retrying(s(e, &["message"]), throttled(e))],
             }
         }
         "model/rerouted" => vec![Event::Rerouted(
@@ -156,6 +149,7 @@ pub fn limited(turn: &Value) -> bool {
     }
     let info = s(turn, &["error", "codexErrorInfo"]);
     matches!(info, "usageLimitExceeded" | "rateLimitExceeded")
+        || throttled(&turn["error"])
         || matches!(
             refused(s(turn, &["error", "message"])),
             Some(Event::Limited(..))
@@ -206,10 +200,15 @@ fn cause(turn: &Value) -> &'static str {
         | "internalServerError"
         | "flexUnavailable"
         | "policyCapacityUnavailable" => "capacity",
+        // One the provider throttled (429) is a limit, not the network.
         "httpConnectionFailed"
         | "responseStreamConnectionFailed"
         | "responseStreamDisconnected"
-        | "responseTooManyFailedAttempts" => "connection",
+        | "responseTooManyFailedAttempts"
+            if !throttled(&turn["error"]) =>
+        {
+            "connection"
+        }
         "modelNotFound" => "model",
         "cyberPolicy" | "bioPolicy" => "blocked",
         "misalignmentPolicyViolation" => "ended",
@@ -223,8 +222,18 @@ fn cause(turn: &Value) -> &'static str {
 fn throttled(e: &Value) -> bool {
     let words = format!("{} {}", s(e, &["message"]), s(e, &["additionalDetails"])).to_lowercase();
     e["codexErrorInfo"] == "rateLimitExceeded"
+        || http(e) == Some(429)
         || words.contains("rate limit")
         || words.contains("too many requests")
+}
+
+/// The HTTP status its error info carries, under its one kind's key.
+fn http(e: &Value) -> Option<u64> {
+    let info = e["codexErrorInfo"]
+        .as_object()
+        .into_iter()
+        .flat_map(|o| o.values());
+    info.filter_map(|i| i["httpStatusCode"].as_u64()).next()
 }
 
 /// Its retry as it words it, "Reconnecting... 2/5", which its own TUI reads the same way; a retry
