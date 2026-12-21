@@ -19,7 +19,7 @@ import { ArrivingBubbles, useArriving } from "../peers/live";
 import { type ComposerRow, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
-import { finished, onHand, reviewer, type Worker, WorkerChip, WorkersPanel } from "./chip";
+import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPanel } from "./chip";
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
@@ -209,7 +209,9 @@ export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind
   const { daemon } = useDaemonStatus();
   const teamCtx = useMemo(() => ({ id: owner, offline: daemon === null }), [owner, daemon]);
   const ownerBackend = useRow(owner)?.backend;
-  const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
+  const board = useBoardOf(owner, (each) => each);
+  const onBoard = (id: string) => Boolean(board?.agents.some((agent) => agent.id === id));
+  const workers = useWorkers(owner).filter((worker) => !reviewer(worker) && !onBoard(worker.id));
   const family = useFamily(owner);
   const agents = useAgents(owner);
   const subagents = useMemo(() => agents.map(asSubagent), [agents]);
@@ -351,7 +353,9 @@ function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: 
  * [D176]. It opens the Agents tab on the one it picks; no controls here, they're in the composer strip and the thread.
  */
 export function AgentsCard({ owner }: { owner: string }) {
-  const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
+  const board = useBoardOf(owner, (each) => each);
+  const onBoard = (id: string) => Boolean(board?.agents.some((agent) => agent.id === id));
+  const workers = useWorkers(owner).filter((worker) => !reviewer(worker) && !onBoard(worker.id));
   const agents = useAgents(owner);
   const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);
   const all = useMemo(() => [...workers, ...agents.map(asSubagent)], [workers, agents]);
@@ -369,6 +373,14 @@ function TeamLine({ workers, subagents }: { workers: readonly Worker[]; subagent
   const { open } = useContext(WorkersPanel);
   const active = workers.filter(onHand);
   const done = workers.length - active.length;
+  const held = active.filter((w) => waiting(w) || (subagents.has(w.id) && w.word === "Waiting")).length;
+  const paused = active.filter((w) => w.kind === "paused").length;
+  const working = active.length - held - paused;
+  const parts = [
+    working > 0 && `${working} working`,
+    held > 0 && `${held} waiting`,
+    paused > 0 && `${paused} paused`,
+  ].filter(Boolean) as string[];
   const glyphs = (active.length > 0 ? active : workers).slice(0, 4);
   return (
     <Line
@@ -377,7 +389,7 @@ function TeamLine({ workers, subagents }: { workers: readonly Worker[]; subagent
       end={active.length > 0 && done > 0 && `${done} finished`}
       className={active.length === 0 ? "text-muted-foreground" : undefined}
     >
-      {active.length > 0 ? `${active.length} working` : `${done} finished`}
+      {parts.length > 0 ? parts.join(" · ") : `${done} finished`}
     </Line>
   );
 }

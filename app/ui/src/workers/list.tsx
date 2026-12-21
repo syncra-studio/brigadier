@@ -7,7 +7,7 @@ import { Check, Filter, Spinner } from "../icons";
 import { Globe } from "../icons/thread";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { selectTab, useTabs } from "../shell/tab-store";
-import { AgentKindTag, finished, lowerFirst, type Worker, WorkersPanel, waiting } from "./chip";
+import { AgentKindTag, finished, lowerFirst, onHand, type Worker, WorkersPanel, waiting } from "./chip";
 import { RowTime } from "./strip";
 
 /*
@@ -35,7 +35,8 @@ const AgentRow: FC<{ owner: string; worker: Worker; subagent: boolean; selected:
   // Its latest browser tab, in its own group of the session's strip.
   const page = useTabs(owner).tabs.findLast((tab) => tab.driver === worker.id)?.id;
   // Its review's line while it runs, in place of its own [D60].
-  const now = worker.reviewing ? (worker.now ?? null) : finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
+  const now = worker.reviewing ? (worker.now ?? null) : !onHand(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
+  const isWaiting = waiting(worker) || (subagent && worker.word === "Waiting");
   return (
     <li className="flex min-w-0">
       <button
@@ -51,7 +52,7 @@ const AgentRow: FC<{ owner: string; worker: Worker; subagent: boolean; selected:
         <span className="min-w-0 flex-1">
           <span className="flex min-h-5.5 items-center gap-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate">{worker.name}</span>
-            {!finished(worker) && !waiting(worker) && <Spinner className="size-3 shrink-0 animate-spin text-muted-foreground" />}
+            {!finished(worker) && !isWaiting && <Spinner className="size-3 shrink-0 animate-spin text-muted-foreground" />}
             <RowTime worker={worker} ago className="text-xs" />
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
@@ -124,9 +125,11 @@ const DONE_PAGE = 10;
 export function WorkerList({ owner, workers, subagents, selected }: { owner: string; workers: readonly Worker[]; subagents: ReadonlySet<string>; selected?: string }) {
   const [filter, setFilter] = useState<KindFilter>("all");
   const visible = filter === "all" ? workers : workers.filter((worker) => (filter === "subagents" ? subagents.has(worker.id) : !subagents.has(worker.id)));
-  const active = visible.filter((worker) => !finished(worker));
-  const done = visible.filter(finished);
-  const held = active.filter(waiting).length;
+  const active = visible.filter(onHand);
+  const done = visible.filter((worker) => !onHand(worker));
+  const held = active.filter((w) => waiting(w) || (subagents.has(w.id) && w.word === "Waiting")).length;
+  const paused = active.filter((w) => w.kind === "paused").length;
+  const trailing = [held > 0 && `${held} waiting`, paused > 0 && `${paused} paused`].filter(Boolean).join(" · ") || undefined;
   const noun = filter === "all" ? AGENTS_LABEL.toLowerCase() : filter;
   return (
     <nav aria-label={AGENTS_LABEL} className="flex w-66 shrink-0 flex-col border-e border-divider">
@@ -160,7 +163,7 @@ export function WorkerList({ owner, workers, subagents, selected }: { owner: str
           subagents={subagents}
           selected={selected}
           page={ACTIVE_PAGE}
-          trailing={held > 0 ? `${held} waiting` : undefined}
+          trailing={trailing}
           empty={`No active ${noun}`}
         />
         <AgentSection owner={owner} title="Done" workers={done} subagents={subagents} selected={selected} page={DONE_PAGE} className="mt-5" />

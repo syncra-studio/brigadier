@@ -84,7 +84,9 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
     let f = core::fold(&core::session_dir(data, pid), true).map(|f| f.fold);
     let logged = |r: &Res| f.as_ref().is_ok_and(|f| f.cids.contains_key(&r.id));
     let mut due: Vec<(PathBuf, Res)> = (all(data, pid).into_iter())
-        .filter(|(_, r)| matches!(r.state.as_str(), "held" | "written") && r.how != "asks")
+        .filter(|(_, r)| {
+            matches!(r.state.as_str(), "held" | "written") && r.how != "asks" && fresh(data, r)
+        })
         .filter(|(_, r)| !logged(r))
         .collect();
     due.sort_by_key(|(_, r)| r.ended);
@@ -203,9 +205,11 @@ pub(super) fn on(f: &Fold, turn: &str) -> String {
     }
 }
 
-/// Whether input `cid` ran as a turn of its own, not in another's.
+/// Whether input `cid` ran (or is queued to run) as a turn of its own, not in another's.
 pub(super) fn own(f: &Fold, cid: &str) -> bool {
-    f.ends.contains_key(cid) || f.turn.as_ref().is_some_and(|t| t.id == cid)
+    f.ends.contains_key(cid)
+        || f.turn.as_ref().is_some_and(|t| t.id == cid)
+        || f.waiting.iter().any(|t| t.id == cid)
 }
 
 /// The turn of `wid` its usage limit cut with no result written: a routed worker's limit isn't its

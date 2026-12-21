@@ -1,7 +1,9 @@
 // Extra browser agent capabilities: privileged credential fill-by-reference and idle
 // cleanup of agent-opened tabs. Kept separate from agent.ts to stay concise.
+import { connected, rows, view } from "../daemon-hooks";
 import { run } from "../onboarding/api";
-import { allTabs, closeTab, type Tab, tabsOf } from "../shell/tab-store";
+import { allTabs, closeTab, subscribe as subscribeTabs, type Tab, tabsOf } from "../shell/tab-store";
+import { finished } from "../../../shared/workers";
 import { errorOf, failed, type Result } from "./agent-answer";
 import { loaded, settled, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
@@ -13,6 +15,10 @@ import { askedOf, isPaused } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 const cleanupTimers = new Map<string, { driver: string; timer: ReturnType<typeof setTimeout> }>();
+/** Tabs whose grace timer fired while the user was looking at them: close as soon as they leave. */
+const dueToClose = new Map<string, { owner: string; driver: string }>();
+/** Tabs whose post-reload sweep already read Settings and is waiting to arm a timer. */
+const sweeping = new Set<string>();
 /** Bumped when an agent acts again, so a cleanup still reading the setting sets no timer. */
 const epochs = new Map<string, number>();
 /** A worker's turn ended: its untouched tabs close after this, sooner than the setting's wait. */
@@ -25,24 +31,104 @@ export function cancelTabCleanup(tabId: string): void {
     clearTimeout(entry.timer);
     cleanupTimers.delete(tabId);
   }
+  dueToClose.delete(tabId);
+  sweeping.delete(tabId);
 }
 
 /** The agent `driver` acts again: none of its tabs closes under it. */
 export function cancelAgentTabCleanup(driver: string): void {
   epochs.set(driver, (epochs.get(driver) ?? 0) + 1);
   for (const [tabId, entry] of cleanupTimers) if (entry.driver === driver) cancelTabCleanup(tabId);
+  for (const [tabId, entry] of dueToClose) if (entry.driver === driver) dueToClose.delete(tabId);
+}
+
+/** Never one the user dragged out, gave, paused or was asked to help on. */
+function cleanableTab(tab: Tab, driver: string): boolean {
+  return tab.kind === "browser" && tab.driver === driver && !tab.given && !isPaused(tab.id) && !askedOf(tab.id);
 }
 
 /** Never one the user is looking at, dragged out, gave, paused or was asked to help on. */
 function untouched(owner: string, tab: Tab, driver: string): boolean {
-  return tab.kind === "browser" && tab.driver === driver && !tab.given && !isPaused(tab.id) && !askedOf(tab.id) && tabsOf(owner).active !== tab.id;
+  return cleanableTab(tab, driver) && tabsOf(owner).active !== tab.id;
 }
 
-function closeIfUntouched(owner: string, tabId: string, driver: string): void {
+function closeIfUntouched(owner: string, tabId: string, driver: string, deferFront = false): void {
   const tab = tabsOf(owner).tabs.find((t) => t.id === tabId);
-  if (!tab || !untouched(owner, tab, driver)) return;
+  if (!tab || !cleanableTab(tab, driver)) {
+    dueToClose.delete(tabId);
+    return;
+  }
+  if (tabsOf(owner).active === tab.id) {
+    if (deferFront) dueToClose.set(tabId, { owner, driver });
+    return;
+  }
+  dueToClose.delete(tabId);
   closeTab(owner, tabId);
   closeBrowserPage(tabId);
+}
+
+function armCleanup(owner: string, driver: string, tabId: string, delayMs: number): void {
+  cancelTabCleanup(tabId);
+  if (delayMs <= 0) return closeIfUntouched(owner, tabId, driver, true);
+  const timer = setTimeout(() => {
+    cleanupTimers.delete(tabId);
+    closeIfUntouched(owner, tabId, driver, true);
+  }, delayMs);
+  cleanupTimers.set(tabId, { driver, timer });
+}
+
+let cleanupInstalled = false;
+let waitingForRows = false;
+let disabledUntil = 0;
+
+/** Closes due tabs once the user leaves them, and arms timers for finished workers after a reload. */
+function sweepAgentTabs(): void {
+  for (const [tabId, { owner, driver }] of [...dueToClose]) closeIfUntouched(owner, tabId, driver, true);
+  if (Date.now() < disabledUntil) return;
+  if (view.rows === undefined) {
+    if (!waitingForRows) {
+      waitingForRows = true;
+      void connected().then(() => {
+        waitingForRows = false;
+        setTimeout(sweepAgentTabs, 500);
+      });
+    }
+    return;
+  }
+  const stale: { owner: string; driver: string; tabId: string; endedAt: number; epoch: number | undefined }[] = [];
+  for (const { owner, tab } of allTabs()) {
+    const driver = tab.driver;
+    if (!driver || driver === owner || tab.kind !== "browser" || tab.given) continue;
+    if (cleanupTimers.has(tab.id) || dueToClose.has(tab.id) || sweeping.has(tab.id)) continue;
+    const row = rows.get(driver);
+    if (!row?.worker || !finished(row.worker) || row.worker.kind === "paused") continue;
+    sweeping.add(tab.id);
+    stale.push({ owner, driver, tabId: tab.id, endedAt: row.worker.ended ?? row.updated ?? 0, epoch: epochs.get(driver) });
+  }
+  if (stale.length === 0) return;
+  void run(["settings"]).then((reply) => {
+    const mins = Number((reply as { settings?: { agent_tab_cleanup_mins?: string } })?.settings?.agent_tab_cleanup_mins ?? "15");
+    const enabled = Number.isFinite(mins) && mins > 0;
+    if (!enabled) disabledUntil = Date.now() + 30_000;
+    const graceMs = Math.min(mins, WORKER_GRACE_MINS) * 60_000;
+    const now = Date.now();
+    for (const item of stale) {
+      sweeping.delete(item.tabId);
+      if (!enabled || epochs.get(item.driver) !== item.epoch) continue;
+      const delayMs = item.endedAt > 0 ? Math.max(0, item.endedAt + graceMs - now) : 0;
+      armCleanup(item.owner, item.driver, item.tabId, delayMs);
+    }
+  }, () => {
+    for (const item of stale) sweeping.delete(item.tabId);
+  });
+}
+
+/** Installs tab-switch and reload recovery for agent tab auto-cleanup. */
+export function installAgentTabCleanup(): void {
+  if (cleanupInstalled) return;
+  cleanupInstalled = true;
+  subscribeTabs(sweepAgentTabs);
+  sweepAgentTabs();
 }
 
 /**
@@ -56,14 +142,7 @@ export function scheduleAgentTabCleanup(owner: string, driver: string, tabIds: r
     const mins = Number((reply as { settings?: { agent_tab_cleanup_mins?: string } })?.settings?.agent_tab_cleanup_mins ?? "15");
     if (!Number.isFinite(mins) || mins <= 0 || epochs.get(driver) !== epoch) return;
     const delayMs = (owner === driver ? mins : Math.min(mins, WORKER_GRACE_MINS)) * 60_000;
-    for (const tabId of tabIds) {
-      cancelTabCleanup(tabId);
-      const timer = setTimeout(() => {
-        cleanupTimers.delete(tabId);
-        closeIfUntouched(owner, tabId, driver);
-      }, delayMs);
-      cleanupTimers.set(tabId, { driver, timer });
-    }
+    for (const tabId of tabIds) armCleanup(owner, driver, tabId, delayMs);
   }, () => {});
 }
 

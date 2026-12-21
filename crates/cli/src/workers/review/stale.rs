@@ -145,7 +145,13 @@ pub(super) fn recover_sending(
     }
     let fix_turn = carried(f, &mid);
     if f.cids.contains_key(&fix_turn) && !f.turns().any(|t| t.id == fix_turn) {
-        return super::close_sent(data, l, wid, &fix_turn, how, f);
+        if turn == fix_turn {
+            return super::close_sent(data, l, wid, &fix_turn, how, f);
+        }
+        // `save_review` replaced `turn` with `mid` in `l.report`; let the next pass close `mid`
+        // once instead of emitting a duplicate result under the old `turn`.
+        result::recheck(wid);
+        return None;
     }
     if lost_fix(data, wid, &mid, f) {
         off(data, l, wid, "its fix turn didn't run");
@@ -164,7 +170,7 @@ pub(super) fn recover_sending(
 /// stopped, stops its owned reviewer if one is running, and ensures a result can be written even
 /// if a sent fix turn never ran.
 pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
-    let (by, was_running) = {
+    let (by, parent, was_running) = {
         let Ok(_one) = lock(data) else { return };
         let active = |a: &Link| {
             matches!(
@@ -179,6 +185,7 @@ pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
         let held = a.review["turn"].as_str().map(String::from);
         let fix = fix_base(&a.review).unwrap_or("").to_string();
         let by = a.review["by"].as_str().unwrap_or("").to_string();
+        let parent = a.parent.clone();
         off(data, &mut a, wid, "it was stopped");
         let fold = core::fold(&core::session_dir(data, wid), true).ok();
         let fix_ran = matches!(was.as_str(), "sending" | "sent")
@@ -199,11 +206,13 @@ pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
             None
         };
         let _ = save_review(data, wid, &a, None, ensure);
-        (by, was == "running")
+        (by, parent, was == "running")
     };
     if was_running {
-        let own = link(data, &by).filter(|f| f.review["of"] == wid && f.review["switch"] == true);
-        if own.is_some() {
+        let own = link(data, &by).is_some_and(|f| f.review["of"] == wid && f.review["switch"] == true)
+            || crate::workers::record(data, &parent, &by)
+                .is_some_and(|r| r.review["of"] == wid && r.review["switch"] == true);
+        if own {
             let _ = super::super::end(data, top, &by, ended);
         }
     }
@@ -218,7 +227,9 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
     if row["running"] == true || result::writing(wid) {
         return;
     }
-    let Some(l) = link(data, wid) else { return };
+    let Some(l) = link(data, wid).filter(|l| !l.paused) else {
+        return;
+    };
     let state = l.review["state"].as_str().unwrap_or("");
     if !matches!(state, "running" | "glancing" | "sending" | "sent") {
         return;

@@ -124,9 +124,10 @@ pub(crate) fn ours(
     let reserved = (|| -> Result<Record, Value> {
         let _family = family_lock(data, &root).map_err(|e| refuse(&e.to_string()))?;
         if closing(data, me) || !parent.dir.join("session.json").exists() {
-            return Err(refuse(
-                "This session is being deleted, so it starts no workers.",
-            ));
+            return Err(refuse("This session is being deleted, so it starts no workers."));
+        }
+        if core::session::retired(&parent.dir).is_some() {
+            return Err(refuse("This session is archived, so it starts no workers."));
         }
         if let Some(no) = retry.as_ref().and_then(|r| r.taken(data, me)) {
             return Err(no);
@@ -322,8 +323,11 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         None if r.asked["skill"].is_object() || r.asked["here"] == "1" => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };
-    // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
+    // Under the family's lock, so a lead's level change or delete can't fall between read and write [D91].
     let family = family_lock(data, &r.root)?;
+    if closing(data, pid) {
+        return Err(io::Error::other("Its family is being deleted."));
+    }
     // Never wider than its lead is now, a start racing the lead's change included.
     let levels = adapters::get(&r.backend).map_or(&[][..], |a| a.can().levels);
     let level = record(data, pid, &r.wid).map_or_else(|| r.level.clone(), |n| n.level);
@@ -460,11 +464,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     match reply["result"].as_str() {
         Some("delivered" | "logged" | "sent") => Ok(()),
         _ => Err(io::Error::other(
-            reply["message"]
-                .as_str()
-                .or(reply["error"].as_str())
-                .unwrap_or("its brief wasn't taken")
-                .to_string(),
+            reply["message"].as_str().or(reply["error"].as_str()).unwrap_or("its brief wasn't taken"),
         )),
     }
 }

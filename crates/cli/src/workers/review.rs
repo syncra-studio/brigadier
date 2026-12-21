@@ -239,10 +239,17 @@ pub(super) fn holds(
                 let _ = save(data, wid, l);
             }
             let by = r["by"].as_str().unwrap_or("");
+            if by.is_empty()
+                && let Some(x) = records(data, &l.parent).into_iter().find(|x| {
+                    x.review["of"] == wid && x.review["switch"] == true && x.state == "starting"
+                })
+            {
+                l.review["by"] = x.wid.into();
+                let _ = save(data, wid, l);
+                return None;
+            }
             let made = records(data, &l.parent).into_iter().find(|x| x.wid == by);
-            let ended = result::all(data, &l.parent)
-                .iter()
-                .any(|(_, x)| x.wid == by);
+            let ended = result::all(data, &l.parent).iter().any(|(_, x)| x.wid == by);
             if !ended && made.is_some_and(|x| x.state != "stopped") {
                 return None;
             }
@@ -258,10 +265,9 @@ pub(super) fn holds(
         Some("glancing") => glance::held(data, l, wid, how),
         // A restart cut its findings' send: the reviewer's own record says whether it went.
         Some("sending") => stale::recover_sending(data, l, wid, turn, how, f),
-        // Its fix turn ended: its answer to each finding, from all it said since the findings, is
-        // kept with the review, its rejected ones remembered for the next review, and its one
-        // status line goes.
-        Some("sent") => close_sent(data, l, wid, turn, how, f),
+        // Only the review's own fix turn closes `sent`; an unrelated lead turn waits for it.
+        Some("sent") if is_fix(&r, f, turn) => close_sent(data, l, wid, turn, how, f),
+        Some("sent") => None,
         _ if l.last["how"] == "stopped" => Some("stopped"),
         _ => Some(how),
     }
@@ -396,11 +402,10 @@ pub(super) fn close_sent(
         .unwrap_or_default();
     let answered = findings::outcomes(&said, &list);
     let n = |how: &str| {
-        let n = answered.iter().filter(|f| f["outcome"] == how).count() as u64;
         answered
             .iter()
             .any(|f| f["outcome"].is_string())
-            .then_some(n)
+            .then(|| answered.iter().filter(|f| f["outcome"] == how).count() as u64)
     };
     let fixed = count(&said, "fixed:").or(n("fixed"));
     let rejected = count(&said, "rejected:").or(n("rejected"));
@@ -434,13 +439,7 @@ pub(super) fn close_sent(
         j["answer"] = cut(said, 8 << 10).into();
         job::store(data, j);
     }
-    note(
-        data,
-        wid,
-        &r,
-        [r["findings"].as_u64(), fixed, rejected, accepted],
-        None,
-    );
+    note(data, wid, &r, [r["findings"].as_u64(), fixed, rejected, accepted], None);
     let _ = save(data, wid, l);
     if r["early"] == true && how == "finished" {
         return ask::follow(data, l, wid, turn, how, f);

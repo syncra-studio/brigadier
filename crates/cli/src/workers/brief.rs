@@ -17,7 +17,7 @@ pub(super) fn lead(
     flags: &dyn Fn(&str) -> Option<String>,
     start: impl FnOnce(&str) -> Value,
 ) -> Value {
-    let review = flags("--reviewing").is_some();
+    let skip = flags("--reviewing").is_some() || flags("--retry").is_some();
     let Ok(spec) = core::load(data, me) else {
         return start(task);
     };
@@ -35,7 +35,7 @@ pub(super) fn lead(
             false => json!({"ok": false, "error": "--brief goes with the first worker's task."}),
         };
     }
-    if let Some(b) = given.filter(|b| !b.is_empty() && !review) {
+    if let Some(b) = given.filter(|b| !b.is_empty() && !skip) {
         let n = b.chars().count();
         if n > 2500 {
             return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 2,500: a line each.")});
@@ -48,11 +48,11 @@ pub(super) fn lead(
         .ok()
         .filter(|b| !b.trim().is_empty());
     // Who works beside it now, so it keeps off their files from the start.
-    let task = match (!review).then(|| beside(data, me)).flatten() {
+    let task = match (!skip).then(|| beside(data, me)).flatten() {
         Some(them) => format!("{}\n\n{them}", task.trim_end()),
         None => task.to_string(),
     };
-    let mut reply = match kept.as_deref().filter(|_| !review) {
+    let mut reply = match kept.as_deref().filter(|_| !skip) {
         Some(b) => start(&format!(
             "{}\n\nYour lead's brief for the whole task, yours a part of it:\n{}",
             task.trim_end(),
@@ -61,7 +61,7 @@ pub(super) fn lead(
         None => start(&task),
     };
     if let Some(t) =
-        (reply["text"].as_str()).filter(|_| kept.is_none() && !review && reply["ok"] == true)
+        (reply["text"].as_str()).filter(|_| kept.is_none() && !skip && reply["ok"] == true)
     {
         reply["text"] =
             format!("{t} No brief yet: give it with --brief on your next start.").into();

@@ -62,7 +62,7 @@ export function RowTime({ worker, ago: since = false, className }: { worker: Wor
 }
 
 /** The user's End for one worker while it works, waits or is paused: no confirm, its work stays on its branch. */
-function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
+function StopWorker({ worker, act, busy = false }: { worker: Worker; act: Act; busy?: boolean }) {
   const stop = useAction();
   // The board's Stop ends its agents: only while they work or wait at a limit, not while the board waits on the user.
   if (!onHand(worker) || (worker.id === BOARD_ROW && worker.kind !== "working" && worker.kind !== "limit")) return null;
@@ -73,7 +73,7 @@ function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
         tooltip={review ? "End review" : "End worker · its work stays on its branch"}
         aria-label={`End ${worker.name}`}
         data-slot="worker-stop"
-        disabled={stop.busy}
+        disabled={busy || stop.busy}
         onClick={(event) => {
           event.stopPropagation();
           stop.run(() => act("stop", [worker.id]));
@@ -88,7 +88,7 @@ function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
 }
 
 /** The user's pause/resume toggle for one worker [D3041]: one "Paused …" or "Resumed …" line in the thread. */
-function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
+function PauseWorker({ worker, act, busy = false }: { worker: Worker; act: Act; busy?: boolean }) {
   const toggle = useAction();
   // At a limit nothing of it runs to pause; End still shows. Reviews and the Mockups board aren't paused.
   if (!onHand(worker) || worker.kind === "limit" || reviewer(worker) || worker.id === BOARD_ROW) return null;
@@ -100,7 +100,7 @@ function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
         aria-label={`${paused ? "Resume" : "Pause"} ${worker.name}`}
         data-slot="worker-pause"
         data-state={paused ? "paused" : "running"}
-        disabled={toggle.busy}
+        disabled={busy || toggle.busy}
         onClick={(event) => {
           event.stopPropagation();
           toggle.run(() => act(paused ? "resume" : "pause", [worker.id]));
@@ -115,15 +115,15 @@ function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
 }
 
 /** A worker's pause/resume toggle and its End, side by side; while its `review` runs, only the review's End. */
-function WorkerControls({ worker, review, act }: { worker: Worker; review?: Worker; act: Act }) {
+function WorkerControls({ worker, review, act, busy = false }: { worker: Worker; review?: Worker; act: Act; busy?: boolean }) {
   return (
     <span data-slot="worker-controls" className="flex shrink-0 items-center">
       {review ? (
-        <StopWorker worker={review} act={act} />
+        <StopWorker worker={review} act={act} busy={busy} />
       ) : (
         <>
-          <PauseWorker worker={worker} act={act} />
-          <StopWorker worker={worker} act={act} />
+          <PauseWorker worker={worker} act={act} busy={busy} />
+          <StopWorker worker={worker} act={act} busy={busy} />
         </>
       )}
     </span>
@@ -139,7 +139,7 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
  * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here. While its
  * `review` runs it reads "Reviewing · ‹model›" and its X ends the review.
  */
-const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; subagent?: boolean; lines?: ReactNode }> = ({ worker, review: under, lone = false, act, subagent = false, lines }) => {
+const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; busy?: boolean; subagent?: boolean; lines?: ReactNode }> = ({ worker, review: under, lone = false, act, busy = false, subagent = false, lines }) => {
   const { open } = useContext(WorkersPanel);
   // The Mockups board's row opens in place, to its directions or its build and review.
   const [opened, setOpened] = useState(false);
@@ -182,7 +182,7 @@ const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; 
         </button>
         {/* Level with the first line, however many lines the row has. */}
         <span className="flex h-8 shrink-0 items-center">
-          {!subagent && <WorkerControls worker={worker} review={under} act={act} />}
+          {!subagent && <WorkerControls worker={worker} review={under} act={act} busy={busy} />}
         </span>
       </div>
       {opened && lines}
@@ -253,7 +253,7 @@ export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: 
           </TooltipIconButton>
         </span>
       </li>
-      <ErrorLine error={toggle.error} className="px-2" />
+      <ErrorLine error={toggle.error ?? stop.error} className="px-2" />
     </ul>
   );
 }
@@ -347,10 +347,17 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
   const end = useAction();
   // A review of a worker here is in that worker's row; Pause all pauses workers at work or waiting, not under review.
   const { regular, reviewOf, ordered, resuming, toggled } = pauseResumeTargets(workers);
+  const batchBusy = pause.busy || end.busy;
+  const board = ordered.find((worker) => worker.id === BOARD_ROW);
+  const stoppable = regular.filter((worker) => worker.id !== BOARD_ROW || worker.kind === "working" || worker.kind === "limit");
+  const summary = [
+    stripWords(ordered.filter((worker) => worker.id !== BOARD_ROW), subagents, background),
+    board ? `${board.name} ${board.kind === "working" ? "working" : "waiting"}` : "",
+  ].filter(Boolean).join(" · ");
   const rows = (lone = false) => (
     <>
       {ordered.map((worker) => (
-        <StripRow key={worker.id} worker={worker} review={reviewOf.get(worker.id)} lone={lone} act={act} lines={worker.id === BOARD_ROW ? boardLines : undefined} />
+        <StripRow key={worker.id} worker={worker} review={reviewOf.get(worker.id)} lone={lone} act={act} busy={batchBusy} lines={worker.id === BOARD_ROW ? boardLines : undefined} />
       ))}
       {/* A subagent opens its own read-only view, as the Subagents card's. */}
       <WorkersPanel.Provider value={{ open: (id) => id && openSubagent(id) }}>
@@ -390,7 +397,7 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
           </span>
           {/* Its chevron right after the words, in a 24px box: right while closed, down open. */}
           <span className="flex min-w-0 items-center">
-            <span className="min-w-0 truncate">{stripWords(ordered, subagents, background)}</span>
+            <span className="min-w-0 truncate">{summary}</span>
             <span aria-hidden className="flex size-icon-button-sm shrink-0 items-center justify-center">
               <ChevronRight
                 data-slot="workers-strip-chevron"
@@ -408,25 +415,25 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
                   variant="ghost"
                   data-slot="workers-pause-all"
                   data-state={resuming ? "paused" : "running"}
-                  disabled={pause.busy}
+                  disabled={batchBusy}
                   onClick={() => pause.run(() => act(resuming ? "resume" : "pause", toggled))}
                   className="text-row-foreground hover:text-foreground"
                 />
               }
             >
               {resuming ? <PlayCircle /> : <PauseCircle />}
-              {resuming ? "Resume all" : "Pause all"}
+              {toggled.length === 1 ? (resuming ? "Resume" : "Pause") : resuming ? "Resume all" : "Pause all"}
             </TooltipTrigger>
             <TooltipContent side="top">{resuming ? "Resume every paused worker" : "Pause every worker running or waiting to run"}</TooltipContent>
           </Tooltip>
         )}
-        {regular.length > 0 && (
+        {stoppable.length > 0 && (
           <TooltipIconButton
-            tooltip="End all workers · their work stays on their branches"
-            aria-label="End all workers"
+            tooltip={stoppable.length === 1 ? "End worker · its work stays on its branch" : "End all workers · their work stays on their branches"}
+            aria-label={stoppable.length === 1 ? "End worker" : "End all workers"}
             data-slot="workers-end-all"
-            disabled={end.busy}
-            onClick={() => end.run(() => act("stop", regular.map((worker) => worker.id)))}
+            disabled={batchBusy}
+            onClick={() => end.run(() => act("stop", stoppable.map((worker) => worker.id)))}
             className={BUTTON}
           >
             <X />

@@ -18,14 +18,15 @@ const LINES: usize = 30;
 /// `wait` takes them), nor while a question card is open: that answer comes first (proposed).
 pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     let dir = core::session_dir(data, pid);
-    // Nor into one stopping, a quiet one or a compaction: it would be lost or hidden there.
+    // Nor into one starting, stopping, a quiet one, a summary or a compaction.
     let open = |f: &core::fold::Fold| {
         (f.turn.as_ref()).is_some_and(|t| {
-            t.question.is_none()
+            t.began
+                && t.question.is_none()
                 && t.asks.is_empty()
                 && !t.stopping
                 && !t.quiet
-                && t.origin != "compact"
+                && !matches!(t.origin.as_str(), "compact" | "summary")
         }) && !crate::workers::holding(data, pid)
     };
     let f = core::fold(&dir, true)?.fold;
@@ -81,12 +82,23 @@ pub(super) fn give(data: &Path, pid: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// A long result as its first lines and how to read it all [D48, D65 Q13].
+/// A long result as its first lines and how to read it all [D48, D65 Q13]. For a worker ask, keep
+/// the trailing answer commands and privacy rule intact.
 fn short(r: &Res) -> String {
     if r.text.len() <= LONG {
         return r.text.clone();
     }
-    let head: Vec<&str> = r.text.lines().take(LINES).collect();
+    let lines: Vec<&str> = r.text.lines().collect();
+    if r.how == "asks" && lines.len() > 36 {
+        let head = lines[..24].join("\n");
+        let tail = lines[lines.len() - 12..].join("\n");
+        let omitted = r.text.len().saturating_sub(head.len() + tail.len());
+        return format!(
+            "{head}\n\n[{omitted} characters omitted: `brigadier read {}` reads the whole ask.]\n\n{tail}",
+            r.wid
+        );
+    }
+    let head: Vec<&str> = lines.into_iter().take(LINES).collect();
     format!(
         "{}\n\n[{} more characters: `brigadier read {}` reads the whole result.]",
         head.join("\n"),
@@ -100,14 +112,9 @@ fn short(r: &Res) -> String {
     )
 }
 
-/// One a Stop cancelled before its CLI read it waits again, under a new id: the host takes each id
-/// once [D75 T2]. The id is its try's number, so two passes over one refusal mint the same id and
-/// the parent's log takes it once; one already logged is sent.
-pub(super) fn unread(f: &core::fold::Fold, r: &mut Res) -> bool {
-    let refused = f.replies.get(&r.id);
-    if !refused.is_some_and(|x| x["error"].is_string() && x["how"].is_null()) {
-        return false;
-    }
+/// Bumps `r.id` to its next try (`.sN`) so the host accepts a resend after an unread cancel or
+/// dead child without reusing an already-logged command id.
+pub(super) fn retry_id(f: &core::fold::Fold, r: &mut Res) {
     let (base, n) = match r.id.rsplit_once(".s") {
         Some((b, n)) if n.parse::<u64>().is_ok() => (b, n.parse::<u64>().unwrap_or(0)),
         _ => (r.id.as_str(), 0),
@@ -118,5 +125,16 @@ pub(super) fn unread(f: &core::fold::Fold, r: &mut Res) -> bool {
         false => "written",
     }
     .into();
+}
+
+/// One a Stop cancelled before its CLI read it waits again, under a new id: the host takes each id
+/// once [D75 T2]. The id is its try's number, so two passes over one refusal mint the same id and
+/// the parent's log takes it once; one already logged is sent.
+pub(super) fn unread(f: &core::fold::Fold, r: &mut Res) -> bool {
+    let refused = f.replies.get(&r.id);
+    if !refused.is_some_and(|x| x["error"].is_string() && x["how"].is_null()) {
+        return false;
+    }
+    retry_id(f, r);
     true
 }

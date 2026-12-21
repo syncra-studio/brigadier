@@ -147,7 +147,15 @@ fn known(data: &Path) -> BTreeSet<String> {
     ids.filter(|id| dir_of(data, id).exists()).collect()
 }
 
+pub(super) fn open_dir(data: &Path) -> PathBuf {
+    data.join("results-open")
+}
+
 pub(super) fn open(data: &Path, pid: &str) {
+    let dir = open_dir(data);
+    if fs::create_dir_all(&dir).is_ok() {
+        let _ = fs::write(dir.join(pid), b"");
+    }
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     open.get_or_insert_with(|| known(data)).insert(pid.into());
 }

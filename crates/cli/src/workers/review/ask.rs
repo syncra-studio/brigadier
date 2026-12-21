@@ -22,9 +22,12 @@ pub(super) fn begin(
         Some(v) => (v.clone(), r["reviewed_at"].clone()),
         None => (r["head"].clone(), r["at"].clone()),
     };
-    // An ask, or the decision after an early review's fix pass: all since the last review, what a
-    // skip let pass and a commit made while its reviewer worked too [D48, D53].
-    let (since, from) = match asked.is_some() || r["early"] == true {
+    // An ask, a post-early-review follow, or a 0-findings review (no fix pass): diff from what
+    // the reviewer actually saw, so commits made while it worked aren't blinded by `head` [D48].
+    let (since, from) = match asked.is_some()
+        || r["early"] == true
+        || (r["state"] == "done" && r["verdict"] == "nothing")
+    {
         true => (reviewed.clone(), reviewed_at.clone()),
         false => (r["head"].clone(), r["at"].clone()),
     };
@@ -53,9 +56,13 @@ pub(super) fn begin(
             l.review["why"] = why.into();
             widen(data, l, wid);
         }
-        // After an early review's fix pass, too little for another: that review's line stands.
+        // After an early review's fix pass, too little for another: that review's line stands,
+        // and auto-merge sees these below-floor commits were decided rather than unreviewed.
         Need::Skip(_) if r["early"] == true => {
             (l.review, l.review["early"]) = (r, false.into());
+            if l.review["verdict"] == "nothing" {
+                l.review["verdict"] = "skipped".into();
+            }
             let _ = save(data, wid, l);
             return Some(how);
         }
@@ -125,6 +132,17 @@ pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
             }
             "Its review started. Its findings come to the worker that made the work as one message, then its one fix pass; its lead hears once, after that.".to_string()
         }
+        Some("sent") => {
+            if late {
+                (l.review["late"], l.review["ended"]) = (true.into(), task::heads(data, wid).0);
+                let _ = save(data, wid, &l);
+            }
+            "This change was already reviewed; its findings were sent to the worker for its fix pass.".to_string()
+        }
+        Some("done") => l.review["line"]
+            .as_str()
+            .unwrap_or("This change was already reviewed.")
+            .to_string(),
         Some("off") => l.review["line"]
             .as_str()
             .unwrap_or("Its review didn't run.")
