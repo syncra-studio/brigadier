@@ -2,23 +2,21 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { asLine, blockMaker, EVERYTHING, type Row } from "./blocks";
-import { BottomLine } from "./bottom";
-import { cameUnder, lastHeld, lineMaker, threadSetup, withSetup } from "./lines";
+import { cameUnder, lastHeld, lineMaker, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { KeptHold } from "./kept";
-import { heights, keepHeights, store as storeItem, type Heights } from "./left";
+import { heights, keepHeights, kept, store as storeItem, type Heights } from "./left";
 import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
-import { JumpSign, datedMessages } from "../components/thread/message";
-import type { Paged } from "../daemon";
+import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
+import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
 
 /**
@@ -66,19 +64,12 @@ function Newer({ after, newer }: { after: number; newer?: () => void }) {
   );
 }
 
-// The blocks the user's click opened (true) or shut (false), by session: nothing else ever does either.
+// The groups and work folds the user's click opened (or shut, by its shut key), by session: nothing else ever does either.
 // shortcut: never cleared, as kept.ts's; drop a session's with it once that matters.
 // In sessionStorage too, as left.ts's: a page reloaded after its renderer died draws them as they were.
-const CLICKED = "thread-clicked";
-const clicked = ((): Map<string, ReadonlyMap<string, boolean>> => {
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(CLICKED) ?? "{}") as Record<string, [string, boolean][]>;
-    return new Map(Object.entries(kept).map(([id, blocks]) => [id, new Map(blocks)]));
-  } catch {
-    return new Map();
-  }
-})();
-const NONE: ReadonlyMap<string, boolean> = new Map();
+const OPENED = "thread-opened";
+const opened = new Map<string, ReadonlySet<string>>(kept<string[]>(OPENED).map(([id, keys]) => [id, new Set(keys)]));
+const NONE: ReadonlySet<string> = new Set();
 
 /** The list's known row heights (left.ts's): by id, since the rows held then can start elsewhere. */
 function cacheOf(id: string | undefined, data: readonly { id: string }[]): CacheSnapshot | undefined {
@@ -100,7 +91,7 @@ function Spacer({ space }: { space: Space }) {
 }
 
 /**
- * The session's rows, virtualised, the work between replies in blocks, closed once over until opened. How it scrolls is
+ * The session's rows, virtualised, with groups and finished turns' work closed until opened. How it scrolls is
  * defined in follow.ts: a message sent here glides up with space below that its reply grows into. `footer` goes
  * under the last row; `id` is the session's, so a source still on another session draws nothing and each session
  * opens where it was left.
@@ -113,7 +104,15 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const scrollEl = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
-  const open = clicked.get(id ?? "") ?? NONE;
+  const open = opened.get(id ?? "") ?? NONE;
+  const setOpen = useCallback(
+    (next: (was: ReadonlySet<string>) => ReadonlySet<string>) => {
+      opened.set(id ?? "", next(opened.get(id ?? "") ?? NONE));
+      storeItem(OPENED, Object.fromEntries([...opened].map(([key, keys]) => [key, [...keys]])));
+      redraw();
+    },
+    [id],
+  );
   const turnList = session?.turns;
   const workList = session?.work;
   const turns = useMemo(() => new Map(turnList?.map((turn) => [turn.id, turn])), [turnList]);
@@ -122,7 +121,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Under an island find went to, the newest rows load as the view gets there.
   const after = session?.after ?? null;
   const lines = useMemo(lineMaker, []);
-  const blocks = useMemo(blockMaker, []);
   // A streaming reply changes no date: the last answer stays while the rows' ends are the same messages.
   const lastDated = useRef<{ items: readonly Item[]; dated: ReturnType<typeof datedMessages> }>(undefined);
   const dated = useMemo(() => {
@@ -132,19 +130,19 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     lastDated.current = { items: now, dated };
     return dated;
   }, [items]);
-  const threadRows = useMemo(() => (items ? lines(items, turns, work, EVERYTHING, after !== null) : []), [lines, items, turns, work, after]);
+  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
   const last = turnList?.at(-1);
   const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
   const setup = useMemo(() => threadSetup(session?.setup, items, turnList?.at(-1), cli), [session?.setup, items, turnList, cli]);
-  const all = useMemo(() => blocks(withSetup(threadRows, session?.id ?? "", setup), items ?? []), [blocks, threadRows, setup, session?.id, items]);
+  const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup), [threadRows, setup, session?.id]);
   // Older rows arriving above: Virtua keeps what is on screen in place when told the list grew at its start, but until
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
   // rows arrive above, everything stays as drawn for one painted frame, in which Virtua measures what was drawn before
   // they came; then they go in, and the rows from the old first on stay as drawn until Virtua's scroll end, the only
   // place it leaves that mode. Virtua is pinned at 0.54.2: an upgrade must re-run the prepend and both-ends checks.
-  const drawn = useRef<readonly Row[]>([]);
-  const held = useRef<readonly Row[] | null>(null);
+  const drawn = useRef<readonly Line[]>([]);
+  const held = useRef<readonly Line[] | null>(null);
   // Older rows waiting for a painted frame: false while they wait, true once it has passed.
   const ripe = useRef<boolean | null>(null);
   const scrolled = useRef(0);
@@ -206,7 +204,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   if (running) ran.current = true;
   // The latest turn's phase, from its last row: an assistant message under way is its answer, anything else its work.
   const tail = all.at(-1);
-  const phase: Phase = !running ? "idle" : tail?.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant" ? "answer" : "work";
+  const phase: Phase = !running ? "idle" : tail?.type === "marks" || (tail?.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant") ? "answer" : "work";
   // The newest user message: the latest turn's top.
   const newest = useMemo(() => {
     for (let at = all.length - 1; at >= 0; at--) {
@@ -215,6 +213,21 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     }
     return undefined;
   }, [all]);
+  // The answer whose actions stay in view: the last turn's, gone once a newer message is sent [D82].
+  const latest = useMemo(() => {
+    for (let at = all.length - 1; at >= 0; at--) {
+      const line = all[at]!;
+      if (line.type === "marks") return line.id;
+      if (line.type !== "item" || line.item.kind !== "message") continue;
+      if (line.item.role === "user") return undefined;
+      if (line.actions) return line.id;
+    }
+    return undefined;
+  }, [all]);
+  // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
+  // suppressed when Rust's state has its own card or status line [D170, D327].
+  const row = useRow(session?.id ?? id);
+  const line = threadActivity(tail, last, after, row);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);
@@ -238,22 +251,24 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     return made;
   }, [space]);
   const toggle = useCallback(
-    (block: string, open: boolean) => {
+    (id: string) => {
       // What the user opens stays where it is instead of the list following the bottom.
       follow.hold();
-      clicked.set(id ?? "", new Map(clicked.get(id ?? "")).set(block, open));
-      storeItem(CLICKED, Object.fromEntries([...clicked].map(([key, blocks]) => [key, [...blocks]])));
-      redraw();
+      setOpen((was) => {
+        const next = new Set(was);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
     },
-    [follow, id],
+    [follow, setOpen],
   );
   const hold = useCallback(() => follow.hold(), [follow]);
   if (follow.pending && newest && [newest.id, newest.cid, newest.turnId].includes(follow.pending)) follow.pending = null;
 
   // Find in the conversation: it reads the scroller, opens folds and scrolls only through these.
   const scroller = useCallback(() => follow.el, [follow]);
-  const openAll = useCallback((ids: readonly string[]) => ids.forEach((block) => toggle(block, true)), [toggle]);
-  const read = useMemo(() => data.map((line) => asLine(line, open.get(line.id))), [data, open]);
+  // A stopped or failed turn's work the user shut while it's the latest opens too.
+  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => openedWith(was, ids, drawnData.current)), [setOpen]);
   const toIndex = useCallback((index: number) => (follow.away(), list.current?.scrollToIndex(index, { align: "start" })), [follow]);
   const leaveEnd = useCallback(() => follow.away(), [follow]);
 
@@ -422,15 +437,15 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // below hears the list's height a frame later, as its box is shallower than the rows.
             onResize={() => follow.resized()}
           >
-            {/* The newest row a message: its time and actions in view [D82], as its bubble's on its way, which hide their kept room otherwise. */}
-            {(line: Row) => <LineRow key={line.id} {...line} opened={open.get(line.id)} dated={dated.has(line.id)} older={after !== null || line.id !== tail?.id} onToggle={toggle} />}
+            {/* The newest row a message: its time and actions in view, as its bubble's on its way, which hide their kept room otherwise. */}
+            {(line: Line) => <LineRow key={line.id} {...line} dated={dated.has(line.id)} older={line.id !== latest && !(after === null && line.id === tail?.id && line.type === "item" && line.item.kind === "message" && line.item.role === "user")} onToggle={toggle} />}
           </Virtualizer>
           </KeptHold>
         </div>
         <div data-footer>
           <div className={`${COLUMN} pb-8`}>
             {after !== null && <Newer after={after} newer={source.newer} />}
-            {session && <BottomLine id={session.id} tail={tail} last={last} after={after} />}
+            {line && <div className="pt-3"><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
             {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${rows.length > 0 ? "pt-3" : "pt-8"} empty:hidden`}>{footer}</div>}
             <Spacer space={space} />
@@ -440,8 +455,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       </div>
       {/* A screen reader hears a turn start and end, as a polite status. */}
       <p role="status" className="sr-only">{running ? `${agent} is working` : ran.current ? `${agent} finished` : ""}</p>
-      <MessageRail rows={read} items={items ?? []} list={list} scroller={scroller} box={box} away={leaveEnd} />
-      <Find id={id} source={source} scroller={scroller} rows={read} items={items ?? []} onOpen={openAll} toIndex={toIndex} away={leaveEnd} />
+      <MessageRail rows={data} items={items ?? []} list={list} scroller={scroller} box={box} away={leaveEnd} />
+      <Find id={id} source={source} scroller={scroller} rows={data} items={items ?? []} onOpen={openAll} toIndex={toIndex} away={leaveEnd} />
       {/* Over the composer, the old app's: solid up to the jump button's top while it shows, then the text fades out. */}
       <ScrollFade raised={jumps} />
       {/* Kept in place and faded in and out (the old app's look). Centred on the reading column, which the pinned card

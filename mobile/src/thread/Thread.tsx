@@ -310,11 +310,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
   // The messages dated, as one word: the rows redraw only when one changes.
-  const days = [...dated].join("
-");
+  const days = [...dated].join("\n");
   const datedRef = useRef(new Set<string>());
-  datedRef.current = useMemo(() => new Set(days.split("
-")), [days]);
+  datedRef.current = useMemo(() => new Set(days.split("\n")), [days]);
   const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
   const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, lift, frozen, onInset]);
   return (
