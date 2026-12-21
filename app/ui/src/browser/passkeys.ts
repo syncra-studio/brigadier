@@ -5,7 +5,6 @@ import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { loadVault, type VaultPasskey } from "../settings/vault-modals";
-import { unseenBy } from "./agent-load";
 import { guestPage } from "./layer";
 
 export type PasskeyWay = "vault" | "qr" | "usb";
@@ -65,9 +64,9 @@ async function vault(verb: "look" | "create" | "get", request: Request, more: ob
 const early = new Set<number>();
 
 async function asked(id: number, { from, touchId, ...request }: Request & { from: number; touchId: boolean }): Promise<void> {
-  // None for a page an agent holds or keeps unseen: a passkey is only ever the user's own to give.
+  // None for a page an agent holds: a passkey is only ever the user's own to give.
   const tab = guestPage(from)?.dataset.tab;
-  if (!tab || unseenBy(tab)) return void (await refuse(id));
+  if (!tab) return void (await refuse(id));
   const { create, origin, topOrigin, options } = request;
   const ways: PasskeyWay[] = WINDOWS ? [] : ["qr", "usb"];
   let passkeys: VaultPasskey[] = [];

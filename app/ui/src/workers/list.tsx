@@ -3,10 +3,10 @@ import { type FC, useContext, useState } from "react";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
-import { useUnseenFor, watchUnseen } from "../browser/agent-load";
 import { Check, Filter, Spinner } from "../icons";
 import { Globe } from "../icons/thread";
 import { WorkerGlyph } from "../icons/worker-glyphs";
+import { selectTab, useTabs } from "../shell/tab-store";
 import { AgentKindTag, finished, lowerFirst, type Worker, WorkersPanel, waiting } from "./chip";
 import { RowTime } from "./strip";
 
@@ -30,10 +30,10 @@ const CHECK = <Check className="size-icon-md" />;
  * One worker: its glyph (a subagent's outlined), its name, its time (how long it has worked, ticking, or how long
  * ago it finished), and its Worker/Subagent tag beside what it does now. A click shows it beside the rail.
  */
-const AgentRow: FC<{ worker: Worker; subagent: boolean; selected: boolean }> = ({ worker, subagent, selected }) => {
+const AgentRow: FC<{ owner: string; worker: Worker; subagent: boolean; selected: boolean }> = ({ owner, worker, subagent, selected }) => {
   const { open } = useContext(WorkersPanel);
-  // Its browser page offscreen (browser/agent.ts): Watch makes it a tab of the session's to watch or take over.
-  const page = useUnseenFor(worker.id);
+  // Its latest browser tab, in its own group of the session's strip.
+  const page = useTabs(owner).tabs.findLast((tab) => tab.driver === worker.id)?.id;
   // Its review's line while it runs, in place of its own [D60].
   const now = worker.reviewing ? (worker.now ?? null) : finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
   return (
@@ -61,7 +61,7 @@ const AgentRow: FC<{ worker: Worker; subagent: boolean; selected: boolean }> = (
         </span>
       </button>
       {page && (
-        <TooltipIconButton tooltip="Watch worker's browser" look="toolbar" size="icon-sm" className="self-center" onClick={(event) => { event.stopPropagation(); watchUnseen(worker.id); }}>
+        <TooltipIconButton tooltip="Show its browser tab" look="toolbar" size="icon-sm" className="self-center" onClick={(event) => { event.stopPropagation(); selectTab(owner, page); }}>
           <Globe />
         </TooltipIconButton>
       )}
@@ -70,7 +70,8 @@ const AgentRow: FC<{ worker: Worker; subagent: boolean; selected: boolean }> = (
 };
 
 /** One section of the list, a page at a time: the first `page` rows, then "Show N more" for the next page. */
-function AgentSection({ title, workers, subagents, selected, page, trailing, empty, className }: {
+function AgentSection({ owner, title, workers, subagents, selected, page, trailing, empty, className }: {
+  owner: string;
   title: string;
   workers: readonly Worker[];
   subagents: ReadonlySet<string>;
@@ -95,7 +96,7 @@ function AgentSection({ title, workers, subagents, selected, page, trailing, emp
       ) : (
         <ul className="flex flex-col gap-1">
           {shown.map((worker) => (
-            <AgentRow key={worker.id} worker={worker} subagent={subagents.has(worker.id)} selected={worker.id === selected} />
+            <AgentRow key={worker.id} owner={owner} worker={worker} subagent={subagents.has(worker.id)} selected={worker.id === selected} />
           ))}
         </ul>
       )}
@@ -120,7 +121,7 @@ const DONE_PAGE = 10;
  * The rail: every worker of the session and its CLI's own subagents (`subagents`, their ids), in the order given
  * (newest first), at work first, then finished; `selected` is the one shown beside it.
  */
-export function WorkerList({ workers, subagents, selected }: { workers: readonly Worker[]; subagents: ReadonlySet<string>; selected?: string }) {
+export function WorkerList({ owner, workers, subagents, selected }: { owner: string; workers: readonly Worker[]; subagents: ReadonlySet<string>; selected?: string }) {
   const [filter, setFilter] = useState<KindFilter>("all");
   const visible = filter === "all" ? workers : workers.filter((worker) => (filter === "subagents" ? subagents.has(worker.id) : !subagents.has(worker.id)));
   const active = visible.filter((worker) => !finished(worker));
@@ -153,6 +154,7 @@ export function WorkerList({ workers, subagents, selected }: { workers: readonly
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3.5">
         <AgentSection
+          owner={owner}
           title="Active"
           workers={active}
           subagents={subagents}
@@ -161,7 +163,7 @@ export function WorkerList({ workers, subagents, selected }: { workers: readonly
           trailing={held > 0 ? `${held} waiting` : undefined}
           empty={`No active ${noun}`}
         />
-        <AgentSection title="Done" workers={done} subagents={subagents} selected={selected} page={DONE_PAGE} className="mt-5" />
+        <AgentSection owner={owner} title="Done" workers={done} subagents={subagents} selected={selected} page={DONE_PAGE} className="mt-5" />
       </div>
     </nav>
   );

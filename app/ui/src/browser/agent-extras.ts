@@ -3,12 +3,12 @@
 import { run } from "../onboarding/api";
 import { allTabs, closeTab, type Tab, tabsOf } from "../shell/tab-store";
 import { errorOf, failed, type Result } from "./agent-answer";
-import { loaded, settled, unseenOf, wait } from "./agent-load";
+import { loaded, settled, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentRun, agentShown } from "./hands";
 import { applyDevice, changeDev, clearDevice, customDevice, deviceByName, devOf, type DeviceSize, fitScale, hiddenDeviceBounds } from "./dev";
 import { agentPage, type BrowserBounds, focusPage, go, pageBounds } from "./layer";
-import { browserPage, closeBrowserPage, loadStarts } from "./pages";
+import { closeBrowserPage, loadStarts } from "./pages";
 import { askedOf, isPaused } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
@@ -128,9 +128,9 @@ export function backgroundBounds() {
 export const READ_MOST = 15_000;
 const WAIT_MOST_MS = 20_000;
 
-/** Agent `driver`'s browser tabs, the windows their pages opened and its offscreen pages: never a sibling worker's. */
+/** Agent `driver`'s browser tabs and the windows their pages opened: never a sibling worker's. */
 export const idsNow = (owner: string, driver: string) =>
-  new Set([...tabsOf(owner).tabs.filter((each) => each.kind === "browser" && each.driver === driver).flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]), ...unseenOf(driver)]);
+  new Set(tabsOf(owner).tabs.filter((each) => each.kind === "browser" && each.driver === driver).flatMap((each) => [each.id, ...windowsOf(each.id).map(({ id }) => id)]));
 
 /** The page after an action, naming the tabs and windows it opened: the agent goes on in them by their ids. */
 export async function withPopups(result: Result, owner: string, driver: string, before: Set<string>): Promise<Result> {
@@ -139,7 +139,7 @@ export async function withPopups(result: Result, owner: string, driver: string, 
   const read = result.page as { text: string };
   const browserTabs = tabsOf(owner).tabs.filter((each) => each.kind === "browser");
   const lines = await Promise.all(opened.map(async (id) => {
-    const { url } = await agentShown(id, windowOf(id)?.url ?? browserTabs.find((each) => each.id === id)?.target ?? browserPage(id)?.url ?? "");
+    const { url } = await agentShown(id, windowOf(id)?.url ?? browserTabs.find((each) => each.id === id)?.target ?? "");
     return `(This opened a new ${isWindow(id) ? "window" : "tab"}: ${id} at ${url}. Use it with --tab.)`;
   }));
   return { ...result, page: { ...read, text: `${read.text}\n\n${lines.join("\n")}` } };
