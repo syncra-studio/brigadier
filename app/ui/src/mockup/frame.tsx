@@ -85,7 +85,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
   const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
   const dim = useBoard((board) => dimmed(board, id));
-  const canRetry = useBoard((board) => !!board && !board.picked && board.phase !== "shipped");
+  const canRetry = useBoard((board) => !!board && board.phase !== "shipped" && board.picked !== id);
   const fixingErr = useBoard((board) => {
     const frame = board?.frames.find((each) => each.id === id);
     return frame ? fixing(board, frame) : false;
@@ -181,7 +181,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
         )}
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
         {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
-        {f.state === "stopped" && (built || !picked) && (
+        {f.state === "stopped" && !shipped && (
           <button className="frame-btn cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
             Continue
           </button>
@@ -195,7 +195,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
         <span className="flex-1" />
         {f.state !== "drawing" && (f.url || f.shot) && !broken && (
           <button className="frame-btn frame-play cursor-pointer" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
-            <Play className="size-3" />
+            <Play className="size-3.5" />
             <span className="frame-word">Play</span>
           </button>
         )}
@@ -207,7 +207,8 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
         )}
         {!built && !shipped && hasPage(f) && picked !== f.id && !broken && (
           <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
-            {picked ? "Build this instead" : "Build this"}
+            Build this
+            {picked && <span className="frame-instead">instead</span>}
           </button>
         )}
       </div>

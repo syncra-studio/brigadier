@@ -4649,17 +4649,17 @@
   bottom: 100%;
   transform: scale(var(--inv));
   transform-origin: 0 100%;
-  padding-bottom: 9px;
+  padding-bottom: 10px;
   white-space: nowrap;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 12px;
+  line-height: 18px;
 }
 /* The header row is the frame's width on screen; as it narrows it drops whole items, never cutting words. */
 .frame-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 20px;
+  min-height: 26px;
   width: calc(var(--fw) * var(--z));
   overflow: hidden;
   container-type: inline-size;
@@ -4676,17 +4676,28 @@
     display: none;
   }
 }
-@container (width < 340px) {
-  .frame-row .frame-word {
+/* Its Continue already says it stopped. */
+@container (width < 420px) {
+  .frame-row > .frame-state:has(+ .frame-btn) {
     display: none;
   }
 }
-@container (width < 290px) {
+@container (width < 350px) {
+  .frame-instead {
+    display: none;
+  }
+}
+@container (width < 250px) {
   .frame-row > .frame-state {
     display: none;
   }
 }
-@container (width < 230px) {
+@container (width < 185px) {
+  .frame-row .frame-word {
+    display: none;
+  }
+}
+@container (width < 140px) {
   .frame-row > .frame-play {
     display: none;
   }
@@ -4720,11 +4731,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 20px;
-  min-width: 20px;
-  padding: 0 6px;
+  gap: 5px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 10px;
   border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--color-muted-foreground);
   background: var(--color-fill-subtle);
   &:hover {
@@ -4732,11 +4745,15 @@
     background: var(--color-fill);
   }
 }
+.frame-play {
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-foreground);
+}
 .frame-build,
 .frame-build:hover {
   background: var(--color-foreground);
   color: var(--color-background);
-  font-weight: 500;
 }
 .frame-build:hover {
   opacity: 0.9;
@@ -5073,6 +5090,12 @@
   }
   & [data-slot="composer-field"] {
     max-height: min(8rem, 25dvh);
+  }
+  /* The board's idle row says what the window's own title does; its strip goes too, and the rail, once it's all they hold. */
+  & [data-slot="workers-strip"] > [data-idle-board],
+  & [data-slot="composer-rail-item"]:has([data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])),
+  & [data-slot="composer-rail"]:has(> :only-child [data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])) {
+    display: none;
   }
 }
 .minichat-circle:active {

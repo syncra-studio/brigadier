@@ -77,7 +77,7 @@ pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
     let page = f.path.as_deref().unwrap_or(&f.url);
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
-        0 => "It uses only the project's own components.",
+        0 => "It uses the project's own components when the project has them, or simple pieces in its style if it has none.",
         1 => "It uses the project's components plus a few new pieces in their style.",
         _ => "It is a new look.",
     };

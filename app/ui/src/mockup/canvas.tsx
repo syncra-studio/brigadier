@@ -5,7 +5,7 @@ import type { Board, BoardFrame } from "../../../shared/mockup";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { Comment, Cursor, Expand, HandRaised, Minus, Plus } from "../icons";
-import { BoardSession, boardOf, dimmed, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
+import { BoardSession, boardOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import {
   animateCam,
   attach,
@@ -54,13 +54,27 @@ function zoomTo100() {
   const c = clientToWorld(r.left + r.width / 2, r.top + r.height / 2);
   animateCam({ z: 1, x: r.width / 2 - c.x, y: r.height / 2 - c.y }, 220);
 }
+/** Everything selected, in view. */
+function zoomToSelection(session: string) {
+  const rects = viewOf(session).selection.flatMap((chip) => worldRect(session, chip) ?? []);
+  if (!rects.length) return;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const w = Math.max(...rects.map((r) => r.x + r.w)) - x;
+  const h = Math.max(...rects.map((r) => r.y + r.h)) - y;
+  animateCam(camFor({ x, y, w, h }, 60, 1), 220);
+}
+/** In or out a step, around the stage's centre. */
+function zoomBy(factor: number) {
+  const r = stageEl()!.getBoundingClientRect();
+  zoomAt(r.width / 2, r.height / 2, factor);
+}
 
 // ---------- picking ----------
 type Hit = { frame: BoardFrame; at: [number, number] };
-/** `all`: a direction not chosen too, as clicking one plays it; picking and comments skip it. */
-function frameAt(board: Board | null, cx: number, cy: number, all = false): Hit | null {
+function frameAt(board: Board | null, cx: number, cy: number): Hit | null {
   const w = clientToWorld(cx, cy);
-  const f = board?.frames.findLast((each) => (all || !dimmed(board, each.id)) && w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
+  const f = board?.frames.findLast((each) => w.x >= each.x && w.x <= each.x + each.w && w.y >= each.y && w.y <= each.y + each.h);
   return f ? { frame: f, at: [w.x - f.x, w.y - f.y] } : null;
 }
 /** The named things under a point, outermost first, without the page's own full-size wrappers. */
@@ -142,8 +156,8 @@ function ToolRail() {
   );
   return (
     <div data-tools className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
-      {item("hand", <HandRaised />, "Hand", "H")}
       {item("select", <Cursor />, "Select", "V")}
+      {item("hand", <HandRaised />, "Hand", "H")}
       {item("comment", <Comment />, "Comment", "C")}
     </div>
   );
@@ -152,19 +166,15 @@ function ZoomPill() {
   const session = useSession();
   const [z, setZ] = useState(cam.z);
   useEffect(() => onCam(() => setZ(cam.z)), []);
-  const centre = () => {
-    const r = stageEl()!.getBoundingClientRect();
-    return [r.width / 2, r.height / 2] as const;
-  };
   return (
     <div className="canvas-chrome end-3 bottom-3 flex items-center gap-0.5 p-1 text-xs" onPointerDown={(e) => e.stopPropagation()}>
-      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom out" onClick={() => zoomAt(...centre(), 1 / 1.25)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
         <Minus />
       </button>
       <button className="w-11 cursor-pointer text-center tabular-nums text-muted-foreground hover:text-foreground" title="100%  ⌘0" onClick={zoomTo100}>
         {Math.round(z * 100)}%
       </button>
-      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom in" onClick={() => zoomAt(...centre(), 1.25)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
         <Plus />
       </button>
       <span className="mx-0.5 h-4 w-px bg-divider" />
@@ -240,16 +250,13 @@ function Canvas({ active }: { active: boolean }) {
     seen.observe(stage.current!);
     return () => seen.disconnect();
   }, [session, active]);
-  // Build this: the others dim and drop out of the selection, and the camera flies to the pick and its build.
+  // Build this: the camera flies to the pick and its build; what's selected stays so.
   const chosen = useBoard((board) => board?.picked ?? "");
   const shownPick = useRef(chosen);
   useEffect(() => {
     if (!active || shownPick.current === chosen) return;
     shownPick.current = chosen;
-    const board = boardOf(session);
-    setHover(null);
-    setView(session, (view) => ({ selection: view.selection.filter((chip) => !dimmed(board, chip.frame)), hover: view.hover && dimmed(board, view.hover.frame) ? null : view.hover }));
-    fit(board, true, true);
+    fit(boardOf(session), true, true);
   }, [chosen, session, active]);
   // Wheel: pan; pinch or ⌘ zooms to the pointer.
   useEffect(() => {
@@ -282,7 +289,12 @@ function Canvas({ active }: { active: boolean }) {
       }
       if (typing(e)) return;
       if (e.shiftKey && (e.code === "Digit1" || e.key === "!")) fit(boardOf(session));
-      else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
+      else if (e.shiftKey && (e.code === "Digit2" || e.key === "@")) zoomToSelection(session);
+      else if (["=", "+", "-", "_"].includes(e.key)) {
+        // With ⌘ it would zoom the whole window.
+        if (e.metaKey || e.ctrlKey) e.preventDefault();
+        zoomBy(e.key === "=" || e.key === "+" ? 1.25 : 1 / 1.25);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
         e.preventDefault();
         zoomTo100();
       } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -291,10 +303,11 @@ function Canvas({ active }: { active: boolean }) {
       } else if (e.key === "Escape") {
         setView(session, { compare: null, draft: null });
         pickEl(session, null, "drop");
-      } else if (!e.metaKey && !e.ctrlKey) {
-        if (e.key === "v") setView(session, { tool: "select" });
-        if (e.key === "h") setView(session, { tool: "hand" });
-        if (e.key === "c") setView(session, { tool: "comment" });
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === "v") setView(session, { tool: "select" });
+        if (key === "h") setView(session, { tool: "hand" });
+        if (key === "c") setView(session, { tool: "comment" });
       }
     };
     const up = (e: KeyboardEvent) => e.key === " " && setSpace(false);
@@ -316,7 +329,7 @@ function Canvas({ active }: { active: boolean }) {
     const mayOpen = tool === "hand" && !space && e.button === 0;
     const target = e.target as Element;
     const downTitle = mayOpen ? target.closest("[data-frame-title]")?.getAttribute("data-frame-title") ?? null : null;
-    const downHit = mayOpen && !downTitle && !target.closest(".frame-fail") ? frameAt(boardOf(session), e.clientX, e.clientY, true) : null;
+    const downHit = mayOpen && !downTitle && !target.closest(".frame-fail") ? frameAt(boardOf(session), e.clientX, e.clientY) : null;
     const start = { x: e.clientX, y: e.clientY };
     el.setPointerCapture(id);
     let moved = false;
@@ -364,7 +377,7 @@ function Canvas({ active }: { active: boolean }) {
         return;
       }
       if (at?.closest(".frame-fail")) return;
-      const hit = frameAt(board, u.clientX, u.clientY, true);
+      const hit = frameAt(board, u.clientX, u.clientY);
       if (hit && hit.frame.id === downHit!.frame.id && canPlay(board, view.broken, hit.frame)) openPlay(session, hit.frame.id);
     };
     const cancel = (c: PointerEvent) => {
