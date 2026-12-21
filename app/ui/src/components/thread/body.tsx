@@ -211,7 +211,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       return <SubagentRow items={[item]} />;
     case "compaction":
       // Without a reported progress it draws as done (D71): nothing says it is still the live tail.
-      return <CompactionDivider progress={item.progress} />;
+      return <CompactionDivider id={item.turnId ? `${item.turnId}:${item.id}` : item.id} progress={item.progress} />;
     case "notice":
       if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
       if (item.reason === "blocked") {

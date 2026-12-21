@@ -82,13 +82,7 @@ export const FAILED_CAUSE = {
   timeout: "The agent’s servers took too long to answer, so this turn didn’t finish",
 };
 
-/** The agent shortening its context, by how far it got. */
-export const COMPACTION: Record<Exclude<Progress, "pending">, string> = {
-  running: "Optimizing context…",
-  done: "Context optimized",
-  failed: "Couldn’t optimize context · Nothing changed",
-  cancelled: "Couldn’t optimize context · Nothing changed",
-};
+export { COMPACTION, COMPACTION_TIP, compactionWords } from "./compaction";
 
 /** The new session's live status, from its row's mark [D204]. */
 export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";

@@ -9,7 +9,7 @@ import { heldKey, heldOf, liveOps, pushes, queueShown } from "../../../app/share
 import { turnState } from "../../../app/shared/session/turn";
 import { modelScope } from "../../../app/shared/session/model";
 import { sends } from "../../../app/shared/session/sent";
-import { COMPACTION } from "../../../app/shared/words";
+import { compactionWords } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
 import { sendOn, shownStream } from "../link";
@@ -58,6 +58,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   });
   const approvals = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.approvals : undefined));
   const questions = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.questions : undefined));
+  const compactKey = useSyncExternalStore(thread.subscribe, () => { const h = thread.get()?.id === id ? thread.get()?.session?.items.findLast((i) => i.kind === "compaction" && (i.progress === "running" || i.progress === "pending")) : undefined; return h ? (h.turnId ? `${h.turnId}:${h.id}` : h.id) : undefined; });
   const shellCmdsKey = useSyncExternalStore(thread.subscribe, () => {
     const runningIds = row?.queue?.running;
     if (!runningIds?.length) return "";
@@ -479,7 +480,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               {/* What's going on, over the footer, so the footer stays one row. */}
               <View style={st.notes}>
                 {shell ? null : model.notes}
-                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
+                {row?.optimizing ? <Shimmer style={st.status}>{compactionWords("running", compactKey)}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
               </View>
               <View style={st.footer}>
                 {shell ? <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text> : <>{plus}{model.pill}</>}
