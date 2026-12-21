@@ -119,6 +119,25 @@ impl Thread {
             .count()
     }
 
+    /// While its turn still runs (or after it settled early with a subagent still running), keep
+    /// its helper count true [D114, D118].
+    pub(super) fn count_helpers(&mut self, turn: &str) {
+        let at = self
+            .open
+            .as_ref()
+            .filter(|o| o.id == turn)
+            .map(|o| o.at)
+            .or_else(|| {
+                self.turns
+                    .iter()
+                    .rposition(|t| t["id"] == turn && t["helpers"].is_u64())
+            });
+        if let Some(at) = at {
+            self.turns[at]["helpers"] = self.helpers(turn).into();
+            self.changed_turns.insert(at);
+        }
+    }
+
     /// A block an ended wake left carries on for the next wake with no message between: its
     /// clock skips the idle gap, so it counts only the time its agent worked.
     pub(super) fn skip_idle(&mut self, o: &mut Open, ts: u64) {
@@ -126,5 +145,51 @@ impl Thread {
         o.started += ts.saturating_sub(ended);
         o.idle.push((ended, ts));
         self.turns[o.at]["startedAt"] = o.started.into();
+    }
+
+    /// Settles subagents started in `turn` when `turn` ends without finishing cleanly (graceful
+    /// Stop, limit, sign-in or failure), so none spin on or hold a stopped/failed block open.
+    pub(super) fn end_turn_children(&mut self, turn: &str, turn_at: usize, status: &str, ts: u64) {
+        let mut ended = vec![];
+        self.children.retain(|_, &mut at| {
+            let mine = self.items[at]["turnId"] == turn;
+            if mine {
+                ended.push(at);
+            }
+            !mine
+        });
+        if ended.is_empty() {
+            return;
+        }
+        for at in ended {
+            self.items[at]["progress"] = status.into();
+            self.items[at]["endedAt"] = ts.into();
+            super::subagents::settle(&mut self.items[at], status);
+            self.changed_items.insert(at);
+        }
+        self.turns[turn_at]["helpers"] = 0.into();
+        self.changed_turns.insert(turn_at);
+    }
+
+    /// Visible rows of intervening quiet/summary turns (e.g. a rebirth compaction divider) between
+    /// `from` and the rejoined rows move into `turn`, so the rejoined block stays contiguous and
+    /// never splits into two headers.
+    pub(super) fn rejoin_intervening(&mut self, from: usize, turn: &str) {
+        let hidden_turn = |tid: &str| {
+            self.turns
+                .iter()
+                .any(|t| t["id"] == tid && (t["quiet"] == true || t["summary"] == true))
+        };
+        for at in from..self.items.len() {
+            if self.items[at]["hidden"] == true {
+                continue;
+            }
+            let tid = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
+            if !tid.is_empty() && tid != turn && hidden_turn(&tid) {
+                self.items[at]["turnId"] = turn.into();
+                self.items[at].as_object_mut().map(|r| r.remove("after"));
+                self.changed_items.insert(at);
+            }
+        }
     }
 }

@@ -224,15 +224,18 @@ impl Thread {
                 folds.push(fold);
             }
         }
-        // "Stopped after" says how long it ran: its stop's line says it no more.
-        let stop_line = (folds.last())
-            .filter(|f| f["kind"] == "stopped")
-            .and_then(|_| {
-                (0..body.len())
-                    .rev()
-                    .find(|&i| vis[i] && kind(row(i)) == "line" && row(i)["ms"].is_u64())
-            })
+        // "Stopped after" says how long it ran: its stop's line says it no more; with no fold, leave out waited time.
+        let stop_line = (0..body.len())
+            .rev()
+            .find(|&i| vis[i] && kind(row(i)) == "line" && row(i)["ms"].is_u64())
             .map(|i| body[i]);
+        let stop_ms = match (folds.last().filter(|f| f["kind"] == "stopped"), settled) {
+            (Some(_), _) => Some(Value::Null),
+            (None, Some(("cancelled", ended))) if o.waited > 0 => {
+                Some(ended.saturating_sub(o.started).saturating_sub(o.waited).into())
+            }
+            _ => None,
+        };
         let turn = &mut self.turns[o.at];
         let mut changed = false;
         for (k, v) in fields {
@@ -249,8 +252,8 @@ impl Thread {
             self.items[at]["final"] = want.into();
             self.changed_items.insert(at);
         }
-        if let Some(at) = stop_line {
-            self.items[at]["ms"] = Value::Null;
+        if let (Some(at), Some(ms)) = (stop_line, stop_ms) {
+            self.items[at]["ms"] = ms;
             self.changed_items.insert(at);
         }
         let (Some(head), Some(tail), Some((_, ended))) = (folds.first(), folds.last(), settled)
@@ -308,8 +311,10 @@ impl Thread {
                 .filter(|&at| at >= o.quiet_at)
                 .filter(|at| self.items[*at]["hidden"] != true || o.quiet_hidden.contains(at))
                 .collect();
-            if !o.internal && span.iter().any(|&at| trigger(&self.items[at])) {
+            if !o.internal && o.quiet && span.iter().any(|&at| trigger(&self.items[at])) {
                 o.quiet = false;
+                // Showing a previously quiet turn settles any held block so only one block is live.
+                self.settle_held_all();
             }
             let mut moved = false;
             for &at in &span {

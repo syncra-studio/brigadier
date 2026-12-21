@@ -93,7 +93,7 @@ impl Thread {
             at,
             from: self.items.len(),
             started: ts,
-            input: false,
+            input: true,
             answer: None,
             group: None,
             groups: 0,
@@ -303,7 +303,7 @@ impl Thread {
         // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
         let silent = t.switch["silent"] == true && self.cutting.is_none();
         let rebirth = matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")) && !silent;
-        if let Some(at) = self.cutting.take_if(|_| !rebirth) {
+        if let Some(at) = self.cutting.take_if(|_| !rebirth && !t.quiet) {
             let picked = t.switch["fresh"] == true;
             self.items[at]["progress"] = if picked { "done" } else { "failed" }.into();
             self.changed_items.insert(at);
@@ -386,10 +386,6 @@ impl Thread {
         }
         // Brigadier's words carrying on a cut or stopped turn are no row: its steps flow on in that block [D124, D693].
         if (cut && wakes || resuming || resume) && t.origin == "system" {
-            // A Resume's own block folds its work as any turn does.
-            if let Some(o) = self.open.as_mut().filter(|_| resume) {
-                o.input = true;
-            }
             return;
         }
         // A message sent again in place of a failed attempt says so before it [D487, D492].
@@ -401,9 +397,6 @@ impl Thread {
         // turn's workblock instead of sitting outside it [D151]. A tab handed back wakes its agent
         // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
-            if let Some(o) = self.open.as_mut() {
-                o.input = true;
-            }
             self.result_row(rest, &t.id, ts);
         } else if t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
@@ -423,10 +416,6 @@ impl Thread {
                 }
             }
             self.add(row);
-        }
-        // A turn its agent woke for on its own folds its work too, from its first row.
-        if let Some(o) = self.open.as_mut() {
-            o.input = true;
         }
     }
 }
