@@ -366,9 +366,11 @@ fn borrowed_answer(
     if !json {
         let at =
             addr.unwrap_or_else(|| format!("Nothing of its own answers on port {} yet.", p.port));
-        let skipped = (!command.is_empty() && command != p.command)
-            .then(|| format!("\nYour command was not run; reusing {lead_id}'s running {name}."))
-            .unwrap_or_default();
+        let skipped = if !command.is_empty() && command != p.command {
+            format!("\nYour command was not run; reusing {lead_id}'s running {name}.")
+        } else {
+            String::new()
+        };
         v["text"] = format!(
             "{name}: your turn on {lead_id}'s preview. {at}\npid {}, `{}`\nlog: {}\ndata: {}\nowner: {lead_id} (run `brigadier preview {name} --release` when done, or it frees when your turn ends).{skipped}",
             p.pid,

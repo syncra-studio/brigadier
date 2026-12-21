@@ -236,15 +236,19 @@ impl Pool {
                 }
             }
         }
-        for idx in 0..self.total {
-            let Some(since) = self.unseen_since[idx] else {
+        for (in_slot, unseen) in in_fifo
+            .iter_mut()
+            .zip(self.unseen_since.iter_mut())
+            .take(self.total)
+        {
+            let Some(since) = *unseen else {
                 continue;
             };
             let idle_leak = wrapper_locked == 0 && since.elapsed() >= IDLE_LEAK_GRACE;
             let codegen_leak = waiters > 0 && since.elapsed() >= CODEGEN_LEAK_GRACE;
             if idle_leak || codegen_leak {
-                in_fifo[idx] = true;
-                self.unseen_since[idx] = None;
+                *in_slot = true;
+                *unseen = None;
             }
         }
         let still_active =

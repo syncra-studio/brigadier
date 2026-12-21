@@ -185,9 +185,11 @@ fn migrate_orchestrate(jobs: &mut Vec<Value>, groups: &[Value]) {
     jobs.insert(at, job);
 }
 
+type Pairs = Vec<(String, String)>;
+
 /// Historical shipped `(agent, model)` order for a legacy job (`web` or `drive`), returning
 /// `(ranked, by_adapter)`. Empty when no enabled provider lists a matching model.
-fn legacy_order(groups: &[Value], old_id: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+fn legacy_order(groups: &[Value], old_id: &str) -> (Pairs, Pairs) {
     if !matches!(old_id, WEB_ID | DRIVE_ID) {
         return (vec![], vec![]);
     }

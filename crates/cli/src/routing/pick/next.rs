@@ -95,13 +95,14 @@ pub(crate) fn next(
             .filter(|e| !(e["agent"] == backend.as_str() && e["model"] == now.as_str()))
             .map(|e| (e, false)),
     );
-    let mut blocked: Vec<(
+    type Blocked = (
         &'static dyn adapters::Adapter,
         String,
         Option<String>,
         Value,
         bool,
-    )> = vec![];
+    );
+    let mut blocked: Vec<Blocked> = vec![];
     for (e, same) in tries {
         let (a, id) = (str_of(&e, "agent"), str_of(&e, "model"));
         let Ok(m) = allowed(data, &groups, &rules, a, id) else {

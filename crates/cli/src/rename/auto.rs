@@ -208,9 +208,7 @@ fn parse(reply: &str) -> Option<String> {
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.starts_with("```"))?;
-    let mut t = line
-        .trim_start_matches(|c: char| matches!(c, '#' | '-' | '*' | '>' | ' '))
-        .trim();
+    let mut t = line.trim_start_matches(['#', '-', '*', '>', ' ']).trim();
     if let Some(rest) = t
         .strip_prefix("Title:")
         .or_else(|| t.strip_prefix("title:"))
@@ -218,7 +216,7 @@ fn parse(reply: &str) -> Option<String> {
         t = rest.trim();
     }
     let t = t
-        .trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '“' | '”' | '‘' | '’'))
+        .trim_matches(['"', '\'', '`', '“', '”', '‘', '’'])
         .trim()
         .trim_end_matches(['.', ',', ';', ':', '!', '?'])
         .trim();

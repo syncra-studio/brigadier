@@ -64,7 +64,11 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
             .collect();
         // The session-flags layer's key, its path under `C:\` on Windows (codex-rs
         // `synthetic_layer_path`). The veto's `test` is sh's, so no summary turn runs there.
-        let root = if cfg!(windows) { r"C:\<session-flags>\" } else { "/<session-flags>/" };
+        let root = if cfg!(windows) {
+            r"C:\<session-flags>\"
+        } else {
+            "/<session-flags>/"
+        };
         let key = format!("{root}config.toml:pre_tool_use:{at}:0");
         state.insert(key, json!({"trusted_hash": format!("sha256:{hash}")}));
         groups.push(json!({"matcher": "*", "hooks": hashed["hooks"]}));

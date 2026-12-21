@@ -295,7 +295,7 @@ impl Thread {
                 }
             }
             // A model of this agent picked mid-turn: live till the next turn draws a row [D241].
-            if let Some(at) = self.pick_row.take_if(|at| self.items[*at]["kind"] == "line") {
+            if let Some(at) = self.pick_row.take_if(|a| self.items[*a]["kind"] == "line") {
                 self.set_switching(Some(at));
             }
         }

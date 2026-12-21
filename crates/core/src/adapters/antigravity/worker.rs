@@ -1,7 +1,7 @@
 //! An Antigravity worker's fences and its own agy folder, which makes agy ask Brigadier first.
 
-use super::control::{account_flags, own};
 use super::super::cli_home;
+use super::control::{account_flags, own};
 use crate::Spec;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -54,7 +54,11 @@ fn worker_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<
     }
     let rules = &mut settings["permissions"];
     let mut ask: Vec<Value> = rules["ask"].as_array().cloned().unwrap_or_default();
-    ask.extend(fences.iter().map(|f| format!("write_file({})", f.display()).into()));
+    ask.extend(
+        fences
+            .iter()
+            .map(|f| format!("write_file({})", f.display()).into()),
+    );
     ask.push("command(*)".into());
     rules["ask"] = ask.into();
     rules.as_object_mut().map(|r| r.remove("allow"));
@@ -198,4 +202,3 @@ pub fn fences(dir: &Path) -> Vec<PathBuf> {
     all.map(|p| brigadier_frames::canonical(&p).unwrap_or(p))
         .collect()
 }
-

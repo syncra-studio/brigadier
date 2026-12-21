@@ -25,10 +25,11 @@ const WAIT: Duration = Duration::from_secs(10);
 /// Proposed: the most a read of them takes.
 const READ: Duration = Duration::from_secs(60);
 
+type Listed = (Vec<String>, Option<Instant>, bool);
+
 /// Each account's apps by its home (None the computer's login): as last read, when, and a read on
 /// its way.
-static LISTED: Mutex<BTreeMap<Option<PathBuf>, (Vec<String>, Option<Instant>, bool)>> =
-    Mutex::new(BTreeMap::new());
+static LISTED: Mutex<BTreeMap<Option<PathBuf>, Listed>> = Mutex::new(BTreeMap::new());
 
 struct Server {
     child: Child,
