@@ -20,7 +20,10 @@ pub(super) fn child(st: &mut State, method: &str, v: &mut Value) {
     if step && matches!(method, "item/started" | "item/completed") {
         // Its own subagent, a row under its row; its end carries what that one said.
         let item = &mut v["params"]["item"];
-        if item["type"] == "subAgentActivity" && item["kind"] != "started" {
+        if method == "item/completed"
+            && item["type"] == "subAgentActivity"
+            && item["kind"] != "started"
+        {
             let id = item["agentThreadId"].as_str().unwrap_or("");
             item["output"] = st.said.remove(id).unwrap_or_default().into();
         }
