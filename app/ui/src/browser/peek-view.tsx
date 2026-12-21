@@ -8,12 +8,13 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ChevronDown, ChevronUp, Expand, Spinner, Warning, X } from "../icons";
 import { errorText } from "../onboarding/api";
 import { closeSheets } from "../palette/places";
+import { stepHistory } from "../shell/history";
 import { HOME, driveTab, selectTab, setTabProfile, userTab } from "../shell/tab-store";
 import { keysOf, matches } from "../shortcuts";
 import { devOf } from "./dev";
 import { closeFind, findState } from "./find";
 import { type BrowserKey, browserKey } from "./keys";
-import { type BrowserBounds, focusPage, go, guestOf, setPageAwake } from "./layer";
+import { type BrowserBounds, focusPage, guestOf, setPageAwake } from "./layer";
 import { onHome } from "./links";
 import { browserPage, closeBrowserPage, openPage, useBrowserPage } from "./pages";
 import { type Peek, peek, peekHost } from "./peek";
@@ -107,15 +108,6 @@ function toTab(): void {
   });
 }
 
-function act(id: string, action: string): void {
-  try {
-    go(id, action);
-    focusPage(id);
-  } catch {
-    // The page is still coming, or just went.
-  }
-}
-
 const LAYERS = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-slot=popover-content]";
 /** A menu or popover over Peek has the keys: an open one, or a page's question while the keyboard is in it. */
 function covered(root: HTMLElement, target: Node | null): boolean {
@@ -172,8 +164,8 @@ window.addEventListener("keydown", (event) => {
   else if (matches(event, "switch-profile")) {
     const profile = allProfiles()[Number(event.code.slice(-1)) - 1];
     if (profile) switchPeekProfile(profile.id);
-  } else if (matches(event, "back")) act(id, "back");
-  else if (matches(event, "forward")) act(id, "forward");
+  } else if (matches(event, "back")) stepHistory(-1);
+  else if (matches(event, "forward")) stepHistory(1);
   else if (tab) tabRound(root, event.shiftKey);
   // A field's own ⌘← and ⌘→ move its caret.
   else if (key && !(field && (key === "back" || key === "forward"))) browserKeys.current?.(key);
@@ -187,7 +179,7 @@ window.brigadier?.onMenu((command) => {
   const now = peek.get();
   if (!now) return;
   if (command === "close-tab") setTimeout(close);
-  else if (command === "back" || command === "forward") act(now.id, command);
+  else if (command === "back" || command === "forward") stepHistory(command === "back" ? -1 : 1);
 });
 
 function isPeeks(guest: number): boolean {

@@ -33,10 +33,10 @@ export function NavigationCapsule({ disabled, canGoBack, canGoForward, loading, 
 }) {
   return (
     <div role="group" aria-label="Navigation" data-slot="browser-navigation" className="flex h-control-md shrink-0 items-center rounded-capsule bg-control p-0.5 ring-1 ring-glass-stroke ring-inset">
-      <TooltipIconButton tooltip="Back" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoBack} onClick={() => onAct("back")}>
+      <TooltipIconButton tooltip="Back" size="icon-md" className={NAV_BUTTON} disabled={!canGoBack} onClick={() => onAct("back")}>
         <ArrowLeft />
       </TooltipIconButton>
-      <TooltipIconButton tooltip="Forward" size="icon-md" className={NAV_BUTTON} disabled={disabled || !canGoForward} onClick={() => onAct("forward")}>
+      <TooltipIconButton tooltip="Forward" size="icon-md" className={NAV_BUTTON} disabled={!canGoForward} onClick={() => onAct("forward")}>
         <ArrowRight />
       </TooltipIconButton>
       <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />

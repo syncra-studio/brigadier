@@ -5,6 +5,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
 import { ArrowUpRight } from "../icons";
 import { run } from "../onboarding/api";
+import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { Path, PathBar } from "../shell/path-bar";
 import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
 import { browserAddress, shownAddress } from "./address";
@@ -77,6 +78,7 @@ type BrowserTabProps = { owner: string; tab: Tab; active: boolean; children?: Re
 export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: BrowserTabProps) {
   const id = tab.id;
   const page = useBrowserPage(id);
+  useHistory();
   const ownArea = useRef<HTMLDivElement>(null);
   const area = peek?.area ?? ownArea;
   const field = useRef<HTMLInputElement>(null);
@@ -186,7 +188,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     if (active && ready) syncZoom(id);
   }, [active, ready, id]);
 
-  const act = (action: NavAction | "back-unless-typing" | "forward-unless-typing" | "force-reload") => {
+  const act = (action: NavAction | "force-reload") => {
     userUsed(id);
     try {
       go(id, action);
@@ -219,9 +221,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       failed(error);
     }
   };
-  const print = () => {
-    printPage(id).catch(failed);
-  };
+  const print = () => void printPage(id).catch(failed);
 
   /** Does what `key` asks of this tab; false when it has nothing to do it on. */
   const onBrowserKey = useEffectEvent((key: BrowserKey): boolean => {
@@ -231,14 +231,10 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       field.current?.select();
       return true;
     }
+    if (key === "back" || key === "forward") return stepTabHistory(owner, id, key === "back" ? -1 : 1);
     if (!ready) return false;
     const find = findState(id);
     switch (key) {
-      case "back":
-      case "forward":
-        // The page has the keyboard: a field of the page keeps ⌘← and ⌘→ for its caret.
-        act(document.hasFocus() ? key : `${key}-unless-typing`);
-        return true;
       case "reload":
       case "force-reload":
         act(key);
@@ -340,12 +336,13 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
           start={
             <NavigationCapsule
               disabled={!made}
-              canGoBack={page?.canGoBack === true}
-              canGoForward={page?.canGoForward === true}
+              canGoBack={canTabBack(id, made && page.canGoBack === true)}
+              canGoForward={canTabForward(id, made && page.canGoForward === true)}
               loading={loading}
               onAct={(action) => {
-                act(action);
-                keyboardToPage();
+                if (action === "back" || action === "forward") {
+                  if (stepTabHistory(owner, id, action === "back" ? -1 : 1) && (action === "forward" || page?.canGoBack)) keyboardToPage();
+                } else (act(action), keyboardToPage());
               }}
             />
           }
