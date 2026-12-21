@@ -289,7 +289,13 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
         // user, an agent with no steer) holds it for the next pass; a dead host's turn doesn't.
         let alive = owner::state(data, &to) == core::fold::Owner::Alive;
         if let Some(t) = f.turn.as_ref().filter(|_| alive && steer) {
-            if queued || !(can && t.began && t.asks.is_empty()) {
+            if queued
+                || !(can
+                    && t.began
+                    && t.asks.is_empty()
+                    && !matches!(t.origin.as_str(), "summary" | "compact")
+                    && !core::rebirth::compacting(&f))
+            {
                 return held::hold(data, &to, &mut rec);
             }
             (rec.how, rec.turn, rec.state) =

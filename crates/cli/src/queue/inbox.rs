@@ -56,12 +56,35 @@ pub(super) fn steer(data: &Path, id: &str, q: &Queue, qid: &str) -> io::Result<O
     }))
 }
 
-/// Its agent's inbox keeps its own order: a row there doesn't move.
+/// Its agent's inbox keeps its own order: a row there or already handed doesn't move.
 pub(super) fn fixed(q: &Queue, qid: &str) -> io::Result<()> {
-    match q.items.iter().any(|i| i.id == qid && i.inbox) {
-        true => Err(io::Error::other(
+    match q.items.iter().find(|i| i.id == qid) {
+        Some(i) if i.inbox => Err(io::Error::other(
             "Waiting in the agent's own queue: it goes in its order.",
         )),
+        Some(i) if i.handed.is_some() => Err(io::Error::other("That message is already on its way.")),
+        _ => Ok(()),
+    }
+}
+
+/// First slot after every row already in the agent's inbox or handed to it.
+pub(super) fn floor(q: &Queue) -> usize {
+    q.items
+        .iter()
+        .rposition(|i| i.inbox || i.handed.is_some())
+        .map_or(0, |n| n + 1)
+}
+
+/// Rejects editing rows that belong to peers, queued commands, widgets, or non-inbox handed items.
+pub(super) fn editable(q: &Queue, qid: &str) -> io::Result<()> {
+    let blocked = q.items.iter().find(|i| i.id == qid).is_some_and(|i| {
+        i.origin.is_some()
+            || i.command.is_some()
+            || !i.parts["a2ui"].is_null()
+            || (i.handed.is_some() && !i.inbox)
+    });
+    match blocked {
+        true => Err(io::Error::other("That message can't be edited.")),
         false => Ok(()),
     }
 }
