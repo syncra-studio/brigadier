@@ -27,8 +27,8 @@ pub(super) fn short(s: &str, max: usize) -> String {
 }
 
 /// The user's newest words, `#n (clock[, answering your question]): "…"; files: …`, and after an
-/// answer, their newest message too: with its reference first and whether any names a file.
-pub(super) type Newest = (String, u64, String, Option<String>, bool);
+/// answer, their newest message too `(at, formatted)`: with its reference first and whether any names a file.
+pub(super) type Newest = (String, u64, String, Option<(String, String)>, bool);
 
 pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
     let folder = crate::message::sent(&spec.dir);
@@ -74,7 +74,8 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
             let ts = p.answered.get(&a.0).copied().unwrap_or(p.end);
             let (words, named) = quote(&a.0, ts, ", answering your question", &a.1, &[]);
             let named = named || message.as_ref().is_some_and(|m| m.1);
-            Some((a.0.clone(), ts, words, message.map(|m| m.0), named))
+            let msg = mine.zip(message).map(|(e, (m, _))| (e.at.clone(), m));
+            Some((a.0.clone(), ts, words, msg, named))
         }
         None => {
             let (words, named) = message?;
@@ -111,7 +112,9 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
             let id = &spec.id;
             return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
         }
-        let message = message.map_or(String::new(), |m| format!("; their newest message is {m}"));
+        let message = message
+            .filter(|(msg_at, _)| answered(p, msg_at).is_none())
+            .map_or(String::new(), |(_, m)| format!("; their newest message is {m}"));
         let open = if named {
             " Open each file before you answer."
         } else {
@@ -266,8 +269,11 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                 }
             }
         };
-        // What it found: its last message's first line, past the report's header.
-        let said = res.and_then(|x| x["text"].as_str()).unwrap_or("");
+        // What it found: its last message's first line, past the report's header; never a permission ask on a running worker.
+        let said = res
+            .filter(|x| !running && x["how"] != "asks")
+            .and_then(|x| x["text"].as_str())
+            .unwrap_or("");
         let said = said
             .split_once("Its words:\n")
             .or_else(|| said.split_once("Its last message:\n"))
@@ -293,7 +299,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     if let Some((_, _, words, message, _)) = &newest(spec, p) {
         let message = message
             .as_ref()
-            .map_or(String::new(), |m| format!(". Newest message: {m}"));
+            .map_or(String::new(), |(_, m)| format!(". Newest message: {m}"));
         out += &format!("- Newest from the user: {words}{message}\n");
     }
 

@@ -10,30 +10,41 @@ use serde_json::Value;
 /// How many reviews the board lists, newest first.
 const REVIEWS: usize = 8;
 
-/// The sections after the workers: the user's answers, reviews, open cards, you.
-pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
+/// The sections after the workers: the user's answers (when `with_answers`), reviews, open cards,
+/// and `You now` (using destination `to` and `model` when switching so state is true).
+pub(super) fn section(
+    spec: &Spec,
+    f: &Fold,
+    p: &Past,
+    to: Option<(&str, Option<&str>)>,
+    with_answers: bool,
+) -> String {
     let mut out = String::new();
     // The user's own answers to cards, with the question they answered, newest first.
-    let mine = (p.answers.iter().rev())
-        .filter(|a| a.2.is_empty())
-        .take(8)
-        .map(|(at, text, ..)| {
-            let asked = archive::answered(&spec.dir, at)
-                .map(|e| e.asked)
-                .unwrap_or_default();
-            let ts = p.answered.get(at).copied().unwrap_or(0);
-            let asked = match asked.trim() {
-                "" => String::new(),
-                a => format!("{} → ", one(a, 300)),
-            };
-            format!(
-                "- [{}] {}#{at}: {asked}the user answered: {}\n",
-                clock(ts, p.end),
-                spec.id,
-                one(text, 300)
-            )
-        })
-        .collect::<String>();
+    let mine = if with_answers {
+        (p.answers.iter().rev())
+            .filter(|a| a.2.is_empty())
+            .take(8)
+            .map(|(at, text, ..)| {
+                let asked = archive::answered(&spec.dir, at)
+                    .map(|e| e.asked)
+                    .unwrap_or_default();
+                let ts = p.answered.get(at).copied().unwrap_or(0);
+                let asked = match asked.trim() {
+                    "" => String::new(),
+                    a => format!("{} → ", one(a, 300)),
+                };
+                format!(
+                    "- [{}] {}#{at}: {asked}the user answered: {}\n",
+                    clock(ts, p.end),
+                    spec.id,
+                    one(text, 300)
+                )
+            })
+            .collect::<String>()
+    } else {
+        String::new()
+    };
     if !mine.is_empty() {
         out += &format!(
             "\n## The user's answers to your cards, newest first (the user's own choices; a later word of theirs wins)\n{mine}"
@@ -76,6 +87,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
                 "glancing" => "deciding whether it needs a review".into(),
                 "done" if !line.is_empty() => one(&line, 300),
                 "done" => format!("reviewed: {}", r["verdict"].as_str().unwrap_or("no verdict")),
+                "" => return None,
                 s => format!("not reviewed ({s})"),
             };
             Some(format!("- {wid} ({}): {how}{read}\n", one(title, 30)))
@@ -110,9 +122,18 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
             n => format!("{n}{q}"),
         }
     );
-    let model = (f.models.get(&f.backend).or(spec.model.as_ref())).map_or("", String::as_str);
-    let effort = (f.efforts.get(&f.backend)).map_or(String::new(), |e| format!(", effort {e}"));
-    out += &format!("- You run on {} {model}{effort}\n", f.backend);
+    let backend = to
+        .map(|(b, _)| b)
+        .filter(|b| !b.is_empty())
+        .unwrap_or(crate::rebirth::backend(spec, f));
+    let model = to
+        .and_then(|(_, m)| m)
+        .or_else(|| f.models.get(backend).map(String::as_str))
+        .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten())
+        .unwrap_or("");
+    let effort = (f.efforts.get(backend)).map_or(String::new(), |e| format!(", effort {e}"));
+    let on = format!("{backend} {model}").trim().to_string();
+    out += &format!("- You run on {on}{effort}\n");
     // A subagent can outlive its turn, whose calls are gone: then only its id is known.
     let subs: Vec<String> = (f.agents.iter())
         .map(

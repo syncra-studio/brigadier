@@ -65,8 +65,74 @@ fn peer_body(who: &str, text: &str) -> String {
     }
 }
 
+/// Compact output summary for a skeleton receipt: drops the redundant `whole output: brigadier
+/// read ...` pointer (since `[ref: ...]` is already at the end of the line) and truncated tails.
+fn brief_out(out: &str) -> String {
+    let o = clean(out);
+    if o.is_empty() {
+        return o;
+    }
+    if let Some((size, _)) = o.split_once("; whole output:") {
+        let size = size.strip_prefix("returned ").unwrap_or(size).trim();
+        return format!(" ({size})");
+    }
+    format!(" -> {}", head(&o, 160))
+}
+
+/// Whether a tool step should stay explicit rather than collapsing into a read/shell summary.
+fn keep_step(e: &Entry, outcome: Option<&str>) -> bool {
+    if e.from != "tool" || !e.files.is_empty() || outcome.is_some_and(|h| h != "done") {
+        return true;
+    }
+    let first = e.text.lines().next().unwrap_or("");
+    let low = first.to_lowercase();
+    IMAGES.iter().any(|x| low.contains(x))
+        || first.contains("brigadier check")
+        || first.contains("brigadier start")
+        || first.contains("brigadier send")
+}
+
+/// Flushes a contiguous run of tool entries, collapsing runs of 3+ older routine read/shell steps
+/// into one line while preserving edits, failures, images, key commands, and the newest 4 steps.
+fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &Entry)>) {
+    if buf.is_empty() {
+        return;
+    }
+    let tail_from = buf.len().saturating_sub(4);
+    let mut skipped: Vec<&Entry> = vec![];
+    let emit_skipped = |cur: &mut String, skipped: &mut Vec<&Entry>| {
+        if skipped.len() >= 3 {
+            let (first, last) = (&skipped[0].at, &skipped[skipped.len() - 1].at);
+            *cur += &format!(
+                "- (... {} earlier read/shell steps; full: `brigadier read {}#{first} --to {last}`)\n",
+                skipped.len(),
+                spec.id
+            );
+        } else {
+            for e in skipped.iter() {
+                *cur += &receipt(spec, e);
+            }
+        }
+        skipped.clear();
+    };
+    for (i, &(orig, e)) in buf.iter().enumerate() {
+        let outcome = p.outcomes.get(&orig).map(|(h, _)| *h);
+        let next_err = buf
+            .get(i + 1)
+            .is_some_and(|(_, n)| matches!(n.from, "error" | "cut" | "stopped" | "led"));
+        if i >= tail_from || next_err || keep_step(e, outcome) {
+            emit_skipped(cur, &mut skipped);
+            *cur += &receipt(spec, e);
+        } else {
+            skipped.push(e);
+        }
+    }
+    emit_skipped(cur, &mut skipped);
+    buf.clear();
+}
+
 /// One-line deterministic receipt for a tool step: what it ran, the files it changed, and its
-/// output's size or end with the reference that opens it whole; a step that didn't finish says how.
+/// compact output size with one reference that opens it whole; a step that didn't finish says how.
 fn receipt(spec: &Spec, e: &Entry) -> String {
     let (id, cwd) = (spec.id.as_str(), spec.cwd.as_str());
     let first = rel(cwd, e.text.lines().next().unwrap_or(""));
@@ -76,10 +142,7 @@ fn receipt(spec: &Spec, e: &Entry) -> String {
     } else {
         format!(" (changed {})", files.join(", "))
     };
-    let out = match clean(&e.out) {
-        o if o.is_empty() => o,
-        o => format!(" -> {}", head(&o, 240)),
-    };
+    let out = brief_out(&e.out);
     let status = match e.from {
         "error" => "failed",
         "cut" => "cut off by Brigadier",
@@ -196,6 +259,7 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
     };
     let (mut out, mut turn, mut on, mut lane) = (vec![], 0, 0, "");
     let (mut cur, mut facts, mut user) = (String::new(), Facts::default(), false);
+    let mut tools: Vec<(usize, &Entry)> = vec![];
     let flush = |out: &mut Vec<TurnBlock>, turn, cur: &mut String, facts: Facts, user| {
         if !cur.is_empty() {
             let fact = facts.line(id, turn);
@@ -208,8 +272,16 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             });
         }
     };
-    for e in p.entries.iter().filter(|e| e.from != "summary") {
+    let entries: Vec<(usize, &Entry)> = p
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.from != "summary")
+        .collect();
+    let last_idx = entries.len().saturating_sub(1);
+    for (idx, &(orig, e)) in entries.iter().enumerate() {
         if matches!(e.from, "user" | "peer" | "worker") || turn == 0 {
+            flush_tools(spec, p, &mut cur, &mut tools);
             flush(&mut out, turn, &mut cur, std::mem::take(&mut facts), user);
             turn += 1;
             lane = "";
@@ -217,6 +289,7 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
         }
         let k = stretch(&e.at);
         if k != on {
+            flush_tools(spec, p, &mut cur, &mut tools);
             cur += &format!("\n--- Stretch {k} ---\n");
             on = k;
         }
@@ -227,6 +300,9 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             "worker" => "Worker",
             _ => "Tools",
         };
+        if now != "Tools" {
+            flush_tools(spec, p, &mut cur, &mut tools);
+        }
         if now != lane || now != "Tools" {
             cur += &format!("[Turn {turn} | {now}]\n");
             lane = now;
@@ -246,17 +322,23 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             "agent" => facts.said(e),
             _ => facts.cut = facts.said.len(),
         }
-        cur += &match e.from {
-            "user" | "peer" => format!("{}\n", clip(id, e, &text, user_max)),
-            "agent" => format!("{}\n", clip(id, e, &text, agent_max)),
-            "worker" => format!(
-                "{} [ref: `brigadier read {}`]\n",
-                clip(id, e, &text, worker_max),
-                e.who
-            ),
-            _ => receipt(spec, e),
+        match e.from {
+            "user" | "peer" => cur += &format!("{}\n", clip(id, e, &text, user_max)),
+            "agent" => cur += &format!("{}\n", clip(id, e, &text, agent_max)),
+            "worker" => {
+                // Older worker permission-ask boilerplate crowds out real turns: keep only the ask.
+                let body = if idx < last_idx && text.contains("asks for permission") {
+                    let core = text.split("\nJudge it yourself").next().unwrap_or(&text);
+                    clip(id, e, core, 400)
+                } else {
+                    clip(id, e, &text, worker_max)
+                };
+                cur += &format!("{body} [ref: `brigadier read {}`]\n", e.who);
+            }
+            _ => tools.push((orig, e)),
         };
     }
+    flush_tools(spec, p, &mut cur, &mut tools);
     flush(&mut out, turn, &mut cur, facts, user);
     out
 }
