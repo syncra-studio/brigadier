@@ -13,25 +13,30 @@ type Does = {
   dismiss: (row: Row) => void;
 };
 type Item = { row: Row; from?: Entry; entry: Entry };
+/** What a card says of its model: it's ahead, it can't be used, or it stayed on after a rule that moved the job went. */
+const SAYS = { ahead: "is now rated clearly higher.", gone: "can't be used any more.", moved: "is in use now." };
+type Kind = keyof typeof SAYS;
 
 /** What just happened, said once: an account out of use, or a better model and the jobs it touches. */
 export function News({ rows, table, groups, does }: { rows: Row[]; table: Routing; groups: ModelGroup[]; does: Does }) {
   const rowOf = (id: string) => rows.find((row) => row.job.id === id);
   // One card for each model that is now ahead, and for each that left.
-  const cards = new Map<string, { about: Entry; gone: boolean; items: Item[] }>();
-  const tell = (about: Entry, gone: boolean, item: Item) => {
-    const key = `${gone} ${keyOf(about)}`;
-    cards.set(key, { about, gone, items: [...(cards.get(key)?.items ?? []), item] });
+  const cards = new Map<string, { about: Entry; kind: Kind; items: Item[] }>();
+  const tell = (about: Entry, kind: Kind, item: Item) => {
+    const key = `${kind} ${keyOf(about)}`;
+    cards.set(key, { about, kind, items: [...(cards.get(key)?.items ?? []), item] });
   };
   for (const { job, from, to } of table.news.moved) {
     const row = rowOf(job);
     if (!row || row.shown.yours) continue;
     const gone = isGone(groups, table.rules, from);
-    tell(gone ? from : to, gone, { row, from, entry: to });
+    const points = (entry: Entry) => row.shown.states[keyOf(entry)]?.points;
+    const [old, now] = [points(from), points(to)];
+    tell(gone ? from : to, gone ? "gone" : old != null && now != null && now <= old ? "moved" : "ahead", { row, from, entry: to });
   }
   for (const { job, entry } of table.news.offers) {
     const row = rowOf(job);
-    if (row?.shown.yours && row.shown.entries[0]) tell(entry, false, { row, entry });
+    if (row?.shown.yours && row.job.entries[0]) tell(entry, "ahead", { row, entry });
   }
   return (
     <>
@@ -41,13 +46,14 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
           {line}
         </p>
       ))}
-      {[...cards].map(([key, { about, gone, items }]) => {
+      {[...cards].map(([key, { about, kind, items }]) => {
+        const gone = kind === "gone";
         const name = nameOf(groups, about);
         return (
           <div key={key} role="status" data-slot="routing-news" className="flex flex-col gap-3 rounded-settings bg-fill-subtle p-4">
             <p className="flex items-center gap-3 text-label font-medium">
               <ProviderMark mark={markOf(groups, about)} className="size-5" />
-              {gone ? `${name} can't be used any more.` : `${name} is now rated clearly higher.`}
+              {name} {SAYS[kind]}
             </p>
             {items.map(({ row, from, entry }) =>
               from ? (
@@ -62,7 +68,7 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
                   </Button>
                 </Line>
               ) : (
-                <Line key={row.job.id} text={`${row.job.name} is your order, so it stays with ${nameOf(groups, row.shown.entries[0]!)}.`}>
+                <Line key={row.job.id} text={`${row.job.name} is your order, so it stays with ${nameOf(groups, row.job.entries[0]!)}.`}>
                   <Button variant="soft" size="xs" aria-label={`Use ${name} for ${row.job.name}`} onClick={() => does.take(row, entry)}>
                     Use {name}
                   </Button>

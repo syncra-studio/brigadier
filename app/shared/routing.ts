@@ -5,7 +5,7 @@ import { effortLabel } from "./session/composer";
 export type Entry = { agent: string; model: string; effort: string | null };
 
 /**
- * A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries now, in order [D383, D387].
+ * A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries now, in order [D383, D387]; none where it can use none.
  * `mode`: Brigadier's pick or the user's own order; `own`: the user's order, kept whole while Brigadier picks (it may hold
  * models `entries` leaves out); `on`: what people's votes on it judge ("code"), null where nobody votes on such work.
  */

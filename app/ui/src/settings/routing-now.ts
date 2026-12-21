@@ -54,9 +54,7 @@ export function rowsOf(table: Routing, settled: Routing, groups: ModelGroup[]): 
     const was = settled.jobs.find((each) => each.id === job.id);
     // By its name there: `now` is keyed by name, and this change may be renaming it.
     const said = was && settled.now?.[was.name];
-    const states: Record<string, NowEntry> = { ...said?.entries };
-    // Rust leaves out what an agent stopped listing; the user's order keeps it.
-    if (yours && table === settled) for (const entry of entries) states[keyOf(entry)] ??= { text: "Its agent doesn't list it now", off: true, points: null };
+    const states = said?.entries ?? {};
     const isReview = job.id === REVIEW_ID;
     const off = isReview && !table.review;
     const fits = entries.filter((entry) => !isReview || entry.agent !== coder?.agent);
@@ -68,8 +66,11 @@ export function rowsOf(table: Routing, settled: Routing, groups: ModelGroup[]): 
     const until = untilOf(full ? states[keyOf(full)] : undefined);
     const stuck = (): string => {
       if (!entries.length) {
-        const draws = groups.some((group) => !group.unavailable && group.models.some((model) => model.draws));
-        return job.id === IMAGES_ID && !draws ? "None of your agents makes images." : "This job has no model yet.";
+        if (yours) return "This job has no model yet.";
+        // Brigadier found none: every one there is is barred, or none can do it.
+        const could = groups.flatMap((group) => (group.unavailable ? [] : group.models.filter((model) => job.id !== IMAGES_ID || model.draws).map((model) => ({ agent: group.provider, model: model.id }))));
+        if (job.id === IMAGES_ID && !could.length) return "None of your agents makes images.";
+        return could.every((entry) => barred(table.rules, entry)) ? "Your rules leave out every model it could use." : "None of your models can do this job now.";
       }
       if (full) return `${nameOf(groups, full)} is out ${until}, and ${fits.length > 1 ? "no other model here can run." : "this job has no other model."}`;
       if (coder && entries.some((entry) => !states[keyOf(entry)]?.off)) return `Review needs a model from another company than ${nameOf(groups, coder)}.`;
