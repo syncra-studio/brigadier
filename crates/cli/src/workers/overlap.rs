@@ -3,7 +3,8 @@
 //! too, each path under its repo's name. Read by its row, refreshed off the index's thread at most
 //! every 10 s, and written only when it changed, which redraws the row, and each sibling's (a
 //! worker of the same lead) whose overlaps with it changed. Its row's overlaps are the files a
-//! sibling touches too, over both whole lists; the row shows at most `MOST` of each.
+//! sibling touches too, over both whole lists; the row shows at most `MOST` of each. A look that
+//! finds a file new to a pair tells their lead and both of them, once per pair and file (`tell`).
 
 use super::{Link, read_json, records, write_json};
 use brigadier_core as core;
@@ -19,6 +20,10 @@ const FILE: &str = "files.json";
 const TTL: Duration = Duration::from_secs(10);
 /// The most files, and overlaps, one worker's row lists.
 const MOST: usize = 200;
+/// In its lead's folder: the files each pair of its workers was told of.
+const TOLD: &str = "overlaps.json";
+/// The most files one message lists, and lines one file.
+const SAID: usize = 5;
 
 /// What a worker's branch holds now.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
@@ -131,10 +136,9 @@ fn refresh(data: &Path, wid: &str) {
     std::thread::spawn(move || {
         let path = core::session_dir(&data, &wid).join(FILE);
         let was = read_json::<Touched>(&path);
-        if let Some(t) = now(&data, &wid)
-            && was.as_ref() != Some(&t)
-        {
-            let _ = write_json(&path, &t);
+        let new = now(&data, &wid).filter(|t| was.as_ref() != Some(t));
+        if let Some(t) = &new {
+            let _ = write_json(&path, t);
             redraw(
                 &data,
                 &wid,
@@ -142,11 +146,130 @@ fn refresh(data: &Path, wid: &str) {
                 &t.files,
             );
         }
-        let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
-        looked
+        (LOOKED.lock().unwrap_or_else(|e| e.into_inner()))
             .get_or_insert_with(HashMap::new)
-            .insert(wid, (Instant::now(), false));
+            .insert(wid.clone(), (Instant::now(), false));
+        if let Some(t) = new {
+            tell(&data, &wid, &t.files);
+        }
     });
+}
+
+/// Tells worker `wid`'s lead, and it and each live sibling that touches one of `files` too, once
+/// per pair and file: the lead as a worker's note reaches it, each worker in the turn it runs,
+/// else with its next input, so a finished or paused one isn't woken.
+fn tell(data: &Path, wid: &str, files: &[String]) {
+    static TELLING: Mutex<()> = Mutex::new(());
+    let Some(l) = super::link(data, wid) else {
+        return;
+    };
+    for (other, theirs) in family(data, &l.parent).iter().filter(|(w, _)| w != wid) {
+        let both: Vec<&String> = files.iter().filter(|f| theirs.contains(*f)).collect();
+        if both.is_empty() {
+            continue;
+        }
+        let Some(o) = super::link(data, other) else {
+            continue;
+        };
+        let one = TELLING.lock().unwrap_or_else(|e| e.into_inner());
+        let path = core::session_dir(data, &l.parent).join(TOLD);
+        let mut told: BTreeMap<String, BTreeSet<String>> = read_json(&path).unwrap_or_default();
+        let pair = format!("{}.{}", wid.min(other), wid.max(other));
+        let said = told.entry(pair).or_default();
+        // Its place in what the pair was told: a crash before it's kept can't say it twice.
+        let nth = said.len();
+        let new: Vec<&String> = both.into_iter().filter(|f| !said.contains(*f)).collect();
+        if new.is_empty() {
+            continue;
+        }
+        said.extend(new.iter().map(|f| f.to_string()));
+        let at: Vec<(String, String)> = (new.iter().take(SAID))
+            .map(|f| (lines(data, wid, f), lines(data, other, f)))
+            .collect();
+        let list = |row: &dyn Fn(&(String, String)) -> String| {
+            let mut out: String = at.iter().map(|a| format!("\n- {}", row(a))).collect();
+            if new.len() > SAID {
+                out += &format!("\n- and {} more", new.len() - SAID);
+            }
+            out
+        };
+        let text = format!(
+            "Workers {} ({wid}) and {} ({other}) both changed the same files, so their branches may conflict:{}\nBrigadier tells both. Step in only if one should leave a file to the other: `brigadier send <id> \"…\"`.\n\nOnly you see this, never the user. It waits for no reply: go on with what you were doing.",
+            l.title,
+            o.title,
+            list(&|(mine, its)| format!("{mine} in {wid}, {its} in {other}")),
+        );
+        let key = format!("overlap-{}-{nth}", wid.min(other));
+        let kept = super::asks::write(data, &l, wid.max(other), (&key, "", "written"), text, "")
+            .and_then(|()| write_json(&path, &told));
+        drop(one);
+        if let Err(e) = kept {
+            eprintln!("brigadierd: telling {} of an overlap: {e}", l.parent);
+            continue;
+        }
+        let word = |to: &str, from: &str, title: &str, rows: String| {
+            let text = format!(
+                "[Worker {title} ({from}), of the same lead, changed files you changed too:{rows}\nKeep your edits there to what your task needs. If you both need the same lines, agree on who changes them: `brigadier send {from} \"…\"`. Your lead knows. This needs no reply: go on with your task.]"
+            );
+            let key = format!("overlap-{from}-{nth}");
+            let runs =
+                core::fold(&core::session_dir(data, to), true).is_ok_and(|f| f.fold.turn.is_some());
+            if runs {
+                crate::control::tell(data, to, &key, &text, false);
+            } else if let Err(e) = super::result::told::notice(data, to, from, &key, &text) {
+                eprintln!("brigadierd: telling {to} of an overlap: {e}");
+            }
+        };
+        let rows = list(&|(mine, its)| format!("yours {mine}, theirs {its}"));
+        word(wid, other, &o.title, rows);
+        let rows = list(&|(mine, its)| format!("yours {its}, theirs {mine}"));
+        word(other, wid, &l.title, rows);
+    }
+}
+
+/// `file` with the lines where worker `wid` changed it, in its own copy: "src/a.rs:12,40".
+fn lines(data: &Path, wid: &str, file: &str) -> String {
+    let dir = core::session_dir(data, wid);
+    let claimed = core::folder::claims(&dir).into_iter().find_map(|(n, rec)| {
+        let path = file.strip_prefix(&format!("{n}/"))?;
+        let cwd = core::worktrees::folder(&rec)?.display().to_string();
+        Some((cwd, core::worktrees::lands(&rec).ok()??, path))
+    });
+    let own = || {
+        Some((
+            core::load(data, wid).ok()?.cwd,
+            core::worktrees::lands(&dir).ok()??,
+            file,
+        ))
+    };
+    let diff = claimed.or_else(own).and_then(|(cwd, l, path)| {
+        let from = super::git(&cwd, &["merge-base", &l.base, "HEAD"]).unwrap_or(l.base_commit);
+        let path = format!(":(top,literal){path}");
+        let args = [
+            "diff",
+            "-U0",
+            "--no-ext-diff",
+            "--no-color",
+            &from,
+            "--",
+            &path,
+        ];
+        super::git(&cwd, &args)
+    });
+    let mut at: Vec<String> = (diff.unwrap_or_default().lines())
+        .filter_map(|l| l.strip_prefix("@@ ")?.split(' ').nth(1)?.strip_prefix('+'))
+        .filter_map(|l| l.split(',').next()?.parse::<u64>().ok())
+        .map(|n| n.max(1).to_string())
+        .take(SAID + 1)
+        .collect();
+    if at.len() > SAID {
+        at[SAID] = "…".into();
+    }
+    // A new file git doesn't track yet has no diff: all of it is its own.
+    if at.is_empty() {
+        at.push("1".into());
+    }
+    format!("{file}:{}", at.join(","))
 }
 
 /// A worker's row facts of its branch: branch, base, commits, dirty, merge, mergeNote, files and

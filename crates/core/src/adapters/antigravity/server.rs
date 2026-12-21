@@ -46,6 +46,8 @@ pub(super) struct State {
     pub(super) nonce: String,
     session_id: String,
     pub(super) session_dir: PathBuf,
+    /// A worker's folders its own agy settings ask about, its own worktree among them.
+    pub(super) fences: Vec<PathBuf>,
     pub(super) level: String,
     model: String,
     effort: String,
@@ -107,6 +109,18 @@ pub(super) struct State {
 pub(super) type Shared = Arc<Mutex<State>>;
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    if args.get(1).map(String::as_str) == Some("--setup-error") {
+        let err = args
+            .get(2)
+            .cloned()
+            .unwrap_or_else(|| "Antigravity worker setup failed".into());
+        if let Some(Ok(line)) = io::stdin().lock().lines().next()
+            && let Ok(c) = serde_json::from_str::<Value>(&line)
+        {
+            reply(c["id"].as_str().unwrap_or(""), Some(err.clone()), None);
+        }
+        return Err(err);
+    }
     let exe = args
         .first()
         .ok_or("usage: brigadier helper antigravity <agy>")?;
@@ -117,9 +131,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Antigravity didn't start: {e}"))?;
-    let agy = Agy(child.id() as i32);
+    let _agy = Agy(child.id() as i32);
     #[cfg(unix)]
-    on_stop(agy.0);
+    on_stop(_agy.0);
     let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let state: Shared = Arc::new(Mutex::new(State {
         server: child.stdin.take().ok_or("no stdin")?,
@@ -128,6 +142,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         nonce: crate::adapters::uuid()[..8].into(),
         session_id: String::new(),
         session_dir: PathBuf::new(),
+        fences: vec![],
         level: "ask".into(),
         model: String::new(),
         effort: String::new(),

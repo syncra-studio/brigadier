@@ -119,6 +119,18 @@ pub(super) fn sessions(
             more.into_iter().flatten().collect::<String>()
         );
     }
+    let budget = core::agent::budget::status();
+    if let Some(b) = budget
+        && (b.out > 0 || b.waiting > 0 || b.checks > 0)
+    {
+        head += &format!(
+            "Builds: {} of {} cores handed out, {} waiting, {} waiting for a free core\n",
+            b.out,
+            b.total,
+            n(b.waiting, "compile"),
+            n(b.checks, "check"),
+        );
+    }
     // A review of your own work or plan, which has no worker row to go under [D48].
     let mut own: Vec<String> = (reviewers.iter())
         .filter_map(|(rid, at)| {
@@ -168,7 +180,8 @@ pub(super) fn sessions(
             _ => format!("… {more} more not listed\n"),
         };
     }
-    json!({"ok": true, "you": you, "workers": counts, "reviews": own, "sessions": list, "more": more, "text": text})
+    let budget = budget.map(|b| json!({"out": b.out, "total": b.total, "waiting": b.waiting}));
+    json!({"ok": true, "you": you, "workers": counts, "budget": budget, "reviews": own, "sessions": list, "more": more, "text": text})
 }
 
 /// One session's line, and under your worker's the model it ran on, why, and its review.

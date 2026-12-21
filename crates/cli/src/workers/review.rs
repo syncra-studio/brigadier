@@ -38,6 +38,8 @@ pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
 pub(crate) use line::{live as live_line, now as review_now};
 pub(crate) use plan::{plan_gone, plan_held};
+use stale::fix_turns;
+pub(crate) use stale::is_fix;
 pub(crate) use task::{elsewhere, plan};
 
 use super::{Link, git, link, records, refuse, result, write_json};
@@ -79,16 +81,25 @@ pub(crate) struct Plan {
     pub mark: Value,
 }
 
+/// Whether `turn` is `recorded` or a limit-switch / rebirth carry-on of it.
+pub(super) fn same_turn(f: &Fold, recorded: Option<&str>, turn: &str) -> bool {
+    recorded.is_some_and(|r| r == turn || stale::carried(f, r) == turn)
+}
+
 /// Whether the turn a worker's limit cut, `f`'s last, was its review's fix turn, reported already:
 /// it isn't carried on, a message sent since goes next [D3026].
 pub(crate) fn fix_ended(l: &Link, f: &brigadier_core::fold::Fold) -> bool {
-    let cut = f.last.as_ref().and_then(|t| t["cid"].as_str());
-    l.review["state"] == "done" && cut.is_some_and(|c| l.review["fix"] == c)
+    let cut = f
+        .last
+        .as_ref()
+        .and_then(|t| t[if t["origin"] == "agent" { "of" } else { "cid" }].as_str());
+    l.review["state"] == "done" && cut.is_some_and(|c| is_fix(&l.review, f, c))
 }
 
-/// Whether a worker at its limit moves within its job: a reviewer and a fix turn end there [D3026].
+/// Whether a worker at its limit moves within its job: a reviewer ends there so the next eligible
+/// independent reviewer runs; an author fixing review findings carries on [D3026].
 pub(crate) fn moves(l: &Link) -> bool {
-    l.review["of"].is_null() && l.review["state"] != "sent"
+    l.review["of"].is_null()
 }
 
 /// After a review is reserved as `rid`: the edits outside its folder, as its reviewer was given
@@ -209,13 +220,13 @@ pub(super) fn holds(
         Some("done" | "off")
             if r["early"] == true
                 && how == "finished"
-                && (r["turn"] == turn || r["fix"] == turn) =>
+                && (same_turn(f, r["turn"].as_str(), turn) || is_fix(&r, f, turn)) =>
         {
             ask::follow(data, l, wid, turn, how, f)
         }
         // A job of its own that ended: its first commits, or new ones since its last decision. Its
         // review's own fix turn never starts one.
-        None | Some("done" | "off" | "skipped") if on && again(l, &r, turn) => {
+        None | Some("done" | "off" | "skipped") if on && again(l, &r, turn, f) => {
             ask::begin(data, l, wid, turn, how, f, None)
         }
         // Its reviewer's result is written with its next step, under this lock: none yet, it still
@@ -371,13 +382,13 @@ pub(super) fn close_sent(
     f: &Fold,
 ) -> Option<&'static str> {
     let r = l.review.clone();
-    let fix = r["fix"].as_str().unwrap_or(turn);
-    let mut said = line::said_in(data, wid, fix).unwrap_or_default();
-    if fix != turn || said.is_empty() {
-        said = format!(
-            "{said}\n{}",
-            last_of_turn(data, wid, turn).unwrap_or_default()
-        );
+    let mut turns = fix_turns(&r, f);
+    if !turns.iter().any(|t| t == turn) {
+        turns.push(turn.into());
+    }
+    let mut said = line::said_in(data, wid, &turns).unwrap_or_default();
+    if said.is_empty() {
+        said = last_of_turn(data, wid, turn).unwrap_or_default();
     }
     let mut job = link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));
     let list = (job.as_ref())
@@ -443,10 +454,10 @@ pub(crate) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
     stale::release_stop(data, top, wid, ended);
 }
 
-/// The job turn a review held, when `turn` is its fix turn and the review is done.
-pub(super) fn held<'a>(l: &'a Link, turn: &str) -> Option<&'a str> {
+/// The job turn a review held, when `turn` is its fix turn (or a carry-on of it) and the review is done.
+pub(super) fn held<'a>(l: &'a Link, turn: &str, f: &Fold) -> Option<&'a str> {
     let r = &l.review;
-    (r["turn"].as_str()).filter(|_| r["fix"] == turn && r["state"] == "done")
+    (r["turn"].as_str()).filter(|_| is_fix(r, f, turn) && r["state"] == "done")
 }
 
 /// What a reviewed worker's result says of its review, onto `text`: its one status line, the full
@@ -462,14 +473,15 @@ pub(super) fn said(
     text: &mut String,
 ) -> Option<String> {
     let r = &l.review;
-    // Only the result of the job it decided, or of its fix turn: never a later job's.
-    let line = (r["line"].as_str()).filter(|_| r["turn"] == turn || r["fix"] == turn)?;
+    // Only the result of the job it decided, or of its fix turn (carried too): never a later job's.
+    let line = (r["line"].as_str())
+        .filter(|_| same_turn(f, r["turn"].as_str(), turn) || is_fix(r, f, turn))?;
     // The early review's before it, when what came after was reviewed too [D48].
     if let Some(e) = r["earlier"].as_str() {
         *text += &format!("{e}.\n");
     }
     *text += &format!("{line}.\n");
-    let job = held(l, turn)?;
+    let job = held(l, turn, f)?;
     let end = f.end(job).map_or(0, |e| e.at);
     // Asks and UI-only notes aren't results: never a sign the job's was replaced.
     let stale = (result::all(data, &l.parent).iter()).any(|(_, x)| {

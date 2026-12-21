@@ -90,9 +90,12 @@ struct Open {
     joins: Option<(u64, String, String)>,
     /// The reply row's text through its `show_draft` card, that the words being written follow.
     after: Option<String>,
-    /// It replied, asked or showed a mockup: a worker's result no longer carries it on.
+    /// It replied, asked or showed a mockup: its agent waking on its own no longer carries it on.
     #[serde(default)]
     spoke: bool,
+    /// It dispatched work or received a result since the last user message. Results carry it on.
+    #[serde(default)]
+    woken: bool,
 }
 
 impl Open {
@@ -137,6 +140,8 @@ pub struct Thread {
     held: HashMap<String, (Open, Value)>,
     /// The turn that just ended, for a Continue or the agent's own wake to carry on [D154, D179].
     ended: Option<Open>,
+    /// The `woken` block before a turn nobody sees (an ask, a summary), for the next result.
+    aside: Option<Open>,
     /// Workers whose end the thread showed: a message to one starts it again [D115, D456].
     #[serde(default)]
     over: HashSet<String>,

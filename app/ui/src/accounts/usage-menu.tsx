@@ -128,7 +128,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
     return setAtLimit(to).catch((cause: unknown) => setError(errorText(cause)));
   };
   const targets = (agents ?? [])
-    .filter((each) => each.path && each.enabled !== false && (each.signed_in === true || visibleAccounts(accounts.agents?.find((item) => item.name === each.name)).some((row) => row.check.signed_in === true && row.check.kept_apart !== false)))
+    .filter((each) => each.name !== provider && each.path && each.enabled !== false && (each.signed_in === true || visibleAccounts(accounts.agents?.find((item) => item.name === each.name)).some((row) => row.check.signed_in === true && row.check.kept_apart !== false)))
     .map((each) => each.label);
   /** ↑ ↓ between the accounts and the link; ← back to the row. */
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {

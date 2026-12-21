@@ -16,6 +16,8 @@ use std::time::Duration;
 use std::{env, process};
 
 fn main() {
+    // Fast path when Cargo invokes `brigadier` as `RUSTC_WRAPPER`: branch out before anything loads.
+    brigadier_core::agent::budget::wrap();
     // The git it runs itself takes Windows' long paths too; no thread runs yet.
     #[cfg(windows)]
     brigadier_frames::win::private_handles();
@@ -128,8 +130,7 @@ fn main() {
                 cwd.as_deref(),
             )
         }) {
-            eprintln!("{why}");
-            process::exit(2);
+            brigadier_core::adapters::claude::hooks::refuse(&input, &why);
         }
         // A build waits while the worktree's build output copies in [D56].
         // Its folder first: one sharing another session's worktree waits on that one's copy.
@@ -463,6 +464,11 @@ fn shell(command: &str) -> ! {
         .filter(|_| sims_on())
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
         .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::browser::opens(command))?)
+        .or_else(|| {
+            let (none, cwd) = (serde_json::Value::Null, env::current_dir().ok());
+            let refused = brigadier_core::adapters::guard::worker::refused;
+            (!hook).then(|| refused(&none, command, session.as_deref(), cwd.as_deref()))?
+        })
     {
         eprintln!("{why}");
         process::exit(1);

@@ -26,6 +26,18 @@ pub fn drive(input: &Value) -> Option<Value> {
         .then(|| serde_json::json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
 }
 
+/// Refuses a call and exits: Claude's prompt for an edit reads only a JSON decision, not exit 2.
+pub fn refuse(input: &Value, why: &str) -> ! {
+    if input["hook_event_name"] != "PermissionRequest" {
+        eprintln!("{why}");
+        std::process::exit(2);
+    }
+    let deny = serde_json::json!({"behavior": "deny", "message": why});
+    let out = serde_json::json!({"hookEventName": "PermissionRequest", "decision": deny});
+    println!("{}", serde_json::json!({ "hookSpecificOutput": out }));
+    std::process::exit(0)
+}
+
 /// Whether a command drives the user's apps in front of them: cliclick, or osascript to System
 /// Events or an app [D929], read as the programs it starts; a brief to a worker that names them
 /// doesn't [D28]. A shell reading a pipe runs what's piped, so the line as said is read then.
@@ -57,8 +69,35 @@ pub fn drives(command: &str) -> bool {
     started(command, &found, 0, false).is_some()
 }
 
+/// A worker's edit as it runs, after a hook's rewrite its `PreToolUse` guard never sees (hooks run
+/// side by side on the call as it was): deny rules, judged on the rewritten input at every level,
+/// keep it out of its lead's and the main checkout, and at Ask its prompt passes the whole guard.
+fn fence(spec: &Spec, settings: &mut Value, drive: &str) {
+    if !spec.dir.join("worker.json").exists() {
+        return;
+    }
+    let edits = "^(Edit|MultiEdit|Write|NotebookEdit)$";
+    let hook = serde_json::json!({"type": "command", "command": drive, "timeout": 600});
+    settings["hooks"]["PermissionRequest"] =
+        serde_json::json!([{"matcher": edits, "hooks": [hook]}]);
+    // Claude's absolute path is `//path`; a Windows path has no such rule.
+    let deny: Vec<Value> = (crate::adapters::guard::worker::fenced(&spec.dir).iter())
+        .map(|p| p.display().to_string())
+        .filter(|p| p.starts_with('/'))
+        .map(|p| format!("Edit(/{p}/**)").into())
+        .collect();
+    if !deny.is_empty() {
+        settings["permissions"]["deny"] = deny.into();
+    }
+}
+
 /// Adds the shell guard to `settings`, and the user's hooks after Brigadier's.
 pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
+    fence(
+        spec,
+        settings,
+        &format!("{} hook drive claude", quote(&me.display().to_string())),
+    );
     // Every command Claude runs passes `hook shell` as it runs, so a hook's rewrite of it, from any
     // settings, is checked too: hooks run side by side on the call as it was [D28, D65 Q10].
     // `--settings` outranks the project's own `env`. Linux runs the device guard for Android.

@@ -10,10 +10,10 @@ import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff } from "../icons
 import type { Account } from "./api";
 import { ROW_LINE, ROW_TITLE, hasEmail, maskEmails, planName } from "./parts";
 import { LimitLine, TightestUsage, activeLimits, primaryLimit, resetsWords } from "./usage";
-import { type AtLimit, accountSource, IN_USE, OWN_LOGIN, PICK_FULL, usesQuota } from "../../../shared/accounts";
+import { type AtLimit, accountSource, DEFAULT, OWN_LOGIN, usesQuota } from "../../../shared/accounts";
 import { renamed, signInLine, titleOf, usable as canUse } from "../../../shared/accounts-ui";
 
-/** One account row, strictly using Brigadier kit components: explicit source, manual pick / auto-switch / limit state, and general vs scoped usage. */
+/** One account row, strictly using Brigadier kit components: explicit source, default account / limit state, and general vs scoped usage. */
 export function AccountRow({
   account,
   open,
@@ -25,11 +25,9 @@ export function AccountRow({
   now,
   online,
   busy,
-  inUse,
-  inUseLine,
-  picked,
-  full,
-  fullLine,
+  chosen,
+  scoped,
+  note,
   error,
   revealed,
   onReveal,
@@ -48,11 +46,11 @@ export function AccountRow({
   now: number;
   online: boolean;
   busy: boolean;
-  inUse?: string;
-  inUseLine?: string;
-  picked: boolean;
-  full?: string;
-  fullLine?: string;
+  /** The default account, the one the user chose. */
+  chosen: boolean;
+  scoped: boolean;
+  /** Its line of its own under the rest: the default's while full, or the one new chats start on meanwhile. */
+  note?: string;
   error: string | undefined;
   revealed: boolean;
   onReveal: () => void;
@@ -67,20 +65,15 @@ export function AccountRow({
   const own = account.id === "";
   const signedIn = c.signed_in === true;
   const usable = canUse(account);
-  const badge =
-    inUse && usable ? (
-      <Badge variant="success" title={inUse} className="shrink-0">
-        {IN_USE.badge}
-      </Badge>
-    ) : oneHomeLogin && signedIn ? (
-      <Badge variant="success" className="shrink-0">
-        Connected
-      </Badge>
-    ) : picked ? (
-      <Badge variant="outline" title={full ?? "Your picked account"} className="shrink-0">
-        {PICK_FULL.badge}
-      </Badge>
-    ) : null;
+  const badge = chosen ? (
+    <Badge variant="success" title={DEFAULT.title(scoped)} className="shrink-0">
+      {DEFAULT.badge}
+    </Badge>
+  ) : oneHomeLogin && signedIn ? (
+    <Badge variant="success" className="shrink-0">
+      Connected
+    </Badge>
+  ) : null;
 
   const show = (text: string) => (revealed ? text : maskEmails(text));
   const email = c.email ?? null;
@@ -120,9 +113,7 @@ export function AccountRow({
       </span>,
     );
   if (state.words) line.push(state.words);
-  if (fullLine) line.push(fullLine);
-  else if (inUseLine) line.push(inUseLine);
-  else if (limited && account.limited_until) {
+  if (!note && limited && account.limited_until) {
     line.push(`${resetsWords(account.limited_until, now)}${atLimit === "wait" ? " · waiting" : ""}`);
   }
   if (signedIn && !opens && !limited && !usesQuota(account)) line.push("No usage limits");
@@ -146,7 +137,7 @@ export function AccountRow({
     onToggle();
   };
   const Chevron = shown ? ChevronDown : ChevronRight;
-  const showUseButton = !oneHomeLogin && !picked && usable;
+  const showMakeDefault = !oneHomeLogin && !chosen && usable;
   const showSignInButton = !oneHomeLogin && !account.external && !signedIn && !account.sign_in?.running && !c.profile_unavailable;
 
   return (
@@ -197,6 +188,7 @@ export function AccountRow({
               </Fragment>
             ))}
           </span>
+          {note && <span className="text-xs text-muted-foreground">{note}</span>}
           {c.error && !c.profile_unavailable && <span className="text-xs text-destructive">{c.error}</span>}
           <ErrorLine error={error} />
         </div>
@@ -210,9 +202,9 @@ export function AccountRow({
               Sign in
             </Button>
           )}
-          {showUseButton && (
-            <Button variant="soft" size="sm" disabled={!online} title="Start new chats on this account" onClick={onUse}>
-              Use
+          {showMakeDefault && (
+            <Button variant="soft" size="sm" disabled={!online} title={DEFAULT.makeTitle} onClick={onUse}>
+              {DEFAULT.make}
             </Button>
           )}
           {menu && (

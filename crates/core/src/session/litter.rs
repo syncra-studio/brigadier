@@ -8,6 +8,7 @@ use crate::worktrees::{
     lost::{self, Guard},
 };
 use crate::{Spec, adapters, check_id, data_of, projects, share};
+use brigadier_frames::procs;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -101,6 +102,7 @@ pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
 /// as git has it, no session but it in there.
 pub fn freeable(data: &Path, spec: &Spec) -> bool {
     let clean = (worktrees::command(Path::new(&spec.cwd)))
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["status", "--porcelain", "--untracked-files=all"])
         .output()
         .is_ok_and(|o| o.status.success() && o.stdout.is_empty());
@@ -117,6 +119,13 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
     });
     if let Err(e) = gone.and_then(|()| unbuilt(dir)) {
         eprintln!("{}: {e}", dir.display());
+    }
+    for copy in copies(dir) {
+        match drop_copy(dir, &copy) {
+            Ok(kept) if kept.is_empty() => {}
+            Ok(kept) => eprintln!("{}: kept {}", copy.display(), kept.join(", ")),
+            Err(e) => eprintln!("{}: {e}", copy.display()),
+        }
     }
     // A repository in there may hold work of its own.
     if !lost::repo_inside(&crate::background::tmp(dir), &[]) {
@@ -151,6 +160,107 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
             shed(&rec);
         }
     }
+}
+
+/// The data folders of the test copies `brigadier preview` ran for the session at `dir`: a start
+/// leaves its lock beside each.
+pub fn copies(dir: &Path) -> Vec<PathBuf> {
+    let at = crate::background::tmp(dir).join("previews");
+    (fs::read_dir(at).into_iter().flatten().flatten())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "data"))
+        .filter(|p| p.with_extension("lock").exists())
+        .collect()
+}
+
+/// Deletes `copy`, the data folder of a test copy the session at `dir` ran. What still runs on it
+/// ends first; its sessions' worktrees go as a delete takes them, unregistered from their
+/// repository. Branches with work that never landed stay [D35]: those. Work git can't save keeps it.
+pub fn drop_copy(dir: &Path, copy: &Path) -> io::Result<Vec<String>> {
+    let real = match brigadier_frames::canonical(copy) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        real => real?,
+    };
+    // Never through a link out of the session's own `tmp`.
+    let previews = brigadier_frames::canonical(dir)?
+        .join("tmp")
+        .join("previews");
+    if !(real.parent()).is_some_and(|up| crate::os::same_path(up, &previews)) {
+        return Err(io::Error::other(format!(
+            "{} isn't in its session's tmp, so it stays",
+            real.display()
+        )));
+    }
+    end_copy(&real)?;
+    let sessions: Vec<PathBuf> = (fs::read_dir(real.join("sessions")).into_iter())
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect();
+    let (mut kept, mut left, mut recs) = (vec![], vec![], vec![]);
+    for session in &sessions {
+        for inner in copies(session) {
+            match drop_copy(session, &inner) {
+                Ok(more) => kept.extend(more),
+                Err(e) => left.push(e.to_string()),
+            }
+        }
+        let claims = crate::folder::claims(session).into_iter().map(|(_, r)| r);
+        for rec in claims.chain([session.clone()]) {
+            // A copy seeded from another data folder names that one's worktrees: not ours to take.
+            if worktrees::folder(&rec).is_some_and(|f| crate::os::path_starts_with(&f, &real)) {
+                let branch = worktrees::branch(&rec).ok().flatten();
+                recs.push((worktrees::base(&rec), branch, rec));
+            }
+        }
+    }
+    // Each before the one whose branch it started from, which says whether its work landed.
+    while !recs.is_empty() {
+        let based = |b: &Option<String>| b.is_some() && recs.iter().any(|(base, ..)| base == b);
+        let next = recs.iter().position(|(_, b, _)| !based(b)).unwrap_or(0);
+        let (_, _, rec) = recs.swap_remove(next);
+        match worktrees::lock(&rec).and_then(|_one| worktrees::delete(&rec, false)) {
+            Ok(branch) => kept.extend(branch),
+            Err(e) => left.push(format!("{}: {e}", rec.display())),
+        }
+    }
+    if !left.is_empty() {
+        return Err(io::Error::other(left.join("; ")));
+    }
+    // Those its agents made themselves.
+    sessions
+        .iter()
+        .for_each(|s| worktrees::prune::unregister_under(s));
+    crate::os::remove_tree(&real).map(|()| kept)
+}
+
+/// Ends what still runs on a test copy's data folder, its hosts and their agents, but never the
+/// caller or what it runs under.
+fn end_copy(copy: &Path) -> io::Result<()> {
+    for round in 0.. {
+        let all = procs::all();
+        let mut callers = vec![std::process::id() as i32];
+        while let Some(p) = (all.iter()).find(|p| p.pid == callers[callers.len() - 1])
+            && !callers.contains(&p.ppid)
+        {
+            callers.push(p.ppid);
+        }
+        let tree: Vec<(i32, u64)> = (all.iter())
+            .filter(|p| !p.zombie && !callers.contains(&p.pid) && crate::fold::in_copy(p, copy))
+            .flat_map(|p| [*p].into_iter().chain(procs::descendants(&all, p.pid)))
+            .map(|p| (p.pid, p.start_us))
+            .collect();
+        match tree.first() {
+            None => break,
+            Some((pid, _)) if round == 3 => {
+                return Err(io::Error::other(format!("process {pid} didn't stop")));
+            }
+            Some(_) => crate::fold::end(&tree, std::time::Duration::from_secs(3)),
+        }
+    }
+    Ok(())
 }
 
 /// The same for one archived before: its branch may have gone in since, or what worked from it gone;

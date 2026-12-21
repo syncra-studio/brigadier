@@ -94,3 +94,40 @@ pub fn runs_brigadier(line: &str) -> bool {
     let named = |f: &str, _| (f == "brigadier").then(String::new);
     super::started(line, &named, 0, false).is_some()
 }
+
+/// `env -S`'s words as env splits them: at spaces outside quotes, the quotes dropped; `;` and the
+/// like are plain characters there, not a command's end.
+pub(super) fn split_string(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut quote, mut any) = (vec![], String::new(), None, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            // env's escapes: `\\` and `\'` only inside single quotes; `\_` a space, `\c` the end.
+            (Some('\''), '\\') => match chars.next() {
+                Some(n @ ('\\' | '\'')) => word.push(n),
+                Some(n) => word.extend(['\\', n]),
+                None => word.push('\\'),
+            },
+            (_, '\\') => match chars.next() {
+                Some('c') | None => break,
+                Some('_') => word.push(' '),
+                Some('n') => word.push('\n'),
+                Some('t') => word.push('\t'),
+                Some(n) => word.push(n),
+            },
+            (None, '\'' | '"') => (quote, any) = (Some(c), true),
+            (Some(q), c) if c == q => quote = None,
+            (None, c) if c.is_whitespace() => {
+                if any || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            (_, c) => word.push(c),
+        }
+    }
+    if any || !word.is_empty() {
+        words.push(word);
+    }
+    words
+}

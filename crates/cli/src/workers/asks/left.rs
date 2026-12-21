@@ -67,9 +67,17 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     if finished && fs::read_dir(&previews).is_ok_and(started) {
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
+            let dir = core::session_dir(&data, &wid);
             if !holds(&data, &wid) {
-                crate::preview::end_all(&core::session_dir(&data, &wid), false);
+                crate::preview::end_all(&dir, false);
+            } else {
+                crate::preview::release_stale(&dir);
             }
+        });
+    } else if finished && crate::preview::holds_stale(data, wid) {
+        let (data, wid) = (data.to_path_buf(), wid.to_string());
+        std::thread::spawn(move || {
+            crate::preview::release_stale(&core::session_dir(&data, &wid));
         });
     }
     let mut jobs = (row["background"].as_array().into_iter().flatten())
@@ -150,11 +158,7 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
         // Kept for its lead's next worker till its close [D15], looked at again meanwhile.
-        let gone = match young && slot(&data, &wid) {
-            true => Ok(false),
-            false => unbuilt(&data, &wid),
-        };
-        match gone {
+        match unbuilt_if(&data, &wid, young) {
             Ok(false) => {}
             // A build can still append to the set-aside folder: the existing retry must finish it.
             Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
@@ -196,12 +200,21 @@ fn parent_idle(data: &Path, wid: &str) -> bool {
 
 /// Whether nothing is left to take: it's gone, or the worker has none. Free up space's too.
 pub fn unbuilt(data: &Path, wid: &str) -> io::Result<bool> {
+    unbuilt_if(data, wid, false)
+}
+
+/// `unbuilt`, keeping a young slot's build output under `over`'s locks so `slot` never races
+/// result delivery or a sibling taking the slot.
+fn unbuilt_if(data: &Path, wid: &str, keep_slot: bool) -> io::Result<bool> {
     let Some(held) = over(data, wid)? else {
         return Ok(false);
     };
     let spec = core::load(data, wid)?;
     if !ready(data, wid) {
         return Ok(true);
+    }
+    if keep_slot && slot(data, wid) {
+        return Ok(false);
     }
     let f = core::fold(&spec.dir, true)?.fold;
     let live = core::fold::live(&f, owner::state(data, wid), &spec.dir, &procs::all());

@@ -250,6 +250,10 @@ pub(crate) fn ours(
         text +=
             " Your uncommitted edits aren't in its worktree; commit them first if it needs them.";
     }
+    // An agent too old for the worker guard starts anyway, and says so.
+    if let Some(why) = adapters::get(backend).and_then(|a| a.unguarded(data)) {
+        text += &format!(" {why}");
+    }
     if review.is_none() {
         text += &routing::on_start_note(data, me);
     }
@@ -421,7 +425,6 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         None => fs::create_dir_all(&cwd)?,
     }
     owner::ensure(data, &spec)?;
-    core::agent::lower(&dir);
     // Its row out of quota: it waits on the user's call, its brief unsent [D2028].
     if !r.hold.is_null() {
         return crate::routing::ask(data, &r.wid, &r.hold);

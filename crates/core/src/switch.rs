@@ -194,8 +194,13 @@ pub fn switch(
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();
     let cid = format!("sw-{}", last["ts"]);
+    let retry_of = if last["origin"] == "agent" {
+        last["of"].as_str().filter(|s| !s.is_empty())
+    } else {
+        last["cid"].as_str()
+    };
     let mut req = json!({"op": "spawn", "cid": cid, "origin": origin, "text": text,
-        "backend": to.backend, "retry_of": last["cid"], "switch": switch, "setup": setup, "review": spec.review, "argv": launch.argv, "env": env,
+        "backend": to.backend, "retry_of": retry_of, "switch": switch, "setup": setup, "review": spec.review, "argv": launch.argv, "env": env,
         "cwd": spec.cwd, "keep_stdin": launch.keep_stdin, "input": launch.input,
         "cli_version": cli_version(spec, a), "replace": true, "if_len": len});
     ms["launch"] = (began.elapsed().as_millis() as u64).into();

@@ -1,12 +1,14 @@
 //! A test copy of Brigadier a preview runs: its socket path, where its window opens, its own
 //! keychain, and its daemon, which it starts detached.
 
-use super::GRACE;
-use brigadier_frames::{lock_held, procs, wire};
-use std::io;
-use std::path::Path;
+use super::{GRACE, read, stop};
+use brigadier_core as core;
+use brigadier_frames::{lock_held, procs, take_lock, wire};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 /// Past sun_path's cap a test copy of Brigadier waits on its daemon forever: say so at once.
 #[cfg(unix)]
@@ -93,6 +95,83 @@ pub(super) fn end_daemon(data: &Path) {
         if !lock_held(&lock) {
             break;
         }
+    }
+}
+
+/// Deletes a stopped one's data and then its record, and says what stayed. Data that couldn't go
+/// keeps its record, so its task's end tries again: an agent's shell may not write to a repository.
+pub(super) fn dropped(dir: &Path, data: &Path, record: &Path) -> String {
+    match core::session::drop_copy(dir, data) {
+        Ok(kept) => {
+            let _ = fs::remove_file(record);
+            match kept.is_empty() {
+                true => String::new(),
+                false => format!(
+                    " Its data is deleted; these branches hold work that never landed, so they stay: {}.",
+                    kept.join(", ")
+                ),
+            }
+        }
+        Err(e) => format!(" Its data stays at {}: {e}", data.display()),
+    }
+}
+
+/// Cleans up a preview that ended as it started: drops its data folder only when this start made
+/// it (`fresh`), leaving preexisting data (such as a failed `--restart`) untouched.
+pub(super) fn failed_start(dir: &Path, data: &Path, record: &Path, fresh: bool) -> String {
+    end_daemon(data);
+    if fresh {
+        return dropped(dir, data, record);
+    }
+    let _ = fs::remove_file(record);
+    String::new()
+}
+
+/// Ends the session's previews as its task ends, each one not being started or stopped now, and
+/// deletes their data; with `closed`, only the daemon of those whose app is gone, their record
+/// and data kept for a restart.
+pub(crate) fn end_all(dir: &Path, closed: bool) {
+    let at = core::background::tmp(dir).join("previews");
+    if closed {
+        for path in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let path = path.path();
+            if path.extension().is_some_and(|x| x == "json")
+                && let Ok(Some(_held)) = take_lock(&path.with_extension("lock"))
+                && let Some(p) = read(&path)
+                && procs::same(p.pid, p.start_us).is_none()
+                && super::group(&p).is_empty()
+            {
+                end_daemon(&p.log.with_extension("data"));
+            }
+        }
+        return;
+    }
+    super::share::release_stale(dir);
+    let records = (fs::read_dir(&at).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"));
+    let all: BTreeSet<PathBuf> = (records.chain(core::session::copies(dir)))
+        .map(|p| p.with_extension("json"))
+        .collect();
+    for path in all {
+        let Ok(Some(_held)) = take_lock(&path.with_extension("lock")) else {
+            continue;
+        };
+        if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
+            super::share::clear_turn(&at, name);
+        }
+        if let Some(p) = read(&path)
+            && let Err(e) = stop(&p)
+        {
+            eprintln!("brigadierd: a preview of {}: {e}", dir.display());
+            continue;
+        }
+        let note = dropped(dir, &path.with_extension("data"), &path);
+        if !note.is_empty() {
+            eprintln!("brigadierd: a preview of {}:{note}", dir.display());
+        }
+        // Data that stays waits for the archive, not for each look at a finished worker.
+        let _ = fs::remove_file(&path);
     }
 }
 
