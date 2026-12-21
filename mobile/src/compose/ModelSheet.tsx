@@ -83,7 +83,8 @@ export function ModelSheet({ groups, value: saved, accounts, logins = () => [], 
     if (tab !== FAVORITES || needle) setTab(group.provider);
     if (login && login.provider !== group.provider) setLogin(null);
     if (keyOf({ group, model }) === inUseKey) return;
-    const effort = effortOf(model, group.provider, value, false);
+    // The effort shown goes along, the model's own default too: the new model's may be another.
+    const effort = effortOf(model, group.provider, { ...value, effort: level ?? null }, false);
     setDraft({ provider: group.provider, model: model.id, effort, fast: Boolean(model.fast && value.fast) });
   };
   const close = () => {

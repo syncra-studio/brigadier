@@ -358,9 +358,13 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
   const items = useMemo<Item[]>(() => [...(item.log ?? []), ...(item.answer ? [{ id: `${item.id}:answer`, turnId: item.turnId, kind: "message" as const, role: "assistant" as const, text: item.answer, streaming: false }] : [])], [item]);
   const lines = make(items, NO_TURNS, NO_WORK, opened);
   const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
-  const { name, word } = subagentOf(item);
+  const worker = subagentOf(item);
+  const done = finished(worker);
+  const now = useSecond(!done);
+  const took = worker.startedAt > 0 && (!done || worker.lastAt) ? duration((done ? worker.lastAt! : now) - worker.startedAt) : null;
   return (
-    <Sheet title={name} description={word} onBack={onBack} onClose={onClose}>
+    <Sheet title={worker.name} description={took ? `${worker.word} · ${took}` : worker.word} onBack={onBack} onClose={onClose}>
+      {worker.brief ? <WorkerBrief text={worker.brief} /> : null}
       {lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}</View>}
     </Sheet>
   );

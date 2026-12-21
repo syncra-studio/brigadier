@@ -31,6 +31,7 @@ import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
 import { asStopped, stopping } from "../../../app/shared/session/stopping";
+import { answering, overlay } from "../cards/answers";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
 import { useStarting } from "../start/starting";
@@ -61,7 +62,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const head = top + 52;
   // A Stop on its way shows its turn stopped at once, as the desktop's [D30, D693].
   useSyncExternalStore(stopping.subscribe, stopping.get);
-  const session = asStopped(id, open?.session ?? null);
+  const stopped = asStopped(id, open?.session ?? null);
+  // An answer on its way shows in its row at once, as the desktop's.
+  const answers = useSyncExternalStore(answering.subscribe, () => answering.get().get(id));
+  const session = useMemo(() => stopped && overlay(stopped), [stopped, answers]);
   const ctx = useMemo(() => ({ id, mac: pk, session }), [id, pk, session]);
   // Keep the push edgeless. Adding the sides makes the native stack reapply all edges to a late list.
   const loaded = !!session;
@@ -303,16 +307,15 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   const keyOf = useCallback((line: ThreadRow) => line.id, []);
-  const datedRef = useRef(dated);
   const freshRef = useRef(fresh);
-  datedRef.current = dated;
   freshRef.current = fresh;
-  // The answers with more of their stretch right under them, as one word: the rows redraw only when it or a tap changes one.
+  // The answers with more of their stretch right under them, and the messages dated, as one word each: the rows redraw only when one or a tap changes.
   const followed = lines.filter((line, at) => line.type === "item" && line.actions && lines[at + 1] && lines[at + 1]!.gap !== "input").map((line) => line.id).join("\n");
-  const drawn = useMemo(() => ({ open, followed: new Set(followed.split("\n")) }), [open, followed]);
+  const days = [...dated].join("\n");
+  const drawn = useMemo(() => ({ open, followed: new Set(followed.split("\n")), dated: new Set(days.split("\n")) }), [open, followed, days]);
   const drawnRef = useRef(drawn);
   drawnRef.current = drawn;
-  const renderRow = useCallback(({ item }: { item: ThreadRow }) => <Row line={item} onToggle={toggle} opened={drawnRef.current.open.get(item.id)} under={drawnRef.current.followed.has(item.id)} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
+  const renderRow = useCallback(({ item }: { item: ThreadRow }) => <Row line={item} onToggle={toggle} opened={drawnRef.current.open.get(item.id)} under={drawnRef.current.followed.has(item.id)} dated={drawnRef.current.dated.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
   const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, lift, frozen, onInset]);
   return (
     <View style={styles.fill}>
