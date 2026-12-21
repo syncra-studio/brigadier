@@ -248,7 +248,7 @@ export function Minichat({ active }: { active: boolean }) {
     const toolbar = new MutationObserver(keep);
     toolbar.observe(el.parentElement!, { attributeFilter: ["data-top"] });
     return () => (sized.disconnect(), toolbar.disconnect());
-  }, [place, playing, session, !board]);
+  }, [active, place, playing, session, !board]);
   if (!board) return null;
   const status = boardStatus(board);
   const toggle = () => (open ? toBar(session, box.current!.parentElement!) : toOpen(session, box.current!));
@@ -270,7 +270,8 @@ export function Minichat({ active }: { active: boolean }) {
           onOpen={() => setMinichat(session, { mode: unread > 0 ? "open" : place.lastOpen })}
         />
       )}
-      <div data-open={open ? "" : undefined} className={cx("minichat-card flex-col overflow-clip rounded-overlay border border-border bg-card shadow-overlay", folded ? "hidden" : "flex")}>
+      {/* The bar cuts nothing off: its field's menus open past it, into the stage. */}
+      <div data-open={open ? "" : undefined} className={cx("minichat-card flex-col rounded-overlay border border-border bg-card shadow-overlay", folded ? "hidden" : "flex", open && "overflow-clip")}>
         <div
           className={cx("flex shrink-0 cursor-grab items-center gap-1.5 ps-3 pe-1.5 text-xs text-muted-foreground select-none active:cursor-grabbing", open ? "h-9 border-b border-border" : "h-8")}
           // The field keeps the keyboard as the window is moved, opened or folded.
