@@ -12,7 +12,7 @@ import { useSide } from "./right-panel";
 import { CHAT, HOME, tabsOf, useTabs } from "./tab-store";
 
 /*
- * Where the summary card and the plan's under it sit [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
+ * Where the summary card sits [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
  * Where the pane has room beside the thread's column it sits there; with less, the column moves aside for it, keeping
  * its width; below a 1096 pane it opens over the thread only when asked, and a click outside closes it.
  */
@@ -113,6 +113,9 @@ export function useCardToggle(owner: string) {
   return { shown: visible(useCard(owner)), toggle: () => toggle(owner) };
 }
 
+/** Whether the card lies over the thread rather than beside it. */
+export const useCardFloats = (owner: string) => useCard(owner).layout === "float";
+
 /** ⌘K's and the app menu's Toggle summary [D133]: for the session in front, its chat in front too, as the toggle's. */
 export function toggleSummary() {
   const { hash } = window.location;
@@ -121,9 +124,6 @@ export function toggleSummary() {
   if (tabsOf(owner).active === CHAT) toggle(owner);
 }
 window.brigadier?.onMenu((command) => command === "toggle-summary" && toggleSummary());
-
-// Each card, pinned or floating: 300 wide, radius 16, its edge and faint shadow [D136].
-export const SURFACE = "pointer-events-auto flex w-75 max-w-full min-w-0 flex-col rounded-menu bg-popover p-3 shadow-summary";
 
 /** The card's place, shrinking and fading in and out where it sits, inside the pane [D63, D67]; `shown` is all it's told. */
 function SummaryCard({ shown, settled = true, surface, children }: { shown: boolean; settled?: boolean; surface?: Ref<HTMLDivElement>; children?: ReactNode }) {
@@ -135,7 +135,7 @@ function SummaryCard({ shown, settled = true, surface, children }: { shown: bool
         aria-hidden={!shown || undefined}
         className={cx(
           // 8 from the pane's top and end, a right panel's edge too [D136].
-          "pointer-events-none flex max-h-full min-h-0 w-77 max-w-full flex-col gap-2 overflow-y-auto pe-2 pt-2 pb-2",
+          "pointer-events-none flex max-h-full min-h-0 w-77 max-w-full flex-col py-2 pe-2",
           // Hidden in a pane that floats it as soon as the pane is measured, with no render between (the old app's). Shown or
           // hidden, it slides in from the right and fades, cut at the pane's end [D137].
           shown ? "summary-floats:invisible summary-floats:translate-x-4 summary-floats:opacity-0" : "invisible translate-x-4 opacity-0",
@@ -177,7 +177,7 @@ function FloatingCard({ open, onClose, surface }: { open: boolean; onClose: () =
               initialFocus={() => (document.activeElement?.closest('[role="dialog"], [role="alertdialog"]') ? false : popup.current)}
               aria-label="Context"
               // The pinned card's own room (SummaryCard's aside), so it keeps the same gap to the right panel [D59]; below, room for its shadow.
-              className="pointer-events-none flex max-h-available w-77 max-w-available flex-col gap-2 overflow-y-auto pe-2 pt-2 pb-2 outline-none menu-motion"
+              className="pointer-events-none flex max-h-available w-77 max-w-available flex-col py-2 pe-2 outline-none menu-motion"
             >
               <div ref={surface} className="contents" />
             </Popover.Popup>
