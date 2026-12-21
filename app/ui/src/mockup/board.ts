@@ -21,10 +21,11 @@ export type View = {
   play: { frame: string; device: Device } | null;
   /** The comment pin that's open. */
   comment: number | null;
-  /** The minichat's mode, size and place on the canvas; kept per session. */
-  minichat: Minichat;
-  /** The lead's newest reply seen open: the logo and the bar count the ones after it; null until there's one to count from. */
-  seenReply: string | null;
+  /** The whole chat is open over the canvas, not its composer alone. */
+  chat: boolean;
+  /** The latest reply opened whole over the composer, by its id, and the one put away. */
+  reading: string | null;
+  dismissed: string | null;
   /** The board came to wait on the user (ready or stopped) since its tab was last in front. */
   unseen: boolean;
   /** A comment pin placed and being written. */
@@ -36,45 +37,9 @@ export type View = {
   /** Frames loaded again, for a page that changed without reloading itself. */
   reloads: Record<string, number>;
 };
-/** Folded to the logo; the compact bar, its composer alone; or open, with the thread. */
-export type MinichatMode = "bubble" | "bar" | "open";
-export type Minichat = {
-  mode: MinichatMode;
-  /** What the bubble opens back to. */
-  lastOpen: "bar" | "open";
-  /** Its left edge, and its top or bottom one (`edge`): that one stays put as the bar grows, opens and folds. */
-  x: number;
-  y: number;
-  edge: "top" | "bottom";
-  /** The open window's size; the bar shares its width. */
-  w: number;
-  h: number;
-  /** Moved or sized by hand; until then it keeps to the bottom centre. */
-  placed: boolean;
-  /** The folded logo's own top-left, once placed: the window's place stays as it was under it. */
-  bubble: { x: number; y: number };
-};
-/** The window's least and most, in px. */
-export const MINICHAT = { minW: 380, maxW: 840, minH: 260 };
-const HOME: Minichat = { mode: "bar", lastOpen: "bar", x: 0, y: 0, edge: "bottom", w: 620, h: 500, placed: false, bubble: { x: 0, y: 0 } };
-const kept = (session: string) => `board.minichat.${session}`;
-function keptMinichat(session: string): Minichat {
-  try {
-    const was = JSON.parse(localStorage.getItem(kept(session)) ?? "null");
-    // An older one was measured from the bottom centre: folded or not is kept, its place isn't.
-    if (was?.size) return { ...HOME, mode: was.size === "circle" ? "bubble" : "bar" };
-    if (["bubble", "bar", "open"].includes(was?.mode) && [was.x, was.y, was.w, was.h, was.bubble?.x, was.bubble?.y].every(Number.isFinite)) return { ...HOME, ...was };
-  } catch {}
-  return HOME;
-}
-/** The minichat's mode, size and place, kept for next time. */
-export function setMinichat(session: string, change: Partial<Minichat>) {
-  const next = { ...viewOf(session).minichat, ...change };
-  localStorage.setItem(kept(session), JSON.stringify(next));
-  setView(session, { minichat: next });
-}
-/** A pick for its field unfolds the logo to the bar, where the window was. */
-export const unfoldMinichat = (session: string) => viewOf(session).minichat.mode === "bubble" && setMinichat(session, { mode: "bar" });
+// Where an older build kept the minichat's place and size.
+for (const key of Object.keys(localStorage)) if (key.startsWith("board.minichat.")) localStorage.removeItem(key);
+
 const fresh = (session: string): View => ({
   feature: null,
   tool: "select",
@@ -82,8 +47,9 @@ const fresh = (session: string): View => ({
   hover: null,
   play: null,
   comment: null,
-  minichat: keptMinichat(session),
-  seenReply: null,
+  chat: false,
+  reading: null,
+  dismissed: null,
   unseen: false,
   draft: null,
   gone: {},

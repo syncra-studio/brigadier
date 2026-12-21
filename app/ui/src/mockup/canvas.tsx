@@ -1,10 +1,10 @@
 // The Mockups tab: an endless canvas with the board's frames as live pages, the floating chrome, pins, and play.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Board, BoardFrame } from "../../../shared/mockup";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
-import { Comment, Cursor, Expand, HandRaised, Minus, Plus } from "../icons";
+import { Expand, Minus, Plus } from "../icons";
 import { BoardSession, boardOf, canvasOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import {
   animateCam,
@@ -141,22 +141,6 @@ function Cursors() {
 const DRAG_PX = 5;
 
 // ---------- chrome ----------
-function ToolRail() {
-  const session = useSession();
-  const tool = useView((view) => view.tool);
-  const item = (id: typeof tool, icon: ReactNode, label: string, key: string) => (
-    <button key={id} aria-label={label} title={`${label}  ${key}`} onClick={() => setView(session, { tool: id })} className={cx("tool-btn cursor-pointer", tool === id && "tool-on")}>
-      {icon}
-    </button>
-  );
-  return (
-    <div data-tools className="canvas-chrome start-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 p-1" onPointerDown={(e) => e.stopPropagation()}>
-      {item("select", <Cursor />, "Select", "V")}
-      {item("hand", <HandRaised />, "Hand", "H")}
-      {item("comment", <Comment />, "Comment", "C")}
-    </div>
-  );
-}
 function ZoomPill() {
   const session = useSession();
   const [z, setZ] = useState(cam.z);
@@ -316,9 +300,6 @@ function Canvas({ active }: { active: boolean }) {
       } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         const first = view.selection[0];
         if (first) openPlay(session, first.frame);
-      } else if (e.key === "Escape") {
-        setView(session, { comment: null, draft: null });
-        pickEl(session, null, "drop");
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
         const key = e.key.toLowerCase();
         if (key === "v") setView(session, { tool: "select" });
@@ -489,7 +470,6 @@ function Canvas({ active }: { active: boolean }) {
           ))}
           <Cursors />
         </div>
-        {!play && <ToolRail />}
         <ZoomPill />
       </div>
       {!play && <FeaturePill />}

@@ -418,7 +418,7 @@ export class Follow {
     const [was, view] = [this.height, el.clientHeight];
     const viewChanged = view !== was;
     this.height = view;
-    // Hidden (the minichat's bar), or moved between the Chat tab and the minichat, the browser puts it back at its top.
+    // Hidden (the minichat, its thread closed), or moved between the Chat tab and the minichat, the browser puts it back at its top.
     if (!this.stick && this.restore === null && (view === 0 || (viewChanged && el.scrollTop === 0 && this.top > 0 && !this.intent))) this.restore = { distance: this.last, mode: this.mode, stick: false, ...this.seen };
     if (view === 0 || (this.restore !== null && this.bringBack())) return;
     if (viewChanged) {
