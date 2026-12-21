@@ -16,6 +16,7 @@ use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
 use marks::{Marks, Stamp};
+pub use rollup::cut_off;
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 use rusqlite::Connection;
 pub use search::search;
@@ -337,7 +338,7 @@ impl Index {
                              "effort": run.as_ref().and_then(|s| s.effort.as_ref()), "fast": run.as_ref().is_some_and(|s| s.fast), "picked": f.fold.picked, "setup_op": f.fold.setup_op,
                              "queue": e.marks.queue, "steer": steer, "prs": e.marks.prs, "pr": e.marks.pr,
                              // A turn whose host is gone has nothing left to stop or queue behind [D60].
-                             "running": !f.fold.turn.is_none() && !matches!(state.as_str(), Some("interrupted" | "undelivered")),
+                             "running": !f.fold.turn.is_none() && state != "undelivered" && !cut_off(&f.fold, &live, state.as_str().unwrap_or("")),
                              "levels": levels, "level": level.as_ref().ok(), "level_refused": level.as_ref().err(), "held": held,
                              "level_op": e.spec.as_ref().and_then(|s| s.level_op.as_ref()), "forkOf": e.spec.as_ref().and_then(|s| s.fork_of.as_ref()),
                              // Its last turn was the user's Stop: Send and the queue offer Resume [D373, D2004].
@@ -418,8 +419,9 @@ impl Index {
             // The user's Continue, till its fresh conversation starts.
             let last = f.fold.last.as_ref().filter(|_| f.fold.turn.is_none());
             let going = last.is_some_and(|l| f.fold.go_on.as_deref() == l["id"].as_str());
-            // Its CLI compacting, asked or on its own: what's queued waits for it [D31].
-            row["compacting"] = json!(core::rebirth::compacting(&f.fold));
+            // Its CLI compacting, asked or on its own, never past its host's death: what's queued waits for it [D31].
+            row["compacting"] =
+                json!(live.owner != Owner::Dead && core::rebirth::compacting(&f.fold));
             row["optimizing"] = json!(
                 going
                     || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)
