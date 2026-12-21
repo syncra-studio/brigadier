@@ -286,19 +286,18 @@ impl Thread {
             .cloned()
             .unwrap_or_default();
         // One sent mid-turn runs on the setup the child kept, which says nothing of a pick.
-        if !model.is_empty() && !t.mid {
-            let ran = self.ran.replace((t.backend.clone(), model.clone()));
-            let moved = ran.filter(|(b, m)| *b == t.backend && *m != model);
-            if let Some((_, from)) = moved.filter(|_| t.switch.is_null()) {
-                self.add(json!({"kind": "line", "reason": "model", "why": "changed", "from": from, "to": model}));
+        if !t.mid {
+            if !model.is_empty() {
+                let ran = self.ran.replace((t.backend.clone(), model.clone()));
+                let moved = ran.filter(|(b, m)| *b == t.backend && *m != model);
+                if let Some((_, from)) = moved.filter(|_| t.switch.is_null()) {
+                    self.add(json!({"kind": "line", "reason": "model", "why": "changed", "from": from, "to": model}));
+                }
             }
-        }
-        // A model of this agent picked mid-turn: live till the turn carrying it on draws a row [D241].
-        if let Some(at) = self
-            .pick_row
-            .take_if(|at| self.items[*at]["kind"] == "line")
-        {
-            self.set_switching(Some(at));
+            // A model of this agent picked mid-turn: live till the next turn draws a row [D241].
+            if let Some(at) = self.pick_row.take_if(|at| self.items[*at]["kind"] == "line") {
+                self.set_switching(Some(at));
+            }
         }
         // A rebirth shows as one divider, its message under it; a cut another turn beat fails, a pick's ends done [D88, D112, D203].
         // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
