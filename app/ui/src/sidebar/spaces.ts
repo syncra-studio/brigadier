@@ -32,13 +32,13 @@ const changes = store<Change[]>([]);
 export const openLive = store<string[]>([]);
 export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
 
-/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words. */
+/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words, once however often it repeats. */
 export function change(args: string[], what: Change, failed: string): Promise<boolean> {
   changes.set([...changes.get(), what]);
   return run(args)
     .then(
       () => true,
-      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error" }), false),
+      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error", id: failed }), false),
     )
     .finally(() => changes.set(changes.get().filter((each) => each !== what)));
 }
@@ -99,7 +99,7 @@ export function useSpaces(): Spaces {
 export const draftSpace = store<Space | null>(null);
 /** The projects the Create page has picked to move in. */
 export const draftPicks = store<string[]>([]);
-/** The space whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
+/** The space whose Space settings show, as it was when they opened: its id says which. */
 export const editedSpace = store<Space | null>(null);
 
 /** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
@@ -140,14 +140,27 @@ export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
   return editSpace(space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
 }
 
-/** Space settings' Save: only what's different from `kept`, the space as it is, is sent. */
-export function saveSpace(kept: Space) {
-  const edited = editedSpace.get();
-  if (!edited?.name.trim()) return;
-  editedSpace.set(null);
-  const next = { ...edited, name: edited.name.trim() };
-  const part = Object.fromEntries((["name", "icon", "colour", "intensity", "hue", "depth", "github_account", "browser_profile"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
-  if (Object.keys(part).length > 0) void editSpace(kept.id, part);
+/** What Space settings changed while a space's last save was on its way: shown at once, sent next as one. */
+const waiting = new Map<string, { part: Partial<Space>; what: Change } | null>();
+
+/** Space settings' save as it's typed, picked or slid: one at a time for a space, so the last one made is the one kept. */
+export function saveSpace(id: string, part: Partial<Space>): void {
+  const was = waiting.get(id);
+  if (was !== undefined) {
+    const all = { ...was?.part, ...part };
+    const what: Change = { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...all } : each)) };
+    waiting.set(id, { part: all, what });
+    changes.set([...changes.get().filter((each) => each !== was?.what), what]);
+    return;
+  }
+  waiting.set(id, null);
+  void editSpace(id, part).then(() => {
+    const next = waiting.get(id);
+    waiting.delete(id);
+    if (!next) return;
+    changes.set(changes.get().filter((each) => each !== next.what));
+    saveSpace(id, next.part);
+  });
 }
 
 export const orderSpaces = (ids: string[]) =>
