@@ -142,7 +142,7 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
       if ((frame.lookedAt ?? null) !== seen.lookedAt) {
         seen.lookedAt = frame.lookedAt ?? null;
         const looker = board.agents.find((a) => a.frame === frame.id && a.state === "working");
-        if (looker && !first) {
+        if (looker && !first && seen.lookedAt !== null) {
           const cursor = cursorOf(looker.id);
           void cursor.moveTo(frame.x + frame.w * 0.3, frame.y + 60);
           void flash(() => worldRect(session, { frame: frame.id, selector: "" }) ?? frame, looker.color, "read", () => frameRect(frameOf(frame.id) ?? frame));
