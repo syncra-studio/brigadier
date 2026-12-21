@@ -216,7 +216,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                         back.push(f.id.clone());
                     }
                 }
-                for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
+                for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working")
+                {
                     (p.state, p.fix) = ("open".into(), None);
                 }
                 super::designed(b);
@@ -233,10 +234,13 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
                 // One stopped while held before its first turn never had its brief: a new one starts.
                 let ran = |w: &String| {
-                    core::fold(&core::session_dir(data, w), true).is_ok_and(|f| !f.fold.cids.is_empty())
+                    core::fold(&core::session_dir(data, w), true)
+                        .is_ok_and(|f| !f.fold.cids.is_empty())
                 };
                 let stopped = |b: &Board, role: &str| {
-                    (b.on(&frame, role)).filter(|a| a.state == "stopped").map(|a| a.id.clone())
+                    (b.on(&frame, role))
+                        .filter(|a| a.state == "stopped")
+                        .map(|a| a.id.clone())
                 };
                 let (who, words) = match (f.kind.as_str(), f.state.as_str()) {
                     ("direction", "stopped") if b.phase != "shipped" => {
@@ -252,14 +256,17 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                                 (Some(w), talk::go_on("builder"))
                             }
                             w => {
-                                let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).ok_or_else(gone)?;
+                                let picked = (b.picked.as_deref())
+                                    .and_then(|p| b.frame(p))
+                                    .ok_or_else(gone)?;
                                 let line = match w {
                                     Some(ref id) if id == &b.session => talk::go_on("builder"),
                                     _ => super::build::order(picked, None, &dir),
                                 };
                                 let said = format!("Continue building {}", picked.name);
                                 let f = b.frame_mut(&frame).ok_or_else(gone)?;
-                                (f.state, f.step, f.at) = ("drawing".into(), Some("Starting the build".into()), at);
+                                (f.state, f.step, f.at) =
+                                    ("drawing".into(), Some("Starting the build".into()), at);
                                 if let Some(a) = b.agent_mut(&b.session.clone()) {
                                     (a.state, a.line) = ("working".into(), "Building".into());
                                 }
@@ -267,10 +274,14 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                             }
                         }
                     }
-                    ("built", "ready") if stopped(b, "reviewer").is_some() && b.phase != "shipped" => {
+                    ("built", "ready")
+                        if stopped(b, "reviewer").is_some() && b.phase != "shipped" =>
+                    {
                         b.phase = "reviewing".into();
                         if !stopped(b, "reviewer").is_some_and(|w| ran(&w)) {
-                            let builder = b.on(&frame, "builder").map_or(b.session.clone(), |a| a.id.clone());
+                            let builder = b
+                                .on(&frame, "builder")
+                                .map_or(b.session.clone(), |a| a.id.clone());
                             return Ok(Then::Review(builder));
                         }
                         (stopped(b, "reviewer"), talk::go_on("reviewer"))
@@ -292,7 +303,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if b.phase == "shipped" {
                     return Ok(Then::Nothing);
                 }
-                let busy = (b.agents.iter()).any(|a| matches!(a.state.as_str(), "working" | "waiting"))
+                let busy = (b.agents.iter())
+                    .any(|a| matches!(a.state.as_str(), "working" | "waiting"))
                     || (b.frames.iter()).any(|f| f.kind == "built" && f.state == "drawing")
                     || (b.pins.iter()).any(|p| {
                         p.kind == "finding" && matches!(p.state.as_str(), "open" | "working")

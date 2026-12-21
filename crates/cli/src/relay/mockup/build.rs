@@ -34,11 +34,22 @@ pub(super) fn pick(
     }
     // A new id, never the earlier build's: the app keeps a frame's view by its id.
     let id = b.next_frame();
-    let was = (b.picked.take()).and_then(|p| b.frame(&p)).map(|p| p.name.clone());
+    let was = (b.picked.take())
+        .and_then(|p| b.frame(&p))
+        .map(|p| p.name.clone());
     let mut stop: Vec<String> = Vec::new();
-    let old: Vec<Frame> = b.frames.iter().filter(|o| o.kind == "built").cloned().collect();
+    let old: Vec<Frame> = b
+        .frames
+        .iter()
+        .filter(|o| o.kind == "built")
+        .cloned()
+        .collect();
     for o in &old {
-        stop.extend((b.agents.iter()).filter(|a| a.frame == o.id).map(|a| a.id.clone()));
+        stop.extend(
+            (b.agents.iter())
+                .filter(|a| a.frame == o.id)
+                .map(|a| a.id.clone()),
+        );
         b.agents.retain(|a| a.frame != o.id);
         b.pins.retain(|p| p.frame != o.id);
         b.frames.retain(|f| f.id != o.id);
@@ -77,7 +88,9 @@ pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
     let page = f.path.as_deref().unwrap_or(&f.url);
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
-        0 => "It uses the project's own components when the project has them, or simple pieces in its style if it has none.",
+        0 => {
+            "It uses the project's own components when the project has them, or simple pieces in its style if it has none."
+        }
         1 => "It uses the project's components plus a few new pieces in their style.",
         _ => "It is a new look.",
     };
@@ -128,7 +141,9 @@ pub(super) fn building(
     // The screen the frame shows, checked first: a splash, a broken page or a mockup never shows.
     let shot = match url {
         Some(u) if board::read(&dir).is_some_and(|b| mockup_page(&b, u)) => {
-            return Err(format!("{u} is a mockup's page. Give the Built frame the app's real screen, as step 2 of your brief says."));
+            return Err(format!(
+                "{u} is a mockup's page. Give the Built frame the app's real screen, as step 2 of your brief says."
+            ));
         }
         Some(u) => {
             let mobile = (board::read(&dir))
@@ -199,17 +214,20 @@ pub(super) fn building(
 
 /// Whether `brief` is a builder's brief for direction `name` on the Mockups board.
 pub(super) fn brief_for(brief: &str, name: &str) -> bool {
-    brief.contains("mockup from the Mockups board")
-        && brief.contains(&format!("\"{name}\" mockup"))
+    brief.contains("mockup from the Mockups board") && brief.contains(&format!("\"{name}\" mockup"))
 }
 
 /// A builder briefed for a direction the user has since switched the build away from: it never
 /// takes the new build's frame. The lead, building itself, has no brief to check.
 fn earlier(data: &Path, me: &str, b: &Board) -> Result<(), String> {
-    let brief = crate::workers::link(data, me).map(|l| l.brief).unwrap_or_default();
+    let brief = crate::workers::link(data, me)
+        .map(|l| l.brief)
+        .unwrap_or_default();
     let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
     match picked {
-        Some(p) if brief.contains("mockup from the Mockups board") && !brief_for(&brief, &p.name) => {
+        Some(p)
+            if brief.contains("mockup from the Mockups board") && !brief_for(&brief, &p.name) =>
+        {
             Err(format!(
                 "The user switched the build to \"{}\": yours is over. Change nothing more and end your turn.",
                 p.name
@@ -221,8 +239,13 @@ fn earlier(data: &Path, me: &str, b: &Board) -> Result<(), String> {
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.
 fn mockup_page(b: &Board, url: &str) -> bool {
-    let bare = |u: &str| u.trim_end_matches("index.html").trim_end_matches('/').to_string();
-    (b.frames.iter()).any(|f| f.kind == "direction" && !f.url.is_empty() && bare(&f.url) == bare(url))
+    let bare = |u: &str| {
+        u.trim_end_matches("index.html")
+            .trim_end_matches('/')
+            .to_string()
+    };
+    (b.frames.iter())
+        .any(|f| f.kind == "direction" && !f.url.is_empty() && bare(&f.url) == bare(url))
 }
 
 /// The built screen's picture, refused when it isn't the screen: it didn't load or draw, or its
@@ -266,7 +289,9 @@ pub(super) fn built(
     let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).cloned();
     let picked = picked.ok_or("The picked direction is gone.")?;
     if mockup_page(&b, url) {
-        return Err(format!("{url} is a mockup's page. Pass the app's real screen, as built."));
+        return Err(format!(
+            "{url} is a mockup's page. Pass the app's real screen, as built."
+        ));
     }
     let png = screen(url, picked.w < 600.0).map_err(|e| {
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
@@ -285,13 +310,8 @@ pub(super) fn built(
         }
         let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
         let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
-        (f.url, f.shot, f.state, f.step, f.at) = (
-            url.into(),
-            Some(shot),
-            "ready".into(),
-            None,
-            now_ms(),
-        );
+        (f.url, f.shot, f.state, f.step, f.at) =
+            (url.into(), Some(shot), "ready".into(), None, now_ms());
         if b.agent(me).is_none() {
             b.add_agent(me, "builder", &fid, "Builder", &model);
         }
@@ -308,7 +328,8 @@ pub(super) fn built(
 pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let b = board::read(&dir).ok_or(cmd::NONE)?;
-    let built = (b.frames.iter().rev().find(|f| f.kind == "built")).ok_or("The Built frame is gone.")?;
+    let built =
+        (b.frames.iter().rev().find(|f| f.kind == "built")).ok_or("The Built frame is gone.")?;
     let (fid, url) = (built.id.clone(), built.url.as_str());
     let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
     let picked = picked.ok_or("The picked direction is gone.")?;
@@ -359,7 +380,9 @@ pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, Strin
             ..Agent::default()
         };
         super::line(data, owner, &reviewer, &format!("Didn't start: {why}"));
-        return Ok(format!("The build is on the board. The review didn't start: {why}"));
+        return Ok(format!(
+            "The build is on the board. The review didn't start: {why}"
+        ));
     }
     Ok("The build is on the board beside its mockup. A reviewer compares them and pins what differs; the user sends you the ones to fix.".into())
 }

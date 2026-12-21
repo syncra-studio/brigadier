@@ -55,7 +55,13 @@ pub(super) fn shared(data: &Path, owner: &str) -> Option<Shared> {
             .map(|c| format!("../../{}", c.to_string_lossy().replace('\\', "/"))),
     };
     let ground = setup::ground(&app.root);
-    Some(Shared { root: app.root, fixtures, cwd, css, ground })
+    Some(Shared {
+        root: app.root,
+        fixtures,
+        cwd,
+        css,
+        ground,
+    })
 }
 
 /// The folder direction `frame` draws in.

@@ -140,7 +140,12 @@ impl Board {
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
         let query = query.trim();
         let name = query.to_lowercase();
-        (self.frame(query)).or_else(|| self.frames.iter().rev().find(|f| f.name.to_lowercase() == name))
+        (self.frame(query)).or_else(|| {
+            self.frames
+                .iter()
+                .rev()
+                .find(|f| f.name.to_lowercase() == name)
+        })
     }
 
     pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
@@ -190,9 +195,8 @@ impl Board {
     /// full or none yet, a new row under the board's. It takes its round's brief.
     pub fn add_in(&mut self, round: u32, name: &str, why: Option<String>, at: u64) -> String {
         let id = self.next_frame();
-        let of = || {
-            (self.frames.iter()).filter(|f| f.kind == "direction" && f.round.max(1) == round)
-        };
+        let of =
+            || (self.frames.iter()).filter(|f| f.kind == "direction" && f.round.max(1) == round);
         let brief = of().next().and_then(|f| f.brief.clone());
         let y = (of().map(|f| f.y).reduce(f64::max))
             .filter(|y| self.frames.iter().filter(|f| f.y == *y).count() < ROW_MAX)

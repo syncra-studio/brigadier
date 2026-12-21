@@ -160,9 +160,9 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
                 .filter_map(|id| Some(b.agent(id)?.frame.clone()))
                 .collect(),
             "drawing" => directions(&|f| f.state == "drawing"),
-            "latest" => directions(&|f| {
-                f.round.max(1) == b.round() && b.picked.as_ref() != Some(&f.id)
-            }),
+            "latest" => {
+                directions(&|f| f.round.max(1) == b.round() && b.picked.as_ref() != Some(&f.id))
+            }
             named => vec![super::cmd::frame_id(b, named)?],
         };
         if to == "drawing" && frames.is_empty() {
@@ -219,8 +219,12 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
 /// What a stopped agent reads when the user has it go on.
 pub(super) fn go_on(role: &str) -> String {
     let what = match role {
-        "designer" => "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then look at the whole page with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`.",
-        "builder" => "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`.",
+        "designer" => {
+            "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then look at the whole page with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`."
+        }
+        "builder" => {
+            "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`."
+        }
         _ => "Pin what is left to pin, as your brief says, then end your turn.",
     };
     format!("The user stopped you, and now asks you to go on. {what}")
@@ -263,7 +267,13 @@ pub(super) fn steer(data: &Path, to: &[String], words: &str) {
 
 /// The same, each under its own id of the message `cid` it came from. A designer on `owner`'s
 /// board that can't be reached is replaced by a new one with `words`, never left silent.
-pub(super) fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &str, cid: Option<&str>) {
+pub(super) fn steer_as(
+    data: &Path,
+    owner: Option<&str>,
+    to: &[String],
+    words: &str,
+    cid: Option<&str>,
+) {
     for wid in to {
         let (data, wid, words) = (data.to_path_buf(), wid.clone(), words.to_string());
         let owner = owner.map(String::from);
@@ -307,15 +317,24 @@ fn under(cid: &str, wid: &str) -> String {
 static SENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub(super) fn begin_send(cid: &str) {
-    SENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(cid.into());
+    SENDING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(cid.into());
 }
 
 pub(super) fn end_send(cid: &str) {
-    SENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(cid);
+    SENDING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(cid);
 }
 
 pub(super) fn sending(cid: &str) -> bool {
-    SENDING.lock().unwrap_or_else(|e| e.into_inner()).contains(cid)
+    SENDING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(cid)
 }
 
 /// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
@@ -383,7 +402,10 @@ static STOPPING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Whether agent `wid`'s Stop is still under way.
 pub(super) fn stopping(wid: &str) -> bool {
-    STOPPING.lock().unwrap_or_else(|e| e.into_inner()).contains(wid)
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(wid)
 }
 
 /// The user's Stop of the board's agents, as the Agents tab's; once their turns have ended, the
@@ -397,7 +419,10 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
     if ids.is_empty() && back.is_empty() {
         return;
     }
-    STOPPING.lock().unwrap_or_else(|e| e.into_inner()).extend(ids.iter().cloned());
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(ids.iter().cloned());
     let (data, session) = (data.to_path_buf(), session.to_string());
     std::thread::spawn(move || {
         let args: Vec<String> = ["workers".into(), session.clone(), "stop".into()]
@@ -416,6 +441,9 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
             }
         }
         super::kept::put_back(&data, &session, &back);
-        STOPPING.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| !ids.contains(w));
+        STOPPING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|w| !ids.contains(w));
     });
 }

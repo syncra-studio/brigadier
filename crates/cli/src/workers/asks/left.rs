@@ -375,11 +375,8 @@ fn holds(data: &Path, wid: &str) -> bool {
         return false;
     };
     let parent = core::session_dir(data, &l.parent);
-    core::board::read(&parent).is_some_and(|b| {
-        b.phase != "shipped"
-            && b.agent(wid)
-                .is_some_and(|a| a.state != "failed")
-    })
+    core::board::read(&parent)
+        .is_some_and(|b| b.phase != "shipped" && b.agent(wid).is_some_and(|a| a.state != "failed"))
 }
 
 fn is_over(data: &Path, wid: &str, l: &Link) -> bool {

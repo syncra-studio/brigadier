@@ -102,7 +102,9 @@ pub(super) fn halt(f: &mut Frame) -> bool {
 /// up.
 pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
     // Still on its starter: the page server didn't start, so it starts again.
-    if b.frame(frame).is_some_and(|f| f.url.starts_with("mockup://")) {
+    if b.frame(frame)
+        .is_some_and(|f| f.url.starts_with("mockup://"))
+    {
         super::live::open(data, owner);
     }
     if let Err(e) = start(data, owner, b, frame, None) {
@@ -171,7 +173,9 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
             (f.state, f.step) = ("failed".into(), Some(why.clone()));
             failed.push(f.id.clone());
         }
-        let live: Vec<String> = (failed.iter()).filter_map(|f| talk::live_on(b, f)).collect();
+        let live: Vec<String> = (failed.iter())
+            .filter_map(|f| talk::live_on(b, f))
+            .collect();
         for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
             (a.state, a.line) = ("stopped".into(), "Stopped".into());
         }
@@ -294,7 +298,11 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         // was fixing settle, for the user to act on.
         if role == "builder" {
             if let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
-                let state = if how == "stopped" { "stopped" } else { "failed" };
+                let state = if how == "stopped" {
+                    "stopped"
+                } else {
+                    "failed"
+                };
                 (f.state, f.step) = (state.into(), None);
             }
             for p in (b.pins.iter_mut()).filter(|p| {

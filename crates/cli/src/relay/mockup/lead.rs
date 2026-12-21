@@ -148,7 +148,10 @@ pub(super) fn drop_frames(data: &Path, owner: &str, named: &[&str]) -> Result<St
             let ids = (named.iter())
                 .map(|n| super::cmd::frame_id(b, n))
                 .collect::<Result<Vec<_>, _>>()?;
-            (b.frames.iter()).filter(|f| ids.contains(&f.id)).cloned().collect()
+            (b.frames.iter())
+                .filter(|f| ids.contains(&f.id))
+                .cloned()
+                .collect()
         };
         if dropped.is_empty() {
             return Err("No direction is stopped or failed: nothing was dropped.".into());

@@ -263,12 +263,10 @@ impl Rollup {
                 let state = row["state"].as_str().unwrap_or("");
                 busy = crate::workers::will_deliver(data, &root, state, f);
             }
-            let board_at = (mockups
-                && !busy
-                && !needs
-                && entry.is_none_or(|e| e.marks.archived.is_none()))
-            .then(|| board_waiting(data, &root))
-            .flatten();
+            let board_at =
+                (mockups && !busy && !needs && entry.is_none_or(|e| e.marks.archived.is_none()))
+                    .then(|| board_waiting(data, &root))
+                    .flatten();
             if let Some(at) = board_at
                 && at > row["finished"].as_u64().unwrap_or(0)
             {

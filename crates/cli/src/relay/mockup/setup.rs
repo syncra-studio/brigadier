@@ -152,7 +152,9 @@ fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf>
 pub(super) fn ground(root: &Path) -> [String; 2] {
     let mut html = fs::read_to_string(root.join("index.html")).unwrap_or_default();
     while let Some(from) = html.find("<!--") {
-        let to = html[from..].find("-->").map_or(html.len(), |n| from + n + 3);
+        let to = html[from..]
+            .find("-->")
+            .map_or(html.len(), |n| from + n + 3);
         html.replace_range(from..to, "");
     }
     ["<html", "<body"].map(|tag| attributes(&html, tag))
@@ -161,7 +163,8 @@ pub(super) fn ground(root: &Path) -> [String; 2] {
 /// Those of the first `tag` in `html`, each with a space before it.
 fn attributes(html: &str, tag: &str) -> String {
     let lower = html.to_ascii_lowercase();
-    let after = |at: usize| html[at + tag.len()..].starts_with(|c: char| c.is_whitespace() || c == '>');
+    let after =
+        |at: usize| html[at + tag.len()..].starts_with(|c: char| c.is_whitespace() || c == '>');
     let Some((at, _)) = lower.match_indices(tag).find(|(at, _)| after(*at)) else {
         return String::new();
     };

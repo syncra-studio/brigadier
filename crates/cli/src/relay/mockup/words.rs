@@ -80,12 +80,16 @@ pub(super) fn designer(
         None => "Run `brigadier mockup setup`: it finds the app's UI kit and theme and makes a fixtures folder for your page, kept out of git; write only there. Start the app's dev server with `brigadier preview web -- '<its dev command, on $PORT>'`. As soon as your page loads, show it: `brigadier mockup page <its localhost address>`. With no app in the project, write one standalone .html file and show that.".into(),
     };
     let theme = match lvl {
-        0 | 1 => " Keep the theme stylesheet index.html links and the classes on its <html> and <body>: that is the project's real theme, built with your page's own classes too. If it links none, import the project's theme CSS in main.tsx.",
+        0 | 1 => {
+            " Keep the theme stylesheet index.html links and the classes on its <html> and <body>: that is the project's real theme, built with your page's own classes too. If it links none, import the project's theme CSS in main.tsx."
+        }
         _ => "",
     };
     // How the real parts come in, where the level is made of them.
     let parts = match lvl {
-        0 | 1 => " A screen's top container often pulls in live data, a backend or the desktop shell: then import the presentational parts and UI components under it straight from their own files, and give them local state and realistic sample data. An error like `Cannot access … before initialization` means an import brought in the whole app: import the smaller parts instead, never a copy drawn by hand.",
+        0 | 1 => {
+            " A screen's top container often pulls in live data, a backend or the desktop shell: then import the presentational parts and UI components under it straight from their own files, and give them local state and realistic sample data. An error like `Cannot access … before initialization` means an import brought in the whole app: import the smaller parts instead, never a copy drawn by hand."
+        }
         _ => "",
     };
     format!(

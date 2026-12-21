@@ -303,14 +303,9 @@ pub(in crate::workers) fn write_as(
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
-    let newest = || {
-        super::all(data, &l.parent)
-            .into_iter()
-            .rev()
-            .map(|(_, r)| r)
-    };
+    let newest = || super::all(data, &l.parent).into_iter().map(|(_, r)| r);
     let repeat = (of.late && how == "finished" && last.is_none())
-        .then(|| newest().find(|r| r.wid == wid && r.turn == turn))
+        .then(|| newest().rfind(|r| r.wid == wid && r.turn == turn))
         .flatten()
         // The same lines, past its Checks lines at `head`.
         .filter(|r| r.text.get(..head) == text.get(..head))
@@ -381,9 +376,11 @@ pub(in crate::workers) fn write_as(
             last.as_deref(),
         );
     } else if let Some(s) = last.as_deref() {
-        let cut = s.len() > super::LAST;
-        let body = if cut { &s[..s.floor_char_boundary(super::LAST)] } else { s.trim_end() };
-        text += &format!("Its words:\n{body}{}\n", if cut { "\n[cut at 16 KB]" } else { "" });
+        let body = &s[..s.floor_char_boundary(super::LAST)];
+        text += &match body.len() < s.len() {
+            true => format!("Its words:\n{body}\n[cut at 16 KB]\n"),
+            false => format!("Its words:\n{}\n", s.trim_end()),
+        };
     }
     if !direct && error.is_none() {
         // Its turn's screen recordings, from its own start, not its last wake's.

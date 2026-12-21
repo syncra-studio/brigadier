@@ -103,7 +103,10 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             (Some(to), Some(words)) if !words.is_empty() => {
                 super::talk::tell(data, &owner, to, words)
             }
-            _ => Err("Say who and what: `brigadier mockup tell <frame|drawing|latest|all> \"<words>\"`.".into()),
+            _ => Err(
+                "Say who and what: `brigadier mockup tell <frame|drawing|latest|all> \"<words>\"`."
+                    .into(),
+            ),
         },
         "add" if me == owner => lead::add(data, &owner, rest, a.words.get(2).copied(), &a),
         "round" if me == owner => lead::round(data, &owner, rest, &a),
