@@ -184,9 +184,21 @@ const spots = (said: unknown): Spot[] =>
       : [];
   });
 
+/** The window's child frames, or `null` while the window or its main frame is gone (e.g. during a crash reload). */
+function liveFrames(contents: Electron.WebContents): Electron.WebFrameMain[] | null {
+  if (contents.isDestroyed()) return null;
+  try {
+    const top = contents.mainFrame;
+    if (!top || top.isDestroyed()) return null;
+    return top.frames;
+  } catch {
+    return null;
+  }
+}
+
 /** A board frame's own live page by its name, and only while it stays on this computer. */
-function pageOf(top: Electron.WebFrameMain, name: string) {
-  const frame = top.frames.find((each) => !each.isDestroyed() && each.name === name);
+function pageOf(contents: Electron.WebContents, name: string) {
+  const frame = liveFrames(contents)?.find((each) => !each.isDestroyed() && each.name === name);
   return frame && (loopback(frame.url) || frame.url.startsWith("mockup:")) ? frame : null;
 }
 
@@ -239,24 +251,31 @@ function trackerOf(contents: Electron.WebContents): Tracker {
       t.timer = null;
     }
   });
-  contents.once("destroyed", () => {
+  const clear = () => {
     if (t.timer) clearInterval(t.timer);
     t.timer = null;
     for (const wake of t.waiting.values()) wake(null);
     t.waiting.clear();
-  });
+    t.known.clear();
+    t.reported.clear();
+    t.pending.clear();
+  };
+  contents.on("render-process-gone", clear);
+  contents.once("destroyed", clear);
   return t;
 }
 
 function scan(contents: Electron.WebContents): void {
   const t = trackers.get(contents);
   if (!t) return;
-  if (contents.isDestroyed()) {
-    if (t.timer) clearInterval(t.timer);
-    t.timer = null;
+  const frames = liveFrames(contents);
+  if (!frames) {
+    if (contents.isDestroyed() && t.timer) {
+      clearInterval(t.timer);
+      t.timer = null;
+    }
     return;
   }
-  const frames = contents.mainFrame.frames;
   const present = new Set(frames.map((each) => each.frameTreeNodeId));
   for (const ftn of t.known.keys()) if (!present.has(ftn)) t.known.delete(ftn);
   for (const ftn of t.reported) if (!present.has(ftn)) t.reported.delete(ftn);
@@ -325,8 +344,9 @@ function scan(contents: Electron.WebContents): void {
 
 function isFrameDead(contents: Electron.WebContents, name: string): boolean {
   const t = trackers.get(contents);
-  if (!t || contents.isDestroyed()) return false;
-  for (const frame of contents.mainFrame.frames) {
+  const frames = t ? liveFrames(contents) : null;
+  if (!t || !frames) return false;
+  for (const frame of frames) {
     if (frame.isDestroyed() && t.known.get(frame.frameTreeNodeId)?.name === name) return true;
   }
   return false;
@@ -335,7 +355,7 @@ function isFrameDead(contents: Electron.WebContents, name: string): boolean {
 async function ask(contents: Electron.WebContents, name: string, question: Ask) {
   trackerOf(contents);
   scan(contents);
-  const frame = pageOf(contents.mainFrame, name);
+  const frame = pageOf(contents, name);
   if (!frame) return isFrameDead(contents, name) ? { dead: true as const } : null;
   // A server that's gone leaves the browser's own error page (it answers so below): the canvas shows the frame's picture.
   if ("find" in question) question = { find: question.find.slice(0, FIND_MOST).map(String) };
@@ -378,6 +398,7 @@ async function ask(contents: Electron.WebContents, name: string, question: Ask) 
 
 /** Who waits for a page to load itself again or die, by its frame's name: the newest ask for a name ends the one before. */
 function reloading(contents: Electron.WebContents, name: string) {
+  if (!liveFrames(contents)) return Promise.resolve<ReloadAnswer | null>(null);
   const t = trackerOf(contents);
   scan(contents);
   const queued = t.pending.get(name);
@@ -405,7 +426,7 @@ function hearEscape(contents: Electron.WebContents) {
 export function installMockupBoard(): void {
   handleFromApp("brigadier:mockup-board", (event, name: string, question: Ask | Reload) => {
     hearEscape(event.sender);
-    if ("refresh" in question) return { refreshing: pageOf(event.sender.mainFrame, String(name))?.reload() === true };
+    if ("refresh" in question) return { refreshing: pageOf(event.sender, String(name))?.reload() === true };
     return "reload" in question ? reloading(event.sender, String(name)) : ask(event.sender, String(name), question);
   });
 }
