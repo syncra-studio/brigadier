@@ -87,6 +87,36 @@ pub(crate) fn discard(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Delete's when its branch goes too: nothing is kept first, so nothing refuses it (a detached
+/// HEAD, a conflict, a submodule, files in use). The folder goes to the trash whole, then its
+/// registration; its refs, its maker's folder and its branch go best effort, a PR's or another
+/// session's branch staying [D703]. The caller holds `lock`.
+pub(super) fn drop_all(dir: &Path) -> io::Result<()> {
+    super::copy::drain_copy(dir);
+    let Some(owned) = read(dir)? else {
+        return Ok(());
+    };
+    drop_aside(dir, &owned)?;
+    if let Some(path) =
+        (owned.path.as_deref().map(Path::new)).filter(|p| p.symlink_metadata().is_ok())
+    {
+        set_aside(dir, &owned, path)?;
+        drop_aside(dir, &owned)?;
+    }
+    unregister(&owned)?;
+    let repo = Path::new(&owned.repo);
+    let best = |what: io::Result<()>| what.unwrap_or_else(|e| eprintln!("{}: {e}", dir.display()));
+    best(checkpoint::forget_all(dir, repo, owned.checkpoint.as_ref()));
+    best(owned.freed.as_ref().map_or(Ok(()), |f| f.forget(repo)));
+    best(super::hand::drop_maker(dir, &owned));
+    if let Some(branch) = owned.branch.as_deref().filter(|b| has_branch(repo, b))
+        && kept::keeps(dir, &owned, branch).is_none()
+    {
+        best(super::prune::git_ref(repo, &["branch", "-D", branch]).map(drop));
+    }
+    Ok(())
+}
+
 /// Rolls back a failed `restore()`: unregisters any partial worktree, removes any leftover dir,
 /// and re-sheds the branch if `bring_back` had just recreated it.
 pub(super) fn rollback_restore(
@@ -289,12 +319,12 @@ pub fn shed(dir: &Path, drop: bool) -> io::Result<()> {
 
 /// Delete's part: the ref goes, but one `unmerged` that Keep branch keeps comes back as its
 /// branch first [D181].
-pub(super) fn settle(dir: &Path, owned: &mut Owned, drop: bool) -> io::Result<()> {
+pub(super) fn settle(dir: &Path, owned: &mut Owned) -> io::Result<()> {
     checkpoint::forget_all(dir, Path::new(&owned.repo), owned.checkpoint.as_ref())?;
     let Some(freed) = owned.freed.clone() else {
         return Ok(());
     };
-    if !drop && freed.unmerged(owned).is_some() {
+    if freed.unmerged(owned).is_some() {
         let _ = bring_back(dir, owned)?;
     }
     // A ref restore left for later goes now, or delete fails and runs again.

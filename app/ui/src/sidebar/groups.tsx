@@ -8,9 +8,8 @@ import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { newSession } from "../home/start";
 import { spaceProject } from "./active";
-import { Chat, ChevronDown, DotsHorizontal, FolderPlus, Plus } from "../icons";
+import { Chat, ChevronDown, DotsHorizontal, Plus } from "../icons";
 import { store } from "../onboarding/api";
-import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { pinProject } from "../projects/projects";
 import { type DropZone, heldProject, PROJECT_DRAG } from "./drop";
@@ -39,23 +38,13 @@ export function Chevron({ open }: { open: boolean }) {
   return <ChevronDown className={cx("size-icon-xs! text-faint-foreground opacity-0 transition-all group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 motion-reduce:transition-none", !open && "-rotate-90")} />;
 }
 
-/** A space's New chat, Add project a quiet folder-plus at its end. */
+/** A space's New chat. */
 export function NewChatRow({ space }: { space: string }) {
   return (
-    <div className="group/row relative shrink-0">
-      <NavRow className="pe-8 text-faint-foreground hover:text-foreground group-hover/row:text-foreground" onClick={() => newSession(spaceProject(space))}>
-        <Plus />
-        New chat
-      </NavRow>
-      <span className="absolute end-1 top-1/2 flex -translate-y-1/2">
-        <Tooltip>
-          <TooltipTrigger render={<RowAction thread aria-label="Add project" onClick={() => openAddProject("", space)} />}>
-            <FolderPlus />
-          </TooltipTrigger>
-          <TooltipContent side="right">Add project</TooltipContent>
-        </Tooltip>
-      </span>
-    </div>
+    <NavRow className="shrink-0 text-faint-foreground hover:text-foreground" onClick={() => newSession(spaceProject(space))}>
+      <Plus />
+      New chat
+    </NavRow>
   );
 }
 

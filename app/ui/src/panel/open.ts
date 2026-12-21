@@ -1,6 +1,5 @@
-import { view } from "../daemon";
+import { openLink, swapped } from "../browser/links";
 import { store } from "../onboarding/api";
-import { pastedRef } from "../pull-requests/route";
 import type { ReviewScope } from "../review/types";
 import { openTab } from "../shell/tab-store";
 
@@ -18,24 +17,9 @@ export function openReview(owner: string, path?: string, night?: ReviewScope): v
   openTab(owner, "review", path);
 }
 
-type PrAt = { number: number; repo?: string | null; url?: string };
-
-/**
- * What `owner`'s Pull requests tab names a PR by [D1017, D1113]: its number, `owner/name#n` for another repository's
- * [D213]. The full `host/owner/name#n` is read with no checkout, off the session's PR watch, so only in a folder
- * chat, which has none to read through [D494]; null there for a PR with no url to name it by.
- */
-export function prTarget(owner: string, pr: PrAt): string | null {
-  const project = view.rows?.find((row) => row.id === owner)?.project;
-  if (view.projects?.find((each) => each.id === project)?.kind === "folder") return pr.url ? pastedRef(pr.url) : null;
-  return pr.repo ? `${pr.repo}#${pr.number}` : String(pr.number);
-}
-
-/** `owner`'s Pull requests tab on a PR. */
-export function openPr(owner: string, pr: PrAt): void {
-  const target = prTarget(owner, pr);
-  if (target) openTab(owner, "pr", target);
-}
+/** A PR's page on its host, in `owner`'s browser tab by default (Shift to Peek, ⌘/Ctrl to system browser). */
+export const openPr = (owner: string, pr: { url?: string | null }) =>
+  void (pr.url && openLink(pr.url, { session: owner, inApp: true, swap: window.event instanceof MouseEvent && swapped(window.event) }));
 
 /** `owner`'s Background history: everything that ran in its background [D200]. */
 export const openBackgroundHistory = (owner: string) => openTab(owner, "background");

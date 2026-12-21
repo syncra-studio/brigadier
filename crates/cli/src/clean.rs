@@ -22,12 +22,14 @@ pub fn startup(data: PathBuf) {
 }
 
 /// Removes dead `.git/worktrees/*` admin dirs whose `gitdir` points under `<data>/sessions/` and
-/// whose worktree folder no longer exists. Never touches non-Brigadier worktrees.
+/// whose worktree folder no longer exists, and our refs no session names. Never touches
+/// non-Brigadier worktrees.
 fn prune_project_worktrees(data: &Path) {
     for p in projects::list(data).unwrap_or_default() {
         let folder = Path::new(&p.folder);
         if folder.is_dir() {
             let _ = core::worktrees::prune::prune_brigadier(data, folder);
+            let _ = core::worktrees::prune::prune_refs(data, folder);
         }
     }
 }

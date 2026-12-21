@@ -118,7 +118,7 @@ export async function sendFeedback(withoutShot = false) {
 function sent(url: string, draft: PublicDraft) {
   const phase = sentPhase(url, draft);
   if (!feedback.get().open) {
-    showToast(`Feedback sent · #${issueOf(url)}`, { tone: "success", actions: [{ label: "Open", run: () => openLink(url) }] });
+    showToast(`Feedback sent · #${issueOf(url)}`, { tone: "success", actions: [{ label: "Open", run: () => openLink(url, { among: [url] }) }] });
     return done();
   }
   patch({ phase });

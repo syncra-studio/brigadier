@@ -22,13 +22,10 @@ const USAGE_MIN_VERSION: &str = "1.5.22";
 
 const EFFORT_ORDER: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
 
+/// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
 pub const SEEDS: &[Seed] = &[
-    ("code", "gemini-4-neon", None, 30),
-    ("debug", "gemini-4-neon", None, 10),
     ("web", "gemini-4-carbon", None, 10),
     ("drive", "gemini-4-carbon", None, 30),
-    ("quick", "gemini-4-hydrogen", None, 30),
-    ("review", "gemini-4-neon", None, 10),
 ];
 
 /// Vendor owning `model`, for cross-company review routing (Title Case, matching every adapter;

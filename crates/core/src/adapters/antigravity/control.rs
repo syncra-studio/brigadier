@@ -41,12 +41,7 @@ pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     if let Some((_, home)) = &spec.account {
         let mirror_home = home.join("usage-home");
         let dst = mirror_home.join(".gemini/antigravity-cli/antigravity-oauth-token");
-        let token = [
-            home.join("antigravity-acp/antigravity-oauth-token"),
-            home.join("antigravity-cli/antigravity-oauth-token"),
-        ]
-        .into_iter()
-        .find(|p| p.is_file());
+        let token = own(home, "antigravity-oauth-token");
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -61,6 +56,14 @@ pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
         set_env(&mut env, "USERPROFILE", &h);
     }
     env
+}
+
+/// The file `name` in agy's own folder of `home`: an isolated account's, else the computer's.
+pub(super) fn own(home: &Path, name: &str) -> Option<PathBuf> {
+    ["antigravity-acp", "antigravity-cli"]
+        .map(|app| home.join(app).join(name))
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 fn has_env(env: &[(String, String)], key: &str) -> bool {

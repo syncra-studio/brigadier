@@ -10,6 +10,7 @@ import { EffortBars } from "../components/composer/effort-menu";
 import { named } from "../components/composer/model-keys";
 import { type Model, type ModelChoice, type ModelGroup, ModelPicker, ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
+import { grab } from "../components/grab";
 import { TooltipIconButton } from "../components/icon-button";
 import {
   DropdownMenu,
@@ -92,7 +93,9 @@ export function OrderList({
   return (
     <div data-slot="my-order" className="flex flex-col gap-1">
       <DragDropProvider
+        onDragStart={() => grab(true)}
         onDragEnd={({ operation, canceled }) => {
+          grab(false);
           const { source } = operation;
           if (!canceled && isSortable(source) && source.index !== source.initialIndex) move(String(source.id), source.index);
         }}

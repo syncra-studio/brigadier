@@ -26,8 +26,8 @@ pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;
 use hand::hand_on;
 pub use litter::{
-    FREED, built, built_in, free_finished, freeable, left, may_take, own, reuse_built, tidy,
-    unbuild, unbuilt,
+    FREED, built, built_in, copies, drop_copy, free_finished, freeable, left, may_take, own,
+    reuse_built, tidy, unbuild, unbuilt,
 };
 pub(crate) use litter::{guarded, picks, takes};
 pub use sweep::{archiving, cut, finish, sweep};
@@ -202,16 +202,13 @@ fn finish_archive(spec: &Spec, one: File) -> io::Result<()> {
     if !crate::os::same_path(&holder_dir, dir) {
         worktrees::drain_copy(&holder_dir);
     }
-    // None: an archive cut short by an older build.
-    let guard = intent(dir).and_then(|i| serde_json::from_value(i["guard"].clone()).ok());
-    let may = guarded(spec, guard.unwrap_or(Guard::Named));
-    let holder = (!others.iter().any(|o| !o.dir.join(ARCHIVED).exists()))
-        .then_some(holder_dir)
-        .filter(|rec| may(rec));
+    // Every folder no unarchived session shares is freed: its work kept on its branch, what git
+    // ignores and `.worktreeinclude` doesn't name (build output, caches) gone with it.
+    let holder = (!others.iter().any(|o| !o.dir.join(ARCHIVED).exists())).then_some(holder_dir);
     let data = data_of(spec);
     let mut went = false;
     let claims = crate::folder::claims(dir);
-    let ours = |rec: &Path| !shared_claim(&data, spec, rec) && may(rec);
+    let ours = |rec: &Path| !shared_claim(&data, spec, rec);
     // Every claim's work kept first: one that can't be leaves all in place.
     let kept = || {
         (claims.iter().filter(|(_, rec)| ours(rec))).try_for_each(|(_, rec)| {
@@ -275,6 +272,8 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     } else {
         chosen
     };
+    // All goes: nothing it can't do stops the rest, so its folder always goes [D35].
+    let force = *chosen == all;
     let fail = |left: Vec<String>, swept: usize| {
         let _ = record(
             dir,
@@ -292,7 +291,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         return gone(dir);
     }
     // A rewind can start after the caller settled it; keep its record recoverable [D35].
-    if crate::rewind::pending(dir) {
+    if !force && crate::rewind::pending(dir) {
         return json!({"ok": false, "swept": 0, "removed": [],
             "left": ["A rewind of this chat hasn't finished."], "kept_branches": []});
     }
@@ -300,6 +299,8 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         .filter(|i| i["op"] == "delete")
         .unwrap_or_default();
     cut["op"] = "delete".into();
+    // What a delete before left is this one's to say again.
+    cut.as_object_mut().map(|c| c.remove("left"));
     cut["drop_branch"] = json!(chosen);
     cut["stopping"] = false.into(); // Its host is stopped by now.
     let one = match record(dir, &cut).and_then(|()| hand_on(spec, &mut cut, one)) {
@@ -312,10 +313,22 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     let swept = kill_left(f, dir);
     let alive = crate::background::end(dir, f, None, || ()).unwrap_or_default();
     if let Some(p) = alive.first() {
-        return fail(vec![format!("process {} didn't stop", p.pid)], swept);
+        let left = format!("process {} didn't stop", p.pid);
+        match force {
+            true => eprintln!("{}: {left}", dir.display()),
+            false => return fail(vec![left], swept),
+        }
     }
     // Preserve transcripts too when a checkpoint fails: delete must remain retryable [D35].
-    let deleted = worktrees::delete(dir, chosen.takes("")).and_then(|branch| {
+    // All going, what its own worktree left goes with its folder, and its claims' go on.
+    let own = worktrees::delete(dir, chosen.takes("")).or_else(|e| {
+        if !force {
+            return Err(e);
+        }
+        eprintln!("{}: {e}", dir.display());
+        Ok(None)
+    });
+    let deleted = own.and_then(|branch| {
         let claims = crate::folder::delete(dir, chosen)?;
         Ok(branch.into_iter().chain(claims).collect::<Vec<_>>())
     });
@@ -349,7 +362,9 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         // A failed forget keeps its files: they're how a retry knows there's still something to do.
         if let Err(e) = a.forget(spec, id) {
             left.push(format!("{backend}: {e}"));
-            continue;
+            if !force {
+                continue;
+            }
         }
         for path in a.external(spec, id) {
             let gone = if path.is_dir() {
@@ -386,7 +401,12 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     if let Err(e) = crate::background::drop_temp(dir) {
         left.push(format!("{}: {e}", crate::background::tmp(dir).display()));
     }
-    // Anything left keeps the folder: its log holds the ids a later delete tries again with.
+    // Anything left keeps the folder: its log holds the ids a later delete tries again with. All
+    // going, it's only said.
+    if force && !left.is_empty() {
+        eprintln!("{}: {}", dir.display(), left.join("; "));
+        left.clear();
+    }
     if !left.is_empty() {
         left.push(format!("{}: kept to try again", dir.display()));
         let mut reply = fail(left, swept);
@@ -448,16 +468,21 @@ fn remove(spec: &Spec, one: File) -> io::Result<()> {
     if retained {
         share::prune(&share::key(&root), &others)?;
     }
+    // Its record first: no list shows it from here, so none shows it half gone as a blank row.
+    fs::remove_file(dir.join("session.json"))?;
+    // Release `worktree.lock` BEFORE moving `dir`, or Windows fails; then all of it in one rename.
+    if !retained {
+        drop(one);
+        return crate::os::trash_aside(&data, dir);
+    }
     // Its lock stays held while cleaning siblings: a second delete waits on it, then finds it gone.
     let keep = [
-        "session.json",
         INTENT,
         "worktree.lock",
         "worktree",
         worktrees::WORK_ROOT,
         worktrees::RETAINED,
     ];
-    let keep = &keep[..if retained { 6 } else { 3 }];
     for entry in fs::read_dir(dir)?.flatten() {
         if keep.iter().any(|k| entry.file_name() == *k) {
             continue;
@@ -467,11 +492,6 @@ fn remove(spec: &Spec, one: File) -> io::Result<()> {
             false => fs::remove_file(entry.path())?,
         }
     }
-    fs::remove_file(dir.join("session.json"))?;
-    // Release `worktree.lock` BEFORE moving/deleting `dir`, or Windows fails with ERROR_DIR_NOT_EMPTY.
     drop(one);
-    match retained {
-        true => clear(dir, INTENT),
-        false => crate::os::trash_aside(&data, dir),
-    }
+    clear(dir, INTENT)
 }

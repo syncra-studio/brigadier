@@ -57,7 +57,7 @@ pub(super) fn pick_account(
         })
 }
 
-/// The next entry on another agent in the first job that holds the session's model, in the user's
+/// The first eligible lead backup on another agent, in the user's
 /// order, on its best account with room (preferring its Use/placed account); none and it stays at
 /// its limit [D2028, D376]. Sign-in counts only where the model needs it, which the agent's own
 /// model list already says [D43, D89].
@@ -65,11 +65,11 @@ pub(super) fn pick_agent(
     data: &Path,
     v: &Value,
     from: &str,
-    model: &str,
+    session: &str,
     cwd: &str,
     room: &mut Room,
 ) -> Result<Option<To>, String> {
-    let entries = crate::routing::after(data, from, model)?;
+    let entries = crate::routing::after(data, from, session)?;
     Ok(entries.into_iter().find_map(|(a, m, e)| {
         let a = agents().find(|x| x.name() == a && x.exe().is_some())?;
         ordered(data, v, a, &m).into_iter().find_map(|id| {

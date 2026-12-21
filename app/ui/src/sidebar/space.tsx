@@ -1,6 +1,8 @@
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
 
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { RowActionsSlot } from "../components/row-action";
 import { TooltipIconButton } from "../components/icon-button";
 import {
   DropdownMenu,
@@ -13,12 +15,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/menu";
-import { ArrowUp, Check, ChevronUpDown, MagnifyingGlassSearch, Plus } from "../icons";
+import { Check, ChevronUpDown, MagnifyingGlassSearch, Plus, Unpin } from "../icons";
+import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { pinProject } from "../projects/projects";
 import { keysOf } from "../shortcuts";
 import { pin } from "./actions";
 import { pinFolder } from "./folders";
+import { Chevron } from "./groups";
 import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
@@ -32,13 +36,13 @@ import { attentionOf } from "../../../shared/rows";
 
 /*
  * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, which
- * is the space switcher, the Pins line and a section's name.
+ * is the space switcher, a part's header and a section's name.
  */
 
 /** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
-/** A space's row in the switcher, and its foot icon: one of the user's with its projects; the Library's are a project's. */
+/** A space's row in the switcher, and its foot dot: one of the user's, with its projects. */
 export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
 export const nameOf = (each: Space) => (each.space ?? each.project)?.name ?? "";
 
@@ -139,59 +143,68 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
 }
 
 /** A space's 16 badge: its own, or its project's. */
-export function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
+function SpaceBadge({ space, size = "size-4 text-badge" }: { space: Space; size?: string }) {
   if (space.space) return <SpaceMark space={space.space} size={size} />;
   const own = space.project;
   return own && <ProjectBadge id={own.id} name={own.name} icon={own.icon} colour={own.colour} size={size} />;
 }
 
-/** The line under the pinned: on hover it says Unpin, and asks in its place before everything pinned here goes back to its own place. */
-export function PinsLine({ pinned }: { pinned: Pinned[] }) {
-  const [asking, setAsking] = useState(false);
-  const chats = pinned.every((each) => "row" in each);
-  if (asking)
-    return (
-      <div
-        role="group"
-        aria-label="Unpin everything pinned"
-        className="my-1.5 flex h-4 shrink-0 animate-fade-in items-center gap-1 px-2.5 text-2xs text-muted-foreground motion-reduce:animate-none"
-        onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), setAsking(false))}
-        onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setAsking(false)}
-      >
-        <span className="min-w-0 flex-1 truncate">Unpin {chats ? plural(pinned.length, "chat") : `all ${pinned.length}`}?</span>
-        <button type="button" className="sidebar-clear-answer" onClick={() => setAsking(false)}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          autoFocus
-          className="sidebar-clear-answer text-foreground"
-          onClick={() => {
-            setAsking(false);
-            for (const each of pinned) {
-              if ("row" in each) pin(each.row, false);
-              else if ("group" in each) void pinProject(each.group.project!, false);
-              else void pinFolder(each.folder.folder, null);
-            }
-          }}
-        >
-          Unpin
-        </button>
-      </div>
-    );
+// The headers folded, each `pinned:`, `projects:` or `recents:` and its space's id, kept across launches.
+const FOLDS = "sidebar.folds";
+const folds = store<string[]>(JSON.parse(localStorage.getItem(FOLDS) ?? "[]") as string[]);
+/** Whether the header of `key` is folded, and its fold. */
+export function useFold(key: string): [boolean, () => void] {
+  const folded = folds.use().includes(key);
+  const flip = () => {
+    const next = [...folds.get().filter((each) => each !== key), ...(folded ? [] : [key])];
+    folds.set(next);
+    localStorage.setItem(FOLDS, JSON.stringify(next));
+  };
+  return [folded, flip];
+}
+
+/**
+ * A part's header: its quiet name at its foot; pointed at, a chevron; a click folds what's under it, and folded
+ * it says how many (`count`). `tall` heads a view's list. `end` shows at its end while pointed at; `menu` is its right-click.
+ */
+export function SectionHead({ label, open, count, tall = false, end, menu, onFold }: { label: string; open: boolean; count?: number; tall?: boolean; end?: ReactNode; menu?: ReactNode; onFold: () => void }) {
   return (
-    <div className="my-1.5 flex h-4 shrink-0 items-center gap-2 px-2.5">
-      <span aria-hidden className="h-px flex-1 bg-border" />
-      <button type="button" aria-label="Unpin all" onClick={() => setAsking(true)} className="sidebar-clear group/clear">
-        <ArrowUp className="size-3" />
-        <span className="group-hover/clear:hidden">Pins</span>
-        <span className="hidden group-hover/clear:inline">Unpin</span>
-      </button>
-    </div>
+    <ContextMenu disabled={!menu}>
+      <ContextMenuTrigger render={<div className={cx("group/row flex shrink-0 items-end", tall ? "h-8.5" : "h-7")} />}>
+        <div className="relative flex h-5.5 flex-1 items-center">
+          <button type="button" aria-expanded={open} onClick={onFold} className="flex h-full cursor-pointer items-center gap-1 rounded-row px-2 text-xs font-medium text-faint-foreground focus-visible:focus-ring">
+            {label}
+            <Chevron open={open} />
+            {!open && Boolean(count) && <span className="text-2xs tabular-nums">{count}</span>}
+          </button>
+          {end && <RowActionsSlot thread className="end-1">{end}</RowActionsSlot>}
+        </div>
+      </ContextMenuTrigger>
+      {menu && <ContextMenuContent>{menu}</ContextMenuContent>}
+    </ContextMenu>
   );
 }
 
-/** A section's name (fn0j4): Needs you, Working, Quiet, Snoozed. */
+/** Unpin all, the Pinned header's right-click: everything pinned here goes back to its own place. */
+export function UnpinAll({ pinned }: { pinned: Pinned[] }) {
+  return (
+    <ContextMenuItem
+      disabled={pinned.length === 0}
+      onClick={() => {
+        for (const each of pinned) {
+          if ("row" in each) pin(each.row, false);
+          else if ("group" in each) void pinProject(each.group.project!, false);
+          else void pinFolder(each.folder.folder, null);
+        }
+      }}
+    >
+      <Unpin />
+      Unpin all
+    </ContextMenuItem>
+  );
+}
+
+/** A section's name (fn0j4): Needs you, Working. */
 export function SectionLabel({ children }: { children: ReactNode }) {
   return <p className="px-2.5 pt-1.5 pb-0.5 text-2xs font-semibold tracking-wide text-faint-foreground uppercase">{children}</p>;
 }

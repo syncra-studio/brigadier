@@ -48,6 +48,7 @@ impl Thread {
         if let Some(o) = self.open.as_mut().filter(|_| user) {
             o.answers.asked.get_or_insert(n);
             o.answers.followed |= row["cid"] != o.id.as_str();
+            o.woken = false;
         }
         let spoke = matches!(row["kind"].as_str(), Some("question" | "board"))
             || row["kind"] == "message" && row["role"] == "assistant";

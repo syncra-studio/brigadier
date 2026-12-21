@@ -138,7 +138,7 @@ export type Limit = { name: string; used: number; resets: number | null; at?: nu
 export const shortAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `${countdown(now + (now - limit.at), now)} ago` : null);
 
 /**
- * An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account picked with Use, the
+ * An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the default account the user chose, the
  * user's own, null with the computer's login removed and nothing to go on with; `now`: the one new work starts on by
  * default, where Rust's routing puts it from the pick (the pick while it has room), null where none can; `now_for`: each model a limit of its own sends elsewhere, by its id [D182].
  */
@@ -161,13 +161,6 @@ export const inUseOf = (agent: SwitchAgent | undefined, model?: string | null) =
 
 /** Whether some model starts on another account than the default in use: the provider-wide views say theirs is the default. */
 export const byModel = (agent: SwitchAgent | undefined) => Object.keys(agent?.accounts?.now_for ?? {}).length > 0;
-
-/** The words for the account in use, a provider-wide view's: the default where a model of its own limit starts elsewhere. */
-export const IN_USE = {
-  badge: "In use",
-  title: (scoped: boolean) => (scoped ? "New work starts on this account by default. A model with a limit of its own can start on another." : "New work starts on this account"),
-  line: (scoped: boolean) => (scoped ? "In use by default" : "In use"),
-};
 
 /** Limits reported for an account, preferring live usage readings over the last probe check. */
 export const limitsOf = (account: Account | undefined): Limit[] =>
@@ -210,7 +203,7 @@ export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now()
   return general.every((limit) => limit.used < 100);
 }
 
-/** `accounts` with `id` picked with Use, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
+/** `accounts` with `id` made the default, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
 export function picking<T extends NonNullable<SwitchAgent["accounts"]>>(accounts: T, id: string, now: number): T {
   const room = hasRoom(accounts.list.find((each) => each.id === id), now);
   return { ...accounts, use: id, ...(room ? { now: id, now_for: {} } : {}) };
@@ -314,12 +307,21 @@ export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly 
   return entries.sort((a, b) => rank(b) - rank(a));
 }
 
-/** The words for a pick new work doesn't start on now: routing puts it on `to` till the pick can take it again. */
-export const PICK_FULL = {
-  badge: "Picked",
-  title: (to: string) => `Your pick. New work starts on ${to} for now.`,
-  line: (to: string) => `Picked · new work starts on ${to} for now`,
+/** The default account's words, the one the user chose (`use`); while new chats start elsewhere, `away` on its row, `here` on `nowOn`'s. */
+export const DEFAULT = {
+  aside: "New chats start on your default account",
+  badge: "Default",
+  title: (scoped: boolean) => (scoped ? "New chats start on this account. A model with a limit of its own can start on another." : "New chats start on this account"),
+  make: "Make default", makeTitle: "Start new chats on this account",
+  away: (full: boolean, resets: string | null, to: string) => `${!full ? "New" : resets ? `Full, ${resets.charAt(0).toLowerCase()}${resets.slice(1)} · new` : "Full · new"} chats start on ${to} ${full && resets ? "until then" : "for now"}`,
+  here: (from: string | null) => `New chats start here ${from ? `until ${from} resets` : "for now"}`,
 };
+
+/** When a full account has room again, from what Rust keeps of it: its limit mark, else its latest full general window's reset; null while it has room. */
+export function fullUntil(account: Account | undefined, now = Date.now()): number | null {
+  if (account?.limited_until && now < account.limited_until) return account.limited_until;
+  return activeLimits(limitsOf(account), now).reduce<number | null>((last, limit) => (!limit.scoped && limit.used >= 100 && limit.resets !== null && limit.resets > (last ?? 0) ? limit.resets : last), null);
+}
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";
 
@@ -357,7 +359,7 @@ export const AT_LIMIT = {
   options: {
     wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
     accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation, and starts new work on them too" },
-    switch: { label: "Other accounts, then the next agent", hint: "Once all are at their limit, carries on with the next agent in Routing" },
+    switch: { label: "Other accounts, then the next agent", hint: "Once all accounts are at their limit, leads follow Plan & orchestrate in Routing and workers follow their own job" },
   },
 } as const;
 
@@ -373,7 +375,7 @@ export const USAGE_WORDS = {
   ringAccounts: "Accounts and usage limits",
   accounts: "Accounts",
   automatic: "Automatic",
-  automaticLine: (name: string) => `Starts on the account in use, ${name} now`,
+  automaticLine: (name: string) => `Starts on ${name} now`,
 } as const;
 
 /** The fallback a reply's two switches make. */
@@ -421,7 +423,7 @@ export function standing(agent: Agent, accounts: SwitchAgent | undefined, page =
     ? `${multiLogins} ${multiLogins === 1 ? "login" : "logins"}`
     : signedIn > 0 && `${signedIn} ${signedIn === 1 ? "account" : "accounts"}`;
   const active = usableAccounts.length > 1 ? inUseOf(accounts) : undefined;
-  const activeTag = active ? `${accountName(active)} in use` : null;
+  const activeTag = active ? `new chats on ${accountName(active)}` : null;
   if (agent.enabled === false) return { tone: "off", line: page ? OFF_NOTE : ["Off", count, versionText(agent)].filter(Boolean).join(" · ") };
   if (state === "checking") return { tone: "off", line: "Checking…" };
   if (state === "running") return { tone: "off", line: { install: "Installing…", update: "Updating…", "sign-in": "Signing in…" }[agent.setup!.action] };

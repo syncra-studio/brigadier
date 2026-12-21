@@ -363,7 +363,7 @@ export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
   return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], items: last?.items ?? [] };
 }
 
-/** What Extensions' page reads and does, for its sheet and the Library's pane. */
+/** What Extensions' page reads and does, for its sheet. */
 export function usePlugins() {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;

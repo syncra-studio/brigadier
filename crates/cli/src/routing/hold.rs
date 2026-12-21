@@ -58,12 +58,15 @@ pub(super) fn other(
 /// [D2028, D342]: "Use ‹the first model with room in another job›" and "Wait until ‹reset›", only
 /// Wait with none [D388 Q7]. The parent keeps working; only the user settles it.
 pub(crate) fn ask(data: &Path, wid: &str, hold: &Value) -> io::Result<()> {
-    if core::fold(&core::session_dir(data, wid), true)?
-        .fold
-        .hold
-        .is_some()
-    {
+    let dir = core::session_dir(data, wid);
+    if core::fold(&dir, true)?.fold.hold.is_some() {
         return Ok(());
+    }
+    if let Some(at) = hold["resets"].as_u64().filter(|_| hold["wait"] == true) {
+        let id = format!("hold-{}", &adapters::uuid()[..8]);
+        let note = json!({"event": "hold", "phase": "waiting", "id": id, "why": hold["why"],
+            "choice": format!("Wait until {}", clock(at)), "resets": at, "use": hold["use"], "job": hold["job"]});
+        return owner::call(data, wid, json!({"op": "note", "data": note})).map(|_| ());
     }
     let (id, told) = draw(data, wid, hold)?;
     workers::told_held(data, wid, &id, &told)
@@ -321,14 +324,14 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
     // A held worker may have waited hours: an old account word is checked before the lock [C97].
     super::place::recheck(data, &parent.cwd);
     let mut ran = l.ran.clone();
+    let switched = core::fold::switchable(&f).is_some();
     let (model, effort, account) = match entry {
         Some(e) => {
             let _one = lock(data)?;
             let groups = groups(data, Some(wid));
             let rules = table(data, &groups)["rules"].clone();
-            let m = model_of(&groups, &backend, str_of(e, "model"))
-                .cloned()
-                .unwrap_or_default();
+            let id = str_of(e, "model");
+            let m = model_of(&groups, &backend, id).cloned().unwrap_or_default();
             // The card's effort within the user's rules, as any pick's [D338].
             let rules = rules.as_array().map_or(&[][..], Vec::as_slice);
             let (effort, capped) = match effort_of(rules, &backend, &m, e["effort"].as_str()) {
@@ -336,16 +339,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
                 Err(why) => return Ok(json!({"ok": false, "error": "invalid", "message": why})),
             };
             let base = account_for(data, &parent, &pf, &backend);
-            let placed = place(
-                data,
-                a,
-                str_of(e, "model"),
-                &base,
-                &spec.cwd,
-                wid,
-                &[],
-                true,
-            );
+            let placed = place(data, a, id, &base, &spec.cwd, wid, &[], true);
             if let (Err(at), Some(card)) = (&placed, card) {
                 let t = table(data, &groups);
                 let job = card["job"].as_str();
@@ -389,7 +383,15 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             (e["model"].as_str().map(String::from), effort, account)
         }
         None => {
-            let account = ran["account"].as_str().unwrap_or("").to_string();
+            let account = match switched {
+                true => f.accounts.get(&backend).cloned().unwrap_or_default(),
+                false => str_of(&ran, "account").into(),
+            };
+            if switched && str_of(&ran, "account") != account.as_str() {
+                ran["account"] = account.clone().into();
+                ran["label"] = label(data, &accounts::load(data), &backend, &account).into();
+                ran["quota"] = Value::Null;
+            }
             if a.accounts().is_some() && usage::usable(data, &backend, &account) == Some(false) {
                 let who = match account.is_empty() {
                     true => "This computer's login",
@@ -411,32 +413,20 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
             (ran["model"].as_str().map(String::from), effort, account)
         }
     };
-    if core::fold::switchable(&f).is_some() {
+    if switched {
         let to = (a, account, model, effort);
         let reply = crate::switching::switch_to(data, wid, to)?;
         if reply["ok"] == true {
             // Only what this Use just placed: a wait goes on where it was, already told.
             let why = entry.and(ran["fell_back"].as_str()).map(String::from);
             set_ran(data, wid, ran)?;
-            accounts::told(
-                data,
-                wid,
-                why.as_deref(),
-                &format!("moved:{}", log::now_ms()),
-            )?;
+            let key = format!("moved:{}", log::now_ms());
+            accounts::told(data, wid, why.as_deref(), &key)?;
         }
         return Ok(reply);
     }
-    unhold(
-        data,
-        &l.parent,
-        wid,
-        &backend,
-        model,
-        effort,
-        Some(account).filter(|x| !x.is_empty()),
-        ran,
-    )
+    let account = Some(account).filter(|x| !x.is_empty());
+    unhold(data, &l.parent, wid, &backend, model, effort, account, ran)
 }
 
 /// A worker's `ran` after a move within its job or the user's call on its hold [D2037, D2041].

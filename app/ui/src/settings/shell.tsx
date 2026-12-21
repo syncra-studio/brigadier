@@ -8,7 +8,6 @@ import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
 import { view } from "../daemon";
 import { openFeedback } from "../feedback/state";
 import { store } from "../onboarding/api";
-import { prPageOf } from "../pull-requests/route";
 import { notesPageOf } from "../notes/route";
 import { scheduledPageOf } from "../scheduled/route";
 import { matches } from "../shortcuts";
@@ -23,37 +22,22 @@ import { Visits } from "./visits";
  * Settings, a large glass sheet over whatever is open, as Extensions (owner, 2026-12-15): its nav at the left (a search
  * over every row, then the pages in their groups), the page at the right. A link to a page is `#settings/<page>`,
  * `#settings/providers/<agent>` for an agent's; the app's own place under it never changes.
- * The Library shows the same nav and page in its own pane, at its own page, which a link from elsewhere never turns.
  */
 
 const PREFIX = "#settings/";
 export const settingsPageOf = (hash: string): string | null => (hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : hash === "#settings" ? "general" : null);
 
 /** Settings: open, and the route after `#settings/` it shows. */
-const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
+export const dialog = store<{ open: boolean; route: string }>({ open: false, route: "general" });
 export const settingsOpen = (): boolean => dialog.get().open;
 /** Out of the way of something the app itself is to show (a chat, the tour, the feedback bar). */
 export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: false });
 
-/** The page the Library's Settings is on, apart from the sheet's, kept across launches. */
-const LIBRARY_KEY = "library.settings";
-const libraryRoute = store(localStorage.getItem(LIBRARY_KEY) ?? "general");
-export const setLibrarySettings = (route: string): void => {
-  localStorage.setItem(LIBRARY_KEY, route);
-  libraryRoute.set(route);
-};
-// While something in the Library's Settings is being clicked or entered, its menus too, a page opened is the Library's.
-let inLibrary = false;
-const actInLibrary = () => {
-  inLibrary = true;
-  setTimeout(() => (inLibrary = false));
-};
-
 // A device's own window has neither this sheet nor Extensions': it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
 
-// The app's place: the last chat or New chat, neither Pull Requests nor Notes [D296].
-const inApp = (hash: string) => prPageOf(hash) === null && notesPageOf(hash) === null && scheduledPageOf(hash) === null && settingsPageOf(hash) === null;
+// The app's place: the last chat or New chat, neither Notes nor Scheduled [D296].
+const inApp = (hash: string) => notesPageOf(hash) === null && scheduledPageOf(hash) === null && settingsPageOf(hash) === null;
 let app = inApp(window.location.hash) ? window.location.hash : "";
 window.addEventListener("hashchange", () => {
   if (inApp(window.location.hash)) app = window.location.hash;
@@ -83,8 +67,7 @@ export function openSettingsRoute(route: string, row?: string, view?: string, fo
   }
   if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
   if (view) over[route.split("/")[0]!]?.(view);
-  if (inLibrary) setLibrarySettings(route);
-  else dialog.set({ open: true, route });
+  dialog.set({ open: true, route });
   if (row) reveal(row);
 }
 
@@ -96,7 +79,7 @@ export function openSettings(page: SettingsPageId = "general", row?: string, det
 /** From a device's window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
 export const toApp = (command: "settings" | "feedback", ...args: string[]) => window.brigadier?.toMain(command, args);
 
-/** The app's place under the Pull Requests and Notes sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
+/** The app's place under the Notes or Scheduled sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
 export function appPlace(): string {
   const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
   return id === null || view.rows?.some((row) => row.id === id) ? app : "";
@@ -131,14 +114,12 @@ const FIND_FRAMES = 60;
 let revealing = 0;
 function reveal(label: string): void {
   const asked = ++revealing;
-  const library = inLibrary;
-  const here = (row: Element) => (row.closest("[data-library-settings]") !== null) === library;
   let frames = 0;
   const find = () => {
     if (asked !== revealing) return;
     const target =
-      [...document.querySelectorAll<HTMLElement>(`[data-setting="${CSS.escape(label)}"]`)].find(here) ??
-      [...document.querySelectorAll<HTMLElement>('[data-slot="settings-row"]')].find((row) => here(row) && row.querySelector(".text-label")?.textContent?.trim() === label);
+      document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(label)}"]`) ??
+      [...document.querySelectorAll<HTMLElement>('[data-slot="settings-row"]')].find((row) => row.querySelector(".text-label")?.textContent?.trim() === label);
     if (target) target.scrollIntoView({ block: "center" });
     else if (++frames < FIND_FRAMES) requestAnimationFrame(find);
   };
@@ -162,7 +143,7 @@ export function SettingsNav({ current }: { current: string }) {
     <>
       <div className="flex shrink-0 items-center justify-between ps-2">
         <h2 className="text-nav-title font-semibold">Settings</h2>
-        <Visits here={current} go={(route) => openSettingsRoute(route)} />
+        <Visits />
       </div>
       <div className="flex shrink-0">
         <label data-slot="settings-search" className="flex h-nav-search min-w-0 flex-1 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
@@ -295,26 +276,5 @@ export function SettingsSheet() {
         <SettingsView page={route} />
       </div>
     </Sheet>
-  );
-}
-
-/** Settings in the Library's pane: the same nav and page, in place. */
-export function LibrarySettings() {
-  const route = libraryRoute.use();
-  const sheet = dialog.use();
-  // One page is drawn once: Browser's and the Vault's dialogs would open twice.
-  const under = sheet.open && settingsPage(sheet.route).id === settingsPage(route).id;
-  return (
-    <div
-      data-library-settings
-      className="app-no-drag library-sheet @container flex min-h-0 flex-1 gap-3 ps-3 py-2.5"
-      onClickCapture={actInLibrary}
-      onKeyDownCapture={(event) => event.key === "Enter" && actInLibrary()}
-    >
-      <nav aria-label="Settings" className="page-card shrink-0 gap-2 px-2 pt-2 pb-3">
-        <SettingsNav current={route} />
-      </nav>
-      {under ? <main className="page-card flex-1" /> : <SettingsView page={route} />}
-    </div>
   );
 }

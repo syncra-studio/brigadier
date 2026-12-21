@@ -134,7 +134,7 @@ export function FeedbackBar() {
             <CheckCircle className="size-icon-lg shrink-0 text-success" />
             <span className="text-lg">{phase.added ? "Added to" : "Sent ·"} #{issueOf(phase.url)}</span>
             <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{phase.title}</span>
-            <Button size="sm" variant="outline" onClick={() => (openLink(phase.url), done())}>
+            <Button size="sm" variant="outline" onClick={() => (openLink(phase.url, { among: [phase.url] }), done())}>
               Open
               <ExternalLink />
             </Button>
@@ -205,7 +205,7 @@ export function FeedbackBar() {
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-sm">
                     Looks like{" "}
-                    <button type="button" className="cursor-pointer text-link hover:underline" onClick={() => phase.draft.duplicate_url && openLink(phase.draft.duplicate_url)}>
+                    <button type="button" className="cursor-pointer text-link hover:underline" onClick={() => phase.draft.duplicate_url && openLink(phase.draft.duplicate_url, { among: [phase.draft.duplicate_url] })}>
                       #{phase.draft.duplicate}
                     </button>
                   </span>
@@ -231,7 +231,7 @@ export function FeedbackBar() {
                 end={
                   <>
                     <code className="font-mono text-lg tracking-widest">{phase.code}</code>
-                    <Button size="sm" onClick={() => tryIt(navigator.clipboard.writeText(phase.code).then(() => openLink(phase.url)))}>
+                    <Button size="sm" onClick={() => tryIt(navigator.clipboard.writeText(phase.code).then(() => openLink(phase.url, { among: [phase.url] })))}>
                       Copy and open GitHub
                       <ArrowUpRight />
                     </Button>

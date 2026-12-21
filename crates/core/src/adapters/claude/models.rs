@@ -15,15 +15,9 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The jobs Claude's models seed, all defaulting to Auto (`None`) effort [D392 P1].
-pub const SEEDS: &[super::super::Seed] = &[
-    ("code", "opus", None, 10),
-    ("debug", "sonnet", None, 20),
-    ("web", "sonnet", None, 30),
-    ("drive", "sonnet", None, 10),
-    ("quick", "haiku", None, 10),
-    ("review", "opus", None, 30),
-];
+/// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
+pub const SEEDS: &[super::super::Seed] =
+    &[("web", "sonnet", None, 30), ("drive", "sonnet", None, 10)];
 
 /// Its models, usage and plan; none where its list can't be read.
 pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
@@ -371,8 +365,8 @@ fn other(kind: &str, used: f64, resets: Option<u64>, scope: &Value) -> Limit {
 }
 
 /// A named window: the 5-hour session, the week, or a week that meters one model family
-/// (`seven_day_opus`), with the ids of `list` it meters; other entries (overage, extra usage)
-/// aren't windows work waits on. With no list, a family's week is left out.
+/// (`seven_day_opus`), with the ids of `list` it meters and those they resolve to; other entries
+/// (overage, extra usage) aren't windows work waits on. With no list, a family's week is left out.
 fn window(
     id: &str,
     used: f64,
@@ -397,12 +391,17 @@ fn window(
     };
     let models = match family {
         None => None,
-        Some(f) => Some(
-            (list?.iter())
+        // Each model's id and the one it resolves to: an alias ("fable") on one account is the
+        // full id on another, and a run may name either.
+        Some(f) => {
+            let mut ids: Vec<String> = (list?.iter())
                 .filter(|(_, resolved)| self::family(resolved).as_deref() == Some(f))
-                .map(|(m, _)| m.id.clone())
-                .collect(),
-        ),
+                .flat_map(|(m, resolved)| [m.id.clone(), resolved.clone()])
+                .collect();
+            ids.sort();
+            ids.dedup();
+            Some(ids)
+        }
     };
     Some(Limit {
         models,

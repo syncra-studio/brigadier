@@ -48,9 +48,8 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
     if let Some(prefix) = &new.branch_prefix {
         crate::worktrees::names::check_prefix(prefix)?;
     }
-    let bad = |c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if let Some(Some(login)) = &new.github_account
-        && (login.starts_with('-') || login.contains(bad))
+        && !crate::host::is_valid_github_account(login)
     {
         return err(format!("\"{login}\" isn't a GitHub login."));
     }

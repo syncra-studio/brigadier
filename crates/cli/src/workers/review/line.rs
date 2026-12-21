@@ -195,21 +195,31 @@ pub(crate) fn last_by(data: &Path, id: &str, turn: &str, until: u64) -> Option<S
     thread.last_said(turn)
 }
 
-/// All `id` said in `turn`, oldest first, its wakes' and carry-ons' too, up to another's start: a
-/// fix pass may answer over several of them [D76].
-pub(crate) fn said_in(data: &Path, id: &str, turn: &str) -> Option<String> {
+/// All `id` said across `turns` (a fix turn and its carry-ons), oldest first [D76].
+pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String> {
     let mut thread = core::thread::Thread::default();
     let _ = core::rewind::read_active(&core::session_dir(data, id), |i| thread.push(i));
-    let at = thread.starts.iter().position(|s| s.0 == turn)?;
-    let (_, block, from, _) = &thread.starts[at];
-    let next = thread.starts[at + 1..].iter().find(|s| !s.3);
-    let to = next.map_or(thread.items.len(), |s| s.2);
-    let said: Vec<&str> = (*from..to)
-        .map(|at| &thread.items[at])
-        .filter(|i| {
-            i["kind"] == "message" && i["role"] == "assistant" && core::thread::in_block(i, block)
-        })
-        .filter_map(|i| i["text"].as_str())
+    let mut seen = std::collections::BTreeSet::new();
+    for turn in turns {
+        let Some(at) = thread.starts.iter().position(|s| s.0 == turn.as_str()) else {
+            continue;
+        };
+        let (_, block, from, _) = &thread.starts[at];
+        let next = thread.starts[at + 1..].iter().find(|s| !s.3);
+        let to = next.map_or(thread.items.len(), |s| s.2);
+        for idx in *from..to {
+            let i = &thread.items[idx];
+            if i["kind"] == "message"
+                && i["role"] == "assistant"
+                && core::thread::in_block(i, block)
+            {
+                seen.insert(idx);
+            }
+        }
+    }
+    let said: Vec<&str> = seen
+        .into_iter()
+        .filter_map(|idx| thread.items[idx]["text"].as_str())
         .collect();
     (!said.is_empty()).then(|| said.join("\n"))
 }

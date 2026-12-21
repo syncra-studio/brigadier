@@ -66,6 +66,14 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
         notes::milestones(data, id, row);
     } else {
         quiet::pass(data, id, row);
+        // A test copy whose app was closed leaves its daemon; a worker's goes as its task ends.
+        let copy = |j: &Value| !j["copy"].is_null();
+        if row["running"] != true
+            && (row["background"].as_array()).is_some_and(|l| l.iter().any(copy))
+        {
+            let dir = core::session_dir(data, id);
+            std::thread::spawn(move || crate::preview::end_all(&dir, true));
+        }
     }
 }
 
@@ -178,17 +186,19 @@ pub(crate) fn relay(
     }
 }
 
+/// Whether worker `wid` works on its parent's Mockups board: its page or findings are the board's,
+/// never a code review of its own. A builder joins the board itself, so its brief doesn't say so.
+pub(super) fn boarded(data: &Path, l: &Link, wid: &str) -> bool {
+    l.asked["board"].is_string()
+        || core::board::read(&core::session_dir(data, &l.parent))
+            .is_some_and(|b| b.agent(wid).is_some())
+}
+
 /// Tells worker `wid`'s parent once that its row is out and the user decides (`why`: "Quick's
 /// models are at their limit, resets 15:10"); the parent keeps working [D2028, D342]. A Mockups
 /// board's agent isn't told of: the board shows it waiting, and its row opens its card.
 pub(crate) fn told_held(data: &Path, wid: &str, id: &str, why: &str) -> io::Result<()> {
-    // A builder joins the board itself, so its brief doesn't say so.
-    let boarded = |l: &Link| {
-        l.asked["board"].is_string()
-            || core::board::read(&core::session_dir(data, &l.parent))
-                .is_some_and(|b| b.agent(wid).is_some())
-    };
-    let Some(l) = link(data, wid).filter(|l| !boarded(l)) else {
+    let Some(l) = link(data, wid).filter(|l| !boarded(data, l, wid)) else {
         return Ok(());
     };
     let text = format!(

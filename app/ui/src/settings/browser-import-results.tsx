@@ -1,4 +1,7 @@
 import { counted, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp } from "../browser/imports";
+import { openPeek } from "../browser/peek";
+import { usePrImportReturn } from "../browser/pr-access";
+import { pickSiteProfile, reopenTabOnProfile } from "../browser/profiles";
 import { ProfileDisc } from "../browser/profile-mark";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -7,7 +10,9 @@ import { DialogFooter } from "../components/dialog";
 import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
+import { HOME, selectTab } from "../shell/tab-store";
 import { FlowHeader } from "./browser-import-cards";
+import { closeSettings } from "./shell";
 import { Primary } from "./vault-modals";
 
 type Mark = "yes" | "no" | "part";
@@ -30,16 +35,19 @@ function resultSummary(results: readonly ProfileImportResult[]): string {
 function statusOf({ outcome }: ProfileImportResult): { mark: Mark; line: string } {
   if (outcome.type === "failed") return { mark: "no", line: `Couldn't import: ${outcome.message}` };
   const parts: string[] = [];
+  const unread = Boolean(outcome.unreadableCookies && !outcome.cookieCount);
   if (outcome.cookieCount) parts.push(counted(outcome.cookieCount, "cookie", "cookies"));
   if (outcome.passwordsCount) parts.push(counted(outcome.passwordsCount, "password", "passwords"));
   if (outcome.bookmarksCount) parts.push(counted(outcome.bookmarksCount, "bookmark", "bookmarks"));
   if (outcome.historyCount) parts.push(counted(outcome.historyCount, "history item", "history items"));
-  const summary = parts.length > 0 ? parts.join(" · ") : "Imported";
+  if (unread) parts.push(outcome.walled ? "sign-ins skipped without keychain access" : "sign-ins couldn’t be decrypted");
+  const joined = parts.join(" · ") || "Imported";
+  const summary = joined[0]!.toUpperCase() + joined.slice(1);
   if (outcome.siteStorage === "nextStart") return { mark: "part", line: `${summary} · site storage finishes on restart` };
-  return { mark: "yes", line: summary };
+  return { mark: unread ? "part" : "yes", line: summary };
 }
 
-function ProfileResult({ result }: { result: ProfileImportResult }) {
+function ProfileResult({ result, onReopen }: { result: ProfileImportResult; onReopen?: () => void }) {
   const { profile, choice, replaced } = result;
   const { mark, line } = statusOf(result);
   return (
@@ -57,9 +65,15 @@ function ProfileResult({ result }: { result: ProfileImportResult }) {
           <span className="min-w-0">{line}</span>
         </p>
       </div>
-      <Badge variant="secondary" className="shrink-0 font-normal">
-        {replaced ? "Replaced" : "New"}
-      </Badge>
+      {onReopen ? (
+        <Button size="xs" variant="soft" className="shrink-0" onClick={onReopen}>
+          Reopen PR
+        </Button>
+      ) : (
+        <Badge variant="secondary" className="shrink-0 font-normal">
+          {replaced ? "Replaced" : "New"}
+        </Badge>
+      )}
     </div>
   );
 }
@@ -67,15 +81,38 @@ function ProfileResult({ result }: { result: ProfileImportResult }) {
 /** Each profile and what happened to it, and a restart when site storage waits for one [D746 D747]. */
 export function ProfileImportResults({ source, results, onDone }: { source: ListedSource; results: readonly ProfileImportResult[]; onDone: () => void }) {
   const session = latestSession(useDaemon().rows);
-  const first = results.find((result) => result.outcome.type === "done");
+  const returnPr = usePrImportReturn();
+  const done = results.filter((result) => result.outcome.type === "done");
+  const first = done[0];
   const waiting = results.some(({ outcome }) => outcome.type === "done" && outcome.siteStorage === "nextStart");
   const skippedBound = results.reduce((sum, { outcome }) => sum + (outcome.type === "done" ? (outcome.skippedBound ?? 0) : 0), 0);
+  const reopen = (profileId: string) => {
+    const target = returnPr;
+    if (!target) return;
+    void pickSiteProfile(target.url, profileId);
+    onDone();
+    closeSettings();
+    void (async () => {
+      if (target.kind === "peek") {
+        const { account, space, project, projectOf } = target;
+        openPeek(target.url, target.owner, target.among, { account, space, project, projectOf, profile: profileId });
+      } else {
+        await reopenTabOnProfile(target.owner, target.id, profileId, target.url);
+        selectTab(target.owner, target.id);
+        window.location.hash = target.owner === HOME ? "" : `#thread/${encodeURIComponent(target.owner)}`;
+      }
+    })();
+  };
   return (
     <>
       <FlowHeader source={source} title={`Imported from ${source.name}`} description={resultSummary(results)} />
       <SettingsCard split={false} data-slot="import-results" className="max-h-import-results overflow-y-auto">
         {results.map((result) => (
-          <ProfileResult key={result.choice.id} result={result} />
+          <ProfileResult
+            key={result.choice.id}
+            result={result}
+            onReopen={returnPr && done.length > 1 && result.outcome.type === "done" ? () => reopen(result.profile.id) : undefined}
+          />
         ))}
       </SettingsCard>
       {skippedBound > 0 && (
@@ -84,7 +121,11 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
         </p>
       )}
       <DialogFooter>
-        {first && session && (
+        {first && returnPr ? (
+          <Button variant="ghost" onClick={() => reopen(first.profile.id)}>
+            {done.length > 1 ? `Reopen in ${first.profile.name}` : "Reopen pull request"}
+          </Button>
+        ) : first && session ? (
           <Button
             variant="ghost"
             onClick={() => {
@@ -94,7 +135,7 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
           >
             Open {first.profile.name}
           </Button>
-        )}
+        ) : null}
         {waiting ? (
           <>
             <Button variant="ghost" onClick={onDone}>

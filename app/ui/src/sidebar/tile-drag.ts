@@ -29,7 +29,7 @@ function useTileMotion(nav: RefObject<HTMLElement | null>): void {
     const was = last.current;
     last.current = now;
     const motion = tileMove();
-    // Under the Library, a page's nav or Create Space, a fading copy would show over them.
+    // Under a page's nav or Create Space, a fading copy would show over them.
     if (was.size === 0 || resized || !motion.duration || list.closest("[inert]")) return;
     for (const [key, { slot, at }] of was) {
       const tile = slot.firstElementChild as HTMLElement | null;
@@ -83,7 +83,21 @@ export function useTileDrag<T extends { id: string }>(
   const dragging = useRef<string | null>(null);
   // Taken by a handle inside its tile: how far the tile's centre is from the pointer, which picks the slot it's over.
   const aim = useRef({ x: 0, y: 0 });
+  const gone = useRef(false);
   const [lift, setLift] = useState<Lift<T> | null>(null);
+  // The slots' boxes and gap, read once per layout: a render, a resize or a scroll moves them, a dragover doesn't.
+  const boxes = useRef<{ all: DOMRect[]; half: number } | null>(null);
+  useLayoutEffect(() => void (boxes.current = null));
+  useEffect(() => {
+    const moved = () => void (boxes.current = null);
+    addEventListener("resize", moved);
+    // The strip's own scroll or the list's round the tiles: scrolls don't bubble, so caught on the way down.
+    addEventListener("scroll", moved, { capture: true, passive: true });
+    return () => {
+      removeEventListener("resize", moved);
+      removeEventListener("scroll", moved, { capture: true });
+    };
+  }, []);
   const from = lift ? items.findIndex((each) => each.id === lift.id) : -1;
   const moving = lift?.item ?? items[from];
   const rest = from < 0 ? items : items.toSpliced(from, 1);
@@ -100,17 +114,19 @@ export function useTileDrag<T extends { id: string }>(
   };
 
   const onDragOver = (event: DragEvent<HTMLElement>) => {
+    gone.current = false;
     const next = lift ?? (event.dataTransfer.types.includes(type) ? null : (bring?.(event.dataTransfer.types) ?? null));
     if (!next || !nav.current) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
+    // Each takes the half of the gap beside it; one a filter emptied, none.
+    boxes.current ??= { all: [...nav.current.children].map((slot) => slot.getBoundingClientRect()), half: parseFloat(getComputedStyle(nav.current).columnGap) / 2 || 4 };
+    const { all, half } = boxes.current;
     // Past the tiles' edges, the list's padding or a zone larger than it, its nearest.
-    const boxes = [...nav.current.children].map((slot) => slot.getBoundingClientRect());
-    const shown = boxes.filter((box) => box.height > 0);
+    const shown = all.filter((box) => box.height > 0);
     const x = Math.min(Math.max(event.clientX + aim.current.x, Math.min(...shown.map((box) => box.left))), Math.max(...shown.map((box) => box.right)) - 1);
     const y = Math.min(Math.max(event.clientY + aim.current.y, Math.min(...shown.map((box) => box.top))), Math.max(...shown.map((box) => box.bottom)) - 1);
-    // Each takes the half of the 8px gap beside it; one a filter emptied, none.
-    const over = boxes.findIndex((box) => box.height > 0 && x >= box.left - 4 && x < box.right + 4 && y >= box.top - 4 && y < box.bottom + 4);
+    const over = all.findIndex((box) => box.height > 0 && x >= box.left - half && x < box.right + half && y >= box.top - half && y < box.bottom + half);
     // The slot under the pointer, one after the tiles being the end; off them all, where it was, or the end once back from off.
     const most = next.item ? items.length : items.length - 1;
     const at = over >= 0 ? Math.min(Math.max(over - lead, 0), most) : next.at >= 0 ? next.at : most;
@@ -118,7 +134,9 @@ export function useTileDrag<T extends { id: string }>(
   };
 
   const onDragLeave = (event: DragEvent<HTMLElement>) => {
-    if (!lift || event.currentTarget.contains(event.relatedTarget as Node)) return;
+    if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+    // Off the grid before its own tile lifted: it lifts already off.
+    if (!lift) return void (gone.current = dragging.current !== null);
     // Its own tile, off the list: one that leaves goes from its slot, any other back to its own.
     if (dragging.current === lift.id && items[from]) liftTo({ id: lift.id, at: leaves?.(items[from]) ? -1 : from });
     else setLift(null);
@@ -128,7 +146,7 @@ export function useTileDrag<T extends { id: string }>(
     event.preventDefault();
     const next = laid.map((each) => each.id);
     if (lift) {
-      land(() => nav.current?.querySelector<HTMLElement>(`[data-tile-slot="${CSS.escape(lift.id)}"] > *`), event, !dragging.current);
+      land(() => nav.current?.querySelector<HTMLElement>(`[data-tile-slot="${CSS.escape(lift.id)}"] > *`), event, !dragging.current && !grab.shaped);
       if (lift.item || next.some((each, at) => each !== items[at]?.id)) order(next, lift.item);
     }
     drop();
@@ -139,6 +157,7 @@ export function useTileDrag<T extends { id: string }>(
     draggable: true,
     onDragStart: (event: DragEvent) => {
       dragging.current = item.id;
+      gone.current = false;
       hold?.(item);
       event.dataTransfer.setData(type, item.id);
       event.dataTransfer.effectAllowed = "move";
@@ -154,7 +173,7 @@ export function useTileDrag<T extends { id: string }>(
       requestAnimationFrame(() => {
         if (dragging.current !== item.id) return;
         if (tile && held) Object.assign(grab, { el: tile, ...held });
-        setLift({ id: item.id, at: items.indexOf(item) });
+        setLift({ id: item.id, at: gone.current && leaves?.(item) ? -1 : items.indexOf(item) });
       });
     },
     onDragEnd: drop,

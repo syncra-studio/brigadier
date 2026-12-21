@@ -171,6 +171,16 @@ impl Thread {
             .unwrap_or("done")
             .to_string();
         self.project(&mut o, Some((&status, ended)));
+        // Kept to carry on from, its waits while held are no worked time there either.
+        for e in self
+            .ended
+            .iter_mut()
+            .chain(&mut self.aside)
+            .filter(|e| e.id == o.id)
+        {
+            o.spoke |= e.spoke;
+            *e = o.clone();
+        }
     }
 
     /// A Brigadier cut, held open for its carry-on: one block, its answer an update in it [D108,
@@ -215,6 +225,7 @@ impl Thread {
                 self.changed_items.insert(at);
             }
         }
+        self.lines_rejoined(o.from, &o.id);
         // A Stop of the turn that carries it on draws its own line.
         o.stop = (None, false);
         let turn = &mut self.turns[o.at];
@@ -282,7 +293,7 @@ impl Thread {
 
 /// Takes row `n` into the fold of `work` nearest it, when it sat outside them all; the rows between,
 /// that `shows`, stay out of that fold as they showed. Whether it moved.
-fn take_in(work: &mut Value, n: u64, shows: impl Fn(&u64) -> bool) -> bool {
+pub(super) fn take_in(work: &mut Value, n: u64, shows: impl Fn(&u64) -> bool) -> bool {
     let span = |f: &Value| Some((f["folded"][0].as_u64()?, f["folded"][1].as_u64()?));
     let Some(folds) = work["folds"].as_array_mut() else {
         return false;

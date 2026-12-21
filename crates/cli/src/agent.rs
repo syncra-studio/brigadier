@@ -10,8 +10,7 @@ pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
-use crate::relay::mockup;
-use crate::{models, peers, workers};
+use crate::{models, mods, peers, relay::mockup, workers};
 use brigadier_core::{self as core, agent::COMMANDS};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -210,6 +209,7 @@ pub fn run(
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
+        Some("preview") if !help => return crate::preview::daemon(data, me, args),
         Some(verb) if !COMMANDS.contains(&verb) => {
             if let Some(reply) = crate::mods::exec::run_agent(data, me, args, here) {
                 return reply;
@@ -239,8 +239,7 @@ pub fn run(
             .and_then(|c| crate::mods::exec::help_for(data, me, c));
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| {
             // The board's line only while Mockups is on.
-            let on =
-                |l: &&str| crate::mods::mockups_on(data) || !l.starts_with("  brigadier mockup ");
+            let on = |l: &&str| mods::mockups_on(data) || !l.starts_with("  brigadier mockup ");
             let help: String = HELP.split_inclusive('\n').filter(on).collect();
             help + &crate::mods::exec::help_footer(data, me)
         });
@@ -361,6 +360,8 @@ pub fn run(
                 call.has("--user"),
             ))
         }
+        // A worker talks only within its own family [D65 Q6].
+        "send" if let Some(no) = workers::outside(data, me, id) => Err(no),
         "send" => {
             let row = rows()
                 .into_iter()

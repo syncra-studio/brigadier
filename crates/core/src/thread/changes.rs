@@ -37,6 +37,7 @@ impl Thread {
     /// A summary turn starts hidden, beside the block its renewal carries on, which stays held
     /// meanwhile, never settled as ended [rev 3 §2.2].
     pub(super) fn summary_opened(&mut self, t: &crate::fold::Turn, ts: u64) {
+        self.aside = self.last_woken();
         self.new_turn(t, ts);
         let start = (t.id.clone(), t.id.clone(), self.items.len(), false);
         self.starts.push(start);

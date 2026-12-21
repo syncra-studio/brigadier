@@ -146,7 +146,7 @@ export function saveSpace(kept: Space) {
   if (!edited?.name.trim()) return;
   editedSpace.set(null);
   const next = { ...edited, name: edited.name.trim() };
-  const part = Object.fromEntries((["name", "icon", "colour", "intensity", "hue", "depth", "mode", "github_account", "browser_profile"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
+  const part = Object.fromEntries((["name", "icon", "colour", "intensity", "hue", "depth", "github_account", "browser_profile"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
   if (Object.keys(part).length > 0) void editSpace(kept.id, part);
 }
 
@@ -192,14 +192,28 @@ export const namingFolder = store<string | null>(null);
 const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
 
 /** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
-export function newFolder(spot: FolderSpot, chats: string[], made?: { name: string; live: Live }) {
-  const folder: Folder = { id: newFolderId(), name: "Untitled", ...spot, open: true, ...made };
+export function newFolder(spot: FolderSpot, chats: string[], made?: { id?: string; name: string; live: Live; prefs?: PullFolderPrefs }) {
+  const { prefs, id: given, ...meta } = made ?? {};
+  const folder: Folder = { id: given ?? newFolderId(), name: "Untitled", ...spot, open: true, ...meta };
   if (made) foldLive(folder.id, true);
   else namingFolder.set(folder.id);
   const { open: _, ...asked } = folder;
+  const payload = prefs ? { ...asked, prefs } : asked;
   // On a new space not kept yet, kept first: the folder is its first change.
   const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
-  return kept.then((ok) => ok && change(["folder", "add", JSON.stringify(asked), ...chats], { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]), within: intoFolder(chats, folder.id) }, "Couldn't make the folder"));
+  return kept.then(
+    (ok) =>
+      ok &&
+      change(
+        ["folder", "add", JSON.stringify(payload), ...chats],
+        {
+          folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]),
+          within: intoFolder(chats, folder.id),
+          ...(prefs && { pulls: (all) => ({ ...all, [folder.id]: { ...PULL_PREFS, ...prefs } }) }),
+        },
+        "Couldn't make the folder",
+      ),
+  );
 }
 
 /** Opens or folds a folder: a live one in this window only, till the app restarts. */
@@ -226,7 +240,10 @@ export const putInFolder = (folder: string | null, chats: string[]) => change(["
 const editPulls = (id: string, args: string[], to: (prefs: PullFolderPrefs) => Partial<PullFolderPrefs>) =>
   change(["folder", "pulls", id, ...args], { pulls: (all) => ({ ...all, [id]: { ...PULL_PREFS, ...all[id], ...to(all[id] ?? PULL_PREFS) } }) }, "Couldn't change the folder");
 
+export type PullPrefsPatch = Partial<Pick<PullFolderPrefs, "filter" | "includeDrafts" | "states" | "query" | "project" | "account">>;
+
 export const filterPulls = (id: string, filter: PullFilter) => editPulls(id, ["filter", filter], () => ({ filter }));
 export const draftPulls = (id: string, on: boolean) => editPulls(id, ["drafts", on ? "on" : "off"], () => ({ includeDrafts: on }));
+export const setPullsPrefs = (id: string, patch: PullPrefsPatch) => editPulls(id, ["set", JSON.stringify(patch)], () => patch);
 export const dismissPull = (id: string, pull: LivePull) => editPulls(id, dismissArgs(pull), (prefs) => ({ dismissed: { ...prefs.dismissed, [pull.ref]: dismissal(pull) } }));
 export const restorePulls = (id: string) => editPulls(id, ["restore", "all"], () => ({ dismissed: {} }));

@@ -27,10 +27,9 @@ const countOf = (group: ArchivedGroup) => {
  * project) over the list, grouped by project, chats last; Rust does the filtering. Each row opens on its
  * title and has Unarchive and Delete. ⌘-click and Shift-click pick rows for Unarchive (N) and Delete (N)…;
  * Delete all is in the toolbar's "…" menu.
- * The Library's Archive (library-archive.tsx) does the same in its own look, on the same `useArchived`.
  */
 export function ArchivedPage() {
-  const list = useArchived("updated");
+  const list = useArchived();
   const { online, reply, error, shown, pick, filter } = list;
   const retry = <RetryButton onClick={list.retry} />;
 

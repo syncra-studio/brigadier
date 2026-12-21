@@ -12,7 +12,6 @@ import { useDaemon } from "../daemon";
 import { openFeedback } from "../feedback/state";
 import { type UpdateStatus, errorText, replayIntro, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { MB, transfer } from "../sidebar/updates";
 import { GENERAL_WORDS, KEEP_AWAKE, sleptLine } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, seenSlept, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
@@ -20,6 +19,14 @@ import { SettingsPage, SettingsSection } from "./parts";
 import { closeSettings } from "./shell";
 
 const RECHECK_MS = 2000;
+
+export const MB = 1_000_000;
+
+/** A download's figures: "41% · 61 / 148 MB · 6.8 MB/s". */
+const transfer = (done: number, total: number, speed = 0) => `${percentOf(done, total)}% · ${Math.round(done / MB)} / ${Math.round(total / MB)} MB · ${(speed / MB).toFixed(1)} MB/s`;
+
+/** Whole percent done, never 100 while bytes still move. */
+const percentOf = (done: number, total: number) => Math.min(99, Math.floor((done / total) * 100));
 
 /** The General page's rows, for the page and for Settings search (the old app's words). */
 export const GENERAL_ROWS = {
@@ -37,8 +44,6 @@ export const GENERAL_ROWS = {
   betaUpdates: { label: "Beta updates", description: "Get early pre-release builds before they reach stable", section: "About" },
   updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
 } as const;
-
-;
 
 /** A change shown at once; what it failed with stays under its row until the next try [D30]. */
 export function useSave() {
@@ -237,7 +242,6 @@ function UpdatesRow({ update }: { update: UpdateStatus | null }) {
   const { status, channel, waiting } = update;
   const downloadLine = () => {
     if (status.state !== "downloading") return "";
-    // The update menu's own line: "41% · 61 / 148 MB · 6.8 MB/s".
     return `Downloading Brigadier ${status.version}… ${status.total ? transfer(status.transferred ?? 0, status.total, status.speed) : `${Math.round(status.percent)}%`}`;
   };
   const line =

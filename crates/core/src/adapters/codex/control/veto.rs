@@ -10,33 +10,66 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+/// Whether Codex `v` takes the shell guard: from 0.135, never one whose version can't be read.
+fn guarded(v: &str) -> bool {
+    let newer = crate::adapters::setup::newer;
+    newer(v, "0") && !newer("0.135.0", v)
+}
+
+/// What a worker's start says when its Codex runs without the guard: it never refuses to start.
+pub(in super::super) fn unguarded(v: &str) -> Option<String> {
+    (!guarded(v)).then(|| match v.is_empty() {
+        true => "Brigadier couldn't read this Codex's version, so the worker runs without the guard that keeps it in its own worktree. Update Codex if it's older than 0.135.".into(),
+        false => format!("This Codex ({v}) is too old for the guard that keeps a worker in its own worktree, so the worker runs without it. Update Codex to 0.135 or later."),
+    })
+}
+
 /// Adds the hooks to `open`'s settings on a version that has them: the veto, and the shell guard
-/// every agent has, the computer-use one and the agent CLIs' [D28, D175].
+/// every agent has, the computer-use one and the agent CLIs' [D28, D175]. From 0.135 Codex takes
+/// the guard by the same key and hash, but `onFailure` only with the veto, so before that a guard
+/// that can't run lets the call through.
 pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
-    if !crate::summary::vetoes(spec, "codex") {
+    let vetoes = crate::summary::vetoes(spec, "codex");
+    if !vetoes && !guarded(&crate::cli_version(spec, &super::super::Codex)) {
         return;
     }
     let q = |p: &Path| p.display().to_string().replace('\'', r"'\''");
-    let (me, flag) = (q(me), q(&crate::summary::flag(&spec.dir)));
+    // Windows runs a hook under PowerShell, Codex's shell there whenever it finds one, from 0.135
+    // (codex-rs `build_hooks_config`, `default_user_shell`; seen refusing on 0.179).
+    let me = match cfg!(windows) {
+        true => format!("& '{}'", me.display().to_string().replace('\'', "''")),
+        false => format!("'{}'", q(me)),
+    };
+    let flag = q(&crate::summary::flag(&spec.dir));
     let (mut groups, mut state) = (vec![], serde_json::Map::new());
     // `tool` is skipped under skeleton renewal (no summary turn runs) and guarded by the flag
     // otherwise; `drive codex` is the shell guard every Codex run needs (`codex::rules::drive`).
     let mut specs = vec![];
-    if !crate::handoff::skeleton::on() {
-        specs.push((3, format!("test ! -e '{flag}' || '{me}' hook tool")));
+    if vetoes && !crate::handoff::skeleton::on() {
+        specs.push((3, format!("test ! -e '{flag}' || {me} hook tool")));
     }
     // The shell guard waits while the build output copies in (D56), under 10 minutes.
-    specs.push((600, format!("'{me}' hook drive codex")));
+    specs.push((600, format!("{me} hook drive codex")));
     for (at, (timeout, command)) in specs.into_iter().enumerate() {
-        let handler = json!({"async": false, "command": command, "onFailure": "block", "timeout": timeout, "type": "command"});
+        let mut handler = json!({"async": false, "command": command});
+        if vetoes {
+            handler["onFailure"] = "block".into();
+        }
+        handler["timeout"] = timeout.into();
+        handler["type"] = "command".into();
         // Codex trusts a hook by its definition's hash: keys sorted, compact (codex-rs `hook_hash`).
         let hashed = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": "*"});
         let hash: String = (Sha256::digest(hashed.to_string()).iter())
             .map(|b| format!("{b:02x}"))
             .collect();
-        // The session-flags layer's key on macOS and Linux; Windows' starts `C:\`, so there
-        // `summary::vetoes` is false and no summary turn runs.
-        let key = format!("/<session-flags>/config.toml:pre_tool_use:{at}:0");
+        // The session-flags layer's key, its path under `C:\` on Windows (codex-rs
+        // `synthetic_layer_path`). The veto's `test` is sh's, so no summary turn runs there.
+        let root = if cfg!(windows) {
+            r"C:\<session-flags>\"
+        } else {
+            "/<session-flags>/"
+        };
+        let key = format!("{root}config.toml:pre_tool_use:{at}:0");
         state.insert(key, json!({"trusted_hash": format!("sha256:{hash}")}));
         groups.push(json!({"matcher": "*", "hooks": hashed["hooks"]}));
     }

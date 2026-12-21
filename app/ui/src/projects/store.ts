@@ -44,7 +44,7 @@ export type Source = {
 /** The Add project sheet: open, on a path typed at a door, for the space it was opened from (sheet.tsx). */
 export const addSheet = store({ open: false, path: "", space: null as string | null });
 
-/** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill, the Library [D165]. */
+/** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill [D165]. */
 export function openAddProject(path = "", space = spaceToAdd()): void {
   addSheet.set({ open: true, path, space });
 }

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 import { newId } from "../session/store";
 import { closeTab, driveTab, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
-import { unseenBy } from "./agent-load";
+import { backgroundBounds } from "./agent-extras";
+import { addUnseen, closeUnseen, unseenBy, unseenProfile } from "./agent-load";
 import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
 import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
@@ -22,6 +23,8 @@ type BrowserPage = {
   url: string;
   title: string;
   loading: boolean;
+  /** Told to go to `url`, which it hasn't come to yet. */
+  asked?: boolean;
   ready?: boolean;
   /** True when the <webview> was unloaded in the background to free RAM while keeping tab state. */
   suspended?: boolean;
@@ -55,6 +58,8 @@ const pages = new Map<string, BrowserPage>();
 const made = new Set<string>();
 /** Whose tabs each is in, for what its page opens or closes (Home's move to the session its first message makes). */
 const owners = new Map<string, string>();
+/** The partition a page opened on instead of its tab's profile (a sub-profile, a worker's offscreen page): kept through a sleep, and its popups'. */
+const partitions = new Map<string, string>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -118,11 +123,13 @@ export function originOf(url: string): string | null {
 /** Opens `url` in the Browser tab `id` of `owner`'s tabs, over `bounds`. Optional `partition` overrides the profile (e.g. an ephemeral sub-profile). */
 export async function openPage(owner: string, id: string, url: string, bounds: BrowserBounds, canvas = false, partition?: string): Promise<void> {
   owners.set(id, owner);
+  if (partition) partitions.set(id, partition);
   const page = pages.get(id);
   set(id, {
     url,
     title: page?.title ?? "",
     loading: true,
+    asked: true,
     blocked: null,
     ready: made.has(id),
     suspended: false,
@@ -136,13 +143,14 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       navigatePage(id, url, bounds);
       return;
     }
-    await openInLayer(id, url, partition ?? (await pinTab(owner, id)), bounds, (event) => {
+    await openInLayer(id, url, partitions.get(id) ?? (await pinTab(owner, id, { url })), bounds, (event) => {
       if (event.type === "load") {
         const shown = pages.get(id);
         if (!event.loading) syncZoom(id);
         update(id, {
           url: event.url,
           loading: event.loading,
+          ...(event.start ? {} : { asked: false }),
           // Only a load starting clears them: a navigation within it or the page keeps the errors it caught.
           ...(event.start ? { failed: null, error: null, crashed: false } : {}),
           // Another site's. A pushState looks like any other load here and nothing sends its icon again;
@@ -161,15 +169,24 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
         // A page's new tab opens beside its own, as the old app's did, signed in as its opener; an agent's opens behind, still its.
         const at = owners.get(id);
         const from = at ? tabsOf(at).tabs.find((tab) => tab.id === id) : undefined;
-        // A page with no tab (agent-load.ts's) opens none: its pop-up isn't followed.
-        if (at && !unseenBy(id)) {
-          const popup = from?.driver ? `t-${newId()}` : openTab(at, "browser", event.url);
-          if (from?.driver) driveTab(at, popup, event.url, from.driver);
-          if (from?.profile) setTabProfile(at, popup, from.profile);
+        // A page with no tab (agent-load.ts's) opens another, its agent's alone, unless its agent has tabs by now.
+        const hidden = unseenBy(id), driver = from?.driver ?? hidden;
+        const partition = partitions.get(id), profile = from?.profile ?? unseenProfile(id);
+        if (at && hidden && !tabsOf(at).tabs.some((tab) => tab.driver === hidden)) {
+          const popup = `t-${newId()}`;
+          addUnseen(popup, { driver: hidden, owner: at, url: event.url, profile });
+          void openPage(at, popup, event.url, backgroundBounds(), false, partition).catch(() => closeUnseen(popup));
+        } else if (at) {
+          const popup = driver ? `t-${newId()}` : openTab(at, "browser", event.url);
+          if (partition) partitions.set(popup, partition);
+          if (driver) driveTab(at, popup, event.url, driver);
+          if (profile) setTabProfile(at, popup, profile);
         }
       } else if (event.type === "closed") {
+        // A page with no tab that closed itself (a sign-in popup's window.close()) goes from its agent's pages too.
         const at = owners.get(id);
-        if (at) closeTab(at, id);
+        if (unseenBy(id)) closeUnseen(id);
+        else if (at) closeTab(at, id);
       } else if (event.type === "permission") {
         const { request, origin, camera, microphone, location } = event;
         update(id, { asking: { request, origin, camera, microphone, ...(location ? { location } : {}) } });
@@ -194,7 +211,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     if (focusOnOpen.delete(id)) focusPage(id);
     sweepIdlePages(true);
   } catch (error) {
-    update(id, { loading: false });
+    update(id, { loading: false, asked: false });
     throw error;
   }
 }
@@ -244,6 +261,7 @@ export function closeBrowserPage(id: string): void {
   forgetDev(id);
   forgetSignIn(id);
   owners.delete(id);
+  partitions.delete(id);
   if (!pages.get(id)) return;
   made.delete(id);
   set(id, undefined);

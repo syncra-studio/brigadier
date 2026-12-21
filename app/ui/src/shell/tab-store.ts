@@ -26,16 +26,18 @@ let homeKey = HOME;
 let homeAt: string | null = null;
 export const own = (owner: string) => (owner === HOME ? homeKey : owner);
 export const notify = (): void => listeners.forEach((listener) => listener());
-/** `key`: tabs of a draft in no project kept apart from Chats', a PR's review chat's [D162]. */
-export function setHomeTabs(project: string | null, key?: string): void {
+export function setHomeTabs(project: string | null): void {
   homeAt = project;
-  homeKey = key ?? (project ? `${HOME}:${project}` : HOME);
+  homeKey = project ? `${HOME}:${project}` : HOME;
   for (const listener of listeners) listener();
 }
 /** The project Home's tabs are its draft's, or null for Chats'. */
 const homeProject = (): string | null => homeAt;
 export const useTabsProject = (): string | null => useSyncExternalStore(subscribe, homeProject);
 const opened = new Set<string>();
+/** Tabs the user opened that the trail (history.ts) hasn't recorded yet: Back past that step closes them. */
+export const userOpened = new Set<string>();
+const opens = (id: string) => (opened.add(id), userOpened.add(id));
 
 function slotOf(owner: string): Slot {
   let slot = slots.get(owner);
@@ -222,7 +224,7 @@ const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "m
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];
 const sameKind = (a: TabKind, b: TabKind) => a === b || (TEAM.includes(a) && TEAM.includes(b));
-const isSame = (tab: Tab, kind: TabKind, target?: string) => sameKind(tab.kind, kind) && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
+export const isSame = (tab: Tab, kind: TabKind, target?: string) => sameKind(tab.kind, kind) && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
 
 /** Where a tab the user opens goes, as Rust's: beside the one in front, past the rest of its group, so it never splits one [D793]. */
 function beside(now: { tabs: readonly Tab[]; active: string }): number {
@@ -232,16 +234,15 @@ function beside(now: { tabs: readonly Tab[]; active: string }): number {
   return at;
 }
 
-/** Returns the new tab's id. A terminal opens behind, in the panel. */
-export function openTab(owner: string, kind: TabKind, target?: string): string {
-  const id = `t-${newId()}`;
+/** Returns the new tab's id, or `id` where Forward opens that one again. A terminal opens behind, in the panel. */
+export function openTab(owner: string, kind: TabKind, target?: string, id = `t-${newId()}`): string {
   if (kind === "terminal") {
     setDock(owner, { open: true, front: id, keys: true });
     act(owner, { args: ["open", id, kind, "--behind"], change: (now) => (has(now, id) ? now : { ...now, tabs: [...now.tabs, { id, kind, opener: now.active }] }) });
     return id;
   }
   // A file or PR already open, or the one tab of its kind, comes to the front as Rust does, so no tab of this id ever shows.
-  if (!tabsOf(owner).tabs.some((tab) => isSame(tab, kind, target))) opened.add(id);
+  if (!tabsOf(owner).tabs.some((tab) => isSame(tab, kind, target))) opens(id);
   act(owner, {
     args: ["open", id, kind, ...(target === undefined ? [] : [target])],
     change: (now) => {
@@ -256,15 +257,15 @@ export function openTab(owner: string, kind: TabKind, target?: string): string {
 }
 
 /** A New tab becomes what was picked on it, in place, as Rust does, so the bar doesn't swap tabs: only a New tab (or a note's, for
- *  another note picked in its list); one already
- *  open comes to the front instead; a browser with the page typed in it. */
+ *  another note picked in its list, or a new schedule's, for the one it made, or a file's, for the one before it); one
+ *  already open comes to the front instead; a browser with the page typed in it, or back to a New tab. */
 export function replaceTab(owner: string, id: string, kind: TabKind, target?: string): void {
   act(owner, {
     args: ["replace", id, kind, ...(target === undefined ? [] : [target])],
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, kind === "browser" ? undefined : target));
       if (same) return { ...now, active: same.id };
-      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "note" && kind === "note"))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, ...(target === undefined ? {} : { target }) } : tab)), active: id } : now;
+      return now.tabs.some((tab) => tab.id === id && (tab.kind === "new" || (tab.kind === "browser" && kind === "new") || (tab.kind === kind && ["note", "schedule", "file"].includes(kind)))) ? { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, kind, target, line: undefined } : tab)), active: id } : now;
     },
   });
 }
@@ -274,11 +275,10 @@ const reveals = new Map<string, number>();
 export const revealOf = (id: string): number => reveals.get(id) ?? 0;
 
 /** Opens a checkout file as the old app did: one already open comes to the front, a preview takes the preview's place. */
-export function openFile(owner: string, path: string, { line, preview }: { line?: number; preview: boolean }): void {
-  const id = `t-${newId()}`;
+export function openFile(owner: string, path: string, { line, preview, id = `t-${newId()}` }: { line?: number; preview: boolean; id?: string }): void {
   const isOpen = (tab: Tab) => tab.kind === "file" && tab.target === path;
   const { tabs } = tabsOf(owner);
-  if (!tabs.some(isOpen) && !(preview && tabs.some((tab) => tab.preview))) opened.add(id);
+  if (!tabs.some(isOpen) && !(preview && tabs.some((tab) => tab.preview))) opens(id);
   act(owner, {
     args: ["file", id, path, line === undefined ? "-" : String(line), preview ? "preview" : "keep"],
     change: (now) => {
@@ -313,9 +313,9 @@ export function setTabUrl(owner: string, id: string, url: string): void {
   act(owner, { args: ["url", id, url], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && tab.kind === "browser" ? { ...tab, target: url } : tab)) }) });
 }
 
-/** A browser tab's profile, which its page opens on from then on (crates/cli/src/tabs.rs's `profile`) [D515]. */
+/** A browser or New tab's profile, which its page opens on from then on (crates/cli/src/tabs.rs's `profile`) [D515]. */
 export function setTabProfile(owner: string, id: string, profile: string): void {
-  act(owner, { args: ["profile", id, profile], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && tab.kind === "browser" ? { ...tab, profile } : tab)) }) });
+  act(owner, { args: ["profile", id, profile], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && (tab.kind === "browser" || tab.kind === "new") ? { ...tab, profile } : tab)) }) });
 }
 
 /** Every open tab of every chat and session the app has read, with where it is. */

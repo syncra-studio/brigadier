@@ -158,14 +158,27 @@ pub(crate) fn plan(
     let images = ran["images"] == true;
     let job = match images {
         true => jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES)),
-        false => ran["job_id"]
-            .as_str()
-            .and_then(|id| jobs::by_id(&all, id))
-            .or_else(|| ran["job"].as_str().and_then(|j| jobs::named(&all, j))),
+        false => match ran["job_id"].as_str().filter(|s| !s.is_empty()) {
+            Some(id) => jobs::by_id_or_alias(&all, id),
+            None => ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
+        },
     };
-    let entries = job
-        .and_then(|j| j["entries"].as_array().cloned())
-        .unwrap_or_default();
+    let legacy = (!images)
+        .then(|| {
+            jobs::migrated_legacy(&all, ran).or_else(|| jobs::migrated_legacy(&all, &head.ran))
+        })
+        .flatten();
+    let order = head.ran["default_order"].as_array().filter(|_| {
+        job.is_some() && legacy.is_none() && !read(&data.join(FILE))["jobs"].is_array()
+    });
+    let entries = legacy
+        .map(|(lid, gen1)| jobs::legacy_entries(&groups, lid, gen1))
+        .filter(|e| !e.is_empty())
+        .or_else(|| order.cloned())
+        .unwrap_or_else(|| {
+            job.and_then(|j| j["entries"].as_array().cloned())
+                .unwrap_or_default()
+        });
     // The entries after the one that ran that the user allows: none where it isn't in its job.
     let at = (entries.iter()).position(|e| e["agent"] == agent && e["model"] == model);
     let next = at.is_some_and(|i| {
@@ -213,7 +226,7 @@ pub(crate) fn plan(
         f
     };
     let label = format!("Retry {ladder} of 2");
-    let (step, flags, label, ask) = if temporary {
+    let (step, mut flags, label, ask) = if temporary {
         let e = ran["effort"].as_str().map(String::from);
         ("same", same(e), format!("Retry {n} on the same pick"), None)
     } else if let Some(e) = more().filter(|_| rung == 0) {
@@ -223,8 +236,19 @@ pub(crate) fn plan(
         let e = ran["effort"].as_str().map(String::from);
         ("again", same(e), label, None)
     } else if let Some(j) = job.clone().filter(|_| next && rung < 2) {
-        let after = json!({"agent": agent, "model": model}).to_string();
-        ("next", vec![j, ("job-after", after)], label, None)
+        let mut after = json!({"agent": agent, "model": model});
+        if let Some((lid, gen1)) = legacy {
+            after["legacy"] = lid.into();
+            if gen1 {
+                after["gen1"] = true.into();
+            }
+        }
+        (
+            "next",
+            vec![j, ("job-after", after.to_string())],
+            label,
+            None,
+        )
     } else {
         // The parent's words say how it failed; ours only that the ladder is done.
         let why = format!("No step up is left for {}: {failed}", head.title);
@@ -240,6 +264,9 @@ pub(crate) fn plan(
             Some(why),
         )
     };
+    if let Some(entries) = order {
+        flags.push(("job-order", json!(entries).to_string()));
+    }
     let over = json!({"retry": label, "failed": failed});
     let note = format!(
         "The last try ({id}) failed: {failed}. {}",

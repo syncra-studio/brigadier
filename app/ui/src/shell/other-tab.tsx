@@ -11,8 +11,10 @@ import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { BoardTabMark } from "../mockup/board-card";
+import { useScheduled } from "../scheduled/store";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import type { Place } from "../../../shared/pins";
+import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { tabName } from "../../../shared/tabs";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
 import { useNoteEmoji, useNoteTitle } from "./note-tab";
@@ -101,10 +103,13 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const tabsProject = useTabsProject();
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
-  const name = tab.kind === "note" ? note : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tabName(tab);
+  // A schedule by its name; one not made yet, New schedule.
+  const schedules = useScheduled().schedules;
+  const scheduleName = tab.target ? schedules?.find((each) => each.id === tab.target)?.name : SCHEDULE_WORDS.new;
+  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
-  // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab and a page not on the web, none.
+  // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a schedule not made yet and a page not on the web, none.
   const place: Place | null =
     tab.kind === "browser"
       ? /^https?:\/\//i.test(browserUrl)
@@ -114,7 +119,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
         ? tab.target
           ? { kind: "note", project: noteProject, note: tab.target, label: note, emoji: noteEmoji ?? null }
           : null
-        : tab.kind === "new"
+        : tab.kind === "new" || (tab.kind === "schedule" && !tab.target)
           ? null
           : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: name };
   return (

@@ -1,7 +1,7 @@
 import { type ComponentProps, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { QueueCard } from "../components/composer/queue";
-import { type Row, useRows, view } from "../daemon";
+import { type Row, useRowsOf, view } from "../daemon";
 import { chipsWritten } from "../panel/chips";
 import type { Source } from "../thread/thread";
 import { forgetQueued, stuckWords, useStuck } from "../../../shared/session/composer";
@@ -11,8 +11,11 @@ import { addArgs, again, discard } from "./sent";
 import { newId } from "./store";
 import { useGoingOf } from "./uncertain";
 
-/** The queue, its rows naming other sessions: it alone follows every row, so the composer doesn't. */
-export const NamedQueue = ({ itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) => <QueueCard items={itemsWith(useRows() ?? [])} {...card} />;
+/** The queue, its rows naming other sessions: keeps one QueueCard mounted and subscribes only to the named rows. */
+export function NamedQueue({ items, ids, itemsWith, ...card }: Omit<ComponentProps<typeof QueueCard>, "items"> & { items: readonly QueuedMessage[]; ids: readonly string[]; itemsWith: (rows: readonly Row[]) => QueuedMessage[] }) {
+  const named = useRowsOf(ids).filter((each): each is Row => each !== undefined);
+  return <QueueCard items={ids.length ? itemsWith(named) : items} {...card} />;
+}
 
 /** Session `id`'s queue and what's asked of it, for a composer over its thread: `card` is what its `NamedQueue` draws. */
 export function useQueue({ id, row, source, run, offline, running, stopping, given = () => null }: { id: string; row: ComposerRow | undefined; source: Source; run: Runner; offline: boolean; running: boolean; stopping: boolean; /** An error to open with. */ given?: () => string | null }) {
@@ -68,6 +71,8 @@ export function useQueue({ id, row, source, run, offline, running, stopping, giv
     return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
   };
   const card = {
+    items,
+    ids: [...new Set((row?.queue?.items ?? []).filter((each) => items.some((shown) => shown.id === each.id)).flatMap((each) => [each.to, each.origin?.startsWith("peer:") ? each.origin.slice(5) : undefined].filter((v): v is string => Boolean(v))))],
     itemsWith: (rows: readonly Row[]) => queueWith(rows).items,
     paused,
     resuming: resuming || stopping || offline,

@@ -1,6 +1,6 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx, answered from
 // here: one-time answers straight through, lasting ones signed with no prompt.
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { APPROVAL_WORDS, type ApprovalDecision, type Given, grantTip, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, currentOf, pickedOf, put, shownMarks, shownParts, useShown } from "../../../app/shared/cards-state";
@@ -11,6 +11,7 @@ import { answering, forget, send } from "../cards/answers";
 import { FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers } from "../cards/kept";
 import { haptic } from "../haptics";
 import { ask } from "../link";
+import { familyOf } from "../../../app/shared/workers";
 import { lists } from "../mac/mac";
 import { sheet } from "../sheets/open";
 import { color, fontWeight, radius, space, touch } from "../theme";
@@ -21,11 +22,13 @@ import { type IconType } from "./rows/parts";
 
 export { CardSurface } from "./CardParts";
 
-/** A worker's approval on its parent's card: the worker answers it. */
-type Approval = PendingApproval & { session?: string; parent?: string };
+/** A worker's approval or question on its parent's card: the worker answers it. */
+type FromWorker = { session?: string; parent?: string };
+type Approval = PendingApproval & FromWorker;
+type Question = PendingQuestion & FromWorker;
 
 /**
- * Show one waiting question or approval in the composer's place, including the workers' approvals.
+ * Show one waiting question or approval in the composer's place, including the workers'.
  * Collapsed cards have a one-line bar each. Switching cards keeps the answers so far.
  */
 export function useWaiting(id: string, approvals: readonly PendingApproval[] = [], questions: readonly PendingQuestion[] = []): { question: ReactNode; approval: ReactNode; bars: ReactNode[]; asking: boolean } {
@@ -34,27 +37,28 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const hide = (cards: string[], on: boolean) => setHidden((was) => (on ? new Set([...was, ...cards]) : new Set([...was].filter((each) => !cards.includes(each)))));
   const all = useSyncExternalStore(answering.subscribe, answering.get);
-  const { workers, seen } = useWorkerApprovals(session);
+  const { approvals: workers, questions: workerQuestions, seen } = useWorkerAsks(session);
   const mine = (owner: string) => all.get(owner) ?? new Map();
-  const listed = new Set([...approvals, ...questions, ...workers].map((card) => card.id));
+  const listed = new Set([...approvals, ...questions, ...workers, ...workerQuestions].map((card) => card.id));
   // A taken answer goes once Rust no longer lists its card (a worker's once its own list has been read again); one
   // refused stays, with Dismiss once nothing waits on it.
   useEffect(() => {
     for (const [owner, answers] of all)
       for (const [id, answer] of answers) if (!answer.error && !listed.has(id) && (owner === session || seen.has(owner))) forget(owner, id);
-  }, [all, approvals, questions, workers, session, seen]);
+  }, [all, approvals, questions, workers, workerQuestions, session, seen]);
   const shows = (owner: string, id: string) => mine(owner).get(id)?.error !== undefined || !mine(owner).has(id);
   // Its own refused cards and its workers', those of a worker since gone included.
   const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.request.id) && (owner === session || (answer.request as Approval).parent === session)).map((answer) => answer.request));
   // A plan its review holds, or its agent revises, has nothing to answer: what can be answered shows first [D395, D401].
   const shownApprovals: Approval[] = approvalPrioritySort([...approvals, ...workers, ...stale.filter((card): card is PendingApproval => !("items" in card))].filter((card) => shows((card as Approval).session ?? session, card.id)));
-  const shownQuestions = [...questions, ...stale.filter((card): card is PendingQuestion => "items" in card)].filter((card) => shows(session, card.id));
+  const shownQuestions: Question[] = [...questions, ...workerQuestions, ...stale.filter((card): card is PendingQuestion => "items" in card)].filter((card) => shows((card as Question).session ?? session, card.id));
   const approval = useShown(shownApprovals);
   const question = useShown(shownQuestions);
   const answer = (owner: string, id: string) => all.get(owner)?.get(id);
   const owner = approval.card?.session ?? session;
   const approvalError = approval.card ? answer(owner, approval.card.id)?.error : undefined;
-  const questionError = question.card ? answer(session, question.card.id)?.error : undefined;
+  const asker = question.card?.session ?? session;
+  const questionError = question.card ? answer(asker, question.card.id)?.error : undefined;
   const approvalKey = approval.card ? `${owner}:${approval.card.id}` : "";
   const questionIds = shownQuestions.map((card) => card.id);
   const approvalKeys = shownApprovals.map((card) => `${card.session ?? session}:${card.id}`);
@@ -64,8 +68,8 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const showApproval = approvalKeys.some((each) => !hidden.has(each));
   const questionHidden = questionIds.length > 0 && (!showQuestion || (showApproval && reviewing));
   const approvalHidden = approvalKeys.length > 0 && (!showApproval || (showQuestion && !reviewing));
-  // Build's message goes in the card shown, else in the first that can take words.
-  const open = [question.card, ...shownQuestions].find((card) => card && !card.held && listed.has(card.id));
+  // Build's message goes in the card shown, else in the first that can take words; a worker's answers by its own card.
+  const open = [question.card, ...shownQuestions].find((card) => card && !card.held && !card.session && listed.has(card.id));
   useEffect(() => {
     if (!open) return;
     const card = { question: open, show: () => (question.show(shownQuestions.indexOf(open)), setReviewing(false), hide(questionIds, false)) };
@@ -73,7 +77,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
     return () => void (openCards.get(session) === card && openCards.delete(session));
   });
   const items = question.card?.items.length ?? 0;
-  const itemAt = question.card ? Math.min(kept.get(keptKey(session, question.card))?.page ?? 0, items - 1) : 0;
+  const itemAt = question.card ? Math.min(kept.get(keptKey(asker, question.card))?.page ?? 0, items - 1) : 0;
   const bars = [
     questionHidden ? <HiddenCard key="question" icon={QuestionMarkCircle} label={["Question", items > 1 ? `${itemAt + 1} of ${items}` : "", "Tap to answer"].filter(Boolean).join(" · ")} onPress={() => (setReviewing(false), hide(questionIds, false))} /> : null,
     approvalHidden ? <HiddenCard key="approval" icon={ICONS[approval.card!.action] ?? Key} label={["Approval needed", shownApprovals.length > 1 ? `${approval.at + 1} of ${shownApprovals.length}` : "", "Tap to review"].filter(Boolean).join(" · ")} onPress={() => (setReviewing(true), hide(approvalKeys, false))} /> : null,
@@ -86,9 +90,9 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
         <QuestionCard
           key={question.card.id}
           question={question.card}
-          session={session}
+          session={asker}
           error={questionError}
-          onDismiss={questionError && !listed.has(question.card.id) ? () => forget(session, question.card!.id) : undefined}
+          onDismiss={questionError && !listed.has(question.card.id) ? () => forget(asker, question.card!.id) : undefined}
           onHide={() => hide(questionIds, true)}
         />
         {shownQuestions.length > 1 && (
@@ -117,41 +121,52 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
 }
 
 /**
- * The approvals the session's workers wait on the user for, read from each with `peek` as its row changes. `seen`: the
- * workers whose list as it is now is known (read, or not asking), so a taken answer of theirs can go.
+ * What the session's workers, theirs too, wait on the user for (at Ask, a question, a limit's hold), as the desktop's:
+ * read from each with `peek` as its row changes, only the one that changed; a failed read, or a reconnect, reads again.
+ * `seen`: the workers whose list as it is now is known (read, or not asking), so a taken answer of theirs can go.
  */
-function useWorkerApprovals(session: string): { workers: Approval[]; seen: Set<string> } {
-  const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  const workers = session ? rows.filter((row) => row.worker?.parent === session) : [];
-  const asking = workers.filter((row) => row.worker!.kind === "needsYou");
-  const key = asking.map((row) => `${row.id}:${row.updated}`).join(" ");
-  const [found, setFound] = useState<{ key: string; approvals: Approval[]; read: Set<string> }>({ key: "", approvals: [], read: new Set() });
+function useWorkerAsks(session: string): { approvals: Approval[]; questions: Question[]; seen: Set<string> } {
+  // Each worker, and an asking one's last change, as one word: a working one's tick draws nothing here.
+  const word = useSyncExternalStore(lists.subscribe, () => JSON.stringify(session ? familyOf(lists.get().rows, session).map((row) => [row.id, row.worker.kind === "needsYou" || row.worker.kind === "limit" ? row.updated : 0, row.title]) : []));
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const workers = useMemo(() => JSON.parse(word) as [string, number, string][], [word]);
+  const [found, setFound] = useState<ReadonlyMap<string, { at: number; approvals: Approval[]; questions: Question[] }>>(new Map());
+  const asked = useRef(new Map<string, number>());
+  // A failed read tries again shortly (a hushed reconnect keeps `ready`, and a waiting worker's row doesn't change).
+  const [retry, setRetry] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    let live = true;
-    if (!asking.length) return setFound({ key, approvals: [], read: new Set() });
-    Promise.all(
-      asking.map((row) =>
-        ask({ op: "peek", session: row.id })
-          .then((reply) => (reply.ok ? { id: row.id, approvals: (reply.session.approvals ?? []).map((each: PendingApproval): Approval => ({ ...each, agent: row.title, session: row.id, parent: session })) } : null))
-          .catch(() => null),
-      ),
-    ).then((each) => {
-      if (!live) return;
-      const read = each.filter((one) => one !== null);
-      // A worker whose read failed keeps the cards last read for it, until its row changes and it is read again.
-      setFound((was) => ({
-        key,
-        approvals: [...read.flatMap((one) => one.approvals), ...was.approvals.filter((card) => asking.some((row) => row.id === card.session) && !read.some((one) => one.id === card.session))],
-        read: new Set(read.map((one) => one.id)),
-      }));
-    });
-    return () => {
-      live = false;
-    };
-  }, [key]);
-  const current = found.key === key;
-  const seen = new Set(workers.filter((row) => (row.worker!.kind === "needsYou" ? current && found.read.has(row.id) : true)).map((row) => row.id));
-  return { workers: found.approvals, seen };
+    if (!ready) return void asked.current.clear();
+    // A worker no longer asking, or gone, drops what was read of it: a later ask isn't shown its answered cards.
+    const asking = new Set(workers.filter(([, at]) => at).map(([id]) => id));
+    setFound((was) => ([...was.keys()].every((id) => asking.has(id)) ? was : new Map([...was].filter(([id]) => asking.has(id)))));
+    for (const id of asked.current.keys()) if (!asking.has(id)) asked.current.delete(id);
+    for (const [id, at, title] of workers) {
+      if (!at || asked.current.get(id) === at) continue;
+      asked.current.set(id, at);
+      // A worker whose read failed keeps the cards last read for it, and is read again.
+      const failed = () => void (asked.current.get(id) === at && (asked.current.delete(id), clearTimeout(timer.current), (timer.current = setTimeout(() => setRetry((n) => n + 1), 2000))));
+      void ask({ op: "peek", session: id })
+        .then((reply) => {
+          if (asked.current.get(id) !== at) return;
+          if (!reply.ok) return failed();
+          const tag = { agent: title, session: id, parent: session };
+          const approvals = (reply.session.approvals ?? []).map((each: PendingApproval): Approval => ({ ...each, ...tag }));
+          const questions = (reply.session.questions ?? []).map((each: PendingQuestion): Question => ({ ...each, ...tag, title: each.title ? `${each.title} · ${title}` : title }));
+          setFound((was) => new Map(was).set(id, { at, approvals, questions }));
+        })
+        .catch(failed);
+    }
+  }, [workers, session, ready, retry]);
+  return useMemo(
+    () => ({
+      approvals: workers.flatMap(([id, at]) => (at ? (found.get(id)?.approvals ?? []) : [])),
+      questions: workers.flatMap(([id, at]) => (at ? (found.get(id)?.questions ?? []) : [])),
+      seen: new Set(workers.filter(([id, at]) => !at || found.get(id)?.at === at).map(([id]) => id)),
+    }),
+    [workers, found],
+  );
 }
 
 const FLAG = "It can't start with --.";

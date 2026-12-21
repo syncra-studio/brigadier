@@ -26,6 +26,9 @@ pub(super) struct Places {
     pub profiles: Vec<Profile>,
     pub default_id: String,
     pub sessions: BTreeMap<String, String>,
+    /// The profile picked for a site, or for one organisation on a shared git host, by `site_key`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sites: BTreeMap<String, String>,
 }
 
 pub(crate) fn check_id(id: &str) -> io::Result<()> {
@@ -53,6 +56,7 @@ impl Places {
                 }],
                 default_id: "default".into(),
                 sessions: BTreeMap::new(),
+                sites: BTreeMap::new(),
             },
             Err(e) => return Err(e),
         };
@@ -84,6 +88,19 @@ impl Places {
     }
 
     pub fn resolve(&self, data: &Path, session: &str, tab: Option<&str>) -> io::Result<String> {
+        self.resolve_for(data, session, tab, None, None, None)
+    }
+
+    /// `resolve` for a page about to open at `url`; `space` and `project` are where Home stands.
+    fn resolve_for(
+        &self,
+        data: &Path,
+        session: &str,
+        tab: Option<&str>,
+        url: Option<&str>,
+        space: Option<&str>,
+        project: Option<&str>,
+    ) -> io::Result<String> {
         if let Some(tab) = tab {
             core::check_id(tab)?;
             if let Some(id) = crate::tabs::profile(data, session, tab) {
@@ -93,6 +110,25 @@ impl Places {
                     self.default_id.clone()
                 });
             }
+        }
+        let known = |id: &String| self.known(id).is_ok();
+        let of_site = || {
+            let site = url.and_then(site_key)?;
+            self.sites.get(&site).cloned().filter(known)
+        };
+        let default = || self.default_id.clone();
+        // Home has no chat to remember a pick for: the site decides, then where Home stands.
+        if session == "-" || session == crate::HOME_DRAFT {
+            let of_project = || core::projects::get(data, project?).ok()?.browser_profile;
+            let of_space = || {
+                let spaces = core::spaces::read(data).ok()?.spaces;
+                let space = spaces.into_iter().find(|s| Some(s.id.as_str()) == space)?;
+                space.browser_profile
+            };
+            return Ok(of_site()
+                .or_else(|| of_project().filter(known))
+                .or_else(|| of_space().filter(known))
+                .unwrap_or_else(default));
         }
         let mut seen = HashSet::new();
         let mut at = Some(session.to_string());
@@ -134,12 +170,12 @@ impl Places {
                                 .clone()
                         }
                     })
-                    .filter(|picked| self.known(picked).is_ok());
+                    .filter(known);
             }
             at = next;
         }
         // One whose project's move was cut short by a crash is the default one too.
-        Ok(of_project.unwrap_or_else(|| self.default_id.clone()))
+        Ok(of_project.or_else(of_site).unwrap_or_else(default))
     }
 
     pub fn run(&mut self, data: &Path, session: &str, args: &[String]) -> io::Result<Value> {
@@ -149,9 +185,12 @@ impl Places {
         match op {
             "list" => {}
             "resolve" => {
-                return Ok(
-                    json!({"ok": true, "profile": self.resolve(data, session, args.get(1).filter(|s| !s.starts_with("--")).map(String::as_str))?}),
-                );
+                let value = |s: &&str| !s.starts_with("--");
+                let opt = |name| crate::flag(args, name).filter(value);
+                let tab = args.get(1).map(String::as_str).filter(value);
+                let (url, space, project) = (opt("--url"), opt("--space"), opt("--project"));
+                let profile = self.resolve_for(data, session, tab, url, space, project)?;
+                return Ok(json!({"ok": true, "profile": profile, "site": url.and_then(site_key)}));
             }
             "create" => {
                 let name = name(get(1)?)?;
@@ -185,6 +224,17 @@ impl Places {
                     self.known(id)?;
                     self.sessions.insert(session.into(), id.into());
                 }
+            }
+            "site-pick" => {
+                let site = site_key(get(1)?).ok_or_else(|| io::Error::other("Not a web site"))?;
+                let id = get(2)?;
+                if id == "-" {
+                    self.sites.remove(&site);
+                } else {
+                    self.known(id)?;
+                    self.sites.insert(site.clone(), id.into());
+                }
+                result["site"] = site.into();
             }
             "tab-pick" => {
                 self.known(get(2)?)?;
@@ -221,7 +271,10 @@ impl Places {
                         let moved = self.profiles.remove(at);
                         self.profiles.insert(to.min(self.profiles.len()), moved);
                     }
-                    "make-default" => self.default_id = id.into(),
+                    "make-default" => {
+                        self.default_id = id.into();
+                        self.sessions.remove(crate::HOME_DRAFT);
+                    }
                     _ => {
                         if id == self.default_id {
                             return Err(io::Error::other("The default profile can't be deleted"));
@@ -235,6 +288,7 @@ impl Places {
                                 *profile = self.default_id.clone();
                             }
                         }
+                        self.sites.retain(|_, profile| profile != id);
                     }
                 }
             }
@@ -246,13 +300,99 @@ impl Places {
         if matches!(op, "delete-mark" | "forget") {
             core::projects::to_default_profile(data, Some(get(1)?))?;
         }
-        let mut out = serde_json::to_value(self)?;
+        let mut out = serde_json::to_value(&*self)?;
         out["ok"] = true.into();
-        if !result["profile"].is_null() {
-            out["profile"] = result["profile"].clone();
+        out["sites"] = json!(self.sites);
+        for key in ["profile", "site"] {
+            if !result[key].is_null() {
+                out[key] = result[key].clone();
+            }
         }
         Ok(out)
     }
+}
+
+/// What a site's pick is kept by: its host, with any port of its own, or `host/organisation` on
+/// the shared git hosts. Takes a web address or a key it made before; None for anything else.
+pub(crate) fn site_key(input: &str) -> Option<String> {
+    if input.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let (rest, full) = match input.split_once("://") {
+        Some((scheme, rest)) => {
+            let web = ["http", "https"]
+                .iter()
+                .any(|s| scheme.eq_ignore_ascii_case(s));
+            (web.then_some(rest)?, true)
+        }
+        None => (input, false),
+    };
+    // A browser reads a backslash as a slash.
+    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
+    let (mut authority, path) = rest.split_at(end);
+    if full && let Some((_, host)) = authority.rsplit_once('@') {
+        authority = host;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some(parts) if !authority.ends_with(']') => parts,
+        _ => (authority, ""),
+    };
+    let mut site = host.to_ascii_lowercase();
+    let valid = match site.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Some(ip) => ip.parse::<std::net::Ipv6Addr>().is_ok(),
+        None => is_word(&site),
+    };
+    if !valid || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !port.is_empty() {
+        let port: u16 = port.parse().ok()?;
+        if port != 80 && port != 443 {
+            site = format!("{site}:{port}");
+        }
+    }
+    // The first path parts an organisation's name follows, then those that are the host's own pages.
+    let (before, own): (&[&str], &str) = match site.as_str() {
+        "github.com" => (
+            &["orgs", "organizations", "enterprises"],
+            "login logout signup join session sessions settings notifications pulls issues explore \
+             marketplace sponsors topics search new features pricing about site security contact \
+             enterprise team customer-stories readme collections events trending codespaces copilot \
+             account apps users graphql api",
+        ),
+        "gitlab.com" => (
+            &["groups"],
+            "users explore dashboard admin help search - api oauth assets uploads",
+        ),
+        "bitbucket.org" => (
+            &[],
+            "account product site dashboard repo snippets socialauth",
+        ),
+        _ => return Some(site),
+    };
+    let path = path.split(['?', '#']).next()?.to_ascii_lowercase();
+    let mut parts = path.split(['/', '\\']).filter(|part| !part.is_empty());
+    let owner = parts.next().and_then(|first| {
+        if before.contains(&first) {
+            parts.next()
+        } else {
+            Some(first)
+        }
+    });
+    Some(
+        match owner.filter(|o| is_word(o) && !own.split(' ').any(|page| page == *o)) {
+            Some(owner) => format!("{site}/{owner}"),
+            // One of the host's own pages: it stands for no organisation.
+            None => site,
+        },
+    )
+}
+
+/// A host's or organisation's name, as an address spells it.
+fn is_word(s: &str) -> bool {
+    s.contains(|c: char| c.is_ascii_alphanumeric())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
 }
 
 fn name(value: &str) -> io::Result<String> {

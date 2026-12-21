@@ -104,7 +104,7 @@ pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static st
     if b.agent(me).is_some() {
         return Some(NO_TABS);
     }
-    let shared = || crate::preview::port(&dir, super::live::SERVER) == Some(at.0);
+    let shared = || crate::preview::given(&dir, super::live::SERVER) == Some(at.0);
     let on = |f: &board::Frame| match page(&f.url) {
         Some(p) if p == at => true,
         Some((port, _)) => f.kind == "direction" && port == at.0 && at.1.is_empty() && shared(),

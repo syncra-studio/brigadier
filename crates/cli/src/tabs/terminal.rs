@@ -13,7 +13,7 @@ pub(crate) mod agent;
 pub(crate) mod notes;
 pub(crate) mod shell;
 
-use super::{TERMINAL, Tab, Tabs, file, lock, read};
+use super::{TERMINAL, Tab, Tabs, lock, read};
 use crate::{HOME_DRAFT, arg, owner};
 use brigadier_core::{self as core, Spec, TERM, adapters, projects, session};
 use serde_json::{Value, json};
@@ -233,7 +233,7 @@ pub(crate) fn tail(dir: &Path, most: usize) -> Vec<u8> {
 
 /// The terminal tabs open in an owner's tabs, by id.
 pub(crate) fn terminals(data: &Path, owner: &str) -> Vec<String> {
-    let tabs = read(&file(data, owner)).tabs.into_iter();
+    let tabs = read(data, owner).tabs.into_iter();
     tabs.filter(|t| t.kind == TERMINAL).map(|t| t.id).collect()
 }
 

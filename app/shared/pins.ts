@@ -1,7 +1,7 @@
 // Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
-// session's tabs, projects, folders, Settings and Extensions pages, devices and pull requests.
+// session's tabs, live folders, Settings and Extensions pages and devices.
 
-export type AppPagePinId = "pulls" | "notes" | "scheduled" | "extensions";
+export type AppPagePinId = "notes" | "scheduled" | "extensions";
 
 export type PagePin = { id: string; kind: "page"; page: AppPagePinId };
 export type WebPin = { id: string; kind: "web"; url: string; label: string; icon?: string | null };
@@ -9,19 +9,17 @@ export type NotePin = { id: string; kind: "note"; project: string; note: string;
 export type SessionPin = { id: string; kind: "session"; session: string; label: string };
 /** A session's tab (`owner`), or Home's in `project` (`owner` empty): `tab` fronts that very tab while it's open, else its kind opens on `target`. */
 export type TabPin = { id: string; kind: "tab"; owner: string; project: string; tab: string; tabKind: string; target?: string; label: string };
-export type ProjectPin = { id: string; kind: "project"; project: string; label: string };
+/** A live folder; a plain one is never a favorite. */
 export type FolderPin = { id: string; kind: "folder"; folder: string; label: string };
 /** A Settings route; `plugins/<detail>` is an extension's page in the Extensions sheet. */
 export type SettingsPin = { id: string; kind: "settings"; route: string; label: string };
 export type DevicePin = { id: string; kind: "device"; device: string; label: string };
-export type PrPin = { id: string; kind: "pr"; ref: string; label: string };
-export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | ProjectPin | FolderPin | SettingsPin | DevicePin | PrPin;
+export type Pin = PagePin | WebPin | NotePin | SessionPin | TabPin | FolderPin | SettingsPin | DevicePin;
 /** A place not pinned yet: a pin with no id. */
 export type Place = Pin extends infer Each ? (Each extends Pin ? Omit<Each, "id"> : never) : never;
 
 /** App pages that can be pinned to the sidebar, in menu order, with their routes and short tile labels. */
 export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: string }[] = [
-  { page: "pulls", label: "Pull requests", hash: "#pull-requests" },
   { page: "scheduled", label: "Scheduled", hash: "#scheduled" },
   { page: "notes", label: "Notes", hash: "#notes" },
   { page: "extensions", label: "Extensions", hash: "#settings/plugins" },
@@ -30,8 +28,8 @@ export const APP_PAGES: readonly { page: AppPagePinId; label: string; hash: stri
 /** Stable id for an app page's pin. */
 export const pagePinId = (page: AppPagePinId): string => `page:${page}`;
 
-/** Default pins before the user changes them: one row of four. */
-export const DEFAULT_PINS: readonly Pin[] = (["notes", "pulls", "scheduled", "extensions"] as const).map((page) => ({ id: pagePinId(page), kind: "page", page }));
+/** Default pins before the user changes them: one row of three. */
+export const DEFAULT_PINS: readonly Pin[] = (["notes", "scheduled", "extensions"] as const).map((page) => ({ id: pagePinId(page), kind: "page", page }));
 
 /** An id made here for a web or note pin so the UI shows it at once and reconciles with Rust by id. */
 export const newPinId = (): string => `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -47,11 +45,9 @@ export function placeOf(pin: Place): string {
   if (pin.kind === "note") return `${pin.project}/${pin.note}`;
   if (pin.kind === "session") return pin.session;
   if (pin.kind === "tab") return `${pin.owner}/${pin.project}/${pin.tabKind}/${pin.target ?? pin.tab}`;
-  if (pin.kind === "project") return pin.project;
   if (pin.kind === "folder") return pin.folder;
   if (pin.kind === "settings") return pin.route;
-  if (pin.kind === "device") return pin.device;
-  return pin.ref.toLowerCase();
+  return pin.device;
 }
 
 /** Whether two pins point to the same place. */

@@ -57,41 +57,55 @@ function clipped(found: Element, box: DOMRect): boolean {
   return false;
 }
 
-/** The step's part once it rests (`ready`): looked for each frame till it holds still (the Library done sliding, the
- * sidebar back), then followed exactly as it or the window resizes. Not shown by then, `box` is null; "" is no part. */
+const sameBox = (a: Box | null, b: Box | null) =>
+  a === b || (a !== null && b !== null && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height && a.radius === b.radius);
+
+/** The step's part once it rests (`ready`): waits out the closing light, then checks till it holds still (the sidebar
+ * back), then follows it as it or the window resizes. Not shown by then, `box` is null; "" is no part. */
 export function useTarget(selector: string | undefined): { box: Box | null; ready: boolean } {
   const [state, setState] = useState<{ box: Box | null; ready: boolean }>({ box: null, ready: false });
   useLayoutEffect(() => {
     setState({ box: null, ready: false });
     if (selector === undefined) return;
     const begun = performance.now();
-    const measure = () => {
+    const follow = () => {
       const element = selector ? shown(selector) : null;
-      return { element, box: element && boxOf(element) };
+      const box = element && boxOf(element);
+      setState((prev) => (prev.ready && sameBox(prev.box, box) ? prev : { box, ready: true }));
     };
-    const follow = () => setState({ box: measure().box, ready: true });
     const observer = new ResizeObserver(follow);
-    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let last = "";
     let still = 0;
     const look = () => {
-      const { element, box } = measure();
-      // Its children too: the Library's rail and pane slide inside a box that stands still.
-      const key = element ? [element, ...element.children].flatMap((each) => { const at = each.getBoundingClientRect(); return [at.left, at.top, at.width, at.height]; }).map((each) => Math.round(each * 2)).join() : "";
+      timer = undefined;
+      const element = selector ? shown(selector) : null;
+      // Its children too: one can slide inside a box that stands still (the foot's dots).
+      const key = element
+        ? [element, ...element.children]
+            .flatMap((each) => {
+              const at = each.getBoundingClientRect();
+              return [at.left, at.top, at.width, at.height];
+            })
+            .map((each) => Math.round(each * 2))
+            .join()
+        : "";
       still = key === last ? still + 1 : 0;
       last = key;
       const waited = performance.now() - begun;
       // The old light out first; a part not in the window isn't waited for, one coming never past a moment and a half.
       const none = !selector || !document.querySelector(selector);
-      if (((element ? still >= 6 : none) && waited >= 350) || waited >= 1500) {
+      if (((element ? still >= 2 : none) && waited >= 350) || waited >= 1500) {
+        const box = element && boxOf(element);
         if (element) observer.observe(element);
         addEventListener("resize", follow);
         setState({ box, ready: true });
-      } else frame = requestAnimationFrame(look);
+      } else timer = setTimeout(look, 50);
     };
-    frame = requestAnimationFrame(look);
+    // Skip per-frame layout reads while the old light closes (220 ms); two 50 ms polls confirm stillness by ~350 ms.
+    timer = setTimeout(look, 240);
     return () => {
-      cancelAnimationFrame(frame);
+      if (timer !== undefined) clearTimeout(timer);
       observer.disconnect();
       removeEventListener("resize", follow);
     };
@@ -100,7 +114,7 @@ export function useTarget(selector: string | undefined): { box: Box | null; read
 }
 
 /** The ring's box: the part with room round it. */
-/** The ring 4px round its part, kept a pixel inside the window for a part that touches its edge (the Library). */
+/** The ring 4px round its part, kept a pixel inside the window for a part that touches its edge (the sidebar). */
 function ringOf(box: Box | null): Box {
   if (!box) return { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0, radius: 0 };
   const left = Math.max(box.left - 4, 1);
@@ -136,7 +150,7 @@ export function place(box: Box | null, side: Side): { spot: Box | null; mark: Ma
       return { spot: box, mark: { x, y: above, size: 40 }, say: { left: room(x + 36), bottom: Math.max(innerHeight - above - 24, 110) } };
     }
     const x = box.left + box.width + 32;
-    // No room beside a tall part (the Library on a narrow window): light all but its foot, the line under it.
+    // No room beside a tall part (the sidebar on a narrow window): light all but its foot, the line under it.
     if (x + 372 > innerWidth && box.height > innerHeight / 2) {
       const spot = { ...box, height: Math.max(innerHeight - 210 - box.top, 0) };
       const under = spot.top + spot.height + 40;
@@ -169,6 +183,8 @@ export type StageProps = {
   /** A step the user does: the lit part takes clicks, and Next shows. */
   asking: boolean;
   tint?: number;
+  /** True only while the mark's ten-colour sweep plays (opening film and ending); stops keep it still. */
+  lit?: boolean;
   mark: MarkAt;
   say: Say | null;
   title?: string;
@@ -181,12 +197,13 @@ export type StageProps = {
   onSkip: () => void;
 };
 
-export function Stage({ film, spot, veil, asking, tint, mark, say, title, line, sayKey, stop, stops, onNext, onSkip }: StageProps) {
+export function Stage({ film, spot, veil, asking, tint, lit, mark, say, title, line, sayKey, stop, stops, onNext, onSkip }: StageProps) {
   // The light never travels: the last part's goes out where it is (its hole closing to its middle), the next comes up
   // on its own part; a part that resizes is followed exactly.
-  const [held, setHeld] = useState(spot);
-  if (spot && spot !== held) setHeld(spot);
-  const ring = ringOf(spot ?? held);
+  const [held, setHeld] = useState<{ spot: Box; tint?: number } | null>(() => (spot ? { spot, tint } : null));
+  if (spot && (spot !== held?.spot || tint !== held?.tint)) setHeld({ spot, tint });
+  const ring = ringOf(spot ?? held?.spot ?? null);
+  const ringTint = spot ? tint : held?.tint;
   const veilRef = useRef<HTMLDivElement>(null);
   const was = useRef(spot);
   useLayoutEffect(() => {
@@ -202,11 +219,11 @@ export function Stage({ film, spot, veil, asking, tint, mark, say, title, line, 
     <div role="dialog" aria-modal="false" aria-label="Tour" data-slot="tour" data-film={film} data-veil={veil || undefined} className="tour app-no-drag">
       {film && <div className="tour-ground" onClick={onNext} />}
       <div ref={veilRef} className="tour-veil" data-hole={hole(spot ? ring : shutOf(ring))} onClick={onNext} />
-      {/* Shown, not asked: the whole window takes the click, the lit part too. */}
-      {veil && !asking && !film && <div className="tour-catch" onClick={onNext} />}
-      <div aria-hidden className="tour-ring" data-on={(veil && spot !== null) || undefined} data-tint={tint} data-left={ring.left} data-top={ring.top} data-width={ring.width} data-height={ring.height} data-r={ring.radius} />
+      {/* Shown, not asked: the whole window takes the click; while switching to an asked part, hold stray clicks so they don't fall through the closing hole. */}
+      {veil && !film && (!asking || !spot) && <div className="tour-catch" onClick={asking ? undefined : onNext} />}
+      <div aria-hidden className="tour-ring" data-on={(veil && spot !== null) || undefined} data-tint={ringTint} data-left={ring.left} data-top={ring.top} data-width={ring.width} data-height={ring.height} data-r={ring.radius} />
       <div aria-hidden className="tour-mark" data-tint={tint} data-home={mark.home || undefined} data-x={mark.x} data-y={mark.y} data-size={mark.size}>
-        <IntroMark clock={markClock} settled={false} loop still={reduced()} className="block size-full overflow-visible" />
+        <IntroMark clock={markClock} settled={false} loop keepRunning still={reduced() || !lit} className="block size-full overflow-visible" />
       </div>
       {say && title && (
         <div key={sayKey} aria-live="polite" className="tour-say" data-plain={!veil || undefined} data-centre={say.centre || undefined} data-left={say.left} data-top={say.top} data-bottom={say.bottom}>

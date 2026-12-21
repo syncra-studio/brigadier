@@ -10,7 +10,7 @@ const HOLDS_ROWS = "[data-folder-id], [data-group-id]";
 /** The sidebar by keyboard. `picking`: Esc is the picked rows' own. */
 export function useWalk(picking: boolean) {
   // ⇧⌘B: the keyboard on the open chat's row, else the first; again, or Esc, back where it was.
-  const { setOpen, setLibrary } = useSidebar();
+  const { setOpen } = useSidebar();
   const cameFrom = useRef<HTMLElement>(null);
   const giveBack = () => {
     const to = cameFrom.current;
@@ -22,14 +22,13 @@ export function useWalk(picking: boolean) {
   const focusRows = useCallback(() => {
     if (document.activeElement?.closest("[data-sidebar=sidebar]") && giveBack()) return;
     cameFrom.current = document.activeElement as HTMLElement;
-    setLibrary(false);
     setOpen(true);
     // A frame on, it's shown and takes focus.
     requestAnimationFrame(() => {
       const all = navRows();
       (all.find((each) => each.ariaCurrent === "page") ?? all[0])?.focus();
     });
-  }, [setOpen, setLibrary]);
+  }, [setOpen]);
   // Up and Down go row to row; Left folds a folder or group, else goes to the one it's in; Right opens it, else goes in.
   const walk = (event: KeyPress<HTMLElement>) => {
     const all = navRows();

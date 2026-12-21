@@ -100,7 +100,7 @@ pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
     match r["state"].as_str() {
         // Let pass or not run is no review: asked for, it runs.
         None | Some("off" | "skipped") => {}
-        Some("done") if anew || again(&l, &r, &turn) => {}
+        Some("done") if anew || again(&l, &r, &turn, &f) => {}
         Some("done") => {
             let line = r["line"].as_str().unwrap_or("reviewed");
             return json!({"ok": true, "text": format!("Already reviewed in this turn: {line}. One review, one fix pass.")});

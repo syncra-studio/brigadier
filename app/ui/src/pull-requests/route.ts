@@ -1,32 +1,6 @@
-import { view } from "../daemon";
 import { store } from "../onboarding/api";
-
-/*
- * The Pull Requests page [D159 D194]: `#pull-requests`, and `#pull-requests/<ref>` with a PR open, its
- * ref `host/owner/name#n` as every PR write names it. The page is a tab bar: the list first, each PR opened a tab. Pinned,
- * the open tabs, the display options and each PR's review chat are the app's own, kept across launches.
- */
-
-const PREFIX = "#pull-requests";
-
-/** null off the page; "" on it with no PR open; else the open PR's ref. */
-export function prPageOf(hash: string): string | null {
-  if (hash === PREFIX) return "";
-  return hash.startsWith(`${PREFIX}/`) ? decodeURIComponent(hash.slice(PREFIX.length + 1)) : null;
-}
-
-export const prPageHash = (ref = "") => (ref ? `${PREFIX}/${encodeURIComponent(ref)}` : PREFIX);
-
 import type { PrRow } from "../../../shared/pull-requests";
 export type { PrRow } from "../../../shared/pull-requests";
-
-/** The PR open on the page, "" with none; null while the page isn't in front. */
-export const prInFront = (): string | null => prPageOf(window.location.hash);
-
-/** Shows PR `ref`, or the list alone. */
-export function showPr(ref = ""): void {
-  window.location.hash = prPageHash(ref);
-}
 
 /** `owner/name #n` from a ref. */
 export function prName(ref: string): string {
@@ -50,29 +24,6 @@ function kept<T>(key: string, initial: T) {
 }
 
 export const pinned = kept<PrRow[]>("pullRequests.pinned", []);
-/** The PRs open as the page's tabs, in their order; a pasted link's is its bare ref until its row is known. */
-const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
-/** Each PR's review chat, by ref: the session its first message started [D162]. */
-export const reviewChats = kept<Record<string, string>>("pullRequests.chats", {});
-
-/** PR `ref`'s review chat unless it's archived: the page then shows the review draft, whose send starts a new one. */
-export function liveReviewChat(ref: string): string | undefined {
-  const chat = reviewChats.get()[ref];
-  return chat && !view.rows?.find((row) => row.id === chat)?.archived ? chat : undefined;
-}
-
-/** PR `ref`'s open tab, its owner and name in any case as GitHub takes them. */
-export const prTabOf = (ref: string) => prTabs.get().find((each) => each.ref.toLowerCase() === ref.toLowerCase());
-
-/** Opens a PR on the page, in its tab: one already open comes to the front, else its tab opens after the last. */
-export function openPrPage(row: PrRow | string): void {
-  const open = prTabOf(typeof row === "string" ? row : row.ref);
-  const tab = typeof row === "string" ? (open ?? { ref: row }) : row;
-  const now = prTabs.get();
-  if (!open) prTabs.set([...now, tab]);
-  else if (typeof row !== "string") prTabs.set(now.with(now.indexOf(open), tab));
-  showPr(tab.ref);
-}
 
 export function togglePin(row: PrRow): void {
   const now = pinned.get();

@@ -1,25 +1,23 @@
 import type { ReactNode } from "react";
 
-import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { useDaemonProjects } from "../daemon";
+import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
 import { Folder as FolderIcon, PullRequestOpen } from "../icons";
-import { Clock } from "../icons/source";
-import { useScheduled } from "../scheduled/store";
-import { useSettings } from "../settings/api";
 import { useKeptPulls } from "./live-pulls";
-import { keepRuns, useKeptRuns } from "./live-scheduled";
-import { hideLive, newFolder, useSpaces } from "./spaces";
+import { openPullsCreator } from "./live-pulls-filter";
+import { useKeptRuns } from "./live-scheduled";
 import type { SessionRow } from "./words";
-import { flagValue, SCHEDULE_WORDS } from "../../../shared/scheduled";
-import type { Folder, Live } from "../../../shared/spaces";
+import type { Folder } from "../../../shared/spaces";
 
-export { Count, Drawer, LiveIcon, WaitsMark } from "./live-parts";
+export { autoShown, Count, Drawer, LiveIcon, WaitsMark } from "./live-parts";
 export { SessionPullsFolder } from "./live-pulls";
-export { keepRuns, ScheduledFolder } from "./live-scheduled";
+export { LivePullsEditor } from "./live-pulls-filter";
+export { ScheduledFolder } from "./live-scheduled";
 
 /*
  * Live folders fill themselves, and nothing else goes in: a schedule's runs, which Rust puts in as each starts
- * (live-scheduled.tsx), or a space's pull requests (live-pulls.tsx). Each of the two also shows by itself, no kept folder.
+ * (live-scheduled.tsx; none is made by hand any more), or pull requests (live-pulls.tsx), where several folders with
+ * different filters can sit side by side. Pull requests also show by themselves, no kept folder, and schedules while a
+ * run waits on you.
  */
 
 /**
@@ -27,23 +25,13 @@ export { keepRuns, ScheduledFolder } from "./live-scheduled";
  * rolls up closed, and its menu's own items before Rename. `row` draws a chat `depth` steps in.
  */
 export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode, depth: number) {
-  const pulls = useKeptPulls(folder.id, folder.space, folder.live?.kind === "pulls", depth);
+  const pulls = useKeptPulls(folder.id, folder.space, folder.name, folder.live?.kind === "pulls", depth);
   const runs = useKeptRuns(folder, rows, row, depth);
   return pulls ?? runs;
 }
 
-/** The space right-click's Live folder: its pull requests, or a schedule's runs, each offered while it has none, or hides its own. */
+/** The space right-click's and bottom +'s Live folder submenu: creates a Pull requests folder with its own filters. */
 export function LiveFolderItems({ space }: { space: string }) {
-  const { schedules } = useScheduled();
-  const projects = useDaemonProjects();
-  const { list, folders, ofProject } = useSpaces();
-  const own = list.find((each) => each.id === space);
-  const hides = (kind: Live["kind"]) => Boolean(own?.hidden_live?.includes(kind));
-  const auto = Boolean(useSettings().value?.live_pr_folders);
-  const kept = (live: Live) => folders.some((each) => each.live?.kind === live.kind && (live.kind === "pulls" ? each.space === space : each.live?.kind === "runs" && each.live.schedule === live.schedule));
-  const free = (schedules ?? []).filter((each) => !each.archived && !kept({ kind: "runs", schedule: each.id }));
-  const pulls = !kept({ kind: "pulls" });
-  if (!pulls && !free.length && !hides("runs")) return null;
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -51,29 +39,10 @@ export function LiveFolderItems({ space }: { space: string }) {
         Live folder
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
-        {pulls && (
-          <DropdownMenuItem onClick={() => void (own && auto && hides("pulls") ? hideLive(own, "pulls", false) : newFolder({ space, project: null, parent: null, place: Date.now() }, [], { name: "Pull requests", live: { kind: "pulls" } }))}>
-            <PullRequestOpen />
-            Pull requests
-          </DropdownMenuItem>
-        )}
-        {own && hides("runs") && (
-          <DropdownMenuItem onClick={() => void hideLive(own, "runs", false)}>
-            <Clock />
-            {SCHEDULE_WORDS.title}
-          </DropdownMenuItem>
-        )}
-        {(pulls || hides("runs")) && free.length > 0 && <DropdownMenuSeparator />}
-        {free.length > 0 && <DropdownMenuLabel>Schedules</DropdownMenuLabel>}
-        {free.map((each) => {
-          const project = projects?.find((one) => one.id === flagValue(each.start, "--project"));
-          return (
-            <DropdownMenuItem key={each.id} onClick={() => void keepRuns(each, project ? ofProject(project) : space, project?.id ?? null)}>
-              <Clock />
-              {each.name}
-            </DropdownMenuItem>
-          );
-        })}
+        <DropdownMenuItem onClick={() => openPullsCreator(space)}>
+          <PullRequestOpen />
+          Pull requests…
+        </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );

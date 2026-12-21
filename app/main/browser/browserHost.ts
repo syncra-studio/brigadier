@@ -17,7 +17,7 @@ import { installBrowserPasskeys } from "./browserPasskeys";
 import { installBrowserDevtools, watchDevToolsLinks } from "./browserDevtools";
 import { installDurableStorage, keepStorageOf } from "./durableStorage";
 import { installGuestFavicon } from "./guestFavicon";
-import { installGuestKeys } from "./guestKeys";
+import { installGuestKeys, installPeekKeys } from "./guestKeys";
 import { installGuestSwipe } from "./guestSwipe";
 import { installGuest, installGuestPopups, webOrBlank } from "./guestPopups";
 import { installLocalCerts } from "./localCerts";
@@ -61,6 +61,7 @@ export function installBrowserHost(origin: string): void {
   installBrowserPasskeys();
   installLocalCerts();
   installGuestPopups();
+  installPeekKeys();
 
   const ephemeralSessions = new WeakSet<Electron.Session>();
   const configureProfileSession = (created: Electron.Session, ephemeral: boolean) => {

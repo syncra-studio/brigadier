@@ -1,10 +1,10 @@
 // Swiping Back and Forward over a tab's page walks the page's own history, as in browsers [D3110]. The page's wheel
 // events never reach the app, so each of its frames tallies the swipe (guestSwipePage.ts) and sends it here as it goes;
-// while the fingers are down it's passed to the app, which draws the disc and goes Back or Forward (shell/titlebar.tsx).
+// while the fingers are down it's passed to the app, which draws the arrow and goes Back or Forward (shell/titlebar.tsx).
 import path from "node:path";
 import type { WebContents, WebFrameMain } from "electron";
 
-import { watchScrolls } from "../scrolls";
+import { swipesPages, watchScrolls } from "../scrolls";
 
 const PRELOAD = { id: "guest-swipe", type: "frame", filePath: path.join(__dirname, "guestSwipePage.js") } as const;
 
@@ -14,7 +14,7 @@ export function installGuestSwipe(guest: WebContents): void {
   // Before its first load, so every frame has it from its start, however long the page takes to load.
   if (!guest.session.getPreloadScripts().some(({ id }) => id === PRELOAD.id)) guest.session.registerPreloadScript(PRELOAD);
   const from = guest.id;
-  // The app while the fingers are down, and what it was last told: a tally that comes later is dropped, so the disc never
+  // The app while the fingers are down, and what it was last told: a tally that comes later is dropped, so the arrow never
   // comes back after its end.
   let host: WebContents | null = null;
   let tally: { dx: number; events: number } | null = null;
@@ -37,11 +37,11 @@ export function installGuestSwipe(guest: WebContents): void {
   watchScrolls(guest, {
     begin: () => {
       over("begin");
-      host = guest.hostWebContents;
+      host = swipesPages() ? guest.hostWebContents : null;
     },
     lift: () => over("lift"),
     end: () => over("end"),
   });
-  // A page that goes mid-swipe ends it, so its disc never stays.
+  // A page that goes mid-swipe ends it, so its arrow never stays.
   guest.once("destroyed", () => tell(true));
 }

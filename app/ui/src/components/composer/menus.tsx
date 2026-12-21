@@ -317,7 +317,7 @@ export function MentionPlugin({ results, onQuery, onDirect }: Mentions) {
   const answered = results?.query === query;
   if (answered) kept.current = results.groups;
   const groups = kept.current;
-  const options = useMemo(() => groups.flatMap((group) => group.items.map((item) => new Row(item, `${group.title}:${item.id}`))), [groups]);
+  const options = useMemo(() => groups.flatMap((group) => group.items.map((item) => new Row(item, `${item.type}:${item.id}`))), [groups]);
   const empty = options.length === 0 && !groups.some((group) => group.note);
   const [open, setOpen] = useState(false);
   const slow = useSlow(open && empty && !answered);

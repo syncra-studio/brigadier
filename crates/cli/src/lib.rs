@@ -41,7 +41,7 @@ mod plugins;
 pub mod preview;
 pub mod queue;
 pub mod relay;
-mod rename;
+pub mod rename;
 pub mod rewind;
 pub mod routing;
 pub mod schedules;

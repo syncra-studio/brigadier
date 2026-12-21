@@ -74,8 +74,8 @@ export function layGroup<R extends SideRow, P>(key: string, project: P | null, r
 
 /** One slide of the sidebar: a space, the projects shown in it and its chats. */
 export type Slide<R, P> = { id: string; space?: Space; projects?: P[]; rows: R[] };
-/** What a slide's layout reads of where things are: the folders (a live one's `open` as this window has it), a chat's folder, a project's group closed. */
-export type Seen<R, P> = { folders: Folder[]; within: (row: R) => string | null; folded: (project: P) => boolean };
+/** What a slide's layout reads of where things are: the folders (a live one's `open` as this window has it), a chat's folder, a project's group closed; `hides`, an app whose Scheduled folder can be hidden. */
+export type Seen<R, P> = { folders: Folder[]; within: (row: R) => string | null; folded: (project: P) => boolean; hides?: boolean };
 
 /** One of a space's pinned, by its pin's order (`key`, high first). */
 export type Pinned<R, P> = { id: string; key: number } & ({ row: R } | { group: Laid<R, P> } | { folder: FolderEntry<R> });
@@ -95,8 +95,8 @@ const ownedBy = <R, P extends SideProject>(slide: Slide<R, P>, folder: Folder) =
  */
 export function lay<R extends SideRow, P extends SideProject>(each: Slide<R, P>, active: string | null, more: readonly string[], seen: Seen<R, P>): Lay<R, P> {
   const sorted = [...each.rows].sort(byLastSend);
-  // In the Projects view a waiting run stays in the Scheduled folder, unless that's hidden or it's in a folder of its own.
-  const inScheduled = (row: R) => each.space?.view === "projects" && row.schedule && !seen.within(row) && !each.space.hidden_live?.includes("runs");
+  // In the Projects view a waiting run stays in the Scheduled folder, unless that's hidden (on the phone) or it's in a folder of its own.
+  const inScheduled = (row: R) => each.space?.view === "projects" && row.schedule && !seen.within(row) && !(seen.hides && each.space.hidden_live?.includes("runs"));
   const unpinned = sorted.filter((row) => !row.pinned && !inScheduled(row));
   // A snoozed chat waits in Snoozed, the soonest back first; a pinned one stays pinned.
   const snoozed = unpinned.filter((row) => row.snoozed).sort((a, b) => a.snoozed! - b.snoozed!);

@@ -1,15 +1,18 @@
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { RowAction, RowActionsSlot } from "../components/row-action";
 import { spacingPx } from "../components/tooltip";
-import { Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
+import { DotsHorizontal, Folder as FolderIcon, FolderOpen, HandRaised, PullRequestOpen } from "../icons";
 import { Clock } from "../icons/source";
 import { countIn, fit, fold, glideSoon, place, settle } from "./motion";
-import { stepIn } from "./row";
+import { HIDE_ON_HOVER, stepIn } from "./row";
 import { foldLive, openLive } from "./spaces";
+import { store } from "../onboarding/api";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import type { Live } from "../../../shared/spaces";
 
@@ -59,7 +62,7 @@ export function Drawer({ open, rest, under = false, children }: { open: boolean;
 }
 
 /** A folder's count, dropping into place as it changes. */
-export function Count({ children }: { children: number }) {
+export function Count({ children }: { children: number | string }) {
   const at = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => countIn(at.current!), [children]);
   return (
@@ -90,10 +93,10 @@ export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boole
   );
 }
 
-/** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, or a read that failed (`onClick`: try again). */
+/** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, load more, or a read that failed (`onClick`: try again). */
 export function QuietLine({ id, depth, title, onClick, children }: { id: string; depth: number; title?: string; onClick?: () => void; children: string }) {
   return (
-    <li data-flip={`q:${id}`} title={title}>
+    <li data-flip={`q:${id}`} data-keep-peek={onClick ? "" : undefined} title={title}>
       {onClick ? (
         <NavRow {...stepIn(depth)} onClick={onClick}>
           <span className="truncate text-xs text-faint-foreground">{children}</span>
@@ -116,11 +119,17 @@ export const WaitsMark = () => (
 
 export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
 
-/** A closed live folder's rows beside it, on resting on it; a click on one closes it. */
+/** A closed live folder's rows beside it, on resting on it; a click on one closes it (except inline actions like Load more). */
 export function LivePeek({ title, anchor, onOpen, children }: { title: string; anchor: RefObject<HTMLDivElement | null>; onOpen: () => void; children: ReactNode }) {
   return (
     <PopoverContent anchor={anchor} side="right" align="center" sideOffset={() => spacingPx() * 4} padded={false} aria-label={title} className="flex max-h-96 w-72 flex-col p-1.5">
-      <ul className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto" onClickCapture={onOpen}>
+      <ul
+        className="peek-rows flex min-h-0 flex-col gap-px overflow-y-auto"
+        onClickCapture={(event) => {
+          if ((event.target as HTMLElement | null)?.closest("[data-keep-peek]")) return;
+          onOpen();
+        }}
+      >
         {children}
       </ul>
     </PopoverContent>
@@ -149,12 +158,15 @@ export function usePeek(open: boolean, onToggle: () => void) {
 /** The folders that have shown by themselves before, `kind:space`: only a first time opens one. */
 const SEEN = "sidebar.liveSeen";
 
+/** The folders that show by themselves now, each `kind:space`: the Pinned header counts them. */
+export const autoShown = store<string[]>([]);
+
 /**
  * A folder no one made, there by itself in `space` while `shown`: it can't be moved or renamed. Folded unless it just came
  * for the first time; folded, `mark` rolls up what's in it, and resting on it peeks. It comes and goes as a folder made or
  * deleted does, but comes as new only once what fills it (`ready`) had it hidden, not as that loads.
  */
-export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number; mark?: ReactNode; menu: ReactNode; children: ReactNode }) {
+export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu, onDragStart, onDragEnd, children }: { kind: Live["kind"]; space: string; title: string; shown: boolean; ready: boolean; count: number | string | null; mark?: ReactNode; menu: ReactNode; onDragStart?: (event: DragEvent) => void; onDragEnd?: () => void; children: ReactNode }) {
   const head = useRef<HTMLDivElement>(null);
   const key = `${kind}:${space}`;
   const open = openLive.use().includes(key);
@@ -173,20 +185,54 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
     }
     glideSoon();
   }, [shown, ready, key]);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    autoShown.set([...autoShown.get(), key]);
+    return () => autoShown.set(autoShown.get().filter((each) => each !== key));
+  }, [shown, key]);
   return (
     shown && (
-      <section aria-label={title} className="flex flex-col">
+      <section aria-label={title} data-live={onDragStart ? "" : undefined} className="flex flex-col">
         <Popover open={peek} onOpenChange={onOpenChange}>
           <ContextMenu>
-            <ContextMenuTrigger render={<PopoverTrigger openOnHover delay={350} nativeButton={false} render={<div ref={head} data-flip={`auto:${kind}`} onPointerLeave={onPointerLeave} className="group/row" />} />}>
-              <NavRow aria-expanded={open} onClick={toggle}>
+            <ContextMenuTrigger
+              render={
+                <PopoverTrigger
+                  openOnHover
+                  delay={350}
+                  nativeButton={false}
+                  render={
+                    <div
+                      ref={head}
+                      data-folder-head={onDragStart ? "" : undefined}
+                      data-auto-pulls={kind === "pulls" ? space : undefined}
+                      data-flip={`auto:${kind}`}
+                      draggable={Boolean(onDragStart)}
+                      onDragStart={onDragStart}
+                      onDragEnd={onDragEnd}
+                      onPointerLeave={onPointerLeave}
+                      className="group/row relative"
+                    />
+                  }
+                />
+              }
+            >
+              <NavRow aria-expanded={open} onClick={toggle} className="group-hover/row:pe-8 group-has-data-popup-open/row:pe-8">
                 <LiveIcon live={{ kind }} open={open} />
                 <span className="min-w-0 flex-1 truncate">{title}</span>
-                <span className="me-0.5 flex shrink-0 items-center gap-1">
-                  <Count>{count}</Count>
+                <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
+                  {count != null && <Count>{count}</Count>}
                   {!open && mark}
                 </span>
               </NavRow>
+              <RowActionsSlot thread className="end-1">
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
+                    <DotsHorizontal />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">{menu}</DropdownMenuContent>
+                </DropdownMenu>
+              </RowActionsSlot>
             </ContextMenuTrigger>
             <ContextMenuContent>{menu}</ContextMenuContent>
           </ContextMenu>
