@@ -207,6 +207,8 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   useLanding(space, viewport, track);
   const pickSpace = useCallback(
     (id: string) => {
+      // The one showing picked again: its list, from its settings.
+      editedSpace.set(null);
       if (id === current.id) cancelSwipe(spaceAt);
       else onSpace(id);
     },
@@ -367,43 +369,47 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          {/* New space's Create page or Space settings, in the column the space lives in; its list kept under it for the swipe. */}
+          {/* New space's Create page over the column the space lives in, or Space settings under the space's name; its list kept under either for the swipe. */}
           <div className="grid min-h-0 flex-1 grid-rows-1">
-            <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "undrawn")}>
-              <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
-              <Pins active={active} rows={shown} row={row} />
-              <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
-                {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
-                <div className="sidebar-slides flex min-w-0 flex-1">
-                  <div ref={track} className="flex h-full w-full will-change-transform">
-                    {slides.map((each, index) => (
-                      <Slide
-                        key={each.id}
-                        each={each}
-                        laid={laid[index]!}
-                        here={index === spaceAt}
-                        slides={slides}
-                        active={active}
-                        loading={shown === undefined}
-                        row={row}
-                        zone={zone}
-                        onNewSpace={makeSpace}
-                        onProject={moveProject}
-                      />
-                    ))}
+            <div inert={creating} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", creating && "undrawn")}>
+              <TopPill spaces={slides} current={current} active={active} settings={editing} onSpace={pickSpace} onNewSpace={makeSpace} />
+              <div className="grid min-h-0 flex-1 grid-rows-1">
+                <div inert={editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", editing && "undrawn")}>
+                  <Pins active={active} rows={shown} row={row} />
+                  <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
+                    {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
+                    <div className="sidebar-slides flex min-w-0 flex-1">
+                      <div ref={track} className="flex h-full w-full will-change-transform">
+                        {slides.map((each, index) => (
+                          <Slide
+                            key={each.id}
+                            each={each}
+                            laid={laid[index]!}
+                            here={index === spaceAt}
+                            slides={slides}
+                            active={active}
+                            loading={shown === undefined}
+                            row={row}
+                            zone={zone}
+                            onNewSpace={makeSpace}
+                            onProject={moveProject}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div ref={edge} aria-hidden className="sidebar-new-edge" />
+                    <div ref={band} aria-hidden className="sidebar-new-band">
+                      <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                        <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                        <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+                      </svg>
+                    </div>
                   </div>
                 </div>
-                <div ref={edge} aria-hidden className="sidebar-new-edge" />
-                <div ref={band} aria-hidden className="sidebar-new-band">
-                  <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
-                    <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
-                    <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
-                  </svg>
-                </div>
+                {editing && <SpacePage key={edited.id} space={current.space!} projects={current.projects ?? []} rows={current.rows} />}
               </div>
             </div>
             {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
-            {editing && <SpacePage key={edited.id} space={current.space!} projects={current.projects ?? []} rows={current.rows} />}
           </div>
           <SidebarBottom
             spaces={slides}

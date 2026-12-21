@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Check, ChevronUpDown, MagnifyingGlassSearch, Plus, Unpin } from "../icons";
 import { SpacesIcon } from "../icons/sidebar";
 import { store } from "../onboarding/api";
@@ -28,7 +29,7 @@ import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
 import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
-import { addAllSpaces, draftSpace, orderSpaces, useSpaces } from "./spaces";
+import { addAllSpaces, draftSpace, editedSpace, orderSpaces, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
@@ -36,8 +37,8 @@ import { ALL_SPACES, type Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
 
 /*
- * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, which
- * is the space switcher, a part's header and a section's name.
+ * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, a
+ * space's settings and the space switcher, a part's header and a section's name.
  */
 
 /** What Clear archives: nothing running or asked of you, not pinned. */
@@ -99,24 +100,66 @@ function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[
 }
 
 /**
- * The top pill: the space showing, a click on it opening the spaces to jump to and its own actions; then Search. A
- * right-click anywhere on it is the space's menu.
+ * The top pill: the space showing, a click on its name opening its settings and another closing them; the arrows, the
+ * spaces to jump to and its own actions; then Search. All spaces, with no settings page, opens the spaces from its name
+ * too. A right-click anywhere on it is the space's menu.
  */
-export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewSpace: () => void }) {
+export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; /** Whether its settings show. */ settings: boolean; onSpace: (id: string) => void; onNewSpace: () => void }) {
   const pill = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const only = spaces.length === 1;
   const look = current.space;
   const { all } = useSpaces();
+  const named = look && current.id !== ALL_SPACES;
+  const name = (
+    <>
+      <span data-pill-mark className="flex shrink-0">
+        <SpaceBadge space={current} />
+      </span>
+      <span className="min-w-0 truncate font-semibold">{nameOf(current)}</span>
+    </>
+  );
   return (
     <SpaceContextMenu space={look} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
+      {named && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-expanded={settings}
+                aria-label={`${nameOf(current)} settings`}
+                onClick={() => editedSpace.set(settings ? null : look)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring"
+              />
+            }
+          >
+            {name}
+          </TooltipTrigger>
+          <TooltipContent side="bottom" align="start">
+            {settings ? "Back to chats" : "Space settings"}
+          </TooltipContent>
+        </Tooltip>
+      )}
       <DropdownMenuFilter autoHighlight>
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring">
-            <SpaceBadge space={current} />
-            <span className="min-w-0 truncate font-semibold">{nameOf(current)}</span>
-            <ChevronUpDown className="size-icon-xs shrink-0 text-faint-foreground" />
-          </DropdownMenuTrigger>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  aria-label={named ? "Switch space" : `${nameOf(current)}, switch space`}
+                  className={cx(
+                    "group flex cursor-pointer items-center focus-visible:focus-ring",
+                    named ? "size-6 shrink-0 justify-center rounded-control hover:bg-fill-hover aria-expanded:bg-fill-hover" : "min-w-0 flex-1 gap-2 self-stretch text-start text-foreground",
+                  )}
+                />
+              }
+            >
+              {!named && name}
+              <ChevronUpDown className="size-icon-sm shrink-0 text-faint-foreground group-hover:text-foreground group-aria-expanded:text-foreground" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Switch space</TooltipContent>
+          </Tooltip>
           {/* New space and Space settings open their page on its name, which keeps the keyboard. */}
           <DropdownMenuContent anchor={pill} align="start" className="w-67" finalFocus={() => document.getElementById("space-name") ?? true}>
             <DropdownMenuInput ref={field} aria-label="Jump to a space" placeholder="Jump to a space" className="h-7.5 w-full bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground" />
@@ -144,7 +187,7 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
           </DropdownMenuContent>
         </DropdownMenu>
       </DropdownMenuFilter>
-      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1.5" onClick={openSearch}>
+      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-ms-1 -me-1.5" onClick={openSearch}>
         <MagnifyingGlassSearch />
       </TooltipIconButton>
     </SpaceContextMenu>
