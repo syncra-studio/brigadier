@@ -4,10 +4,12 @@ import { useDaemon, view } from "../daemon";
 import { ChevronDown } from "../icons";
 import { newSession } from "../home/start";
 import { ProjectSources } from "../onboarding/projects";
-import { ALL, setSpaceHere } from "../sidebar/here";
+import { shownSpace } from "../sidebar/active";
+import { setSpaceHere } from "../sidebar/here";
 import { draftSpace, keepDraft, putProject, useSpaces } from "../sidebar/spaces";
 import { landing } from "./adding";
 import { addSheet, daemonSource, showProject } from "./store";
+import { ALL_SPACES } from "../../../shared/spaces";
 
 /*
  * Add project (owner, 13 Dec): a sheet over the window with onboarding's sources in it, This Mac, the GitHub accounts and
@@ -21,7 +23,7 @@ export function AddProjectSheet() {
   const { open, path, space } = addSheet.use();
   const seen = useSpaces();
   const draft = draftSpace.use();
-  const into = draft?.id === space ? draft : (seen.list.find((each) => each.id === space && space !== ALL) ?? seen.list[0]!);
+  const into = draft?.id === space ? draft : (seen.list.find((each) => each.id === space) ?? seen.list[0]!);
   return (
     <Sheet open={open} onClose={close} title={`Add to ${into.name}`}>
       <Inside space={into.id} name={into.name} path={path} />
@@ -60,7 +62,7 @@ function Inside({ space, name, path }: { space: string; name: string; path: stri
     // Rust puts a new project in the first space; each goes where the sheet was opened.
     for (const id of ids) void putProject({ id, name: view.projects?.find((each) => each.id === id)?.name ?? "the project" }, space);
     close();
-    setSpaceHere(space);
+    if (shownSpace() !== ALL_SPACES) setSpaceHere(space);
     if (!ids[0]) return;
     landing.set({ id: ids[0] });
     newSession(ids[0]);

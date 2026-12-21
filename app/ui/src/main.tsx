@@ -45,11 +45,12 @@ import { useShown } from "./sidebar/actions";
 import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
+import { ALL_SPACES } from "../../shared/spaces";
 import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
-import { activeSpace, keepPick, projectsHere, seeActive, useActiveSpace } from "./sidebar/active";
+import { activeSpace, keepPick, projectsHere, seeActive, shownSpace, useActiveSpace } from "./sidebar/active";
 import type { SessionRow } from "./sidebar/words";
-import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
+import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
@@ -235,9 +236,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   const seen = useSpaces();
   const draft = draftSpace.use();
   const { space, of: here, projects: inSpace } = useActiveSpace();
-  // Space settings show the look they'd keep.
-  const edited = editedSpace.use();
-  const worn = edited && edited.id === here?.id ? edited : here;
   const leaving = useLeaving();
   seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();
@@ -254,10 +252,11 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
     const open = openOf(window.location.hash);
     const openRow = rowOf(open);
     if (openRow) keepLeft(seen.ofRow(openRow), { chat: openRow.id });
+    if (openRow && from === ALL_SPACES) keepLeft(from, { chat: openRow.id });
     else if (open === null && draft?.id !== from) keepLeft(from, { chat: null });
     const projectOf = (id: string | null) => projectsHere(to)?.some((each) => each.id === id);
     const row = rowOf(leftIn(to)?.chat ?? null) as (SessionRow & { worker?: unknown; noteChat?: boolean }) | undefined;
-    const chat = row && !row.archived && !row.worker && !row.noteChat && seen.ofRow(row) === to && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
+    const chat = row && !row.archived && !row.worker && !row.noteChat && (to === ALL_SPACES || seen.ofRow(row) === to) && (!row.project || projectOf(row.project)) && !elsewhere.has(row.id) ? row.id : null;
     switched.current = to;
     // Home's draft, ⌘K's and ⌘N's are the space's own project, with a chat brought back too.
     setHomeDraft({ project: spaceProject(to) });
@@ -273,7 +272,8 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       void setShowProject((id) => {
         const project = projects?.find((each) => each.id === id);
         if (project?.out_of_sidebar) void keepInSidebar(project, true);
-        if (!project) return;
+        // All spaces has it already: it stays in its own.
+        if (!project || shownSpace() === ALL_SPACES) return;
         const at = activeSpace();
         if (landing.get()?.id === id) void keepDraft().then((kept) => kept && putProject(project, at));
         else setSpaceHere(seen.ofProject(project));
@@ -301,7 +301,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? spaceGround(worn) : {})}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(here ? spaceGround(here) : {})}>
         <Sidebar
           projects={projects ?? []}
           active={active}
@@ -353,7 +353,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   // Settled once Rust's spaces are in, so a window opened on one isn't moved off it before.
   useEffect(() => void (settled && space !== kept && setSpaceHere(space)), [settled, space, kept]);
   // Opening a chat in another space goes to it, and its space keeps it; Home between, the same chat again goes too. A
-  // favorite is every space's: the space stays.
+  // favorite is every space's: the space stays, as All spaces does for any.
   const followed = useRef<string | null>(null);
   const activeRow = rows?.find((row) => row.id === active);
   const favorite = usePins().some((pin) => pin.kind === "session" && pin.session === active);
@@ -364,12 +364,13 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
     if (favorite) return;
     const its = seen.ofRow(activeRow);
     keepLeft(its, { chat: activeRow.id });
-    if (its !== space) setSpaceHere(its);
+    if (space === ALL_SPACES) keepLeft(space, { chat: activeRow.id });
+    else if (its !== space) setSpaceHere(its);
   }, [active, activeRow, space, seen, favorite]);
   // Home, and the draft picked on it, is what this space shows.
   const { project } = useHomeDraft();
   const home = active === null;
-  useEffect(() => void (home && seen.list.some((each) => each.id === space) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
+  useEffect(() => void (home && (space === ALL_SPACES || seen.list.some((each) => each.id === space)) && (keepLeft(space, { chat: null }), project && keepPick(project, space))), [home, project]);
   useSeen(activeRow);
   // One tab bar for every page, kept as the page changes so its tabs change smoothly: the
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].

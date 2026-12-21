@@ -10,6 +10,7 @@ import { copyCurrent } from "../shell/copy-current";
 import { useCommandHeld } from "../shell/tab-keys";
 import { blocked, tabsBlocked } from "../shell/titlebar";
 import { askFolder, askRename, pin, rename, useShown } from "./actions";
+import { activeSpace } from "./active";
 import { SidebarBottom } from "./bottom";
 import { useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
@@ -26,21 +27,22 @@ import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
 import { finished, type Space, TopPill } from "./space";
 import { spaceGround } from "./space-mark";
-import { DeleteSpaceAsk } from "./space-menu";
+import { DeleteSpaceAsk, RemoveAllSpacesAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glide, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
-import type { Space as UserSpace } from "../../../shared/spaces";
 import { useWarmProjects } from "../projects/adding";
-import { nextProjectTint, spaceSlides } from "../../../shared/sidebar";
+import { allSlide, nextProjectTint, spaceSlides } from "../../../shared/sidebar";
+import { ALL_SPACES } from "../../../shared/spaces";
 import { CreateSpace } from "./create-space";
+import { SpacePage } from "./space-page";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
- * (slide.tsx). Every space is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, a dot
- * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or a dot change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
+ * (slide.tsx), All spaces first with everything of theirs together. Every other is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, an icon
+ * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or an icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
 
@@ -131,14 +133,16 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const draft = draftSpace.use();
   const edited = editedSpace.use();
   const more = expanded.use();
-  // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
+  // All spaces while it's on, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
   // view a run that needs you too.
   // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
   const pins = usePins();
   const slides = useMemo<Space[]>(() => {
     const listed = projects.filter((project) => !leaving.has(project.id));
     const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
-    return spaceSlides(draft ? [...seen.list, draft] : seen.list, (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id)), listed, seen);
+    const own = (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id));
+    const each = spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, seen);
+    return seen.all ? [allSlide(seen.all, own, listed, seen.within), ...each] : each;
   }, [shown, projects, leaving, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const creating = draft !== null && space === draft.id;
@@ -203,6 +207,8 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   useLanding(space, viewport, track);
   const pickSpace = useCallback(
     (id: string) => {
+      // The one showing picked again: its list, from its settings.
+      editedSpace.set(null);
       if (id === current.id) cancelSwipe(spaceAt);
       else onSpace(id);
     },
@@ -217,6 +223,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     activeLaid.pinned.map((each) => each.id).join(","),
     activeLaid.folders.map((f) => f.folder.id).join(","),
     activeLaid.groups.map((g) => g.key).join(","),
+    activeLaid.parts?.map((part) => part.laid.groups.map((g) => g.key).join(",")).join("|"),
     activeLaid.sections.filter(([, items]) => items.length > 0).map(([title, items]) => `${title}:${items.map((each) => each.id).join(",")}`).join("|"),
   ].join("\0");
   useLayoutEffect(() => {
@@ -313,7 +320,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   useEffect(() => {
     const add = () => {
       setOpen(true);
-      void newFolder({ space: latestRef.current.current.id, project: null, parent: null, place: Date.now() }, []);
+      void newFolder({ space: activeSpace(), project: null, parent: null, place: Date.now() }, []);
     };
     askFolder.addEventListener("ask", add);
     return () => askFolder.removeEventListener("ask", add);
@@ -343,6 +350,11 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const zone = useDropZones(current.rows);
   // A new space is kept by what's moved into it.
   const into = (to: string) => (to === draft?.id ? keepDraft() : Promise.resolve(true));
+  // All spaces holds everything already.
+  const moveProject = (id: string, to: string) => {
+    const project = projectOf.get(id);
+    if (project && to !== ALL_SPACES && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
+  };
   return (
     <SidebarPanel
       onKeyDown={walk}
@@ -357,41 +369,47 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          {/* New space's Create page or Space settings, in the column the space lives in; its list kept under it for the swipe. */}
+          {/* New space's Create page over the column the space lives in, or Space settings under the space's name; its list kept under either for the swipe. */}
           <div className="grid min-h-0 flex-1 grid-rows-1">
-            <div inert={creating || editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", (creating || editing) && "undrawn")}>
-              <TopPill spaces={slides} current={current} active={active} onSpace={pickSpace} onNewSpace={makeSpace} />
-              <Pins active={active} rows={shown} row={row} />
-              <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
-                {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
-                <div className="sidebar-slides flex min-w-0 flex-1">
-                  <div ref={track} className="flex h-full w-full will-change-transform">
-                    {slides.map((each, index) => (
-                      <Slide
-                        key={each.id}
-                        each={each}
-                        laid={laid[index]!}
-                        here={index === spaceAt}
-                        slides={slides}
-                        active={active}
-                        loading={shown === undefined}
-                        row={row}
-                        zone={zone}
-                      />
-                    ))}
+            <div inert={creating} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", creating && "undrawn")}>
+              <TopPill spaces={slides} current={current} active={active} settings={editing} onSpace={pickSpace} onNewSpace={makeSpace} />
+              <div className="grid min-h-0 flex-1 grid-rows-1">
+                <div inert={editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", editing && "undrawn")}>
+                  <Pins active={active} rows={shown} row={row} />
+                  <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
+                    {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
+                    <div className="sidebar-slides flex min-w-0 flex-1">
+                      <div ref={track} className="flex h-full w-full will-change-transform">
+                        {slides.map((each, index) => (
+                          <Slide
+                            key={each.id}
+                            each={each}
+                            laid={laid[index]!}
+                            here={index === spaceAt}
+                            slides={slides}
+                            active={active}
+                            loading={shown === undefined}
+                            row={row}
+                            zone={zone}
+                            onNewSpace={makeSpace}
+                            onProject={moveProject}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div ref={edge} aria-hidden className="sidebar-new-edge" />
+                    <div ref={band} aria-hidden className="sidebar-new-band">
+                      <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                        <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                        <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+                      </svg>
+                    </div>
                   </div>
                 </div>
-                <div ref={edge} aria-hidden className="sidebar-new-edge" />
-                <div ref={band} aria-hidden className="sidebar-new-band">
-                  <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
-                    <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
-                    <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
-                  </svg>
-                </div>
+                {editing && <SpacePage key={edited.id} space={current.space!} projects={current.projects ?? []} rows={current.rows} />}
               </div>
             </div>
             {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
-            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
             spaces={slides}
@@ -404,13 +422,10 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
               const held = shown?.find((each) => each.id === id);
               if (!held) return undefined;
               const from = seen.ofRow(held);
-              if (to && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
+              if (to && to !== ALL_SPACES && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
               return { at: from, loose: !held.project };
             }}
-            onProject={(id, to) => {
-              const project = projectOf.get(id);
-              if (project && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
-            }}
+            onProject={moveProject}
           />
         </div>
         {!navGone && (
@@ -431,6 +446,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
           return { projects: slide?.projects?.length ?? 0, chats: slide?.rows.filter((each) => !each.project).length ?? 0 };
         }}
       />
+      <RemoveAllSpacesAsk />
       <LabelAsk />
       <LivePullsEditor />
       <ProjectAsk />

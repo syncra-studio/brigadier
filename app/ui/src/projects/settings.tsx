@@ -28,6 +28,8 @@ import { openRemoveProject } from "./remove";
 import { plural } from "../../../shared/words";
 import { closeProject, daemonSource, type FolderCheck, type ProjectGroup, useProjectSettings } from "./store";
 import { githubWords, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { SpaceMark } from "../sidebar/space-mark";
+import { putProject, useSpaces } from "../sidebar/spaces";
 import { BranchPicker, useRepo } from "../home/branch";
 import { WorkInPicker } from "../home/pills";
 import { fileManager } from "../../../shared/files";
@@ -263,6 +265,7 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
       setErrors((now) => ({ ...now, folder: errorText(cause) }));
     }
   };
+  const seen = useSpaces();
   const profiles = useProfiles();
   const fallback = useDefaultProfile();
   const github = project.github;
@@ -353,6 +356,25 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
             <ul aria-label={picked.label}>
               {group === "project" && (
                 <>
+                  <Row label="Space" line="Where the project and its chats show">
+                    <Select
+                      label="Space"
+                      align="end"
+                      className="w-full"
+                      value={seen.ofProject(project)}
+                      options={seen.list.map((each) => ({
+                        value: each.id,
+                        label: (
+                          <span className="flex min-w-0 items-center gap-2">
+                            <SpaceMark space={each} />
+                            <span className="truncate">{each.name}</span>
+                          </span>
+                        ),
+                      }))}
+                      // Picking the one it's in would give it that space's account and profile again.
+                      onChange={(to) => to !== seen.ofProject(project) && void putProject(project, to)}
+                    />
+                  </Row>
                   <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "chat", "chats")}, so it can't move` : `Where it is on ${HERE}`} error={errors.folder}>
                     <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
                     <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>

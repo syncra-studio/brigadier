@@ -134,13 +134,18 @@ receipts, and a live workboard snapshot stay verbatim across every hand-off.** I
 
 ## Routing and usage limits
 
-The right model for every job. Write code, Debug & codebase research, Web research, Drive apps & quick actions,
-Review and Images each get their own ordered list of agent, model and **Auto** or pinned effort (the lead plans on the
-model you picked and scales effort per worker when left on Auto), and you can add, edit, reorder, or remove custom jobs that both new and already-running leads pick up live. **Brigadier picks the model and account by quota**, by what's left on their 5-hour and
-weekly windows: a worker takes the first entry with an account that has room and falls through to the
-next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
+The right model for every job. **Settings › Routing** has one choice. With **Brigadier picks**, Write code,
+Investigate & solve, Quick actions, Plan & orchestrate, Review, Images and your own jobs each get the model people
+vote best at it on LMArena, from the agents you use, and a picture shows which model does what now. With **I pick**, you
+set your own order of models for the jobs you care about, each on **Auto** or a pinned effort, and Brigadier does the
+rest; your orders are kept if you switch back. New and already-running leads pick up every change live. Accounts are
+picked by what's left on their 5-hour and weekly windows: a worker takes the first model with an account that has room
+and falls through to the next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)
 
+- **Better models, told once.** A job Brigadier picks for moves only to a model rated clearly higher, or when its own
+  can't be used any more, and the page says so with **Switch back**. An order of yours never changes by itself: a clearly
+  better model is offered once, to use or turn down. Work already running keeps its model.
 - **Choose what happens at a usage limit.** Under **Settings › Usage › At a usage limit** (the same
   choice as **Settings › Providers › Fallback**), chats wait for the reset by default, or move to your
   other accounts, or other accounts then the next agent in Routing.
@@ -261,8 +266,8 @@ as live pages; a brand new look can be plain HTML or images. A broken or blank p
   agent, routing into an open question card's **Other** field without dropping standing answers), and use
   **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and Svelte component &
   `file:line` detection) when refining the built UI.
-- Mockup reviews run in a normal agent browser tab with its live cursor and take-over, and close when done
-  unless you take the tab over.
+- The agent that builds your pick compares its screen with the mockup and fixes what differs before it finishes.
+  Comment on the Built page to ask for more.
 - Everyday UI changes skip mockups completely: build on a branch, preview live in the Browser tab or
   Simulator, and let standard Adversarial Review verify the diff.
 - Compare, view live HTML or stills, and build from iPhone too.
@@ -292,6 +297,9 @@ away from what you're doing.
 - **Library › Scheduled** lists your schedules, with the one you pick beside them: its prompt, its form when you
   edit it, and its runs, with how each ended, what it said and how long it took. A run that needs you says so in the
   list and in the sidebar.
+- The chat you set a schedule up in is in **Library › Scheduled**, first in the list under Setting up, and never in a
+  space. Continue or delete it there; the sidebar's Scheduled button shows when it waits for you. Once you save the
+  schedule, it's the first run.
 - Times follow your computer's clock, right across clock changes.
 - A run that's still working when the next is due skips that one and says so.
 - Missed while Brigadier was closed or the computer slept, it runs once when it's back, and says why
@@ -358,6 +366,9 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **Spaces.** A space holds your projects, each with its chats, and loose chats too. You see
   one space at a time: swipe the sidebar, pick one from the name at its top, or press Ctrl+1 to 9 (Alt on Windows and Linux).
   Drag spaces into your order.
+- **All spaces.** The first space shows the projects and chats of every space in one list. Remove it whenever you like and
+  add it back from **+** at the foot; nothing in it goes. A trackpad swipe into or out of it gives a tap (macOS).
+- **Space settings.** Open them from the space's name to set its look, its projects and each project's settings.
 - **Folders.** They sit at the top of a space, above its chats and projects, and take any chat of that space; one
   tied to a project takes only that project's chats. Folders nest, and a live folder fills itself with the pull
   requests waiting on your review or a schedule's runs. A **Pull requests** folder shows by itself in the Inbox
@@ -405,9 +416,9 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **The / menu and !** Commands, skills, MCP prompts and tools; start a message with ! to run it in the
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
-- **Search, pin, archive & status marks.** ⌘K (Ctrl+K) searches every session's titles and messages,
-  archived ones too, and goes to any page, setting, project, space, note or open tab. ⇧⌘P (Ctrl+Shift+P)
-  lists every command. A row's mark in the sidebar and on the Chat tab says what it is at: a spinner while the
+- **Search, pin, archive & status marks.** ⌘K (Ctrl+K) opens on the last places you were, and
+  searches session titles and messages, pages, settings, projects, spaces, notes and open tabs, best match
+  first; archived sessions stay out. ⇧⌘P (Ctrl+Shift+P) lists every command. A row's mark in the sidebar and on the Chat tab says what it is at: a spinner while the
   chat or its workers work, a question mark for a question, a raised hand for an approval, a red exclamation
   mark when it failed, a grey clock at a usage limit, a blue dot for a new reply and a grey dot for background
   processes. **Settings › Archived** and the Library's **Archive** list only sessions you started (workers and reviews go with their session).

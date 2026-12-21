@@ -323,7 +323,7 @@ function PeekCard({ now }: { now: Peek }) {
   useLayoutEffect(() => {
     if (leaving) return;
     const had = document.activeElement;
-    const under = [...document.querySelectorAll<HTMLElement>("body > [data-base-ui-portal]")].filter((each) => each !== root.current && !each.inert);
+    const under = [...document.querySelectorAll<HTMLElement>("body > [data-base-ui-portal]:not([data-toasts])")].filter((each) => each !== root.current && !each.inert);
     card.current!.focus();
     for (const each of under) {
       each.inert = true;

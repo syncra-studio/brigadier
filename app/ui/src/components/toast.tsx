@@ -79,21 +79,23 @@ function ToastList() {
 }
 
 /**
- * Where toasts show, stacked and centred: put it in the pane they belong to (the conversation's, just
- * under its header) and place it with `className`.
+ * Where toasts show, stacked and centred over the window, any dialog too: place it with `className`.
  */
 export function Toaster({ className, manager = toastManager }: { className?: string; manager?: typeof toastManager }) {
   return (
     // No limit: the old stack showed every toast, and Base UI makes the ones over its limit inert.
     <Toast.Provider toastManager={manager} timeout={DURATION_MS} limit={Infinity}>
-      <Toast.Viewport
-        className={cx(
-          "pointer-events-none absolute inset-x-0 z-popup flex flex-col items-center gap-2 outline-none *:pointer-events-auto",
-          className,
-        )}
-      >
-        <ToastList />
-      </Toast.Viewport>
+      {/* Over an open dialog too, outside #root's own layer: what it changes says so, with its Undo, here. */}
+      <Toast.Portal data-toasts>
+        <Toast.Viewport
+          className={cx(
+            "pointer-events-none absolute inset-x-0 z-60 flex flex-col items-center gap-2 outline-none *:pointer-events-auto",
+            className,
+          )}
+        >
+          <ToastList />
+        </Toast.Viewport>
+      </Toast.Portal>
     </Toast.Provider>
   );
 }

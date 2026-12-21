@@ -8,7 +8,7 @@ export type Spring = readonly [response: number, fraction: number];
 
 /** Springs as response (s) and damping fraction: stiffness (2π/response)², damping 4π·fraction/response, mass 1. */
 export const SPRINGS = {
-  /** A foot button or dot, hovered or picked; Clear's count. */
+  /** A foot button or space, hovered or picked; Clear's count. */
   quick: [0.18, 0.8],
   /** A swipe's list settling on its space, or back. */
   swipe: [0.25, 1],

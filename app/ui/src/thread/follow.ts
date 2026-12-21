@@ -151,9 +151,7 @@ export class Follow {
   private unsnap() {
     this.el?.removeAttribute("data-end-snap");
   }
-  private snapping() {
-    return this.el?.hasAttribute("data-end-snap") === true;
-  }
+  private snapping = () => this.el?.hasAttribute("data-end-snap") === true;
 
   /** This window sent a message: space under the end, then a glide to it; a new session's first, already at the top, stays [D77]. */
   place(glide = true) {
@@ -417,10 +415,12 @@ export class Follow {
   resized() {
     const el = this.el;
     if (!el) return;
-    const was = this.height;
-    const viewChanged = el.clientHeight !== was;
-    this.height = el.clientHeight;
-    if (this.restore !== null && this.bringBack()) return;
+    const [was, view] = [this.height, el.clientHeight];
+    const viewChanged = view !== was;
+    this.height = view;
+    // Hidden (the minichat, its thread closed), or moved between the Chat tab and the minichat, the browser puts it back at its top.
+    if (!this.stick && this.restore === null && (view === 0 || (viewChanged && el.scrollTop === 0 && this.top > 0 && !this.intent))) this.restore = { distance: this.last, mode: this.mode, stick: false, ...this.seen };
+    if (view === 0 || (this.restore !== null && this.bringBack())) return;
     if (viewChanged) {
       // The space fits the new view; a glide under way starts again from where it is.
       const gliding = this.placing !== null;

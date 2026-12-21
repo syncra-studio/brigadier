@@ -19,7 +19,7 @@ import { CHAT, useTabs } from "./tab-store";
 export const VIEW_NAMES: Record<PanelView | "summary", string> = { device: "Device", files: "Files", summary: "Summary" };
 export const VIEW_ICONS = { device: Phone, files: FolderOpen, summary: Tasks };
 
-/** Toggle summary: shows and hides the summary and plan cards, or where they float, opens them over the chat [D132];
+/** Toggle summary: shows and hides the summary card, or where it floats, opens it over the chat [D132];
  *  disabled in its place while another tab is in front, its tip then hung on what holds it. */
 function SummaryButton({ owner }: { owner: string }) {
   const { shown, toggle } = useCardToggle(owner);

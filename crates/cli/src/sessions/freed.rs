@@ -210,7 +210,7 @@ fn again(data: &Path, id: &str) {
 /// A reviewer once its review ended: archived as a finished worker is, so its worktree goes by
 /// archive's own path, never by hand, and its host stops; its session stays for `brigadier read`.
 /// One still at work, or with edits archive would lose, stays. Archived by itself, so its chat's
-/// restore never brings its checkout back. A mockup's reviewer's tabs close.
+/// restore never brings its checkout back.
 pub(crate) fn reviewed(data: &Path, wid: &str) {
     let Some(l) = workers::link(data, wid).filter(|l| l.review["of"].is_string()) else {
         return;

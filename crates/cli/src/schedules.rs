@@ -361,7 +361,7 @@ pub fn pass(data: &Path) {
                 });
                 continue;
             }
-            let last = s.runs.iter().find_map(|r| r.session.clone());
+            let last = s.runs.iter().find_map(Run::chat);
             let all = all.get_or_insert_with(procs::all);
             if last.is_some_and(|sid| crate::sessions::working(data, &sid, all)) {
                 s.record(Run {

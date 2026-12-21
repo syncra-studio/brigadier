@@ -5,7 +5,7 @@ import { showToast } from "../components/toast";
 import { useDaemonSpaces } from "../daemon";
 import { run } from "../onboarding/api";
 import { allTabs, HOME, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
-import { spaceHere, useSpaceHere } from "../sidebar/here";
+import { spaceToAdd, useSpaceHere } from "../sidebar/here";
 import { changeDev, devOf } from "./dev";
 import { go } from "./layer";
 import { browserPage, closeBrowserPage, pageReady, reopenPage } from "./pages";
@@ -140,7 +140,7 @@ export const pickSiteProfile = (urlOrSite: string, profile: string): Promise<unk
 /** What each session resolves to, by Rust, which walks its parents; read again after every change. */
 const resolved = new Map<string, Promise<string>>();
 function sessionProfile(session: string): Promise<string> {
-  const read = () => resolveProfile(session, { space: session === HOME ? spaceHere() : null }).then(({ profile }) => profile, () => defaultOf().id);
+  const read = () => resolveProfile(session, { space: session === HOME ? spaceToAdd() : null }).then(({ profile }) => profile, () => defaultOf().id);
   // Home's changes with the space showing and that space's own settings.
   if (session === HOME) return read();
   let found = resolved.get(session);
@@ -152,7 +152,8 @@ function sessionProfile(session: string): Promise<string> {
 export function useSessionProfile(session: string): string {
   const at = useSyncExternalStore(subscribe, () => version);
   const home = session === HOME;
-  const here = useSpaceHere();
+  useSpaceHere();
+  const here = spaceToAdd();
   const space = home ? here : null;
   const { spaces } = useDaemonSpaces();
   const spaceProfile = home ? (spaces?.find((each) => each.id === here) ?? spaces?.[0])?.browser_profile : null;
@@ -168,7 +169,7 @@ export function useSessionProfile(session: string): string {
 }
 
 /** The profile tab `id`'s page opens on, from now on its own, and its session's if it had none; Home keeps none of its own. */
-export async function pinTab(owner: string, id: string, { url, space = owner === HOME ? spaceHere() : null, project }: Omit<PageSpot, "tab"> = {}): Promise<string> {
+export async function pinTab(owner: string, id: string, { url, space = owner === HOME ? spaceToAdd() : null, project }: Omit<PageSpot, "tab"> = {}): Promise<string> {
   await loadProfiles();
   const tab = tabsOf(owner).tabs.find((each) => each.id === id);
   const pinned = known(tab?.profile);

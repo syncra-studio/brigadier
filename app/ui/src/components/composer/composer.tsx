@@ -52,22 +52,16 @@ function ComposerCard({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-/** The card's bottom row: tools on the left (`ComposerTools`), then a picker and Send. */
-function ComposerFooter({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="composer-footer" className={cx("relative flex items-center gap-1", className)} {...props} />;
-}
-
-function ComposerTools({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-0.5", className)} {...props} />;
-}
-
 /**
- * Home's card: one row, + then the field, then its buttons (`children`), till the words take a second line. Then the field
- * has the card's full width over a row of them, until it's empty again. Its height eases from one to the next (composer-row).
+ * The field and its buttons. `line`: one row, + (`tools`) then the field, then its buttons (`children`), till the words
+ * take a second line. Then the field has the card's full width over a row of them, until it's empty again. Its height
+ * eases from one to the next (composer-row). Else the field over its footer. One tree for both, so a chat moved from its
+ * tab to the Mockups canvas keeps its field, caret and dictation.
  */
-function GrowingRow({ field, plus, children }: { field: ReactNode; plus: ReactNode; children: ReactNode }) {
+function FieldRow({ line, field, tools, children }: { line: boolean; field: ReactNode; tools: ReactNode; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (!line) return;
     const at = row.current!;
     const [box, buttons] = at.children as unknown as [HTMLElement, HTMLElement];
     const words = box.querySelector<HTMLElement>("[contenteditable]")!;
@@ -87,14 +81,18 @@ function GrowingRow({ field, plus, children }: { field: ReactNode; plus: ReactNo
     typed.observe(words, { childList: true, characterData: true, subtree: true });
     const sized = new ResizeObserver(fit);
     sized.observe(words);
-    return () => (typed.disconnect(), sized.disconnect());
-  }, []);
+    return () => {
+      typed.disconnect();
+      sized.disconnect();
+      for (const name of ["data-grown", "data-height", "data-ready"]) at.removeAttribute(name);
+    };
+  }, [line]);
   return (
-    <div ref={row} className="composer-row">
-      <div className="min-w-0">{field}</div>
-      <div data-slot="composer-footer">
-        {plus}
-        <div className="col-start-3 flex items-center gap-1">{children}</div>
+    <div ref={row} className={line ? "composer-row" : "contents"}>
+      <div className={line ? "min-w-0" : "contents"}>{field}</div>
+      <div data-slot="composer-footer" className={cx(!line && "relative flex items-center gap-1")}>
+        <div className={line ? "flex items-center" : "flex min-w-0 flex-1 flex-wrap items-center gap-0.5"}>{tools}</div>
+        <div className={line ? "col-start-3 flex items-center gap-1" : "contents"}>{children}</div>
       </div>
     </div>
   );
@@ -139,8 +137,8 @@ export function PillDivider() {
  * The one composer Home and a session mount [D2108]: the rail over the card, the card's tiles over
  * its field (`children`), and the footer in the old app's order: + and the permission pill side by side, then
  * `status`, the model, the mic and Send [D2106, D2111, D152]. `above` (an approval) takes the card's place
- * while `hidden`; `after` holds its dialogs. With `line` (Home's), the card is one row till its words wrap (GrowingRow), and `line`
- * goes under it.
+ * while `hidden`; `after` holds its dialogs. With `line` (Home's, and the Mockups canvas's with nothing in it), the card is
+ * one row till its words wrap (FieldRow), and `line` goes under it.
  */
 export function SharedComposer({
   rail,
@@ -166,38 +164,30 @@ export function SharedComposer({
       {above}
       <ComposerCard className={cx(hidden && "hidden", shell && "ring-1 ring-link", !line && "pill-only:hidden")} {...card} {...(shell && { onDragOver: undefined, onDrop: undefined })}>
         {tiles}
-        {line ? (
-          <GrowingRow field={children} plus={plus}>
-            {status}
-            {voice}
-            {send}
-          </GrowingRow>
-        ) : (
-          <>
-            {children}
-            <ComposerFooter>
-              <ComposerTools>
-                {shell ? (
-                  <span className="flex h-control-sm min-w-0 items-center gap-2 px-2 text-sm">
-                    <span className="truncate text-link">{COMPOSER_WORDS.shell}</span>
-                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                      <Kbd>Esc</Kbd> to exit
-                    </span>
-                  </span>
-                ) : (
-                  <>
-                    {plus}
-                    {level}
-                  </>
-                )}
-              </ComposerTools>
-              {status}
-              {!shell && model}
-              {!shell && voice}
-              {send}
-            </ComposerFooter>
-          </>
-        )}
+        <FieldRow
+          line={Boolean(line)}
+          field={children}
+          tools={
+            shell ? (
+              <span className="flex h-control-sm min-w-0 items-center gap-2 px-2 text-sm">
+                <span className="truncate text-link">{COMPOSER_WORDS.shell}</span>
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                  <Kbd>Esc</Kbd> to exit
+                </span>
+              </span>
+            ) : (
+              <>
+                {plus}
+                {level}
+              </>
+            )
+          }
+        >
+          {status}
+          {!shell && model}
+          {!shell && voice}
+          {send}
+        </FieldRow>
       </ComposerCard>
       {line}
       {after}

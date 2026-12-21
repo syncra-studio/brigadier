@@ -1,5 +1,5 @@
 // `-screen thread-board-<phase>`: the sample thread with a Mockups board at that phase (designing, designed, building,
-// reviewing, reviewed, shipped), its cards at the thread's end; `-sheet` after it opens the board's sheet. Then the
+// built), its card at the thread's end; `-sheet` after it opens the board's sheet. Then the
 // sheet's states: `thread-board-loading`, `-empty`, `-error`, and `-offline` (designing, its computer out of reach).
 import type { Board, BoardEl, BoardFrame } from "../../../app/shared/mockup";
 import type { Item } from "../../../app/shared/thread";
@@ -16,8 +16,8 @@ const SHOTS: Record<string, string> = {
 };
 
 // The agents' tab group colours, by name.
-const HUE = "blue green orange purple pink".split(" ");
-const PHASES = ["designing", "designed", "building", "reviewing", "reviewed", "shipped"] as const;
+const HUE = "blue green orange purple".split(" ");
+const PHASES = ["designing", "designed", "building", "built"] as const;
 const el = (frame: string, name: string): BoardEl => ({ frame, name, selector: "" });
 
 function boardAt(phase: Board["phase"]): Board {
@@ -38,16 +38,8 @@ function boardAt(phase: Board["phase"]): Board {
     { id: "d3", role: "designer", frame: "f3", name: "Linus", model: "Qwen 4, local", color: HUE[2]!, state: designing ? "failed" : "idle", line: designing ? "Its page didn't load" : "5 sections drawn" },
   ];
   if (at >= 2) agents.push({ id: "b1", role: "builder", frame: "f4", name: "Builder", model: "Opus 5.5", color: HUE[3]!, state: at === 2 ? "working" : "idle", line: at === 2 ? "Wiring the plan toggle" : "Built in 4 files" });
-  if (at >= 3) agents.push({ id: "r1", role: "reviewer", frame: "f4", name: "Reviewer", model: "Sonnet 5.5", color: HUE[4]!, state: at === 3 ? "working" : "idle", line: at === 3 ? "Comparing the footer" : "3 differences found" });
-  const pins: Board["pins"] = [{ n: 1, frame: "f1", x: 160, y: 94, el: el("f1", "Start button"), text: "Make this bigger", kind: "comment", state: at === 0 ? "working" : "done" }];
-  if (at >= 3) {
-    pins.push(
-      { n: 2, frame: "f4", x: 40, y: 10, el: el("f4", "Header"), text: "The header is 8px taller than the mockup", kind: "finding", state: at === 3 ? "working" : "done" },
-      { n: 3, frame: "f4", x: 120, y: 150, el: el("f4", "Plan card"), text: "Card corners are square, the mockup's are round", kind: "finding", state: at === 3 ? "open" : at === 4 ? "open" : "done" },
-    );
-    if (at >= 4) pins.push({ n: 4, frame: "f4", x: 200, y: 170, el: null, text: "Footer links use the old grey", kind: "finding", state: "kept" });
-  }
-  return { session: "s1", title: "New pricing page", phase, level: 1, frames, agents, pins, picked: at >= 2 ? "f1" : null, startedAt: now - 4 * 60_000 - 12_000, endedAt: at === 5 ? now - 30_000 : null };
+  const pins: Board["pins"] = [{ n: 1, frame: "f1", x: 160, y: 94, el: el("f1", "Start button"), text: "Make this bigger", kind: "comment", state: at === 0 ? "open" : "done" }];
+  return { session: "s1", title: "New pricing page", phase, level: 1, frames, agents, pins, picked: at >= 2 ? "f1" : null, startedAt: now - 4 * 60_000 - 12_000 };
 }
 
 export function loadBoard(screen: string) {
@@ -55,15 +47,14 @@ export function loadBoard(screen: string) {
   const name = screen.replace(/^thread-board-/, "").replace(/-sheet$/, "");
   const open = thread.get()!;
   const base = { ...open.session!, approvals: [], questions: [] };
-  const card = (n: string, which: "live" | "review") => ({ id: n, turnId: "", kind: "board", card: which }) as Item;
+  const card = { id: "bd1", turnId: "", kind: "board", card: "live" } as Item;
   if (name === "loading") thread.set({ id: "s1", status: "loading", session: { ...base, board: null } });
   // After the thread screen opens it, which asks the computer again and waits there.
   else if (name === "error") setTimeout(() => thread.set({ id: "s1", status: "error", session: { ...base, board: null }, error: "unreachable" }), 1500);
   else if (name === "empty") thread.set({ id: "s1", status: "ready", session: { ...base, board: null } });
   else {
     const board = boardAt(name === "offline" ? "designing" : (name as Board["phase"]));
-    const review = PHASES.indexOf(board.phase as (typeof PHASES)[number]) >= 3;
-    thread.set({ id: "s1", status: "ready", session: { ...base, items: [...base.items, card("bd1", "live"), ...(review ? [card("bd2", "review")] : [])], board } });
+    thread.set({ id: "s1", status: "ready", session: { ...base, items: [...base.items, card], board } });
   }
   if (screen.endsWith("-sheet") || ["loading", "error", "empty", "offline"].includes(name)) sheet.set({ id: "s1", kind: "board" });
 }

@@ -53,6 +53,13 @@ pub(super) struct Run {
     pub took: Option<u64>,
 }
 
+impl Run {
+    /// The chat its own turn went to; none for the chat that set the schedule up.
+    pub fn chat(&self) -> Option<String> {
+        self.turn.as_ref().and(self.session.clone())
+    }
+}
+
 /// A run recorded and ready to start.
 pub(super) struct Ready {
     id: String,

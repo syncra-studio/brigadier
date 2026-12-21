@@ -3,10 +3,10 @@ import { useMemo } from "react";
 import { showToast } from "../components/toast";
 import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
 import { run, store } from "../onboarding/api";
-import { setSpaceHere, spaceHere } from "./here";
+import { goSpace, setSpaceHere, spaceHere } from "./here";
 import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
 import { dismissal, dismissArgs, type LivePull, PULL_PREFS } from "../../../shared/live-folders";
-import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type PullFilter, type PullFolderPrefs, type Space } from "../../../shared/spaces";
+import { ALL_SPACES, type AllSpaces, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type PullFilter, type PullFolderPrefs, type Space } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -16,6 +16,7 @@ import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type 
 
 type Change = {
   spaces?: (list: Space[]) => Space[];
+  all?: Partial<AllSpaces>;
   folders?: (list: Folder[]) => Folder[];
   /** A project's or a loose chat's space, by its id. */
   at?: Record<string, string>;
@@ -32,13 +33,13 @@ const changes = store<Change[]>([]);
 export const openLive = store<string[]>([]);
 export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
 
-/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words. */
+/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words, once however often it repeats. */
 export function change(args: string[], what: Change, failed: string): Promise<boolean> {
   changes.set([...changes.get(), what]);
   return run(args)
     .then(
       () => true,
-      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error" }), false),
+      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error", id: failed }), false),
     )
     .finally(() => changes.set(changes.get().filter((each) => each !== what)));
 }
@@ -52,7 +53,10 @@ const NO_PREFS: Record<string, PullFolderPrefs> = {};
 type Placed = Pick<Row, "id" | "project" | "space" | "within">;
 
 export type Spaces = {
+  /** The user's own, in order. */
   list: Space[];
+  /** All spaces, while it's on: first wherever spaces are listed, never in `list`. */
+  all: Space | undefined;
   folders: Folder[];
   /** The pull requests folders' filters and dismissed ones (shared/spaces.ts). */
   pullPrefs: Record<string, PullFolderPrefs>;
@@ -64,17 +68,19 @@ export type Spaces = {
 };
 
 export function useSpaces(): Spaces {
-  const { spaces, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
+  const { spaces, inbox, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
   const projects = useDaemonProjects();
   const pending = changes.use();
   const opened = openLive.use();
   return useMemo(() => {
     let list = spaces?.length ? spaces : ONE;
+    let all = inbox;
     let held = folders ?? NONE;
     let pulls = pullPrefs;
     const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
     for (const each of pending) {
       if (each.spaces) list = each.spaces(list);
+      if (each.all && all) all = { ...all, ...each.all };
       if (each.folders) held = each.folders(held);
       if (each.pulls) pulls = each.pulls(pulls);
       Object.assign(at, each.at);
@@ -85,6 +91,7 @@ export function useSpaces(): Spaces {
     const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
+      all: all?.off ? undefined : all,
       folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
       pullPrefs: pulls,
       ofProject,
@@ -92,14 +99,14 @@ export function useSpaces(): Spaces {
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
-  }, [spaces, folders, pullPrefs, projects, pending, opened]);
+  }, [spaces, inbox, folders, pullPrefs, projects, pending, opened]);
 }
 
 /** A new space on the Create page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
 export const draftSpace = store<Space | null>(null);
 /** The projects the Create page has picked to move in. */
 export const draftPicks = store<string[]>([]);
-/** The space whose Space settings show, as changed so far; the window wears its look till it's saved or left. */
+/** The space whose Space settings show, as it was when they opened: its id says which. */
 export const editedSpace = store<Space | null>(null);
 
 /** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
@@ -131,8 +138,18 @@ export function createSpace(): Promise<boolean> {
   return change(["space", "add", JSON.stringify(draft), ...picks], { spaces: (list) => (list.some((each) => each.id === draft.id) ? list : [...list, draft]), at: Object.fromEntries(picks.map((id) => [id, draft.id])) }, "Couldn't make the space");
 }
 
-export const editSpace = (id: string, part: Partial<Space>) =>
-  change(["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+export const editSpace = (id: string, part: Partial<AllSpaces>) =>
+  change(["space", "edit", id, JSON.stringify(part)], id === ALL_SPACES ? { all: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+
+/** All spaces brought back, in every window, and shown in this one. */
+export function addAllSpaces() {
+  void editSpace(ALL_SPACES, { off: false });
+  goSpace(ALL_SPACES);
+}
+/** All spaces taken away in every window: nothing in it goes, and each window on it shows its last space. */
+export const removeAllSpaces = () => void editSpace(ALL_SPACES, { off: true });
+/** Remove All spaces asks first. */
+export const removingAll = store(false);
 
 /** Hides a live folder that shows by itself in `space`, or shows it again, open. */
 export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
@@ -140,14 +157,27 @@ export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
   return editSpace(space.id, { hidden_live: [...(space.hidden_live ?? []).filter((each) => each !== kind), ...(hidden ? [kind] : [])] });
 }
 
-/** Space settings' Save: only what's different from `kept`, the space as it is, is sent. */
-export function saveSpace(kept: Space) {
-  const edited = editedSpace.get();
-  if (!edited?.name.trim()) return;
-  editedSpace.set(null);
-  const next = { ...edited, name: edited.name.trim() };
-  const part = Object.fromEntries((["name", "icon", "colour", "intensity", "hue", "depth", "github_account", "browser_profile"] as const).flatMap((key) => ((next[key] ?? null) === (kept[key] ?? null) ? [] : [[key, next[key] ?? null]])));
-  if (Object.keys(part).length > 0) void editSpace(kept.id, part);
+/** What Space settings changed while a space's last save was on its way: shown at once, sent next as one. */
+const waiting = new Map<string, { part: Partial<Space>; what: Change } | null>();
+
+/** Space settings' save as it's typed, picked or slid: one at a time for a space, so the last one made is the one kept. */
+export function saveSpace(id: string, part: Partial<Space>): void {
+  const was = waiting.get(id);
+  if (was !== undefined) {
+    const all = { ...was?.part, ...part };
+    const what: Change = { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...all } : each)) };
+    waiting.set(id, { part: all, what });
+    changes.set([...changes.get().filter((each) => each !== was?.what), what]);
+    return;
+  }
+  waiting.set(id, null);
+  void editSpace(id, part).then(() => {
+    const next = waiting.get(id);
+    waiting.delete(id);
+    if (!next) return;
+    changes.set(changes.get().filter((each) => each !== next.what));
+    saveSpace(id, next.part);
+  });
 }
 
 export const orderSpaces = (ids: string[]) =>

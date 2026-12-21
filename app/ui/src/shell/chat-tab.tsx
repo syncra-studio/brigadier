@@ -207,10 +207,13 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
  *  read yet, blank until its title lands [D102]; a PR's review draft is named for it [D197]. No ×, as no chat tab has [D45 D197]. With no other tab there's none:
  *  it shrinks out as the others do and grows back with them [D831 D836 D196]. */
 export function BlankChatTab({ owner, project, title = owner === HOME ? "New chat" : "", active, closing, separator }: { owner: string; project: string | null; title?: string | undefined; active: boolean; closing: boolean; separator: boolean }) {
+  // Shrinking out as the space changes, it keeps the project it had, not the next space's.
+  const [shown, setShown] = useState(project);
+  if (!closing && shown !== project) setShown(project);
   return (
     <div data-tab-id={CHAT} data-separator={separator || undefined} data-active={active || undefined} data-closing={closing || undefined} aria-hidden={closing || undefined} inert={closing} className={cx(TAB, LOOK(active))}>
       <button type="button" role="tab" aria-selected={active} tabIndex={active ? 0 : -1} title={title} onMouseDown={noAutoscroll} onClick={() => selectTab(owner, CHAT)} className={BUTTON}>
-        <ProjectIcon project={project} />
+        <ProjectIcon project={closing ? shown : project} />
         <span className={TITLE}>{title}</span>
       </button>
     </div>

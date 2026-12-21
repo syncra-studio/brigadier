@@ -53,7 +53,7 @@ export function BrowserYourTurn({ tabId }: { tabId: string }) {
 }
 
 /** An agent's orange cursor, as Claude in Chrome's [D894]: on whatever an agent holds (a browser tab, a device, D75). */
-export function AgentCursor() {
+function AgentCursor() {
   return (
     <span data-slot="browser-tab-icon" data-agent aria-hidden="true" className="browser-tab-icon">
       <svg viewBox="0 0 20 22">

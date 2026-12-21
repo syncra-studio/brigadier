@@ -71,14 +71,6 @@ impl Thread {
         self.kept_as(row, None)
     }
 
-    /// A board's Review card it has already, since its Live card: a build switched or built again
-    /// draws from the same board.
-    pub(super) fn reviewed(&self, item: &Value) -> bool {
-        let last =
-            |c: &str| (self.items.iter()).rposition(|r| r["kind"] == "board" && r["card"] == c);
-        item["event"] == "board" && item["card"] == "review" && last("review") > last("live")
-    }
-
     /// Its kind keeps it out of the work fold; it ends the run of steps before it.
     pub(super) fn kept_as(&mut self, row: Value, id: Option<String>) -> usize {
         self.break_group();
@@ -130,7 +122,7 @@ impl Thread {
                 if let Some(id) = item["id"].as_str() {
                     self.over.remove(id);
                 }
-                // Any reviewer, a mockup's or a worker's: its line is under what it reviews, no row
+                // Any reviewer: its line is under what it reviews, no row
                 // of its own [D48, D77]; by the fold's own index, no old rows read back [D503].
                 // Also recognize older logs recorded before `of` was written on reviewer starts.
                 let review = item["of"].is_string()

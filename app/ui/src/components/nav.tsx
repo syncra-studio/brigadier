@@ -121,7 +121,7 @@ export function NavSection({
 }
 
 /** Content that folds away to nothing and opens again: height and opacity ease over 300ms. */
-function NavFold({ open, scroll = false, children }: { open: boolean; scroll?: boolean; children: ReactNode }) {
+export function NavFold({ open, scroll = false, children }: { open: boolean; scroll?: boolean; children: ReactNode }) {
   return (
     <div inert={!open} className={cx("fold-motion", scroll && "min-h-0")}>
       <div className={cx("min-h-0", scroll ? "overflow-y-auto" : "overflow-hidden")}>{children}</div>

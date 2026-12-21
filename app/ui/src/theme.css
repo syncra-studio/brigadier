@@ -1152,7 +1152,7 @@
 /* What starts a composer menu's list: its first heading, 4px under the edge [D332]. */
 @custom-variant list-top (:where([data-slot="composer-menu-list"] > :first-child) &);
 /* Recording with nothing typed: the card's other rows step aside for the mic's, one pill [D163]. */
-@custom-variant pill-only (&[data-pill] > :not([data-slot="composer-footer"]));
+@custom-variant pill-only (&[data-pill] > :not(:has(> [data-slot="composer-footer"])), &[data-pill] > * > :not([data-slot="composer-footer"]));
 /* The composer rail, while a menu (`@`, `/`, +) covers it from the card below. */
 @custom-variant menu-over (:where([data-slot="composer"]:has([data-slot="composer-menu"][data-side="top"])) &);
 
@@ -1572,16 +1572,29 @@
 
 /* A sheet (dialog.tsx's SHEET_FRAME): Settings' pages on its glass, a group the rows' fill, not a card; no drag strip
    over the page, nothing for a scroll fade to fade into. Pull Requests' and Notes' cards are its rail and page, as
-   Extensions' (plugins-sheet). */
+   Extensions' (plugins-sheet). Always 80% of the window. */
 @utility sheet-ground {
+  && {
+    width: 80vw;
+    max-width: none;
+    height: 80vh;
+  }
   & .page-card {
     border-radius: 0;
     background-color: transparent;
   }
   & nav.page-card {
     width: --spacing(62);
+    /* A list beside a page takes some of a big window's extra room, so its names read whole. */
+    &:is([aria-label="Scheduled"], [aria-label="Notes"]) {
+      width: clamp(15.5rem, 14.4vw, 20rem);
+    }
     padding: --spacing(4) --spacing(2.5) --spacing(2.5);
     border-inline-end: 1px solid var(--color-divider);
+  }
+  /* Scheduled's page keeps Settings' width, in the middle, as every other page does. */
+  & nav[aria-label="Scheduled"] ~ main section > * {
+    padding-inline: max(1rem, (100% - var(--container-settings)) / 2);
   }
   /* The close X, centred in the strip the sheet keeps for it (SHEET_FRAME's end padding). */
   & > [data-slot="dialog-close"] {
@@ -2298,70 +2311,68 @@
     }
   }
 }
-/* The spaces' dots (space-dots.tsx): centred in the foot row, never moving. */
-@utility sidebar-dots {
-  margin-inline: auto;
-  /* A little past the dots, so one dragged slightly off keeps its place. */
-  padding-block: var(--spacing);
-  width: calc(attr(data-shows type(<number>), 1) * 16px);
-  transition: width var(--duration-fold) var(--ease-sidebar);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-}
-@utility sidebar-dots-track {
+/* The spaces' icons in the foot row (foot-spaces.tsx), scrolling with more than fit. */
+@utility sidebar-spaces {
   display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: calc(var(--spacing) * 7.5);
   overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  /* The fade at an edge with more: the dot there shows half faded. */
+  /* The fade at an edge with more: the icon there shows half faded. */
   --edge-size-x: 12px;
 }
-@utility sidebar-dot-slot {
-  flex-shrink: 0;
-  width: 16px;
-  scroll-snap-align: start;
-}
-/* A space's dot: its hit is the whole slot, as tall as a pill; the dot is drawn inside. */
-@utility sidebar-dot {
+/* A space's icon, dimmed till it shows or is pointed at. */
+@utility sidebar-space {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: calc(var(--spacing) * 5.5);
+  width: 22px;
+  height: 22px;
   border-radius: var(--radius-control);
   cursor: pointer;
   transition:
     background-color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
-  &::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: var(--radius-capsule);
-    background-color: var(--color-strip-foreground);
+  & > :first-child {
+    font-size: calc(var(--text-badge) * 0.825);
     opacity: 0.45;
+    filter: saturate(0.5);
     transition:
-      background-color var(--duration-sidebar-strip),
+      color var(--duration-sidebar-strip),
       opacity var(--duration-sidebar-strip),
+      filter var(--duration-sidebar-strip),
       scale var(--duration-sidebar-strip);
+  }
+  &:hover > :first-child,
+  &[aria-pressed="true"] > :first-child {
+    opacity: 1;
+    filter: none;
+  }
+  /* All spaces: its four dots bare, coloured as the usage button and +, a touch apart so they read as four. */
+  & > [data-all] {
+    width: 16px;
+    height: 16px;
+    color: var(--color-strip-foreground);
+    opacity: 1;
+    filter: none;
+    & circle {
+      r: 3.5px;
+    }
+  }
+  &:is(:hover, [aria-pressed="true"]) > [data-all] {
+    color: var(--color-foreground);
   }
   &:hover {
     background-color: var(--color-fill);
   }
-  /* An agent works there. */
-  &[data-runs]::before {
-    opacity: 1;
-  }
-  /* Something there needs you. */
-  &[data-needs]::before {
-    background-color: var(--color-link);
-    opacity: 1;
-  }
   /* The space showing: lit, and a touch larger. */
-  &[aria-pressed="true"]::before {
-    background-color: var(--color-foreground);
-    opacity: 1;
-    scale: 1.34;
+  &[aria-pressed="true"] {
+    background-color: var(--color-fill-active);
+    & > :first-child {
+      scale: 1.1;
+    }
   }
   &:active {
     scale: var(--scale-press-button);
@@ -2371,6 +2382,27 @@
     background-color: var(--color-fill-active);
     box-shadow: inset 0 0 0 1.5px var(--color-link);
   }
+}
+/* Something there needs you. */
+@utility sidebar-space-needs {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 16px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-link);
+  outline: 1.5px solid var(--color-ground);
+}
+/* An agent works there: the rows' own turning mark, small and grey, on the other corner. */
+@utility sidebar-space-works {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 14px;
+  display: flex;
+  border-radius: var(--radius-capsule);
+  background-color: var(--color-ground);
+  color: var(--color-strip-foreground);
 }
 /* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
    foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The
@@ -2795,6 +2827,8 @@
   /* Alone, it's its title's width, and grows from it and back with the first tab. */
   interpolate-size: allow-keywords;
   flex: 0 1 max-content;
+  /* Bare too, so its ends stay round while it shuts. */
+  border-radius: var(--radius-capsule);
   transition:
     flex var(--duration-session-tab) var(--ease-session-tab),
     padding var(--duration-session-tab) var(--ease-session-tab),
@@ -2804,7 +2838,6 @@
     container: tab-list / inline-size;
     flex: 1 1 0;
     padding: 1.5px;
-    border-radius: var(--radius-capsule);
     background-color: var(--color-tab-strip);
   }
   &:has(> .session-tab[data-active]) {
@@ -4960,19 +4993,8 @@
   animation: pin-drop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   transition: background 250ms;
 }
-/* A finding's pin, and its number in the thread's review card. */
-.review-pin {
-  background: var(--color-group-purple);
-}
 .pin-done {
   background: var(--color-success);
-}
-.pin-kept {
-  background: var(--color-fill);
-  color: var(--color-faint-foreground);
-}
-.pin-working {
-  animation: board-breathe 1.2s ease-in-out infinite;
 }
 @keyframes pin-drop {
   from {
@@ -4997,34 +5019,6 @@
   left: auto;
   right: 32px;
 }
-.compare-pop {
-  width: 360px;
-  box-shadow: var(--shadow-mockup-control);
-}
-/* One side of a comparison: the page's thing, cropped and scaled to fit. */
-.compare-crop {
-  position: relative;
-  overflow: hidden;
-  height: attr(data-h px, 80px);
-  --pw: attr(data-pw px, 1280px);
-  --ph: attr(data-ph px, 900px);
-  --k: attr(data-k type(<number>), 1);
-  --x: attr(data-x px, 0px);
-  --y: attr(data-y px, 0px);
-  & > * {
-    position: absolute;
-    top: 0;
-    inset-inline-start: 0;
-    border: 0;
-    pointer-events: none;
-    transform-origin: 0 0;
-    width: var(--pw);
-    height: var(--ph);
-    max-width: none;
-    transform: scale(var(--k)) translate(var(--x), var(--y));
-  }
-}
-
 /* Chrome over the canvas */
 .canvas-chrome {
   position: absolute;
@@ -5056,75 +5050,85 @@
   color: white;
   background: var(--color-ring);
 }
-/* The minichat: its top-left in the tab, and the size its window has there (mockup/minichat.tsx). */
-.minichat-place {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translate3d(attr(data-x px, 0px), attr(data-y px, 0px), 0);
-}
-.minichat-card {
-  /* The thread's fades end in the window's own ground. */
-  --tint-ground: var(--color-card);
-  width: attr(data-w px, 620px);
-  max-height: attr(data-room px, none);
-  /* Open and folded, its height eases between the two; still while it is dragged or sized. */
-  interpolate-size: allow-keywords;
-  transition: height var(--duration-fold) var(--ease-sidebar);
-  [data-dragging] > .minichat-place > & {
-    transition: none;
+/* The minichat: the chat page over the canvas (mockup/minichat.tsx). Only its card, its strips and an open thread take the
+   pointer; the canvas has the rest. Solid, as the canvas's other tools are, so words stay readable on a white frame. */
+.minichat {
+  --color-material: var(--color-card);
+  /* Its own width, whatever Chat layout says. */
+  & .reading-full {
+    --container-reading: var(--container-card-one-row);
+    & .max-w-reading:not([data-slot="composer"]) {
+      box-sizing: content-box;
+    }
   }
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-  &[data-open] {
-    height: attr(data-h px, 500px);
-  }
-  /* The bar: only the composer. */
-  &:not([data-open]) div:has(~ div > [data-slot="composer"]) {
-    display: none;
-  }
-  /* The chat page's own composer, without the page's gutters, at the window's foot; what's over its field scrolls
-     rather than pushing the thread out. */
+  /* The composer at the foot. With no room for all of it, what's over its field scrolls. */
   & div:has(> [data-slot="composer"]) {
     display: flex;
     flex-direction: column;
-    flex-shrink: 1;
+    flex: 0 1 auto;
     min-height: 0;
     margin-top: auto;
-    padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
+    background: none;
   }
   & [data-slot="composer"] {
     box-sizing: border-box;
     width: 100%;
-    max-width: none;
+    max-width: calc(var(--container-card-one-row) + var(--spacing) * 8);
     min-height: 0;
-    padding-inline: 0;
+    & > * {
+      pointer-events: auto;
+    }
   }
-  & [data-slot="composer-rail"] {
+  & [data-slot="composer-rail"],
+  & [data-slot="approval-slot"] {
     flex: 0 1 auto;
     min-height: 0;
-    max-height: 12rem;
     overflow-x: hidden;
     overflow-y: auto;
   }
-  & [data-slot="composer-rail-item"],
-  & [data-slot="composer-card"],
-  & [data-slot="approval-slot"] {
+  & [data-slot="composer-rail-item"] {
     flex-shrink: 0;
   }
-  & [data-slot="composer-field"] {
-    max-height: min(8rem, 25dvh);
+  & [data-slot="composer-card"] {
+    flex-shrink: 0;
+    border: 1px solid var(--color-border);
   }
-  /* The board's idle row says what the window's own title does; its strip goes too, and the rail, once it's all they hold. */
-  & [data-slot="workers-strip"] > [data-idle-board],
-  & [data-slot="composer-rail-item"]:has([data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])),
-  & [data-slot="composer-rail"]:has(> :only-child [data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])) {
+  /* The permission pill stays on the Chat tab; /permissions still opens its menu here. */
+  & [data-slot="permission-picker"]:not([aria-expanded="true"]) {
+    position: absolute;
+    visibility: hidden;
+  }
+  /* Closed, only the composer. */
+  &:not([data-open]) :is([data-drop="attach"], div:has(~ div > [data-slot="composer"])) {
     display: none;
   }
+  /* Open, the thread alone over it, in a card as wide as the composer's. */
+  & div:has(~ div > [data-slot="composer"]):not(:has(+ div > [data-slot="composer"])) {
+    display: none;
+  }
+  &[data-open] :is([data-drop="attach"], div:has(+ div > [data-slot="composer"])) {
+    /* The thread's fades end in the card's own ground. */
+    --tint-ground: var(--color-card);
+    flex: 1 1 0;
+    box-sizing: border-box;
+    width: min(var(--container-card-one-row), 100% - (var(--spacing-scrollbar) + 1rem) * 2);
+    min-height: min(12rem, 30%);
+    margin: calc(var(--spacing) * 3) auto calc(var(--spacing) * 2);
+    overflow: clip;
+    pointer-events: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-composer);
+    background: var(--color-card);
+    box-shadow: var(--shadow-mockup-control);
+    animation: var(--animate-fade-in);
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
 }
-.minichat-circle:active {
-  cursor: grabbing;
+/* The latest reply opened whole over the field. */
+.minichat-reply {
+  max-height: min(28rem, 55vh);
 }
 /* Where a played page sits in the tab, under Play's toolbar (data-top, its height, and data-device, from
    mockup/play.tsx): Desktop edge to edge; Tablet and Phone at their own width, centred on the dark stage, which a press

@@ -134,10 +134,10 @@ export function HomeView(props: HomeProps) {
   const [chooseAsked, setChooseAsked] = useState(0);
   const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
   // While another project's models are read, the level and model last shown hold their places (the model's off), so nothing jumps.
-  const shown = useRef({ level: props.level, model: props.model });
-  if (props.groups !== null) shown.current = { level: props.level, model: props.model };
+  const shown = useRef({ level: props.level, model: props.model, groups: props.groups });
+  if (props.groups !== null) shown.current = { level: props.level, model: props.model, groups: props.groups };
   const level = props.groups === null ? shown.current.level : props.level;
-  const pickerModel = props.model ?? (pickerProvider ? { provider: pickerProvider, model: "", effort: null } : props.groups === null ? shown.current.model : null);
+  const pickerModel = props.model ?? (props.groups === null ? shown.current.model : null) ?? (pickerProvider ? { provider: pickerProvider, model: "", effort: null } : null);
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(props.initial?.parts ?? []);
   const model = props.groups?.find((group) => group.provider === props.model?.provider)?.models.find((each) => each.id === props.model?.model);
@@ -223,7 +223,7 @@ export function HomeView(props: HomeProps) {
   const night = level && props.onOvernight && <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
-      <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
+      <ModelPill groups={props.groups ?? shown.current.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
     </span>
   );
   const composer = (

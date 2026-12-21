@@ -21,6 +21,7 @@ import { handBack, pageShows, useAgentPause, userUsed } from "./pause";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
+import { useNewTabKeyboard } from "./new-tab-keyboard";
 import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
 import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
@@ -280,6 +281,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, peekKeys]);
 
+  useNewTabKeyboard(active && !peek && Boolean(onNavigate), field);
+
   // A page loaded while the find bar is open: its matches are looked for again.
   const wasLoading = useRef(loading);
   useEffect(() => {
@@ -403,7 +406,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
                   const input = event.target;
                   // select() also focuses: by the next frame Return may have sent the keyboard to the page.
                   requestAnimationFrame(() => {
-                    if (document.activeElement === input) input.select();
+                    // With no page, what's in it by then was just typed.
+                    if (url && document.activeElement === input) input.select();
                   });
                 }}
                 onMouseDown={() => setSuggesting(true)}

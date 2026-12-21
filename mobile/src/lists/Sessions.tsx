@@ -62,7 +62,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   if (ready) failed.current.set(pc, false);
   else if (!trying) failed.current.set(pc, true);
   const connectedSet = useMemo(() => new Set(pcs.map((each) => each.pk)), [pcs]);
-  const asks = pc !== "all" && every.rows.some((row) => row.mac !== pc && connectedSet.has(row.mac) && shown(row) && needsYou(row));
+  const asks = pc !== "all" && every.rows.some((row) => row.mac !== pc && connectedSet.has(row.mac) && shown(row) && !row.scheduling && needsYou(row));
   const front = useIsFocused();
   const drawerOpen = useDrawerStatus() === "open";
   const [coverTimedOut, setCoverTimedOut] = useState(false);

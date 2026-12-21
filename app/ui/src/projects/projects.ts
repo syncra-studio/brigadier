@@ -41,14 +41,40 @@ export function useLeaving(): ReadonlySet<string> {
   return useMemo(() => new Set([...mine, ...(list ?? []).filter((each) => each.removing).map((each) => each.id)]), [list, mine]);
 }
 
+// The order just dragged, every project's id, till Rust answers.
+const dragged = store<string[] | null>(null);
+let ordering = false;
+
+/** Puts `ids`, some of `all`, in that order in the places they hold among them: shown at once, taken back with Rust's reason [D30]. */
+export async function orderProjects(all: readonly Project[], ids: string[]): Promise<void> {
+  const next = [...ids];
+  dragged.set(all.map((each) => (ids.includes(each.id) ? next.shift()! : each.id)));
+  // One at a time, so of quick steps the last is the one kept.
+  if (ordering) return;
+  ordering = true;
+  try {
+    for (let sent: string[] | null = null; sent !== dragged.get(); ) {
+      sent = dragged.get()!;
+      await run(["projects", "order", ...sent]);
+    }
+  } catch (cause) {
+    showToast(`Couldn't reorder the projects: ${errorText(cause)}`, { tone: "error", id: "order-projects" });
+  } finally {
+    ordering = false;
+    dragged.set(null);
+  }
+}
+
 /** The projects in Rust's order (oldest first till dragged), with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
 export function useAllProjects(): Shown[] | undefined {
   const list = useDaemonProjects();
   const mine = overlay.use();
   const gone = useLeaving();
+  const order = dragged.use();
   if (!list) return undefined;
+  const at = (each: Project) => (order ? (order.indexOf(each.id) + 1 || Infinity) : (each.place ?? 0));
   // A pending add gives way to Rust's record once the list holds it.
-  const shown: Shown[] = list.toSorted((a, b) => (a.place ?? 0) - (b.place ?? 0)).map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
+  const shown: Shown[] = list.toSorted((a, b) => at(a) - at(b) || 0).map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
   for (const [id, project] of mine) if (!list.some((each) => each.id === id)) shown.push(project);
   return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each));
 }

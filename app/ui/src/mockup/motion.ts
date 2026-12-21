@@ -1,6 +1,6 @@
 // The agents' work as the canvas shows it, from what really happens: a frame's page changes and its agent's cursor flies
 // there with a write flash; the step Rust pushed shows as "Generating: <step>", unless it's already the line by the cursor; a look shows as a read scan.
-import type { Board, BoardFrame, BoardPin } from "../../../shared/mockup";
+import type { Board, BoardFrame } from "../../../shared/mockup";
 import { boardOf, onBoards, setView, viewOf, type Chip } from "./board";
 import { cam, cursorOf, flash, wipe, type Rect } from "./engine";
 import { seenRect, watchPage, type Spot } from "./page";
@@ -12,11 +12,6 @@ export function worldRect(session: string, chip: Pick<Chip, "frame" | "selector"
   if (!chip.selector) return { x: f.x, y: f.y, w: f.w, h: f.h };
   const r = seenRect(session, chip);
   return r ? { x: f.x + r[0], y: f.y + r[1], w: r[2], h: r[3] } : null;
-}
-/** A pin's point in world places. */
-export function pinPoint(board: Board, pin: Pick<BoardPin, "frame" | "x" | "y">) {
-  const f = board.frames.find((each) => each.id === pin.frame);
-  return f ? { x: f.x + pin.x, y: f.y + pin.y } : null;
 }
 
 /** Where a cursor rests on a thing: a little in from its top-left, as a hand would. */
@@ -49,14 +44,13 @@ type Followed = {
 export function follow(session: string, wanted: (frame: string) => string[]): () => void {
   let alive = true;
   const frames = new Map<string, Followed>();
-  const pins = new Map<number, BoardPin["state"]>();
   const working = new Set<string>();
   let first = true;
 
   const frameOf = (id: string) => boardOf(session)?.frames.find((f) => f.id === id) ?? null;
-  // Who draws into a frame's page: its designer or builder, not the reviewer looking at it.
+  // Who draws into a frame's page: its designer or builder.
   const drawer = (board: Board, frame: string) =>
-    board.agents.find((a) => a.frame === frame && a.state === "working" && a.role !== "reviewer") ?? null;
+    board.agents.find((a) => a.frame === frame && a.state === "working") ?? null;
 
   const changed = (frame: BoardFrame, seen: Followed, spots: Spot[]) => {
     seen.changedAt = Date.now();
@@ -169,19 +163,6 @@ export function follow(session: string, wanted: (frame: string) => string[]): ()
       if (!on && (working.has(agent.id) || cursor.active)) cursor.end();
       if (on) working.add(agent.id);
       else working.delete(agent.id);
-    }
-    // A finding marked, or a fix begun: the reviewer or the builder goes to its pin.
-    for (const pin of board.pins) {
-      const was = pins.get(pin.n);
-      pins.set(pin.n, pin.state);
-      if (first || was === pin.state) continue;
-      const role = was === undefined && pin.kind === "finding" ? "reviewer" : pin.state === "working" ? (pin.kind === "finding" ? "builder" : "designer") : null;
-      const agent = role && board.agents.find((a) => a.role === role && (role !== "designer" || a.frame === pin.frame));
-      const at = pinPoint(board, pin);
-      if (!agent || !at) continue;
-      const cursor = cursorOf(agent.id);
-      if (!cursor.active) cursor.show(at.x - 200, at.y - 120);
-      void cursor.moveTo(at.x - 10, at.y).then(() => cursor.squish());
     }
     first = false;
   };

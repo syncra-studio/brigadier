@@ -163,36 +163,21 @@ pub(crate) fn plan(
             None => ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
         },
     };
-    let legacy = (!images)
-        .then(|| {
-            jobs::migrated_legacy(&all, ran).or_else(|| jobs::migrated_legacy(&all, &head.ran))
-        })
-        .flatten();
-    let order = head.ran["default_order"].as_array().filter(|_| {
-        job.is_some() && legacy.is_none() && !read(&data.join(FILE))["jobs"].is_array()
-    });
-    let entries = legacy
-        .map(|(lid, gen1)| jobs::legacy_entries(&groups, lid, gen1))
-        .filter(|e| !e.is_empty())
-        .or_else(|| order.cloned())
-        .unwrap_or_else(|| {
-            job.and_then(|j| j["entries"].as_array().cloned())
-                .unwrap_or_default()
+    let order = (head.ran["default_order"].as_array())
+        .filter(|_| job.is_some_and(|j| jobs::held::acts_auto(&t, j)));
+    let entries = (order.cloned())
+        .or_else(|| job?["entries"].as_array().cloned())
+        .unwrap_or_default();
+    // The entries after the one that ran that the user allows: none where it isn't in its job,
+    // unless that job took over from the one it ran on.
+    let moved = job.is_some_and(|j| jobs::moved(j, ran) || jobs::moved(j, &head.ran));
+    let after = json!({"agent": agent, "model": model, "moved": moved});
+    let held = (entries.iter()).any(|e| e["agent"] == agent && e["model"] == model);
+    let next = (held || moved)
+        && (jobs::after_entries(entries, &after).iter()).any(|e| {
+            let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
+            allowed(data, &groups, &rules, a, id).is_ok()
         });
-    // The entries after the one that ran that the user allows: none where it isn't in its job.
-    let at = (entries.iter()).position(|e| e["agent"] == agent && e["model"] == model);
-    let next = at.is_some_and(|i| {
-        (entries.iter().skip(i + 1)).any(|e| {
-            allowed(
-                data,
-                &groups,
-                &rules,
-                str_of(e, "agent"),
-                str_of(e, "model"),
-            )
-            .is_ok()
-        })
-    });
     let job = job.map(|j| match images {
         true => ("--images", String::new()),
         false => ("--job", str_of(j, "name").to_string()),
@@ -236,13 +221,6 @@ pub(crate) fn plan(
         let e = ran["effort"].as_str().map(String::from);
         ("again", same(e), label, None)
     } else if let Some(j) = job.clone().filter(|_| next && rung < 2) {
-        let mut after = json!({"agent": agent, "model": model});
-        if let Some((lid, gen1)) = legacy {
-            after["legacy"] = lid.into();
-            if gen1 {
-                after["gen1"] = true.into();
-            }
-        }
         (
             "next",
             vec![j, ("job-after", after.to_string())],
