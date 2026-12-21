@@ -350,7 +350,9 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
         l.last = json!({"how": "stopped", "at": log::now_ms(), "by": by, "who": who});
         write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
     }
-    halt(data, top, wid, if by == "agent" { "lead" } else { "user" })?; // its line names it [C76]
+    let pid = parent_of(data, top, wid).unwrap_or_else(|| top.into());
+    let line = if by == "agent" { "lead" } else { "user" }; // its line names it [C76]
+    crate::relay::mockup::ending(data, &pid, wid, || halt(data, top, wid, line))?;
     crate::preview::release_held(&core::session_dir(data, wid));
     review::stop(data, top, wid, by);
     let mine: Vec<String> = (records(data, wid).into_iter())

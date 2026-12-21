@@ -41,9 +41,8 @@ pub(super) fn start(
         brief += &words::round(f.round);
     }
     brief += &change.map_or(String::new(), super::talk::redo);
-    let title = format!("Design {}", f.name);
     let flags = |k: &str| match k {
-        "--title" => Some(title.clone()),
+        "--title" => Some(f.name.clone()),
         // A design needs a strong model: the Write code job.
         "--job" => Some("Write code".into()),
         "board" => Some("designer".into()),
@@ -88,7 +87,7 @@ pub(super) fn start(
         },
     );
     if let Err(e) = added {
-        talk::stop(data, owner, &[wid.to_string()], Vec::new());
+        super::stop::stop(data, owner, &[wid.to_string()], Vec::new());
         return Err(e);
     }
     Ok(wid.to_string())
@@ -200,7 +199,7 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
         Ok(stopped)
     });
     if let Ok((_, live)) = stopped {
-        talk::stop(data, owner, &live, Vec::new());
+        super::stop::stop(data, owner, &live, Vec::new());
     }
 }
 

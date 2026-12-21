@@ -117,7 +117,7 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
         b.bring(|b| b.has(&id));
         pick(b, &id, now_ms(), &dir)
     })?;
-    super::talk::stop(data, owner, &stop, Vec::new());
+    super::stop::stop(data, owner, &stop, Vec::new());
     Ok(line)
 }
 

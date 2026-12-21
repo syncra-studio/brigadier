@@ -1,0 +1,138 @@
+//! Ending a board's agents, by the board's own Stop or one's End: the board shows it at once, then
+//! their turns end.
+
+use brigadier_core::board::{self, Board};
+use brigadier_core::{self as core};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Mutex;
+
+/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A page whole
+/// before goes back to that, ready; one mid-draw keeps what it drew, with Continue; a finding being
+/// fixed is open again. Adds the agents stopped and the pages to put back. `only`: that one agent.
+pub(super) fn mark(
+    b: &mut Board,
+    only: Option<&str>,
+    stopped: &mut Vec<String>,
+    back: &mut Vec<String>,
+) {
+    let (live, at): (Vec<String>, Vec<String>) = (b.agents.iter())
+        .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
+        .filter(|a| only.is_none_or(|w| w == a.id))
+        .map(|a| (a.id.clone(), a.frame.clone()))
+        .unzip();
+    let its = |frame: &String| only.is_none() || at.contains(frame);
+    for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
+        (a.state, a.line) = ("stopped".into(), "Stopped".into());
+    }
+    // A whole page its designer was changing, for a comment, goes back to that too.
+    let editing: Vec<String> = (b.agents.iter())
+        .filter(|a| a.role == "designer" && live.contains(&a.id))
+        .map(|a| a.frame.clone())
+        .collect();
+    for f in b.frames.iter_mut().filter(|f| its(&f.id)) {
+        if f.state != "drawing" {
+            if f.kind == "direction" && f.good && editing.contains(&f.id) {
+                back.push(f.id.clone());
+            }
+        } else if f.kind == "built" {
+            (f.state, f.step) = ("stopped".into(), None);
+        } else if super::designers::halt(f) {
+            back.push(f.id.clone());
+        }
+    }
+    for p in
+        (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working" && its(&p.frame))
+    {
+        (p.state, p.fix) = ("open".into(), None);
+    }
+    super::designed(b);
+    super::build::reviewed(b);
+    stopped.extend(live);
+}
+
+/// The board's agents whose Stop is under way: till their stopped turns have reported, a Continue
+/// would land in a queue Stop holds, and their stopped end come after it.
+static STOPPING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Whether agent `wid`'s Stop is still under way.
+pub(super) fn stopping(wid: &str) -> bool {
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(wid)
+}
+
+/// The user's Stop of the board's agents, as the Agents tab's; once their turns have ended, the
+/// pages in `back` put back as they were when last whole.
+pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>) {
+    // The lead itself, when it built, is no worker of its own.
+    let ids: Vec<String> = (ids.iter())
+        .filter(|w| !w.is_empty() && *w != session)
+        .cloned()
+        .collect();
+    if ids.is_empty() && back.is_empty() {
+        return;
+    }
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(ids.iter().cloned());
+    let (data, session) = (data.to_path_buf(), session.to_string());
+    std::thread::spawn(move || {
+        let args: Vec<String> = ["workers".into(), session.clone(), "stop".into()]
+            .into_iter()
+            .chain(ids.iter().cloned())
+            .collect();
+        if !ids.is_empty()
+            && let Err(e) = crate::workers::run(&data, &args)
+        {
+            eprintln!("brigadierd: board stop: {e}");
+        }
+        stopped(&data, &session, &ids, &back);
+    });
+}
+
+/// Agents `ids`' turns have ended: their ends told, and the pages in `back` put back.
+fn stopped(data: &Path, session: &str, ids: &[String], back: &[String]) {
+    for w in ids {
+        let _ = crate::workers::write_ended(data, w, false);
+        while crate::workers::result_writing(w) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    super::kept::put_back(data, session, back);
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|w| !ids.contains(w));
+}
+
+/// Worker `wid`'s own End (`halt`), from its row or its lead: where it's at work on its lead's
+/// board, that shows it as the board's Stop of it alone would.
+pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() -> T) -> T {
+    let dir = core::session_dir(data, lead);
+    if stopping(wid) || board::read(&dir).is_none_or(|b| b.having(wid).is_none()) {
+        return halt();
+    }
+    let marked = board::update_on(
+        &dir,
+        |b| b.agent(wid).is_some(),
+        |b| {
+            let (mut live, mut back) = (Vec::new(), Vec::new());
+            mark(b, Some(wid), &mut live, &mut back);
+            (!live.is_empty()).then_some(back).ok_or_else(String::new)
+        },
+    );
+    let Ok((_, back)) = marked else {
+        return halt();
+    };
+    let ids = [wid.to_string()];
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(ids.iter().cloned());
+    let halted = halt();
+    stopped(data, lead, &ids, &back);
+    halted
+}

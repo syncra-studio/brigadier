@@ -1,7 +1,7 @@
-// The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
+// The board outside its tab: the tab's working mark, the thread's live and review cards.
 import { useContext, useEffect, useState, type ReactNode } from "react";
 
-import { agentOf, agentState, BOARD_NAME, BOARD_ROW, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, featureId, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords, titled } from "../../../shared/board";
+import { agentOf, agentState, boardBuilt as built, boardWorking as working, cardTitle, directions, featureId, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords, titled } from "../../../shared/board";
 import { boardStatus, readyCount, statusWaits, statusWorks, type Board, type BoardPin } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
@@ -211,40 +211,6 @@ function ReviewCard({ session, board }: { session: string; board: Board }) {
       {board.pins.map((pin) => pin.kind === "finding" && <Finding key={pin.n} session={session} pin={pin} />)}
       {(over || finished) && <span className="basis-full text-faint-foreground">{finished ? "Live previews ended. Their pictures stay on the board." : "Finish review ends the live previews. Their pictures stay on the board."}</span>}
     </Card>
-  );
-}
-
-/** The id of the board's row over the composer: its Stop is the board's. */
-export { BOARD_ROW };
-/** Over the composer from the first drawing till the review is finished: the board as one row, its status in words,
- *  standing for its designers, builder and reviewer. */
-export function boardRow(board: Board | null): Worker | null {
-  const status = board && boardStatus(board);
-  if (!board || !status || !(statusWorks(status) || statusWaits(status) || status.phase === "waiting")) return null;
-  const word = statusWords(status);
-  return { id: BOARD_ROW, name: BOARD_NAME, kind: statusWorks(status) ? "working" : status.phase === "waiting" ? "limit" : "needsYou", word, now: word, startedAt: board.startedAt };
-}
-
-/** The board's row opened: its directions, or the build and its review, each with its state. One held at a usage limit
- *  opens its agent, whose card the user answers, as a held worker's row does. */
-export function BoardRowLines({ session }: { session: string }) {
-  const board = useBoardOf(session, (b) => b);
-  const { open } = useContext(WorkersPanel);
-  if (!board) return null;
-  return (
-    <ul className="flex flex-col pb-1 ps-7.5 pe-2 text-sm">
-      {boardLines(board).map((line) => (
-        <li key={line.id} className="flex min-h-7 min-w-0 items-center">
-          {line.held ? (
-            <button type="button" className="flex min-w-0 cursor-pointer rounded-control focus-visible:focus-ring" onClick={() => open(line.held!)}>
-              <Who color={line.color} name={line.name} word={line.word} failed={line.failed} />
-            </button>
-          ) : (
-            <Who color={line.color} name={line.name} word={line.word} failed={line.failed} />
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -16,6 +16,7 @@ mod lead;
 mod lines;
 mod live;
 mod setup;
+mod stop;
 mod talk;
 mod words;
 
@@ -26,6 +27,7 @@ pub(crate) use cmd::run as agent;
 pub(crate) use designers::{ended, held, moved};
 pub(crate) use lines::pass as lines;
 pub(crate) use live::woken;
+pub(crate) use stop::ending;
 pub(crate) use talk::hear;
 pub use words::HELP;
 

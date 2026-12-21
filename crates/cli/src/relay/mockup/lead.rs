@@ -241,9 +241,9 @@ pub(super) fn drop_frames(
 /// Stops the board's agents `live` and waits till their turns have ended: new frames may take their
 /// frames' ids, and so their folders.
 fn stopped(data: &Path, owner: &str, live: &[String]) {
-    super::talk::stop(data, owner, live, Vec::new());
+    super::stop::stop(data, owner, live, Vec::new());
     let until = Instant::now() + Duration::from_secs(20);
-    while live.iter().any(|w| super::talk::stopping(w)) && Instant::now() < until {
+    while live.iter().any(|w| super::stop::stopping(w)) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
     }
 }

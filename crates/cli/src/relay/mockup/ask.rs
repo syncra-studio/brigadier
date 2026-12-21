@@ -3,7 +3,7 @@
 //! at once; what it tells the board's agents goes off the caller's thread. `wake` alone waits: its
 //! answer is a page's server up.
 
-use super::talk;
+use super::{stop, talk};
 use brigadier_core::board::{self, Board, El, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -53,41 +53,6 @@ enum Then {
     /// id.
     Review(String, String),
     End,
-}
-
-/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A page whole
-/// before goes back to that, ready; one mid-draw keeps what it drew, with Continue; a finding being
-/// fixed is open again. Adds the agents stopped and the pages to put back.
-fn stop(b: &mut Board, stopped: &mut Vec<String>, back: &mut Vec<String>) {
-    let live: Vec<String> = (b.agents.iter())
-        .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
-        .map(|a| a.id.clone())
-        .collect();
-    for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
-        (a.state, a.line) = ("stopped".into(), "Stopped".into());
-    }
-    // A whole page its designer was changing, for a comment, goes back to that too.
-    let editing: Vec<String> = (b.agents.iter())
-        .filter(|a| a.role == "designer" && live.contains(&a.id))
-        .map(|a| a.frame.clone())
-        .collect();
-    for f in b.frames.iter_mut() {
-        if f.state != "drawing" {
-            if f.kind == "direction" && f.good && editing.contains(&f.id) {
-                back.push(f.id.clone());
-            }
-        } else if f.kind == "built" {
-            (f.state, f.step) = ("stopped".into(), None);
-        } else if super::designers::halt(f) {
-            back.push(f.id.clone());
-        }
-    }
-    for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
-        (p.state, p.fix) = ("open".into(), None);
-    }
-    super::designed(b);
-    super::build::reviewed(b);
-    stopped.extend(live);
 }
 
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
@@ -235,8 +200,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "stop" => {
                 let (mut live, mut back) = (Vec::new(), Vec::new());
                 match v["feature"].as_u64() {
-                    Some(_) => stop(b, &mut live, &mut back),
-                    None => b.each(|b| stop(b, &mut live, &mut back)),
+                    Some(_) => stop::mark(b, None, &mut live, &mut back),
+                    None => b.each(|b| stop::mark(b, None, &mut live, &mut back)),
                 }
                 return Ok(Then::Stop(live, back));
             }
@@ -245,7 +210,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             "continue" => {
                 let frame = frame_of(v)?;
                 let f = b.frame(&frame).ok_or_else(gone)?.clone();
-                if (b.agents.iter()).any(|a| a.frame == frame && talk::stopping(&a.id)) {
+                if (b.agents.iter()).any(|a| a.frame == frame && stop::stopping(&a.id)) {
                     return Err("It's still stopping: continue in a moment.".into());
                 }
                 // One stopped while held before its first turn never had its brief: a new one starts.
@@ -365,14 +330,14 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     }
     match then {
         Then::Build(line, stop) => {
-            talk::stop(data, session, &stop, Vec::new());
+            stop::stop(data, session, &stop, Vec::new());
             let name = (b.picked.as_deref()).and_then(|p| b.frame(p));
             let said = name.map_or("Build this".into(), |f| format!("Build {}", f.name));
             talk::lead(data, session, &said, &line);
         }
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
         Then::LeadFix(cid, said, line) => talk::lead_fix(data, session, &cid, &said, &line),
-        Then::Stop(live, back) => talk::stop(data, session, &live, back),
+        Then::Stop(live, back) => stop::stop(data, session, &live, back),
         Then::Review(frame, builder) => {
             let (data, session) = (data.to_path_buf(), session.to_string());
             std::thread::spawn(move || {

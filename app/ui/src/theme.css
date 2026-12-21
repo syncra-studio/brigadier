@@ -5117,12 +5117,6 @@
   & [data-slot="composer-field"] {
     max-height: min(8rem, 25dvh);
   }
-  /* The board's idle row says what the window's own title does; its strip goes too, and the rail, once it's all they hold. */
-  & [data-slot="workers-strip"] > [data-idle-board],
-  & [data-slot="composer-rail-item"]:has([data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])),
-  & [data-slot="composer-rail"]:has(> :only-child [data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])) {
-    display: none;
-  }
 }
 .minichat-circle:active {
   cursor: grabbing;
