@@ -8,30 +8,24 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ChevronDown, ChevronUp, Expand, Spinner, Warning, X } from "../icons";
 import { errorText } from "../onboarding/api";
 import { closeSheets } from "../palette/places";
-import { HOME, driveTab, selectTab, setTabProfile, tabOpenAnywhere, userTab } from "../shell/tab-store";
+import { HOME, driveTab, selectTab, setTabProfile, userTab } from "../shell/tab-store";
 import { keysOf, matches } from "../shortcuts";
-import { shownAddress, webAddress } from "./address";
-import { followLayout } from "./follow";
-import { showPage } from "./hole";
-import { browserKey, stepZoom } from "./keys";
-import { type BrowserBounds, focusPage, go, guestOf, placePage, setPageAwake } from "./layer";
+import { devOf } from "./dev";
+import { closeFind, findState } from "./find";
+import { type BrowserKey, browserKey } from "./keys";
+import { type BrowserBounds, focusPage, go, guestOf, setPageAwake } from "./layer";
 import { onHome } from "./links";
-import { browserPage, closeBrowserPage, dismissBlocked, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
-import { PasskeyPrompt } from "./passkey-prompt";
-import { pageShows } from "./pause";
+import { browserPage, closeBrowserPage, openPage, useBrowserPage } from "./pages";
 import { type Peek, peek, peekHost } from "./peek";
 import { movePeek } from "./peek-motion";
-import { OsRefusedNotice, PermissionPrompt } from "./permission";
-import { PeekProfileButton } from "./profile-button";
+import { pickEsc, pickOff } from "./pick";
 import { allProfiles, loadProfiles, pickSiteProfile, resolveProfile, useSite } from "./profiles";
-import { PrAccessBanner, prAccessOf, usePrAccess } from "./pr-access";
-import { SavePrompt } from "./save-prompt";
-import { SiteInfo } from "./site-info";
-import { Banner, NavigationCapsule } from "./toolbar-parts";
+import { prAccessOf, usePrAccess } from "./pr-access";
+import { BrowserTab } from "./tab";
 
 /*
- * Peek's card: a page in the tabs' own <webview> layer, on the user's browser profile, shown through a hole as a tab's is
- * (hole.ts). It lies over every dialog, so the theme cuts the same hole in those and in its own backdrop (data-peek-*).
+ * Peek's card: the same view a Browser tab has (tab.tsx), with its page in the tabs' own <webview> layer, on its link's
+ * browser profile. It lies over every dialog, so the theme cuts the same hole in those and in its own backdrop (data-peek-*).
  */
 
 const MAC = window.brigadier?.platform === "darwin";
@@ -81,10 +75,19 @@ const drop = () => flushSync(() => peek.set(null));
 function step(by: 1 | -1): void {
   const now = peek.get();
   const url = now?.among[now.at + by];
-  if (!now || url === undefined) return;
+  if (!now || now.closing || url === undefined) return;
   // Each link opens on its own profile, never the last one's pick.
   peek.set({ ...now, url, at: now.at + by, profile: undefined, project: now.projectOf ? now.projectOf(url) : now.project });
   focusPage(now.id);
+}
+
+/** Peek gives way to a tab of `owner`'s, which `show` brings to the front. */
+function leaveFor(owner: string, show: () => void): void {
+  if (owner === HOME) onHome(show);
+  else show();
+  closeSheets();
+  // Peek lets go of its page before a tab places it.
+  drop();
 }
 
 /** Peek's page goes on as a browser tab, live: Home's, or the chat's it was opened in. */
@@ -95,18 +98,13 @@ function toTab(): void {
   const profile = profileOf(now);
   // One that hasn't opened goes, so its tab opens it afresh: it may be the link before's, on another profile.
   if (!profile || !browserPage(id)?.ready) closeBrowserPage(id);
-  const open = () => {
+  leaveFor(owner, () => {
     // The one way a tab takes a page that is open already: as a driven one, then the user's.
     driveTab(owner, id, targetOf(now), "peek");
     userTab(owner, id);
     if (profile) setTabProfile(owner, id, profile);
     selectTab(owner, id);
-  };
-  if (owner === HOME) onHome(open);
-  else open();
-  closeSheets();
-  // Peek lets go of the page before its tab places it.
-  drop();
+  });
 }
 
 function act(id: string, action: string): void {
@@ -126,26 +124,47 @@ function covered(root: HTMLElement, target: Node | null): boolean {
   );
 }
 
-/** Tab goes round Peek's own buttons, never to the app under it. */
+/** Peek's own part of the window: its card and bar, and the Pick layer over its page. */
+const inPeek = (target: EventTarget | null): target is Element => target instanceof Element && target.closest(`#${ROOT}, #brigadier-agent-layer`) !== null;
+const FIELD = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
+
+/** Tab goes round Peek's own controls, never to the app under it. */
 function tabRound(root: HTMLElement, back: boolean): void {
-  const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled)")].filter((each) => !each.closest("[inert]"));
+  const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")].filter((each) => each.tabIndex >= 0 && each.checkVisibility());
   const at = stops.indexOf(document.activeElement as HTMLElement);
   stops.at(at < 0 ? (back ? -1 : 0) : (at + (back ? -1 : 1)) % stops.length)?.focus();
 }
 
+/** Esc ends what is on over the page first: finding, then a pick's open card, then picking, then Peek itself. */
+function escape(id: string): void {
+  if (findState(id).open) {
+    closeFind(id);
+    focusPage(id);
+  } else if (devOf(id).picking) (pickEsc.get(id) ?? pickOff)(id);
+  else close();
+}
+
+/** Does a browser key in Peek's view, while that is drawn (tab.tsx). */
+const browserKeys: { current: ((key: BrowserKey) => void) | null } = { current: null };
+
 // Every key while Peek is open, ahead of the app's own listeners (this one is added first, as the app loads): the app
-// under it hears none. Keys of no use here keep their own meaning (⌘C, the menu's, Enter on a button).
+// under it hears none. Keys of no use here keep their own meaning (⌘C, the menu's).
 window.addEventListener("keydown", (event) => {
   const now = peek.get();
   const root = document.getElementById(ROOT);
   if (!now || !root) return;
-  // On its way out, only a second Esc is kept from the app.
-  if (now.closing ? !matches(event, "peek-close") : covered(root, event.target as Node | null)) return;
-  event.stopImmediatePropagation();
+  const { target } = event;
+  const field = inPeek(target) && target.closest(FIELD) !== null;
+  // On its way out, only a second Esc is kept from the app. A field's own suggestions don't cover it.
+  if (now.closing ? !matches(event, "peek-close") : !field && covered(root, target as Node | null)) return;
   const { id } = now;
   const key = browserKey(event, MAC);
-  const zoom = browserPage(id)?.ready ? (browserPage(id)?.zoom ?? 1) : null;
-  if (matches(event, "peek-close")) close();
+  const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+  const tab = plain && event.key === "Tab" && (!inPeek(target) || root.contains(target));
+  // A plain key goes on to the field or button it's pressed in, and the card keeps it from the app after that (onKeyDown).
+  if (inPeek(target) && plain && !key && !tab && (field || event.key !== "Escape")) return;
+  event.stopImmediatePropagation();
+  if (matches(event, "peek-close")) void (event.key === "Escape" ? escape(id) : close());
   else if (matches(event, "peek-tab")) toTab();
   else if (matches(event, "peek-copy")) root.querySelector<HTMLElement>("[data-peek-copy]")?.click();
   else if (matches(event, "peek-next")) step(1);
@@ -155,11 +174,9 @@ window.addEventListener("keydown", (event) => {
     if (profile) switchPeekProfile(profile.id);
   } else if (matches(event, "back")) act(id, "back");
   else if (matches(event, "forward")) act(id, "forward");
-  else if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) tabRound(root, event.shiftKey);
-  else if (key === "back" || key === "forward" || key === "reload" || key === "force-reload") act(id, key);
-  else if (key === "zoom-in" && zoom) zoomPage(id, stepZoom(zoom, 1));
-  else if (key === "zoom-out" && zoom) zoomPage(id, stepZoom(zoom, -1));
-  else if (key === "zoom-reset" && zoom) zoomPage(id, 1);
+  else if (tab) tabRound(root, event.shiftKey);
+  // A field's own ⌘← and ⌘→ move its caret.
+  else if (key && !(field && (key === "back" || key === "forward"))) browserKeys.current?.(key);
   else return;
   event.preventDefault();
 }, true);
@@ -184,11 +201,21 @@ function isPeeks(guest: number): boolean {
 window.brigadierShell?.onGuestEscape(({ from }) => {
   const root = document.getElementById(ROOT);
   // Esc on a video in full screen ends that.
-  if (isPeeks(from) && root && !document.fullscreenElement && !covered(root, null)) close();
+  if (isPeeks(from) && root && !document.fullscreenElement && !covered(root, null)) escape(peek.get()!.id);
 });
 // A page's new tab opens beside its own, so Peek's becomes one first. Heard before pages.ts opens that tab: this listener
 // is added as the app loads, the layer's only after (main.tsx's installTabLayer).
 window.brigadierShell?.onGuestPopup(({ from }) => void (isPeeks(from) && toTab()));
+
+/** The page's edges, for the theme to cut the backdrop and the dialogs under Peek at. */
+function cutPage(bounds: BrowserBounds | null): void {
+  const { dataset: edges } = document.documentElement;
+  document.documentElement.toggleAttribute("data-peek-cut", bounds !== null);
+  edges.peekLeft = String(bounds?.x ?? 0);
+  edges.peekTop = String(bounds?.y ?? 0);
+  edges.peekRight = String(bounds ? bounds.x + bounds.width : 0);
+  edges.peekBottom = String(bounds ? bounds.y + bounds.height : 0);
+}
 
 export function PeekHost() {
   const now = peek.use();
@@ -209,7 +236,6 @@ function PeekCard({ now }: { now: Peek }) {
   const frame = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const address = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   /** Why the page couldn't be made; null while it can. */
   const [broken, setBroken] = useState<string | null>(null);
@@ -282,10 +308,15 @@ function PeekCard({ now }: { now: Peek }) {
       const { left: x, top: y, width, height } = area.current!.getBoundingClientRect();
       box.current = { x, y, width, height };
     }
-    if (profile && !opening && (opened.current?.url !== now.url || opened.current.profile !== profile)) open();
-  }, [now.url, profile, opening]);
-  // After the effects below have let the page go: its tab keeps it, if it became one.
-  useEffect(() => () => void (tabOpenAnywhere(id) || closeBrowserPage(id)), [id]);
+    if (profile && !opening && !closing && (opened.current?.url !== now.url || opened.current.profile !== profile)) open();
+  }, [now, profile, opening]);
+  /** An address typed in Peek opens on the profile it's on, the one already open again too. */
+  const goTo = (to: string) => {
+    if (closing) return;
+    if (opened.current) opened.current.url = "";
+    if (!profile) setTries((n) => n + 1);
+    peek.set({ ...now, url: to, profile });
+  };
 
   useLayoutEffect(() => {
     (window.brigadierShell as Shell).peekOpen(true);
@@ -329,39 +360,17 @@ function PeekCard({ now }: { now: Peek }) {
     return () => setPageAwake(id, false);
   }, [id, ready, settled]);
 
-  // The page over its area, as a tab's (tab.tsx), and its edges for the theme to cut.
+  // The page is Peek's while it shows, which its view has just placed (tab.tsx).
   useLayoutEffect(() => {
-    const element = area.current;
     const view = document.querySelector<HTMLElement>(`webview[data-tab="${CSS.escape(id)}"]`);
-    if (!live || !element || !view) return;
+    if (!live || !view) return;
     const guest = guestOf(id);
-    const edges = document.documentElement.dataset;
-    let placed = "";
-    const place = (bounds: BrowserBounds | null) => {
-      const key = JSON.stringify(bounds);
-      if (key === placed) return;
-      placed = key;
-      document.documentElement.toggleAttribute("data-peek-cut", bounds !== null);
-      edges.peekLeft = String(bounds?.x ?? 0);
-      edges.peekTop = String(bounds?.y ?? 0);
-      edges.peekRight = String(bounds ? bounds.x + bounds.width : 0);
-      edges.peekBottom = String(bounds ? bounds.y + bounds.height : 0);
-      placePage(id, bounds);
-      showPage(id, bounds);
-      pageShows(id, bounds !== null);
-    };
-    const stop = followLayout(() => [element], () => {
-      const { left: x, top: y, width, height } = element.getBoundingClientRect();
-      place(width > 0 && height > 0 ? { x, y, width, height } : null);
-    });
     view.toggleAttribute("data-peek", true);
     view.addEventListener("close", close);
     (window.brigadierShell as Shell).peekGuest(guest, true);
-    syncZoom(id);
-    focusPage(id);
+    // Not out of an address being typed as it comes.
+    if (!document.activeElement?.matches(FIELD)) focusPage(id);
     return () => {
-      stop();
-      place(null);
       view.toggleAttribute("data-peek", false);
       view.removeEventListener("close", close);
       (window.brigadierShell as Shell).peekGuest(guest, false);
@@ -401,13 +410,19 @@ function PeekCard({ now }: { now: Peek }) {
     });
   }, [leaving]);
 
-  const url = page?.url || now.url;
   return (
     <div
       ref={root}
       id={ROOT}
       data-base-ui-portal=""
-      inert={closing}
+      inert={leaving}
+      onKeyDown={(event) => {
+        // A menu's or popover's own keys come this way too, and are its own.
+        if (!inPeek(event.target)) return;
+        event.stopPropagation();
+        // An Esc its field had no use for leaves the field; the next one closes Peek.
+        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) card.current?.focus();
+      }}
       onPointerEnter={() => void (live && shoot())}
       className="pointer-events-none fixed inset-0 z-popup flex justify-center pt-titlebar pb-8"
     >
@@ -426,33 +441,22 @@ function PeekCard({ now }: { now: Peek }) {
       <div ref={frame} className="relative h-full w-4/5 max-w-7xl">
         {/* Its border covers the page's square corners. */}
         <div ref={card} role="dialog" aria-modal aria-label="Peek" data-above-page tabIndex={-1} className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-overlay border-6 border-popover shadow-overlay outline-none">
-          <div className="pointer-events-auto flex h-panel-header shrink-0 items-center gap-1.5 bg-popover px-2">
-            <NavigationCapsule disabled={!ready} canGoBack={page?.canGoBack === true} canGoForward={page?.canGoForward === true} loading={page?.loading === true} onAct={(action) => act(id, action)} />
-            <div ref={address} title={url} className="group/address flex h-control-md min-w-0 flex-1 items-center gap-1.5 text-sm">
-              <SiteInfo url={url} />
-              <span className="shrink-0">{shownAddress(url, false)}</span>
-              <span className="min-w-0 truncate text-muted-foreground">{page?.title}</span>
-            </div>
-            <PermissionPrompt id={id} asking={live ? page?.asking : null} anchor={address} />
-            <OsRefusedNotice id={id} refused={live && page?.osRefused?.origin === originOf(url) ? page.osRefused : null} anchor={address} />
-            {profile && <PeekProfileButton profileId={profile} site={site} onPick={switchPeekProfile} onBeforeSettings={drop} />}
-          </div>
-          {page?.crashed && (
-            <div className="pointer-events-auto bg-popover">
-              <Banner slot="browser-crashed" text="This page stopped responding and had to close.">
-                <Button size="sm" onClick={() => act(id, "reload")}>Reload page</Button>
-              </Banner>
-            </div>
-          )}
-          {page?.blocked && (
-            <div className="pointer-events-auto bg-popover">
-              <Banner text={<>This can't open here: <span className="text-muted-foreground">{page.blocked}</span></>} onDismiss={() => dismissBlocked(id)}>
-                {webAddress(page.blocked) && <Button size="sm" variant="ghost" onClick={() => window.brigadier?.openLink(page.blocked!)}>Open in external browser</Button>}
-              </Banner>
-            </div>
-          )}
-          <PrAccessBanner id={id} owner={owner} account={now.account} peek currentProfile={profile} onSwitchProfile={switchPeekProfile} onBeforeImport={drop} />
-          <div ref={area} className="relative min-h-0 flex-1">
+          <BrowserTab
+            owner={owner}
+            tab={{ id, kind: "browser", opener: "", target: now.url, profile }}
+            active={settled && !leaving}
+            peek={{
+              area,
+              keys: browserKeys,
+              site,
+              account: now.account,
+              onOpen: goTo,
+              onPlace: cutPage,
+              onSwitchProfile: switchPeekProfile,
+              onTab: (tab) => leaveFor(owner, () => selectTab(owner, tab)),
+              onLeave: drop,
+            }}
+          >
             {(!live || picture) && (
               <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">
                 {picture ? (
@@ -467,9 +471,7 @@ function PeekCard({ now }: { now: Peek }) {
                 )}
               </div>
             )}
-          </div>
-          {live && <SavePrompt tab={id} anchor={area} />}
-          {live && <PasskeyPrompt tab={id} anchor={area} />}
+          </BrowserTab>
         </div>
         <div ref={bar} role="toolbar" aria-label="Peek" aria-orientation="vertical" data-slot="peek-bar" className="pointer-events-auto absolute start-full top-0 z-0 ms-2 flex flex-col gap-1 rounded-capsule p-1 glass">
           <TooltipIconButton tooltip="Close" shortcut={keysOf("peek-close")[0]} side="left" size="icon-md" onClick={close}>

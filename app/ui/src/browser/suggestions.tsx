@@ -84,10 +84,11 @@ const EMPTY_STORED: Stored = { bookmarks: [], history: [], query: null };
 
 /**
  * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing); with `recents`, the
- * recent sites while nothing is typed, as the browsers' own field does on a new tab.
+ * recent sites while nothing is typed, as the browsers' own field does on a new tab. Peek's page is no tab, so it gives
+ * its own `profile`, null until it is known.
  * Only subscribes to `useBrowserPages()` while actually typing so idle/inactive tabs don't re-render on every tab event.
  */
-export function useAddressSuggestions(owner: string, self: string, typed: string | null, recents = false) {
+export function useAddressSuggestions(owner: string, self: string, typed: string | null, recents = false, profile?: string | null) {
   const { tabs: all } = useTabs(owner);
   const [stored, setStored] = useState<Stored>(EMPTY_STORED);
   const seq = useRef(0);
@@ -95,13 +96,13 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
   const asking = query.length > 0 || (recents && typed !== null);
 
   useEffect(() => {
-    if (!asking) {
+    if (!asking || profile === null) {
       setStored(EMPTY_STORED);
       return;
     }
     const mine = ++seq.current;
     const timer = setTimeout(() => {
-      void run(["browser", owner, "history", "suggest", query, "--tab", self]).then(
+      void run(["browser", owner, "history", "suggest", query, ...(profile ? ["--profile", profile] : ["--tab", self])]).then(
         (reply) => {
           if (seq.current !== mine || !reply?.ok) return;
           setStored({
@@ -114,7 +115,7 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
       );
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [owner, self, query, asking]);
+  }, [owner, self, query, asking, profile]);
 
   if (!asking) return [];
   const known = (stored.query === "") === (query === "") ? stored : EMPTY_STORED;
