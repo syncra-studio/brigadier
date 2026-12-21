@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { asLine, blockMaker, EVERYTHING, type Row } from "./blocks";
+import { asLine, blockMaker, EVERYTHING, type Row } from "../../../shared/blocks";
 import { BottomLine } from "./bottom";
 import { cameUnder, lastHeld, lineMaker, threadSetup, withSetup } from "./lines";
 import { MessageRail } from "./rail";

@@ -2,10 +2,9 @@ import { cx } from "../components/cx";
 import { Chevron, ROW, StepIcon, STEPS, TOGGLE } from "../components/thread/activity-row";
 import { Body } from "../components/thread/body";
 import { Mcp } from "../icons";
-import { duration } from "../../../shared/words";
+import { type BlockLine, blockMore, blockWords, loneStep, shownSteps } from "../../../shared/blocks";
 import { TeamRow } from "../workers/live";
 import { SubagentRow } from "../workers/subagents";
-import { type BlockLine, blockWords, isStep, loneStep, shownSteps } from "./blocks";
 import type { StepLine } from "./lines";
 
 function Step({ step: { item, turn, batch }, bare }: { step: StepLine; bare: boolean }) {
@@ -23,9 +22,7 @@ export function Block({ block, open, onToggle }: { block: BlockLine; open: boole
   if (only) return <Step step={only} bare={false} />;
   const { words, kind, mcp } = blockWords(block);
   const shown = shownSteps(block, open);
-  const count = block.steps.filter(isStep).length;
-  const ended = block.kind === "stopped" || block.kind === "failed" ? `, ${block.kind}${block.ms === undefined ? "" : ` after ${duration(block.ms)}`}` : block.ms === undefined ? "" : `, ${duration(block.ms)}`;
-  const more = block.live ? count > shown.length && ` · ${count} steps` : `${ended}${block.denied ? ` · ${block.denied} denied` : ""}`;
+  const more = blockMore(block, shown.length);
   return (
     <div data-slot="work-block" className="flex min-w-0 flex-col">
       {/* A running block showing only its newest steps opens to them all; one already whole shuts. */}

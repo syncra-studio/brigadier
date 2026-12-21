@@ -28,14 +28,14 @@ import { ShellRow, ToolFixLine, ToolRow } from "./tool";
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
  * false keeps a final answer's marks off it, for the marks line under it to draw.
  */
-export function Body({ item, turn, step, actions = true, batch, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
+export function Body({ item, turn, step, actions = true, batch, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it [D193], or an answer with more work under it. */ under?: boolean }) {
   switch (item.kind) {
     case "group":
       return null;
     case "message":
       if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
       if (item.role === "user") return <UserBubble item={item} under={under} />;
-      return <AssistantMessage item={item} final={actions && item.final === true} />;
+      return <AssistantMessage item={item} final={actions && item.final === true} under={under} />;
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;

@@ -23,7 +23,7 @@ import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPa
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
-import { teamParts } from "./team-words";
+import { teamParts } from "../../../shared/team-words";
 import { act as boardAct } from "../mockup/acts";
 import { useBoardOf } from "../mockup/board";
 import { BOARD_ROW, boardRow, BoardRowLines } from "../mockup/board-card";

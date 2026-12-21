@@ -1,21 +1,21 @@
 // Subagents and workers in the thread, after the desktop's workers/{subagents,sentence,live,chip}.tsx.
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
+import type { Row } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
-import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamNamed, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
+import { type Part, subagentParts, teamParts } from "../../../../app/shared/team-words";
+import { asWorker, batchSplit, finished, moreWords, nameJoin, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER, type Worker } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { sheet } from "../../sheets/open";
 import { actOn } from "../../workers/act";
-import { color, radius, space, text } from "../../theme";
+import { color, fontWeight, radius, space, text } from "../../theme";
 import { Chat, PauseCircle, PlayCircle, StopCircle } from "../../../../app/ui/src/icons";
 import { ErrorLine, Glyph, Line, Opening, RowIcon, s, Toggle, useKept } from "./parts";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
-type Worker = { id: string; name: string; kind: WorkerStateKind; word: string };
 
 /** The workers a row names, by their rows; one the phone no longer has reads "a worker", ended, as the desktop's useNamed. */
 function useNamed(ids: readonly string[]): Worker[] {
@@ -24,7 +24,9 @@ function useNamed(ids: readonly string[]): Worker[] {
     JSON.stringify(
       ids.map((id): Worker => {
         const row: Row | undefined = lists.get().rows.find((each) => each.id === id);
-        return row?.worker ? { id, name: row.title, kind: row.worker.kind, word: row.worker.word } : { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended" };
+        if (!row?.worker) return { id, name: UNKNOWN_WORKER, kind: "stopped", word: "Ended", startedAt: 0 };
+        const { name, kind, word, startedAt, lastAt } = asWorker({ ...row, worker: row.worker });
+        return { id, name, kind, word, startedAt, lastAt: finished({ kind }) ? lastAt : undefined };
       }),
     ),
   );
@@ -32,26 +34,46 @@ function useNamed(ids: readonly string[]): Worker[] {
 }
 
 /** The glyphs of a sentence's workers, up front: one each, the first four, 2 apart [D103]. */
-const Glyphs = ({ workers }: { workers: readonly Worker[] }) => (
+export const Glyphs = ({ workers }: { workers: readonly { id: string }[] }) => (
   <View style={st.glyphs} accessible={false}>
     {workers.slice(0, 4).map((worker) => <WorkerGlyph key={worker.id} id={worker.id} className="size-4" />)}
   </View>
 );
 
+const partWords = (parts: readonly Part[]) => parts.map(({ name, words, time }) => `${name} ${words}${time ? ` · ${time}` : ""}`).join(", ");
+
+/** "Retry backoff finished · 7m 23s": each clause's time quieter. */
+const Said = ({ parts }: { parts: readonly Part[] }) => (
+  <Text style={[s.row, s.shrink]} numberOfLines={1}>
+    {parts.map(({ name, words, time }, at) => (
+      <Text key={at}>
+        {at > 0 && ", "}
+        {name} {words}
+        {time ? <Text style={[s.object, st.time]}> · {time}</Text> : null}
+      </Text>
+    ))}
+  </Text>
+);
+
+/** The desktop's AgentKindTag: they are Brigadier's workers, not the agent CLI's subagents. */
+const Tag = () => <View style={st.tag}><Text style={st.tagWords}>Worker</Text></View>;
+
 /**
- * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
- * "… finished" once all are. Opened, a row each with how it went, each opening it as the desktop's tab does. One
- * worker is that one row, opening it.
+ * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working", each
+ * one's end in its place as it comes. Opened, a row each with how it went, each opening it as the desktop's tab does.
+ * One worker is that one row, opening it. `tag`: they are Brigadier's workers.
  */
-function BatchRow({ keep, workers, endRows = false, onOpen }: { keep: string; workers: readonly Worker[]; endRows?: boolean; onOpen: (worker: Worker) => void }) {
+function BatchRow({ keep, workers, parts, own, tag = false, onOpen }: { keep: string; workers: readonly Worker[]; parts: readonly Part[]; own: (worker: Worker) => Part; tag?: boolean; onOpen: (worker: Worker) => void }) {
   const [open, setOpen] = useKept(keep);
-  const words = `${batchNames(workers)} ${batchWords(workers, endRows)}`;
+  if (workers.length === 0) return null;
+  const words = partWords(parts);
   if (workers.length === 1)
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityHint="Opens it" onPress={() => onOpen(workers[0]!)}>
         <Line>
           <Glyphs workers={workers} />
-          <Text style={[s.row, s.shrink]} numberOfLines={1}>{words}</Text>
+          <Said parts={parts} />
+          {tag && <Tag />}
         </Line>
       </Pressable>
     );
@@ -59,15 +81,16 @@ function BatchRow({ keep, workers, endRows = false, onOpen }: { keep: string; wo
     <View>
       <Toggle open={open} label={words} onPress={() => setOpen(!open)}>
         <Glyphs workers={workers} />
-        <Text style={[s.row, s.shrink]} numberOfLines={1}>{words}</Text>
+        <Said parts={parts} />
+        {tag && <Tag />}
       </Toggle>
       {open && (
         <View style={s.steps}>
           {workers.map((worker) => (
-            <Pressable key={worker.id} accessibilityRole="button" accessibilityHint="Opens it" onPress={() => onOpen(worker)}>
+            <Pressable key={worker.id} accessibilityRole="button" accessibilityLabel={partWords([own(worker)])} accessibilityHint="Opens it" onPress={() => onOpen(worker)}>
               <Line>
                 <Glyph><WorkerGlyph id={worker.id} className="size-4 shrink-0" /></Glyph>
-                <Text style={[s.row, s.shrink]} numberOfLines={1}>{worker.name} {outcomeWords(worker)}</Text>
+                <Said parts={[own(worker)]} />
               </Line>
             </Pressable>
           ))}
@@ -83,7 +106,8 @@ export function SubagentRow({ items }: { items: readonly Agent[] }) {
   const open = (worker: Worker) => {
     if (id) sheet.set({ kind: "workers", id, agent: worker.id });
   };
-  return <BatchRow keep={items[0]!.id} workers={items.map(subagentOf)} onOpen={open} />;
+  const workers = items.map(subagentOf);
+  return <BatchRow keep={items[0]!.id} workers={workers} {...subagentParts(workers)} onOpen={open} />;
 }
 
 /** Opens a worker's thread in the Workers sheet [mobile-fixes D7]; one gone opens nothing. */
@@ -144,13 +168,13 @@ type Team = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, resumed: PlayCircle };
 
 /**
- * The parent's rows of its workers [D3009, D3010]: a batch's start, what the lead did to them, and those Stop left
- * running, with Stop them.
+ * The parent's rows of its workers [D3009, D3010]: a batch's start, settling in its place as each ends, each run's
+ * result, what the lead did to them, and those Stop left running, with Stop them.
  */
 export function TeamRow({ item }: { item: Team }) {
   const workers = useNamed(item.workers);
   const open = useOpenWorker();
-  if (item.kind === "team") return <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} onOpen={open} />;
+  if (item.kind === "team") return <BatchRow keep={item.id} workers={workers} {...teamParts(item, workers)} tag onOpen={open} />;
   if (item.kind === "team_still") {
     const live = workers.filter((worker) => !finished(worker));
     if (live.length === 0) return null;
@@ -176,6 +200,9 @@ export function TeamRow({ item }: { item: Team }) {
 
 const st = StyleSheet.create({
   glyphs: { flexDirection: "row", alignItems: "center", gap: space(0.5), minHeight: space(5.25) },
+  time: { fontVariant: ["tabular-nums"] },
+  tag: { alignSelf: "center", borderRadius: radius.badge, backgroundColor: color.fill, paddingHorizontal: space(1.5), paddingVertical: space(0.5) },
+  tagWords: { ...text["2xs"], fontWeight: fontWeight.medium, color: color.mutedForeground },
   words: { flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 1, minWidth: 0 },
   part: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
   name: { flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 1 },

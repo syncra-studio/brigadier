@@ -7,7 +7,7 @@ import { useKept } from "../thread/kept";
 import { Chat, PauseCircle, PlayCircle, Spinner, StopCircle } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { AgentKindTag, Glyphs, type Worker, WorkerName, WorkersPanel } from "./chip";
-import type { Part } from "./team-words";
+import type { Part } from "../../../shared/team-words";
 import { batchSplit, moreWords, nameJoin, stillRunning, teamStepVerb } from "../../../shared/workers";
 
 /*
