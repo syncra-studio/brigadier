@@ -15,10 +15,6 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
-pub const SEEDS: &[super::super::Seed] =
-    &[("web", "sonnet", None, 30), ("drive", "sonnet", None, 10)];
-
 /// Its models, usage and plan; none where its list can't be read.
 pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
     listed(spec, exe, cwd).unwrap_or_default()

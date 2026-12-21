@@ -22,8 +22,6 @@ impl Adapter for Fake {
             ("code", "fake-large", None, 1),
             ("code", "fake", None, 2),
             ("debug", "fake", None, 1),
-            ("web", "fake", None, 1),
-            ("drive", "fake", None, 1),
             ("quick", "fake", None, 1),
             ("orchestrate", "fake-large", None, 1),
             ("orchestrate", "fake", None, 2),

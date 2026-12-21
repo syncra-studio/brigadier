@@ -427,13 +427,13 @@ fn match_model<'a>(
 fn axis_score(s: &Scores, job_id: &str) -> Option<f64> {
     match job_id {
         "code" => s.coding,
-        "debug" | "web" => s.expert,
+        "debug" => s.expert,
         "orchestrate" => s.hard_prompts,
         "review" => match (s.coding, s.hard_prompts) {
             (Some(c), Some(h)) => Some((c + h) * 0.5),
             _ => None,
         },
-        "quick" | "drive" => s.overall,
+        "quick" => s.overall,
         "images" => s.text_to_image,
         _ => None,
     }

@@ -52,8 +52,7 @@ fn read(path: &Path) -> Value {
 }
 
 /// The job whose name or line names the first of `words` that one names (custom jobs checked
-/// before seeded defaults), falling back to preserved `drive` or built-in `quick` for driving and
-/// `quick` for look-ups, else a list of the real jobs to pick from; None when the user has none.
+/// before seeded defaults), falling back to built-in `quick` for driving and look-ups, else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
@@ -217,7 +216,7 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
         .map(String::from)
 }
 
-/// The table [C5]: the user's jobs (the seeds or carried rows until the first save), rules and
+/// The table [C5]: the user's jobs (the seeds until the first save), rules and
 /// review switch.
 fn table(data: &Path, groups: &[Value]) -> Value {
     jobs::scores::use_dir(data);

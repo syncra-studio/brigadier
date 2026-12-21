@@ -399,12 +399,11 @@ fn steer_one(data: &Path, sid: &str) -> bool {
         return true;
     };
     let in_flight = reconcile(data, sid, &mut state);
-    // Read saved jobs directly when present so daemon ticks never probe provider CLIs.
+    // Read saved jobs without the agents' models so daemon ticks never probe provider CLIs.
     let saved = super::read(&data.join(FILE));
-    let saved_jobs = saved["jobs"].as_array().filter(|a| !a.is_empty()).cloned();
-    let all = match saved_jobs {
-        Some(list) => list,
-        None => super::current(data)["jobs"]
+    let all = match saved["jobs"].as_array().is_some_and(|a| !a.is_empty()) {
+        true => jobs::all(&saved, &[]),
+        false => super::current(data)["jobs"]
             .as_array()
             .cloned()
             .unwrap_or_default(),

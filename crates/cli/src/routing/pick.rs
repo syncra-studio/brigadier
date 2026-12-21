@@ -113,7 +113,7 @@ pub(crate) fn resolve(
             let mut list = entries.cloned().unwrap_or_default();
             // A retry's next step: the entries after the one that ran [D350].
             if let Some(ran) = flags("job-after").and_then(|x| serde_json::from_str(&x).ok()) {
-                list = jobs::after_entries(&groups, list, &ran);
+                list = jobs::after_entries(list, &ran);
             }
             if let Some(authors) = review {
                 // Never on its author's agent [D385] nor of its company, nor of one that can't be
