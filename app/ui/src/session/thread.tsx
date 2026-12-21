@@ -23,7 +23,7 @@ import { PendingModelLine, useModelPick } from "./model";
 import { PendingSideLines, useSidePending } from "./side";
 import { TabbedMain } from "../shell/tab-views";
 import { useSettings } from "../settings/api";
-import { RunBar } from "../scheduled/bar";
+import { RunBar, SetupBar } from "../scheduled/bar";
 import { Thread, type ThreadHandle } from "../thread/thread";
 
 /** Rust's rows, with the sessions Home is still starting [D30]. */
@@ -65,6 +65,7 @@ export function SessionThread({ id }: { id: string }) {
             <SessionOfThread value={sessionCtx}>
             <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", full && "reading-full", offline && "opacity-disabled")}>
               {row?.schedule && <RunBar id={row.schedule} />}
+              {row?.scheduling && <SetupBar />}
               {/* A load error leaves the thread's place empty: its notice and Retry are on the composer's rail. */}
               {/* Fresh for each session [D490], keyed apart from the composer beside it: React loses one of two siblings sharing a key, and its rows stay on screen. */}
               <DrawBoundary key={`thread:${id}`} summary="This conversation couldn’t be shown" className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">

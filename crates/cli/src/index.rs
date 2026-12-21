@@ -384,10 +384,13 @@ impl Index {
                 e.spec.as_ref(),
                 &self.projects.list
             ));
-            row["noteChat"] = json!(e.spec.as_ref().is_some_and(|s| s.opts.contains_key("note"))); // in its note's tab, not the sidebar [D281]
+            let opt = |key: &str| e.spec.as_ref().and_then(|s| s.opts.get(key));
+            row["noteChat"] = json!(opt("note").is_some()); // in its note's tab, not the sidebar [D281]
             // The schedule whose run it is, while it's kept: a deleted one's are chats like any other.
-            let schedule = e.spec.as_ref().and_then(|s| s.opts.get("schedule"));
-            row["schedule"] = json!(schedule.filter(|id| crate::schedules::kept(&self.data, id)));
+            row["schedule"] =
+                json!(opt("schedule").filter(|id| crate::schedules::kept(&self.data, id)));
+            // It sets a schedule up, till that's saved: on the Scheduled page, never in its space.
+            row["scheduling"] = json!(opt("scheduling").is_some());
             row["limits"] = json!(f.fold.limits); // its CLI's newest usage report, for the store [D2039]
             // A summary turn's end, which `finished` leaves out: the daemon's turn-end work sees it.
             let summary = (f.fold.last.as_ref()).filter(|l| l["origin"] == "summary");

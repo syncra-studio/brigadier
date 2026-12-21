@@ -111,7 +111,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                 && let Err(e) = adopt(data, me, &s.id)
             {
                 eprintln!(
-                    "schedule {}: its setup chat {me} stays in its space: {e}",
+                    "schedule {}: its setup chat {me} stays under Setting up: {e}",
                     s.id
                 );
             }

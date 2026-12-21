@@ -100,8 +100,8 @@ function matchOf(text: string, query: string, also = ""): Match | null {
   return null;
 }
 
-/** The user's own chat: not a worker, reviewer or scheduled run; theirs come before the others. */
-const isOwn = (row: SessionRow) => !row.worker && !row.schedule;
+/** The user's own chat: not a worker, reviewer, scheduled run or schedule's setup; theirs come before the others. */
+const isOwn = (row: SessionRow) => !row.worker && !row.schedule && !row.scheduling;
 
 const ofChat = (row: SessionRow) => ({ key: `session:${row.id}`, kind: "session" as const, id: row.id, row });
 const ofCommand = (command: Command) => ({ key: command.id, kind: "command" as const, id: command.id, command });

@@ -6,7 +6,7 @@ import { ALL_SPACES, type Folder, type Space } from "./spaces";
 import type { Session } from "./thread";
 
 /** A chat as far as the sidebar's layout goes. */
-export type SideRow = Pick<Row, "id" | "project" | "sent" | "mark" | "schedule"> & Partial<Pick<Row, "placed" | "pinned" | "snoozed" | "within" | "space">>;
+export type SideRow = Pick<Row, "id" | "project" | "sent" | "mark" | "schedule"> & Partial<Pick<Row, "placed" | "pinned" | "snoozed" | "within" | "space" | "scheduling">>;
 /** A project as far as the sidebar's layout goes. */
 export type SideProject = Pick<Project, "id" | "name"> & Partial<Pick<Project, "pinned" | "folded" | "space" | "out_of_sidebar">>;
 

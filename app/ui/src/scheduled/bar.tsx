@@ -9,7 +9,7 @@ import { PlayCircle } from "../icons";
 import { Clock } from "../icons/source";
 import { atWords, flagValue, SCHEDULE_WORDS as W, soonWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
-import { editInPage, useWaiting } from "./route";
+import { editInPage, openScheduled, useWaiting } from "./route";
 import { runSchedule, setScheduleOn, useScheduled } from "./store";
 
 /** The slim bar over a schedule's chat, and over the wait before its first: when it runs, Run now, Pause or Resume, Edit. */
@@ -42,6 +42,19 @@ export function ScheduleBar({ schedule, waiting = false }: { schedule: Schedule;
 export function RunBar({ id }: { id: string }) {
   const schedule = useScheduled().schedules?.find((each) => each.id === id);
   return schedule ? <ScheduleBar schedule={schedule} /> : null;
+}
+
+/** Over the chat that sets a schedule up: where it's kept, which no space lists. */
+export function SetupBar() {
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
+      <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate text-muted-foreground">{W.setupLine}</span>
+      <Button variant="ghost" size="xs" className="ms-auto shrink-0" onClick={() => openScheduled()}>
+        {W.open}
+      </Button>
+    </div>
+  );
 }
 
 /** A schedule that hasn't run, in a chat's place: its message, when it first runs, and Run now. Its first run opens as it starts. */
