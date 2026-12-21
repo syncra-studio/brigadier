@@ -23,6 +23,7 @@ const TOOLS: &[&str] = &[
     "server",
     "agent",
     "bgagent",
+    "quietagent",
     "tool_sleep",
     "approve",
     "cargo",
@@ -252,8 +253,8 @@ impl Agent {
             }
             // `agent:N`: a subagent that takes N one-second steps of its own, then answers [D78];
             // `bgagent:N` runs it in the background, past its turn's end, and wakes itself on its end
-            // as Claude's CLI does [D114, D106].
-            "agent" | "bgagent" => {
+            // as Claude's CLI does [D114, D106]; `quietagent:N` the same with no wake, as a dead agent's.
+            "agent" | "bgagent" | "quietagent" => {
                 self.tools += 1;
                 let id = format!("ag{}-{}", self.tools, now());
                 emit(json!({"t": "tool", "id": id, "agent": "Find the parser"}));
@@ -272,6 +273,8 @@ impl Agent {
                 };
                 if name == "agent" {
                     run();
+                } else if name == "quietagent" {
+                    thread::spawn(run);
                 } else {
                     thread::spawn(move || {
                         run();
