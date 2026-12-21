@@ -138,14 +138,29 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
         model_res = Some(res);
     }
     let cur_effort = state.lock().unwrap().effort.clone();
+    // An effort the new model lacks fails alone, after the rest is set, naming the one it runs at.
+    let mut effort_err = None;
     if let Some(effort) = cfg["effort"]
         .as_str()
         .filter(|e| !e.is_empty() && *e != cur_effort)
-        .filter(|e| model_res.as_ref().is_none_or(|r| supports_effort(r, e)))
     {
-        set("thought_level", effort)
-            .map_err(|e| format!("Antigravity didn't set thinking to {effort}: {e}"))?;
-        state.lock().unwrap().effort = effort.into();
+        if model_res
+            .as_ref()
+            .is_none_or(|r| supports_effort(r, effort))
+        {
+            set("thought_level", effort)
+                .map_err(|e| format!("Antigravity didn't set thinking to {effort}: {e}"))?;
+            state.lock().unwrap().effort = effort.into();
+        } else {
+            let model = cfg["model"].as_str().unwrap_or_default();
+            let runs = match cur_effort.as_str() {
+                "" => String::new(),
+                e => format!(": it thinks at {e}"),
+            };
+            effort_err = Some(format!(
+                "Antigravity's {model} can't think at {effort}{runs}"
+            ));
+        }
     }
     let next_level = cfg["level"].as_str().unwrap_or(&prev_level).to_string();
     let effective = if next_level == "auto" && !auto_avail {
@@ -167,8 +182,16 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
             .map_err(|(_, m)| format!("Antigravity didn't switch to {want_mode} mode: {m}"))?;
         state.lock().unwrap().current_mode = want_mode.into();
     }
-    state.lock().unwrap().level = effective.into();
-    Ok(())
+    let mut st = state.lock().unwrap();
+    st.level = effective.into();
+    // Auto isn't offered here: the UI hears it runs at Ask.
+    if effective != next_level {
+        emit(
+            "brigadier.session",
+            json!({"id": "", "model": st.model, "level": st.level}),
+        );
+    }
+    effort_err.map_or(Ok(()), Err)
 }
 
 /// Whether `res`'s `configOptions` offers `effort` under `thought_level` (true when omitted).

@@ -153,6 +153,8 @@ fn compacted(st: &mut State, cid: &str, result: Answer) {
         (Ok(_), None) => {
             st.in_turn = false;
             st.turn += 1;
+            // Its first reading after is what `/compact` left, not a compaction of agy's own.
+            st.used = 0;
             emit("brigadier.compaction", json!({"state": "done"}));
         }
     }
@@ -171,14 +173,22 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     st.flush_held = false;
     st.held_retries = 0;
     st.step_open = false;
+    // Stop's cancel ends its shell calls with it: none waits to wake agy.
+    let bg = st.open_bg.len();
+    if st.stopped {
+        st.open_bg.retain(|id| st.schedules.contains(id));
+    }
     st.running.retain(|id| st.open_bg.contains(id));
     st.schedules.retain(|id| st.open_bg.contains(id));
+    st.out.retain(|id, _| st.running.contains(id));
     let clean = end["ok"] != false;
+    st.failed = !clean;
     super::steer::yielded(st);
-    emit("brigadier.turn_end", end);
-    if !st.open_bg.is_empty() {
+    // Said while the turn is open, so it's the turn that started them.
+    if !st.open_bg.is_empty() || st.open_bg.len() != bg {
         let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
         emit("brigadier.pending", json!(ids));
     }
+    emit("brigadier.turn_end", end);
     super::steer::carry(st, clean);
 }
