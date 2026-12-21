@@ -20,6 +20,8 @@ export type Session = {
   turns: Turn[];
   /** Every item of every turn, oldest first: the rows of the thread. */
   items: Item[];
+  /** Every subagent's row, oldest first, whether `items` holds it or not; absent from a computer on an older version. */
+  subagents?: Item[];
   /** One per finished turn that did work. */
   work?: Work[];
   /** Rust places the latest setup under this row, its launch's input; null while that row isn't in yet. */
@@ -395,10 +397,12 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     if (i < 0 && (after !== null || (before !== null && turn.startedAt < (turns[0]?.startedAt ?? 0)))) continue;
     turns = i < 0 ? [...turns, turn] : turns.map((each, j) => (j === i ? turn : each));
   }
+  const agents = (frame.items as Item[]).filter((item) => item.kind === "childAgent");
   const work = after === null ? (frame.work as Work[]) : (frame.work as Work[]).filter((each) => turns.some((turn) => turn.id === each.turnId));
   return {
     ...session,
     items,
+    subagents: session.subagents && agents.length ? [...new Map([...session.subagents, ...agents].map((item) => [item.id, item])).values()] : session.subagents,
     turns,
     // A block carried on comes again by its turn id: its new work replaces its old.
     work: work.length ? [...(session.work ?? []).filter((each) => !work.some((w) => w.turnId === each.turnId)), ...work] : session.work,
