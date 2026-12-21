@@ -177,7 +177,7 @@ function Pad({ look, onLook }: { look: Look; onLook: (part: Partial<Look>) => vo
   );
 }
 
-/** The theme: the pad, the presets a page at a time, and intensity; each pick to `onLook`, kept by the page's Save. */
+/** The theme: the pad, the presets a page at a time, and intensity; each pick to `onLook`. */
 export function ThemePanel({ look, onLook }: { look: Look; onLook: (part: Partial<Look>) => void }) {
   const [page, setPage] = useState(look.depth && look.hue == null ? 1 : 0);
   const preset = look.hue == null ? spaceTint(look) : null;
