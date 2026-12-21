@@ -18,7 +18,7 @@ import { onHome } from "./links";
 import { browserPage, closeBrowserPage, openPage, useBrowserPage } from "./pages";
 import { type Peek, peek, peekHost } from "./peek";
 import { movePeek } from "./peek-motion";
-import { pickOff } from "./pick";
+import { pickEsc, pickOff } from "./pick";
 import { allProfiles, loadProfiles, pickSiteProfile, resolveProfile, useSite } from "./profiles";
 import { prAccessOf, usePrAccess } from "./pr-access";
 import { BrowserTab } from "./tab";
@@ -135,12 +135,12 @@ function tabRound(root: HTMLElement, back: boolean): void {
   stops.at(at < 0 ? (back ? -1 : 0) : (at + (back ? -1 : 1)) % stops.length)?.focus();
 }
 
-/** Esc ends what is on over the page first: finding, then picking, then Peek itself. */
+/** Esc ends what is on over the page first: finding, then a pick's open card, then picking, then Peek itself. */
 function escape(id: string): void {
   if (findState(id).open) {
     closeFind(id);
     focusPage(id);
-  } else if (devOf(id).picking) pickOff(id);
+  } else if (devOf(id).picking) (pickEsc.get(id) ?? pickOff)(id);
   else close();
 }
 

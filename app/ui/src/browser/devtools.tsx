@@ -61,18 +61,19 @@ export function BrowserDevFrame({ id, active, children }: { id: string; active: 
     if (fits) changeDev(id, { deviceScale: device ? scale : 1 });
   }, [id, device, scale, fits]);
 
-  // The page area, as big as the device shows.
+  // The page area, as big as the device shows; one not in front keeps its size, as Peek's closing picture lies in it.
   useLayoutEffect(() => {
     const area = stage.current?.querySelector<HTMLElement>('[data-slot="browser-page"]');
     if (!area) return;
     if (device) {
+      if (!fits) return;
       area.dataset.width = String(Math.round(device.width * scale));
       area.dataset.height = String(Math.round(device.height * scale));
     } else {
       delete area.dataset.width;
       delete area.dataset.height;
     }
-  }, [device, scale]);
+  }, [device, scale, fits]);
 
   // DevTools' pane follows its place as the tab's page follows its area.
   const opened = useRef(false);

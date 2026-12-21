@@ -313,7 +313,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   const site = shownAddress(url, false);
   const resting = Boolean(url) && !focused && typed === null;
   // The New tab's empty field suggests the recent sites.
-  const suggestions = useAddressSuggestions(owner, id, focused ? (typed ?? (onNavigate ? "" : null)) : null, Boolean(onNavigate));
+  const suggestions = useAddressSuggestions(owner, id, focused ? (typed ?? (onNavigate ? "" : null)) : null, Boolean(onNavigate), peek ? (tab.profile ?? null) : undefined);
   const suggestionsOpen = focused && suggesting && (typed !== null || Boolean(onNavigate)) && suggestions.length > 0;
   const pick = (row: Suggestion) => {
     setHighlight(-1);

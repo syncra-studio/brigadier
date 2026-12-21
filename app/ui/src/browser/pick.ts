@@ -54,6 +54,9 @@ async function pickOn(id: string): Promise<void> {
   }
 }
 
+/** One Esc of Pick's in a tab: what is open in it goes first, then Pick. Peek takes every key itself, so it calls this. */
+export const pickEsc = new Map<string, (id: string) => void>();
+
 export function pickOff(id: string): void {
   if (!devOf(id).picking) return;
   changeDev(id, { picking: false, pickReady: false });

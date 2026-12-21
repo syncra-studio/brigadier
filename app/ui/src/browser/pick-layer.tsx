@@ -10,7 +10,7 @@ import { DesignCard, type DesignDraft } from "./pick-design";
 import { followLayout } from "./follow";
 import type { BrowserBounds } from "./layer";
 import { useBrowserPage } from "./pages";
-import { describe, failed, keepPick, pickOff, type Scroll, scrollOf, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
+import { describe, failed, keepPick, pickEsc, pickOff, type Scroll, scrollOf, type Spot, spotAt, takePick, type Taken, wheelOn } from "./pick";
 import { peek } from "./peek";
 import { type PagePick, pickNumber } from "../../../shared/chips";
 
@@ -183,19 +183,23 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   // Esc cancels an open draft first, then exits Pick mode (unless a menu/dialog is open above).
   useEffect(() => {
     if (!on) return;
+    const esc = () => {
+      if (!draft && !design) return pickOff(id);
+      setDraft(null);
+      setDesign(null);
+    };
+    pickEsc.set(id, esc);
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (document.querySelector("[role=menu], [role=dialog], [role=alertdialog], [data-slot=popover-content]")) return;
-      if (draft || design) {
-        event.preventDefault();
-        setDraft(null);
-        setDesign(null);
-      } else {
-        pickOff(id);
-      }
+      if (draft || design) event.preventDefault();
+      esc();
     };
     addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
+    return () => {
+      removeEventListener("keydown", onKey);
+      pickEsc.delete(id);
+    };
   }, [on, id, draft, design]);
 
   // The tab goes: Pick lets go of its page.
