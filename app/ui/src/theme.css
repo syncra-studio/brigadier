@@ -4308,8 +4308,9 @@
   --peek-right: attr(data-peek-right px, 0px);
   --peek-bottom: attr(data-peek-bottom px, 0px);
 }
-[data-slot="peek-backdrop"],
-[data-under-peek] {
+/* Only while the page shows: a dialog under a clip loses its own blur. */
+:root[data-peek-cut] [data-slot="peek-backdrop"],
+:root[data-peek-cut] [data-under-peek] {
   clip-path: polygon(
     evenodd,
     0 0,
@@ -4328,6 +4329,16 @@
   position: fixed;
   inset: 0;
   z-index: var(--z-index-popup);
+}
+[data-slot="peek-bar"] button {
+  @media (prefers-reduced-motion: no-preference) {
+    &:hover:not(:disabled) {
+      translate: 0 -1px;
+    }
+    &:active:not(:disabled) {
+      scale: var(--scale-press-button);
+    }
+  }
 }
 #brigadier-hole-svg {
   position: fixed;

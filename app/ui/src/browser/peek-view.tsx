@@ -14,12 +14,13 @@ import { shownAddress, webAddress } from "./address";
 import { followLayout } from "./follow";
 import { showPage } from "./hole";
 import { browserKey, stepZoom } from "./keys";
-import { type BrowserBounds, focusPage, go, guestOf, placePage } from "./layer";
+import { type BrowserBounds, focusPage, go, guestOf, placePage, setPageAwake } from "./layer";
 import { onHome } from "./links";
 import { browserPage, closeBrowserPage, dismissBlocked, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
 import { PasskeyPrompt } from "./passkey-prompt";
 import { pageShows } from "./pause";
 import { type Peek, peek, peekHost } from "./peek";
+import { movePeek } from "./peek-motion";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { pinTab } from "./profiles";
 import { PrAccessBanner, prAccessOf } from "./pr-access";
@@ -36,6 +37,8 @@ const MAC = window.brigadier?.platform === "darwin";
 /** The longest address Rust keeps for a tab (tabs.rs's URL_MAX). */
 const URL_MAX = 8192;
 const ROOT = "brigadier-peek";
+/** How long closing waits for a fresh picture of the page (ms). */
+const SHOT_MS = 60;
 
 type Shell = Window["brigadierShell"] & { peekOpen(on: boolean): void; peekGuest(guest: number, on: boolean): void };
 
@@ -45,7 +48,14 @@ function addressOf(now: Peek): string {
   return /^https?:/i.test(url) && url.length <= URL_MAX ? url : now.url;
 }
 
-const close = () => peek.set(null);
+/** Peek goes back to where it opened from, then is gone. */
+function close(): void {
+  const now = peek.get();
+  if (now && !now.closing) peek.set({ ...now, closing: true });
+}
+
+/** Peek is gone at once, letting go of its page. */
+const drop = () => flushSync(() => peek.set(null));
 
 function step(by: 1 | -1): void {
   const now = peek.get();
@@ -76,7 +86,7 @@ function toTab(): void {
   if (!now.profile) void pinTab(owner, id).catch(() => {});
   closeSheets();
   // Peek lets go of the page before its tab places it.
-  flushSync(close);
+  drop();
 }
 
 function act(id: string, action: string): void {
@@ -108,7 +118,9 @@ function tabRound(root: HTMLElement, back: boolean): void {
 window.addEventListener("keydown", (event) => {
   const now = peek.get();
   const root = document.getElementById(ROOT);
-  if (!now || !root || covered(root, event.target as Node | null)) return;
+  if (!now || !root) return;
+  // On its way out, only a second Esc is kept from the app.
+  if (now.closing ? !matches(event, "peek-close") : covered(root, event.target as Node | null)) return;
   event.stopImmediatePropagation();
   const { id } = now;
   const key = browserKey(event, MAC);
@@ -165,16 +177,35 @@ export function PeekHost() {
 }
 
 function PeekCard({ now }: { now: Peek }) {
-  const { id, owner, among, at } = now;
+  const { id, owner, among, at, origin } = now;
+  const closing = now.closing === true;
   const page = useBrowserPage(id);
   const ready = page?.ready === true;
   const root = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const address = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   /** Why the page couldn't be made; null while it can. */
   const [broken, setBroken] = useState<string | null>(null);
   const opened = useRef("");
+  /** Its way in is over. */
+  const [settled, setSettled] = useState(false);
+  /** Its way out has begun: the page is hidden, its picture in its place. */
+  const [leaving, setLeaving] = useState(false);
+  /** The page itself shows only while the card is still. */
+  const live = ready && settled && !leaving;
+  const shot = useRef<string | null>(null);
+  const [picture, setPicture] = useState<string | null>(null);
+  const image = useRef<HTMLImageElement>(null);
+
+  const shoot = async () => {
+    const { x, y, width, height } = area.current!.getBoundingClientRect();
+    const png = await window.brigadierShell?.captureRect?.({ x, y, width, height }).catch(() => null);
+    if (png) shot.current = png;
+  };
 
   const open = () => {
     const box = area.current!.getBoundingClientRect();
@@ -182,20 +213,28 @@ function PeekCard({ now }: { now: Peek }) {
     setBroken(null);
     openPage(owner, id, now.url, { x: box.left, y: box.top, width: box.width, height: box.height }, false, now.profile).catch((error: unknown) => setBroken(errorText(error)));
   };
-  // Stepped to another link while the page is still being made: it goes there once it is.
-  useEffect(() => {
+  // Stepped to another link while the page is still being made: it goes there once it is. Measured before the card moves.
+  useLayoutEffect(() => {
     if (opened.current !== now.url && (!opened.current || ready || broken !== null)) open();
   }, [now.url, ready, broken]);
   // After the effects below have let the page go: its tab keeps it, if it became one.
   useEffect(() => () => void (tabOpenAnywhere(id) || closeBrowserPage(id)), [id]);
 
+  useLayoutEffect(() => {
+    (window.brigadierShell as Shell).peekOpen(true);
+    document.documentElement.toggleAttribute("data-peek", true);
+    return () => {
+      (window.brigadierShell as Shell).peekOpen(false);
+      document.documentElement.toggleAttribute("data-peek", false);
+    };
+  }, []);
+
   // The dialogs it lies over stay as they are, out of reach, and cut where its page shows; the keyboard stays in it.
   useLayoutEffect(() => {
+    if (leaving) return;
     const had = document.activeElement;
     const under = [...document.querySelectorAll<HTMLElement>("body > [data-base-ui-portal]")].filter((each) => each !== root.current && !each.inert);
     card.current!.focus();
-    (window.brigadierShell as Shell).peekOpen(true);
-    document.documentElement.toggleAttribute("data-peek", true);
     for (const each of under) {
       each.inert = true;
       each.toggleAttribute("data-above-page", true);
@@ -207,8 +246,6 @@ function PeekCard({ now }: { now: Peek }) {
     document.addEventListener("focusin", hold, true);
     return () => {
       document.removeEventListener("focusin", hold, true);
-      (window.brigadierShell as Shell).peekOpen(false);
-      document.documentElement.toggleAttribute("data-peek", false);
       for (const each of under) {
         each.inert = false;
         each.toggleAttribute("data-above-page", false);
@@ -216,13 +253,20 @@ function PeekCard({ now }: { now: Peek }) {
       }
       if (had instanceof HTMLElement && had.isConnected) had.focus();
     };
-  }, []);
+  }, [leaving]);
+
+  // Ready while the card still opens, the page goes on painting, so it's there as it shows.
+  useLayoutEffect(() => {
+    if (!ready || settled) return;
+    setPageAwake(id, true);
+    return () => setPageAwake(id, false);
+  }, [id, ready, settled]);
 
   // The page over its area, as a tab's (tab.tsx), and its edges for the theme to cut.
   useLayoutEffect(() => {
     const element = area.current;
     const view = document.querySelector<HTMLElement>(`webview[data-tab="${CSS.escape(id)}"]`);
-    if (!ready || !element || !view) return;
+    if (!live || !element || !view) return;
     const guest = guestOf(id);
     const edges = document.documentElement.dataset;
     let placed = "";
@@ -230,6 +274,7 @@ function PeekCard({ now }: { now: Peek }) {
       const key = JSON.stringify(bounds);
       if (key === placed) return;
       placed = key;
+      document.documentElement.toggleAttribute("data-peek-cut", bounds !== null);
       edges.peekLeft = String(bounds?.x ?? 0);
       edges.peekTop = String(bounds?.y ?? 0);
       edges.peekRight = String(bounds ? bounds.x + bounds.width : 0);
@@ -254,15 +299,51 @@ function PeekCard({ now }: { now: Peek }) {
       view.removeEventListener("close", close);
       (window.brigadierShell as Shell).peekGuest(guest, false);
     };
-  }, [id, ready]);
+  }, [id, live]);
+
+  // A big page's picture can take longer than closing waits, so one is kept from its load, and from the pointer leaving it.
+  useEffect(() => {
+    if (!live) return;
+    if (page?.loading) shot.current = null;
+    else void shoot();
+  }, [live, page?.loading]);
+
+  useLayoutEffect(() => {
+    if (!closing) return;
+    void (async () => {
+      if (live) {
+        await Promise.race([shoot(), new Promise((resolve) => setTimeout(resolve, SHOT_MS))]);
+        flushSync(() => setPicture(shot.current));
+        await image.current?.decode().catch(() => {});
+      }
+      setLeaving(true);
+    })();
+  }, [closing]);
+
+  // After the page's effect above, so the page is out of sight as the card starts back.
+  useLayoutEffect(() => {
+    const parts = { frame: frame.current!, card: card.current!, bar: bar.current!, backdrop: backdrop.current! };
+    movePeek(parts, origin, !leaving, () => {
+      if (!leaving) setSettled(true);
+      else if (peek.get()?.id === id) peek.set(null);
+    });
+  }, [leaving]);
 
   const url = page?.url || now.url;
   return (
-    <div ref={root} id={ROOT} data-base-ui-portal="" className="pointer-events-none fixed inset-0 z-popup flex justify-center px-14 pt-titlebar pb-8">
+    <div
+      ref={root}
+      id={ROOT}
+      data-base-ui-portal=""
+      inert={closing}
+      onPointerEnter={() => void (live && shoot())}
+      className="pointer-events-none fixed inset-0 z-popup flex justify-center pt-titlebar pb-8"
+    >
       <div
+        ref={backdrop}
         aria-hidden
         data-slot="peek-backdrop"
-        className="pointer-events-auto absolute inset-0 bg-dialog-backdrop backdrop-motion starting:opacity-0"
+        className="pointer-events-auto absolute inset-0 bg-dialog-backdrop backdrop-motion"
         onClick={(event) => {
           // The card's edge is see-through to clicks, as its page is. A second click of a double click opened Peek, it isn't one outside.
           const { left, right, top, bottom } = card.current!.getBoundingClientRect();
@@ -270,9 +351,9 @@ function PeekCard({ now }: { now: Peek }) {
           if (!inside && event.detail < 2) close();
         }}
       />
-      <div className="relative h-full w-full max-w-7xl transition-opacity duration-150 starting:opacity-0">
+      <div ref={frame} className="relative h-full w-4/5 max-w-7xl">
         {/* Its border covers the page's square corners. */}
-        <div ref={card} role="dialog" aria-modal aria-label="Peek" data-above-page tabIndex={-1} className="flex h-full w-full flex-col overflow-hidden rounded-overlay border-6 border-popover shadow-overlay outline-none">
+        <div ref={card} role="dialog" aria-modal aria-label="Peek" data-above-page tabIndex={-1} className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-overlay border-6 border-popover shadow-overlay outline-none">
           <div className="pointer-events-auto flex h-panel-header shrink-0 items-center gap-1.5 bg-popover px-2">
             <NavigationCapsule disabled={!ready} canGoBack={page?.canGoBack === true} canGoForward={page?.canGoForward === true} loading={page?.loading === true} onAct={(action) => act(id, action)} />
             <div ref={address} title={url} className="group/address flex h-control-md min-w-0 flex-1 items-center gap-1.5 text-sm">
@@ -280,8 +361,8 @@ function PeekCard({ now }: { now: Peek }) {
               <span className="shrink-0">{shownAddress(url, false)}</span>
               <span className="min-w-0 truncate text-muted-foreground">{page?.title}</span>
             </div>
-            <PermissionPrompt id={id} asking={page?.asking} anchor={address} />
-            <OsRefusedNotice id={id} refused={page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
+            <PermissionPrompt id={id} asking={live ? page?.asking : null} anchor={address} />
+            <OsRefusedNotice id={id} refused={live && page?.osRefused?.origin === originOf(url) ? page.osRefused : null} anchor={address} />
           </div>
           {page?.crashed && (
             <div className="pointer-events-auto bg-popover">
@@ -297,11 +378,13 @@ function PeekCard({ now }: { now: Peek }) {
               </Banner>
             </div>
           )}
-          <PrAccessBanner id={id} owner={owner} account={now.account} peek onBeforeImport={close} />
+          <PrAccessBanner id={id} owner={owner} account={now.account} peek onBeforeImport={drop} />
           <div ref={area} className="relative min-h-0 flex-1">
-            {!ready && (
+            {(!live || picture) && (
               <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">
-                {broken === null ? (
+                {picture ? (
+                  <img ref={image} src={`data:image/png;base64,${picture}`} alt="" className="absolute inset-0 size-full max-w-none" />
+                ) : leaving && ready ? null : broken === null ? (
                   <Spinner role="status" aria-label="Opening the page" className="size-icon-lg animate-spin text-muted-foreground" />
                 ) : (
                   <>
@@ -312,10 +395,10 @@ function PeekCard({ now }: { now: Peek }) {
               </div>
             )}
           </div>
-          {ready && <SavePrompt tab={id} anchor={area} />}
-          {ready && <PasskeyPrompt tab={id} anchor={area} />}
+          {live && <SavePrompt tab={id} anchor={area} />}
+          {live && <PasskeyPrompt tab={id} anchor={area} />}
         </div>
-        <div role="toolbar" aria-label="Peek" aria-orientation="vertical" className="pointer-events-auto absolute start-full top-0 ms-2 flex flex-col gap-1 rounded-capsule p-1 glass">
+        <div ref={bar} role="toolbar" aria-label="Peek" aria-orientation="vertical" data-slot="peek-bar" className="pointer-events-auto absolute start-full top-0 z-0 ms-2 flex flex-col gap-1 rounded-capsule p-1 glass">
           <TooltipIconButton tooltip="Close" shortcut={keysOf("peek-close")[0]} side="left" size="icon-md" onClick={close}>
             <X />
           </TooltipIconButton>
