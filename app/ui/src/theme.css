@@ -2032,8 +2032,9 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The fold's own spring moves the room, tabs and pane: they don't ease meanwhile. */
-[data-paging] :is(.sidebar-room, .titlebar-clear) {
+/* The fold's own spring and sidebar resize move the room, tabs and nav: they don't ease meanwhile. */
+[data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav),
+[data-slot="sidebar-wrapper"]:has([data-resizing]) :is(.titlebar-nav, .session-tab-bar[data-slot]) {
   transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
@@ -2646,12 +2647,23 @@
   --spacing-toggle-start: var(--spacing-window-inset);
 }
 
-/* Back, Forward and the sidebar toggle right after the traffic lights on the titlebar's middle line, Search after them while it's hidden [D34 D265 D297]. */
+/* Sidebar toggle after the traffic lights, Back and Forward flushed to the sidebar's end (and docked beside the toggle
+   with Search after them while hidden) [D34 D265 D297]. */
 @utility titlebar-nav {
   /* Back and Forward dim further than other disabled buttons while there's nowhere to go (the old app's). */
   --opacity-disabled: var(--opacity-titlebar-nowhere);
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
+  width: calc(
+    (var(--sidebar-open-width) - var(--spacing) * 4 - var(--spacing-toggle-start)) * (1 - var(--sidebar-fold)) +
+      (var(--spacing) * 33.5) * var(--sidebar-fold)
+  );
+  transition:
+    width var(--duration-fold) var(--ease-sidebar),
+    inset-inline-start var(--duration-fold) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 /* Swiping Back and Forward's arrow [D3110]: a round of the menus' glass, halfway down the chat's edge. It comes in from past
    the edge (cut there) as --swipe goes 0 to 1, to rest 14 in, following the fingers with no easing; pulled past 1 it gives

@@ -330,19 +330,19 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
         </div>,
         document.body,
       )}
-      <div className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
+      <div className="titlebar-nav app-drag fixed z-20 flex items-center gap-0.5">
         <TitlebarTips>
           {/* Its name says what a click does; aria-expanded would draw an open fill. */}
-          <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" onClick={toggleSidebar}>
+          <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" className="app-no-drag" onClick={toggleSidebar}>
             {open ? <Sidebar /> : <SidebarFloatingLeft />}
           </TooltipIconButton>
-          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} disabled={up === null} onClick={() => step(-1)}>
+          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={up === null} onClick={() => step(-1)}>
             <ArrowLeft />
           </TooltipIconButton>
-          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} disabled={forward === null} onClick={() => step(1)}>
+          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={forward === null} onClick={() => step(1)}>
             <ArrowRight />
           </TooltipIconButton>
-          <span inert={open} className="titlebar-search flex shrink-0">
+          <span inert={open} className="titlebar-search app-no-drag flex shrink-0">
             <TooltipIconButton look="strip" tooltip="Search" shortcut={keysOf("search")[0]} onClick={openSearch}>
               <MagnifyingGlassSearch />
             </TooltipIconButton>
