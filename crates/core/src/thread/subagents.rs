@@ -7,16 +7,18 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 impl Thread {
-    /// A turn's end: its work folds now, or, while in-process CLI subagents it started run on, it
-    /// stays one open block. Independent background workers live in their own sessions, so the
-    /// lead's block settles cleanly; a subagent still running stays out of the fold till it ends.
+    /// A turn's end: its work folds now, or, with no reply yet while in-process CLI subagents it
+    /// started run on, it stays one open block. After a reply it folds at once. Independent
+    /// background workers live in their own sessions, so the lead's block settles cleanly; a
+    /// subagent still running stays shown, out of the fold.
     pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
         if status != "done" && !o.cut() {
             self.end_turn_children(&o.id, o.at, status, ts);
         }
         let helpers = self.helpers(&o.id);
         // A summary turn is never held.
-        if helpers > 0 && self.turns[o.at]["summary"] != true {
+        let waits = o.cut() || !o.replied();
+        if helpers > 0 && waits && self.turns[o.at]["summary"] != true {
             self.turns[o.at]["helpers"] = helpers.into();
             self.turns[o.at]["held"] = true.into();
             self.ended = Some(o.clone());
@@ -81,30 +83,6 @@ impl Thread {
     /// now, as another turn runs, folds it at once.
     pub(super) fn helper_ended(&mut self, row: usize, ts: u64) {
         let turn = self.items[row]["turnId"].as_str().unwrap_or("").to_string();
-        let n = row as u64 + 1;
-        // Ended, it folds with the work around it.
-        if let Some(i) = self.work.iter().position(|w| w["turnId"] == turn.as_str()) {
-            let w = &mut self.work[i];
-            let folds = w["folds"].as_array_mut().into_iter().flatten();
-            let mut lists: Vec<&mut Vec<Value>> =
-                (folds.filter_map(|f| f["kept"].as_array_mut())).collect();
-            let before: usize = lists.iter().map(|k| k.len()).sum();
-            lists
-                .iter_mut()
-                .for_each(|k| k.retain(|v| v.as_u64() != Some(n)));
-            let after: usize = lists.iter().map(|k| k.len()).sum();
-            if let Some(kept) = w["kept"].as_array_mut() {
-                kept.retain(|v| v.as_u64() != Some(n));
-            }
-            // One still running when its block settled sat outside its folds: the nearest takes it.
-            let shows = |g: &u64| {
-                let r = &self.items[*g as usize - 1];
-                r["hidden"] != true && r["turnId"] == turn.as_str()
-            };
-            if take_in(&mut self.work[i], n, shows) || after != before {
-                self.sent_work = self.sent_work.min(i);
-            }
-        }
         self.count_helpers(&turn);
         self.held_left(&turn, ts);
     }

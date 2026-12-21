@@ -16,8 +16,8 @@ fn steer(r: &Value) -> bool {
 }
 
 /// A row above the turn's work that opens it: its message and the lines about the model or limit
-/// it runs on. A worker's result is the first step of its wake turn's work [D151], never above it.
-pub(super) fn opening(r: &Value) -> bool {
+/// it runs on.
+fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
         "line" => matches!(
@@ -27,6 +27,15 @@ pub(super) fn opening(r: &Value) -> bool {
         "switch" | "forked" => true,
         "notice" => r["reason"] == "untrusted",
         _ => false,
+    }
+}
+
+impl Open {
+    /// A row its work goes under: an opening one, or a worker's result pinned above it.
+    pub(super) fn above(&self, r: &Value) -> bool {
+        r["hidden"] == true
+            || opening(r)
+            || kind(r) == "team" && r["n"].as_u64().is_some_and(|n| self.kept.contains(&n))
     }
 }
 
@@ -139,7 +148,7 @@ impl Thread {
         let quiet = self.quieten(o, &rows);
         let items = &self.items;
         let start = (rows.iter())
-            .position(|&at| items[at]["hidden"] != true && !opening(&items[at]))
+            .position(|&at| !o.above(&items[at]))
             .unwrap_or(rows.len());
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];
@@ -165,18 +174,19 @@ impl Thread {
         let n = |i: usize| body[i] as u64 + 1;
         let shown = |i: &usize| kept[*i] && vis[*i];
         let kept_ns: Vec<u64> = (0..body.len()).filter(shown).map(n).collect();
-        // Its live "Working for" sits under its opening rows, at its first step or thought.
         let work = |i: usize| {
             let r = row(i);
             vis[i] && !kept[i] && (kind(r) != "message" && real(r) || r["commentary"] == true)
         };
         let live = end.is_none() && !quiet;
-        let first = (0..body.len())
-            .find(|&i| work(i) || vis[i] && matches!(kind(row(i)), "reasoning" | "group"))
-            .filter(|_| live);
+        // Its header sits over its first row, whatever that is, so none comes late or moves.
+        let first = (!body.is_empty()).then(|| body[0] as u64 + 1);
         let fields = [
             ("kept", Some(json!(kept_ns))),
-            ("workStart", end.is_none().then(|| json!(first.map(n)))),
+            (
+                "workStart",
+                end.is_none().then(|| json!(first.filter(|_| live))),
+            ),
             (
                 "liveFoldable",
                 end.is_none()
@@ -197,7 +207,7 @@ impl Thread {
         if let Some((status, ended)) = settled {
             let free: Vec<usize> = (0..body.len()).filter(|&i| vis[i] && !kept[i]).collect();
             if free.iter().any(|&i| real(row(i))) {
-                let (a, b) = (free[0], free[free.len() - 1]);
+                let (a, b) = (0, free[free.len() - 1]);
                 let wait = waited(&o.waits, began, ended);
                 let denied = (0..body.len())
                     .filter(|&i| kind(row(i)) == "approval" && row(i)["decision"] == "denied")

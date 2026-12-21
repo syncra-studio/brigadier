@@ -16,6 +16,11 @@ pub(super) struct Answers {
 }
 
 impl Open {
+    /// It left something for the user to read, a wall nothing above changes after.
+    pub(super) fn replied(&self) -> bool {
+        self.spoke || self.answer.is_some()
+    }
+
     /// Its running turn ended: its last reply answers the user's messages it took, when it ended
     /// well. A cut one's are its carry-on's to answer.
     pub(super) fn answered(&mut self, done: bool) {
@@ -48,10 +53,11 @@ impl Thread {
         if let Some(o) = self.open.as_mut().filter(|_| user) {
             o.answers.asked.get_or_insert(n);
             o.answers.followed |= row["cid"] != o.id.as_str();
-            o.woken = false;
         }
+        // A running turn's last words are its answer, known once it ends (`Open::answer`).
         let spoke = matches!(row["kind"].as_str(), Some("question" | "board"))
-            || (row["kind"] == "message"
+            || (self.open.is_none()
+                && row["kind"] == "message"
                 && row["role"] == "assistant"
                 && row["commentary"] != true);
         if spoke {
