@@ -2,7 +2,7 @@
 
 use super::super::{Done, Event, Tool, change, counts, s, shell_step, unwrap_shell};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{cell::RefCell, collections::BTreeMap};
 
 /// Tokens a request read: what's in the window as it was sent.
 fn read(u: &Value) -> u64 {
@@ -57,9 +57,12 @@ pub fn records(v: &Value) -> Vec<Event> {
     }
 }
 
-/// Calls being written, by session and block: the `tool_use` block and its input so far.
+/// Calls being written, by session and block: the `tool_use` block and its input so far. Each
+/// reader is one thread's loop, so two reading the same chat at once never mix their calls.
 type Calls = BTreeMap<(String, u64), (Value, String)>;
-static CALLS: Mutex<Calls> = Mutex::new(BTreeMap::new());
+thread_local! {
+    static CALLS: RefCell<Calls> = const { RefCell::new(BTreeMap::new()) };
+}
 /// What a call's input names it by, as `tool_start` reads them.
 const NAMES: [&str; 9] = [
     "file_path",
@@ -82,7 +85,10 @@ pub fn streamed(v: &Value) -> Vec<Event> {
         s(v, &["session_id"]).to_string(),
         e["index"].as_u64().unwrap_or(0),
     );
-    let mut calls = CALLS.lock().unwrap_or_else(|p| p.into_inner());
+    CALLS.with_borrow_mut(|calls| call(e, at, calls))
+}
+
+fn call(e: &Value, at: (String, u64), calls: &mut Calls) -> Vec<Event> {
     let block = &e["content_block"];
     match (s(e, &["type"]), s(e, &["delta", "type"])) {
         (_, "text_delta") => vec![Event::TextDelta(s(e, &["delta", "text"]).into())],
