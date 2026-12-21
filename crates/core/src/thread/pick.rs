@@ -191,6 +191,46 @@ impl Thread {
         }
     }
 
+    /// A worker's or peer's row that comes between turns, under a pick's line, is in no turn either,
+    /// or the turn above is split and a stopped one draws its header twice.
+    pub(super) fn under_pick(&self, row: &Value) -> bool {
+        matches!(
+            s(row, &["kind"]),
+            "team" | "team_step" | "team_still" | "peer"
+        ) && self.open.is_none()
+            && (self.items.iter().next_back()).is_some_and(|last| last["turnId"] == "")
+    }
+
+    /// A rebirth's divider: done once the fresh conversation names itself, failed if its turn ends first [D88, D112].
+    pub(super) fn reborn_shown(&mut self, item: &Value, kind: &str) {
+        match kind {
+            "resume_id" => self.reborn_ended("done"),
+            "turn_end" | "exited" | "stopped" | "failed" => self.reborn_ended("failed"),
+            "note" if matches!(s(item, &["event"]), "interrupted" | "spawn_failed") => {
+                self.reborn_ended("failed");
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn reborn_ended(&mut self, progress: &str) {
+        if let Some(at) = self.reborn.take() {
+            self.items[at]["progress"] = progress.into();
+            self.changed_items.insert(at);
+        }
+    }
+
+    /// The host went before a cut carried on: its divider stops running, till a rebirth runs it again.
+    pub(super) fn cut_lost(&mut self) {
+        if let Some(at) = self
+            .cutting
+            .filter(|&at| self.items[at]["progress"] == "running")
+        {
+            self.items[at]["progress"] = "failed".into();
+            self.changed_items.insert(at);
+        }
+    }
+
     /// A switch is done once the new model draws a row: not its reasoning alone, nor a CLI ack [D241, D245].
     pub(super) fn switch_shown(&mut self, kind: &str) {
         // The hand-off's summary turn is the old agent's, still part of the switch [D229].

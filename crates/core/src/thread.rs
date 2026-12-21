@@ -234,24 +234,7 @@ impl Thread {
             && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
-        // A rebirth's divider: done once the fresh conversation names itself, failed if its turn ends first [D88, D112].
-        if let Some(at) = self.reborn {
-            let done = match kind {
-                "resume_id" => Some("done"),
-                "turn_end" | "exited" | "stopped" | "failed" => Some("failed"),
-                "note"
-                    if matches!(item["event"].as_str(), Some("interrupted" | "spawn_failed")) =>
-                {
-                    Some("failed")
-                }
-                _ => None,
-            };
-            if let Some(progress) = done {
-                self.reborn = None;
-                self.items[at]["progress"] = progress.into();
-                self.changed_items.insert(at);
-            }
-        }
+        self.reborn_shown(item, kind);
         self.switch_shown(kind);
         // Streamed text never changes a turn's shape, so it never projects it again.
         self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
@@ -348,6 +331,7 @@ impl Thread {
 
     /// Ends the open turn. Every outcome the status fold knows maps to one of the view's [D64].
     fn close_turn(&mut self, outcome: &str, ts: u64) {
+        self.reborn_ended("failed");
         self.said(&Value::Null, "", ts);
         // A thought whose whole text never came ends as written.
         if let Some(at) = self.thinking.take().filter(|&at| at < self.items.len()) {
@@ -375,16 +359,18 @@ impl Thread {
             _ => "failed",
         };
         // A step the CLI never reported ending can't outlive its turn: it takes the turn's end, its
-        // own end time staying unreported. A subagent may, while the CLI's process lives on.
+        // own end time staying unreported. A subagent may, while the CLI's process lives on, and
+        // Brigadier's own cut, till its carry-on; a compaction cut short didn't take, whatever the end.
         let lives_on = adapters::get(&o.backend).is_some_and(|a| !a.per_turn());
         for at in o.from..self.items.len() {
             let row = &self.items[at];
             let kind = row["kind"].as_str().unwrap_or("");
+            let ends = if kind == "compaction" { "failed" } else { status };
             if row["progress"] == "running"
-                && kind != "compaction"
+                && self.cutting != Some(at)
                 && !(lives_on && kind == "childAgent")
             {
-                self.items[at]["progress"] = status.into();
+                self.items[at]["progress"] = ends.into();
                 self.step_changed(at);
                 self.children.retain(|_, &mut c| c != at);
             }
@@ -414,6 +400,7 @@ impl Thread {
         self.fold.interrupt(Value::Null, ts);
         self.interrupted_line();
         self.close_turn("interrupted", ts);
+        self.cut_lost();
         self.end_children("failed", ts);
         self.settle_held(true);
     }
@@ -465,7 +452,7 @@ impl Thread {
         row["id"] = id.unwrap_or_else(|| format!("i{n}")).into();
         let turn = self.turn_id().unwrap_or_default();
         self.first_rows.entry(turn.clone()).or_insert(at);
-        row["turnId"] = turn.into();
+        row["turnId"] = if self.under_pick(&row) { "".into() } else { turn.into() };
         row["n"] = n.into();
         if let Some(cid) = row["cid"].as_str().filter(|_| row["kind"] == "message") {
             self.cids.insert(cid.into());
