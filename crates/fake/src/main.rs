@@ -38,6 +38,8 @@ struct Agent {
     grants: HashSet<String>,
     /// The id of the input it is about to act on.
     took: Option<String>,
+    /// What was steered in under a step, said once that ends, as a CLI reads it then.
+    steered: Vec<String>,
 }
 
 /// The shell the fake's steps run in: /bin/sh, or on Windows Git's `sh` on PATH.
@@ -365,6 +367,7 @@ fn agent(args: &[String]) {
         answers: HashMap::new(),
         grants: HashSet::new(),
         took: None,
+        steered: vec![],
     };
     agent.backlog.extend(control::left(&agent.home, &agent.sid));
     control::hello(&agent.home, &agent.sid);
@@ -395,17 +398,8 @@ fn agent(args: &[String]) {
                 .join(", "),
             None => v["text"].as_str().unwrap_or("").to_string(),
         };
-        // The images a message carried, named back, so a demo sees them arrive [D2008].
-        let before = std::mem::take(&mut before);
-        let images: Vec<&str> = (v["images"].as_array().into_iter().flatten())
-            .chain(&before)
-            .filter_map(|p| p.as_str()?.rsplit('/').next())
-            .collect();
-        let text = if images.is_empty() {
-            text
-        } else {
-            format!("{text}\n[sees images: {}]", images.join(", "))
-        };
+        before.extend(v["images"].as_array().into_iter().flatten().cloned());
+        let text = control::sees(text, &std::mem::take(&mut before));
         if !text.trim().is_empty() || (agent.waiting && v["answer"]["answers"].is_array()) {
             agent.took = v["id"].as_str().map(String::from);
             agent.handle(&text);

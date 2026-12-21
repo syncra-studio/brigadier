@@ -5,7 +5,7 @@
 use super::typing::finder;
 #[cfg(windows)]
 use super::window::roles;
-use super::{Sess, call, refuse};
+use super::{Sess, call, lane, refuse};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::fs;
@@ -136,10 +136,19 @@ pub(super) fn screenshot(
     let shot = json!({"pid": s.pid, "window_id": s.window, "session": me, "include_accessibility_tree": false, "include_screenshot": true, "screenshot_out_file": file, "max_dimension": 1280});
     #[cfg(not(windows))]
     let shot = json!({"pid": s.pid, "window_id": s.window, "session": me, "include_accessibility_tree": false, "include_screenshot": true, "screenshot_out_file": file, "screenshot_format": "jpeg", "max_dimension": 1280});
-    let found = call(data, "get_window_state", shot, here)?;
-    if found["screenshot_file_path"].is_null() {
-        return Err(not_captured(&found));
-    }
+    let away = hidden(data, s, here);
+    let page = (away.as_ref()).and_then(|_| page(data, me, s, &file, here));
+    let live = page.is_some();
+    let found = match page {
+        Some(got) => got,
+        None => {
+            let found = call(data, "get_window_state", shot, here)?;
+            if found["screenshot_file_path"].is_null() {
+                return Err(not_captured(&found));
+            }
+            found
+        }
+    };
     let full = (
         found["screenshot_width"].as_u64(),
         found["screenshot_height"].as_u64(),
@@ -148,6 +157,7 @@ pub(super) fn screenshot(
         (Some(w), Some(h)) => format!(" ({w}×{h})"),
         _ => String::new(),
     };
+    let only = " It's the page alone, drawn now, as the window is out of sight: act by a control's name or number, not `--at`.";
     let Some(r) = region else {
         #[cfg(windows)]
         {
@@ -163,14 +173,15 @@ pub(super) fn screenshot(
                 Some((s.window, bounds, size))
             })();
         }
-        let fresh = fresh(data, s, &file, here);
+        let fresh = fresh(s, &file, away, live);
         // A popover or panel over it is a window of its own, and in a picture of its own.
         #[cfg(not(windows))]
         let fresh = fresh + &super::over::shots(data, s, &file, here);
-        return Ok(format!(
-            "Saved: {}{size}. `click --at X,Y` clicks a point of it.{fresh}",
-            file.display()
-        ));
+        let at = match live {
+            true => only,
+            false => " `click --at X,Y` clicks a point of it.",
+        };
+        return Ok(format!("Saved: {}{size}.{at}{fresh}", file.display()));
     };
     #[cfg(windows)]
     {
@@ -234,11 +245,42 @@ pub(super) fn screenshot(
         return Err(refuse("Couldn't cut that region."));
     }
     // The hash is of the part saved, so two regions of one picture never read as the same.
-    let fresh = fresh(data, s, &file, here);
+    let fresh = fresh(s, &file, away, live);
+    let at = match live {
+        true => only.into(),
+        false => {
+            format!(" `click --at X,Y` takes the whole picture's pixels: add {x},{y}.")
+        }
+    };
     Ok(format!(
-        "Saved: {} ({w}×{h}), the part at {x},{y} of the window's picture{size}. `click --at X,Y` takes the whole picture's pixels: add {x},{y}.{fresh}",
+        "Saved: {} ({w}×{h}), the part at {x},{y} of the window's picture{size}.{at}{fresh}",
         file.display()
     ))
+}
+
+/// The page's own frame in `file`, when the last read is the page's: Chromium draws one when asked,
+/// also under a covered window, whose picture is stale. None: take the window's after all.
+fn page(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    file: &Path,
+    here: &dyn Fn() -> bool,
+) -> Option<Value> {
+    let p = s.page.as_ref().filter(|p| p.window == s.window)?;
+    // A page held by a JavaScript dialog draws nothing until it's answered.
+    if !lane::paged(s) || p.seen.as_ref().is_some_and(|seen| seen.alert) {
+        return None;
+    }
+    let kind = if cfg!(windows) { "png" } else { "jpeg" };
+    let args = lane::on(
+        s,
+        json!({"include_snapshot": false, "include_screenshot": true, "screenshot_format": kind, "max_image_dimension": 1280}),
+    );
+    let got = lane::browser(data, me, s, "get_browser_state", args, here).ok()?;
+    let bytes = brigadier_frames::unbase64(got["_image"].as_str()?)?;
+    fs::write(file, bytes).ok()?;
+    Some(got)
 }
 
 #[cfg(windows)]
@@ -282,7 +324,8 @@ fn crop_png(file: &Path, region: [u64; 4]) -> bool {
 /// Whether a picture can be trusted: its hash against the last one's, and whether the window was
 /// on show. A covered or off-Space window keeps its last frame, or none: Chromium stops painting
 /// a covered window, so its web area comes back stale or blank while the tree is current [D2032].
-fn fresh(data: &Path, s: &mut Sess, file: &Path, here: &dyn Fn() -> bool) -> String {
+/// `away`: why it wasn't; `live`: the picture is the page's own frame, current all the same.
+fn fresh(s: &mut Sess, file: &Path, away: Option<String>, live: bool) -> String {
     use sha2::{Digest, Sha256};
     let hash: String = fs::read(file).map_or_else(
         |_| "unknown".into(),
@@ -297,7 +340,7 @@ fn fresh(data: &Path, s: &mut Sess, file: &Path, here: &dyn Fn() -> bool) -> Str
         .shot
         .as_ref()
         .is_some_and(|(w, h)| *w == s.window && *h == hash);
-    let changed = std::mem::take(&mut s.changed);
+    let changed = std::mem::take(&mut s.changed) && !live;
     s.shot = Some((s.window, hash.clone()));
     let mut out = format!(" Hash {hash}.");
     if same {
@@ -312,16 +355,11 @@ fn fresh(data: &Path, s: &mut Sess, file: &Path, here: &dyn Fn() -> bool) -> Str
             false => " Same picture as your last screenshot.",
         });
     }
-    #[cfg(not(windows))]
-    if let Some(why) = hidden(data, s, here) {
+    if let Some(why) = away.filter(|_| !live) {
+        #[cfg(windows)]
+        out.push_str(&format!(" {why} The picture may be stale or blank."));
+        #[cfg(not(windows))]
         out.push_str(&format!(" {why}: an app such as Chrome stops painting a window then, so this picture may be stale or blank. Your read is current."));
-    }
-    #[cfg(windows)]
-    {
-        let _ = (data, here);
-        if covered(s.window) {
-            out.push_str(" Another window covers this one. The picture may be stale or blank.");
-        }
     }
     out
 }
@@ -362,6 +400,11 @@ fn hidden(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Option<String> {
     })?;
     let by = over["app_name"].as_str().unwrap_or("another app");
     Some(format!("{}'s window is covered by {by}'s", s.app))
+}
+
+#[cfg(windows)]
+fn hidden(_: &Path, s: &Sess, _: &dyn Fn() -> bool) -> Option<String> {
+    covered(s.window).then(|| "Another window covers this one.".into())
 }
 
 #[cfg(windows)]

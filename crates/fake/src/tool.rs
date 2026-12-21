@@ -93,6 +93,7 @@ impl Agent {
         ledger(&format!("child_done {}", child.id()));
         self.note(&format!("finished {directive}"));
         emit(json!({"t": "tool_done", "id": id}));
+        self.say_steered();
         true
     }
 
