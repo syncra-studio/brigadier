@@ -5057,7 +5057,7 @@
   /* Its own width, whatever Chat layout says. */
   & .reading-full {
     --container-reading: var(--container-card-one-row);
-    & .max-w-reading {
+    & .max-w-reading:not([data-slot="composer"]) {
       box-sizing: content-box;
     }
   }

@@ -34,7 +34,7 @@ export function LatestReply({ id, row, source, working, waits }: { id: string; r
     return thread?.id === id && thread.after == null ? thread : null;
   };
   const reply = useSyncExternalStore(source.subscribe, () => {
-    const last = newest()?.items.findLast((item) => item.kind === "message");
+    const last = newest()?.items.findLast((item) => item.kind === "message" && !item.hidden);
     return last?.kind === "message" && last.role === "assistant" && !last.streaming ? last : null;
   });
   const turn = useSyncExternalStore(source.subscribe, () => {

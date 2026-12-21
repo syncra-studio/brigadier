@@ -11,12 +11,13 @@ import { ChatHost } from "../shell/tab-views";
 import { pickEl, setView, useBoard, useSession, useView, viewOf } from "./board";
 
 /** Goes one step back, the nearest first; false with nowhere left to go. `outside`: Escape wasn't pressed in the chat. */
-function stepBack(session: string, outside: boolean): boolean {
-  const { comment, draft, selection, reading, chat, tool } = viewOf(session);
+function stepBack(session: string, page: Element, outside: boolean): boolean {
+  const { comment, draft, selection, chat, tool } = viewOf(session);
   if (comment !== null || draft || (outside && selection.length > 0)) {
     setView(session, { comment: null, draft: null });
     if (outside) pickEl(session, null, "drop");
-  } else if (reading) setView(session, { reading: null });
+    // Only a reply on show: a newer one, a turn or the whole chat may have taken its place.
+  } else if (page.querySelector(".minichat-reply")) setView(session, { reading: null });
   else if (chat) setView(session, { chat: false });
   else if (tool !== "select") setView(session, { tool: "select" });
   else return false;
@@ -46,7 +47,7 @@ export function Minichat({ active }: { active: boolean }) {
       if (e.key !== "Escape" || e.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(OVERLAYS)) return;
       if ((target !== document.body && !page.contains(target)) || target.closest("[data-slot=action-card]")) return;
       const outside = !target.closest("[data-minichat]");
-      if ((outside && inField(target)) || !stepBack(session, outside)) return;
+      if ((outside && inField(target)) || !stepBack(session, page, outside)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
