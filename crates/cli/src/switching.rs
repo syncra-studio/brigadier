@@ -197,15 +197,7 @@ fn attempt(
         let mut v = load(data);
         // Skipped until its CLI, or its usage read, said it resets [D74].
         if why == "limited" && !left && !resuming {
-            let model = (f.models.get(b).cloned())
-                .or(spec.model.clone())
-                .unwrap_or_default();
-            let now = log::now_ms();
-            let until = (f.resets.filter(|&r| r > now))
-                .or_else(|| crate::usage::frees(data, b, &cur, &model, now))
-                .unwrap_or(now + SKIP_MS);
-            v["limited"][format!("{b}/{cur}")] = until.into();
-            v["limited_at"][format!("{b}/{cur}")] = now.into();
+            pick::mark(data, &mut v, &spec, &f, b, &cur);
             save(data, &v)?;
         }
         v
@@ -247,6 +239,10 @@ fn attempt(
         match crate::routing::next(data, id, &spec, &f, &skip, left)? {
             Ok((t, r)) => (target, ran, kind) = (Some(t), r, "job"),
             Err(hold) => {
+                // No reset said: its usage is asked first, and one it notes is a new look.
+                if hold.as_ref().is_some_and(|h| h["resets"].is_null()) {
+                    crate::accounts::reset::ask(data, id)?;
+                }
                 // Asked under the fence, so a message sent meanwhile is never held behind it.
                 let _fence = match fenced(data, &spec, id, &ping)? {
                     Ok(fence) => fence,
@@ -479,7 +475,9 @@ pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 /// setting or account change asks again about a session still at its limit [D51].
 pub fn switch_settings(data: &Path) -> Value {
     let mut v = load(data);
-    (v["limited"], v["limited_at"]) = (Value::Null, Value::Null);
+    for k in ["limited", "limited_at", "limited_models"] {
+        v[k] = Value::Null;
+    }
     v["routing"] = crate::routing::stamp(data).into();
     v
 }

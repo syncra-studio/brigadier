@@ -4,7 +4,7 @@
 mod next;
 pub(crate) use next::next;
 
-use super::place::{account_for, fell_back, place};
+use super::place::{account_for, fell_back, place, signed_out};
 use super::receipt::label;
 use super::rules::resolve_effort;
 use super::*;
@@ -289,6 +289,12 @@ pub(crate) fn resolve(
                         format!("The user didn't ask for {m}, so it ran on {job}.{next}").into();
                 }
                 return Ok(pick);
+            }
+            Err(_) if signed_out(data, adapter) => {
+                if model.is_some() {
+                    return Err(refuse(&accounts::no_account(adapter, "worker")));
+                }
+                by_why.push((shown.as_str().unwrap_or(id).into(), NO_LOGIN));
             }
             Err(at) => {
                 out.push(shown.as_str().unwrap_or(id).to_string());

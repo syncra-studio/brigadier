@@ -25,7 +25,8 @@ pub(crate) use start::{
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
 
 /// `accounts.json`: the extra accounts, whether agents
-/// switch, when each account last hit a limit, the account each agent's new sessions start on
+/// switch, when each account last hit a limit and the models it was for where not all
+/// (`limited_models`), the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
 /// when each removed account went (`removed`, by id) [C40], the last settle's note per agent
 /// (`notes`) [D221], and when each agent's computer login was removed (`logins_off`) [#1056].
@@ -39,7 +40,7 @@ pub(crate) fn load(data: &Path) -> Value {
     json!({"accounts": list("accounts"), "agents": v["agents"] == true,
         // Moving on to another agent took the other accounts first, as it still does [session-design-research D100].
         "move_accounts": v["move_accounts"] == true || v["agents"] == true,
-        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes"), "logins_off": map("logins_off")})
+        "limited": map("limited"), "limited_at": map("limited_at"), "limited_models": map("limited_models"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes"), "logins_off": map("logins_off")})
 }
 
 pub(crate) fn save(data: &Path, v: &Value) -> io::Result<()> {
@@ -416,7 +417,7 @@ fn take_away(
         .as_array_mut()
         .unwrap()
         .retain(|e| e["id"] != id);
-    for k in ["limited", "limited_at"] {
+    for k in ["limited", "limited_at", "limited_models"] {
         v[k].as_object_mut()
             .unwrap()
             .remove(&format!("{}/{id}", a.name()));
