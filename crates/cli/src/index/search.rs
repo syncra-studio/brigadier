@@ -14,9 +14,9 @@ pub(crate) const CLOSE: char = '\u{3}';
 
 /// Sessions whose text holds every word, each as a whole word or a word start [D72]: archived ones last, then the
 /// best match first [D197]. Each comes with its best message's snippet on one line, and where the words are in it
-/// as UTF-16 offsets, the way the UI counts [D196]. Its own read-only connection and a single statement, so no
-/// read transaction stays open.
-pub fn search(data: &Path, q: &str) -> io::Result<Vec<Value>> {
+/// as UTF-16 offsets, the way the UI counts [D196]. `live`: archived ones left out, so they take no live one's
+/// place. Its own read-only connection and a single statement, so no read transaction stays open.
+pub fn search(data: &Path, q: &str, live: bool) -> io::Result<Vec<Value>> {
     let terms = words(q);
     if terms.is_empty() {
         return Ok(vec![]);
@@ -30,9 +30,14 @@ pub fn search(data: &Path, q: &str) -> io::Result<Vec<Value>> {
     // the entire corpus on short prefix queries.
     let one = "SELECT id FROM text WHERE text MATCH ? AND src IN ('user', 'agent')";
     let every = vec![one; terms.len()].join(" INTERSECT ");
+    let live = if live {
+        "AND sessions.archived = 0"
+    } else {
+        ""
+    };
     let sql = format!(
         "SELECT text.id, snippet(text, 4, char(2), char(3), '…', 12) FROM text JOIN sessions ON sessions.id = text.id
-         WHERE text MATCH ? AND text.src IN ('user', 'agent') AND text.id IN ({every})
+         WHERE text MATCH ? AND text.src IN ('user', 'agent') AND text.id IN ({every}) {live}
          ORDER BY sessions.archived, text.rank LIMIT 400"
     );
     let any = format!("body : ({})", terms.join(" OR "));

@@ -2,7 +2,6 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { type KeyboardEvent as KeyPress, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { Badge } from "../components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { Kbd } from "../components/kbd";
@@ -23,45 +22,26 @@ import { useStored } from "../sidebar/sidebar";
 import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
 import { openPrInPeek } from "../sidebar/live-pulls-filter";
+import { keyNow } from "../shell/history";
+import { CHAT, HOME, selectTab, tabsSettled } from "../shell/tab-store";
 import { ADD_WORDS } from "../../../shared/projects";
 import { pastedPrUrl } from "../../../shared/prs";
 import type { Hit } from "../../../shared/rows";
 import { type Command, useCommands } from "./commands";
 import { closeSheets, openChat, openHome, usePlaces } from "./places";
+import { type Group, type Result, results, type Spans, steady } from "./results";
+import { ranKey, visit, visits } from "./visits";
 
 /** Rust's search over message text, best first [D72]; rejects with the reason. */
 type TextSearch = typeof searchText;
-/** ⌘K lists an archived row last, tagged [D197]. */
-type PaletteRow = SessionRow;
 
-const searchText = (q: string) => new Promise<Hit[]>((resolve, reject) => ask({ op: "search", q }, (frame) => (frame.ok ? resolve(frame.hits) : reject(frame.error))));
+/** Archived chats left out: Settings' Archived has a search of its own. */
+const searchText = (q: string) => new Promise<Hit[]>((resolve, reject) => ask({ op: "search", q, live: true }, (frame) => (frame.ok ? resolve(frame.hits) : reject(frame.error))));
 
-const MAX = 50;
 const SLOW_MS = 200;
-const WORD = /[\p{L}\p{N}\p{M}]+/gu;
-const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-/**
- * Where each typed word starts a word of `text`, as the index matches message text (case and accents aside, word
- * starts only) [D72]; null when one doesn't.
- */
-function wordStarts(text: string, query: string): [number, number][] | null {
-  const words = fold(query).match(WORD);
-  if (!words) return null;
-  const tokens = [...text.matchAll(WORD)];
-  const at: [number, number][] = [];
-  for (const word of words) {
-    const token = tokens.find((each) => fold(each[0]).startsWith(word));
-    if (!token) return null;
-    let end = 1;
-    while (fold(token[0].slice(0, end)).length < word.length) end++;
-    at.push([token.index, token.index + end]);
-  }
-  return at;
-}
 
 /** `text` with the parts at `at` in semibold. */
-function Marked({ text, at }: { text: string; at: [number, number][] }) {
+function Marked({ text, at = [] }: { text: string; at?: Spans | undefined }) {
   const parts: ReactNode[] = [];
   let from = 0;
   for (const [start, end] of at.toSorted((a, b) => a[0] - b[0])) {
@@ -72,93 +52,6 @@ function Marked({ text, at }: { text: string; at: [number, number][] }) {
   }
   parts.push(text.slice(from));
   return parts;
-}
-
-/** `rank`: how well its name matches, 0 the best (rankOf). */
-type Result =
-  | { kind: "project"; id: string; project: Project; at: [number, number][]; count: number; rank: number }
-  | { kind: "session"; id: string; row: PaletteRow; at?: [number, number][]; hit?: Hit; rank?: number }
-  | { kind: "command"; id: string; command: Command; at: [number, number][]; rank: number }
-  | { kind: "add"; id: string; candidate: Candidate };
-type Group = { value: "Projects" | "Recent chats" | "Chats" | "Commands" | "Go to" | "In messages" | typeof ADD_WORDS.notAdded; items: Result[] };
-
-/** A name typed in full, then one it starts, then one that holds its words, as Arc's bar and Raycast rank theirs. */
-const rankOf = (name: string, query: string) => {
-  const [whole, typed] = [fold(name), fold(query.trim())];
-  return whole === typed ? 0 : whole.startsWith(typed) ? 1 : 2;
-};
-const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
-/** Its group's first row, the one Enter opens; stable, so the groups keep their own order where they tie. */
-const bestOf = ({ items: [first] }: Group) => (first && "rank" in first && first.rank) || 0;
-
-const byLastSend = (a: { row: PaletteRow }, b: { row: PaletteRow }) => b.row.sent - a.row.sent;
-const archivedLast = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(Boolean(a.row.archived)) - Number(Boolean(b.row.archived));
-/** The owner's own chat: not a worker, reviewer or scheduled run; theirs rank above the others when typed. */
-const isOwn = (row: PaletteRow) => !row.worker && !row.schedule;
-const ownFirst = (a: { row: PaletteRow }, b: { row: PaletteRow }) => Number(!isOwn(a.row)) - Number(!isOwn(b.row));
-
-/** Empty, the commands listed: what's done most, and the chat in front's own. */
-const MAIN = new Set(["new-chat", "next-waiting", "archive", "rename", "new-schedule", "add-project"]);
-const RECENT = 5;
-
-/**
- * Empty: the owner's few recent chats, the pages and the main commands, as Raycast and Linear open theirs; ⇧⌘P (`only`)
- * every command and place [D3109]. Typed: projects, commands, places and sessions by name from memory at once, the
- * group with the best match first, the owner's own chats above workers and runs; sessions by message text come last as
- * Rust answers, so nothing above moves; archived ones last [D196, D197].
- */
-function results(rows: PaletteRow[], projects: Project[], all: Command[], query: string, hits: Hit[] | undefined, only: boolean): Group[] {
-  const found = all.flatMap((command) => {
-    if (!query.trim()) return command.typed ? [] : [{ kind: "command" as const, id: command.id, command, at: [], rank: 0 }];
-    // Its other words find it too, after those found by name; only the title's are marked.
-    const words = wordStarts(`${command.title} ${command.also ?? ""}`, query);
-    const at = words?.filter(([start]) => start < command.title.length);
-    return at ? [{ kind: "command" as const, id: command.id, command, at, rank: at.length < words!.length ? 3 : rankOf(command.title, query) }] : [];
-  }).toSorted(byRank);
-  const commands: Group = { value: "Commands", items: found.filter(({ command }) => !command.place) };
-  const places: Group = { value: "Go to", items: found.filter(({ command }) => command.place).slice(0, MAX) };
-  if (!query.trim()) {
-    if (only) return [commands, places].filter((group) => group.items.length > 0);
-    const recent = rows
-      .filter((row) => isOwn(row) && !row.archived && row.state !== "stopped" && !(row as { noteChat?: boolean }).noteChat)
-      .toSorted((a, b) => (b.updated ?? b.sent) - (a.updated ?? a.sent))
-      .slice(0, RECENT)
-      .map((row) => ({ kind: "session" as const, id: row.id, row }));
-    const pages = found.filter(({ command }) => command.place === "Page" || command.id === "settings:general");
-    const main = found.filter(({ command }) => !command.place && MAIN.has(command.id));
-    return [
-      { value: "Recent chats" as const, items: recent },
-      { value: "Go to" as const, items: pages },
-      { value: "Commands" as const, items: main },
-    ].filter((group) => group.items.length > 0);
-  }
-  const named = projects
-    .flatMap((project) => {
-      const at = wordStarts(project.name, query);
-      const count = rows.filter((row) => row.project === project.id && !row.archived).length;
-      return at ? [{ kind: "project" as const, id: project.id, project, at, count, rank: rankOf(project.name, query) }] : [];
-    })
-    .toSorted((a, b) => byRank(a, b) || a.project.name.localeCompare(b.project.name));
-  const titled = rows
-    .flatMap((row) => {
-      const at = wordStarts(row.title, query);
-      return at ? [{ kind: "session" as const, id: row.id, row, at, rank: rankOf(row.title, query) }] : [];
-    })
-    .toSorted((a, b) => archivedLast(a, b) || ownFirst(a, b) || byRank(a, b) || byLastSend(a, b));
-  const shown = new Set(titled.map((each) => each.id));
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const texted = (hits ?? []).flatMap((hit) => {
-    const row = byId.get(hit.id);
-    return row && !shown.has(hit.id) ? [{ kind: "session" as const, id: hit.id, row, hit }] : [];
-  });
-  const groups: Group[] = [
-    { value: "Projects", items: named.slice(0, MAX) },
-    commands,
-    places,
-    { value: "Chats", items: titled.slice(0, MAX) },
-  ];
-  const texts: Group = { value: "In messages", items: texted.toSorted((a, b) => archivedLast(a, b) || ownFirst(a, b)).slice(0, MAX) };
-  return [...groups.filter((group) => group.items.length > 0).toSorted((a, b) => bestOf(a) - bestOf(b)), ...(texts.items.length > 0 ? [texts] : [])];
 }
 
 type Answer = { q: string; hits?: Hit[]; error?: string };
@@ -190,16 +83,17 @@ function useTextSearch(query: string, search: TextSearch, offline: boolean) {
   const answered = answer.q === query;
   const slow = !answered && slowFor === query;
   // Until the new answer, the last one stays rather than flash empty; once slow, "Searching…" says why.
-  return { hits: slow ? undefined : answer.hits, error: answered ? answer.error : undefined, settled: answered || offline, slow: slow && !offline };
+  return { hits: slow || (offline && !answered) ? undefined : answer.hits, answered, error: answered ? answer.error : undefined, settled: answered || offline, slow: slow && !offline };
 }
 
 const ROW = "group flex min-h-control-md cursor-pointer items-center gap-3 rounded-control px-2.5 text-sm outline-none select-none highlighted:bg-fill";
 const NOTE = "px-2.5 py-1.5 text-sm text-muted-foreground";
 
-/** A row's grey end; the highlighted row says Open ↵ instead, or `verb`. */
-const end = (detail: ReactNode, verb = "Open") => (
+/** A row's grey end: what it is or where, then `keys`; on the highlighted row, Open ↵ or `verb` instead of the keys. */
+const end = (detail: ReactNode, verb = "Open", keys?: string) => (
   <>
-    <span className="flex items-center gap-2 group-data-highlighted:hidden">{detail}</span>
+    {detail && <span className="flex items-center gap-2">{detail}</span>}
+    {keys && <span className="flex items-center group-data-highlighted:hidden"><Kbd>{keys}</Kbd></span>}
     <span className="hidden items-center gap-1.5 group-data-highlighted:flex">
       {verb}
       <Kbd>↵</Kbd>
@@ -207,15 +101,15 @@ const end = (detail: ReactNode, verb = "Open") => (
   </>
 );
 
-function ResultRow({ result, projects, rows }: { result: Result; projects: Map<string, Project>; rows: Map<string, PaletteRow> }) {
+function ResultRow({ result, projects, rows }: { result: Result; projects: Map<string, Project>; rows: Map<string, SessionRow> }) {
   if (result.kind === "add") return <MenuRow icon={<CandidateIcon candidate={result.candidate} />} title={labelOf(result.candidate)} hint={end(result.candidate.hint, ADD_WORDS.add)} />;
   if (result.kind === "command") {
     const { command, at } = result;
-    return <MenuRow icon={command.icon} title={<Marked text={command.title} at={at} />} hint={end(<>{command.place}{command.keys && <Kbd>{command.keys}</Kbd>}</>, command.place ? "Open" : "Run")} />;
+    return <MenuRow icon={command.icon} title={<Marked text={command.title} at={at} />} hint={end(command.place ?? "Command", command.place ? "Open" : "Run", command.keys)} />;
   }
   if (result.kind === "project") {
     const { project, at, count } = result;
-    return <MenuRow icon={<ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />} title={<Marked text={project.name} at={at} />} hint={end(`${count} ${count === 1 ? "chat" : "chats"}`)} />;
+    return <MenuRow icon={<ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />} title={<Marked text={project.name} at={at} />} hint={end(`Project · ${count} ${count === 1 ? "chat" : "chats"}`)} />;
   }
   const { row, at, hit } = result;
   const words = statusWords(row);
@@ -224,12 +118,11 @@ function ResultRow({ result, projects, rows }: { result: Result; projects: Map<s
   const lead = row.worker && rows.get(row.worker.parent)?.title;
   const detail = (
     <>
-      {!!row.archived && <Badge variant="secondary">Archived</Badge>}
       {row.mark && <RowMark mark={row.mark} label={words ?? ""} />}
-      {lead || project?.name}
+      {lead || project?.name || "Chat"}
     </>
   );
-  const title = at ? <Marked text={row.title} at={at} /> : row.title;
+  const title = <Marked text={row.title} at={at} />;
   // A text match's snippet goes under its title, the end staying at the row's end like every other row's.
   const lines = hit && (
     <span className="flex flex-col py-1">
@@ -264,19 +157,25 @@ type PaletteProps = {
 function PaletteBody({ projects, offline, search, onOpenSession, onOpenProject, front, onCommand, only, onAdd, hint }: PaletteProps) {
   const [q, setQ] = useState("");
   const query = q.trim();
-  // Every row only while it's open. An archived worker is its parent's, no chat of its own [D3012].
+  // Where the user was as it opened, so a row keeps its place while they choose.
+  const [been] = useState(() => ({ visits: visits(), here: keyNow() }));
+  const pulls = been.visits.flatMap(({ key }) => (key.startsWith("pr:") ? [key.slice("pr:".length)] : []));
+  // Every row only while it's open; archived ones only for the chat in front's own commands.
   const every = useShown(useRows());
-  const rows = every?.filter((row) => !(row.archived && row.worker));
-  const commands = [...useCommands(every ?? [], front), ...usePlaces(every ?? [], projects, front)];
+  const rows = every?.filter((row) => !row.archived);
+  const commands = [...useCommands(every ?? [], front), ...usePlaces(rows ?? [], projects, front, pulls)];
   const text = useTextSearch(only ? "" : query, search, offline);
-  // Typed, the projects not added yet by that name come last.
+  // Typed, the projects not added yet by that name come after the rest.
   const more = useCandidates(onAdd && !only ? query : "", false).order.slice(0, 5);
-  const adds: Group[] = onAdd && !only && query && more.length > 0 ? [{ value: ADD_WORDS.notAdded, items: more.map((candidate) => ({ kind: "add", id: candidate.key, candidate })) }] : [];
-  const groups = rows ? [...results(rows, projects, commands, q, text.hits, only).filter((group) => !only || group.value === "Commands" || group.value === "Go to"), ...adds] : [];
+  const order = useRef({ query, of: new Map<string, number>() });
+  if (order.current.query !== query) order.current = { query, of: new Map() };
+  const found = rows ? steady(results({ rows, projects, commands, only, ...been }, query, onAdd && !only ? more : [], (!only && text.hits) || []), order.current.of) : [];
+  // The last answer's matches stay under the new query's names till its own land, never first, where Enter opens one.
+  const groups = !text.answered && found[0]?.value === "In messages" ? [] : found;
   const projectOf = new Map(projects.map((project) => [project.id, project]));
   const rowOf = new Map((every ?? []).map((row) => [row.id, row]));
   const choose = (result: Result) =>
-    result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? onCommand(result.command) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
+    result.kind === "project" ? onOpenProject(result.id) : result.kind === "command" ? (visit(ranKey(result.id)), onCommand(result.command)) : result.kind === "add" ? onAdd?.(result.candidate) : onOpenSession(result.id);
   return (
     <Autocomplete.Root open inline items={groups} filter={null} value={q} itemToStringValue={(result: Result) => result.id} autoHighlight="always" keepHighlight
       // Only typing changes the query; a pasted PR link opens in Peek at once.
@@ -461,6 +360,12 @@ export function GlobalSearch() {
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
   }, [onboarded]);
+  // The tabs last visited may be of chats not opened this run: read ahead, so Recent has them as it opens.
+  useEffect(() => {
+    if (!onboarded || !online) return;
+    const tabs = visits().slice(0, 20).filter(({ key }) => key.startsWith("tab:"));
+    for (const owner of new Set(tabs.map(({ key }) => key.slice("tab:".length, key.lastIndexOf(":"))))) void tabsSettled(owner);
+  }, [onboarded, online]);
   // A new session started from it, or anything else that leaves the page, closes it.
   useEffect(() => {
     if (!open) return;
@@ -482,10 +387,12 @@ export function GlobalSearch() {
       projects={projects ?? []}
       offline={!online}
       search={searchText}
-      onOpenSession={(id) => (closeSheets(), openChat(id))}
+      // The chat itself, whichever of its tabs was in front: a tab has a row of its own.
+      onOpenSession={(id) => (closeSheets(), selectTab(id, CHAT), openChat(id))}
       onOpenProject={(id) => {
         openHome(id);
         showProject(id, false);
+        selectTab(HOME, CHAT);
       }}
       front={projects?.find((each) => each.id === inFront)}
       only={only}

@@ -3,10 +3,11 @@
 import type { ReactNode } from "react";
 
 import { browserPage, useBrowserPages } from "../browser/pages";
+import { peek } from "../browser/peek";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
-import { Clock, Folder, FolderOpen, Globe, Mcp, StickyNote, ToolsSkills } from "../icons";
+import { Clock, Folder, FolderOpen, Globe, Mcp, PullRequestOpen, StickyNote, ToolsSkills } from "../icons";
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
@@ -25,6 +26,7 @@ import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
 import { activeSpace } from "../sidebar/active";
 import { LiveIcon } from "../sidebar/live";
+import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { openAppPage, PageChip } from "../sidebar/pins";
 import { ProjectBadge } from "../sidebar/row";
 import { SpaceMark } from "../sidebar/space-mark";
@@ -32,6 +34,8 @@ import { openFolder as unfold, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
 import { splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { APP_PAGES } from "../../../shared/pins";
+import { pastedRef } from "../../../shared/prs";
+import type { KeptPrs } from "../../../shared/rows";
 import type { Command } from "./commands";
 
 /** `place`: what it is or is in, at its row's end. */
@@ -42,8 +46,10 @@ export function showSidebar(): void {
   if (document.querySelector("[data-slot=sidebar-wrapper][data-state=collapsed]")) pressShortcut("sidebar");
 }
 
-/** The sheets over the app closed: they leave only as the hash changes, and a pick may be the place under them. */
+/** The sheets and Peek over the app closed: they leave only as the hash changes, and a pick may be the place under them. */
 export function closeSheets(): void {
+  const over = peek.get();
+  if (over && !over.closing) peek.set({ ...over, closing: true });
   closeSettings();
   closeProject();
   addSheet.set({ ...addSheet.get(), open: false });
@@ -54,8 +60,8 @@ export const openChat = (id: string) => void (window.location.hash = `#thread/${
 export const openHome = (project: string | null) => (closeSheets(), newSession(project));
 const badge = (project: Project) => <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />;
 
-/** Every place, the pages first; `front` is the project in front. Mounted only while the palette is open, as it reads the notes and extensions. */
-export function usePlaces(rows: SessionRow[], projects: Project[], front: Project | undefined): Place[] {
+/** Every place, the pages first; `front` is the project in front, `pulls` the pull requests visited. Mounted only while the palette is open, as it reads the notes and extensions. */
+export function usePlaces(rows: SessionRow[], projects: Project[], front: Project | undefined, pulls: string[]): Place[] {
   const spaces = useSpaces();
   const { schedules } = useScheduled();
   const agents = useAgents().list ?? [];
@@ -91,6 +97,16 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     if (tab.kind === "note") return notes.find((each) => each.id === tab.target)?.title || UNTITLED_NOTE;
     return tabName(tab);
   }
+
+  // A visited pull request goes by its title where a chat has it.
+  const titles = new Map(rows.flatMap((row) => (row as { prs?: KeptPrs | null }).prs?.prs ?? []).map((pr) => [pr.url, pr.title]));
+  const pull = (url: string): Place => {
+    const ref = pastedRef(url);
+    const number = `#${url.split("/").at(-1)}`;
+    const name = ref ? ref.slice(ref.lastIndexOf("/") + 1) : `Pull request ${number}`;
+    const title = titles.get(url);
+    return { id: `pr:${url}`, title: title ? `${title} ${number}` : name, also: `${name} pull request pr`, icon: <PullRequestOpen />, place: "Pull request", typed: true, run: () => openPrInPeek(url) };
+  };
 
   const extension = (id: string, title: string, icon: ReactNode, also: string): Place => ({ id: `extension:${id}`, title, also, icon, place: "Extensions", typed: true, run: () => openSettingsRoute(`plugins/${encodeURIComponent(id)}`) });
   const skill = <NavBadge icon={ToolsSkills} tone="bg-group-orange" />;
@@ -163,5 +179,6 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     ...mods.map((mod) => extension(`mod:${mod.id}`, mod.name, <NavBadge {...modStyle(mod.id)} />, "extension")),
     ...items.map((item) => extension(item.key, item.name, item.kind === "skill" ? skill : server, item.kind === "skill" ? "skill" : "server mcp")),
     ...tabs,
+    ...pulls.map(pull),
   ];
 }

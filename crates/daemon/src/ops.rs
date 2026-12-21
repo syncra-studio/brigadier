@@ -454,7 +454,7 @@ pub(super) fn serve(
                 let data = PathBuf::from(data);
                 // Off the connection read loop so rapid Cmd+K typing never stalls other ops.
                 run_op(re, &out, move |re, out| {
-                    let reply = match index::search(&data, &q) {
+                    let reply = match index::search(&data, &q, req["live"] == true) {
                         Ok(hits) => json!({"re": re, "ok": true, "hits": hits}),
                         Err(e) => json!({"re": re, "ok": false, "error": e.to_string()}),
                     };
