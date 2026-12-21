@@ -326,7 +326,13 @@ impl Agent {
         if let Some(summary) = self.summary_text(text) {
             self.say_summary(&summary);
         } else if first.starts_with('[') || body.is_empty() {
-            self.say("Carried on from where I stopped. All done.");
+            // `quiet:N` left a mark: its next N wakes end in the word for no reply.
+            let mark = self.home.join(format!("{}.quiet", self.sid));
+            let left = fs::read_to_string(&mark).ok().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+            if left > 0 {
+                let _ = fs::write(&mark, (left - 1).to_string());
+            }
+            self.say(if left > 0 { "NO_REPLY" } else { "Carried on from where I stopped. All done." });
         } else if let Some(last) = text
             .trim_end()
             .lines()
