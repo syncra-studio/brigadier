@@ -15,7 +15,6 @@ use brigadier_core::{self as core, adapters, check_id};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
-
 use std::path::{Path, PathBuf};
 
 /// `device`: a paired device's, whose files are its slot's alone, never the Mac's [D51].
@@ -243,7 +242,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             Ok(json!({"ok": true}))
         }
         // The files the owner holds, oldest first: its draft's again after a restart, and a session's
-        // sent ones for its card [D363, D1274].
+        // sent ones for its card [D363, D1274]; `at`, when each was put there, in ms.
         "list" => {
             let mut folders = vec![(folder.clone(), false)];
             let mut labels = std::collections::HashMap::new();
@@ -304,7 +303,10 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                         .to_string_lossy()
                         .to_string();
                     let label = labels.get(&id);
-                    files.push((when, json!({"id": id, "name": name, "label": label, "mime": message::mime(&file), "path": file, "sent": is_sent})));
+                    let at = when
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as u64);
+                    files.push((when, json!({"id": id, "name": name, "label": label, "mime": message::mime(&file), "path": file, "sent": is_sent, "at": at})));
                 }
             }
             files.sort_by_key(|(at, _)| *at);
