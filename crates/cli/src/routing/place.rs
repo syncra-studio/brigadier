@@ -159,6 +159,15 @@ pub(crate) fn spreads(v: &Value, a: &dyn adapters::Adapter) -> bool {
     a.accounts().is_some() && v["move_accounts"] == true
 }
 
+/// Whether `place` found no room on `a` because none of its accounts is signed in, by their last
+/// checks: signing in fixes that, no reset does.
+pub(super) fn signed_out(data: &Path, a: &dyn adapters::Adapter) -> bool {
+    let (v, u) = (accounts::load(data), usage::load(data));
+    let out = |id: &str| u[usage::key(a.name(), id)]["signed_in"] == false;
+    let ids = accounts_of(&v, a.name());
+    ids.is_empty() || spreads(&v, a) && ids.iter().all(|(id, _)| out(id))
+}
+
 /// Read-only `place` over a `Snapshot`, doing zero disk I/O per job entry.
 pub(super) fn place_in(
     snap: &Snapshot,
@@ -338,8 +347,14 @@ fn room_in(
     // one of the same login under another home, a linked one too, while each is still that login.
     let same = (usage::twins(v, u, name, id).into_iter()).map(|x| format!("{name}/{x}"));
     for key in std::iter::once(key.clone()).chain(same) {
+        // A mark for some models only leaves the others, and only a window of theirs ends it.
+        let only = v["limited_models"][&key].as_array();
+        if only.is_some_and(|m| !m.iter().any(|x| x == model)) {
+            continue;
+        }
         let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
-        let known = ws.iter().any(|w| w.used.is_some() && w.at > marked);
+        let known = (ws.iter())
+            .any(|w| w.used.is_some() && w.at > marked && (only.is_none() || w.models.is_some()));
         if let Some(until) = v["limited"][&key].as_u64().filter(|u| now < *u && !known) {
             return Err(Some(until));
         }

@@ -115,7 +115,9 @@ pub(crate) fn plan(
             "{id} is a review: it runs once and isn't retried."
         )));
     }
-    if l.last.is_null() {
+    // Its last end stays while a message sent since runs, which isn't over yet.
+    let again = || owner::state(data, id) == core::fold::Owner::Alive && workers::owes(data, id);
+    if l.last.is_null() || again() {
         return Err(refuse(&format!(
             "{id} hasn't ended. Wait for its result, or `brigadier stop {id}`, then retry it."
         )));

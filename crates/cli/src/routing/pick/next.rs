@@ -3,7 +3,7 @@
 //! [D51, D182, D376, D2028, D2037, D2041].
 
 use super::super::hold;
-use super::super::place::{account_for, fell_back, place, spreads};
+use super::super::place::{account_for, fell_back, place, signed_out, spreads};
 use super::super::rules::resolve_effort;
 use super::super::*;
 
@@ -201,6 +201,10 @@ pub(crate) fn next(
                 }
                 ran["fell_back"] = why.ok().flatten().into();
                 return Ok(Ok(((adapter, account, Some(id.into()), effort), ran)));
+            }
+            Err(_) if !same && signed_out(data, adapter) => {
+                let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
+                by_why.push((name.into(), NO_LOGIN));
             }
             Err(r) => {
                 let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);

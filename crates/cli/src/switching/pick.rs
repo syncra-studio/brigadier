@@ -2,10 +2,40 @@
 
 use crate::accounts::{accounts_of, agents, base, check, usable};
 use brigadier_core::adapters::Adapter;
+use brigadier_core::{Spec, fold::Fold};
+use brigadier_frames::log;
 use serde_json::Value;
 use std::path::Path;
 
-use super::{Room, To};
+use super::{Room, SKIP_MS, To};
+
+/// Marks account `cur` of `b` at its limit till its reset; `limited_models` names the only models
+/// it keeps out, where the window that resets then meters just those.
+pub(super) fn mark(data: &Path, v: &mut Value, spec: &Spec, f: &Fold, b: &str, cur: &str) {
+    let model = (f.models.get(b).cloned())
+        .or(spec.model.clone())
+        .unwrap_or_default();
+    let now = log::now_ms();
+    let until = (f.resets.filter(|&r| r > now))
+        .or_else(|| crate::usage::frees(data, b, cur, &model, now))
+        .unwrap_or(now + SKIP_MS);
+    // The fullest window resetting then is the one that ran out; a tie is every model's. Times
+    // from a run and a check may differ by seconds.
+    let only = (crate::usage::of(data, b, cur).into_iter())
+        .filter(|w| (w.models.as_ref()).is_none_or(|m| m.contains(&model)))
+        .filter(|w| w.resets.is_some_and(|r| r.abs_diff(until) < 60_000))
+        .max_by_key(|w| (w.used, w.models.is_none()))
+        .and_then(|w| w.models)
+        .filter(|_| !f.credits);
+    let key = format!("{b}/{cur}");
+    // The same limit looked at again keeps its first time, so a reading since still counts.
+    let ended = (f.last.as_ref()).and_then(|l| l["ts"].as_u64());
+    let since = ended.unwrap_or(0).max(f.finished);
+    let at = v["limited_at"][&key].as_u64().filter(|&at| at > since);
+    v["limited"][&key] = until.into();
+    v["limited_at"][&key] = at.unwrap_or(now).into();
+    v["limited_models"][&key] = only.into();
+}
 
 /// Orders an agent's accounts by preference: `preferred` (the Use/placed account) first when it
 /// has room, then the remaining accounts ranked by quota room (soonest reset, lowest usage).
