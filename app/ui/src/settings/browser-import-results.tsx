@@ -1,7 +1,7 @@
 import { counted, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp } from "../browser/imports";
 import { openPeek } from "../browser/peek";
 import { usePrImportReturn } from "../browser/pr-access";
-import { reopenTabOnProfile } from "../browser/profiles";
+import { pickSiteProfile, reopenTabOnProfile } from "../browser/profiles";
 import { ProfileDisc } from "../browser/profile-mark";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -35,13 +35,16 @@ function resultSummary(results: readonly ProfileImportResult[]): string {
 function statusOf({ outcome }: ProfileImportResult): { mark: Mark; line: string } {
   if (outcome.type === "failed") return { mark: "no", line: `Couldn't import: ${outcome.message}` };
   const parts: string[] = [];
+  const unread = Boolean(outcome.unreadableCookies && !outcome.cookieCount);
   if (outcome.cookieCount) parts.push(counted(outcome.cookieCount, "cookie", "cookies"));
   if (outcome.passwordsCount) parts.push(counted(outcome.passwordsCount, "password", "passwords"));
   if (outcome.bookmarksCount) parts.push(counted(outcome.bookmarksCount, "bookmark", "bookmarks"));
   if (outcome.historyCount) parts.push(counted(outcome.historyCount, "history item", "history items"));
-  const summary = parts.length > 0 ? parts.join(" · ") : "Imported";
+  if (unread) parts.push(outcome.walled ? "sign-ins skipped without keychain access" : "sign-ins couldn’t be decrypted");
+  const joined = parts.join(" · ") || "Imported";
+  const summary = joined[0]!.toUpperCase() + joined.slice(1);
   if (outcome.siteStorage === "nextStart") return { mark: "part", line: `${summary} · site storage finishes on restart` };
-  return { mark: "yes", line: summary };
+  return { mark: unread ? "part" : "yes", line: summary };
 }
 
 function ProfileResult({ result, onReopen }: { result: ProfileImportResult; onReopen?: () => void }) {
@@ -86,11 +89,13 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
   const reopen = (profileId: string) => {
     const target = returnPr;
     if (!target) return;
+    void pickSiteProfile(target.url, profileId);
     onDone();
     closeSettings();
     void (async () => {
       if (target.kind === "peek") {
-        openPeek(target.url, target.owner, target.among, { account: target.account, profile: profileId });
+        const { account, space, project, projectOf } = target;
+        openPeek(target.url, target.owner, target.among, { account, space, project, projectOf, profile: profileId });
       } else {
         await reopenTabOnProfile(target.owner, target.id, profileId, target.url);
         selectTab(target.owner, target.id);

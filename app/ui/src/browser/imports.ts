@@ -84,6 +84,9 @@ export type ImportedOutcome =
       siteStorage?: "copied" | "nextStart" | null;
       cookieCount?: number;
       skippedBound?: number;
+      /** Cookies the browser has that couldn't be decrypted; `walled`: macOS gave no access to their key. */
+      unreadableCookies?: number;
+      walled?: boolean;
       historyCount?: number;
       bookmarksCount?: number;
       passwordsCount?: number;
@@ -137,7 +140,7 @@ export async function importProfile(
 
   onProgress({ type: "reading", profileName: choice.name, ...meta });
   const read = (await imports(["read", source.key, choice.id])) as
-    | { type: "ready"; cookies: unknown[]; skippedBound?: number; record: ImportedRecord }
+    | { type: "ready"; cookies: unknown[]; skippedBound?: number; unreadableCookies?: number; walled?: boolean; record: ImportedRecord }
     | Extract<ImportedOutcome, { type: "failed" }>;
   if (options.signal?.aborted) return cancelled();
   if (read.type === "failed") {
@@ -188,7 +191,7 @@ export async function importProfile(
     }
     await shell("settled", { profile: target, replaced });
     const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name, hue: nextHue(profiles) };
-    return { choice, profile, replaced, outcome: { ...placed, cookieCount: setTotal, skippedBound: read.skippedBound ?? 0 } };
+    return { choice, profile, replaced, outcome: { ...placed, cookieCount: setTotal, skippedBound: read.skippedBound ?? 0, unreadableCookies: read.unreadableCookies, walled: read.walled } };
   } catch (error) {
     if (createdNew) void deleteProfile(target).catch(() => {});
     throw error;

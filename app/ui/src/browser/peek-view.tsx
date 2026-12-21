@@ -22,8 +22,9 @@ import { pageShows } from "./pause";
 import { type Peek, peek, peekHost } from "./peek";
 import { movePeek } from "./peek-motion";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
-import { pinTab } from "./profiles";
-import { PrAccessBanner, prAccessOf } from "./pr-access";
+import { PeekProfileButton } from "./profile-button";
+import { allProfiles, loadProfiles, pickSiteProfile, resolveProfile, useSite } from "./profiles";
+import { PrAccessBanner, prAccessOf, usePrAccess } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
 import { SiteInfo } from "./site-info";
 import { Banner, NavigationCapsule } from "./toolbar-parts";
@@ -48,6 +49,26 @@ function addressOf(now: Peek): string {
   return /^https?:/i.test(url) && url.length <= URL_MAX ? url : now.url;
 }
 
+/** The address Peek's page is meant for: a pull request's own where the page shows a sign-in instead. */
+function targetOf(now: Peek): string {
+  const access = prAccessOf(now.id);
+  return access?.reason === "sign-in" ? access.prUrl : addressOf(now);
+}
+
+/** The profile Peek's page is on: the one picked, else its link's own once Rust says it. */
+const profileOf = (now: Peek): string | undefined => now.profile ?? (now.found?.url === now.url ? now.found.profile : undefined);
+
+/** Peek's page opens again in place on `profile`, which its site keeps from now on. */
+function switchPeekProfile(profile: string): void {
+  const now = peek.get();
+  if (!now || now.closing) return;
+  const url = targetOf(now);
+  void pickSiteProfile(url, profile);
+  if (profile === profileOf(now)) return;
+  closeBrowserPage(now.id);
+  peek.set({ ...now, url, profile });
+}
+
 /** Peek goes back to where it opened from, then is gone. */
 function close(): void {
   const now = peek.get();
@@ -61,7 +82,8 @@ function step(by: 1 | -1): void {
   const now = peek.get();
   const url = now?.among[now.at + by];
   if (!now || url === undefined) return;
-  peek.set({ ...now, url, at: now.at + by });
+  // Each link opens on its own profile, never the last one's pick.
+  peek.set({ ...now, url, at: now.at + by, profile: undefined, project: now.projectOf ? now.projectOf(url) : now.project });
   focusPage(now.id);
 }
 
@@ -70,20 +92,18 @@ function toTab(): void {
   const now = peek.get();
   if (!now) return;
   const { id, owner } = now;
-  const page = browserPage(id);
-  // One that couldn't open goes, so its tab opens it afresh.
-  if (page && !page.ready && !page.loading) closeBrowserPage(id);
+  const profile = profileOf(now);
+  // One that hasn't opened goes, so its tab opens it afresh: it may be the link before's, on another profile.
+  if (!profile || !browserPage(id)?.ready) closeBrowserPage(id);
   const open = () => {
     // The one way a tab takes a page that is open already: as a driven one, then the user's.
-    const access = prAccessOf(id);
-    driveTab(owner, id, access?.reason === "sign-in" ? access.prUrl : addressOf(now), "peek");
+    driveTab(owner, id, targetOf(now), "peek");
     userTab(owner, id);
-    if (now.profile) setTabProfile(owner, id, now.profile);
+    if (profile) setTabProfile(owner, id, profile);
     selectTab(owner, id);
   };
   if (owner === HOME) onHome(open);
   else open();
-  if (!now.profile) void pinTab(owner, id).catch(() => {});
   closeSheets();
   // Peek lets go of the page before its tab places it.
   drop();
@@ -130,7 +150,10 @@ window.addEventListener("keydown", (event) => {
   else if (matches(event, "peek-copy")) root.querySelector<HTMLElement>("[data-peek-copy]")?.click();
   else if (matches(event, "peek-next")) step(1);
   else if (matches(event, "peek-previous")) step(-1);
-  else if (matches(event, "back")) act(id, "back");
+  else if (matches(event, "switch-profile")) {
+    const profile = allProfiles()[Number(event.code.slice(-1)) - 1];
+    if (profile) switchPeekProfile(profile.id);
+  } else if (matches(event, "back")) act(id, "back");
   else if (matches(event, "forward")) act(id, "forward");
   else if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) tabRound(root, event.shiftKey);
   else if (key === "back" || key === "forward" || key === "reload" || key === "force-reload") act(id, key);
@@ -190,7 +213,14 @@ function PeekCard({ now }: { now: Peek }) {
   const area = useRef<HTMLDivElement>(null);
   /** Why the page couldn't be made; null while it can. */
   const [broken, setBroken] = useState<string | null>(null);
-  const opened = useRef("");
+  const profile = profileOf(now);
+  /** What the page was last opened on; `opening` while it comes. */
+  const opened = useRef<{ url: string; profile: string } | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [tries, setTries] = useState(0);
+  // Read again as the page shows a sign-in, which `targetOf` looks past.
+  usePrAccess(id);
+  const site = useSite(owner, targetOf(now));
   /** Its way in is over. */
   const [settled, setSettled] = useState(false);
   /** Its way out has begun: the page is hidden, its picture in its place. */
@@ -213,16 +243,47 @@ function PeekCard({ now }: { now: Peek }) {
     if (jpeg) shot.current = jpeg;
   };
 
-  const open = () => {
-    const box = area.current!.getBoundingClientRect();
-    opened.current = now.url;
+  // No page opens before its profile is known: a partition can't change on a live one.
+  useEffect(() => {
+    if (now.profile) return;
+    let current = true;
     setBroken(null);
-    openPage(owner, id, now.url, { x: box.left, y: box.top, width: box.width, height: box.height }, false, now.profile).catch((error: unknown) => setBroken(errorText(error)));
+    loadProfiles()
+      .then(() => resolveProfile(owner, { url: now.url, space: now.space, project: now.project }))
+      .then(
+        (found) => {
+          const shown = peek.get();
+          if (current && shown?.id === id) peek.set({ ...shown, found: { url: now.url, profile: found.profile } });
+        },
+        (error: unknown) => current && setBroken(errorText(error)),
+      );
+    return () => void (current = false);
+  }, [now.url, now.profile, tries]);
+
+  const box = useRef<BrowserBounds | null>(null);
+  const open = () => {
+    if (!profile) return setTries((n) => n + 1);
+    if (opened.current && opened.current.profile !== profile) closeBrowserPage(id);
+    opened.current = { url: now.url, profile };
+    shot.current = null;
+    setBroken(null);
+    setOpening(true);
+    openPage(owner, id, now.url, box.current!, false, profile)
+      .catch((error: unknown) => browserPage(id) && setBroken(errorText(error)))
+      .finally(() => {
+        // Closed by a switch while it came: it opens again, on the same profile too.
+        if (!browserPage(id)) opened.current = null;
+        setOpening(false);
+      });
   };
-  // Stepped to another link while the page is still being made: it goes there once it is. Measured before the card moves.
+  // Stepped or switched while the page is still being made: it goes there once it is. Measured while the card is still.
   useLayoutEffect(() => {
-    if (opened.current !== now.url && (!opened.current || ready || broken !== null)) open();
-  }, [now.url, ready, broken]);
+    if (!box.current || settled) {
+      const { left: x, top: y, width, height } = area.current!.getBoundingClientRect();
+      box.current = { x, y, width, height };
+    }
+    if (profile && !opening && (opened.current?.url !== now.url || opened.current.profile !== profile)) open();
+  }, [now.url, profile, opening]);
   // After the effects below have let the page go: its tab keeps it, if it became one.
   useEffect(() => () => void (tabOpenAnywhere(id) || closeBrowserPage(id)), [id]);
 
@@ -374,6 +435,7 @@ function PeekCard({ now }: { now: Peek }) {
             </div>
             <PermissionPrompt id={id} asking={live ? page?.asking : null} anchor={address} />
             <OsRefusedNotice id={id} refused={live && page?.osRefused?.origin === originOf(url) ? page.osRefused : null} anchor={address} />
+            {profile && <PeekProfileButton profileId={profile} site={site} onPick={switchPeekProfile} onBeforeSettings={drop} />}
           </div>
           {page?.crashed && (
             <div className="pointer-events-auto bg-popover">
@@ -389,7 +451,7 @@ function PeekCard({ now }: { now: Peek }) {
               </Banner>
             </div>
           )}
-          <PrAccessBanner id={id} owner={owner} account={now.account} peek onBeforeImport={drop} />
+          <PrAccessBanner id={id} owner={owner} account={now.account} peek currentProfile={profile} onSwitchProfile={switchPeekProfile} onBeforeImport={drop} />
           <div ref={area} className="relative min-h-0 flex-1">
             {(!live || picture) && (
               <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-popover">

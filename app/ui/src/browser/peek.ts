@@ -1,14 +1,17 @@
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
+import { spaceHere } from "../sidebar/here";
 
 /**
  * Peek: one web page floating over the app, for a link opened from outside a chat. Its card is peek-view.tsx; this is only
  * what is open, apart from the card so `openLink` can reach it. `among`: the links of the list it was opened from, in
  * their order, and `at` the one showing. `owner`: whose tabs it joins when it becomes one. `account`: the live folder's
- * chosen forge account, when opened from one. `profile`: a browser profile chosen to reopen this page on alone.
+ * chosen forge account, when opened from one. `profile`: a browser profile chosen to open this page on; else its link's
+ * own, `found` by Rust from its site, `project` and `space`. `projectOf`: the project of each link of `among`.
  * `origin`: where in the window it opens from and closes to. `closing`: on its way out, still drawn.
  */
-export type Peek = { id: string; owner: string; url: string; among: readonly string[]; at: number; origin: Point; closing?: true; account?: string | null; profile?: string };
+export type Peek = { id: string; owner: string; url: string; among: readonly string[]; at: number; origin: Point; closing?: true; found?: { url: string; profile: string } } & PeekPlace;
+export type PeekPlace = { account?: string | null; profile?: string; space?: string | null; project?: string | null; projectOf?: (url: string) => string | null };
 export type Point = { x: number; y: number };
 
 export const peek = store<Peek | null>(null);
@@ -33,7 +36,7 @@ export function openPeek(
   url: string,
   owner: string,
   among: readonly string[] = [],
-  options?: { account?: string | null; profile?: string },
+  options: PeekPlace = {},
 ): boolean {
   if (!peekHost.on) return false;
   const list = among.includes(url) ? among : [url];
@@ -44,8 +47,9 @@ export function openPeek(
     among: list,
     at: list.indexOf(url),
     origin: originNow(),
-    ...(options?.account ? { account: options.account } : {}),
-    ...(options?.profile ? { profile: options.profile } : {}),
+    ...options,
+    space: options.space === undefined ? spaceHere() : options.space,
+    project: options.projectOf ? options.projectOf(url) : options.project,
   });
   return true;
 }

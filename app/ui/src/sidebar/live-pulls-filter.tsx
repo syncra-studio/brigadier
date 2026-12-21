@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { openLink } from "../browser/links";
-import { openPeek } from "../browser/peek";
+import { openPeek, type PeekPlace } from "../browser/peek";
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Popover, PopoverContent } from "../components/popover";
@@ -17,8 +17,8 @@ import { SearchField } from "../settings/archived-toolbar";
 import { HOME } from "../shell/tab-store";
 import { useStored } from "./sidebar";
 import { newFolder, type PullPrefsPatch, restorePulls, setPullsPrefs, useSpaces } from "./spaces";
-import { normalizePullStates, PULL_FILTERS, PULL_PREFS, PULL_STATES, pullHosts } from "../../../shared/live-folders";
-import { pastedPrUrl } from "../../../shared/prs";
+import { inPullRepos, normalizePullStates, PULL_FILTERS, PULL_PREFS, PULL_STATES, pullHosts } from "../../../shared/live-folders";
+import { pastedPrUrl, pastedRef } from "../../../shared/prs";
 import type { PullFolderPrefs, PullState } from "../../../shared/spaces";
 
 /*
@@ -29,9 +29,17 @@ import type { PullFolderPrefs, PullState } from "../../../shared/spaces";
 const SPACE_SCOPE = "";
 const ALL_SCOPE = "all";
 
-/** Opens a PR link directly in Peek (with `among` for stepping and optional folder `account`), falling back to `openLink` where a window has no Peek host. */
-export const openPrInPeek = (url: string, among: readonly string[] = [url], account?: string | null): void =>
-  void (openPeek(url, HOME, among, account ? { account } : undefined) || openLink(url, { among, inApp: true }));
+/** Opens a PR link directly in Peek (with `among` for stepping and its folder's `place`), falling back to `openLink` where a window has no Peek host. */
+export const openPrInPeek = (url: string, among: readonly string[] = [url], place?: PeekPlace): void =>
+  void (openPeek(url, HOME, among, place) || openLink(url, { among, inApp: true }));
+
+/** The project a folder's PR is of, for the profile it opens on: the folder's picked one, else the one with its repository, those in its space (`inside`) first. */
+export function projectOfPr(url: string, prefs: PullFolderPrefs, scopes: Scopes | null, inside: ReadonlySet<string>): string | null {
+  if (prefs.project && prefs.project !== ALL_SCOPE) return prefs.project;
+  const ref = pastedRef(url);
+  const matching = ref ? (scopes?.projects.filter((each) => inPullRepos(ref, each.repos)) ?? []) : [];
+  return (matching.find((each) => inside.has(each.id)) ?? matching[0])?.id ?? null;
+}
 
 /** Signed-in accounts and each project's connected repositories, cached across launches and refreshed on project changes. */
 export function useLiveScopes(on: boolean): Scopes | null {
@@ -191,7 +199,7 @@ export function PullsFilterForm({
             const url = pastedPrUrl(value);
             if (url) {
               onClose?.();
-              openPrInPeek(url);
+              openPrInPeek(url, [url], { account: prefs.account, space, project: projectOfPr(url, prefs, scopes, inside) });
               return;
             }
             setTyped(value);
