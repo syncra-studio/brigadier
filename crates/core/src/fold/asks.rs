@@ -327,6 +327,7 @@ impl Fold {
                     // Only another worker's ask keeps a quiet turn quiet [D119].
                     t.quiet &=
                         (item["origin"].as_str()).is_some_and(|o| o.starts_with("result:asks:"));
+                    t.users |= item["origin"] == "user";
                     t.joined.push(cid.into());
                 }
                 // The user's steer is a message they sent: its row's place is this one's, as a turn's.

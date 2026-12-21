@@ -79,7 +79,8 @@ pub(super) fn command(st: &mut State, method: &str, item: &Value) {
 
 /// One turn on the idle thread, carrying what each command that ended since the last wake said.
 fn wake(st: &mut State, text: &str) {
-    let text = [vec![text.to_string()], std::mem::take(&mut st.finished)].concat();
+    let mut text = [vec![text.to_string()], std::mem::take(&mut st.finished)].concat();
+    text.push(crate::fold::WAKE.into());
     let params = json!({"threadId": st.thread, "input": input(&text.join("\n\n").into())});
     ask(st, "turn/start", params, Pending::Wait(channel().0));
 }

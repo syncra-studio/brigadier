@@ -1,8 +1,10 @@
 //! The answers to the user's own messages stay out of their block's work fold [D57].
 
 use super::{Open, Thread};
+use crate::fold::NO_REPLY;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -13,12 +15,25 @@ pub(super) struct Answers {
     followed: bool,
     /// The last reply of each turn that took some and ended well, by `n`.
     replies: Vec<u64>,
+    /// Its block's answer before the running turn: what a turn that leaves no reply goes back to.
+    #[serde(default)]
+    before: Option<u64>,
+    /// Streamed text not shown yet: so far it may be only the marker of no reply.
+    #[serde(default)]
+    unsaid: String,
 }
 
 impl Open {
     /// It left something for the user to read, a wall nothing above changes after.
     pub(super) fn replied(&self) -> bool {
         self.spoke || self.answer.is_some()
+    }
+
+    /// Another turn carries it on; a cut's carry-on is still the turn it cut.
+    pub(super) fn woke(&mut self) {
+        if !self.cut() {
+            self.answers.before = self.answer;
+        }
     }
 
     /// Its running turn ended: its last reply answers the user's messages it took, when it ended
@@ -47,6 +62,38 @@ impl Open {
 }
 
 impl Thread {
+    /// The agent's text as it shows. None on a turn that isn't the user's while it may be, or is,
+    /// only `NO_REPLY` or white space: no row, and the turn leaves its block no answer.
+    pub(super) fn shows<'a>(&mut self, item: &'a Value, kind: &str) -> Option<Cow<'a, Value>> {
+        let Some(o) = self.open.as_mut() else {
+            return Some(Cow::Borrowed(item));
+        };
+        let text = item["text"].as_str().unwrap_or("");
+        let mut held = std::mem::take(&mut o.answers.unsaid);
+        let Some(t) = self.fold.turn.as_ref().filter(|_| !kind.is_empty()) else {
+            return Some(Cow::Borrowed(item));
+        };
+        if kind == "text_delta" && self.streaming.is_none() {
+            held += text;
+            if !t.users && NO_REPLY.starts_with(held.trim()) {
+                o.answers.unsaid = held;
+                return None;
+            }
+            let mut item = item.clone();
+            item["text"] = held.into();
+            return Some(Cow::Owned(item));
+        }
+        let none = |s: &str| s.trim().is_empty() || s.trim() == NO_REPLY;
+        if kind == "text" && !t.users && none(text) {
+            // Words before it with no step between are still its reply.
+            if none(&t.reply) {
+                o.answer = o.answers.before;
+            }
+            return None;
+        }
+        Some(Cow::Borrowed(item))
+    }
+
     /// A row added: the user's own message is one its block took.
     pub(super) fn asked(&mut self, row: &Value, n: u64) {
         let user = row["kind"] == "message" && row["role"] == "user" && row["origin"] == "user";
