@@ -8,6 +8,9 @@ use super::{State, emit, settle};
 use crate::adapters::s;
 use serde_json::{Value, json};
 
+/// Below this a drop in context isn't read as a compaction.
+const FLOOR: u64 = 50_000;
+
 pub(super) fn flush_buffers(st: &mut State) {
     if !st.thinking.is_empty() {
         let t = std::mem::take(&mut st.thinking);
@@ -53,6 +56,16 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         st.seen_tools.clear();
         emit("brigadier.turn_start", json!({}));
     }
+    // What a Stopped prompt still streams after its turn ended goes nowhere, not into the next.
+    if !st.in_turn
+        && st.stopped
+        && matches!(
+            kind,
+            "agent_message_chunk" | "agent_thought_chunk" | "tool_call"
+        )
+    {
+        return;
+    }
     match kind {
         "agent_thought_chunk" => {
             super::steer::output(st);
@@ -76,6 +89,14 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         // Not a boundary for text: agy may report usage mid-reply, which would split it in two.
         "usage_update" => {
             super::steer::step_end(st);
+            // agy says nothing of its own compaction: what's left falls to under half.
+            let used = u["used"].as_u64().unwrap_or(0);
+            if used > 0 && used < st.used / 2 && st.used >= FLOOR {
+                emit("brigadier.compaction", json!({"state": "done"}));
+            }
+            if used > 0 {
+                st.used = used;
+            }
             emit(
                 "brigadier.context",
                 json!({"used": u["used"], "size": u["size"]}),

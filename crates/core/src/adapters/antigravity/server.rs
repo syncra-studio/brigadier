@@ -76,6 +76,8 @@ pub(super) struct State {
     pub(super) ask_card: Option<String>,
     /// What goes to agy once its question is answered, kept across a Stop for the next prompt.
     held: Vec<Value>,
+    /// Deny reasons for agy's next prompt, apart from `held`: Stop drops them.
+    pub(super) notes: Vec<Value>,
     /// Steers agy hasn't read yet, oldest first: held, or sent and waiting for its next step.
     steers: Vec<steer::Steer>,
     /// A model step runs: output came since its last usage report.
@@ -90,6 +92,10 @@ pub(super) struct State {
     notice: Option<String>,
     /// The turn open now is agy's own wakeup, not a prompt's.
     wake: bool,
+    /// The last turn ended failed: a steer after it waits for the user, as after a Stop.
+    failed: bool,
+    /// The context agy last reported: a big drop is its own compaction.
+    used: u64,
     /// Tool calls started and not ended.
     running: HashSet<String>,
     /// How much of each running call's output went out already.
@@ -165,6 +171,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         pending_ask: None,
         ask_card: None,
         held: vec![],
+        notes: vec![],
         steers: vec![],
         step_open: false,
         stopped: false,
@@ -172,6 +179,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         turn_err: None,
         notice: None,
         wake: false,
+        failed: false,
+        used: 0,
         running: HashSet::new(),
         out: HashMap::new(),
         elicit: None,

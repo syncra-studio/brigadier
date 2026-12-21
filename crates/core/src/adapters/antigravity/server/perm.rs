@@ -82,7 +82,7 @@ fn handle_request(st: &mut State, v: Value) {
     });
     if let Some(why) = why {
         emit("brigadier.denied", json!({}));
-        st.held.push(json!({"type": "text", "text": why}));
+        st.notes.push(json!({"type": "text", "text": why}));
         respond_perm(st, rid, deny_id);
         if st.elicit.is_none() && st.awaiting.is_empty() {
             st.flush_held = true;

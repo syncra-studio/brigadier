@@ -55,6 +55,8 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: b
     let mut prompts = vec![blocks];
     st.ask_card = None;
     let was_asked = std::mem::take(&mut st.asked);
+    // Deny reasons go now, with what's held.
+    st.held.append(&mut st.notes);
     if !was_asked {
         // What a question held past a Stop goes with the next prompt.
         prompts[0].append(&mut st.held);
@@ -144,7 +146,7 @@ pub(super) fn flush_held(st: &mut State) {
         return;
     }
     st.flush_held = false;
-    if !st.held.is_empty() || super::steer::unsent(st) {
+    if !st.held.is_empty() || !st.notes.is_empty() || super::steer::unsent(st) {
         send(st, vec![], String::new(), true);
     }
 }
