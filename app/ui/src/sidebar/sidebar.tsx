@@ -37,6 +37,7 @@ import { useWarmProjects } from "../projects/adding";
 import { allSlide, nextProjectTint, spaceSlides } from "../../../shared/sidebar";
 import { ALL_SPACES } from "../../../shared/spaces";
 import { CreateSpace } from "./create-space";
+import { SpacePage } from "./space-page";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
@@ -402,7 +403,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
               </div>
             </div>
             {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
-            {editing && <CreateSpace key={edited.id} draft={edited} kept={current.space} projects={projects} seen={seen} />}
+            {editing && <SpacePage key={edited.id} space={current.space!} projects={current.projects ?? []} rows={current.rows} />}
           </div>
           <SidebarBottom
             spaces={slides}

@@ -25,7 +25,7 @@ import { ALL_SPACES, type Space } from "../../../shared/spaces";
  */
 
 /** The space whose Delete asks. */
-const deleting = store<string | null>(null);
+export const deleting = store<string | null>(null);
 
 /** How a space's list can show its chats: by what they need, or by project. */
 const VIEWS = [

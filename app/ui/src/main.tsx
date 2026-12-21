@@ -50,7 +50,7 @@ import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
 import { activeSpace, keepPick, projectsHere, seeActive, shownSpace, useActiveSpace } from "./sidebar/active";
 import type { SessionRow } from "./sidebar/words";
-import { draftSpace, editedSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
+import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
@@ -236,9 +236,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
   const seen = useSpaces();
   const draft = draftSpace.use();
   const { space, of: here, projects: inSpace } = useActiveSpace();
-  // Space settings show the look they'd keep.
-  const edited = editedSpace.use();
-  const worn = edited && edited.id === here?.id ? edited : here;
   const leaving = useLeaving();
   seeActive(space, seen, projects, leaving);
   const elsewhere = useElsewhere();
@@ -304,7 +301,7 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
       onPointerDown={(event) => peekRow(event.target)}
       onFocus={(event) => peekRow(event.target)}
     >
-      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(worn ? spaceGround(worn) : {})}>
+      <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth} className="frame-ground" {...(here ? spaceGround(here) : {})}>
         <Sidebar
           projects={projects ?? []}
           active={active}

@@ -5,10 +5,11 @@ import { ipcRenderer } from "electron";
 // A swipe's fingers may rest this long; any other scroll is over once its events stop.
 const RESTS_MS = 10_000;
 const OVER_MS = 500;
-// titlebar.tsx's rule: a swipe from this far sideways and at most this steep, off once this much more up or down than across.
-const STARTS_PT = 4;
-const STARTS_STEEP = 1.5;
-const OFF_STEEP = 2;
+// titlebar.tsx's rule: a scroll's first points say once whether it's a swipe, at most this steep; off once it goes more up
+// or down than across.
+const STARTS_PT = 10;
+const STARTS_STEEP = 0.5;
+const OFF_STEEP = 1;
 
 /** Whether something under the pointer, the page itself too, scrolls sideways towards `dx`'s side (titlebar.tsx's rule), or
  * the page keeps a sideways scroll's end to itself there (overscroll-behavior-x). */
@@ -52,7 +53,7 @@ const tallied = (event: WheelEvent) => {
   if (ours === "maybe") {
     const side = Math.sign(dx);
     if (event.defaultPrevented || (side !== 0 && side !== way && scrollsSideways(event.target, dx))) ours = false;
-    else if (Math.abs(dx) >= STARTS_PT && Math.abs(dy) <= Math.abs(dx) * STARTS_STEEP) ours = true;
+    else if (Math.max(Math.abs(dx), Math.abs(dy)) >= STARTS_PT) ours = Math.abs(dy) <= Math.abs(dx) * STARTS_STEEP;
     way = side;
   }
   // The first says which frame has the scroll, a swipe or not, so main can tell it when it's over.
