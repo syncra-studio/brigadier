@@ -2795,6 +2795,8 @@
   /* Alone, it's its title's width, and grows from it and back with the first tab. */
   interpolate-size: allow-keywords;
   flex: 0 1 max-content;
+  /* Bare too, so its ends stay round while it shuts. */
+  border-radius: var(--radius-capsule);
   transition:
     flex var(--duration-session-tab) var(--ease-session-tab),
     padding var(--duration-session-tab) var(--ease-session-tab),
@@ -2804,7 +2806,6 @@
     container: tab-list / inline-size;
     flex: 1 1 0;
     padding: 1.5px;
-    border-radius: var(--radius-capsule);
     background-color: var(--color-tab-strip);
   }
   &:has(> .session-tab[data-active]) {

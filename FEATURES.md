@@ -405,9 +405,9 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **The / menu and !** Commands, skills, MCP prompts and tools; start a message with ! to run it in the
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
-- **Search, pin, archive & status marks.** ⌘K (Ctrl+K) searches every session's titles and messages,
-  archived ones too, and goes to any page, setting, project, space, note or open tab. ⇧⌘P (Ctrl+Shift+P)
-  lists every command. A row's mark in the sidebar and on the Chat tab says what it is at: a spinner while the
+- **Search, pin, archive & status marks.** ⌘K (Ctrl+K) opens on the last places you were, and
+  searches session titles and messages, pages, settings, projects, spaces, notes and open tabs, best match
+  first; archived sessions stay out. ⇧⌘P (Ctrl+Shift+P) lists every command. A row's mark in the sidebar and on the Chat tab says what it is at: a spinner while the
   chat or its workers work, a question mark for a question, a raised hand for an approval, a red exclamation
   mark when it failed, a grey clock at a usage limit, a blue dot for a new reply and a grey dot for background
   processes. **Settings › Archived** and the Library's **Archive** list only sessions you started (workers and reviews go with their session).

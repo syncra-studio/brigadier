@@ -1,6 +1,6 @@
 import { Button } from "../components/button";
 import { showToast } from "../components/toast";
-import { ArrowRotateCw, Globe, Phone } from "../icons";
+import { Clock, Globe, Phone } from "../icons";
 import { StickyNote } from "../icons/tab";
 import { newSchedule } from "../scheduled/route";
 import { newId } from "../session/store";
@@ -21,7 +21,7 @@ export function QuickButtons() {
   };
   const buttons = [
     { name: "Note", Icon: StickyNote, ink: PAGE_LOOKS.notes.ink, run: () => openTab(HOME, "note", newId()) },
-    { name: "Schedule", Icon: ArrowRotateCw, ink: PAGE_LOOKS.scheduled.ink, run: newSchedule },
+    { name: "Schedule", Icon: Clock, ink: PAGE_LOOKS.scheduled.ink, run: newSchedule },
     { name: "Browser", Icon: Globe, ink: "text-group-blue", run: () => openTab(HOME, "new") },
     { name: "Simulator", Icon: Phone, ink: "text-group-indigo", run: simulator },
   ];

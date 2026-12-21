@@ -122,7 +122,8 @@ function useUsage(): UsageState {
     const used = inUse.top < 0 ? null : Math.min(100, inUse.top);
     return { agent, label: own[0]!.label, mark: own[0]!.mark, rows: own, picked, inUse, used };
   });
-  const top = rows.reduce<UsageAccount | null>((most, each) => (most && most.top >= each.top ? most : each), null);
+  // The accounts in use only: one at its limit that nothing runs on never colours the ring.
+  const top = agents.reduce<UsageAccount | null>((most, { inUse }) => (most && most.top >= inUse.top ? most : inUse), null);
   return { rows, agents, top: top && top.top >= 0 ? top : null, loading: !accounts, error, now };
 }
 
