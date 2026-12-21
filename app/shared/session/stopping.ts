@@ -3,8 +3,8 @@
 import { store } from "../store";
 import type { Item, Session } from "../thread";
 
-/** The Stop on its way: session `id`'s turn `turn`, stopped at `at`. Each app redraws its thread when it changes. */
-export const stopping = store<{ id: string; turn: string; at: number } | null>(null);
+/** The Stop on its way: session `id`'s turn `turn`, stopped at `at`; `ended` once its thread has shown that end. Each app redraws its thread when it changes. */
+export const stopping = store<{ id: string; turn: string; at: number; ended?: boolean } | null>(null);
 let stopped: { from: Session; turn: string; view: Session } | null = null;
 
 const stoppedOf = (held: Session, turn: string, at: number): Session => ({
@@ -24,8 +24,11 @@ const stoppedOf = (held: Session, turn: string, at: number): Session => ({
 /** Session `id`'s rows as drawn: Rust's, or its stopped turn's while Rust still runs it. */
 export function asStopped(id: string | undefined, held: Session | null): Session | null {
   const now = stopping.get();
-  const live = now && now.id === id && held?.turns.find((each) => each.id === now.turn)?.status === "running";
-  if (!live || !held || !now) return held;
+  const status = now?.id === id ? held?.turns.find((each) => each.id === now?.turn)?.status : undefined;
+  if (!held || !now || !status) return held;
+  // Ended once, it's Rust's from then on: carried on by a Resume, it shows running at once.
+  if (status !== "running") now.ended = true;
+  if (now.ended) return held;
   if (stopped?.from !== held || stopped.turn !== now.turn) stopped = { from: held, turn: now.turn, view: stoppedOf(held, now.turn, now.at) };
   return stopped.view;
 }
@@ -34,7 +37,7 @@ export function asStopped(id: string | undefined, held: Session | null): Session
 export function markStop(id: string, held: Session | null, redraw: () => void = () => {}): (ok: boolean) => void {
   const turn = held?.turns.at(-1);
   if (turn?.status !== "running") return () => {};
-  const mine = { id, turn: turn.id, at: Date.now() };
+  const mine: NonNullable<ReturnType<typeof stopping.get>> = { id, turn: turn.id, at: Date.now() };
   stopping.set(mine);
   redraw();
   const drop = () => {
@@ -42,7 +45,7 @@ export function markStop(id: string, held: Session | null, redraw: () => void = 
     stopping.set(null);
     redraw();
   };
-  // shortcut: a turn Rust still runs after its Stop went (a block held open) shows running again 1s on, by when its
-  // end would have come; a per-turn answer from Rust would end it exactly.
-  return (ok) => void (ok ? setTimeout(drop, 1000) : drop());
+  // Rust's answer can come before the thread's own word that the turn ended, by more on a slow link or a long chat.
+  // shortcut: a turn that never ends after its Stop went shows running again 5s on; a per-turn answer from Rust would end it exactly.
+  return (ok) => void (ok ? setTimeout(drop, 5000) : drop());
 }
