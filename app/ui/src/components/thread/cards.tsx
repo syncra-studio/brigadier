@@ -15,7 +15,7 @@ import { LabeledDivider } from "../labeled-divider";
 import { OpeningRow, ROW, StepIcon, Words } from "./activity-row";
 import { WithTip } from "./tip";
 import { ToolBox } from "./tool";
-import { COMPACTION, movedConnections, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
+import { COMPACTION_TIP, compactionWords, movedConnections, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
 import { answersLine, answerWords, approvalWords, PARENT, questionWords } from "../../../../shared/cards";
 
 /** Hangs under a row's words on a hairline, from its icon. */
@@ -176,14 +176,15 @@ export function QuestionRow({
 
 
 /** The agent shortening its context, as a divider across the column. */
-export function CompactionDivider({ progress: reported = "done" }: { progress?: Progress }) {
+export function CompactionDivider({ id, progress: reported = "done" }: { id?: string; progress?: Progress }) {
   // Never a line saying it's waiting (D186): one not yet started reads as under way.
   const progress = reported === "pending" ? "running" : reported;
+  const words = compactionWords(progress, id);
   return (
     <LabeledDivider>
       <TextShorterConcise className="size-icon-sm shrink-0" />
       <span key={progress} className={cx("min-w-0 text-center", progress === "running" && "shimmer")}>
-        {COMPACTION[progress]}
+        {progress === "done" ? <WithTip words={words} tip={COMPACTION_TIP} /> : words}
       </span>
     </LabeledDivider>
   );
