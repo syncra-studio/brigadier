@@ -117,7 +117,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     return dated;
   }, [items]);
   const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
-  const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
+  const last = turnList?.at(-1);
+  const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
   const setup = useMemo(() => threadSetup(session?.setup, items, turnList?.at(-1), cli), [session?.setup, items, turnList, cli]);
   const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup), [threadRows, setup, session?.id]);
@@ -211,7 +212,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   }, [all]);
   // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
   // suppressed when Rust's state has its own card or status line [D170, D327].
-  const last = turnList?.at(-1);
   const row = useRow(session?.id ?? id);
   const line = threadActivity(tail, last, after, row);
   const sourceRef = useRef(source);

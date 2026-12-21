@@ -25,7 +25,10 @@ const stop = () => {
 document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
 function subscribe(listener: () => void) {
   ticking.add(listener);
-  if (ticking.size === 1) start();
+  if (ticking.size === 1) {
+    second = Date.now();
+    start();
+  }
   return () => {
     ticking.delete(listener);
     if (ticking.size === 0) stop();

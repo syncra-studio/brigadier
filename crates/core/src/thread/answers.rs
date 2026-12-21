@@ -51,7 +51,9 @@ impl Thread {
             o.woken = false;
         }
         let spoke = matches!(row["kind"].as_str(), Some("question" | "board"))
-            || row["kind"] == "message" && row["role"] == "assistant";
+            || (row["kind"] == "message"
+                && row["role"] == "assistant"
+                && row["commentary"] != true);
         if spoke {
             self.spoke();
         }

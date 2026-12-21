@@ -83,23 +83,34 @@ impl Thread {
     /// nothing is older, and `after`: the `n` of the row past the last, or null at the newest.
     fn slice(&self, start: usize, end: usize) -> Value {
         self.items.warm(start..end);
-        let turn = |at: usize| &self.items[at]["turnId"];
-        // Its turns run from its first row's to the next page's, so a turn with no rows yet comes too.
-        // A row from before any turn (a held worker's card, a new chat's account note) is before
-        // the first.
-        let place = |at: usize| {
-            let none = if turn(at) == "" { 0 } else { self.turns.len() };
-            (self.turns.iter())
-                .position(|t| t["id"] == *turn(at))
-                .unwrap_or(none)
+        // Turns covered by rows in `start..end` (ignoring between-turn `""` rows), plus any
+        // trailing empty turns when `end` reaches the newest row.
+        let mut seen: HashSet<&str> = HashSet::new();
+        for row in self.items.range(start..end) {
+            if let Some(tid) = row["turnId"].as_str().filter(|t| !t.is_empty()) {
+                seen.insert(tid);
+            }
+        }
+        let mut first = None;
+        let mut last = 0usize;
+        for (i, t) in self.turns.iter().enumerate() {
+            if t["id"].as_str().is_some_and(|id| seen.contains(id)) {
+                first.get_or_insert(i);
+                last = i + 1;
+            }
+        }
+        let turns = match first {
+            Some(lo) => {
+                let hi = if end == self.items.len() {
+                    self.turns.len()
+                } else {
+                    last
+                };
+                &self.turns[lo..hi]
+            }
+            None if end == self.items.len() && start == 0 => &self.turns[..],
+            None => &self.turns[0..0],
         };
-        let first = if start < end { place(start) } else { 0 };
-        let last = if end < self.items.len() {
-            place(end)
-        } else {
-            self.turns.len()
-        };
-        let turns = &self.turns[first.min(last)..last];
         let ids: HashSet<&Value> = turns.iter().map(|t| &t["id"]).collect();
         let work: Vec<&Value> = self
             .work

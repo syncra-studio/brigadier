@@ -11,6 +11,9 @@ impl Thread {
     /// stays one open block. Independent background workers live in their own sessions, so the
     /// lead's block settles cleanly; a subagent still running stays out of the fold till it ends.
     pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
+        if status != "done" {
+            self.end_turn_children(&o.id, o.at, status, ts);
+        }
         let helpers = self.helpers(&o.id);
         // A summary turn is never held.
         if helpers > 0 && self.turns[o.at]["summary"] != true {
@@ -104,14 +107,6 @@ impl Thread {
         }
         self.count_helpers(&turn);
         self.held_left(&turn, ts);
-    }
-
-    /// While its turn still runs, its header counts the subagents it waits on too [D114, D118].
-    pub(super) fn count_helpers(&mut self, turn: &str) {
-        if let Some(at) = self.open.as_ref().filter(|o| o.id == turn).map(|o| o.at) {
-            self.turns[at]["helpers"] = self.helpers(turn).into();
-            self.changed_turns.insert(at);
-        }
     }
 
     fn held_left(&mut self, turn: &str, ts: u64) {
@@ -226,6 +221,7 @@ impl Thread {
             }
         }
         self.lines_rejoined(o.from, &o.id);
+        self.rejoin_intervening(o.from, &o.id);
         // A Stop of the turn that carries it on draws its own line.
         o.stop = (None, false);
         let turn = &mut self.turns[o.at];

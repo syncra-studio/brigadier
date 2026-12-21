@@ -2,7 +2,6 @@
 //! [D1023]: an edit counts once it ended well, or when the backend's own record lists it.
 
 use super::Fold;
-use crate::adapters;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -320,7 +319,8 @@ impl Fold {
         });
         self.turn.is_none()
             && child
-            && (!self.agents.is_empty() || (!halted && self.pending.due_now()))
+            && !halted
+            && (!self.agents.is_empty() || self.pending.due_now())
     }
 
     /// One logged item, and the time its turn waits on an answer, which a worker's measured
@@ -419,12 +419,7 @@ impl Fold {
             };
             let ends = self.ends.entry(turn.report().into()).or_default();
             ends.push(end);
-            // Only an agent whose process lives on keeps its subagents past its turn.
-            if outcome == "interrupted" || adapters::get(&turn.backend).is_none_or(|a| a.per_turn())
-            {
-                self.agents.clear();
-                (self.pending.due, self.pending.due_at) = (false, 0);
-            }
+            self.close_agents(&turn, outcome, &reason);
             self.runs.agent.extend(turn.edited.iter().cloned());
             self.bound(&turn);
             if turn.first_tool > 0 {
@@ -444,7 +439,9 @@ impl Fold {
                        "never_ran": turn.delivered.is_none() && turn.spawning && turn.orphaned}),
             );
             self.closed_now.push(turn);
-            self.promote();
+            if !matches!(outcome, "limited" | "sign_in" | "unresumable") {
+                self.promote();
+            }
         }
     }
 
