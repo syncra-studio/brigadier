@@ -118,7 +118,7 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
     let mut older = None;
     if lock_held(&lock) {
         // The job can't be loaded twice, so an older daemon is stopped here rather than by the new one.
-        match crate::answering(data)? {
+        match crate::replace::answering(data)? {
             Some((pid, build)) if outdated(pid, build) => older = Some(pid),
             _ => return Ok(true),
         }
@@ -136,7 +136,7 @@ fn start_job(data: &Path, bin: &Path) -> io::Result<bool> {
     // Before the stop: launchd would start a daemon killed there again, beside this one.
     bootout();
     if let Some(pid) = older {
-        crate::stop(data, pid);
+        crate::replace::stop(data, pid);
     }
     // One launchd had just started again after a crash is still ending.
     let deadline = Instant::now() + Duration::from_secs(2);
