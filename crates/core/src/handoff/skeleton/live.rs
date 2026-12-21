@@ -60,28 +60,25 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
         rel.unwrap_or(f).to_string()
     };
     let (mut files, mut checks) = (Vec::<(String, &str)>::new(), Vec::<(String, String)>::new());
-    for e in &p.entries {
+    for (i, e) in p.entries.iter().enumerate() {
         for f in e.files.iter().map(|f| rel(f)) {
             files.retain(|(x, _)| *x != f);
             files.push((f, &e.at));
         }
-        let Some(at) = e
-            .text
-            .find("brigadier check ")
-            .filter(|_| matches!(e.from, "tool" | "error" | "cut" | "stopped" | "led"))
-        else {
+        let Some(at) = e.text.find("brigadier check ").filter(|_| e.from == "tool") else {
             continue;
         };
         let line = e.text[at..].lines().next().unwrap_or("");
         let cmd = head(line.split("\",").next().unwrap_or(line), 160).replace("\\\"", "\"");
-        let verdict = match e.from {
-            "error" => "failed",
-            "cut" | "stopped" | "led" => "stopped",
-            _ if e.out.is_empty() => "finished (no output)",
-            _ => "finished with output",
+        let (verdict, ref_at) = match p.outcomes.get(&i) {
+            Some(("error", done_at)) => ("failed", done_at.as_str()),
+            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
+            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
+            Some(("done", _)) => ("finished with output", e.at.as_str()),
+            _ => ("not finished", e.at.as_str()),
         };
         checks.retain(|(c, _)| *c != cmd);
-        checks.push((cmd, format!("{verdict} [ref: {id}#{}]", e.at)));
+        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
     }
     if files.is_empty() && checks.is_empty() {
         return String::new();

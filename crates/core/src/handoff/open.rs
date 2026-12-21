@@ -173,7 +173,7 @@ pub(crate) fn recalled(spec: &Spec, f: &fold::Fold) -> u64 {
 
 /// The compaction count that an in-flight or just-finished recall serves, never drifting past
 /// `f.cycle.done + 1` if a CLI fires its post-compaction hook more than once before the boundary.
-pub(crate) fn recall_target(f: &fold::Fold) -> u64 {
+fn recall_target(f: &fold::Fold) -> u64 {
     if f.cycle.running {
         f.cycle.done + 1
     } else {

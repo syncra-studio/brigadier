@@ -62,6 +62,8 @@ struct Past {
     answered: std::collections::HashMap<String, u64>,
     /// Each answer's card, its questions with their options, by the answer's reference.
     asked: std::collections::HashMap<String, String>,
+    /// Each tool entry's outcome and `tool_done` ref by its index in `entries`.
+    outcomes: std::collections::HashMap<usize, (&'static str, String)>,
 }
 
 /// `tails`: a step's output also shows its end, not only its size and reference [D485].
@@ -177,29 +179,23 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             }
             // A step's output stays in the log: the hand-off gives its size, end and reference,
             // the step's own reference that `tool_done` frame, which opens the output whole.
-            Some("tool_done") if item["ok"] != false => {
+            Some("tool_done") => {
+                let idx = (item["id"].as_str()).and_then(|id| steps.get(id).copied());
+                let how = match item["ok"] == false {
+                    true => records::tool_fail(&cutting),
+                    false => "done",
+                };
+                if let Some(i) = idx {
+                    p.outcomes.insert(i, (how, at.clone()));
+                }
                 let o = item["output"].as_str().unwrap_or("").trim_end();
-                let step = (item["id"].as_str())
-                    .and_then(|id| steps.get(id))
-                    .and_then(|&i| p.entries.get_mut(i));
-                if let Some(e) = step.filter(|e| e.from == "tool" && !o.is_empty()) {
+                let step = (how == "done" && !o.is_empty())
+                    .then_some(idx)
+                    .flatten()
+                    .and_then(|i| p.entries.get_mut(i));
+                if let Some(e) = step.filter(|e| e.from == "tool") {
                     e.at = at.clone();
-                    let end = tail(o, 300);
-                    let whole = end.len() == o.len();
-                    let end = end.replace('\n', "\n    ");
-                    // An output its end holds whole needs no reference.
-                    e.out = match (tails, whole) {
-                        (true, true) => format!("  returned:\n    {end}\n"),
-                        _ => format!(
-                            "  returned {} lines, {} chars; whole output: `brigadier read {}#{at}`\n",
-                            o.lines().count(),
-                            o.chars().count(),
-                            spec.id
-                        ),
-                    };
-                    if tails && !whole {
-                        e.out += &format!("  it ends:\n    …{end}\n");
-                    }
+                    e.out = records::tool_out(&spec.id, &at, o, tails);
                 }
             }
             _ => {}
@@ -248,12 +244,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         }
         p.entries.extend(entry.map(|mut e| {
             if e.from == "error" && item["kind"] == "tool_done" {
-                e.from = match cutting.as_str() {
-                    "rebirth" | "stall" => "cut",
-                    "user" => "stopped",
-                    "lead" => "led",
-                    _ => "error",
-                };
+                e.from = records::tool_fail(&cutting);
             }
             e
         }));
@@ -291,9 +282,8 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
-    if open::recalled(spec, f) >= open::recall_target(f) {
-        return Ok(String::new());
-    }
+    // Always return recovery from the hook (a subagent may compact before the main chat, sharing
+    // no boundary); `recall_given` caps the noted count so the next turn doesn't repeat it.
     let r = recovered(spec, f)?;
     if !r.is_empty() {
         open::recall_given(spec, f);
