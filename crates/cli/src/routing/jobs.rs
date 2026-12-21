@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 mod migrate;
 mod quick;
-pub(super) use migrate::{after_entries, chain_entries, legacy_entries, migrated_legacy};
+pub(super) use migrate::{after_entries, moved};
 pub(super) use quick::{instructions_of, job_of, limits};
 mod rank;
 pub(super) mod scores;
@@ -19,7 +19,7 @@ pub(crate) const QUICK_ID: &str = "quick";
 pub(crate) const ORCHESTRATE_ID: &str = "orchestrate";
 pub(crate) const REVIEW_ID: &str = "review";
 pub(crate) const IMAGES_ID: &str = "images";
-/// Legacy IDs kept for safe migration of saved tables and alias resolution.
+/// The default jobs no longer shipped, for saved tables and workers that still name them.
 pub(super) const WEB_ID: &str = "web";
 pub(super) const DRIVE_ID: &str = "drive";
 
@@ -52,13 +52,6 @@ const SEEDED: [(&str, &str, &str); 5] = [
         REVIEW,
         "Adversarial reviews: try to break code or a plan.",
     ),
-];
-
-/// Saved pre-jobs rows carried over as jobs on legacy installs [D388 Q4].
-const CARRIED: [(&str, &str, &str, &str); 3] = [
-    ("best", "best", "Best", "Hard problems, plans and reviews."),
-    ("standard", "standard", "Standard", "Most work."),
-    ("quick", "quick", "Quick", "Look-ups and small edits."),
 ];
 
 /// Limits on the list, Images not counted [D388 Q14].
@@ -124,11 +117,7 @@ pub(super) fn default_of(groups: &[Value], agent: Option<&str>) -> Option<Value>
 
 /// The default jobs: ranked from cached public benchmark scores matched to live catalogs,
 /// falling back to adapter defaults or fast/cheap capabilities offline or when unmeasured.
-pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
-    seeds_with(&[], groups)
-}
-
-fn seeds_with(rules: &[Value], groups: &[Value]) -> Vec<Value> {
+fn seeds(rules: &[Value], groups: &[Value]) -> Vec<Value> {
     (SEEDED.iter())
         .map(|(job_id, name, line)| {
             let entries = rank::rank_job(rules, groups, job_id);
@@ -143,28 +132,22 @@ fn seeds_with(rules: &[Value], groups: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// The jobs whole: the saved list, else carried rows + seeds, rebuilt until first save.
+/// The jobs whole: the saved list, else the seeds, rebuilt until first save.
 pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
     let has_saved = saved["jobs"].is_array();
     let rules = rules_of(saved);
     let mut jobs: Vec<Value> = match saved["jobs"].as_array() {
         Some(l) => l.clone(),
-        None => (CARRIED.iter())
-            .filter_map(|(key, id, name, line)| {
-                let entries = saved["rows"][key].as_array()?;
-                Some(json!({
-                    "id": id,
-                    "name": name,
-                    "for": line,
-                    "instructions": quick::default_instructions(id),
-                    "entries": entries
-                }))
-            })
-            .chain(seeds_with(&rules, groups).into_iter().filter(|j| {
-                // A carried Quick row is the Quick actions job.
-                !(j["id"] == QUICK_ID && saved["rows"]["quick"].is_array())
-            }))
-            .collect(),
+        None => {
+            let mut jobs = seeds(&rules, groups);
+            // The quick row from before jobs is the Quick actions job's order [D388 Q4].
+            if saved["rows"]["quick"].is_array()
+                && let Some(j) = jobs.iter_mut().find(|j| j["id"] == QUICK_ID)
+            {
+                j["entries"] = saved["rows"]["quick"].clone();
+            }
+            jobs
+        }
     };
     if let Some(j) = jobs
         .iter_mut()
@@ -208,10 +191,8 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         }
     }
     if has_saved {
-        migrate::migrate(&mut jobs, groups);
+        migrate::migrate(&mut jobs, &rules, groups);
         ensure_ids(&mut jobs);
-    } else {
-        quick::fill_instructions(&mut jobs);
     }
     jobs
 }
@@ -232,7 +213,7 @@ pub(super) fn of(saved: &Value, groups: &[Value]) -> Vec<Value> {
     jobs
 }
 
-/// Model IDs of `agent` referenced by saved jobs, carried rows, static seeds, or Git writer.
+/// Model IDs of `agent` referenced by saved jobs, the old quick row, static seeds, or Git writer.
 pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
     scores::use_dir(data);
     let saved = read(&data.join(FILE));
@@ -244,18 +225,12 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
             .map(|e| str_of(e, "model").to_string())
             .collect()
     } else {
-        let carried = (CARRIED.iter())
-            .filter_map(|(key, ..)| saved["rows"][key].as_array())
-            .flatten()
+        let row = (saved["rows"]["quick"].as_array().into_iter().flatten())
             .filter(|e| e["agent"] == agent)
             .map(|e| str_of(e, "model").to_string());
-        let seeded = adapters::get(agent).into_iter().flat_map(|a| {
-            a.seeds()
-                .iter()
-                .filter(|(jid, ..)| !matches!(*jid, WEB_ID | DRIVE_ID))
-                .map(|s| s.1.to_string())
-        });
-        carried.chain(seeded).collect()
+        let seeded = (adapters::get(agent).into_iter())
+            .flat_map(|a| a.seeds().iter().map(|s| s.1.to_string()));
+        row.chain(seeded).collect()
     };
     if saved["images"]["agent"] == agent {
         ids.push(str_of(&saved["images"], "model").into());
@@ -279,7 +254,7 @@ pub(super) fn named<'a>(jobs: &'a [Value], query: &str) -> Option<&'a Value> {
         .or_else(|| jobs.iter().find(|j| str_of(j, "id").to_lowercase() == q))
         .or_else(|| {
             let lid = legacy_id(&q);
-            let known = is_builtin_id(&lid) || matches!(lid.as_str(), WEB_ID | DRIVE_ID);
+            let known = is_builtin_id(&lid) || migrate::successor(&lid).is_some();
             known.then(|| by_id_or_alias(jobs, &lid))?
         })
 }
@@ -290,11 +265,12 @@ pub(super) fn by_id<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
         .flatten()
 }
 
+/// The job with `id`; for one no longer shipped, the user's own rewrite of it, else the default
+/// that took over from it.
 pub(super) fn by_id_or_alias<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
-    by_id(jobs, id).or_else(|| match id {
-        WEB_ID => by_id(jobs, DEBUG_ID),
-        DRIVE_ID => by_id(jobs, QUICK_ID),
-        _ => None,
+    by_id(jobs, id).or_else(|| {
+        let new = migrate::successor(id)?;
+        by_id(jobs, &format!("custom-{id}")).or_else(|| by_id(jobs, new))
     })
 }
 

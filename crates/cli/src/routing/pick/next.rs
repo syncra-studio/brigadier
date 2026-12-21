@@ -55,14 +55,18 @@ pub(crate) fn next(
         Some(id) => jobs::by_id_or_alias(&all, id),
         None => l.ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
     };
-    let legacy = !images && jobs::migrated_legacy(&all, &l.ran).is_some();
-    let default_order = (!legacy && !read(&data.join(FILE))["jobs"].is_array())
+    let default_order = (!read(&data.join(FILE))["jobs"].is_array())
         .then(|| l.ran["default_order"].as_array().filter(|a| !a.is_empty()))
         .flatten()
         .cloned();
     let list = match &default_order {
         Some(saved) => saved.clone(),
-        None => jobs::chain_entries(&all, &groups, &l.ran, job, images),
+        None => match images {
+            true => jobs::by_id(&all, jobs::IMAGES_ID),
+            false => job,
+        }
+        .and_then(|j| j["entries"].as_array().cloned())
+        .unwrap_or_default(),
     };
     let job_id = job.map(|j| str_of(j, "id").to_string());
     let job = job.map(|j| str_of(j, "name").to_string());
@@ -155,21 +159,6 @@ pub(crate) fn next(
         match placed {
             Ok((why, account, kept)) => {
                 let name = m.get("name").unwrap_or(&m["id"]).clone();
-                let (ran_job, ran_job_id) = if legacy {
-                    (
-                        l.ran["job"]
-                            .as_str()
-                            .filter(|s| !s.is_empty())
-                            .map(String::from)
-                            .or_else(|| job.clone()),
-                        l.ran["job_id"]
-                            .as_str()
-                            .filter(|s| !s.is_empty())
-                            .map(String::from),
-                    )
-                } else {
-                    (job.clone(), job_id.clone())
-                };
                 let note = match same {
                     true => format!(
                         "{} hit its limit, so it went on with another account",
@@ -182,13 +171,13 @@ pub(crate) fn next(
                     false => format!(
                         "{}, so the next in {} ran",
                         jobs::reasons(&by_why),
-                        ran_job.as_deref().unwrap_or("")
+                        job.as_deref().unwrap_or("")
                     ),
                 };
                 let effort = runs_at.or(m["default_effort"].as_str().map(String::from));
                 let mut ran = json!({
-                    "agent": a, "model": id, "account": account, "job": ran_job,
-                    "job_id": ran_job_id, "name": name, "effort": effort,
+                    "agent": a, "model": id, "account": account, "job": job,
+                    "job_id": job_id, "name": name, "effort": effort,
                     "effort_source": effort_source, "asked_effort": asked_effort,
                     "label": kept["label"], "quota": kept["quota"], "capped": capped,
                     "note": note

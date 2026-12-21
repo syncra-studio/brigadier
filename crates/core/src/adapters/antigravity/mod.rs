@@ -8,7 +8,7 @@ mod server;
 mod worker;
 
 use super::{
-    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Seed, Timing,
+    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Timing,
     setup::run as bounded,
 };
 use crate::Spec;
@@ -32,10 +32,6 @@ impl Adapter for Antigravity {
 
     fn maker(&self, model: &str) -> Option<&'static str> {
         models::maker(model)
-    }
-
-    fn seeds(&self) -> &'static [Seed] {
-        models::SEEDS
     }
 
     fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {

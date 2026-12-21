@@ -40,7 +40,6 @@ export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; notes: { re
 
 /** Built-in stable job IDs. */
 export const ORCHESTRATE_ID = "orchestrate";
-export const WORK_JOB_IDS = [ORCHESTRATE_ID, "code", "debug", "quick", "web", "drive"] as const;
 export const REVIEW_ID = "review";
 export const IMAGES_ID = "images";
 export const REVIEW_JOB = "Review";
@@ -117,25 +116,17 @@ const ORCHESTRATE_JOB =
 const REVIEW_FIXED = "Adversarial review runs on this job, so it can't be renamed or deleted. You can edit its instructions and models.";
 const IMAGES_FIXED = "Image work runs on this job, so it can't be renamed or deleted. Only models that make images can be added, and you can edit its instructions.";
 
-/** Why a built-in job keeps its name, keyed by id or legacy name. */
+/** Why a built-in job keeps its name, keyed by id or name. */
 export const FIXED_JOBS: Readonly<Record<string, string>> = {
   [ORCHESTRATE_ID]: ORCHESTRATE_JOB,
   code: BUILT_IN_JOB,
   debug: BUILT_IN_JOB,
-  web: BUILT_IN_JOB,
-  drive: BUILT_IN_JOB,
   quick: BUILT_IN_JOB,
   [REVIEW_ID]: REVIEW_FIXED,
   [IMAGES_ID]: IMAGES_FIXED,
   "Plan & orchestrate": ORCHESTRATE_JOB,
   "Write code": BUILT_IN_JOB,
   "Investigate & solve": BUILT_IN_JOB,
-  "Debug & codebase research": BUILT_IN_JOB,
-  "Look into the codebase": BUILT_IN_JOB,
-  "Web research": BUILT_IN_JOB,
-  "Research the web": BUILT_IN_JOB,
-  "Drive apps & devices": BUILT_IN_JOB,
-  "Drive apps & quick actions": BUILT_IN_JOB,
   "Quick actions": BUILT_IN_JOB,
   [REVIEW_JOB]: REVIEW_FIXED,
   [IMAGES_JOB]: IMAGES_FIXED,
