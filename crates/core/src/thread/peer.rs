@@ -34,7 +34,7 @@ impl Thread {
                 // One that had ended takes it as its next turn: it works again, and this row says so
                 // alone. It never started anew, so no "started working" row [D115, D456].
                 if let Some(w) = item["to"].as_str() {
-                    self.over.remove(w);
+                    self.runs_again(w, item["ts"].as_u64().unwrap_or(0));
                 }
                 return;
             }

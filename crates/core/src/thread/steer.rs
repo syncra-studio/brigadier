@@ -14,7 +14,7 @@ impl Thread {
     ) {
         // A worker's result taken into the running turn: how its run ended, there, once.
         if let Some(rest) = origin.strip_prefix("result:") {
-            self.result_row(rest, cid.as_str().unwrap_or(""), ts);
+            self.result_row(rest, cid.as_str().unwrap_or(""), ts, ts);
             return;
         }
         let peer = origin.strip_prefix("peer:");

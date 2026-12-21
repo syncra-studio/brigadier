@@ -83,7 +83,7 @@ export type Turn = {
   heardAt?: number;
   /** Its parent's turn handling a worker's ask: hidden whole, it shows nothing running [D119]. */
   quiet?: boolean;
-  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null till it has work. */
+  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null till its first row. */
   workStart?: number | null;
   /** Live: it has a row its header can shut away. */
   liveFoldable?: boolean;
@@ -321,8 +321,9 @@ export type Item = Base &
     /**
      * Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop
      * left running. A start's `done` are those whose run is over; a result's `how` is its worker's (`context`, `refused`, …).
+     * `runs`: when each run that is over began and ended (ms), fixed once written; none when its start isn't known.
      */
-    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[] }
+    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[]; runs?: Record<string, { from: number; to: number }> }
     | { kind: "team_step"; type: "stopped"; byUser: boolean; rewound?: boolean; workers: string[] }
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }

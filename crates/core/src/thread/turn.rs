@@ -119,7 +119,6 @@ impl Thread {
             joins: None,
             after: None,
             spoke: false,
-            woken: t.origin.starts_with("result:") && !t.quiet,
         });
     }
 
@@ -249,7 +248,7 @@ impl Thread {
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
         let carried = self.cids.contains(&t.id);
-        let resumed = self.carries(t, carried, wakes && last.is_some());
+        let resumed = self.carries(t, carried);
         let resuming = resumed.is_some();
         let held = last
             .filter(|_| wakes && !resuming)
@@ -394,11 +393,10 @@ impl Thread {
         if replaced && (t.origin == "user" || t.parts["brief"] == true) {
             self.add(json!({"kind": "line", "reason": "retried"}));
         }
-        // A worker's result is the first step of the wake turn's work, so it folds with that
-        // turn's workblock instead of sitting outside it [D151]. A tab handed back wakes its agent
+        // A worker's result sits above the block its work goes in. A tab handed back wakes its agent
         // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
-            self.result_row(rest, &t.id, ts);
+            self.result_row(rest, &t.id, ts, t.ts);
         } else if t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");

@@ -92,9 +92,6 @@ struct Open {
     /// It replied, asked or showed a mockup: its agent waking on its own no longer carries it on.
     #[serde(default)]
     spoke: bool,
-    /// It dispatched work or received a result since the last user message. Results carry it on.
-    #[serde(default)]
-    woken: bool,
 }
 
 impl Open {
@@ -139,7 +136,7 @@ pub struct Thread {
     held: HashMap<String, (Open, Value)>,
     /// The turn that just ended, for a Continue or the agent's own wake to carry on [D154, D179].
     ended: Option<Open>,
-    /// The `woken` block before a turn nobody sees (an ask, a summary), for the next result.
+    /// The block with no reply before a turn nobody sees (an ask, a summary), for the next wake.
     aside: Option<Open>,
     /// Workers whose end the thread showed: a message to one starts it again [D115, D456].
     #[serde(default)]
@@ -147,6 +144,12 @@ pub struct Thread {
     /// Each worker's start row while its run is on, found without reading old rows back [D503].
     #[serde(default)]
     runs: HashMap<String, usize>,
+    /// When each worker's run now on began.
+    #[serde(default)]
+    run_from: HashMap<String, u64>,
+    /// Worker results' rows waiting for the running step to end: their input's key, where they came.
+    #[serde(default)]
+    results: Vec<(Option<String>, usize, Value)>,
     /// Workers waiting on the user, at Ask: the block waits while any does [D551].
     asking: HashSet<String>,
     /// What old rows the fold looks up, kept so it never reads old history back [D503]: message
@@ -339,6 +342,7 @@ impl Thread {
             self.close_turn(&outcome, ts);
             self.open_turn(&t, ts);
         }
+        self.land_results(false);
         self.project_live();
     }
 
@@ -357,6 +361,7 @@ impl Thread {
             self.pending_changed = true;
         }
         self.end_wait(ts);
+        self.land_results(true);
         self.break_group();
         let Some(mut o) = self.open.take() else {
             return;
