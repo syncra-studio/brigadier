@@ -97,6 +97,9 @@ impl Fold {
             || control["kind"] == "answer" && (control["by"].is_null() || relayed)
         {
             self.heard = ts;
+            if let Some(t) = self.turn.as_mut().filter(|_| !control.is_null()) {
+                t.users = true;
+            }
         }
         let str_of = |k: &str| item[k].as_str().unwrap_or("").to_string();
         let cid = str_of("cid");
@@ -242,6 +245,7 @@ impl Fold {
             asked.iter().for_each(|id| self.end_ask(id, "answered"));
             let Some(t) = self.turn.as_mut() else { return };
             if item["origin"] == "user" {
+                t.users = true;
                 self.sent = ts;
             }
             t.delivered = None;
@@ -267,6 +271,14 @@ impl Fold {
         let retry_of = item["retry_of"].as_str().map(String::from);
         // A switch's or recovery's continuation of a turn the user started stays the user's [D305].
         let direct = item["direct"] == true || retry_of.as_deref().is_some_and(|t| self.told(t));
+        // Brigadier's own inputs carry on the turn before them; its Resume is the user's click.
+        let users = match item["origin"].as_str() {
+            Some("system") if item["text"] == crate::send::RESUME => true,
+            Some("system" | "summary" | "compact") => {
+                self.last.as_ref().is_some_and(|l| l["users"] == true)
+            }
+            origin => origin == Some("user"),
+        };
         // One logged while a turn is open waits behind it, never a second open turn [D75 T1].
         let mid = self.turn.is_some();
         let turn = Turn {
@@ -288,6 +300,7 @@ impl Fold {
                 || matches!(item["origin"].as_str(), Some("summary" | "compact"))
                 || item["switch"]["quiet"] == true,
             direct,
+            users,
             took: item["took"] == true,
             inbox: item["delivery"] == "queue" || super::asks::reads_later(item),
             ..Default::default()

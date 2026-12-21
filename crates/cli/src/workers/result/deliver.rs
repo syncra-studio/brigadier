@@ -259,8 +259,8 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     let mut notes = String::new();
     told::with(data, pid, &r.id, &mut notes);
     let text = match notes.is_empty() {
-        true => r.text.clone(),
-        false => format!("{}\n\n{}", notes.trim_start(), r.text),
+        true => format!("{}\n\n{}", r.text, fold::WAKE),
+        false => format!("{}\n\n{}\n\n{}", notes.trim_start(), r.text, fold::WAKE),
     };
     let reply =
         crate::workers::make::say_result(&spec, &f.fold, child, &call, &r.id, &origin, &text);

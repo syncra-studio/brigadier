@@ -125,6 +125,8 @@ impl Thread {
     /// The agent's reply: it grows in one row as it's written, and its whole text, or its turn's
     /// end (kind ""), finishes that row, same id [D147].
     pub(super) fn said(&mut self, item: &Value, kind: &str, ts: u64) {
+        let Some(item) = self.shows(item, kind) else { return };
+        let item = item.as_ref();
         // The carry-on's text goes on in the reply its turn's stop cut mid-way: that row streams again [D124, D154].
         let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
         if let Some((n, ..)) = joins.filter(|_| !kind.is_empty() && self.streaming.is_none()) {
@@ -201,8 +203,11 @@ impl Thread {
         self.streaming = streaming.then_some(at);
         // The turn's answer is its last text, unless its CLI marks that text as said on the way
         // (Codex's commentary) or its turn as having none (Claude's empty result) [D6]. A quiet
-        // wake's hidden text never takes the answer from the block's real reply [D329].
-        let words = |o: &&mut Open| item["commentary"] != true && o.own_words();
+        // wake's hidden text never takes the answer from the block's real reply [D329], nor does a
+        // wake only the lead sees ever leave one, whatever row of it shows.
+        let leads = |t: &Turn| t.quiet && t.origin.starts_with("result:asks:");
+        let lead = self.fold.turn.as_ref().is_some_and(leads);
+        let words = |o: &&mut Open| item["commentary"] != true && !lead && o.own_words();
         if let Some(o) = self.open.as_mut().filter(words) {
             o.answer = Some(at as u64 + 1);
         }
@@ -267,6 +272,7 @@ impl Thread {
                 if resuming {
                     self.skip_idle(&mut o, ts);
                 }
+                o.woke();
                 self.rejoin(o);
                 // Its reply may go on in the row its cut left mid-way [D124].
                 let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());

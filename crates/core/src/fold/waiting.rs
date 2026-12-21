@@ -5,6 +5,19 @@
 use super::{Fold, Turn};
 use serde_json::Value;
 
+/// A lead's whole last message when a wake leaves the user nothing to read: no reply, never shown.
+pub const NO_REPLY: &str = "NO_REPLY";
+
+/// What each message that wakes a lead ends with: when to reply, and when to end with the marker.
+pub const WAKE: &str = "If the user wrote nothing in this turn, reply only when something is ready for them, went wrong or needs their decision, or when your task or all workers of this step are done. Otherwise do what's needed and make your whole last message the one word NO_REPLY: they see no reply.";
+
+impl Turn {
+    /// Its last message is only the marker, on a turn that isn't the user's: no news of its own.
+    pub fn silent(&self) -> bool {
+        !self.users && self.reply.trim() == NO_REPLY
+    }
+}
+
 impl Fold {
     /// Its CLI started a turn. One while a turn is open joins it: the message its last turn left
     /// is that turn's, and a ⌘Enter split's next start is the same block [D75 T1, D73].
@@ -116,6 +129,7 @@ impl Fold {
                 parts: i["parts"].clone(),
                 ts: i["ts"].as_u64().unwrap_or(0),
                 mid: true,
+                users: i["origin"] == "user",
                 // Quiet as it was when written: a worker's ask its parent answers stays unseen [D119].
                 quiet: s("origin").starts_with("result:asks:")
                     || matches!(i["origin"].as_str(), Some("summary" | "compact"))
@@ -144,6 +158,7 @@ impl Fold {
         let w = self.waiting.remove(at);
         t.took |= w.took;
         t.quiet &= w.quiet;
+        t.users |= w.users;
         t.joined.push(cid.into());
         if w.origin == "user" {
             self.sent = w.ts;
