@@ -1,6 +1,6 @@
 import { store } from "../onboarding/api";
 import { newId } from "../session/store";
-import { spaceHere } from "../sidebar/here";
+import { spaceToAdd } from "../sidebar/here";
 
 /**
  * Peek: one web page floating over the app, for a link opened from outside a chat. Its card is peek-view.tsx; this is only
@@ -48,7 +48,7 @@ export function openPeek(
     at: list.indexOf(url),
     origin: originNow(),
     ...options,
-    space: options.space === undefined ? spaceHere() : options.space,
+    space: options.space === undefined ? spaceToAdd() : options.space,
     project: options.projectOf ? options.projectOf(url) : options.project,
   });
   return true;

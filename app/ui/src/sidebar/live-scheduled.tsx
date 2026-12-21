@@ -29,7 +29,7 @@ import type { SessionRow } from "./words";
 import { rankSchedules } from "../../../shared/live-folders";
 import { atWords, flagValue, runTime, runWords, SCHEDULE_WORDS, whenWords } from "../../../shared/scheduled";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
-import type { Folder } from "../../../shared/spaces";
+import { ALL_SPACES, type Folder } from "../../../shared/spaces";
 
 /*
  * Scheduled, a folder a space has by itself only while a run waits for your answer: its projects' schedules that have one,
@@ -263,7 +263,7 @@ function RenameSchedule({ schedule, onClose }: { schedule: Schedule; onClose: ()
 
 type RowOf = (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
 
-/** The schedules whose run waits for your answer; it goes as you answer the last. */
+/** The schedules whose run waits for your answer, every space's on All spaces; it goes as you answer the last. */
 export function ScheduledFolder({ space, active, row }: { space: string; active: string | null; row: RowOf }) {
   const projects = useDaemonProjects();
   const rows = useRows();
@@ -272,7 +272,7 @@ export function ScheduledFolder({ space, active, row }: { space: string; active:
   const inside = (each: Schedule) => {
     const project = projects?.find((one) => one.id === flagValue(each.start, "--project"));
     const own = flagValue(each.start, "--space");
-    return space === (project ? ofProject(project) : (list.find((one) => one.id === own) ?? list[0]!).id);
+    return space === ALL_SPACES || space === (project ? ofProject(project) : (list.find((one) => one.id === own) ?? list[0]!).id);
   };
   const listed = rankSchedules(projects ? (schedules ?? []).filter((each) => !each.archived && inside(each)) : [], rows ?? []).filter((each) => each.stand === "needs");
   return (

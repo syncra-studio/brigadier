@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/menu";
 import { Check, ChevronUpDown, MagnifyingGlassSearch, Plus, Unpin } from "../icons";
+import { SpacesIcon } from "../icons/sidebar";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { pinProject } from "../projects/projects";
@@ -27,11 +28,11 @@ import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
 import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
-import { draftSpace, orderSpaces } from "./spaces";
+import { addAllSpaces, draftSpace, orderSpaces, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
-import type { Space as UserSpace } from "../../../shared/spaces";
+import { ALL_SPACES, type Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
 
 /*
@@ -46,22 +47,23 @@ export const finished = (row: SessionRow) => row.mark === null && !row.running &
 export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
 export const nameOf = (each: Space) => (each.space ?? each.project)?.name ?? "";
 
-/** The spaces moved by drag (tile-drag.ts), at the foot and in the switcher: `shown` as they'd land, one not kept yet last; `own` a space's slot, that one's not dragged. */
+/** The spaces moved by drag (tile-drag.ts), at the foot and in the switcher: `shown` as they'd land, All spaces staying first and one not kept yet last; `own` a space's slot, those two not dragged. */
 export function useSpaceDrag(spaces: Space[]) {
   const draft = draftSpace.use()?.id;
-  const kept = spaces.filter((each) => each.space && each.id !== draft);
-  const { nav, lift, laid, zone, tileDrag } = useTileDrag(kept, "application/x-brigadier-space", (ids) => void orderSpaces(ids));
+  const kept = spaces.filter((each) => each.space && each.id !== draft && each.id !== ALL_SPACES);
+  const all = spaces.filter((each) => each.id === ALL_SPACES);
+  const { nav, lift, laid, zone, tileDrag } = useTileDrag(kept, "application/x-brigadier-space", (ids) => void orderSpaces(ids), { lead: all.length });
   return {
     nav,
     zone,
-    shown: [...laid, ...spaces.filter((each) => each.space && each.id === draft)],
+    shown: [...all, ...laid, ...spaces.filter((each) => each.space && each.id === draft)],
     own: (each: Space) => ({ "data-tile-slot": each.id, "data-lifted": lift?.id === each.id || undefined, ...(kept.includes(each) && tileDrag(each)) }),
   };
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-/** What a switcher row says it holds: its projects and loose chats. */
-const holds = (each: Space) => `${plural(each.projects?.length ?? 0, "project")} · ${plural(each.rows.filter((row) => !row.project).length, "chat")}`;
+/** What a switcher row says it holds: its projects and loose chats; All spaces, its projects. */
+const holds = (each: Space) => [plural(each.projects?.length ?? 0, "project"), each.id !== ALL_SPACES && plural(each.rows.filter((row) => !row.project).length, "chat")].filter(Boolean).join(" · ");
 
 /** The switcher's spaces, each dragged to its place. */
 function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[]; current: Space; active: string | null; field: RefObject<HTMLInputElement | null>; onSpace: (id: string) => void }) {
@@ -105,6 +107,7 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
   const field = useRef<HTMLInputElement>(null);
   const only = spaces.length === 1;
   const look = current.space;
+  const { all } = useSpaces();
   return (
     <SpaceContextMenu space={look} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
       <DropdownMenuFilter autoHighlight>
@@ -124,6 +127,12 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
                 <Plus />
                 New space
               </DropdownMenuItem>
+              {!all && (
+                <DropdownMenuItem onClick={addAllSpaces}>
+                  <SpacesIcon />
+                  All spaces
+                </DropdownMenuItem>
+              )}
               {look && (
                 <>
                   <DropdownMenuSeparator />

@@ -35,6 +35,18 @@ export function ArrowDownUp(props: IconProps) {
   );
 }
 
+/** All spaces: the foot's dots, gathered in a square. */
+export function SpacesIcon(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <circle cx="7" cy="7" r="4" />
+      <circle cx="17" cy="7" r="4" />
+      <circle cx="7" cy="17" r="4" />
+      <circle cx="17" cy="17" r="4" />
+    </svg>
+  );
+}
+
 export function ComposeEditSquare(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
