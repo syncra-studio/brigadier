@@ -4,7 +4,6 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { maskEmails } from "../../../shared/accounts";
 import type { Entry, NowEntry } from "../../../shared/routing";
 import { effortFor, effortLabel, MODEL_WORDS } from "../../../shared/session/composer";
-import { tone } from "../accounts/usage";
 import { Button } from "../components/button";
 import { EffortBars } from "../components/composer/effort-menu";
 import { named } from "../components/composer/model-keys";
@@ -23,16 +22,14 @@ import {
 } from "../components/menu";
 import { SelectTrigger } from "../components/select";
 import { StateDot } from "../components/state-dot";
-import { UsageBar } from "../components/usage-bar";
 import { Check, ChevronDown, Plus, Sparkle, X } from "../icons";
 import { DragDots } from "../icons/note";
+import { keyOf, offWords } from "./routing-now";
 import { openSettingsRoute } from "./shell";
 
 /** Add model's picker before its pick: nothing checked. */
 const NOTHING: ModelChoice = { provider: "", model: "", effort: null };
 const AUTO_VALUE = "__auto__";
-
-const keyOf = (entry: Entry) => `${entry.agent}/${entry.model}`;
 
 /** Filters `groups` to hide models already taken by other rows in this job, preventing silent duplicate drops. */
 function availableFor(groups: ModelGroup[], order: Entry[], keep?: Entry): ModelGroup[] {
@@ -49,15 +46,13 @@ function findModel(groups: ModelGroup[], entry: Entry): Model | undefined {
 
 /**
  * Ranked model chain for one job: drag-and-drop (or ↑/↓ on handle), separate 1-click Model and Effort pills
- * (`Auto` by default so the lead picks per task, or any of that model's actual efforts), live UsageBar quota,
+ * (`Auto` by default so the lead picks per task, or any of that model's actual efforts), why one can't run now,
  * and `+ Add model`.
  */
 export function OrderList({
   title,
   order,
   minEntries = 0,
-  emptyHint,
-  showEffortHint = false,
   states,
   groups,
   onSave,
@@ -65,8 +60,6 @@ export function OrderList({
   title: string;
   order: Entry[];
   minEntries?: number;
-  emptyHint?: string;
-  showEffortHint?: boolean;
   states?: Readonly<Record<string, NowEntry>>;
   groups: ModelGroup[];
   onSave: (order: Entry[]) => void;
@@ -89,7 +82,6 @@ export function OrderList({
     if (order.some((entry) => keyOf(entry) === keyOf(next))) return;
     onSave([...order, next]);
   };
-  const anyEffortCapable = showEffortHint && order.some((entry) => (findModel(groups, entry)?.efforts.length ?? 0) > 0);
   return (
     <div data-slot="my-order" className="flex flex-col gap-1">
       <DragDropProvider
@@ -122,8 +114,7 @@ export function OrderList({
           ))}
         </ol>
       </DragDropProvider>
-      {order.length === 0 && emptyHint && <p className="px-2 py-1.5 text-xs text-quiet-foreground">{emptyHint}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-0.5">
+      <div className="flex items-center px-1 pt-0.5">
         {canAdd ? (
           <ModelPicker
             groups={addGroups}
@@ -141,16 +132,15 @@ export function OrderList({
           />
         ) : (
           <span className="px-1.5 py-1 text-xs text-quiet-foreground">
-            {groups.length === 0 ? emptyHint ?? "No available models." : "All available models are listed."}
+            {order.length === 0 ? "No available models." : "All available models are listed."}
           </span>
         )}
-        {anyEffortCapable && <span className="text-2xs text-faint-foreground">Auto lets the lead pick effort · click effort to pin</span>}
       </div>
     </div>
   );
 }
 
-/** One ranked model row: drag handle + index, Model pill, optional Effort pill, live quota meter, and Remove. */
+/** One ranked model row: drag handle + index, Model pill, optional Effort pill, why it can't run, and Remove. */
 function OrderPlace({
   id,
   entry,
@@ -237,7 +227,7 @@ function OrderPlace({
           />
         )}
       </div>
-      <EntryQuota state={state} />
+      <EntryState state={state} />
       <TooltipIconButton
         tooltip={onRemove ? "Remove" : "A job needs at least one model"}
         aria-label={`Remove ${name}`}
@@ -305,29 +295,14 @@ function RoutingEffortMenu({
   );
 }
 
-/** Right-aligned live quota meter or availability note for one entry, using the same UsageBar tones as Providers. */
-function EntryQuota({ state }: { state?: NowEntry }) {
-  if (!state) return <span className="ms-auto" />;
-  if (state.off) {
-    return (
-      <span className="ms-auto flex min-w-0 shrink-0 items-center gap-1.5 text-xs tabular-nums" title={state.text ? maskEmails(state.text) : undefined}>
-        <StateDot tone={state.full ? "needs" : "off"} />
-        <span className={cx("truncate", state.full ? "text-warning" : "text-muted-foreground")}>{maskEmails(state.text ?? "Unavailable")}</span>
-      </span>
-    );
-  }
-  if (typeof state.used === "number") {
-    const { text, fill } = tone(state.used);
-    const account = state.account ? maskEmails(state.account) : null;
-    const tip = state.text ? maskEmails(state.text) : `${state.used}% used`;
-    return (
-      <span className="ms-auto flex shrink-0 items-center gap-2 text-xs tabular-nums" title={tip}>
-        <UsageBar value={state.used} fill={fill} label={state.window ?? "Usage"} className="w-10" />
-        <span className={cx("font-medium", text)}>{state.used}%</span>
-        {account && <span className="max-w-32 truncate text-muted-foreground">· {account}</span>}
-      </span>
-    );
-  }
-  if (!state.text) return <span className="ms-auto" />;
-  return <span className="ms-auto max-w-44 truncate text-xs text-muted-foreground tabular-nums">{maskEmails(state.text)}</span>;
+/** Right-aligned: why an entry can't run now. */
+function EntryState({ state }: { state?: NowEntry }) {
+  if (!state?.off) return <span className="ms-auto" />;
+  const words = maskEmails(offWords(state));
+  return (
+    <span className="ms-auto flex min-w-0 items-center gap-1.5 text-xs tabular-nums" title={words}>
+      <StateDot tone={state.full ? "needs" : "off"} />
+      <span className={cx("truncate", state.full ? "text-warning" : "text-muted-foreground")}>{words}</span>
+    </span>
+  );
 }

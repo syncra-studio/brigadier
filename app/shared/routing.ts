@@ -4,8 +4,12 @@ import { effortLabel } from "./session/composer";
 /** One place in a job's order (C5); `effort` null is Auto (the orchestrator chooses effort per worker). */
 export type Entry = { agent: string; model: string; effort: string | null };
 
-/** A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries in order [D383, D387]. */
-export type Job = { id: string; name: string; for: string; instructions?: string; entries: Entry[] };
+/**
+ * A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries now, in order [D383, D387].
+ * `mode`: Brigadier's pick or the user's own order; `own`: the user's order, kept whole while Brigadier picks (it may hold
+ * models `entries` leaves out); `on`: what people's votes on it judge ("code"), null where nobody votes on such work.
+ */
+export type Job = { id: string; name: string; for: string; instructions?: string; entries: Entry[]; mode: "auto" | "yours"; own: Entry[] | null; on: string | null };
 
 /** A rule: a model never used, an effort never gone above (`agent` null: every agent's), or the user's own words, which leads read. */
 export type Rule =
@@ -22,9 +26,11 @@ export type NowEntry = {
   window?: string | null;
   resets?: number | null;
   account?: string | null;
+  /** The score this job ranks the model by; null where it has none. */
+  points: number | null;
 };
 
-/** What a job would run right now, with structured active/skipped details and per-entry states. */
+/** What a job would run right now, with structured active/skipped details and per-entry states. Review's `active` is of another company than the code's. */
 export type NowJob = {
   runs: string;
   active?: { agent: string; model: string; name: string; effort: string | null; auto: boolean } | null;
@@ -35,45 +41,32 @@ export type NowJob = {
 /** What each job would run now, keyed by job name. */
 export type Now = Readonly<Record<string, NowJob>>;
 
-/** Rust's routing table (C5): jobs in user order, rules, adversarial review switch, and dynamic notes. */
-export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; notes: { review: string }; now?: Now };
+/** What changed and is told once, by job id: a job Brigadier moved to another model, and a clearly better one offered to an order of the user's. */
+export type News = {
+  moved: { job: string; from: Entry; to: Entry; on: string | null }[];
+  offers: { job: string; entry: Entry; on: string }[];
+};
+
+/** Rust's routing table (C5): who picks the models, jobs in user order, rules, the review switch, news and dynamic notes. */
+export type Routing = { picks: "brigadier" | "me"; jobs: Job[]; rules: Rule[]; review: boolean; news: News; notes: { review: string }; now?: Now };
 
 /** Built-in stable job IDs. */
-export const ORCHESTRATE_ID = "orchestrate";
+export const CODE_ID = "code";
 export const REVIEW_ID = "review";
 export const IMAGES_ID = "images";
-export const REVIEW_JOB = "Review";
-export const IMAGES_JOB = "Images";
+const BUILT_IN: readonly string[] = ["orchestrate", CODE_ID, "debug", "quick", REVIEW_ID, IMAGES_ID];
+/** Whether a job comes with Brigadier: it keeps its name and can't be deleted. */
+export const isBuiltIn = (job: Pick<Job, "id">) => BUILT_IN.includes(job.id);
+/** Whether a job is a system job (Review or Images), kept after the others. */
+export const isSystemJob = (job: Pick<Job, "id">) => job.id === REVIEW_ID || job.id === IMAGES_ID;
 
-/** Whether a job is a system job (Review or Images), shown in its own section and not named with `--job`. */
-export const isSystemJob = (job: Pick<Job, "id" | "name">): boolean =>
-  job.id === REVIEW_ID || job.id === IMAGES_ID || job.name === REVIEW_JOB || job.name === IMAGES_JOB;
-
-/** The page's subtitle. */
-export const ROUTING_LINE =
-  "Which models and instructions handle each kind of work for workers, reviews, and failover. Effort defaults to Auto so the lead picks per task—pin any model anytime.";
-
-/** The page's rows, for Settings search; the page draws these words. */
+/** The page's rows, for Settings search; the page draws them under these labels. */
 export const ROUTING_ROWS = {
-  jobs: {
-    label: "Work jobs",
-    description:
-      "Leads start on the model you pick, and start workers on the job that fits. Each job tries its models in order; when all accounts run out and provider switching is on, Plan & orchestrate orders backup providers for leads, even if the lead's model isn't in a job.",
-  },
-  review: {
-    label: "Adversarial review",
-    description:
-      "Another company's agent tries to break risky, large or flagged changes, and plans, before you get them. Small changes and docs skip it; each result says why.",
-  },
-  images: {
-    label: "Images",
-    description: "Image work when your agent has no image tool of its own: only models that make images, tried in your order.",
-  },
-  rules: {
-    label: "Rules",
-    description:
-      "Model and effort rules hold for everything Brigadier runs. Rules in your own words go to every lead. Both reach running work too.",
-  },
+  picks: { label: "Who picks the models", description: "Brigadier picks, or I pick", formerly: ["LMArena votes", "Automatic"] },
+  jobs: { label: "Jobs", description: "Which model does each kind of work", formerly: ["Work jobs", "Who does what now", "Model order"] },
+  review: { label: "Review", description: "Another company's model checks finished code before you get it", formerly: ["Adversarial review", "System jobs"] },
+  images: { label: "Images", description: "Only models that make images", formerly: ["System jobs"] },
+  rules: { label: "Rules", description: "They hold for every job, whoever picks." },
 } as const;
 
 /** Starter templates offered when creating a new custom job. */
@@ -106,34 +99,8 @@ export function ruleTitle(
   return rule.never === "model" ? `Never use ${named(rule.agent, rule.model)}${on}` : `Never go above ${effortLabel(rule.effort)} effort${on}`;
 }
 
-/** What the table's change sends: jobs (with ids), rules and review. */
-export const routingArgs = (table: Routing, change: Partial<Pick<Routing, "jobs" | "rules" | "review">>) =>
-  ["routing", "set", JSON.stringify({ jobs: table.jobs, rules: table.rules, review: table.review, ...change })];
-
-const BUILT_IN_JOB = "This is a built-in job, so it keeps its name. You can reorder it and edit its description, instructions, and models.";
-const ORCHESTRATE_JOB =
-  "This is a built-in job, so it keeps its name. Lead sessions also use its order for backup providers when other accounts run out. You can reorder it and edit its description, instructions, and models.";
-const REVIEW_FIXED = "Adversarial review runs on this job, so it can't be renamed or deleted. You can edit its instructions and models.";
-const IMAGES_FIXED = "Image work runs on this job, so it can't be renamed or deleted. Only models that make images can be added, and you can edit its instructions.";
-
-/** Why a built-in job keeps its name, keyed by id or name. */
-export const FIXED_JOBS: Readonly<Record<string, string>> = {
-  [ORCHESTRATE_ID]: ORCHESTRATE_JOB,
-  code: BUILT_IN_JOB,
-  debug: BUILT_IN_JOB,
-  quick: BUILT_IN_JOB,
-  [REVIEW_ID]: REVIEW_FIXED,
-  [IMAGES_ID]: IMAGES_FIXED,
-  "Plan & orchestrate": ORCHESTRATE_JOB,
-  "Write code": BUILT_IN_JOB,
-  "Investigate & solve": BUILT_IN_JOB,
-  "Quick actions": BUILT_IN_JOB,
-  [REVIEW_JOB]: REVIEW_FIXED,
-  [IMAGES_JOB]: IMAGES_FIXED,
-};
-
-/** Whether `job` is a built-in job whose name cannot be changed or deleted. */
-export const fixedReason = (job: Pick<Job, "id" | "name">): string | undefined => {
-  const key = (job.id ?? "").trim() || job.name;
-  return Object.hasOwn(FIXED_JOBS, key) ? FIXED_JOBS[key] : undefined;
+/** What the table's change sends: who picks, jobs (with ids), rules and review. */
+export const routingArgs = (table: Routing, change: Partial<Routing>) => {
+  const { picks, jobs, rules, review } = { ...table, ...change };
+  return ["routing", "set", JSON.stringify({ picks, jobs, rules, review })];
 };

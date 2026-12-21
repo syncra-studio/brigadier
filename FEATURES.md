@@ -134,13 +134,18 @@ receipts, and a live workboard snapshot stay verbatim across every hand-off.** I
 
 ## Routing and usage limits
 
-The right model for every job. Write code, Investigate & solve, Quick actions, Plan & orchestrate,
-Review and Images each get their own ordered list of agent, model and **Auto** or pinned effort (the lead plans on the
-model you picked and scales effort per worker when left on Auto), and you can add, edit, reorder, or remove custom jobs that both new and already-running leads pick up live. **Brigadier picks the model and account by quota**, by what's left on their 5-hour and
-weekly windows: a worker takes the first entry with an account that has room and falls through to the
-next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
+The right model for every job. **Settings › Routing** has one choice. With **Brigadier picks**, Write code,
+Investigate & solve, Quick actions, Plan & orchestrate, Review, Images and your own jobs each get the model people
+vote best at it on LMArena, from the agents you use, and a picture shows which model does what now. With **I pick**, you
+set your own order of models for the jobs you care about, each on **Auto** or a pinned effort, and Brigadier does the
+rest; your orders are kept if you switch back. New and already-running leads pick up every change live. Accounts are
+picked by what's left on their 5-hour and weekly windows: a worker takes the first model with an account that has room
+and falls through to the next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)
 
+- **Better models, told once.** A job Brigadier picks for moves only to a model rated clearly higher, or when its own
+  can't be used any more, and the page says so with **Switch back**. An order of yours never changes by itself: a clearly
+  better model is offered once, to use or turn down. Work already running keeps its model.
 - **Choose what happens at a usage limit.** Under **Settings › Usage › At a usage limit** (the same
   choice as **Settings › Providers › Fallback**), chats wait for the reset by default, or move to your
   other accounts, or other accounts then the next agent in Routing.

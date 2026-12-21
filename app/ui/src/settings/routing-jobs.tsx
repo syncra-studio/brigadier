@@ -1,465 +1,170 @@
-import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
-import {
-  fixedReason,
-  IMAGES_ID,
-  isSystemJob,
-  type Job,
-  JOB_TEMPLATES,
-  MAX_JOBS,
-  type Now,
-  type NowJob,
-  ORCHESTRATE_ID,
-  REVIEW_ID,
-  ROUTING_ROWS,
-} from "../../../shared/routing";
+import { type Entry, IMAGES_ID, isBuiltIn, type Job, REVIEW_ID, ROUTING_ROWS, type Rule } from "../../../shared/routing";
 import { Button } from "../components/button";
-import { ConfirmDialog } from "../components/confirm-dialog";
-import type { ModelGroup } from "../components/composer/model-picker";
+import { type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
-import { grab } from "../components/grab";
-import { ErrorLine } from "../components/error-line";
-import { SettingsCard } from "../components/settings-card";
+import { RowText } from "../components/settings-card";
+import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
-import { Plus } from "../icons";
-import { DragDots } from "../icons/note";
-import { SettingsSection } from "./parts";
-import { JobBlock, JobEditor } from "./routing-job";
+import { iconOf } from "./routing-job";
+import { markOf, nameOf, pickable, type Row } from "./routing-now";
 import { OrderList } from "./routing-order";
+import { settingOf } from "./routing-picture";
 
-const BLANK: Job = { id: "", name: "", for: "", instructions: "", entries: [] };
+type Does = {
+  entries: (row: Row, entries: Entry[]) => void;
+  /** Back to Brigadier, or to the order the user had. */
+  mode: (job: Job, mode: Job["mode"]) => void;
+  words: (job: Job) => void;
+  review: (on: boolean) => void;
+};
 
-/** Picks a sensible starter model for a 1-click template from the user's enabled models. */
-function defaultEntry(groups: ModelGroup[]) {
-  const usable = groups.find((group) => !group.unavailable && group.models.length > 0);
-  const model = usable?.models.find((each) => each.default) ?? usable?.models[0];
-  return usable && model ? [{ agent: usable.provider, model: model.id, effort: null }] : [];
-}
+/** Under this many pixels the open job's order goes under its row, not beside the list. */
+const SIDE_BY_SIDE = 620;
 
-/**
- * Work jobs + System jobs (Adversarial review with integrated switch, and Images), styled to match
- * `Providers` and `AccountRow`: hoverable accordion rows with live active-model pills, drag-to-reorder
- * work jobs, 1-click starter templates on `+ New job`, and confirmed delete for custom jobs.
- */
-export function Jobs({
-  jobs,
-  now,
-  review,
-  reviewNote,
-  groups,
-  failed,
-  editing,
-  draft,
-  onEditing,
-  onDraft,
-  onSave,
-  onReview,
-}: {
-  jobs: Job[];
-  now?: Now;
-  review: boolean;
-  reviewNote: string;
-  groups: ModelGroup[];
-  failed: { text: string; target: string } | null;
-  editing: string | null;
-  draft: Job | null;
-  onEditing: (id: string | null) => void;
-  onDraft: (job: Job | null) => void;
-  onSave: (apply: (jobs: Job[]) => Job[], target: string, optimistic?: boolean) => Promise<boolean>;
-  onReview: (on: boolean) => Promise<boolean>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<Job | null>(null);
-  const [templateSeq, setTemplateSeq] = useState(0);
-  const draftBlock = useRef<HTMLDivElement>(null);
-  const draftOpen = draft !== null;
-  useEffect(() => {
-    if (draftOpen) draftBlock.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [draftOpen]);
-
-  const workJobs = jobs.filter((job) => !isSystemJob(job));
-  const systemJobs = jobs.filter(isSystemJob);
-  const atLimit = jobs.filter((job) => job.id !== IMAGES_ID).length >= MAX_JOBS;
-  // Images picks only from models that make images.
-  const drawing = groups
-    .map((group) => ({ ...group, models: group.models.filter((model) => model.draws) }))
-    .filter((group) => !group.unavailable && group.models.length > 0);
-
-  const patchJob = (id: string, update: (job: Job) => Job, optimistic = true) =>
-    onSave((cur) => cur.map((job) => (job.id === id ? update(job) : job)), id, optimistic);
-
-  const moveWork = (id: string, to: number) => {
-    const from = workJobs.findIndex((job) => job.id === id);
-    if (from < 0 || from === to) return;
-    void onSave((cur) => {
-      const work = cur.filter((job) => !isSystemJob(job));
-      const system = cur.filter(isSystemJob);
-      const idx = work.findIndex((job) => job.id === id);
-      if (idx < 0 || idx === to) return cur;
-      const [moved] = work.splice(idx, 1);
-      if (!moved) return cur;
-      work.splice(Math.min(to, work.length), 0, moved);
-      return [...work, ...system];
-    }, "work");
-  };
-
-  const add = async (job: Job) => {
-    if (busy) return;
-    setBusy(true);
-    const ok = await onSave((cur) => [...cur.filter((each) => !isSystemJob(each)), job, ...cur.filter(isSystemJob)], "draft", false);
-    setBusy(false);
-    if (ok) onDraft(null);
-  };
-
-  const saveEdit = async (id: string, next: Job, instructionsOnly = false) => {
-    if (busy) return;
-    setBusy(true);
-    const ok = await patchJob(
-      id,
-      (cur) =>
-        instructionsOnly
-          ? { ...cur, instructions: next.instructions }
-          : { ...cur, name: next.name, for: next.for, instructions: next.instructions },
-      false,
-    );
-    setBusy(false);
-    if (ok) onEditing(null);
-  };
-
-  const deleteConfirmed = async () => {
-    if (!confirmDelete || busy) return;
-    setBusy(true);
-    const victim = confirmDelete;
-    const ok = await onSave((cur) => cur.filter((job) => job.id !== victim.id), victim.id, false);
-    setBusy(false);
-    if (ok) {
-      if (editing === victim.id) onEditing(null);
-      setConfirmDelete(null);
-    }
-  };
-
-  const errorFor = (target: string) => (failed?.target === target ? failed.text : null);
-
+/** The jobs, and beside them the open one's models in order. */
+export function Orders({ rows, groups, rules, open, onOpen, does }: { rows: Row[]; groups: ModelGroup[]; rules: Rule[]; open: string | null; onOpen: (id: string | null) => void; does: Does }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    const measure = () => setWide(box.current!.clientWidth >= SIDE_BY_SIDE);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(box.current!);
+    return () => seen.disconnect();
+  }, []);
+  // Side by side, one job is always open.
+  const current = rows.find((row) => row.job.id === open) ?? (wide ? rows[0] : undefined);
+  const order = current && <Order key={current.job.id} row={current} groups={groups} rules={rules} does={does} />;
   return (
-    <>
-      <SettingsSection
-        title={ROUTING_ROWS.jobs.label}
-        description={ROUTING_ROWS.jobs.description}
-        setting={ROUTING_ROWS.jobs.label}
-        actions={
-          <Button
-            variant="soft"
-            size="sm"
-            data-slot="new-job"
-            disabled={busy || atLimit}
-            title={atLimit ? `Up to ${MAX_JOBS} jobs` : undefined}
-            onClick={() => {
-              onEditing(null);
-              onDraft(draft ? null : { ...BLANK, entries: defaultEntry(groups) });
-            }}
-          >
-            <Plus aria-hidden />
-            New job
-          </Button>
-        }
-      >
-        <SettingsCard className="settings-rows-flush" data-slot="jobs">
-          <DragDropProvider
-            onDragStart={() => grab(true)}
-            onDragEnd={({ operation, canceled }) => {
-              grab(false);
-              const { source } = operation;
-              const raw = String(source?.id ?? "");
-              const id = raw.startsWith("job:") ? raw.slice(4) : raw;
-              if (!canceled && isSortable(source) && source.index !== source.initialIndex) moveWork(id, source.index);
-            }}
-          >
-            {workJobs.map((job, index) => (
-              <SortableJobBlock
-                key={job.id}
-                job={job}
-                index={index}
-                count={workJobs.length}
-                now={now?.[job.name]}
-                groups={groups}
-                editing={editing === job.id}
-                error={errorFor(job.id)}
-                busy={busy}
-                onMove={(to) => moveWork(job.id, to)}
-                onEdit={() => {
-                  onDraft(null);
-                  onEditing(editing === job.id ? null : job.id);
-                }}
-                onCommit={(next) => void saveEdit(job.id, next)}
-                onCancel={() => onEditing(null)}
-                onDelete={() => setConfirmDelete(job)}
-                onEntries={(entries) => void patchJob(job.id, (cur) => ({ ...cur, entries }))}
-              />
-            ))}
-          </DragDropProvider>
-          {draft && (
-            <div ref={draftBlock} data-slot="job" className="flex flex-col px-4 py-3.5">
-              <div className="flex flex-col gap-2 pb-3">
-                <span className="font-mono text-2xs font-medium tracking-wide text-quiet-foreground uppercase">
-                  Start from a template or write your own
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {JOB_TEMPLATES.filter((tpl) => !jobs.some((j) => j.name.toLowerCase() === tpl.name.toLowerCase())).map((tpl) => (
-                    <Button
-                      key={tpl.name}
-                      variant="soft"
-                      size="xs"
-                      disabled={busy}
-                      onClick={() => {
-                        setTemplateSeq((n) => n + 1);
-                        onDraft({ ...draft, name: tpl.name, for: tpl.for });
-                      }}
-                    >
-                      <Plus aria-hidden className="size-3" />
-                      {tpl.name}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-              <JobEditor
-                key={templateSeq}
-                job={draft}
-                isNew
-                formId="new-job-form"
-                busy={busy}
-                onType={onDraft}
-                onCommit={(next) => void add(next)}
-                onCancel={() => onDraft(null)}
-              />
-              <OrderList
-                title={draft.name || "New job"}
-                order={draft.entries}
-                minEntries={0}
-                showEffortHint
-                emptyHint="Add at least one model so agents can run this job."
-                groups={groups}
-                onSave={(entries) => onDraft({ ...draft, entries })}
-              />
-              <div className="flex flex-col gap-2 pt-3">
-                <ErrorLine error={errorFor("draft")} />
-                <div className="flex items-center gap-2">
-                  <Button variant="default" size="sm" type="submit" form="new-job-form" disabled={busy}>
-                    {busy ? "Adding…" : "Add job"}
-                  </Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => onDraft(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-        </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection title="System jobs" description="Built-in checks and media tools with their own rules.">
-        <SettingsCard className="settings-rows-flush" data-slot="system-jobs">
-          {systemJobs.map((job) => {
-            const isReview = job.id === REVIEW_ID;
-            const isImages = job.id === IMAGES_ID;
-            const editingSystem = editing === job.id;
-            const systemError = errorFor(job.id);
-            return (
-              <JobBlock
-                key={job.id}
-                job={job}
-                title={isReview ? ROUTING_ROWS.review.label : job.name}
-                description={isReview ? ROUTING_ROWS.review.description : job.for}
-                badge={isReview ? "Cross-company" : undefined}
-                setting={isReview ? ROUTING_ROWS.review.label : isImages ? ROUTING_ROWS.images.label : undefined}
-                now={now?.[job.name]}
-                groups={groups}
-                editing={editingSystem}
-                onCloseEdit={() => onEditing(null)}
-                headerAction={
-                  isReview ? (
-                    <span onClick={(event) => event.stopPropagation()}>
-                      <Switch aria-label={ROUTING_ROWS.review.label} checked={review} onCheckedChange={(on) => void onReview(on)} />
-                    </span>
-                  ) : undefined
-                }
-              >
-                <div className="flex flex-col gap-1.5 ps-11.5 pe-4 pt-1 pb-3.5">
-                  {editingSystem ? (
-                    <JobEditor
-                      key={job.id}
-                      job={job}
-                      instructionsOnly
-                      error={systemError}
-                      busy={busy}
-                      onCommit={(next) => void saveEdit(job.id, next, true)}
-                      onCancel={() => onEditing(null)}
-                    />
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between gap-3 pt-0.5">
-                        <span className="font-mono text-2xs font-medium tracking-wide text-quiet-foreground uppercase">
-                          {isReview ? "Picks the first model on another company than the author" : "Image-generating models only"}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => {
-                            onDraft(null);
-                            onEditing(job.id);
-                          }}
-                        >
-                          Edit instructions
-                        </Button>
-                      </div>
-                      {job.instructions?.trim() && <p className="line-clamp-2 text-xs text-muted-foreground">{job.instructions}</p>}
-                      <ErrorLine error={systemError} />
-                    </>
+    <div ref={box} className="flex">
+      <ul aria-label="Jobs" className={cx("flex min-w-0 flex-col gap-0.5", wide ? "w-66 shrink-0" : "flex-1")}>
+        {rows.map((row) => {
+          const { job, shown } = row;
+          const Icon = iconOf(job.id);
+          const on = current === row;
+          return (
+            <li key={job.id} data-setting={settingOf(job)} className="flex min-w-0 flex-col">
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  data-job={job.id}
+                  aria-current={on || undefined}
+                  aria-expanded={wide ? undefined : on}
+                  onClick={() => onOpen(on && !wide ? null : job.id)}
+                  className={cx(
+                    "flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-row px-2.5 text-start text-label transition-colors focus-visible:focus-ring",
+                    on ? "bg-fill font-medium" : "hover:bg-fill-subtle",
                   )}
-                  <OrderList
-                    title={job.name}
-                    order={job.entries}
-                    minEntries={isImages ? 0 : 1}
-                    showEffortHint={!isImages}
-                    emptyHint={isImages ? "No enabled agent currently offers an image-generating model. Enable one in Providers." : undefined}
-                    states={now?.[job.name]?.entries}
-                    groups={isImages ? drawing : groups}
-                    onSave={(entries) => void patchJob(job.id, (cur) => ({ ...cur, entries }))}
-                  />
-                </div>
-              </JobBlock>
-            );
-          })}
-        </SettingsCard>
-        {reviewNote && <p className="px-1 text-label text-quiet-foreground">{reviewNote}</p>}
-      </SettingsSection>
-
-      <ConfirmDialog
-        open={confirmDelete !== null}
-        onOpenChange={(open) => !open && setConfirmDelete(null)}
-        busy={busy}
-        destructive
-        title={confirmDelete ? `Delete "${confirmDelete.name}"?` : null}
-        description="Running leads will stop routing new workers to this job. Workers already started keep running."
-        confirm="Delete job"
-        onConfirm={() => void deleteConfirmed()}
-      />
-    </>
+                >
+                  <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{job.name}</span>
+                  {!shown.off && shown.yours && <span className="shrink-0 text-xs font-normal text-quiet-foreground">Yours</span>}
+                  {shown.off ? (
+                    <span className="shrink-0 text-xs font-normal text-quiet-foreground">Off</span>
+                  ) : shown.now ? (
+                    <span role="img" aria-label={nameOf(groups, shown.now)} className="flex shrink-0 items-center gap-1.5">
+                      {!wide && <span className="max-w-36 truncate text-xs font-normal text-quiet-foreground">{nameOf(groups, shown.now)}</span>}
+                      <ProviderMark mark={markOf(groups, shown.now)} className="size-icon-md" />
+                    </span>
+                  ) : (
+                    <span role="img" aria-label={shown.choosing ? "Choosing…" : "No model"} className="flex shrink-0">
+                      <StateDot tone={shown.choosing ? "off" : "needs"} />
+                    </span>
+                  )}
+                </button>
+                {/* The line from the open job to its order. */}
+                {wide && <span aria-hidden className={cx("h-px w-6 shrink-0", on && "bg-input")} />}
+              </div>
+              {!wide && on && <div className="my-1.5 flex flex-col rounded-settings border border-divider">{order}</div>}
+            </li>
+          );
+        })}
+      </ul>
+      {wide && order && <div className="flex min-w-0 flex-1 flex-col rounded-settings border border-input">{order}</div>}
+    </div>
   );
 }
 
-/** Drag-sortable work job accordion item. */
-function SortableJobBlock({
-  job,
-  index,
-  count,
-  now,
-  groups,
-  editing,
-  error,
-  busy,
-  onMove,
-  onEdit,
-  onCommit,
-  onCancel,
-  onDelete,
-  onEntries,
-}: {
-  job: Job;
-  index: number;
-  count: number;
-  now?: NowJob;
-  groups: ModelGroup[];
-  editing: boolean;
-  error: string | null;
-  busy: boolean;
-  onMove: (to: number) => void;
-  onEdit: () => void;
-  onCommit: (next: Job) => void;
-  onCancel: () => void;
-  onDelete: () => void;
-  onEntries: (entries: Job["entries"]) => void;
-}) {
-  const { ref, handleRef, isDragging } = useSortable({ id: `job:${job.id}`, index, disabled: count < 2 });
-  const custom = !fixedReason(job);
-  const isOrchestrate = job.id === ORCHESTRATE_ID;
+/** One job: who picks for it, its models in order, and what else can be set, asked for. */
+function Order({ row, groups, rules, does }: { row: Row; groups: ModelGroup[]; rules: Rule[]; does: Does }) {
+  const { job, shown } = row;
+  const { entries } = shown;
+  const [efforts, setEfforts] = useState(false);
+  const pinned = entries.some((entry) => entry.effort !== null);
+  const isReview = job.id === REVIEW_ID;
+  const isImages = job.id === IMAGES_ID;
   return (
-    <div ref={ref} className={cx(isDragging && "bg-fill-hover")}>
-      <JobBlock
-        job={job}
-        badge={custom ? "Custom" : isOrchestrate ? "Lead backups" : undefined}
-        now={now}
-        groups={groups}
-        editing={editing}
-        defaultOpen={index === 0}
-        onCloseEdit={onCancel}
-        leading={
-          <button
-            ref={handleRef}
-            type="button"
-            aria-label={`Reorder ${job.name} (${index + 1} of ${count}); drag, or press up and down`}
-            title="Drag to reorder job priority, or focus and press ↑ ↓"
-            disabled={count < 2}
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              const to = index + (event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
-              if (isDragging || to === index || to < 0 || to >= count) return;
-              event.preventDefault();
-              onMove(to);
-              const grip = event.currentTarget;
-              requestAnimationFrame(() => grip.focus());
-            }}
-            className="flex h-8 shrink-0 cursor-grab touch-none items-center px-0.5 text-muted-foreground opacity-disabled transition-opacity hover:opacity-100 active:cursor-grabbing disabled:cursor-default focus-visible:opacity-100 focus-visible:focus-ring"
-          >
-            <DragDots className="h-3.5 w-2.5" />
-          </button>
-        }
-      >
-        <div className="flex flex-col gap-2 ps-14 pe-4 pt-1 pb-3.5">
-          {editing ? (
-            <JobEditor
-              key={job.id}
-              job={job}
-              error={error}
-              busy={busy}
-              onCommit={onCommit}
-              onCancel={onCancel}
-              actions={
-                custom && (
-                  <Button variant="soft-destructive" size="sm" disabled={busy} className="ms-auto" onClick={onDelete}>
-                    Delete job
-                  </Button>
-                )
-              }
-            />
+    <section aria-label={job.name} data-slot="job-order" className="sticky top-0 flex min-h-75 min-w-0 flex-col gap-3 p-4">
+      <div className="flex items-start gap-4">
+        <RowText title={<span className="text-sm">{job.name}</span>} line={isReview ? ROUTING_ROWS.review.description : job.for} />
+        {isReview && <Switch aria-label={job.name} checked={!shown.off} onCheckedChange={does.review} />}
+      </div>
+      {shown.off ? (
+        <p className="text-xs text-quiet-foreground">Review is off. Work comes to you unchecked.</p>
+      ) : (
+        <>
+          {shown.choosing ? (
+            <p role="status" className="shimmer text-xs">
+              Choosing…
+            </p>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-3 pt-0.5">
-                <span className="font-mono text-2xs font-medium tracking-wide text-quiet-foreground uppercase">
-                  {isOrchestrate
-                    ? "Model order · also orders lead backup providers when other accounts run out"
-                    : "Model order · tries next only when full or unavailable"}
-                </span>
-                <Button variant="ghost" size="xs" onClick={onEdit}>
-                  {custom ? "Edit job" : "Edit details"}
-                </Button>
+              <div className="-mx-2">
+                <OrderList
+                  title={job.name}
+                  order={entries}
+                  minEntries={isImages ? 0 : 1}
+                  states={shown.states}
+                  groups={pickable(job, entries, rules, groups, efforts || pinned)}
+                  onSave={(next) => does.entries(row, next)}
+                />
               </div>
-              {job.instructions?.trim() && <p className="line-clamp-2 text-xs text-muted-foreground">{job.instructions}</p>}
-              <ErrorLine error={error} />
+              {shown.stuck ? (
+                <p className="flex items-baseline gap-2 text-xs">
+                  <StateDot tone="needs" />
+                  {shown.stuck}
+                </p>
+              ) : (
+                <p className="text-xs text-quiet-foreground">
+                  {shown.standsInFor && shown.now
+                    ? `${nameOf(groups, shown.now)} stands in for ${nameOf(groups, shown.standsInFor)} ${shown.until}.`
+                    : entries.length > 1
+                      ? "The next one steps in when the one above runs out."
+                      : "Add another to step in when this one runs out."}
+                </p>
+              )}
             </>
           )}
-          <OrderList
-            title={job.name}
-            order={job.entries}
-            minEntries={1}
-            showEffortHint
-            states={now?.entries}
-            groups={groups}
-            onSave={onEntries}
-          />
-        </div>
-      </JobBlock>
-    </div>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-divider pt-3">
+            <span className="flex items-center gap-2 text-xs text-quiet-foreground">
+              {shown.yours ? "Only you change this" : "Brigadier picks here"}
+              {shown.yours ? (
+                <Button variant="link-blue" size="inline" onClick={() => does.mode(job, "auto")}>
+                  Let Brigadier pick
+                </Button>
+              ) : (
+                Boolean(job.own?.length) && (
+                  <Button variant="link-blue" size="inline" onClick={() => does.mode(job, "yours")}>
+                    Use my order
+                  </Button>
+                )
+              )}
+            </span>
+            <span className="-me-2 flex items-center gap-0.5 text-muted-foreground">
+              {!isImages && entries.length > 0 && !pinned && (
+                <Button variant="ghost" size="xs" aria-pressed={efforts} onClick={() => setEfforts(!efforts)}>
+                  {efforts ? "Hide effort" : "Effort"}
+                </Button>
+              )}
+              <Button variant="ghost" size="xs" onClick={() => does.words(job)}>
+                {isBuiltIn(job) ? "Instructions" : "Edit job"}
+              </Button>
+            </span>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
