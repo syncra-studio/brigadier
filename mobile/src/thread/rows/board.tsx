@@ -2,7 +2,7 @@
 // one calm row: no timer, no spinners) and the review card. Tapping either opens the board's sheet; the phone only reads it.
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { agentOf, FRAME_STATE, header, REVIEW_TITLE, reviewLine, roleOf } from "../../../../app/shared/board";
+import { agentOf, dimmed, featureId, features, FRAME_STATE, header, REVIEW_TITLE, reviewLine, roleOf, titled } from "../../../../app/shared/board";
 import type { Board, BoardFrame } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
 import { Grid } from "../../../../app/ui/src/icons/tab";
@@ -21,9 +21,9 @@ export const groupColor = (name: string | undefined) => {
   }
 };
 
-/** The open thread's board, live as Rust pushes it. */
-export function useBoard(id: string): Board | null {
-  return useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? (thread.get()?.session?.board ?? null) : null));
+/** A feature of the open thread's board, live as Rust pushes it. */
+function useFeature(id: string, feature: number): Board | undefined {
+  return useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? features(thread.get()?.session?.board).find((each) => featureId(each) === feature) : undefined));
 }
 
 /** A frame's `shot`, `/attachment/<owner>/<id>?v=<ms>`, as the thread's pictures load one. */
@@ -34,7 +34,8 @@ export function pictureOf(f: BoardFrame): Picture | null {
 
 /** One calm row: the phase and its count, then each frame's picture with its dot, name and state. */
 function LiveCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
-  const [title, count] = header(board);
+  const [state, count] = header(board);
+  const title = titled(board, state);
   return (
     <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${title}, open the board`} style={s.card}>
       <View style={s.head}>
@@ -47,9 +48,8 @@ function LiveCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
       <View style={s.tiles}>
         {board.frames.map((f) => {
           const picture = pictureOf(f);
-          const dim = board.picked && f.kind === "direction" && f.id !== board.picked;
           return (
-            <View key={f.id} style={[s.tile, dim ? s.dim : null]}>
+            <View key={f.id} style={[s.tile, dimmed(board, f.id) ? s.dim : null]}>
               <View pointerEvents="none">{picture ? <ThreadImage {...picture} style={s.pic} /> : <View style={[s.pic, s.stage]} />}</View>
               <View style={s.name}>
                 <View style={[s.dot, { backgroundColor: groupColor(agentOf(board, f.id)?.color) }]} />
@@ -66,11 +66,12 @@ function LiveCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
 
 function ReviewCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
   const finished = board.phase === "shipped";
+  const title = titled(board, REVIEW_TITLE);
   return (
-    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${REVIEW_TITLE}, open the board`} style={[s.card, s.row]}>
+    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${title}, open the board`} style={[s.card, s.row]}>
       <View style={[s.dotLg, { backgroundColor: groupColor(roleOf(board, "reviewer")?.color) }]} />
       <View style={s.fill}>
-        <Text style={s.title}>{REVIEW_TITLE}</Text>
+        <Text style={s.title}>{title}</Text>
         <Text style={s.line}>{reviewLine(board)}</Text>
       </View>
       <Text style={s.open}>{finished ? "Finished" : "Open"}</Text>
@@ -78,12 +79,13 @@ function ReviewCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
   );
 }
 
-/** A board's card in its thread; none while the thread has no board. */
+/** A feature's card in its thread; none while the thread has no board of it. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const { id } = useThreadSession();
-  const board = useBoard(id);
+  const feature = item.feature ?? 0;
+  const board = useFeature(id, feature);
   if (!board) return null;
-  const onOpen = () => sheet.set({ id, kind: "board" });
+  const onOpen = () => sheet.set({ id, kind: "board", feature });
   return item.card === "live" ? <LiveCard board={board} onOpen={onOpen} /> : <ReviewCard board={board} onOpen={onOpen} />;
 }
 

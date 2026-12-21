@@ -69,39 +69,44 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let mut told: Vec<Value> = Vec::new();
     let mut fresh: Vec<String> = Vec::new();
     let heard = board::update(&dir, |b| {
-        // A finished board's agents are done: the lead alone hears it.
-        if b.phase == "shipped" {
+        // A finished feature's agents are done: the lead alone hears it.
+        let mut open = frames;
+        open.retain(|f| !(b.all()).any(|b| b.phase == "shipped" && b.has(f)));
+        if open.is_empty() {
             return Err(String::new());
         }
-        for frame in frames {
+        for frame in open {
             if told.iter().any(|t| t["frame"] == frame) {
                 continue;
             }
+            let at = b.bring(|b| b.has(frame));
             let name = b.frame(frame).map(|f| f.name.clone());
+            let waits = |w: &str| b.agent(w).is_some_and(|a| a.state == "waiting");
             match live_on(b, frame) {
-                // The lead itself, when it builds, hears it as its own message.
-                Some(wid) if wid == session => continue,
-                // One held at its limit takes nothing till its card is answered: the lead hears it.
-                Some(wid) if b.agent(&wid).is_some_and(|a| a.state == "waiting") => continue,
+                // The lead itself, when it builds, hears it as its own message; one held at its
+                // limit takes nothing till its card is answered: the lead hears it.
+                Some(wid) if wid == session || waits(&wid) => {}
                 Some(wid) => {
                     // Tried again, one that has it starts no turn: its state stays.
                     if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
                         redraw(b, frame);
                         to.push(wid.clone());
                     }
-                    let Some(a) = b.agent_mut(&wid) else {
-                        continue;
-                    };
-                    if to.contains(&wid) {
-                        (a.state, a.line) = ("working".into(), "Reading your message".into());
+                    if let Some(a) = b.agent_mut(&wid) {
+                        if to.contains(&wid) {
+                            (a.state, a.line) = ("working".into(), "Reading your message".into());
+                        }
+                        told.push(json!({"name": a.name, "frame": frame}));
                     }
-                    told.push(json!({"name": a.name, "frame": frame}));
                 }
                 None if redraw(b, frame) => {
                     told.push(json!({"name": name, "frame": frame}));
                     fresh.push(frame.into());
                 }
                 None => {}
+            }
+            if let Some(i) = at {
+                b.swap(i);
             }
         }
         Ok(())
@@ -138,16 +143,22 @@ fn said(parts: &Value) -> String {
 }
 
 /// The lead's `tell <frame|drawing|latest|all> "<words>"`: to that frame's live agent, to those of
-/// the directions being drawn now or of the newest round, or to every live designer. A direction
-/// whose designer is gone gets a new one with it, but for `drawing` and `all`.
-pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<String, String> {
+/// the feature's directions being drawn now or of its newest round, or to its every live designer.
+/// A direction whose designer is gone gets a new one with it, but for `drawing` and `all`.
+pub(super) fn tell(
+    data: &Path,
+    owner: &str,
+    to: &str,
+    words: &str,
+    a: &super::cmd::Args,
+) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let words = format!(
         "From the lead, for the user: {words}\n(This comes before what you're drawing now: change your page for it at once, then draw any sections still missing. {CHECKED})"
     );
-    let (_, (ids, names, fresh, held)) = board::update(&dir, |b| {
+    let change = |b: &mut Board, to: &str| {
         if b.phase == "shipped" {
-            return Err("The board is finished: its agents are done.".to_string());
+            return Err(format!("\"{}\" is finished: its agents are done.", b.title));
         }
         let directions = |on: &dyn Fn(&Frame) -> bool| -> Vec<String> {
             (b.frames.iter())
@@ -163,10 +174,13 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
             "latest" => {
                 directions(&|f| f.round.max(1) == b.round() && b.picked.as_ref() != Some(&f.id))
             }
-            named => vec![super::cmd::frame_id(b, named)?],
+            named => vec![named.to_string()],
         };
         if to == "drawing" && frames.is_empty() {
-            return Err("No direction is being drawn now. `brigadier mockup tell latest \"<words>\"` changes the newest round, `brigadier mockup tell <frame> \"<words>\"` one frame, and `brigadier mockup round` draws new directions.".into());
+            return Err(format!(
+                "No direction of \"{}\" is being drawn now. `brigadier mockup tell latest \"<words>\"` changes the newest round, `brigadier mockup tell <frame> \"<words>\"` one frame, `--feature \"<title>\"` names another feature, and `brigadier mockup round` draws new directions.",
+                b.title
+            ));
         }
         let (mut ids, mut names) = (Vec::new(), Vec::new());
         let (mut fresh, mut held) = (Vec::new(), Vec::new());
@@ -201,6 +215,14 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
                 "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
             )
         })
+    };
+    let (_, (ids, names, fresh, held)) = board::update(&dir, |b| {
+        if matches!(to, "all" | "drawing" | "latest") {
+            let id = super::lead::feature(b, a)?.unwrap_or(b.id);
+            return b.with(|b| b.id == id, |b| change(b, to));
+        }
+        let id = super::cmd::frame_id(b, to)?;
+        b.with(|b| b.has(&id), |b| change(b, &id))
     })?;
     steer_as(data, Some(owner), &ids, &words, None);
     for frame in &fresh {
@@ -375,7 +397,8 @@ pub(super) fn lead_fix(data: &Path, session: &str, cid: &str, said: &str, brief:
                 eprintln!("brigadierd: board message to {session}: {e}");
             }
             let dir = core::session_dir(&data, &session);
-            let _ = board::update(&dir, |b| {
+            let on = |b: &Board| b.pins.iter().any(|p| p.fix.as_ref() == Some(&cid));
+            let _ = board::update_on(&dir, on, |b| {
                 let mut reopened = false;
                 for p in (b.pins.iter_mut()).filter(|p| {
                     p.kind == "finding"

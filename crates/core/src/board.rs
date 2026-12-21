@@ -1,5 +1,6 @@
 //! A session's Mockups board: the directions its designers draw as live pages, the frame built from
-//! the picked one, and the user's comments and the reviewer's findings. Kept in
+//! the picked one, and the user's comments and the reviewer's findings. A session draws one or more
+//! features, each a `Board` of its own: the file's top one is the feature being worked on. Kept in
 //! `sessions/<id>/board/` (`board.json`, under `board.lock`) and pushed with the session's thread.
 //! Only Rust writes it; its shape is app/shared/mockup.ts's `Board`, field for field.
 
@@ -112,6 +113,10 @@ pub struct Pin {
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Board {
+    /// The feature's number, the session's first being 1. 0 is a board from before features, which
+    /// may hold several mixed.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub id: u32,
     pub session: String,
     pub title: String,
     /// `designing`, `designed`, `building`, `reviewing`, `reviewed` or `shipped`.
@@ -129,22 +134,109 @@ pub struct Board {
     /// round with a brief of its own.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub brief: String,
+    /// The session's other features, on the top board only. Frame ids and pin numbers are one count
+    /// over them all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Board>,
 }
 
 impl Board {
+    /// Every feature of the session, this one first.
+    pub fn all(&self) -> impl DoubleEndedIterator<Item = &Board> + Clone {
+        std::iter::once(self).chain(&self.more)
+    }
+
+    /// `change` on every feature.
+    pub fn each(&mut self, mut change: impl FnMut(&mut Board)) {
+        change(self);
+        self.more.iter_mut().for_each(change);
+    }
+
+    /// Puts the first feature `is` holds for on top, this one taking its place. Gives that place,
+    /// which `swap` undoes; None when it's on top already or nowhere.
+    pub fn bring(&mut self, is: impl Fn(&Board) -> bool) -> Option<usize> {
+        if is(self) {
+            return None;
+        }
+        let i = self.more.iter().position(is)?;
+        self.swap(i);
+        Some(i)
+    }
+
+    pub fn swap(&mut self, i: usize) {
+        let mut more = std::mem::take(&mut self.more);
+        std::mem::swap(self, &mut more[i]);
+        self.more = more;
+    }
+
+    pub fn has(&self, frame: &str) -> bool {
+        self.frame(frame).is_some()
+    }
+
+    /// `change` on the feature `is` holds for, on top while it runs.
+    pub fn with<T>(
+        &mut self,
+        is: impl Fn(&Board) -> bool,
+        change: impl FnOnce(&mut Board) -> T,
+    ) -> T {
+        let at = self.bring(is);
+        let out = change(self);
+        if let Some(i) = at {
+            self.swap(i);
+        }
+        out
+    }
+
+    /// On a board from before features, where something is picked and `frame`'s round came with
+    /// another brief than the pick's: that round, its agents and its pins as a feature of their own,
+    /// on top. So a pick there leaves the first one as it was.
+    pub fn split(&mut self, frame: &str) {
+        let (Some(f), Some(p)) = (
+            self.frame(frame),
+            self.picked.as_deref().and_then(|p| self.frame(p)),
+        ) else {
+            return;
+        };
+        let round = f.round.max(1);
+        if self.id != 0 || round == p.round.max(1) || f.brief == p.brief {
+            return;
+        }
+        let mut new = Board {
+            id: self.all().map(|b| b.id).max().unwrap_or(0) + 1,
+            session: self.session.clone(),
+            title: format!("{}, round {round}", self.title),
+            phase: "designed".into(),
+            level: f.level,
+            started_at: self.started_at,
+            brief: f.brief.clone().unwrap_or_else(|| self.brief.clone()),
+            ..Board::default()
+        };
+        let there = |f: &Frame| f.round.max(1) == round;
+        new.frames = self.frames.extract_if(.., |f| there(f)).collect();
+        let top = new.frames.iter().map(|f| f.y).fold(f64::MAX, f64::min);
+        new.frames.iter_mut().for_each(|f| f.y -= top);
+        new.agents = (self.agents.extract_if(.., |a| new.has(&a.frame))).collect();
+        new.pins = self.pins.extract_if(.., |p| new.has(&p.frame)).collect();
+        self.more.push(new);
+        self.swap(self.more.len() - 1);
+    }
+
+    /// The feature an agent is on.
+    pub fn having(&self, agent: &str) -> Option<&Board> {
+        self.all().find(|b| b.agent(agent).is_some())
+    }
+
     pub fn frame(&self, id: &str) -> Option<&Frame> {
         self.frames.iter().find(|f| f.id == id)
     }
 
-    /// The frame an agent names by its id, else by its name in any case, the newest first.
+    /// The frame an agent names by its id in any feature, else by its name in any case, this
+    /// feature's newest first.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
         let query = query.trim();
         let name = query.to_lowercase();
-        (self.frame(query)).or_else(|| {
-            self.frames
-                .iter()
-                .rev()
-                .find(|f| f.name.to_lowercase() == name)
+        (self.all().find_map(|b| b.frame(query))).or_else(|| {
+            (self.all().flat_map(|b| b.frames.iter().rev())).find(|f| f.name.to_lowercase() == name)
         })
     }
 
@@ -166,7 +258,7 @@ impl Board {
     }
 
     pub fn next_frame(&self) -> String {
-        let most = (self.frames.iter())
+        let most = (self.all().flat_map(|b| &b.frames))
             .filter_map(|f| f.id.strip_prefix('f')?.parse::<u32>().ok())
             .max()
             .unwrap_or(0);
@@ -174,7 +266,8 @@ impl Board {
     }
 
     pub fn next_pin(&self) -> u32 {
-        self.pins.iter().map(|p| p.n).max().unwrap_or(0) + 1
+        let pins = self.all().flat_map(|b| &b.pins);
+        pins.map(|p| p.n).max().unwrap_or(0) + 1
     }
 
     /// The newest round of directions, from 1.
@@ -262,10 +355,22 @@ impl Board {
         (found.clone().count(), count("done"), count("kept"))
     }
 
-    /// The board as an agent reads it: each frame, its agent and its pins under it.
+    /// The board as an agent reads it: each feature, oldest first, saying which one is worked on
+    /// where there are several.
     pub fn listing(&self) -> String {
+        let mut all: Vec<&Board> = self.all().collect();
+        all.sort_by_key(|b| b.id);
+        let lists = all.iter().map(|b| {
+            let now = b.id == self.id && all.len() > 1;
+            b.list(if now { " · being worked on" } else { "" })
+        });
+        lists.collect::<Vec<_>>().join("\n\n")
+    }
+
+    /// One feature: each frame, its agent and its pins under it.
+    fn list(&self, now: &str) -> String {
         let mut out = format!(
-            "Mockups board \"{}\" · {} · level {}",
+            "Mockups board \"{}\"{now} · {} · level {}",
             self.title, self.phase, self.level
         );
         for f in &self.frames {
@@ -321,6 +426,13 @@ pub fn write(session: &Path, board: &Board) -> io::Result<()> {
     crate::write_atomic(&path(session), &serde_json::to_vec_pretty(board)?)
 }
 
+/// The board with the feature `is` holds for on top, or as it is when none is that one.
+pub fn read_on(session: &Path, is: impl Fn(&Board) -> bool) -> Option<Board> {
+    let mut board = read(session)?;
+    board.bring(is);
+    Some(board)
+}
+
 /// Changes the board under its lock, so the user's, the agents' and Rust's own changes never undo
 /// each other. `None` when the session has no board.
 pub fn update<T>(
@@ -334,8 +446,34 @@ pub fn update<T>(
     Ok((board, out))
 }
 
-/// A new board in place of any old one, under the same lock.
-pub fn start(session: &Path, board: &Board) -> Result<(), String> {
+/// `update` on the feature `is` holds for, which it's given and gives back on top, while the one
+/// being worked on stays so in the file.
+pub fn update_on<T>(
+    session: &Path,
+    is: impl Fn(&Board) -> bool,
+    change: impl FnOnce(&mut Board) -> Result<T, String>,
+) -> Result<(Board, T), String> {
+    let (mut board, (at, out)) = update(session, |b| {
+        let at = b.bring(is);
+        let out = change(b)?;
+        if let Some(i) = at {
+            b.swap(i);
+        }
+        Ok((at, out))
+    })?;
+    if let Some(i) = at {
+        board.swap(i);
+    }
+    Ok((board, out))
+}
+
+/// Starts a feature under the same lock: `make` is given the board there was, and gives the new one.
+pub fn start(
+    session: &Path,
+    make: impl FnOnce(Option<Board>) -> Result<Board, String>,
+) -> Result<Board, String> {
     let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
-    write(session, board).map_err(|e| format!("Could not save the Mockups board: {e}"))
+    let board = make(read(session))?;
+    write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
+    Ok(board)
 }

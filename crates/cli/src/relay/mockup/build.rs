@@ -32,6 +32,7 @@ pub(super) fn pick(
     if b.picked.as_deref() == Some(frame) {
         return Err(format!("{} is already the one being built.", f.name));
     }
+    b.split(frame);
     // A new id, never the earlier build's: the app keeps a frame's view by its id.
     let id = b.next_frame();
     let was = (b.picked.take())
@@ -96,14 +97,16 @@ pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
     };
     let instead = was.map_or(String::new(), |w| format!(" The user chose this one instead of \"{w}\": that earlier build may already be in the code, so replace it with this one, keeping nothing of it this mockup doesn't have."));
     format!(
-        "Build the \"{0}\" mockup from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}{instead} Change the app's real screen; the mockup's page is only its picture.\n1. First, run `brigadier mockup building`: you join the board as its builder, and it names your dev server.\n2. Before you change any code, give the board's Built frame the screen you will change, as it runs now: `brigadier mockup building <its localhost address>`. Brigadier opens it first and refuses a page that is broken or blank; until one passes, the frame shows the mockup's picture, dimmed. Give it the screen itself, never a splash or a loading page. Where the app's own page doesn't run in a plain browser (it needs its desktop shell, a backend or a sign-in), make a page in your fixtures folder that mounts the real screen's own component with made-up data, as the mockup's page does, but with nothing of the mockup drawn over it, and give that.\n3. Then change the real screen in small edits that each leave it working: the user watches the frame follow them.\n4. The screen fills its window edge to edge and resizes with it, as in the app: no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it.\n5. To see it as the user does: `brigadier mockup look`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.\n6. Once the built screen runs, `brigadier mockup built <its address>`: Brigadier checks it again, then a reviewer compares it with the mockup and pins what differs on the board.",
+        "Build the \"{0}\" mockup (frame {2}) from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup (frame {2}) from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}{instead} Change the app's real screen; the mockup's page is only its picture.\n1. First, run `brigadier mockup building`: you join the board as its builder, and it names your dev server.\n2. Before you change any code, give the board's Built frame the screen you will change, as it runs now: `brigadier mockup building <its localhost address>`. Brigadier opens it first and refuses a page that is broken or blank; until one passes, the frame shows the mockup's picture, dimmed. Give it the screen itself, never a splash or a loading page. Where the app's own page doesn't run in a plain browser (it needs its desktop shell, a backend or a sign-in), make a page in your fixtures folder that mounts the real screen's own component with made-up data, as the mockup's page does, but with nothing of the mockup drawn over it, and give that.\n3. Then change the real screen in small edits that each leave it working: the user watches the frame follow them.\n4. The screen fills its window edge to edge and resizes with it, as in the app: no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it.\n5. To see it as the user does: `brigadier mockup look`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.\n6. Once the built screen runs, `brigadier mockup built <its address>`: Brigadier checks it again, then a reviewer compares it with the mockup and pins what differs on the board.",
         f.name,
-        picture.display()
+        picture.display(),
+        f.id
     )
 }
 
 /// The lead's `build <frame>`: the same act as the board's Build this and Build this instead, for
-/// a choice or a change of mind said in the chat. Returns the builder's start, for the lead to run.
+/// a choice or a change of mind said in the chat. Its feature is the one worked on from then. Returns the
+/// builder's start, for the lead to run.
 pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<String, String> {
     let frame = (frame.map(str::trim)).filter(|f| !f.is_empty()).ok_or(
         "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
@@ -111,6 +114,7 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
     let dir = core::session_dir(data, owner);
     let (_, (line, stop)) = board::update(&dir, |b| {
         let id = cmd::frame_id(b, frame)?;
+        b.bring(|b| b.has(&id));
         pick(b, &id, now_ms(), &dir)
     })?;
     super::talk::stop(data, owner, &stop, Vec::new());
@@ -135,73 +139,76 @@ pub(super) fn building(
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     let dir = core::session_dir(data, owner);
-    if let Some(b) = board::read(&dir) {
-        earlier(data, me, &b)?;
-    }
+    let b = board::read(&dir).ok_or(cmd::NONE)?;
+    let id = feature(data, me, &b)?;
     // The screen the frame shows, checked first: a splash, a broken page or a mockup never shows.
     let shot = match url {
-        Some(u) if board::read(&dir).is_some_and(|b| mockup_page(&b, u)) => {
+        Some(u) if mockup_page(&b, u) => {
             return Err(format!(
                 "{u} is a mockup's page. Give the Built frame the app's real screen, as step 2 of your brief says."
             ));
         }
         Some(u) => {
-            let mobile = (board::read(&dir))
-                .and_then(|b| Some(b.frame(b.picked.as_deref()?)?.w))
-                .is_some_and(|w| w < 600.0);
+            let mobile = (b.all().find(|b| b.id == id))
+                .and_then(picked)
+                .is_some_and(|f| f.w < 600.0);
             Some(screen(u, mobile).map_err(|e| format!("{u} isn't the screen yet: {e}. The Built frame doesn't show it. Fix it, or show the real screen as step 2 of your brief says, and run `brigadier mockup building <its address>` again."))?)
         }
         None => None,
     };
-    let (_, first) = board::update(&dir, |b| {
-        // Again here: the build may have switched while its screen was taken.
-        earlier(data, me, b)?;
-        let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
-        let fid =
-            fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
-        // Stopped before it joined: the user's Continue starts it again.
-        if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
-            return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
-        }
-        // A builder held before its first turn is already on the board, its Built frame still at start.
-        let first = b.agent(me).is_none()
-            || b.frame(&fid).is_some_and(|f| {
-                f.url.is_empty() && f.step.as_deref() == Some("Starting the build")
-            });
-        if b.agent(me).is_none() {
-            b.add_agent(me, "builder", &fid, "Builder", &model);
-        }
-        if let Some(a) = b.agent_mut(me) {
-            if a.model.is_empty() {
-                a.model = model.clone();
+    let (b, first) = board::update_on(
+        &dir,
+        |b| b.id == id,
+        |b| {
+            // Again here: the build may have switched while its screen was taken.
+            feature(data, me, b)?;
+            let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
+            let fid = fid
+                .ok_or("Nothing on the board is being built: the user picks a direction first.")?;
+            // Stopped before it joined: the user's Continue starts it again.
+            if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
+                return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
             }
-            let line = if url.is_some() {
-                "Building"
-            } else {
-                "Starting the build"
-            };
-            (a.state, a.line) = ("working".into(), line.into());
-        }
-        let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
-        // Its builder back at work after it ended: building again.
-        if matches!(f.state.as_str(), "failed" | "stopped") {
-            f.state = "drawing".into();
-        }
-        if let Some(u) = url {
-            // What it shows until `built`: the app as it is, changing as it's built.
-            (f.url, f.at) = (u.into(), now_ms());
-            f.step = Some("Today's screen, changing as it's built".into());
-        }
-        if let Some(png) = &shot {
-            f.shot = cmd::keep(&dir, owner, &fid, png)
-                .ok()
-                .map(|(s, _)| s)
-                .or(f.shot.take());
-        }
-        Ok(first)
-    })?;
+            // A builder held before its first turn is already on the board, its Built frame still at start.
+            let first = b.agent(me).is_none()
+                || b.frame(&fid).is_some_and(|f| {
+                    f.url.is_empty() && f.step.as_deref() == Some("Starting the build")
+                });
+            if b.agent(me).is_none() {
+                b.add_agent(me, "builder", &fid, "Builder", &model);
+            }
+            if let Some(a) = b.agent_mut(me) {
+                if a.model.is_empty() {
+                    a.model = model.clone();
+                }
+                let line = if url.is_some() {
+                    "Building"
+                } else {
+                    "Starting the build"
+                };
+                (a.state, a.line) = ("working".into(), line.into());
+            }
+            let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
+            // Its builder back at work after it ended: building again.
+            if matches!(f.state.as_str(), "failed" | "stopped") {
+                f.state = "drawing".into();
+            }
+            if let Some(u) = url {
+                // What it shows until `built`: the app as it is, changing as it's built.
+                (f.url, f.at) = (u.into(), now_ms());
+                f.step = Some("Today's screen, changing as it's built".into());
+            }
+            if let Some(png) = &shot {
+                f.shot = cmd::keep(&dir, owner, &fid, png)
+                    .ok()
+                    .map(|(s, _)| s)
+                    .or(f.shot.take());
+            }
+            Ok(first)
+        },
+    )?;
     let fixtures = if first && url.is_none() {
-        live::build(data, owner, me)
+        live::build(data, owner, me, b.id)
     } else {
         None
     };
@@ -212,29 +219,36 @@ pub(super) fn building(
     })
 }
 
-/// Whether `brief` is a builder's brief for direction `name` on the Mockups board.
-pub(super) fn brief_for(brief: &str, name: &str) -> bool {
-    brief.contains("mockup from the Mockups board") && brief.contains(&format!("\"{name}\" mockup"))
+/// The direction feature `b` builds.
+pub(super) fn picked(b: &Board) -> Option<&Frame> {
+    b.frame(b.picked.as_deref()?)
 }
 
-/// A builder briefed for a direction the user has since switched the build away from: it never
-/// takes the new build's frame. The lead, building itself, has no brief to check.
-fn earlier(data: &Path, me: &str, b: &Board) -> Result<(), String> {
+/// Whether `brief` is a builder's brief for direction `f`: by its id, else, as briefs were before
+/// ids, by its name.
+pub(super) fn brief_for(brief: &str, f: &Frame) -> bool {
+    let named = format!("\"{}\" mockup", f.name);
+    brief.contains(&format!("{named} (frame {}) {BOARD}", f.id))
+        || brief.contains(&format!("{named} {BOARD}"))
+}
+
+/// How a builder's brief names where its mockup is.
+pub(super) const BOARD: &str = "from the Mockups board";
+
+/// The number of the feature `me` builds: the one whose pick its brief names. Refused once the user
+/// has switched that build to another direction: it never takes the new build's frame. The lead,
+/// building itself, has no brief to check: the one being built last, else the one it's on.
+fn feature(data: &Path, me: &str, b: &Board) -> Result<u32, String> {
     let brief = crate::workers::link(data, me)
         .map(|l| l.brief)
         .unwrap_or_default();
-    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
-    match picked {
-        Some(p)
-            if brief.contains("mockup from the Mockups board") && !brief_for(&brief, &p.name) =>
-        {
-            Err(format!(
-                "The user switched the build to \"{}\": yours is over. Change nothing more and end your turn.",
-                p.name
-            ))
-        }
-        _ => Ok(()),
+    if brief.contains(BOARD) {
+        return (b.all().find(|b| picked(b).is_some_and(|p| brief_for(&brief, p))))
+            .map(|b| b.id)
+            .ok_or_else(|| "The user switched this build to another mockup: yours is over. Change nothing more and end your turn.".into());
     }
+    let last = Some(b).filter(|b| b.phase == "building");
+    Ok(last.or_else(|| b.having(me)).unwrap_or(b).id)
 }
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.
@@ -244,7 +258,7 @@ fn mockup_page(b: &Board, url: &str) -> bool {
             .trim_end_matches('/')
             .to_string()
     };
-    (b.frames.iter())
+    (b.all().flat_map(|b| &b.frames))
         .any(|f| f.kind == "direction" && !f.url.is_empty() && bare(&f.url) == bare(url))
 }
 
@@ -275,8 +289,9 @@ pub(super) fn built(
         "Pass the built screen's local address: `brigadier mockup built http://localhost:<port>/<page>`.",
     )?;
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or(cmd::NONE)?;
-    earlier(data, me, &b)?;
+    let mut b = board::read(&dir).ok_or(cmd::NONE)?;
+    let id = feature(data, me, &b)?;
+    b.bring(|b| b.id == id);
     if b.phase == "shipped" {
         return Err("The review is finished: the board can't change now.".into());
     }
@@ -286,8 +301,7 @@ pub(super) fn built(
     if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
         return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
     }
-    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p)).cloned();
-    let picked = picked.ok_or("The picked direction is gone.")?;
+    let picked = picked(&b).ok_or("The picked direction is gone.")?;
     if mockup_page(&b, url) {
         return Err(format!(
             "{url} is a mockup's page. Pass the app's real screen, as built."
@@ -298,41 +312,43 @@ pub(super) fn built(
     })?;
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
-    board::update(&dir, |b| {
-        // Again here: the build may have switched, stopped or shipped while its screen was taken.
-        earlier(data, me, b)?;
-        if b.phase == "shipped" {
-            return Err("The review is finished: the board can't change now.".into());
-        }
-        let f = b.frame(&fid).ok_or("The Built frame is gone.")?;
-        if f.state == "stopped" {
-            return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
-        }
-        let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
-        let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
-        (f.url, f.shot, f.state, f.step, f.at) =
-            (url.into(), Some(shot), "ready".into(), None, now_ms());
-        if b.agent(me).is_none() {
-            b.add_agent(me, "builder", &fid, "Builder", &model);
-        }
-        if let Some(a) = b.agent_mut(me) {
-            (a.state, a.line) = ("idle".into(), "Built".into());
-        }
-        b.phase = "reviewing".into();
-        Ok(())
-    })?;
-    review(data, owner, me)
+    board::update_on(
+        &dir,
+        |b| b.id == id,
+        |b| {
+            // Again here: the build may have switched, stopped or shipped while its screen was taken.
+            feature(data, me, b)?;
+            if b.phase == "shipped" {
+                return Err("The review is finished: the board can't change now.".into());
+            }
+            let f = b.frame(&fid).ok_or("The Built frame is gone.")?;
+            if f.state == "stopped" {
+                return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
+            }
+            let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
+            let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
+            (f.url, f.shot, f.state, f.step, f.at) =
+                (url.into(), Some(shot), "ready".into(), None, now_ms());
+            if b.agent(me).is_none() {
+                b.add_agent(me, "builder", &fid, "Builder", &model);
+            }
+            if let Some(a) = b.agent_mut(me) {
+                (a.state, a.line) = ("idle".into(), "Built".into());
+            }
+            b.phase = "reviewing".into();
+            Ok(())
+        },
+    )?;
+    review(data, owner, &fid, me)
 }
 
-/// A reviewer started on the built screen, of another company than its builder `me`.
-pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, String> {
+/// A reviewer started on the screen built in frame `fid`, of another company than its builder `me`.
+pub(super) fn review(data: &Path, owner: &str, fid: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or(cmd::NONE)?;
-    let built =
-        (b.frames.iter().rev().find(|f| f.kind == "built")).ok_or("The Built frame is gone.")?;
-    let (fid, url) = (built.id.clone(), built.url.as_str());
-    let picked = (b.picked.as_deref()).and_then(|p| b.frame(p));
-    let picked = picked.ok_or("The picked direction is gone.")?;
+    let on = |b: &Board| b.has(fid);
+    let b = board::read_on(&dir, on).ok_or(cmd::NONE)?;
+    let url = b.frame(fid).ok_or("The Built frame is gone.")?.url.as_str();
+    let picked = picked(&b).ok_or("The picked direction is gone.")?;
     // Who built it, so the reviewer comes from another company.
     let spec = core::load(data, me).map_err(|e| e.to_string())?;
     let author = json!({"agent": spec.backend, "model": spec.model.as_deref().unwrap_or("")});
@@ -354,14 +370,14 @@ pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, Strin
     let reply = crate::workers::ours(data, owner, &brief, &flags);
     let started = reply["id"].as_str().filter(|_| reply["ok"] == true);
     let held = started.and_then(|wid| super::designers::held_at_start(data, owner, wid, &reply));
-    let _ = board::update(&dir, |b| {
+    let _ = board::update_on(&dir, on, |b| {
         match started {
             Some(wid) => {
                 let model = reply["model"]
                     .as_str()
                     .or(reply["agent"].as_str())
                     .unwrap_or("");
-                b.add_agent(wid, "reviewer", &fid, "Reviewer", model);
+                b.add_agent(wid, "reviewer", fid, "Reviewer", model);
                 if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
                     (a.state, a.line) = ("waiting".into(), line);
                 }
@@ -370,13 +386,13 @@ pub(super) fn review(data: &Path, owner: &str, me: &str) -> Result<String, Strin
         }
         Ok(())
     });
-    super::card(data, owner, "review");
+    super::card(data, owner, b.id, "review");
     if started.is_none() {
         let why = reply["error"].as_str().unwrap_or("no reason given");
         let reviewer = Agent {
             name: "Reviewer".into(),
             color: "grey".into(),
-            frame: fid,
+            frame: fid.into(),
             ..Agent::default()
         };
         super::line(data, owner, &reviewer, &format!("Didn't start: {why}"));
@@ -410,34 +426,38 @@ pub(super) fn finding(
             "Invalid finding {raw:?}. Use \"<x>,<y>|<what differs>\", x,y on the build's page."
         ));
     };
-    board::update(dir, |b| {
-        let a = b
-            .agent(me)
-            .filter(|a| a.role == "reviewer")
-            .ok_or("Only the board's reviewer pins findings.")?;
-        let frame = a.frame.clone();
-        let el = el.map(|s| El {
-            frame: frame.clone(),
-            name: s.into(),
-            selector: s.into(),
-        });
-        let n = b.next_pin();
-        b.pins.push(Pin {
-            n,
-            frame,
-            x,
-            y,
-            el,
-            text: text.into(),
-            kind: "finding".into(),
-            state: "open".into(),
-            fix: None,
-        });
-        if let Some(a) = b.agent_mut(me) {
-            a.line = format!("Pinned finding {n}");
-        }
-        Ok(format!("Finding {n} is pinned on the build."))
-    })
+    board::update_on(
+        dir,
+        |b| b.agent(me).is_some(),
+        |b| {
+            let a = b
+                .agent(me)
+                .filter(|a| a.role == "reviewer")
+                .ok_or("Only the board's reviewer pins findings.")?;
+            let frame = a.frame.clone();
+            let el = el.map(|s| El {
+                frame: frame.clone(),
+                name: s.into(),
+                selector: s.into(),
+            });
+            let n = b.next_pin();
+            b.pins.push(Pin {
+                n,
+                frame,
+                x,
+                y,
+                el,
+                text: text.into(),
+                kind: "finding".into(),
+                state: "open".into(),
+                fix: None,
+            });
+            if let Some(a) = b.agent_mut(me) {
+                a.line = format!("Pinned finding {n}");
+            }
+            Ok(format!("Finding {n} is pinned on the build."))
+        },
+    )
     .map(|(_, t)| t)
 }
 

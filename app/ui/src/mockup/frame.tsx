@@ -9,8 +9,8 @@ import { Check, Play, Reload, Warning, X } from "../icons";
 import { showToast } from "../components/toast";
 import { act, wakePage } from "./acts";
 import { stageEl } from "./engine";
-import { agentOf, frameTag, pinState } from "../../../shared/board";
-import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
+import { agentOf, dimmed, frameTag, pinState } from "../../../shared/board";
+import { pickEl, setView, useBoard, useFeaturesOf, useSession, useView, wholeFrame } from "./board";
 import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "./page";
 
 /** Plays a frame: its own live page fills the tab, so it keeps its state and never loads again. */
@@ -303,7 +303,7 @@ function usePopSide() {
 function Draft() {
   const session = useSession();
   const draft = useView((view) => view.draft)!;
-  const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
+  const next = useFeaturesOf(session, (all) => Math.max(0, ...all.flatMap((each) => each.pins.map((pin) => pin.n))) + 1);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const pop = usePopSide();

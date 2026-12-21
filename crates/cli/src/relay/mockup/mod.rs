@@ -8,6 +8,7 @@ mod build;
 mod cmd;
 mod designers;
 mod detect;
+mod faults;
 mod files;
 mod gate;
 mod kept;
@@ -28,9 +29,10 @@ pub(crate) use live::woken;
 pub(crate) use talk::hear;
 pub use words::HELP;
 
-/// A card in the owner's thread for the board: "live" once it starts, "review" once its reviewer does.
-fn card(data: &std::path::Path, owner: &str, card: &str) {
-    let note = serde_json::json!({"op": "note", "data": {"event": "board", "card": card}});
+/// A card in the owner's thread for a feature: "live" once it starts, "review" once its reviewer does.
+fn card(data: &std::path::Path, owner: &str, feature: u32, card: &str) {
+    let note = serde_json::json!({"op": "note",
+        "data": {"event": "board", "card": card, "feature": (feature > 0).then_some(feature)}});
     let _ = crate::owner::call(data, owner, note);
 }
 

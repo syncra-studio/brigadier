@@ -71,11 +71,14 @@ impl Thread {
         self.kept_as(row, None)
     }
 
-    /// A board's Review card it has already, since its Live card: a build switched or built again
-    /// draws from the same board.
+    /// A feature's Review card it has already, since its Live card: a build switched or built again
+    /// draws from the same feature.
     pub(super) fn reviewed(&self, item: &Value) -> bool {
-        let last =
-            |c: &str| (self.items.iter()).rposition(|r| r["kind"] == "board" && r["card"] == c);
+        let last = |c: &str| {
+            (self.items.iter()).rposition(|r| {
+                r["kind"] == "board" && r["card"] == c && r["feature"] == item["feature"]
+            })
+        };
         item["event"] == "board" && item["card"] == "review" && last("review") > last("live")
     }
 

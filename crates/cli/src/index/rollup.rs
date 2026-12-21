@@ -3,6 +3,7 @@
 //! worker left background processes or watches running.
 
 use super::Entry;
+use brigadier_core::board::{self, Board};
 use brigadier_core::projects;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,8 +34,8 @@ impl ProjectsCache {
     }
 }
 
-/// Whether a board currently waits on the user (matches `statusWaits(boardStatus(board))`).
-fn board_waits(b: &brigadier_core::board::Board) -> bool {
+/// Whether a board's feature currently waits on the user (matches `statusWaits(boardStatus(board))`).
+fn board_waits(b: &Board) -> bool {
     if b.phase == "shipped" {
         return false;
     }
@@ -60,17 +61,20 @@ fn board_waits(b: &brigadier_core::board::Board) -> bool {
         || (b.phase == "reviewing" && reviewer.is_none()))
 }
 
-/// If `root`'s Mockups board waits on the user, returns its board file's last write time (ms).
+/// If a feature on `root`'s Mockups board waits on the user, returns its board file's last write time
+/// (ms). Not while another is at work: each line that one writes would mark the chat again.
 fn board_waiting(data: &Path, root: &str) -> Option<u64> {
     let dir = brigadier_core::session_dir(data, root);
-    let at = fs::metadata(brigadier_core::board::path(&dir))
+    let at = fs::metadata(board::path(&dir))
         .and_then(|m| m.modified())
         .ok()?
         .duration_since(UNIX_EPOCH)
         .ok()
         .map_or(0, |d| d.as_millis() as u64);
-    let b = brigadier_core::board::read(&dir)?;
-    board_waits(&b).then_some(at.max(b.started_at))
+    let b = board::read(&dir)?;
+    let works = |f: &Board| f.agents.iter().any(|a| a.state == "working");
+    let waits = |f: &Board| board_waits(f) && !b.all().any(|o| o.id != f.id && works(o));
+    b.all().any(waits).then_some(at.max(b.started_at))
 }
 
 /// Combines a session's fold mark with error, unseen mockup news, and backgrounded `!` commands.

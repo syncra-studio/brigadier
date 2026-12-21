@@ -5,7 +5,7 @@ import type { Board, BoardFrame } from "../../../shared/mockup";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
 import { Comment, Cursor, Expand, HandRaised, Minus, Plus } from "../icons";
-import { BoardSession, boardOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
+import { BoardSession, boardOf, canvasOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import {
   animateCam,
   attach,
@@ -28,13 +28,14 @@ import {
   type Cam,
   type Rect,
 } from "./engine";
+import { FeaturePill } from "./feature-pill";
 import { canPlay, closePlay, FrameView, openPlay } from "./frame";
 import { Minichat } from "./minichat";
 import { follow, worldRect } from "./motion";
 import { chainAt, pickSpot, type Spot } from "./page";
 import { PlayLayer } from "./play";
 
-/** Where the last fit put each session's camera: while it's still there, a new window size fits again. */
+/** Where the last fit put each canvas's camera: while it's still there, a new window size fits again. */
 const homes = new Map<string, Cam>();
 /** Every frame in view, labels too, the directions not chosen as well; `pick`: the chosen one and its build, as Build this flies there. */
 export function fit(board: Board | null, animate = true, pick = false) {
@@ -46,7 +47,7 @@ export function fit(board: Board | null, animate = true, pick = false) {
   const w = Math.max(...frames.map((f) => f.x + f.w)) - x;
   const h = Math.max(...frames.map((f) => f.y + f.h)) - y;
   const home = chosen ? camFor({ x, y, w, h }, 40, 1) : camFor({ x, y, w, h });
-  homes.set(board.session, home);
+  homes.set(canvasOf(board.session), home);
   animateCam(home, animate ? (chosen ? 600 : 220) : 1);
 }
 function zoomTo100() {
@@ -193,6 +194,7 @@ function Canvas({ active }: { active: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  const canvas = useBoard(() => canvasOf(session));
   const ids = useBoard((board) => board?.frames.map((f) => f.id).join(",") ?? "");
   const tool = useView((view) => view.tool);
   const selection = useView((view) => view.selection);
@@ -215,7 +217,7 @@ function Canvas({ active }: { active: boolean }) {
   // Only the shown board owns the camera and the motion loop.
   useLayoutEffect(() => {
     if (!active) return;
-    fitted.current = !attach(session, stage.current, world.current, overlay.current);
+    fitted.current = !attach(canvas, stage.current, world.current, overlay.current);
     startLoop();
     // The pages' changes move the agents' cursors; what's picked or pinned keeps its place fresh.
     const stop = follow(session, (frame) => {
@@ -227,32 +229,34 @@ function Canvas({ active }: { active: boolean }) {
       cancelPan.current?.();
       stop();
       clearEffects();
-      detach(session);
+      detach(canvas);
     };
-  }, [session, active]);
+  }, [canvas, session, active]);
   // First shown, it fits the frames once there are some; reopened, the camera is where it was left.
   useEffect(() => {
     if (!active || fitted.current || !ids) return;
     fitted.current = true;
     fit(boardOf(session), false);
-  }, [ids, session, active]);
+  }, [ids, canvas, session, active]);
   useEffect(() => {
     if (!active) return;
     const seen = new ResizeObserver(() => {
-      const home = homes.get(session);
+      const home = homes.get(canvas);
       if (home && Math.hypot(cam.x - home.x, cam.y - home.y) < 1 && Math.abs(cam.z / home.z - 1) < 0.001) fit(boardOf(session), false);
     });
     seen.observe(stage.current!);
     return () => seen.disconnect();
-  }, [session, active]);
+  }, [canvas, session, active]);
   // Build this: the camera flies to the pick and its build; what's selected stays so.
   const chosen = useBoard((board) => board?.picked ?? "");
-  const shownPick = useRef(chosen);
+  const shownPick = useRef({ canvas, chosen });
   useEffect(() => {
-    if (!active || shownPick.current === chosen) return;
-    shownPick.current = chosen;
-    fit(boardOf(session), true, true);
-  }, [chosen, session, active]);
+    const was = shownPick.current;
+    if (!active || (was.canvas === canvas && was.chosen === chosen)) return;
+    shownPick.current = { canvas, chosen };
+    // Another feature shown isn't a pick.
+    if (was.canvas === canvas) fit(boardOf(session), true, true);
+  }, [chosen, canvas, session, active]);
   // Wheel: pan; pinch or ⌘ zooms to the pointer.
   useEffect(() => {
     const el = stage.current!;
@@ -488,6 +492,7 @@ function Canvas({ active }: { active: boolean }) {
         {!play && <ToolRail />}
         <ZoomPill />
       </div>
+      {!play && <FeaturePill />}
       {play && <PlayLayer key={play.frame} />}
       {!play && <Minichat active={active} />}
     </div>

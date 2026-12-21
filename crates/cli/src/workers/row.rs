@@ -78,7 +78,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
     let boarded = || {
         let data = dir.parent().and_then(Path::parent);
         data.and_then(|data| core::board::read(&core::session_dir(data, &l.parent)))
-            .is_some_and(|b| b.agent(wid).is_some())
+            .is_some_and(|b| b.having(wid).is_some())
     };
     // As the receipt draws it: "GPT-6.1-Sol · High" [D3018].
     let shown = ran["name"].as_str().or(ran["model"].as_str());

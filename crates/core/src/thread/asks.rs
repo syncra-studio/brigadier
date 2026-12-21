@@ -90,7 +90,7 @@ impl Thread {
         }
         // The old mockup sets' notes, which the Mockups board replaced, and what one of the board's
         // agents "said" as it simply ended, which the board shows: only its failures stay. The
-        // board's card is drawn from the board itself ("live" or "review"), one review a board.
+        // board's card is drawn from the board itself ("live" or "review"), one review a feature.
         let said = item["event"] == "board" && item["card"] == "said";
         if item["event"] == "mockup" || (said && item["error"] != true) || self.reviewed(item) {
             return;
@@ -98,7 +98,7 @@ impl Thread {
         if item["event"] == "board" {
             self.kept_row(match said {
                 true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
-                false => json!({"kind": "board", "card": item["card"]}),
+                false => json!({"kind": "board", "card": item["card"], "feature": item["feature"]}),
             });
             return;
         }

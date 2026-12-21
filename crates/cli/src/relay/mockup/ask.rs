@@ -49,9 +49,45 @@ enum Then {
     Again(String, String),
     /// A stopped frame's agent told to go on: (frame, its agent, the words); none, a new designer.
     Go(String, Option<String>, String),
-    /// A new reviewer, the stopped one never having had its brief: the builder's id.
-    Review(String),
+    /// A new reviewer, the stopped one never having had its brief: the Built frame and the builder's
+    /// id.
+    Review(String, String),
     End,
+}
+
+/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A page whole
+/// before goes back to that, ready; one mid-draw keeps what it drew, with Continue; a finding being
+/// fixed is open again. Adds the agents stopped and the pages to put back.
+fn stop(b: &mut Board, stopped: &mut Vec<String>, back: &mut Vec<String>) {
+    let live: Vec<String> = (b.agents.iter())
+        .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
+        .map(|a| a.id.clone())
+        .collect();
+    for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
+        (a.state, a.line) = ("stopped".into(), "Stopped".into());
+    }
+    // A whole page its designer was changing, for a comment, goes back to that too.
+    let editing: Vec<String> = (b.agents.iter())
+        .filter(|a| a.role == "designer" && live.contains(&a.id))
+        .map(|a| a.frame.clone())
+        .collect();
+    for f in b.frames.iter_mut() {
+        if f.state != "drawing" {
+            if f.kind == "direction" && f.good && editing.contains(&f.id) {
+                back.push(f.id.clone());
+            }
+        } else if f.kind == "built" {
+            (f.state, f.step) = ("stopped".into(), None);
+        } else if super::designers::halt(f) {
+            back.push(f.id.clone());
+        }
+    }
+    for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working") {
+        (p.state, p.fix) = ("open".into(), None);
+    }
+    super::designed(b);
+    super::build::reviewed(b);
+    stopped.extend(live);
 }
 
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
@@ -67,7 +103,14 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
     let mut fix_cid: Option<String> = None;
-    let changed = board::update(&dir, |b| {
+    // The feature it's about: its frame's, its pin's, or the one named; else the one worked on.
+    let on = |b: &Board| match (v["frame"].as_str(), v["n"].as_u64(), v["feature"].as_u64()) {
+        (Some(f), ..) => b.has(f),
+        (_, Some(n), _) => b.pins.iter().any(|p| u64::from(p.n) == n),
+        (_, _, Some(id)) => u64::from(b.id) == id,
+        _ => true,
+    };
+    let mut change = |b: &mut Board| {
         let mut then = Then::Nothing;
         match verb {
             "pin" => {
@@ -188,40 +231,13 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     None => return Ok(Then::Retry(vec![frame])),
                 }
             }
-            // Ends the turns at work, nothing else: pages, their servers and idle agents stay. A
-            // page whole before goes back to that, ready; one mid-draw keeps what it drew, with
-            // Continue; a finding being fixed is open again.
+            // Every feature's, as the chat's own Stop, or the named one's alone.
             "stop" => {
-                let live: Vec<String> = (b.agents.iter())
-                    .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
-                    .map(|a| a.id.clone())
-                    .collect();
-                for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
-                    (a.state, a.line) = ("stopped".into(), "Stopped".into());
+                let (mut live, mut back) = (Vec::new(), Vec::new());
+                match v["feature"].as_u64() {
+                    Some(_) => stop(b, &mut live, &mut back),
+                    None => b.each(|b| stop(b, &mut live, &mut back)),
                 }
-                // A whole page its designer was changing, for a comment, goes back to that too.
-                let editing: Vec<String> = (b.agents.iter())
-                    .filter(|a| a.role == "designer" && live.contains(&a.id))
-                    .map(|a| a.frame.clone())
-                    .collect();
-                let mut back = Vec::new();
-                for f in b.frames.iter_mut() {
-                    if f.state != "drawing" {
-                        if f.kind == "direction" && f.good && editing.contains(&f.id) {
-                            back.push(f.id.clone());
-                        }
-                    } else if f.kind == "built" {
-                        (f.state, f.step) = ("stopped".into(), None);
-                    } else if super::designers::halt(f) {
-                        back.push(f.id.clone());
-                    }
-                }
-                for p in (b.pins.iter_mut()).filter(|p| p.kind == "finding" && p.state == "working")
-                {
-                    (p.state, p.fix) = ("open".into(), None);
-                }
-                super::designed(b);
-                super::build::reviewed(b);
                 return Ok(Then::Stop(live, back));
             }
             // A stopped frame's work goes on where it stopped: a direction's designer, the build's
@@ -282,7 +298,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                             let builder = b
                                 .on(&frame, "builder")
                                 .map_or(b.session.clone(), |a| a.id.clone());
-                            return Ok(Then::Review(builder));
+                            return Ok(Then::Review(frame, builder));
                         }
                         (stopped(b, "reviewer"), talk::go_on("reviewer"))
                     }
@@ -325,6 +341,15 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             }
         }
         Ok(then)
+    };
+    let changed = board::update(&dir, |b| {
+        let at = b.bring(on);
+        let then = change(b)?;
+        // The one being worked on stays so, but a build makes its own that.
+        if let Some(i) = at.filter(|_| verb != "build") {
+            b.swap(i);
+        }
+        Ok(then)
     });
     let (mut b, then) = match changed {
         Ok(ok) => ok,
@@ -348,10 +373,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
         Then::LeadFix(cid, said, line) => talk::lead_fix(data, session, &cid, &said, &line),
         Then::Stop(live, back) => talk::stop(data, session, &live, back),
-        Then::Review(builder) => {
+        Then::Review(frame, builder) => {
             let (data, session) = (data.to_path_buf(), session.to_string());
             std::thread::spawn(move || {
-                if let Err(e) = super::build::review(&data, &session, &builder) {
+                if let Err(e) = super::build::review(&data, &session, &frame, &builder) {
                     eprintln!("brigadierd: board review: {e}");
                 }
             });
@@ -362,13 +387,15 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         },
         Then::Retry(frames) => {
             for frame in &frames {
-                b = board::read(&dir).unwrap_or(b);
-                super::designers::retry(data, session, &b, frame);
+                if let Some(b) = board::read_on(&dir, |b| b.has(frame)) {
+                    super::designers::retry(data, session, &b, frame);
+                }
             }
             b = board::read(&dir).unwrap_or(b);
         }
         Then::Again(frame, words) => super::designers::again(data, session, &frame, &words),
-        // The directions' pages are pictures from here on.
+        // The directions' pages are pictures from here on, once no feature is still drawn on.
+        Then::End if b.all().any(|b| b.phase != "shipped") => {}
         Then::End => {
             std::thread::spawn(move || super::live::end(&dir));
         }
@@ -377,9 +404,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     Ok(json!({"ok": true, "board": b}))
 }
 
-/// The empty board a lead's start writes, before any agent is up.
+/// The empty feature a lead's start writes, before any agent is up.
 pub(super) fn new_board(session: &str, title: &str, brief: &str, level: u8, at: u64) -> Board {
     Board {
+        id: 1,
         session: session.into(),
         title: title.into(),
         phase: "designing".into(),

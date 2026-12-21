@@ -27,24 +27,24 @@ export function put(el: Element | null, attrs: Record<string, number | string>) 
 }
 
 /** The shown board's stage: its camera is the one it was left with, or the first fit's. Returns whether it's new. */
-export function attach(session: string, s: HTMLElement | null, w: HTMLElement | null, o: HTMLElement | null): boolean {
+export function attach(canvas: string, s: HTMLElement | null, w: HTMLElement | null, o: HTMLElement | null): boolean {
   stage = s;
   world = w;
   overlay = o;
-  shown = session;
+  shown = canvas;
   camAnim = null;
   momentum = null;
-  const kept = cams.get(session);
+  const kept = cams.get(canvas);
   if (kept) Object.assign(cam, kept);
   camListeners.forEach((fn) => fn());
-  const flight = flights.get(session);
-  flights.delete(session);
+  const flight = flights.get(canvas);
+  flights.delete(canvas);
   if (flight) flyTo(flight.r, flight.maxZ);
   return !kept && !flight;
 }
-export function detach(session: string) {
-  if (shown !== session) return;
-  cams.set(session, { ...cam });
+export function detach(canvas: string) {
+  if (shown !== canvas) return;
+  cams.set(canvas, { ...cam });
   stage = world = overlay = shown = null;
   stopLoop();
 }
@@ -118,10 +118,10 @@ export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
 export function flyTo(r: Rect, maxZ = 0.9) {
   animateCam(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, maxZ), 420);
 }
-/** Flies `session`'s board to `r`, now if it's shown, else once it is. */
-export function flyOn(session: string, r: Rect, maxZ?: number) {
-  if (shown === session) flyTo(r, maxZ);
-  else flights.set(session, { r, maxZ: maxZ ?? 0.9 });
+/** Flies a canvas (`canvasOf`) to `r`, now if it's shown, else once it is. */
+export function flyOn(canvas: string, r: Rect, maxZ?: number) {
+  if (shown === canvas) flyTo(r, maxZ);
+  else flights.set(canvas, { r, maxZ: maxZ ?? 0.9 });
 }
 export const startMomentum = (vx: number, vy: number) => void (momentum = { vx, vy, last: performance.now() });
 export const stopMomentum = () => void (momentum = null);

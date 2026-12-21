@@ -191,7 +191,7 @@ pub(crate) fn relay(
 pub(super) fn boarded(data: &Path, l: &Link, wid: &str) -> bool {
     l.asked["board"].is_string()
         || core::board::read(&core::session_dir(data, &l.parent))
-            .is_some_and(|b| b.agent(wid).is_some())
+            .is_some_and(|b| b.having(wid).is_some())
 }
 
 /// Tells worker `wid`'s parent once that its row is out and the user decides (`why`: "Quick's

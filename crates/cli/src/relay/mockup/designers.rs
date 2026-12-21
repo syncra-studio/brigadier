@@ -65,24 +65,28 @@ pub(super) fn start(
     let dir = core::session_dir(data, owner);
     let name = f.name.clone();
     let held = held_at_start(data, owner, wid, &reply);
-    let added = board::update(&dir, |b| {
-        // Its frame went away, failed, was stopped, or went back to ready (Stop, or another
-        // picked) while it started: it goes, as that one's did.
-        let Some(f) = b.frame(frame) else {
-            return Err(String::new());
-        };
-        if b.phase == "shipped" || f.state != "drawing" {
-            return Err(f.step.clone().unwrap_or_default());
-        }
-        if talk::live_on(b, frame).is_some() {
-            return Err("Another designer is already on this frame.".into());
-        }
-        b.add_agent(wid, "designer", frame, &name, &model);
-        if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
-            (a.state, a.line) = ("waiting".into(), line);
-        }
-        Ok(())
-    });
+    let added = board::update_on(
+        &dir,
+        |b| b.has(frame),
+        |b| {
+            // Its frame went away, failed, was stopped, or went back to ready (Stop, or another
+            // picked) while it started: it goes, as that one's did.
+            let Some(f) = b.frame(frame) else {
+                return Err(String::new());
+            };
+            if b.phase == "shipped" || f.state != "drawing" {
+                return Err(f.step.clone().unwrap_or_default());
+            }
+            if talk::live_on(b, frame).is_some() {
+                return Err("Another designer is already on this frame.".into());
+            }
+            b.add_agent(wid, "designer", frame, &name, &model);
+            if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
+                (a.state, a.line) = ("waiting".into(), line);
+            }
+            Ok(())
+        },
+    );
     if let Err(e) = added {
         talk::stop(data, owner, &[wid.to_string()], Vec::new());
         return Err(e);
@@ -122,7 +126,7 @@ pub(super) fn again(data: &Path, owner: &str, frame: &str, change: &str) {
         change.to_string(),
     );
     std::thread::spawn(move || {
-        let b = board::read(&core::session_dir(&data, &owner));
+        let b = board::read_on(&core::session_dir(&data, &owner), |b| b.has(&frame));
         let started = b.ok_or("The board is gone.".to_string());
         if let Err(e) = started.and_then(|b| start(&data, &owner, &b, &frame, Some(&change))) {
             unstarted(&data, &owner, &frame, &e);
@@ -134,13 +138,17 @@ pub(super) fn again(data: &Path, owner: &str, frame: &str, change: &str) {
 /// there with it.
 pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     let dir = core::session_dir(data, owner);
-    let gone = board::update(&dir, |b| {
-        let a = (b.agent_mut(wid))
-            .filter(|a| a.role == "designer" && a.state != "waiting")
-            .ok_or("")?;
-        (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
-        Ok(a.frame.clone())
-    });
+    let gone = board::update_on(
+        &dir,
+        |b| b.agent(wid).is_some(),
+        |b| {
+            let a = (b.agent_mut(wid))
+                .filter(|a| a.role == "designer" && a.state != "waiting")
+                .ok_or("")?;
+            (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
+            Ok(a.frame.clone())
+        },
+    );
     if let Ok((_, frame)) = gone {
         again(data, owner, &frame, change);
     }
@@ -149,15 +157,19 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
 /// A frame whose designer didn't start says why; one no longer drawing or already owned stays so.
 pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     let dir = core::session_dir(data, owner);
-    let _ = board::update(&dir, |b| {
-        if talk::live_on(b, frame).is_none()
-            && let Some(f) = b.frame_mut(frame).filter(|f| f.state == "drawing")
-        {
-            (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
-        }
-        super::designed(b);
-        Ok(())
-    });
+    let _ = board::update_on(
+        &dir,
+        |b| b.has(frame),
+        |b| {
+            if talk::live_on(b, frame).is_none()
+                && let Some(f) = b.frame_mut(frame).filter(|f| f.state == "drawing")
+            {
+                (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
+            }
+            super::designed(b);
+            Ok(())
+        },
+    );
 }
 
 /// The shared server didn't start: each direction still on its starter fails, saying why, and its
@@ -166,21 +178,26 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
     let dir = core::session_dir(data, owner);
     let why = format!("The page server didn't start: {e}");
     let stopped = board::update(&dir, |b| {
-        let mut failed = Vec::new();
-        for f in (b.frames.iter_mut())
-            .filter(|f| f.kind == "direction" && f.url.starts_with("mockup://"))
-        {
-            (f.state, f.step) = ("failed".into(), Some(why.clone()));
-            failed.push(f.id.clone());
-        }
-        let live: Vec<String> = (failed.iter())
-            .filter_map(|f| talk::live_on(b, f))
-            .collect();
-        for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
-            (a.state, a.line) = ("stopped".into(), "Stopped".into());
-        }
-        super::designed(b);
-        Ok(live)
+        let mut stopped = Vec::new();
+        b.each(|b| {
+            let mut failed = Vec::new();
+            for f in (b.frames.iter_mut())
+                .filter(|f| f.state == "drawing" && f.kind == "direction")
+                .filter(|f| f.url.starts_with("mockup://"))
+            {
+                (f.state, f.step) = ("failed".into(), Some(why.clone()));
+                failed.push(f.id.clone());
+            }
+            let live: Vec<String> = (failed.iter())
+                .filter_map(|f| talk::live_on(b, f))
+                .collect();
+            for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
+                (a.state, a.line) = ("stopped".into(), "Stopped".into());
+            }
+            super::designed(b);
+            stopped.extend(live);
+        });
+        Ok(stopped)
     });
     if let Ok((_, live)) = stopped {
         talk::stop(data, owner, &live, Vec::new());
@@ -194,22 +211,26 @@ pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
         return;
     };
     let dir = core::session_dir(data, &l.parent);
-    if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
+    if board::read(&dir).is_none_or(|b| b.having(wid).is_none()) {
         return;
     }
     let line = waits(resets);
-    let _ = board::update(&dir, |b| {
-        let a = (b.agent_mut(wid))
-            .filter(|a| match a.state.as_str() {
-                "working" | "idle" => true,
-                // Its reset, once its card knows it.
-                "waiting" => resets.is_some(),
-                _ => false,
-            })
-            .ok_or("")?;
-        (a.state, a.line) = ("waiting".into(), line);
-        Ok(())
-    });
+    let _ = board::update_on(
+        &dir,
+        |b| b.agent(wid).is_some(),
+        |b| {
+            let a = (b.agent_mut(wid))
+                .filter(|a| match a.state.as_str() {
+                    "working" | "idle" => true,
+                    // Its reset, once its card knows it.
+                    "waiting" => resets.is_some(),
+                    _ => false,
+                })
+                .ok_or("")?;
+            (a.state, a.line) = ("waiting".into(), line);
+            Ok(())
+        },
+    );
 }
 
 /// A board agent moved to another model, on a limit or the user's call: the model its board shows,
@@ -222,14 +243,15 @@ pub(crate) fn moved(data: &Path, wid: &str, ran: &Value) {
         return;
     };
     let dir = core::session_dir(data, &l.parent);
-    if board::read(&dir).is_none_or(|b| b.agent(wid).is_none_or(|a| a.model == model)) {
-        return;
-    }
-    let _ = board::update(&dir, |b| {
-        let a = b.agent_mut(wid).ok_or("")?;
-        a.model = model.into();
-        Ok(())
-    });
+    let _ = board::update_on(
+        &dir,
+        |b| b.agent(wid).is_some(),
+        |b| {
+            let a = (b.agent_mut(wid)).filter(|a| a.model != model).ok_or("")?;
+            a.model = model.into();
+            Ok(())
+        },
+    );
 }
 
 /// A board agent whose job was out of quota from the start: its waiting line, as one held mid-turn
@@ -254,69 +276,76 @@ pub(super) fn waits(resets: Option<u64>) -> String {
 /// failed, its last words into the owner's chat.
 pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Option<&str>) {
     let dir = core::session_dir(data, parent);
-    if board::read(&dir).is_none_or(|b| b.agent(wid).is_none()) {
+    if board::read(&dir).is_none_or(|b| b.having(wid).is_none()) {
         return;
     }
-    let told = board::update(&dir, |b| {
-        let Some(a) = b.agent_mut(wid) else {
-            return Ok(None);
-        };
-        let (state, line) = match how {
-            "finished" => ("idle", None),
-            "stopped" => ("stopped", Some("Stopped")),
-            _ => ("failed", Some("Failed")),
-        };
-        if a.state != "stopped" {
-            a.state = state.into();
-        }
-        if let Some(line) = line {
-            a.line = line.into();
-        }
-        let (role, frame) = (a.role.clone(), a.frame.clone());
-        let mut back = None;
-        if role == "designer"
-            && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
-        {
-            // Only `done` makes a new page ready, its page checked; a change to a whole one that
-            // ended without it leaves that page as it stands.
-            let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && f.drawn >= of);
-            if how == "stopped" && !whole {
-                back = halt(f).then(|| frame.clone());
-            } else {
-                (f.state, f.step) = (if whole { "ready" } else { "failed" }.into(), None);
+    let told = board::update_on(
+        &dir,
+        |b| b.agent(wid).is_some(),
+        |b| {
+            let Some(a) = b.agent_mut(wid) else {
+                return Ok(None);
+            };
+            let (state, line) = match how {
+                "finished" => ("idle", None),
+                "stopped" => ("stopped", Some("Stopped")),
+                _ => ("failed", Some("Failed")),
+            };
+            if a.state != "stopped" {
+                a.state = state.into();
             }
-        }
-        // Its page ready, its row says so, not the last thing it was told.
-        if role == "designer"
-            && how == "finished"
-            && b.frame(&frame).is_some_and(|f| f.state == "ready")
-            && let Some(a) = b.agent_mut(wid)
-        {
-            a.line = "Ready".into();
-        }
-        // A builder that ended without `built` or `resolve`: its Built frame and the findings it
-        // was fixing settle, for the user to act on.
-        if role == "builder" {
-            if let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
-                let state = if how == "stopped" {
-                    "stopped"
+            if let Some(line) = line {
+                a.line = line.into();
+            }
+            let (role, frame) = (a.role.clone(), a.frame.clone());
+            let mut back = None;
+            if role == "designer"
+                && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
+            {
+                // Only `done` makes a new page ready, its page checked; a change to a whole one that
+                // ended without it leaves that page as it stands.
+                let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && f.drawn >= of);
+                if how == "stopped" && !whole {
+                    back = halt(f).then(|| frame.clone());
                 } else {
-                    "failed"
-                };
-                (f.state, f.step) = (state.into(), None);
+                    (f.state, f.step) = (if whole { "ready" } else { "failed" }.into(), None);
+                }
             }
-            for p in (b.pins.iter_mut()).filter(|p| {
-                p.frame == frame && p.kind == "finding" && p.state == "working" && p.fix.is_none()
-            }) {
-                p.state = "open".into();
+            // Its page ready, its row says so, not the last thing it was told.
+            if role == "designer"
+                && how == "finished"
+                && b.frame(&frame).is_some_and(|f| f.state == "ready")
+                && let Some(a) = b.agent_mut(wid)
+            {
+                a.line = "Ready".into();
             }
-        }
-        if matches!(role.as_str(), "reviewer" | "builder") && b.phase == "reviewing" {
-            super::build::reviewed(b);
-        }
-        super::designed(b);
-        Ok(back)
-    });
+            // A builder that ended without `built` or `resolve`: its Built frame and the findings it
+            // was fixing settle, for the user to act on.
+            if role == "builder" {
+                if let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
+                    let state = if how == "stopped" {
+                        "stopped"
+                    } else {
+                        "failed"
+                    };
+                    (f.state, f.step) = (state.into(), None);
+                }
+                for p in (b.pins.iter_mut()).filter(|p| {
+                    p.frame == frame
+                        && p.kind == "finding"
+                        && p.state == "working"
+                        && p.fix.is_none()
+                }) {
+                    p.state = "open".into();
+                }
+            }
+            if matches!(role.as_str(), "reviewer" | "builder") && b.phase == "reviewing" {
+                super::build::reviewed(b);
+            }
+            super::designed(b);
+            Ok(back)
+        },
+    );
     if let Ok((_, Some(frame))) = &told {
         super::kept::put_back(data, parent, std::slice::from_ref(frame));
     }

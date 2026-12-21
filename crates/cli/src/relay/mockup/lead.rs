@@ -1,7 +1,7 @@
 //! The lead's board: start it, another round of directions, and a direction more or less.
 
 use super::cmd::Args;
-use super::{designers, live};
+use super::{designers, kept, live};
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -36,14 +36,52 @@ fn level(a: &Args) -> Result<Option<u8>, String> {
         .transpose()
 }
 
-/// Directions are drawn till the review is finished; a build or review under way goes on.
-fn open(b: &mut Board) -> Result<(), String> {
+/// Whether `name` is a feature's title, in any case, or its number.
+fn called(b: &Board, name: &str) -> bool {
+    b.title.to_lowercase() == name.to_lowercase() || name.parse() == Ok(b.id)
+}
+
+/// The number of `--feature`'s feature, an unfinished one first; None without it.
+pub(super) fn feature(b: &Board, a: &Args) -> Result<Option<u32>, String> {
+    let Some(name) = a.value("--feature").map(str::trim) else {
+        return Ok(None);
+    };
+    let of = |open: bool| (b.all()).find(|b| called(b, name) && (!open || b.phase != "shipped"));
+    let found = of(true).or_else(|| of(false)).ok_or_else(|| {
+        let titles: Vec<String> = b.all().map(|b| format!("\"{}\"", b.title)).collect();
+        format!(
+            "No feature \"{name}\". This chat has {}.",
+            titles.join(", ")
+        )
+    })?;
+    Ok(Some(found.id))
+}
+
+/// Puts `--feature`'s feature on top, which makes it the one worked on: as it is without it.
+/// Directions are drawn till its review is finished; a build or review under way goes on.
+fn open(b: &mut Board, a: &Args) -> Result<(), String> {
+    if let Some(id) = feature(b, a)? {
+        b.bring(|b| b.id == id);
+    }
     match b.phase.as_str() {
-        "shipped" => return Err("The review is finished: the board is closed.".into()),
+        "shipped" => {
+            return Err(format!(
+                "The review of \"{}\" is finished: it's closed. Name another feature with --feature, or `brigadier mockup start` a new one.",
+                b.title
+            ));
+        }
         "designed" => b.phase = "designing".into(),
         _ => {}
     }
     Ok(())
+}
+
+/// The lead's `stop`: every feature's agents, or `--feature`'s alone.
+pub(super) fn halt(data: &Path, owner: &str, a: &Args) -> Result<String, String> {
+    let b = board::read(&core::session_dir(data, owner)).ok_or(super::cmd::NONE)?;
+    let ask = serde_json::json!({"feature": feature(&b, a)?});
+    super::ask::run(data, owner, "stop", &ask).map_err(|e| e.to_string())?;
+    Ok("Stopped the board's agents.".into())
 }
 
 /// Starts each new frame's designer: a line on each, for the lead.
@@ -51,7 +89,7 @@ fn begin(data: &Path, owner: &str, frames: &[String]) -> Result<String, String> 
     let dir = core::session_dir(data, owner);
     let mut lines = Vec::new();
     for fid in frames {
-        let b = board::read(&dir).ok_or(super::cmd::NONE)?;
+        let b = board::read_on(&dir, |b| b.has(fid)).ok_or(super::cmd::NONE)?;
         let name = b.frame(fid).map_or("", |f| &f.name);
         match designers::start(data, owner, &b, fid, None) {
             Ok(wid) => lines.push(format!("- {fid} · {name}: designer {wid}")),
@@ -75,10 +113,10 @@ pub(super) fn round(
     let brief = brief.map(str::trim).filter(|b| !b.is_empty());
     let (directions, level) = (directions(a)?, level(a)?);
     if directions.is_empty() {
-        return Err("Name at least one direction: `brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2]`.".into());
+        return Err("Name at least one direction: `brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2] [--feature \"<title>\"]`.".into());
     }
-    let (_, (next, frames)) = board::update(&core::session_dir(data, owner), |b| {
-        open(b)?;
+    let (b, (next, frames)) = board::update(&core::session_dir(data, owner), |b| {
+        open(b, a)?;
         let (next, at) = (b.round() + 1, now_ms());
         b.level = level.unwrap_or(b.level);
         let mut frames = Vec::new();
@@ -93,7 +131,8 @@ pub(super) fn round(
     })?;
     live::open(data, owner);
     Ok(format!(
-        "Round {next} is being drawn under the earlier ones, which stay as they are:\n{}\nEnd your turn.",
+        "Round {next} of \"{}\" is being drawn under the earlier ones, which stay as they are:\n{}\nEnd your turn.",
+        b.title,
         begin(data, owner, &frames)?
     ))
 }
@@ -108,13 +147,13 @@ pub(super) fn add(
     a: &Args,
 ) -> Result<String, String> {
     let (name, why) = direction(raw.ok_or(
-        "Name it: `brigadier mockup add \"<name>|<why>\" [\"<brief>\"] [--level 0|1|2]`.",
+        "Name it: `brigadier mockup add \"<name>|<why>\" [\"<brief>\"] [--level 0|1|2] [--feature \"<title>\"]`.",
     )?)?;
     let brief = brief.map(str::trim).filter(|b| !b.is_empty());
     let level = level(a)?;
     let dir = core::session_dir(data, owner);
     let (b, frame) = board::update(&dir, |b| {
-        open(b)?;
+        open(b, a)?;
         let id = b.add_direction(&name, why, now_ms());
         if let Some(f) = b.frame_mut(&id) {
             f.level = level.unwrap_or(f.level);
@@ -127,20 +166,31 @@ pub(super) fn add(
         designers::unstarted(data, owner, &frame, &e);
         return Err(format!("{frame} · {name}: its designer didn't start: {e}"));
     }
-    Ok(format!("{frame} · {name} is being drawn on the board."))
+    Ok(format!(
+        "{frame} · {name} is being drawn for \"{}\".",
+        b.title
+    ))
 }
 
-/// The lead's `drop <frame>…` or `drop stopped`: those directions, or every one stopped or failed,
-/// leave the board with their agents, comments and pages. All of them, or none.
-pub(super) fn drop_frames(data: &Path, owner: &str, named: &[&str]) -> Result<String, String> {
+/// The lead's `drop <frame>…` or `drop stopped`: those directions, or every one of the feature's
+/// stopped or failed, leave the board with their agents, comments and pages. All of them, or none.
+/// A feature left with none leaves too, unless it's the only one.
+pub(super) fn drop_frames(
+    data: &Path,
+    owner: &str,
+    named: &[&str],
+    a: &Args,
+) -> Result<String, String> {
     if named.is_empty() {
         return Err("Name the frames: `brigadier mockup drop <frame> [<frame>…]`, or `brigadier mockup drop stopped` for every direction stopped or failed.".into());
     }
     let dir = core::session_dir(data, owner);
     let (_, (dropped, gone)) = board::update(&dir, |b| {
-        let open = |f: &Frame| f.kind == "direction" && b.picked.as_ref() != Some(&f.id);
+        let picked: Vec<&String> = b.all().filter_map(|b| b.picked.as_ref()).collect();
+        let open = |f: &Frame| f.kind == "direction" && !picked.contains(&&f.id);
         let dropped: Vec<Frame> = if named == ["stopped"] {
-            (b.frames.iter())
+            let id = feature(b, a)?.unwrap_or(b.id);
+            (b.all().filter(|b| b.id == id).flat_map(|b| &b.frames))
                 .filter(|f| open(f) && matches!(f.state.as_str(), "stopped" | "failed"))
                 .cloned()
                 .collect()
@@ -148,7 +198,7 @@ pub(super) fn drop_frames(data: &Path, owner: &str, named: &[&str]) -> Result<St
             let ids = (named.iter())
                 .map(|n| super::cmd::frame_id(b, n))
                 .collect::<Result<Vec<_>, _>>()?;
-            (b.frames.iter())
+            (b.all().flat_map(|b| &b.frames))
                 .filter(|f| ids.contains(&f.id))
                 .cloned()
                 .collect()
@@ -163,25 +213,25 @@ pub(super) fn drop_frames(data: &Path, owner: &str, named: &[&str]) -> Result<St
             ));
         }
         let on = |frame: &str| dropped.iter().any(|f| f.id == frame);
-        let gone: Vec<String> = (b.agents.iter())
-            .filter(|a| on(&a.frame))
-            .map(|a| a.id.clone())
-            .collect();
-        b.frames.retain(|f| !on(&f.id));
-        b.agents.retain(|a| !on(&a.frame));
-        b.pins.retain(|p| !on(&p.frame));
-        super::designed(b);
+        let mut gone = Vec::new();
+        b.each(|b| {
+            if !b.frames.iter().any(|f| on(&f.id)) {
+                return;
+            }
+            gone.extend((b.agents.iter().filter(|a| on(&a.frame))).map(|a| a.id.clone()));
+            b.frames.retain(|f| !on(&f.id));
+            b.agents.retain(|a| !on(&a.frame));
+            b.pins.retain(|p| !on(&p.frame));
+            super::designed(b);
+        });
+        if b.frames.is_empty() {
+            b.bring(|b| !b.frames.is_empty());
+        }
+        b.more.retain(|b| !b.frames.is_empty());
         Ok((dropped, gone))
     })?;
     stopped(data, owner, &gone);
-    for f in &dropped {
-        super::kept::forget(&dir, Some(&f.id));
-        // A new direction may take its id, and so its folder: it starts with none of its files.
-        let page = f.path.as_deref().and_then(|p| Path::new(p).parent());
-        if let Some(page) = page.filter(|p| p.ends_with(&f.id)) {
-            let _ = std::fs::remove_dir_all(page);
-        }
-    }
+    kept::forget(&dir, &dropped);
     let names: Vec<String> = (dropped.iter())
         .map(|f| format!("{} · {}", f.id, f.name))
         .collect();
@@ -219,37 +269,60 @@ pub(super) fn start(
         directions.push((title.into(), None));
     }
     let dir = core::session_dir(data, owner);
-    if let Some(existing) = board::read(&dir).filter(|b| b.phase != "shipped") {
-        if !a.has("--replace") {
-            let n = existing.frames.len();
+    let old = board::read(&dir);
+    let same = |b: &&Board| b.phase != "shipped" && called(b, title);
+    let replaced = match &old {
+        // `--feature`'s, else the one of this title, else the one worked on.
+        Some(b) if a.has("--replace") => {
+            let id = feature(b, a)?.or_else(|| b.all().find(same).map(|b| b.id));
+            b.all().find(|b| b.id == id.unwrap_or(b.id))
+        }
+        Some(b) if b.all().any(|b| same(&b)) => {
             return Err(format!(
-                "This chat already has a Mockups board, with {n} frame{}: draw on it. `brigadier mockup round --direction \"<name>|<why>\"…` draws new directions and keeps every frame, `brigadier mockup add \"<name>|<why>\"` one more, and `brigadier mockup tell <frame> \"<words>\"` changes one that's there. `--replace` is only for when the user explicitly asked to discard the whole board and start over.",
-                if n == 1 { "" } else { "s" }
+                "\"{title}\" is on the Mockups board already: draw on it. `brigadier mockup round --feature \"{title}\" --direction \"<name>|<why>\"…` draws new directions and keeps every frame, `brigadier mockup add \"<name>|<why>\"` one more, and `brigadier mockup tell <frame> \"<words>\"` changes one that's there. A different screen or request starts under its own title. `--replace` is only for when the user explicitly asked to discard this feature's directions and start over."
             ));
         }
-        let live: Vec<String> = (existing.agents.iter())
+        _ => None,
+    };
+    if let Some(b) = replaced {
+        let live: Vec<String> = (b.agents.iter())
             .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
             .map(|a| a.id.clone())
             .collect();
         stopped(data, owner, &live);
     }
     let at = now_ms();
-    let mut b = super::ask::new_board(owner, title, brief, level, at);
-    let frames: Vec<String> = (directions.into_iter())
-        .map(|(name, why)| b.add_direction(&name, why, at))
-        .collect();
-    super::kept::forget(&dir, None);
-    board::start(&dir, &b)?;
+    let mut frames = Vec::new();
+    let b = board::start(&dir, |old| {
+        let mut b = super::ask::new_board(owner, title, brief, level, at);
+        if let Some(mut old) = old {
+            b.id = old.all().map(|b| b.id).max().unwrap_or(0) + 1;
+            b.more = std::mem::take(&mut old.more);
+            b.more.insert(0, old);
+            b.more.retain(|b| Some(b.id) != replaced.map(|r| r.id));
+        }
+        frames = (directions.into_iter())
+            .map(|(name, why)| b.add_direction(&name, why, at))
+            .collect();
+        Ok(b)
+    })?;
+    if let Some(r) = replaced {
+        kept::forget(&dir, &r.frames);
+    }
     // Behind the chat, from the first second.
     let tab = format!("t-{}", crate::control::new_cid());
     let _ = crate::tabs::run(
         data,
         &["tabs", owner, "open", &tab, "mockups", "--behind"].map(String::from),
     );
-    super::card(data, owner, "live");
+    super::card(data, owner, b.id, "live");
     live::open(data, owner);
+    let beside = match b.more.len() {
+        0 => "",
+        _ => ", beside the chat's other features, which stay as they are",
+    };
     Ok(format!(
-        "Started the Mockups board \"{title}\" in its own Mockups tab, which the user sees open:\n{}\nThe designers are the board's, not your workers: you aren't woken for what they say. To see a page on the board, `brigadier mockup look <frame>`; never `brigadier browser` or `brigadier show`, which open tabs in front of the user. The user talks to you on the board too: `brigadier help mockup` says what to do with each ask. When the user picks a direction to build, you get the build as their message. If they change their mind to another, `brigadier mockup build <frame>` and start the builder it names; never build it yourself. End your turn.",
+        "Started \"{title}\" in the Mockups tab{beside}. The user sees it open:\n{}\nThe designers are the board's, not your workers: you aren't woken for what they say. To see a page on the board, `brigadier mockup look <frame>`; never `brigadier browser` or `brigadier show`, which open tabs in front of the user. The user talks to you on the board too: `brigadier help mockup` says what to do with each ask. When the user picks a direction to build, you get the build as their message. If they change their mind to another, `brigadier mockup build <frame>` and start the builder it names; never build it yourself. More ideas for \"{title}\" are a `round`; a different screen or request is a `start` of its own. End your turn.",
         begin(data, owner, &frames)?
     ))
 }

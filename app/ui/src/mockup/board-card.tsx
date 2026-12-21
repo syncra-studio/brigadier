@@ -1,7 +1,7 @@
 // The board outside its tab: the tab's working mark, the thread's live and review cards, and its row over the composer.
 import { useContext, useEffect, useState, type ReactNode } from "react";
 
-import { agentOf, agentState, BOARD_NAME, BOARD_ROW, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords } from "../../../shared/board";
+import { agentOf, agentState, BOARD_NAME, BOARD_ROW, boardBuilt as built, boardLines, boardWorking as working, cardTitle, directions, featureId, FRAME_STATE, pinState, REVIEW_TITLE, reviewLine, roleOf, statusWords, titled } from "../../../shared/board";
 import { boardStatus, readyCount, statusWaits, statusWorks, type Board, type BoardPin } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import type { Worker } from "../../../shared/workers";
@@ -14,7 +14,7 @@ import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { WorkersPanel } from "../workers/chip";
 import { act } from "./acts";
-import { boardOf, setView, useBoardOf, useViewOf } from "./board";
+import { boardOf, canvasOf, setView, showFeatureOf, useBoardOf, useFeaturesOf, useViewOf } from "./board";
 import { flyOn } from "./engine";
 import { pinPoint } from "./motion";
 
@@ -24,9 +24,15 @@ export const openBoard = (session: string) => void openTab(session, "mockups");
 /** On the Mockups tab, the session tabs' own marks: a spinner while it draws or builds, an agent's cursor while the build
  *  is reviewed, a usage limit's grey clock while it waits on one, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
 export function BoardTabMark({ session, selected }: { session: string; selected: boolean }) {
-  const phase = useBoardOf(session, (b) => (b ? boardStatus(b).phase : null));
-  const words = useBoardOf(session, (b) => (b ? statusWords(boardStatus(b)) : ""));
   const unseen = useViewOf(session, (view) => view.unseen);
+  const unread = unseen && !selected;
+  // Of several features: one that came to wait on the user, else one at work, else one held at a limit.
+  const most = (all: Board[]) => {
+    const states = all.map(boardStatus);
+    return (unread && states.find(statusWaits)) || (states.find(statusWorks) ?? states.find((each) => each.phase === "waiting") ?? states.at(-1));
+  };
+  const phase = useFeaturesOf(session, (all) => most(all)?.phase);
+  const words = useFeaturesOf(session, (all) => (all.length ? statusWords(most(all)!) : ""));
   useEffect(() => {
     if (selected && unseen) setView(session, { unseen: false });
   }, [selected, unseen, session]);
@@ -38,7 +44,7 @@ export function BoardTabMark({ session, selected }: { session: string; selected:
         <SidebarClock className="size-icon-md text-muted-foreground" />
       </span>
     );
-  return unseen && !selected ? <SidebarMark mark="unread" label={words} /> : null;
+  return unread ? <SidebarMark mark="unread" label={words} /> : null;
 }
 
 /** A small picture of the board: each frame's last picture as it arrives, the quiet making look while it has none. */
@@ -75,9 +81,10 @@ function Who({ color, name, word, failed, retry, again = "Retry" }: { color?: st
 export function showFinding(session: string, pin: BoardPin) {
   openBoard(session);
   setView(session, { play: null, compare: pin.n });
+  showFeatureOf(session, pin.frame);
   const board = boardOf(session);
   const at = board && pinPoint(board, pin);
-  if (at) flyOn(session, { x: at.x - 480, y: at.y - 160, w: 960, h: 560 }, 1);
+  if (at) flyOn(canvasOf(session), { x: at.x - 480, y: at.y - 160, w: 960, h: 560 }, 1);
 }
 
 /** A finding of the review: a click opens it on the board; open, Fix or Keep as built; then how it ended. */
@@ -106,26 +113,30 @@ function Finding({ session, pin }: { session: string; pin: BoardPin }) {
   );
 }
 
-/** The card's frame: one calm row the whole of which opens the board. */
-function Card({ session, board, title, count, children, end }: { session: string; board: Board; title: string; count: string; children: ReactNode; end?: ReactNode }) {
+/** The card's frame: one calm row the whole of which opens the board at its feature. */
+function Card({ session, board, title: words, count, children, end }: { session: string; board: Board; title: string; count: string; children: ReactNode; end?: ReactNode }) {
+  const title = titled(board, words);
+  const open = () => (setView(session, { feature: featureId(board) }), openBoard(session));
   return (
     <div
       role="button"
       tabIndex={0}
-      onClick={() => openBoard(session)}
-      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), openBoard(session))}
+      onClick={open}
+      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open())}
       className="msg-in flex cursor-pointer items-center gap-3 rounded-thread border border-code-card-edge bg-code-card p-2 pe-3 transition-colors hover:bg-fill-subtle focus-visible:focus-ring"
     >
       <Thumb board={board} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate text-sm font-medium">{title}</span>
+          <span className="truncate text-sm font-medium" title={title}>
+            {title}
+          </span>
           <span className="shrink-0 text-xs text-faint-foreground">{count}</span>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">{children}</div>
       </div>
       {end}
-      <Button size="xs" variant="ghost" onClick={(e) => (e.stopPropagation(), openBoard(session))}>
+      <Button size="xs" variant="ghost" onClick={(e) => (e.stopPropagation(), open())}>
         Open
       </Button>
     </div>
@@ -133,9 +144,7 @@ function Card({ session, board, title, count, children, end }: { session: string
 }
 
 /** The thread's card for the board: its directions drawing, then the build. */
-export function LiveCard({ session }: { session: string }) {
-  const board = useBoardOf(session, (b) => b);
-  if (!board) return null;
+function LiveCard({ session, board }: { session: string; board: Board }) {
   const dirs = directions(board);
   if (board.picked) {
     const chosen = board.frames.find((f) => f.id === board.picked);
@@ -175,16 +184,14 @@ export function LiveCard({ session }: { session: string }) {
 }
 
 /** The thread's card for the review: where it stands, and Finish review once it's over, which ends the live previews. */
-export function ReviewCard({ session }: { session: string }) {
-  const board = useBoardOf(session, (b) => b);
-  if (!board) return null;
+function ReviewCard({ session, board }: { session: string; board: Board }) {
   const finished = board.phase === "shipped";
   const reviewer = roleOf(board, "reviewer");
   const open = board.pins.some((p) => p.kind === "finding" && (p.state === "open" || p.state === "working"));
   const waiting = board.agents.some((a) => a.state === "waiting");
   const over = board.phase === "reviewed" && !working(board) && !waiting && !open;
   const finish = (
-    <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), act(session, { verb: "ship" }))}>
+    <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), act(session, { verb: "ship", feature: featureId(board) }))}>
       Finish review
     </Button>
   );
@@ -255,9 +262,10 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
   );
 }
 
-/** A board's card in its thread, by the session the thread is. */
-export function BoardRow({ card }: { card: "live" | "review" }) {
-  const session = useContext(SessionOfThread)?.id;
-  if (!session) return null;
-  return card === "live" ? <LiveCard session={session} /> : <ReviewCard session={session} />;
+/** A feature's card in its thread, by the session the thread is; none once that feature's board is gone. */
+export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
+  const session = useContext(SessionOfThread)?.id ?? "";
+  const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === (item.feature ?? 0)));
+  if (!board) return null;
+  return item.card === "live" ? <LiveCard session={session} board={board} /> : <ReviewCard session={session} board={board} />;
 }

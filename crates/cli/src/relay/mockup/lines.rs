@@ -82,16 +82,20 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
         return;
     };
     let first = call.is_empty() && said.is_empty();
-    let _ = board::update(&dir, |b| {
-        let a = (b.agent_mut(id))
-            // One held at its limit works again once its turn goes on.
-            .filter(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting") && !ended(a))
-            .filter(|a| !first || a.line == "Starting" || a.state == "waiting")
-            .filter(|a| a.line != line)
-            .ok_or("")?;
-        (a.state, a.line) = ("working".into(), line.clone());
-        Ok(())
-    });
+    let _ = board::update_on(
+        &dir,
+        |b| b.agent(id).is_some(),
+        |b| {
+            let a = (b.agent_mut(id))
+                // One held at its limit works again once its turn goes on.
+                .filter(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting") && !ended(a))
+                .filter(|a| !first || a.line == "Starting" || a.state == "waiting")
+                .filter(|a| a.line != line)
+                .ok_or("")?;
+            (a.state, a.line) = ("working".into(), line.clone());
+            Ok(())
+        },
+    );
 }
 
 /// Whether lead fix message `cid` has ended (or left the queue without running): still in flight,
@@ -180,7 +184,8 @@ fn fix_ended(cid: &str, q: Option<&Value>, f: &core::fold::Fold, row: &Value) ->
 }
 
 /// A lead fixing a finding itself (no builder reachable) that ends without `resolve`: reopen each
-/// working finding only once its own fix message's turn has ended, and no builder is active.
+/// working finding only once its own fix message's turn has ended, and no builder of its feature is
+/// active.
 fn lead(data: &Path, id: &str, row: &Value) {
     let dir = core::session_dir(data, id);
     if !board::path(&dir).exists() {
@@ -194,10 +199,8 @@ fn lead(data: &Path, id: &str, row: &Value) {
     let Some(b) = board::read(&dir) else {
         return;
     };
-    if has_builder(&b) {
-        return;
-    }
-    let fixes: Vec<String> = (b.pins.iter())
+    let alone = b.all().filter(|b| !has_builder(b));
+    let fixes: Vec<String> = (alone.flat_map(|b| &b.pins))
         .filter(|p| p.kind == "finding" && p.state == "working")
         .filter_map(|p| p.fix.clone())
         .collect();
@@ -219,23 +222,22 @@ fn lead(data: &Path, id: &str, row: &Value) {
         return;
     }
     let _ = board::update(&dir, |b| {
-        if has_builder(b) {
-            return Err(String::new());
-        }
         let mut reopened = false;
-        for p in (b.pins.iter_mut()).filter(|p| {
-            p.kind == "finding"
-                && p.state == "working"
-                && p.fix.as_deref().is_some_and(|c| ended.contains(c))
-        }) {
-            (p.state, p.fix) = ("open".into(), None);
-            reopened = true;
-        }
-        if !reopened {
-            return Err(String::new());
-        }
-        super::build::reviewed(b);
-        Ok(())
+        b.each(|b| {
+            if has_builder(b) {
+                return;
+            }
+            for p in (b.pins.iter_mut()).filter(|p| {
+                p.kind == "finding"
+                    && p.state == "working"
+                    && p.fix.as_deref().is_some_and(|c| ended.contains(c))
+            }) {
+                (p.state, p.fix) = ("open".into(), None);
+                reopened = true;
+            }
+            super::build::reviewed(b);
+        });
+        reopened.then_some(()).ok_or_else(String::new)
     });
 }
 
@@ -249,7 +251,7 @@ fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w:
     }
     let Some(brief) = w["brief"]
         .as_str()
-        .filter(|b| b.contains("mockup from the Mockups board"))
+        .filter(|b| b.contains(super::build::BOARD))
     else {
         return;
     };
@@ -272,8 +274,7 @@ fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w:
         if b.phase != "building" || b.agent(id).is_some() {
             return None;
         }
-        let picked = b.frame(b.picked.as_deref()?)?;
-        if !super::build::brief_for(brief, &picked.name) {
+        if !super::build::brief_for(brief, super::build::picked(b)?) {
             return None;
         }
         let built = (b.frames.iter().rev()).find(|f| f.kind == "built" && f.state == "drawing")?;
@@ -284,19 +285,23 @@ fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w:
         });
         (!has_builder).then(|| built.id.clone())
     };
-    if board::read(dir).and_then(|b| target(&b)).is_none() {
+    if !board::read(dir).is_some_and(|b| b.all().any(|b| target(b).is_some())) {
         return;
     }
     let model = w["model"].as_str().unwrap_or("");
     let line = super::designers::waits(resets);
-    let _ = board::update(dir, |b| {
-        let fid = target(b).ok_or("")?;
-        b.add_agent(id, "builder", &fid, "Builder", model);
-        if let Some(a) = b.agent_mut(id) {
-            (a.state, a.line) = ("waiting".into(), line.clone());
-        }
-        Ok(())
-    });
+    let _ = board::update_on(
+        dir,
+        |b| target(b).is_some(),
+        |b| {
+            let fid = target(b).ok_or("")?;
+            b.add_agent(id, "builder", &fid, "Builder", model);
+            if let Some(a) = b.agent_mut(id) {
+                (a.state, a.line) = ("waiting".into(), line.clone());
+            }
+            Ok(())
+        },
+    );
 }
 
 /// A long step's line says how long it has run, every 10 s: the call it is on, else the part it thinks on.
@@ -312,7 +317,8 @@ fn tick() {
             .collect();
         since.retain(|id, _| on.iter().any(|(i, ..)| i == id));
         for (id, dir, calls) in on {
-            let Some(b) = board::read(&dir) else {
+            let on = |b: &Board| b.agent(&id).is_some();
+            let Some(b) = board::read_on(&dir, on) else {
                 continue;
             };
             let Some(a) = b.agent(&id).filter(|a| a.state == "working" && !ended(a)) else {
@@ -347,7 +353,7 @@ fn tick() {
             if line == was {
                 continue;
             }
-            let wrote = board::update(&dir, |b| {
+            let wrote = board::update_on(&dir, on, |b| {
                 let a = b.agent_mut(&id).filter(|a| a.line == was).ok_or("")?;
                 a.line = line.clone();
                 Ok(())

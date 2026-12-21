@@ -74,8 +74,11 @@ export type BoardPin = {
 /** What's typed in the minichat: words, and elements in place among them. */
 export type BoardPart = string | BoardEl;
 
+/** One feature's board. A session's push is the feature being worked on, its others beside it in `more`. */
 export type Board = {
   session: string;
+  /** The feature's number in its session; absent on a board from before features. */
+  id?: number;
   title: string;
   phase: "designing" | "designed" | "building" | "reviewing" | "reviewed" | "shipped";
   /** The Experiment level the next request is drawn at. */
@@ -89,6 +92,7 @@ export type Board = {
   endedAt?: number | null;
   /** The thread row of its card, to go back to it. */
   n?: number;
+  more?: Board[];
 };
 
 /** What the app asks of Rust about a session's board: `mockup <session> <verb> <json of the rest>`. */
@@ -101,7 +105,7 @@ export type BoardAsk =
   | { verb: "wake"; frame: string }
   | { verb: "stop" }
   | { verb: "continue"; frame: string }
-  | { verb: "ship" };
+  | { verb: "ship"; feature: number };
 
 /** Where the whole board stands, the one status every place shows: read from its frames, its build and its review. */
 export type BoardStatus =

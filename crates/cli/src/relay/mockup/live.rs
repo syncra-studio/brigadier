@@ -2,12 +2,13 @@
 //! address at once, and one dev server on the lead's own tree serving every direction from its own
 //! folder of the fixtures folder, so no designer waits on a worktree or a cold server of its own.
 
-use super::{cmd, gate, setup, talk};
+use super::faults::{broken, flag, page_fault, watch};
+use super::{cmd, gate, setup};
 use crate::sessions::servers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -18,10 +19,8 @@ pub(super) const SERVER: &str = "mockups";
 /// The server itself, the project's own Vite and config. It polls the folder it watches: the
 /// Mac's file events can come 15 s late, and a page must change as its designer draws it.
 /// A frame's edit reloads only its own page, never the other designers'. A build error is logged
-/// on one line after `FAULT`, with its file: Vite's own log spreads it over several.
+/// on one line after `faults::FAULT`, with its file: Vite's own log spreads it over several.
 const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; await s.listen(); s.printUrls();"#;
-/// Before a build error in the server's log.
-const FAULT: &str = "[mockup error] ";
 /// Each frame's folder as its last announced step found it: when its newest file was written.
 static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
 
@@ -112,7 +111,8 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
     };
     let at = now_ms();
     let mut made = Vec::new();
-    for f in (b.frames.iter()).filter(|f| f.kind == "direction" && f.url.is_empty()) {
+    let frames = b.all().flat_map(|b| &b.frames);
+    for f in frames.filter(|f| f.kind == "direction" && f.url.is_empty()) {
         let to = board::dir(dir).join(&f.id);
         let page = starter(&f.name, &[], None);
         if fs::create_dir_all(&to)
@@ -129,11 +129,13 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
         made.push(f.id.clone());
     }
     let _ = board::update(dir, |b| {
-        for f in b.frames.iter_mut().filter(|f| made.contains(&f.id)) {
-            (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
-            let own = s.map(|s| folder(s, &f.id).join("index.html"));
-            f.path = own.map(|p| p.to_string_lossy().into_owned());
-        }
+        b.each(|b| {
+            for f in b.frames.iter_mut().filter(|f| made.contains(&f.id)) {
+                (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
+                let own = s.map(|s| folder(s, &f.id).join("index.html"));
+                f.path = own.map(|p| p.to_string_lossy().into_owned());
+            }
+        });
         Ok(())
     });
 }
@@ -179,7 +181,7 @@ fn newest(folder: &Path) -> Option<SystemTime> {
 
 /// Err: the last section announced left the page as it was.
 pub(super) fn undrawn(dir: &Path, me: &str) -> Result<(), String> {
-    let b = board::read(dir).ok_or(cmd::NONE)?;
+    let b = board::read_on(dir, |b| b.agent(me).is_some()).ok_or(cmd::NONE)?;
     let (_, frame) = cmd::mine(&b, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
     // Asked first, always: it stamps the page as the section announced next finds it.
@@ -228,8 +230,8 @@ fn up(
 /// The builder's dev server, where Vite serves its app, started as its preview `web`: its fixtures
 /// folder, out of git, else None. The Built frame shows only what the builder gives it, never the
 /// server's root (an app that needs its shell draws a splash there); until then its line says
-/// how far the build is.
-pub(super) fn build(data: &Path, owner: &str, me: &str) -> Option<PathBuf> {
+/// how far the build is. `feature`: the one it builds.
+pub(super) fn build(data: &Path, owner: &str, me: &str, feature: u32) -> Option<PathBuf> {
     let spec = core::load(data, me).ok()?;
     let cwd = PathBuf::from(&spec.cwd);
     let app = setup::app(&spec.dir, &cwd).filter(|a| a.kit.split(", ").any(|k| k == "vite"))?;
@@ -241,16 +243,20 @@ pub(super) fn build(data: &Path, owner: &str, me: &str) -> Option<PathBuf> {
         me.to_string(),
     );
     let step = move |line: &str| {
-        let _ = board::update(&dir, |b| {
-            let f = (b.frames.iter_mut().rev())
-                .find(|f| f.kind == "built" && f.url.is_empty())
-                .ok_or("")?;
-            f.step = Some(line.into());
-            if let Some(a) = b.agent_mut(&me) {
-                a.line = line.into();
-            }
-            Ok(())
-        });
+        let _ = board::update_on(
+            &dir,
+            |b| b.id == feature,
+            |b| {
+                let f = (b.frames.iter_mut().rev())
+                    .find(|f| f.kind == "built" && f.url.is_empty())
+                    .ok_or("")?;
+                f.step = Some(line.into());
+                if let Some(a) = b.agent_mut(&me) {
+                    a.line = line.into();
+                }
+                Ok(())
+            },
+        );
     };
     step("Starting the app's dev server");
     std::thread::spawn(
@@ -271,98 +277,23 @@ fn serve(data: &Path, owner: &str, s: Shared) {
         Err(e) => return super::designers::unserved(data, owner, &e),
     };
     let at = now_ms();
-    let watched = board::update(&dir, |b| {
-        // A direction added later: the server, and its watch, were up already.
-        let was = b.frames.iter().any(|f| f.url.starts_with(&base));
-        for f in (b.frames.iter_mut())
-            .filter(|f| f.kind == "direction" && f.url.starts_with("mockup://"))
-        {
-            let page = folder(&s, &f.id).join("index.html");
-            if page.is_file() {
-                f.url = format!("{base}/{}/{}/", setup::FOLDER, f.id);
-                f.at = at;
+    let served = board::update(&dir, |b| {
+        b.each(|b| {
+            for f in (b.frames.iter_mut())
+                .filter(|f| f.kind == "direction" && f.url.starts_with("mockup://"))
+            {
+                let page = folder(&s, &f.id).join("index.html");
+                if page.is_file() {
+                    f.url = format!("{base}/{}/{}/", setup::FOLDER, f.id);
+                    f.at = at;
+                }
             }
-        }
-        Ok(was)
+        });
+        Ok(())
     });
-    if let (Some(log), Ok((_, false))) = (log, watched) {
+    if let (Some(log), Ok(_)) = (log, served) {
         watch(data, &dir, owner, &log);
     }
-}
-
-/// Until the board is shipped, a build error the server logs for a direction's page goes to its
-/// frame and its designer at once: directions are drawn and changed during a build too.
-pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
-    let mut from = fs::metadata(log).map_or(0, |m| m.len());
-    let marker = format!("{}/", setup::FOLDER);
-    let started = board::read(dir).map(|b| b.started_at);
-    // This board's, until it ships: a new board's start watches on its own.
-    let on = |b: Board| b.started_at == started.unwrap_or(0) && b.phase != "shipped";
-    while board::read(dir).is_some_and(on) {
-        std::thread::sleep(Duration::from_secs(1));
-        let Ok(text) = fs::read(log) else {
-            return;
-        };
-        let new =
-            String::from_utf8_lossy(text.get(from as usize..).unwrap_or_default()).into_owned();
-        from = text.len() as u64;
-        let frame = |l: &str| Some(l.split(&marker).nth(1)?.split('/').next()?.to_string());
-        let bad: BTreeMap<&str, &str> = (new.lines())
-            .filter_map(|l| l.split_once(FAULT))
-            .filter_map(|(_, why)| Some((why.split_once('/')?.0, why.trim())))
-            .collect();
-        for (frame, line) in &bad {
-            broken(data, dir, frame, line);
-        }
-        // A broken page edited again: looked at, so its frame is live as soon as it's whole.
-        let edited: BTreeSet<String> = (new.lines())
-            .filter(|l| l.contains("page reload ") || l.contains("hmr update "))
-            .filter_map(frame)
-            .collect();
-        for f in board::read(dir).into_iter().flat_map(|b| b.frames) {
-            if f.error.is_some() && edited.contains(&f.id) && !bad.contains_key(f.id.as_str()) {
-                check(data, owner, &f.id);
-            }
-        }
-    }
-}
-
-/// Frame `frame`'s page has an error: its frame keeps its last good picture, and its designer hears
-/// of it once.
-pub(super) fn broken(data: &Path, dir: &Path, frame: &str, why: &str) {
-    if let Some(who) = flag(dir, frame, why) {
-        let words = format!(
-            "Your page in frame {frame} has an error now: {why}\nFix it first, before the next section."
-        );
-        talk::steer(data, &[who], &words);
-    }
-}
-
-/// Marks `frame`'s page broken, so the canvas keeps its last good picture: its designer, if newly.
-pub(super) fn flag(dir: &Path, frame: &str, why: &str) -> Option<String> {
-    let mut why = why.to_string();
-    if why.len() > 400 {
-        why.truncate(why.floor_char_boundary(400));
-    }
-    let told = board::update(dir, |b| {
-        let who = talk::live_on(b, frame).ok_or("")?;
-        let f = b
-            .frame_mut(frame)
-            .filter(|f| f.error.as_deref() != Some(&why))
-            .ok_or("")?;
-        f.error = Some(why.clone());
-        let Some(a) = b.agent_mut(&who).filter(|a| a.state != "waiting") else {
-            return Ok(None);
-        };
-        a.line = "Fixing a page error".into();
-        Ok(Some(who))
-    });
-    told.ok().and_then(|(_, who)| who)
-}
-
-/// Whether a capture's failure is the page's own, not the browser's.
-fn page_fault(e: &str) -> bool {
-    !e.starts_with("it could not be rendered") && !e.starts_with("no picture")
 }
 
 /// A designer's look at its own `frame`: its line says so from the start, a broken page is flagged.
@@ -374,10 +305,14 @@ pub(super) fn capture(
     mobile: bool,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
     if frame.is_some() {
-        let _ = board::update(dir, |b| {
-            b.agent_mut(me).ok_or("")?.line = "Checking its page".into();
-            Ok(())
-        });
+        let _ = board::update_on(
+            dir,
+            |b| b.agent(me).is_some(),
+            |b| {
+                b.agent_mut(me).ok_or("")?.line = "Checking its page".into();
+                Ok(())
+            },
+        );
     }
     let got = gate::capture(url, mobile);
     if let (Some(f), Err(e)) = (frame, &got)
@@ -394,7 +329,8 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
     let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
     std::thread::spawn(move || {
         let dir = core::session_dir(&data, &owner);
-        let Some(f) = board::read(&dir).and_then(|b| b.frame(&frame).cloned()) else {
+        let on = |b: &Board| b.has(&frame);
+        let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {
             return;
         };
         if f.url.is_empty() {
@@ -405,7 +341,7 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
                 let Ok((shot, _)) = cmd::keep(&dir, &owner, &frame, &png) else {
                     return;
                 };
-                let _ = board::update(&dir, |b| {
+                let _ = board::update_on(&dir, on, |b| {
                     let f = b.frame_mut(&frame).ok_or("")?;
                     (f.shot, f.error) = (Some(shot), None);
                     Ok(())
@@ -429,7 +365,7 @@ pub(crate) fn woken(id: &str) -> bool {
 /// finds the first's. Err: why its page can't be had.
 pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> {
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or(cmd::NONE)?;
+    let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
     let f = b.frame(frame).ok_or("That frame is gone.")?;
     if f.url.is_empty() {
         return Err("This frame has no live page yet.".into());
@@ -469,20 +405,23 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
     if base != was {
         let at = now_ms();
         board::update(&dir, |b| {
-            for f in (b.frames.iter_mut()).filter(|f| servers::origin(&f.url) == was) {
-                (f.url, f.at) = (format!("{base}{}", &f.url[was.len()..]), at);
-            }
+            b.each(|b| {
+                for f in (b.frames.iter_mut()).filter(|f| servers::origin(&f.url) == was) {
+                    (f.url, f.at) = (format!("{base}{}", &f.url[was.len()..]), at);
+                }
+            });
             Ok(())
         })?;
     }
     // A finished builder's servers are ended by its daemon's pass; the lead has none.
-    if !built && b.phase == "shipped" {
+    let done = |b: &Board| b.all().all(|b| b.phase == "shipped");
+    if !built && done(&b) {
         let owner = owner.to_string();
         std::thread::spawn(move || {
             while woken(&owner) {
                 std::thread::sleep(Duration::from_secs(60));
             }
-            if board::read(&dir).is_some_and(|b| b.phase == "shipped") {
+            if board::read(&dir).is_some_and(|b| done(&b)) {
                 end(&dir);
             }
         });

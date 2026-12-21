@@ -2,6 +2,20 @@
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
 import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
+/** Every feature of a session's pushed board, in the order they were started. */
+export const features = (board: Board | null | undefined): Board[] => (board ? [board, ...(board.more ?? [])].sort((a, b) => featureId(a) - featureId(b)) : []);
+/** A feature's number; a board from before features, and a card of one, are 0. */
+export const featureId = (board: Board) => board.id ?? 0;
+/** What a feature's card says, under the feature's own title. */
+export const titled = (board: Board, words: string) => [board.title, words].filter(Boolean).join(" · ");
+/** Once a direction is picked, the feature's others are drawn dimmed. A board from before features may hold several in one,
+ *  so there only the picked one's own round is. */
+export function dimmed(board: Board | null, id: string): boolean {
+  const [frame, picked] = [id, board?.picked].map((each) => board?.frames.find((f) => f.id === each));
+  if (!board || !frame || !picked || frame === picked || frame.kind !== "direction") return false;
+  return featureId(board) > 0 || (frame.round || 1) === (picked.round || 1);
+}
+
 /** Who's at work on a frame now, else who last was. */
 export const agentOf = (board: Board, frame: string) =>
   board.agents.find((agent) => agent.frame === frame && agent.state === "working") ?? board.agents.findLast((agent) => agent.frame === frame);

@@ -12,7 +12,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Flags that take a value.
-const VALUES: [&str; 5] = ["--title", "--direction", "--level", "--el", "--dir"];
+const VALUES: [&str; 6] = [
+    "--title",
+    "--direction",
+    "--level",
+    "--feature",
+    "--el",
+    "--dir",
+];
 pub(super) const NONE: &str = "This chat has no Mockups board.";
 const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. Then announce each with `brigadier mockup section \"<section>\"` and build just it.";
 const UNSEEN: &str = "You haven't looked at your page since you last changed it. Run `brigadier mockup look` and read the picture it saves as a strict reviewer: layout, alignment, spacing, contrast, clipped or missing text, and components that don't look like the project's own. Fix every flaw, then run `brigadier mockup done`.";
@@ -96,12 +103,10 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             .map(|b| b.listing())
             .ok_or_else(|| NONE.into()),
         "start" if me == owner => lead::start(data, &owner, rest, &a),
-        "stop" if me == owner => super::ask::run(data, &owner, "stop", &json!({}))
-            .map(|_| "Stopped the board's agents.".into())
-            .map_err(|e| e.to_string()),
+        "stop" if me == owner => lead::halt(data, &owner, &a),
         "tell" if me == owner => match (rest, a.words.get(2).map(|w| w.trim())) {
             (Some(to), Some(words)) if !words.is_empty() => {
-                super::talk::tell(data, &owner, to, words)
+                super::talk::tell(data, &owner, to, words, &a)
             }
             _ => Err(
                 "Say who and what: `brigadier mockup tell <frame|drawing|latest|all> \"<words>\"`."
@@ -110,7 +115,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         },
         "add" if me == owner => lead::add(data, &owner, rest, a.words.get(2).copied(), &a),
         "round" if me == owner => lead::round(data, &owner, rest, &a),
-        "drop" if me == owner => lead::drop_frames(data, &owner, &a.words[1..]),
+        "drop" if me == owner => lead::drop_frames(data, &owner, &a.words[1..], &a),
         "build" if me == owner => super::build::chosen(data, &owner, rest),
         "start" | "stop" | "tell" | "add" | "round" | "drop" | "build" => {
             Err("Only the chat the board is on runs it.".into())
@@ -138,6 +143,11 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     }
 }
 
+/// The board with the caller's own feature on top.
+fn my_board(dir: &Path, me: &str) -> Result<Board, String> {
+    board::read_on(dir, |b| b.agent(me).is_some()).ok_or_else(|| NONE.into())
+}
+
 /// The caller's agent and frame on the board.
 pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
     (b.agent(me))
@@ -152,17 +162,18 @@ pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
         .ok_or_else(|| format!("No frame {named}: `brigadier mockup list` has them."))
 }
 
-/// Changes the board for its agent `me`: its role, its frame and the board.
+/// Changes its agent `me`'s feature: its role, its frame and the feature.
 fn as_agent<T>(
     dir: &Path,
     me: &str,
     change: impl FnOnce(&mut Board, &str, &str) -> Result<T, String>,
 ) -> Result<T, String> {
-    board::update(dir, |b| {
+    let on = |b: &Board| b.agent(me).is_some();
+    let changed = board::update_on(dir, on, |b| {
         let (role, frame) = mine(b, me)?;
         change(b, &role, &frame)
-    })
-    .map(|(_, t)| t)
+    });
+    changed.map(|(_, t)| t)
 }
 
 /// The designer's sections, top to bottom: placeholders on its starter page at once.
@@ -174,7 +185,7 @@ fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, Str
     if names.len() < 3 || names.len() > 12 {
         return Err(format!("{PLAN} At most 12."));
     }
-    let b = board::read(dir).ok_or(NONE)?;
+    let b = my_board(dir, me)?;
     let (_, frame) = mine(&b, me)?;
     live::planned(data, dir, &b, &frame, &names);
     let n = names.len() as u32;
@@ -228,7 +239,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
         .filter(|s| !s.is_empty())
         .ok_or("Pass the page: `brigadier mockup page <localhost address or .html file>`.")?;
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or(NONE)?;
+    let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
     let at = now_ms();
     let (url, path) = if gate::loopback(src) {
@@ -275,7 +286,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
 
 /// A frame's picture, or a localhost page's, as the user sees it: its file, to read.
 fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
-    let b = board::read(dir).ok_or(NONE)?;
+    let b = my_board(dir, me)?;
     // The lead, with no frame of its own, names one.
     let own = match (mine(&b, me), what) {
         (Ok((_, own)), _) => own,
@@ -297,7 +308,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     };
     let (url, mobile, name) = match &fid {
         Some(id) => {
-            let f = b.frame(id).ok_or("That frame is gone.")?;
+            let f = b.find_frame(id).ok_or("That frame is gone.")?;
             (f.url.clone(), f.w < 600.0, f.id.clone())
         }
         None => (what.unwrap_or("").trim().to_string(), false, "page".into()),
@@ -314,12 +325,11 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
         .and_then(|_| core::write_atomic(&file, &png))
         .map_err(|e| format!("Could not save its picture: {e}"))?;
     if let Some(id) = &fid {
-        let _ = board::update(dir, |b| {
-            if let Some(f) = b.frame_mut(id) {
-                // Only its own designer's look counts for `done`.
-                if mine.is_some() {
-                    (f.looked_at, f.error) = (Some(now_ms()), None);
-                }
+        let on = |b: &Board| b.has(id);
+        let _ = board::update_on(dir, on, |b| {
+            // Only its own designer's look counts for `done`.
+            if let Some(f) = b.frame_mut(id).filter(|_| mine.is_some()) {
+                (f.looked_at, f.error) = (Some(now_ms()), None);
             }
             Ok(())
         });
@@ -335,7 +345,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
 /// The render gate: the designer's page drew, and its picture is kept for the phone and the build.
 fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or(NONE)?;
+    let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
     let drawn = f.drawn + u32::from(f.step.is_some());
@@ -359,7 +369,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     live::undrawn(&dir, me)?;
     let refused = |e: String| {
         let line = format!("Page refused: {}", e.trim_end_matches(['.', ' ']));
-        let _ = board::update(&dir, |b| {
+        let _ = as_agent(&dir, me, |b, _, _| {
             if let Some(a) = b.agent_mut(me) {
                 a.line = line.clone();
             }
@@ -436,7 +446,8 @@ fn resolve(
         .ok_or("Say what you changed.")?;
     let dir = core::session_dir(data, owner);
     // The lead too: a finding it was sent to fix, its builder gone.
-    let (b, said) = board::update(&dir, |b| {
+    let on = |b: &Board| b.pins.iter().any(|p| p.n == n);
+    let (b, said) = board::update_on(&dir, on, |b| {
         if me != owner {
             mine(b, me)?;
         }
@@ -470,12 +481,16 @@ fn resolve(
         && let Ok((png, _)) = gate::capture(&f.url, f.w < 600.0)
         && let Ok((shot, _)) = keep(&dir, owner, &f.id, &png)
     {
-        let _ = board::update(&dir, |b| {
-            if let Some(f) = b.frame_mut(&f.id) {
-                f.shot = Some(shot);
-            }
-            Ok(())
-        });
+        let _ = board::update_on(
+            &dir,
+            |b| b.has(&f.id),
+            |b| {
+                if let Some(f) = b.frame_mut(&f.id) {
+                    f.shot = Some(shot);
+                }
+                Ok(())
+            },
+        );
     }
     Ok(said)
 }

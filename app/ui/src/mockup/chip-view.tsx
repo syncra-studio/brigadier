@@ -5,7 +5,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
 import { Cursor, X } from "../icons";
 import { openTab } from "../shell/tab-store";
-import { setView, useBoardOf, useSession, type Chip } from "./board";
+import { canvasOf, setView, showFeatureOf, useFeaturesOf, useSession, type Chip } from "./board";
 import { flyOn } from "./engine";
 import { worldRect } from "./motion";
 
@@ -14,7 +14,7 @@ export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () =>
   const board = useSession();
   const thread = useContext(SessionOfThread)?.id;
   const session = board || thread || "";
-  const frame = useBoardOf(session, (each) => each?.frames.find((one) => one.id === chip.frame)?.name ?? "");
+  const frame = useFeaturesOf(session, (all) => all.flatMap((each) => each.frames).find((one) => one.id === chip.frame)?.name ?? "");
   return (
     <span
       data-slot="el-chip"
@@ -27,8 +27,9 @@ export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () =>
           ? () => {
               if (!board) openTab(session, "mockups");
               setView(session, { play: null, hover: null });
+              showFeatureOf(session, chip.frame);
               const rect = worldRect(session, chip) ?? worldRect(session, { frame: chip.frame, selector: "" });
-              if (rect) flyOn(session, rect);
+              if (rect) flyOn(canvasOf(session), rect);
             }
           : undefined
       }
