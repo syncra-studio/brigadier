@@ -25,6 +25,8 @@ impl Adapter for Fake {
             ("web", "fake", None, 1),
             ("drive", "fake", None, 1),
             ("quick", "fake", None, 1),
+            ("orchestrate", "fake-large", None, 1),
+            ("orchestrate", "fake", None, 2),
             ("review", "fake-large", None, 1),
             ("review", "fake", None, 2),
         ]

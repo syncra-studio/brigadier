@@ -176,7 +176,9 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
             (x["connector"], x["through"]) = (true.into(), true.into());
         }
     }
-    all.extend(connectors::listed(data, me, on));
+    let mut listed = connectors::listed(data, me, on);
+    listed.retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
+    all.append(&mut listed);
     (all, cwd)
 }
 

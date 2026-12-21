@@ -6,15 +6,6 @@ import { PullRequestClosed, PullRequestDraft, PullRequestMerged, PullRequestOpen
 import { STATE_WORDS } from "./pr-words";
 import type { PrState } from "./pull-requests";
 
-/** What every PR part shares: the time to measure from, and how to open its pages on the host. */
-export type Sends = {
-  now: number;
-  offline: boolean;
-  onOpen: (url: "pr" | { check: string } | { comment: string } | { url: string }) => void;
-  /** A write went, or GitHub refused it: read the PR again. */
-  onChanged: () => void;
-};
-
 const STATE_ICONS = {
   open: <PullRequestOpen className="text-success" />,
   draft: <PullRequestDraft className="text-muted-foreground" />,

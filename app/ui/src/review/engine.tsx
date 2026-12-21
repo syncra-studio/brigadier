@@ -12,8 +12,8 @@ import type { DiffViewProps } from "./diff-view";
 
 /** Shiki's WebAssembly highlighter, several times faster than its JavaScript one (needs 'wasm-unsafe-eval'). */
 const HIGHLIGHTER = "shiki-wasm";
-/** Its syntax colours, dark and light. */
-const THEMES = { dark: "pierre-dark", light: "pierre-light" };
+/** Its syntax colours. */
+const THEME = "pierre-dark";
 
 const COMMON_LANGUAGES = ["typescript", "tsx", "javascript", "json", "rust", "python", "css", "html", "bash", "toml", "yaml"];
 
@@ -30,10 +30,10 @@ const yieldToPage = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /** Loads the highlighter, its theme and the common grammars ahead of the first diff, a piece at a time. */
 export async function warmDiffs(): Promise<void> {
-  const shiki = await getSharedHighlighter({ themes: ["pierre-dark", "pierre-light"], langs: COMMON_LANGUAGES, preferredHighlighter: HIGHLIGHTER });
+  const shiki = await getSharedHighlighter({ themes: [THEME], langs: COMMON_LANGUAGES, preferredHighlighter: HIGHLIGHTER });
   for (const lang of ["typescript", "tsx"]) {
     for (const piece of WARM_PIECES) {
-      shiki.codeToTokens(piece, { lang, themes: THEMES });
+      shiki.codeToTokens(piece, { lang, theme: THEME });
       await yieldToPage();
     }
   }
@@ -76,9 +76,8 @@ export default function PierreDiff<T>({
   const sides = source.kind === "patch" ? source.sides : undefined;
   const options = useMemo<FileDiffOptions<T, undefined>>(
     () => ({
-      theme: THEMES,
-      // The page's color-scheme picks one (theme.css's light scheme); ON_TAB makes the host inherit it.
-      themeType: "system",
+      theme: THEME,
+      themeType: "dark",
       preferredHighlighter: HIGHLIGHTER,
       disableFileHeader: true,
       disableLineNumbers: !look.numbered,

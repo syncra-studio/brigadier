@@ -13,7 +13,7 @@ use std::{fs, io};
 mod check;
 mod pulls;
 pub use check::{check_id, check_look, name};
-pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs};
+pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs, PullState};
 
 const FILE: &str = "spaces.json";
 /// The Inbox's id, as the app names it: no space can have it.
@@ -40,9 +40,6 @@ pub struct Space {
     /// How far its colour is mixed into black, 0 to 100; None: 0, as bright as the presets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u8>,
-    /// Light or dark, or as the system is; None: dark.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<Mode>,
     /// The GitHub account and browser profile a project takes as it comes in (`space put`); its
     /// loose chats' tabs open in the profile too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,15 +63,6 @@ pub struct Space {
 pub enum View {
     Inbox,
     Projects,
-}
-
-/// A space's window: light, dark, or as the system is.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Auto,
-    Light,
-    Dark,
 }
 
 /// A folder of chats, inside `parent` or at the top of its space: of any of the space's chats
@@ -161,7 +149,6 @@ fn main_space() -> Space {
         intensity: None,
         hue: None,
         depth: None,
-        mode: None,
         github_account: None,
         browser_profile: None,
         folded: false,
@@ -229,7 +216,6 @@ impl Saved {
             intensity: None,
             hue: None,
             depth: None,
-            mode: None,
             github_account: None,
             browser_profile: None,
             folded: false,
@@ -476,6 +462,12 @@ pub fn drop_project(data: &Path, id: &str) -> io::Result<()> {
         s.projects.remove(id);
         s.folded.remove(id);
         s.folders.retain(|f| f.project.as_deref() != Some(id));
+        for prefs in s.pull_prefs.values_mut() {
+            if prefs.project.as_deref() == Some(id) {
+                prefs.project = None;
+            }
+        }
+        s.pull_prefs.retain(|_, p| *p != PullFolderPrefs::default());
         Ok(())
     })
     .map(drop)

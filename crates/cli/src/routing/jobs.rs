@@ -5,17 +5,23 @@
 use super::*;
 use std::collections::BTreeSet;
 
+mod migrate;
 mod quick;
-pub(super) use quick::job_of;
+pub(super) use migrate::{after_entries, chain_entries, legacy_entries, migrated_legacy};
+pub(super) use quick::{instructions_of, job_of, limits};
+mod rank;
+pub(super) mod scores;
 
 /// Stable IDs for built-in jobs so renames, retries, failover, and UI state stay intact.
 pub(crate) const CODE_ID: &str = "code";
 pub(crate) const DEBUG_ID: &str = "debug";
-pub(crate) const WEB_ID: &str = "web";
-pub(crate) const DRIVE_ID: &str = "drive";
 pub(crate) const QUICK_ID: &str = "quick";
+pub(crate) const ORCHESTRATE_ID: &str = "orchestrate";
 pub(crate) const REVIEW_ID: &str = "review";
 pub(crate) const IMAGES_ID: &str = "images";
+/// Legacy IDs kept for safe migration of saved tables and alias resolution.
+pub(super) const WEB_ID: &str = "web";
+pub(super) const DRIVE_ID: &str = "drive";
 
 /// The fixed job reviews run on: reordered and edited, never renamed or deleted [D385].
 pub(crate) const REVIEW: &str = "Review";
@@ -23,34 +29,24 @@ pub(crate) const REVIEW: &str = "Review";
 /// named with `--job` [D298].
 pub(crate) const IMAGES: &str = "Images";
 const IMAGES_FOR: &str = "Making or editing images, when your agent has no image tool of its own.";
+pub(super) const DEBUG_NAME: &str = "Investigate & solve";
+pub(super) const DEBUG_FOR: &str = "Root-cause debugging, tracing, audits, codebase analysis, and deep web research with sourced solutions.";
+pub(super) const QUICK_NAME: &str = "Quick actions";
+pub(super) const QUICK_FOR: &str = "Driving the browser, simulators, and computer use, plus fast lookups, small edits, and simple checks.";
+pub(super) const ORCHESTRATE_NAME: &str = "Plan & orchestrate";
+pub(super) const ORCHESTRATE_FOR: &str =
+    "Lead backup on usage limits, plus delegated planning, architecture, and complex coordination.";
 
 /// The default jobs `(id, name, for)`; entries come from each adapter's ranked seeds.
-const SEEDED: [(&str, &str, &str); 6] = [
+const SEEDED: [(&str, &str, &str); 5] = [
     (
         CODE_ID,
         "Write code",
         "Writing or changing code, features, refactors, and tests.",
     ),
-    (
-        DEBUG_ID,
-        "Debug & codebase research",
-        "Root-cause debugging, performance profiling, tracing, audits, and reading the codebase without editing.",
-    ),
-    (
-        WEB_ID,
-        "Web research",
-        "Searching the web, reading external docs and APIs, and summarizing sources with links.",
-    ),
-    (
-        DRIVE_ID,
-        "Drive apps & devices",
-        "Driving the browser, simulators, and computer use, plus multi-step UI walkthroughs and QA.",
-    ),
-    (
-        QUICK_ID,
-        "Quick actions",
-        "Fast lookups, small one-line edits, and simple checks.",
-    ),
+    (DEBUG_ID, DEBUG_NAME, DEBUG_FOR),
+    (QUICK_ID, QUICK_NAME, QUICK_FOR),
+    (ORCHESTRATE_ID, ORCHESTRATE_NAME, ORCHESTRATE_FOR),
     (
         REVIEW_ID,
         REVIEW,
@@ -67,17 +63,20 @@ const CARRIED: [(&str, &str, &str, &str); 3] = [
 
 /// Limits on the list, Images not counted [D388 Q14].
 pub(super) const MOST: usize = 12;
-const NAME: usize = 40;
-const LINE: usize = 160;
 
 /// Maps built-in and legacy seeded job names to their stable IDs; custom names get a slug ID.
 pub(super) fn legacy_id(name: &str) -> String {
     match name.trim().to_lowercase().as_str() {
         "write code" | "code" => CODE_ID.into(),
-        "debug & codebase research" | "look into the codebase" | "debug" => DEBUG_ID.into(),
+        "investigate & solve"
+        | "investigate and solve"
+        | "debug & codebase research"
+        | "look into the codebase"
+        | "debug" => DEBUG_ID.into(),
         "web research" | "research the web" | "web" => WEB_ID.into(),
         "drive apps & devices" | "drive apps & quick actions" | "drive" => DRIVE_ID.into(),
         "quick actions" | "quick" => QUICK_ID.into(),
+        "plan & orchestrate" | "plan and orchestrate" | "orchestrate" => ORCHESTRATE_ID.into(),
         "review" => REVIEW_ID.into(),
         "images" => IMAGES_ID.into(),
         other => {
@@ -123,96 +122,50 @@ pub(super) fn default_of(groups: &[Value], agent: Option<&str>) -> Option<Value>
     Some(json!({"agent": g["provider"], "model": m["id"], "effort": null}))
 }
 
-/// For enabled adapters that declare no static seeds (e.g. dynamic multi-vendor catalogs), picks
-/// their cheap model for `quick` and their default model for other seeded jobs at Auto effort.
-fn unseeded_entry(groups: &[Value], job_id: &str, a: &dyn adapters::Adapter) -> Option<Value> {
-    if !a.seeds().is_empty() {
-        return None;
-    }
-    let g = groups.iter().find(|g| g["provider"] == a.name())?;
-    let ms = g["models"].as_array().filter(|m| !m.is_empty())?;
-    if job_id == QUICK_ID {
-        let infos: Vec<adapters::ModelInfo> = ms
-            .iter()
-            .map(|m| adapters::ModelInfo {
-                id: str_of(m, "id").into(),
-                name: str_of(m, "name").into(),
-                local: m["local"] == true,
-                cost: m["cost"].as_f64(),
-                legacy: m["legacy"] == true,
-                ..Default::default()
-            })
-            .collect();
-        if let Some(id) = a.cheap(None, &infos)
-            && model_of(groups, a.name(), &id).is_some()
-        {
-            return Some(json!({"agent": a.name(), "model": id, "effort": null}));
-        }
-    }
-    default_of(groups, Some(a.name()))
+/// The default jobs: ranked from cached public benchmark scores matched to live catalogs,
+/// falling back to adapter defaults or fast/cheap capabilities offline or when unmeasured.
+pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
+    seeds_with(&[], groups)
 }
 
-/// The default jobs: each adapter's ranked seeds its CLI lists, then unseeded adapters, all at Auto.
-pub(super) fn seeds(groups: &[Value]) -> Vec<Value> {
+fn seeds_with(rules: &[Value], groups: &[Value]) -> Vec<Value> {
     (SEEDED.iter())
         .map(|(job_id, name, line)| {
-            let mut ranked: Vec<(u8, usize, Value)> = (adapters::all().into_iter())
-                .enumerate()
-                .flat_map(|(ai, a)| {
-                    a.seeds()
-                        .iter()
-                        .filter(|(jid, ..)| jid == job_id)
-                        .filter_map(move |(_, id, effort, rank)| {
-                            let now = renamed::renamed(&Value::Null, groups, a.name(), id);
-                            let id = now.as_deref().unwrap_or(id);
-                            let m = model_of(groups, a.name(), id)?;
-                            let has = |e: &&str| {
-                                (m["efforts"].as_array().into_iter().flatten()).any(|x| x == e)
-                            };
-                            let entry = json!({
-                                "agent": a.name(),
-                                "model": id,
-                                "effort": effort.filter(has)
-                            });
-                            Some((*rank, ai, entry))
-                        })
-                })
-                .collect();
-            ranked.sort_by_key(|(rank, ai, _)| (*rank, *ai));
-            let mut entries: Vec<Value> = ranked.into_iter().map(|(_, _, e)| e).collect();
-            for a in adapters::all() {
-                if let Some(e) = unseeded_entry(groups, job_id, a)
-                    && !entries
-                        .iter()
-                        .any(|x| x["agent"] == e["agent"] && x["model"] == e["model"])
-                {
-                    entries.push(e);
-                }
-            }
-            if entries.is_empty() {
-                entries.extend(default_of(groups, None));
-            }
-            json!({"id": job_id, "name": name, "for": line, "entries": entries})
+            let entries = rank::rank_job(rules, groups, job_id);
+            json!({
+                "id": job_id,
+                "name": name,
+                "for": line,
+                "instructions": quick::default_instructions(job_id),
+                "entries": entries
+            })
         })
         .collect()
 }
 
 /// The jobs whole: the saved list, else carried rows + seeds, rebuilt until first save.
 pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
+    let has_saved = saved["jobs"].is_array();
+    let rules = rules_of(saved);
     let mut jobs: Vec<Value> = match saved["jobs"].as_array() {
         Some(l) => l.clone(),
         None => (CARRIED.iter())
             .filter_map(|(key, id, name, line)| {
                 let entries = saved["rows"][key].as_array()?;
-                Some(json!({"id": id, "name": name, "for": line, "entries": entries}))
+                Some(json!({
+                    "id": id,
+                    "name": name,
+                    "for": line,
+                    "instructions": quick::default_instructions(id),
+                    "entries": entries
+                }))
             })
-            .chain(seeds(groups).into_iter().filter(|j| {
+            .chain(seeds_with(&rules, groups).into_iter().filter(|j| {
                 // A carried Quick row is the Quick actions job.
                 !(j["id"] == QUICK_ID && saved["rows"]["quick"].is_array())
             }))
             .collect(),
     };
-    quick::split(&mut jobs, groups);
     if let Some(j) = jobs
         .iter_mut()
         .find(|j| j["id"] == IMAGES_ID || str_of(j, "name").to_lowercase() == IMAGES.to_lowercase())
@@ -224,8 +177,14 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         let (agent, id) = (str_of(old, "agent"), str_of(old, "model"));
         let now = renamed::renamed(saved, groups, agent, id);
         let first = json!({"agent": agent, "model": now.as_deref().unwrap_or(id)});
-        let entries = drawing(groups, &first);
-        jobs.push(json!({"id": IMAGES_ID, "name": IMAGES, "for": IMAGES_FOR, "entries": entries}));
+        let entries = drawing(&rules, groups, &first);
+        jobs.push(json!({
+            "id": IMAGES_ID,
+            "name": IMAGES,
+            "for": IMAGES_FOR,
+            "instructions": quick::default_instructions(IMAGES_ID),
+            "entries": entries
+        }));
     }
     ensure_ids(&mut jobs);
     for l in jobs.iter_mut().filter_map(|j| j["entries"].as_array_mut()) {
@@ -248,6 +207,12 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
             }
         }
     }
+    if has_saved {
+        migrate::migrate(&mut jobs, groups);
+        ensure_ids(&mut jobs);
+    } else {
+        quick::fill_instructions(&mut jobs);
+    }
     jobs
 }
 
@@ -267,8 +232,9 @@ pub(super) fn of(saved: &Value, groups: &[Value]) -> Vec<Value> {
     jobs
 }
 
-/// Model IDs of `agent` referenced by saved jobs, seeds (before first save), or Git writer.
+/// Model IDs of `agent` referenced by saved jobs, carried rows, static seeds, or Git writer.
 pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
+    scores::use_dir(data);
     let saved = read(&data.join(FILE));
     let mut ids: Vec<String> = if saved["jobs"].is_array() {
         all(&saved, &[])
@@ -278,9 +244,18 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
             .map(|e| str_of(e, "model").to_string())
             .collect()
     } else {
-        adapters::get(agent)
-            .map(|a| a.seeds().iter().map(|s| s.1.to_string()).collect())
-            .unwrap_or_default()
+        let carried = (CARRIED.iter())
+            .filter_map(|(key, ..)| saved["rows"][key].as_array())
+            .flatten()
+            .filter(|e| e["agent"] == agent)
+            .map(|e| str_of(e, "model").to_string());
+        let seeded = adapters::get(agent).into_iter().flat_map(|a| {
+            a.seeds()
+                .iter()
+                .filter(|(jid, ..)| !matches!(*jid, WEB_ID | DRIVE_ID))
+                .map(|s| s.1.to_string())
+        });
+        carried.chain(seeded).collect()
     };
     if saved["images"]["agent"] == agent {
         ids.push(str_of(&saved["images"], "model").into());
@@ -304,7 +279,8 @@ pub(super) fn named<'a>(jobs: &'a [Value], query: &str) -> Option<&'a Value> {
         .or_else(|| jobs.iter().find(|j| str_of(j, "id").to_lowercase() == q))
         .or_else(|| {
             let lid = legacy_id(&q);
-            is_builtin_id(&lid).then(|| jobs.iter().find(|j| str_of(j, "id") == lid))?
+            let known = is_builtin_id(&lid) || matches!(lid.as_str(), WEB_ID | DRIVE_ID);
+            known.then(|| by_id_or_alias(jobs, &lid))?
         })
 }
 
@@ -314,10 +290,18 @@ pub(super) fn by_id<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
         .flatten()
 }
 
+pub(super) fn by_id_or_alias<'a>(jobs: &'a [Value], id: &str) -> Option<&'a Value> {
+    by_id(jobs, id).or_else(|| match id {
+        WEB_ID => by_id(jobs, DEBUG_ID),
+        DRIVE_ID => by_id(jobs, QUICK_ID),
+        _ => None,
+    })
+}
+
 pub(super) fn is_builtin_id(id: &str) -> bool {
     matches!(
         id,
-        CODE_ID | DEBUG_ID | WEB_ID | DRIVE_ID | QUICK_ID | REVIEW_ID | IMAGES_ID
+        CODE_ID | DEBUG_ID | QUICK_ID | ORCHESTRATE_ID | REVIEW_ID | IMAGES_ID
     )
 }
 
@@ -373,127 +357,10 @@ pub(super) fn refusal(jobs: &[Value]) -> String {
     )
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= NAME
-        && id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-}
-
-/// Validates a new job list: limits, unique names/IDs, and built-in/system jobs preserved.
-pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String> {
-    if jobs
-        .iter()
-        .filter(|j| j["id"] != IMAGES_ID && j["name"] != IMAGES)
-        .count()
-        > MOST
-    {
-        return Err(format!("You can have up to {MOST} jobs."));
-    }
-    let mut seen_names: Vec<String> = vec![];
-    let mut seen_ids: BTreeSet<String> = BTreeSet::new();
-    let mut out = vec![];
-    for j in jobs {
-        let name = str_of(j, "name").trim();
-        let line = str_of(j, "for").trim();
-        if name.is_empty() {
-            return Err("A job needs a name.".into());
-        }
-        if name.chars().count() > NAME {
-            return Err(format!(
-                "A job's name is at most {NAME} characters: {name:?} is longer."
-            ));
-        }
-        let raw_id = str_of(j, "id").trim();
-        let id = if valid_id(raw_id) {
-            raw_id.to_string()
-        } else {
-            let inferred = legacy_id(name);
-            if is_builtin_id(&inferred) && !seen_ids.contains(&inferred) {
-                inferred
-            } else {
-                format!("job-{}", &adapters::uuid()[..8])
-            }
-        };
-        if !is_builtin_id(&id) && line.is_empty() {
-            return Err(format!(
-                "Say what {name:?} is for so agents know when to pick it."
-            ));
-        }
-        if line.chars().count() > LINE {
-            return Err(format!(
-                "A job's \"use this for\" is at most {LINE} characters: {name}'s is longer."
-            ));
-        }
-        if seen_names.contains(&name.to_lowercase()) {
-            return Err(format!(
-                "You have two jobs named {name:?}. Give each its own name."
-            ));
-        }
-        if !seen_ids.insert(id.clone()) {
-            return Err(format!("Duplicate job id {id:?}."));
-        }
-        seen_names.push(name.to_lowercase());
-        let entries = j["entries"].as_array().cloned().unwrap_or_default();
-        let old = by_id(now, &id).or_else(|| named(now, name));
-        let was_empty = old.is_some_and(|o| o["entries"].as_array().is_none_or(Vec::is_empty));
-        if id != IMAGES_ID && entries.is_empty() && !was_empty {
-            return Err(format!("Add at least one model to {name:?}."));
-        }
-        out.push(json!({"id": id, "name": name, "for": line, "entries": entries}));
-    }
-    if !out.iter().any(|j| j["id"] == REVIEW_ID) {
-        return Err(format!(
-            "The {REVIEW} job stays: reviews run on it. You can reorder and change its models, not rename or delete it."
-        ));
-    }
-    if !out.iter().any(|j| j["id"] == IMAGES_ID) {
-        return Err(format!(
-            "The {IMAGES} job stays: image work runs on it. You can reorder and change its models, not rename or delete it."
-        ));
-    }
-    for old in now.iter().filter(|j| is_builtin_id(str_of(j, "id"))) {
-        let oid = str_of(old, "id");
-        let oname = str_of(old, "name");
-        match out.iter().find(|j| j["id"] == oid) {
-            None => {
-                return Err(format!(
-                    "The {oname} job stays: it's one of the default jobs. You can reorder it and change its description and models, not delete it."
-                ));
-            }
-            Some(kept) if str_of(kept, "name") != oname => {
-                return Err(format!(
-                    "The {oname} job keeps its name: you can reorder it and change its description and models."
-                ));
-            }
-            Some(_) => {}
-        }
-    }
-    Ok(out)
-}
-
-/// Seeds the Images job from image-capable models, `draws_first()` leading.
-fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
-    let all = groups.iter().flat_map(|g| {
-        (g["models"].as_array().into_iter().flatten())
-            .filter(|m| m["draws"] == true)
-            .map(|m| json!({"agent": g["provider"], "model": m["id"], "effort": null}))
-    });
-    let first = json!({"agent": first["agent"], "model": first["model"], "effort": null});
-    let mut list: Vec<Value> = all.collect();
-    let leads = |e: &Value| adapters::get(str_of(e, "agent")).is_some_and(|a| a.draws_first());
-    list.sort_by_key(|e| !leads(e));
-    let mut agents = vec![];
-    list.retain(|e| {
-        let new = !agents.contains(&e["agent"]);
-        agents.push(e["agent"].clone());
-        new && *e != first
-    });
-    if first["model"].as_str().is_some_and(|m| !m.is_empty()) {
-        list.insert(0, first);
-    }
-    list
+/// Seeds the Images job from allowed image-capable models: direct `text_to_image` score first,
+/// else capability fallback (`draws_first()` leading), keeping any saved legacy pick first.
+fn drawing(rules: &[Value], groups: &[Value], first: &Value) -> Vec<Value> {
+    rank::rank_drawing(rules, groups, first)
 }
 
 pub(super) use super::words::{and, one_model, reasons};

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { openLink } from "../browser/links";
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
 import { ConfirmForm } from "../components/confirm-dialog";
@@ -10,9 +11,8 @@ import { Textarea } from "../components/textarea";
 import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
 import { MergeDialog } from "../landing/pr-dialogs";
-import { mergeBlocked } from "../landing/pr-tab";
 import type { PullRequest } from "../landing/pull-requests";
-import { PR_WORDS } from "../../../shared/prs";
+import { mergeBlocked, PR_WORDS } from "../../../shared/prs";
 import { forcePushWords } from "../../../shared/update";
 import { pastedRef } from "../pull-requests/route";
 import type { Pr } from "./types";
@@ -66,7 +66,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         setTitle("");
         setMessage("");
         setNote(null);
-        showToast(`Created PR #${reply.number} for ${newName || branch}`, { actions: [{ label: "Open PR in browser", run: () => window.brigadier?.openLink(String(reply.url)) }] });
+        showToast(`Created PR #${reply.number} for ${newName || branch}`, { actions: [{ label: "Open PR in browser", run: () => openLink(String(reply.url), { session: owner, inApp: true }) }] });
       })
       .catch((cause) => (setError(errorText(cause)), setConfirming(false), lease && setRebased(null)))
       .finally(() => setBusy(null));
@@ -95,7 +95,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         )}
         {confirming && rebased ? null : exists ? (
           <DialogFooter>
-            <Button onClick={() => (window.brigadier?.openLink(exists), onOpenChange(false))}>Open PR in browser</Button>
+            <Button onClick={() => (openLink(exists, { session: owner, inApp: true }), onOpenChange(false))}>Open PR in browser</Button>
           </DialogFooter>
         ) : (
           <>
@@ -246,6 +246,6 @@ export function runPrCommand(id: string): boolean {
   const { open, remote: _, ...ask } = at;
   if (id === "pr-create" || id === "pr-draft") openPrDialog({ kind: "create", ...ask, draft: id === "pr-draft" });
   else if (open && id === "pr-merge") mergePr(at.owner, open.repo ? `${open.repo}#${open.number}` : String(open.number), open.url ? pastedRef(open.url) : null);
-  else if (open?.url && id === "pr-open") window.brigadier?.openLink(open.url);
+  else if (open?.url && id === "pr-open") openLink(open.url, { session: at.owner, inApp: true });
   return true;
 }

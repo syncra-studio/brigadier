@@ -1,6 +1,6 @@
 //! Bitbucket Cloud PR detail view [D1030].
 
-use super::bitbucket::{bb_login, bb_state, bb_view_state, fetch_checks, row_from_bb};
+use super::bitbucket::{bb_login, bb_state, bb_view_state, fetch_checks_for_pr, row_from_bb};
 use super::bitbucket_auth::{api_json, credential, no_bb};
 use super::row::{Facts, status};
 use super::view::{keep, kept_path, now_ms};
@@ -16,6 +16,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         credential(&pr.data, &repo.host, pr.pick(repo)).ok_or_else(|| io::Error::other(no_bb()))?;
     let base_ep = format!("repositories/{}/pullrequests/{number}", repo.path);
 
+    let started_ms = now_ms();
     let (detail, commits_res, comments_res, activity_res) = thread::scope(|s| {
         let d = s.spawn(|| api_json(&auth, &repo.host, "GET", &base_ep, None, GH_SECS));
         let c = s.spawn(|| {
@@ -46,7 +47,8 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     let base_sha = bb["destination"]["commit"]["hash"].as_str().unwrap_or("");
     let branch = bb["source"]["branch"]["name"].as_str().unwrap_or("");
     let base_branch = bb["destination"]["branch"]["name"].as_str().unwrap_or("");
-    let checks = fetch_checks(&auth, repo, head_sha);
+    let checks_started_ms = now_ms();
+    let checks = fetch_checks_for_pr(&auth, repo, &bb);
 
     let viewer = auth.viewer().map(String::from);
     let author = bb_login(&bb["author"]);
@@ -316,20 +318,33 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     timeline.sort_by_key(|t| t["atMs"].as_u64());
 
     let state = bb_view_state(&bb);
-    let failed = checks.iter().filter(|c| c["state"] == "failed").count();
-    let running = checks.iter().filter(|c| c["state"] == "running").count();
+    let failed = checks
+        .items
+        .iter()
+        .filter(|c| c["state"] == "failed")
+        .count();
+    let running = checks
+        .items
+        .iter()
+        .filter(|c| c["state"] == "running")
+        .count();
     let changes_by: Vec<Value> = reviewers
         .iter()
         .filter(|r| r["state"] == "changes")
         .map(|r| r["login"].clone())
         .collect();
     let facts = Facts {
-        failed: Some(failed),
-        running: Some(running),
+        failed: (checks.complete || failed > 0).then_some(failed),
+        running: (checks.complete || running > 0).then_some(running),
         cancelled: None,
         conflicts: false,
         changes: !changes_by.is_empty(),
         behind: false,
+    };
+    let problem = if bb_state(&bb) == "open" {
+        checks.problem.or(checks.error)
+    } else {
+        checks.error
     };
     let status = status(state, &facts, false);
     let blocked = failed > 0 || !changes_by.is_empty();
@@ -341,6 +356,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
     }
 
     let check_items: Vec<Value> = checks
+        .items
         .iter()
         .map(|c| {
             json!({
@@ -384,7 +400,7 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
             "branch": (!branch.is_empty()).then(|| format!("{repo_url}/branch/{}", encode(branch))),
         },
         "checkedAtMs": now_ms(),
-        "problem": null,
+        "problem": problem,
         "additions": null,
         "deletions": null,
         "files": null,
@@ -398,7 +414,14 @@ pub(super) fn view(pr: &Pr, repo: &Repo, other: Option<&str>, number: u64) -> io
         "drafts": [],
     });
     keep(&kept_path(&pr.dir, other, number, "json"), &view);
-    let row_checks = (bb_state(&bb) == "open").then_some(checks.as_slice());
-    pr.keep_row_value(row_from_bb(&bb, row_checks), json!(head_sha), mine);
+    let row_checks =
+        (bb_state(&bb) == "open" && checks.complete).then_some(checks.items.as_slice());
+    pr.keep_row_value_with_checks_at(
+        row_from_bb(&bb, row_checks),
+        json!(head_sha),
+        mine,
+        started_ms,
+        checks_started_ms,
+    );
     Ok(view)
 }

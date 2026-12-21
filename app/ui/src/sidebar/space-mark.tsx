@@ -1,4 +1,4 @@
-import { type ComponentType, useState, useSyncExternalStore } from "react";
+import { type ComponentType, useState } from "react";
 
 import { cx } from "../components/cx";
 import { BarChart, Bell, Bolt, Bug, Chat, Code, Cursor, Desktop, Document, Folder, Globe, House, type IconProps, Key, Lightbulb, Moon, Nodes, Phone, Pin, Plug, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools } from "../icons";
@@ -28,21 +28,6 @@ export const spaceGround = (space: Pick<Space, "name" | "colour" | "hue" | "inte
   "data-own": space.hue ?? undefined,
   "data-intensity": space.intensity ?? undefined,
   "data-depth": space.depth || undefined,
-});
-
-/** Whether the system is light now. */
-const systemLight = () => matchMedia("(prefers-color-scheme: light)").matches;
-const onScheme = (listener: () => void) => {
-  const query = matchMedia("(prefers-color-scheme: light)");
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
-};
-/** The system going light or dark, for a space whose mode is auto. */
-export const useSystemLight = () => useSyncExternalStore(onScheme, systemLight);
-
-/** A space's window, light or dark (theme.css's [data-scheme]): its mode, auto as the system is (`light`). */
-export const spaceScheme = (space: Pick<Space, "mode">, light = systemLight()) => ({
-  "data-scheme": space.mode === "light" || (space.mode === "auto" && light) ? "light" : "dark",
 });
 
 const BADGE = "shrink-0 overflow-hidden rounded-badge";

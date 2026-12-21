@@ -1,7 +1,9 @@
 //! GitLab (`glab`) MR discovery, API transport, and pipeline checks [D1030].
 
-use super::prs::{Key, kept, mark, sort};
-use super::row::{Facts, failed_items, health, tally};
+mod checks;
+
+use super::prs::{Key, kept, mark, row_key_for_repo, same_scope, scoped_key, sort};
+use super::row::{ChecksRead, Facts, carry_checks, failed_items, health, tally};
 use super::{GH_SECS, Pr, Repo, cache, failed, setup, tool};
 use crate::adapters::{encode, iso_ms};
 use serde_json::{Value, json};
@@ -95,29 +97,33 @@ pub(super) fn glab_paginated(host: &str, path: &str, secs: u64) -> Result<Vec<Va
     Ok(items)
 }
 
-/// Cached GitLab viewer username for `host` (10-minute TTL).
 pub(super) fn viewer(host: &str) -> Option<String> {
+    verified_viewer(host).ok()
+}
+
+/// A switch in glab invalidates the previous viewer even before the cache expires.
+pub(super) fn verified_viewer(host: &str) -> Result<String, String> {
     let key = host.to_ascii_lowercase();
-    let now = Instant::now();
-    if let Some((login, at)) = VIEWERS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned()
-        && now.saturating_duration_since(at) < VIEWER_TTL
+    let configured = super::accounts::logins(&super::accounts::GLAB, &key);
+    if let Some((login, at)) = VIEWERS.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
+        && at.elapsed() < VIEWER_TTL
+        && configured
+            .first()
+            .is_some_and(|active| active.eq_ignore_ascii_case(login))
     {
-        return Some(login);
+        return Ok(login.clone());
     }
-    let user = glab_json(host, "GET", "user", None, GH_SECS).ok()?;
+    let user = glab_json(host, "GET", "user", None, GH_SECS)?;
     let login = user["username"]
         .as_str()
-        .filter(|s| !s.is_empty())?
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Couldn't verify the signed-in GitLab user on {host}."))?
         .to_string();
     VIEWERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, (login.clone(), now));
-    Some(login)
+        .insert(key, (login.clone(), Instant::now()));
+    Ok(login)
 }
 
 pub(super) fn gl_draft(mr: &Value) -> bool {
@@ -143,54 +149,17 @@ pub(super) fn gl_view_state(mr: &Value) -> &'static str {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn fetch_checks(repo: &Repo, iid: u64) -> Vec<Value> {
-    let enc = encode(&repo.path);
-    let pipe_ep = format!("projects/{enc}/merge_requests/{iid}/pipelines?per_page=1");
-    let Ok(pipes) = glab_json(&repo.host, "GET", &pipe_ep, None, GH_SECS) else {
-        return Vec::new();
-    };
-    let Some(pid) = pipes
-        .as_array()
-        .and_then(|a| a.first())
-        .and_then(|p| p["id"].as_u64())
-    else {
-        return Vec::new();
-    };
-    let jobs_ep = format!("projects/{enc}/pipelines/{pid}/jobs?per_page=100");
-    let Ok(jobs) = glab_json(&repo.host, "GET", &jobs_ep, None, GH_SECS) else {
-        return Vec::new();
-    };
-    jobs.as_array()
-        .into_iter()
-        .flatten()
-        .map(|j| {
-            let (bucket, state) = match j["status"].as_str().unwrap_or("") {
-                "success" => ("pass", "passed"),
-                "failed" => ("fail", "failed"),
-                "canceled" => ("cancel", "failed"),
-                "skipped" | "manual" => ("skipping", "skipped"),
-                _ => ("pending", "running"),
-            };
-            let url = j["web_url"].as_str().filter(|s| !s.is_empty());
-            let id = url.map(String::from).unwrap_or_else(|| j["id"].to_string());
-            let dur = j["duration"].as_f64().map(|s| (s * 1000.0) as u64);
-            let at = j["finished_at"]
-                .as_str()
-                .or_else(|| j["started_at"].as_str())
-                .or_else(|| j["created_at"].as_str())
-                .and_then(iso_ms);
-            json!({
-                "id": id,
-                "name": j["name"],
-                "bucket": bucket,
-                "state": state,
-                "durationMs": dur,
-                "logTail": null,
-                "url": url,
-                "atMs": at,
-            })
-        })
-        .collect()
+    checks::fetch_checks(repo, iid)
+}
+
+pub(super) fn fetch_checks_for_mr(repo: &Repo, mr: &Value) -> ChecksRead {
+    checks::fetch_checks_for_mr(repo, mr)
+}
+
+pub(super) fn fetch_checks_for_iid(repo: &Repo, iid: u64) -> ChecksRead {
+    checks::fetch_checks_for_iid(repo, iid)
 }
 
 /// An open MR's merge state in the words every host's rows share.
@@ -263,7 +232,11 @@ pub(super) fn row_from_gl(mr: &Value, checks: Option<&[Value]>) -> Value {
             tally(cs.len(), cs.len().saturating_sub(ok), fail)
         }),
         "approved": null,
-        "mergeable": (state == "open").then_some(!conflicts),
+        "mergeable": match merge_state {
+            Some("dirty") => Some(false),
+            Some("unknown") | None => None,
+            Some(_) => Some(true),
+        },
         "mergeState": merge_state,
         "mergedAtMs": mr["merged_at"].as_str().and_then(iso_ms),
         // The list read doesn't count an MR's open threads.
@@ -280,63 +253,90 @@ pub(super) fn read_branch_and_touched(
 ) -> Result<(Vec<Value>, Option<String>), String> {
     let old = kept(&pr.dir);
     let chat = pr.branch.is_empty();
-    let web = format!("https://{}/", repo.host);
-    let old_rows: Vec<&Value> = old["prs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| !chat || p["url"].as_str().is_some_and(|u| u.starts_with(&web)))
-        .collect();
+    let scoped = same_scope(&old, repo, chat);
+    let old_rows: Vec<(Key, &Value)> = if scoped || chat {
+        old["prs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| scoped || p["url"].as_str().and_then(super::split_pr_url).is_some())
+            .filter_map(|p| row_key_for_repo(p, repo, chat).map(|k| (k, p)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let numbers: BTreeSet<Key> = old_rows
         .iter()
-        .filter(|p| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
-        .map(|p| {
-            (
-                p["repo"].as_str().map(str::to_ascii_lowercase),
-                p["number"].as_u64().unwrap_or(0),
-            )
-        })
-        .chain(
-            found
-                .into_iter()
-                .map(|(r, n)| (r.map(|s| s.to_ascii_lowercase()), n)),
-        )
-        .chain(super::create::attached(&pr.dir))
-        .filter(|(_, n)| *n > 0)
+        .filter(|(_, p)| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
+        .map(|(k, _)| k.clone())
+        .chain(found.into_iter().filter_map(|k| scoped_key(k, repo, chat)))
+        .chain(super::create::attached_for(&pr.dir, repo, chat, &old))
         .collect();
     let merged_was = |k: &Key| {
-        old_rows.iter().find(|p| {
-            (
-                p["repo"].as_str().map(str::to_ascii_lowercase),
-                p["number"].as_u64().unwrap_or(0),
-            ) == *k
-                && p["state"] == "merged"
-        })
+        old_rows
+            .iter()
+            .find(|(ok, p)| ok == k && p["state"] == "merged")
+            .map(|(_, p)| *p)
     };
 
-    let branch_mrs: Vec<Value> = if chat {
-        Vec::new()
+    let (open_mrs, merged_mrs, mut missed) = if chat {
+        (Vec::new(), Vec::new(), None)
     } else {
-        let ep = format!(
-            "projects/{}/merge_requests?source_branch={}&per_page=10&order_by=updated_at",
-            encode(&repo.path),
-            encode(&pr.branch)
-        );
-        glab_json(&repo.host, "GET", &ep, None, GH_SECS)?
+        let enc_repo = encode(&repo.path);
+        let enc_branch = encode(&pr.branch);
+        let (open_res, merged_res) = thread::scope(|s| {
+            let o = s.spawn(|| {
+                let ep = format!(
+                    "projects/{enc_repo}/merge_requests?state=opened&source_branch={enc_branch}&per_page=10&order_by=updated_at&sort=desc"
+                );
+                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+            });
+            let m = s.spawn(|| {
+                let ep = format!(
+                    "projects/{enc_repo}/merge_requests?state=merged&source_branch={enc_branch}&per_page=10&order_by=updated_at&sort=desc"
+                );
+                glab_json(&repo.host, "GET", &ep, None, GH_SECS)
+            });
+            (
+                o.join()
+                    .unwrap_or_else(|_| Err("GitLab open MR read stopped.".into())),
+                m.join()
+                    .unwrap_or_else(|_| Err("GitLab merged MR read stopped.".into())),
+            )
+        });
+        let open_list = open_res?
             .as_array()
             .cloned()
-            .unwrap_or_default()
+            .ok_or_else(|| "The host didn't list this branch's MRs.".to_string())?;
+        let (merged_list, merged_err) = match merged_res {
+            Ok(v) => (v.as_array().cloned().unwrap_or_default(), None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        (open_list, merged_list, merged_err)
     };
 
-    let open = branch_mrs
+    let local_head = (!chat).then(|| pr.local_head()).flatten();
+    let mine_open: Vec<&Value> = open_mrs
         .iter()
-        .filter(|m| gl_state(m) == "open")
+        .filter(|m| {
+            gl_state(m) == "open" && checks::gl_belongs(m, repo, &pr.branch, local_head.as_deref())
+        })
+        .collect();
+    let exact = |m: &&&Value| checks::gl_exact(m, local_head.as_deref());
+    let open = mine_open
+        .iter()
+        .filter(exact)
         .find(|m| m["target_branch"] == pr.base)
-        .or_else(|| branch_mrs.iter().find(|m| gl_state(m) == "open"));
+        .or_else(|| mine_open.iter().find(|m| m["target_branch"] == pr.base))
+        .or_else(|| mine_open.iter().find(exact))
+        .or_else(|| mine_open.first())
+        .copied();
     if !chat {
         super::note_open(&pr.id, &pr.branch, open.and_then(|m| m["iid"].as_u64()));
     }
-    for m in branch_mrs.iter().filter(|m| gl_state(m) == "merged") {
+    for m in merged_mrs.iter().filter(|m| {
+        gl_state(m) == "merged" && checks::gl_belongs(m, repo, &pr.branch, local_head.as_deref())
+    }) {
         if let (Some(h), Some(c), Some(b)) = (
             m["sha"].as_str(),
             m["merge_commit_sha"].as_str(),
@@ -391,10 +391,9 @@ pub(super) fn read_branch_and_touched(
         raw_items.push((repo.clone(), m.clone()));
     }
     let mut rows: Vec<Value> = Vec::new();
-    let mut missed: Option<String> = None;
     for k in numbers.iter().rev() {
         if let Some(was) = merged_was(k) {
-            rows.push((*was).clone());
+            rows.push(was.clone());
             continue;
         }
         if let Some((_, res)) = fetched.iter().find(|(fk, _)| fk == k) {
@@ -407,14 +406,9 @@ pub(super) fn read_branch_and_touched(
                     raw_items.push((target, val.clone()));
                 }
                 Err(why) => {
-                    let was = old_rows.iter().find(|p| {
-                        (
-                            p["repo"].as_str().map(str::to_ascii_lowercase),
-                            p["number"].as_u64().unwrap_or(0),
-                        ) == *k
-                    });
+                    let was = old_rows.iter().find(|(ok, _)| ok == k).map(|(_, p)| *p);
                     if let Some(was) = was {
-                        rows.push((*was).clone());
+                        rows.push(was.clone());
                         missed.get_or_insert_with(|| why.clone());
                     }
                 }
@@ -422,35 +416,53 @@ pub(super) fn read_branch_and_touched(
         }
     }
 
-    let checked: Vec<Value> = thread::scope(|s| {
-        let handles: Vec<_> = raw_items
-            .iter()
-            .map(|(target, mr)| {
-                let home = if chat { repo.at("") } else { repo.clone() };
-                s.spawn(move || {
-                    let checks = if gl_state(mr) == "open" {
-                        mr["iid"].as_u64().map(|iid| fetch_checks(target, iid))
-                    } else {
-                        None
-                    };
-                    mark(row_from_gl(mr, checks.as_deref()), &home)
+    let home = if chat { repo.at("") } else { repo.clone() };
+    let checked: Vec<(Value, Option<String>, Option<u64>)> = thread::scope(|s| {
+        let mut out = Vec::new();
+        for chunk in raw_items.chunks(MAX_CONCURRENT) {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|(target, mr)| {
+                    let home = &home;
+                    s.spawn(move || {
+                        // When this poll began reading the checks it got, for `keep_at`.
+                        let (checks, err, at) = if gl_state(mr) == "open" {
+                            let at = brigadier_frames::log::now_ms();
+                            let read = checks::fetch_checks_for_mr(target, mr);
+                            let at = read.complete.then_some(at);
+                            (read.complete.then_some(read.items), read.error, at)
+                        } else {
+                            (None, None, None)
+                        };
+                        (mark(row_from_gl(mr, checks.as_deref()), home), err, at)
+                    })
                 })
-            })
-            .collect();
-        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+                .collect();
+            for h in handles {
+                if let Ok(item) = h.join() {
+                    out.push(item);
+                }
+            }
+        }
+        out
     });
-    rows.extend(checked);
+    for (row, err, checks_at) in checked {
+        if let Some(at) = checks_at {
+            pr.note_checks_read(&row, at);
+        }
+        rows.push(row);
+        if let Some(why) = err {
+            missed.get_or_insert(why);
+        }
+    }
     for p in &mut rows {
-        let pk = (
-            p["repo"].as_str().map(str::to_ascii_lowercase),
-            p["number"].as_u64().unwrap_or(0),
-        );
-        let was = old_rows.iter().find(|o| {
-            (
-                o["repo"].as_str().map(str::to_ascii_lowercase),
-                o["number"].as_u64().unwrap_or(0),
-            ) == pk
-        });
+        let pk = row_key_for_repo(p, repo, chat);
+        let was = pk
+            .as_ref()
+            .and_then(|pk| old_rows.iter().find(|(ok, _)| ok == pk).map(|(_, o)| *o));
+        if let Some(was) = was {
+            carry_checks(p, was);
+        }
         if p["state"] == "open" || was.is_some_and(|o| o["live"] == true || o["state"] == "open") {
             p["live"] = true.into();
         }

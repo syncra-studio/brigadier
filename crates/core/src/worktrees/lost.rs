@@ -5,6 +5,7 @@ pub use super::inner::repo_inside;
 mod cow;
 mod seed;
 mod snapshot;
+mod target;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
 pub(super) use cow::clone_file;
@@ -49,8 +50,8 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
         .collect())
 }
 
-/// `found`'s folders but those already in `skip_in`, unwalked: each caller walks them once, with
-/// `foreign`, as a walk of a big `target` takes a second.
+/// `found`'s folders but those already in `skip_in` (a `target` with nothing built isn't),
+/// unwalked: each caller walks them once, with `foreign`, as a walk of a big `target` takes a second.
 fn found_missing(
     path: &Path,
     repo: &Path,
@@ -74,7 +75,11 @@ fn found_missing(
         // A link has no slash of its own at its end.
         .filter_map(|rel| rel.strip_suffix('/'))
         .filter(|rel| rel.rsplit('/').next().is_some_and(|n| names.contains(&n)))
-        .filter(|rel| skip_in.is_none_or(|dst| dst.join(rel).symlink_metadata().is_err()))
+        .filter(|rel| {
+            skip_in
+                .map(|dst| dst.join(rel))
+                .is_none_or(|at| at.symlink_metadata().is_err() || target::stub(&at))
+        })
         .filter(|rel| seed::made_by_tool(&path.join(rel)))
         .collect();
     if !found.is_empty() {
@@ -135,7 +140,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
             fs::create_dir_all(up)?;
         }
         let cloned = match rel.file_name().and_then(|n| n.to_str()) {
-            Some("target") => seed::clone_target(&dir, &at, 0),
+            Some("target") => target::clone_target(&dir, &at, 0),
             _ => cow::clone_tree(&dir, &at, true),
         };
         match cloned.is_ok() {
@@ -197,7 +202,7 @@ fn cargo_artifact_dirs(dir: &Path) -> Vec<PathBuf> {
     {
         return vec![];
     }
-    seed::profiles(dir)
+    target::profiles(dir)
         .into_iter()
         .flat_map(|p| {
             [

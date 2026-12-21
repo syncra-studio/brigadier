@@ -1,0 +1,411 @@
+import { useEffect } from "react";
+
+import { go, guestOf, guestPage, loadPage } from "../browser/layer";
+import { agentShields } from "../browser/overlay";
+import { browserPage, closeBrowserPage, pageReady, useBrowserPage } from "../browser/pages";
+import { userUsed } from "../browser/pause";
+import { type Peek, peek, peekHost } from "../browser/peek";
+import { useDaemonProjects, view } from "../daemon";
+import { draftKey, homeProject, setHomeDraft, useHomeDraft } from "../home/start";
+import { deletedNotes, notesPageOf } from "../notes/route";
+import { store } from "../onboarding/api";
+import { showProject } from "../projects/store";
+import { waitingOf } from "../scheduled/route";
+import { newId } from "../session/store";
+import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
+import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
+import type { SessionRow } from "../sidebar/words";
+import { CHAT, closeTab, HOME, isSame, openFile, openTab, readTabsOf, replaceTab, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useTabs } from "./tab-store";
+
+/*
+ * The trail Back and Forward walk, one for the whole app [D170 replaced]: every page, chat, tab, page in a browser tab,
+ * file in a preview tab, Peek, and Settings' or Extensions' page as they were visited, in order. A new place clears what's
+ * ahead. Back past the step that opened a tab closes it, and Forward opens it again. A place gone since (a chat deleted, a
+ * tab the user closed, a note deleted) is passed over, so no press is dead.
+ */
+
+/** Where in a live page's own history a place is: a page made again has another guest, and none of it. */
+type Web = { guest: number; at: number };
+/**
+ * A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read) with
+ * what it showed; then what was over them. `opens`: the user opened its tab in this step.
+ */
+type Place = {
+  hash: string;
+  project?: string | null;
+  tab?: string;
+  kind?: TabKind;
+  target?: string;
+  web?: Web;
+  peek?: { from: Peek; url: string };
+  settings?: string;
+  caps?: { detail: string | null; show: Show; browse: boolean };
+  opens?: boolean;
+};
+type Side = -1 | 1;
+
+/** The kinds whose tab goes from one thing to another in place, each its own step. */
+const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note"];
+const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
+const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : null);
+const shows = ({ kind, target }: Place) => (SHOWN.includes(kind) ? `${kind} ${target ?? ""}` : "");
+const over = ({ peek, settings, caps }: Place) => JSON.stringify([peek?.from.at, settings, caps]);
+// A tab not known yet is the same as any: the place is the page until its tabs are read.
+const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
+/** The browser page a place shows, by its tab's id or Peek's. */
+const pageOf = (place: Place): string | undefined => place.peek?.from.id ?? (place.kind === "browser" ? place.tab : undefined);
+const urlOf = (place: Place) => place.peek?.url ?? place.target;
+/** The same tab, or link in Peek, whatever its page shows. */
+const sameFrame = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && a.tab === b.tab && over(a) === over(b);
+const sameWeb = (a: Place, b: Place) => a.web !== undefined && a.web.guest === b.web?.guest && a.web.at === b.web.at;
+
+// Long enough to forget a lost one, never so many a long day grows it without end.
+const KEPT = 200;
+const trail = store<{ places: Place[]; at: number }>({ places: [], at: 0 });
+/** Draws again as the trail moves. */
+export const useHistory = trail.use;
+// The place a step goes to while its page, draft and tab change, which no one move records.
+let landing: { place: Place; at: number } | null = null;
+const LANDING_MS = 1000;
+/** The tabs Back closed, as they were, for Forward. */
+const gone = new Map<string, Tab>();
+/** The browser tabs that were a New tab, and the page each that is one again came back from: this run of the app's only. */
+const fresh = new Set<string>();
+const left = new Map<string, string>();
+/** Where the app is, as its last render had it. */
+let latest: { hash: string; rows: SessionRow[] | undefined } = { hash: "", rows: undefined };
+
+/** The address `id`'s page is at, or goes to; what its tab keeps (tabs.rs's URL_MAX) while it has none to keep. */
+function addressOf(id: string, kept: string | undefined): string | undefined {
+  const url = browserPage(id)?.url ?? "";
+  return /^https?:/i.test(url) && url.length <= 8192 ? url : kept;
+}
+
+type Guest = NonNullable<ReturnType<typeof guestPage>> & { canGoToOffset(offset: number): boolean; goToOffset(offset: number): void };
+const guestIn = (id: string) => (pageReady(id) ? (guestPage(guestOf(id)) as Guest | undefined) : undefined);
+/** Where `id`'s live page is in its own history; none while an agent works it. */
+function webOf(id: string): Web | undefined {
+  const page = guestIn(id);
+  if (!page) return undefined;
+  // shortcut: Chromium keeps 50 entries, so past them each new page looks like the last one replaced.
+  let at = 0;
+  for (const by of [32, 16, 8, 4, 2, 1]) if (page.canGoToOffset(-(at + by))) at += by;
+  return { guest: guestOf(id), at };
+}
+
+/** Where the app is now. `pending`: its browser page hasn't come to its address yet. */
+function placeNow(): { place: Place; pending: boolean } {
+  const { hash } = latest;
+  const place: Place = { hash, ...(hash === "" && { project: homeProject() }) };
+  const owner = ownerOf(place);
+  const tabs = owner === null ? null : readTabsOf(owner);
+  if (tabs) {
+    place.tab = tabs.active;
+    const tab = tabs.tabs.find((each) => each.id === tabs.active);
+    if (tab) place.kind = tab.kind;
+    if (tab && SHOWN.includes(tab.kind)) place.target = tab.kind === "browser" ? addressOf(tab.id, tab.target) : tab.target;
+  }
+  if (dialog.get().open) place.settings = dialog.get().route;
+  if (sheet.get().open) place.caps = { detail: sheet.get().detail, show: capsView().show, browse: capsView().add === "catalog" };
+  const on = peek.get();
+  if (on && !on.closing) place.peek = { from: on, url: on.url };
+  const id = pageOf(place);
+  const page = id === undefined ? undefined : browserPage(id);
+  // Peek goes to its next link only once it knows that one's profile.
+  const pending = id !== undefined && (!page || page.suspended === true || page.asked === true || (on !== null && place.peek !== undefined && !on.profile && on.found?.url !== on.url));
+  if (place.peek && !pending) place.peek.url = addressOf(id!, place.peek.url)!;
+  return { place, pending };
+}
+
+/** The trail with `place` at its cursor; places whose spot in the same live page another page took since forget it. */
+function commit(places: Place[], at: number, place: Place): void {
+  const { web } = place;
+  const id = pageOf(place);
+  const ahead = web !== undefined && guestIn(id!)?.canGoForward();
+  const stale = (each: Place) => web !== undefined && each.web?.guest === web.guest && (each.web.at === web.at ? urlOf(each) !== urlOf(place) : each.web.at > web.at && !ahead);
+  trail.set({ places: places.with(at, place).map((each) => (each !== place && stale(each) ? { ...each, web: undefined } : each)), at });
+}
+
+function record(place: Place, pending: boolean): void {
+  const { places, at } = trail.get();
+  const now = places[at];
+  const id = pageOf(place);
+  if (landing && !same(place, landing.place)) {
+    // A page still on its way there keeps the step going.
+    if (performance.now() - landing.at < LANDING_MS || (id !== undefined && sameFrame(place, landing.place) && browserPage(id)?.loading)) return;
+  }
+  landing = null;
+  if (id !== undefined && !pending) {
+    const web = webOf(id);
+    if (web) place.web = web;
+  }
+  if (place.kind === "new" && place.tab) fresh.add(place.tab);
+  // Peek's page goes on in a tab of its id once it becomes one.
+  if (place.peek) userOpened.add(place.peek.from.id);
+  const opens = place.tab !== undefined && userOpened.delete(place.tab);
+  const kept = (was: Place): Place => ({ ...was, ...place, opens: was.opens || opens });
+  if (now && same(now, place)) return commit(places, at, kept(now));
+  if (now && sameFrame(now, place)) {
+    // The page's own Back or Forward, or the tab's back to its New tab: the cursor follows.
+    for (const near of [at - 1, at + 1]) {
+      const each = places[near];
+      const stepped = each && !each.web && place.web && now.web && place.web.guest === now.web.guest && (near < at ? place.web.at < now.web.at : place.web.at > now.web.at);
+      if (each && sameFrame(each, place) && same(each, place) && (sameWeb(each, place) || stepped || (!place.peek && place.kind !== now.kind))) return commit(places, near, kept(each));
+    }
+    // A redirect, or an address the page changed in place: no step of its own.
+    if (id !== undefined && id === pageOf(now) && urlOf(now) !== urlOf(place) && (!now.web || (!pending && (now.web.guest !== place.web?.guest || sameWeb(now, place))))) {
+      return commit(places, at, { ...place, opens: now.opens || opens });
+    }
+  }
+  gone.clear();
+  const next = [...places.slice(0, at + 1), { ...place, opens }].slice(-KEPT);
+  commit(next, next.length - 1, next.at(-1)!);
+}
+
+/** Records where the app is now. ⌘K's composer moves no place: its draft is the space's, under the glass. */
+function look(): void {
+  if (document.querySelector(".commander-composer")) return;
+  const { place, pending } = placeNow();
+  record(place, pending);
+}
+
+/** Records each place the app comes to, once it has settled there, and draws again as the trail changes. */
+export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
+  latest = { hash, rows };
+  useHomeDraft();
+  useTabs(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : hash === "" ? HOME : "");
+  useDaemonProjects();
+  peek.use();
+  dialog.use();
+  sheet.use();
+  useCapsView();
+  useHistory();
+  const now = placeNow();
+  const page = useBrowserPage(pageOf(now.place) ?? "");
+  const key = JSON.stringify([now, page?.ready, page?.canGoBack, page?.canGoForward]);
+  // A move to another page closes what was over the last one in the same task: one step, not two.
+  useEffect(() => {
+    const timer = setTimeout(look);
+    return () => clearTimeout(timer);
+  }, [key]);
+}
+
+/** Whether `tab` can show what `place` had in it. */
+function fits(tab: Tab, place: Place, tabs: readonly Tab[]): boolean {
+  if (tab.kind === place.kind && (!SHOWN.includes(tab.kind) || tab.target === place.target)) return true;
+  // An agent has the page: it goes nowhere under it.
+  if (tab.kind === "browser" && place.kind === "browser") return addressOf(tab.id, tab.target) === place.target || !agentShields(tab.id);
+  if (tab.kind === "browser" && place.kind === "new") return !tab.driver && !agentShields(tab.id);
+  if (tab.kind === "new") return place.kind === "browser";
+  if (tab.kind !== place.kind) return !SHOWN.includes(tab.kind) && !SHOWN.includes(place.kind);
+  return !tabs.some((each) => each !== tab && isSame(each, tab.kind, place.target));
+}
+
+function reachable(place: Place): boolean {
+  const { rows } = latest;
+  const { projects } = view;
+  const owner = ownerOf(place);
+  if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
+  // A schedule's wait goes on to its first run once there is one.
+  const wait = waitingOf(place.hash);
+  if (wait !== null && rows?.some((row) => row.schedule === wait && !row.archived)) return false;
+  if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
+  const note = notesPageOf(place.hash);
+  if (note && deletedNotes.has(note.note)) return false;
+  if (place.kind === "note" && place.target && deletedNotes.has(place.target)) return false;
+  if (place.peek && !peekHost.on) return false;
+  const tabs = owner === null ? null : readTabsOf(owner);
+  if (!place.tab || place.tab === CHAT || !tabs) return true;
+  const tab = tabs.tabs.find((each) => each.id === place.tab);
+  if (tab) return fits(tab, place, tabs.tabs);
+  const was = gone.get(place.tab);
+  return was !== undefined && place.kind !== undefined && !tabs.tabs.some((each) => isSame(each, place.kind!, targetOf(place, was)));
+}
+
+/** What a tab Back closed opens on again. */
+const targetOf = (place: Place, was: Tab) => (SHOWN.includes(place.kind) ? place.target : was.target);
+
+/** The nearest place on `side` that's still there, isn't where you are and is `wanted`. */
+function nextOf(side: Side, wanted = (_place: Place) => true): number | null {
+  const { places, at } = trail.get();
+  for (let each = at + side; each >= 0 && each < places.length; each += side) if (!same(places[each]!, places[at]!) && wanted(places[each]!) && reachable(places[each]!)) return each;
+  return null;
+}
+/** Whether Back (-1) or Forward (1) has somewhere to go. */
+export const canStep = (delta: Side): boolean => nextOf(delta) !== null;
+
+const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';
+/** Whether something open now keeps Back and Forward from stepping: any dialog or menu but the trail's own, and those under Peek. */
+export function trailBlocked(): boolean {
+  const own = dialog.get().open || sheet.get().open ? "[data-sheet]" : "[data-page]";
+  return document.querySelector(`:is(${LAYERS}):not(${own}, [data-closed], #brigadier-peek, #brigadier-peek *, [data-under-peek] *)`) !== null;
+}
+
+/** One step Back (-1) or Forward (1) along the trail, for every button, key and swipe that takes one; false when it can't. */
+export function stepHistory(delta: Side): boolean {
+  if (trailBlocked()) return false;
+  look();
+  const { places, at } = trail.get();
+  const id = places[at] && pageOf(places[at]);
+  // A page may pass over ones of its own that no one touched: where it already is, is no step.
+  const web = id === undefined || browserPage(id)?.asked ? undefined : webOf(id);
+  const next = nextOf(delta, (place) => !(web && sameFrame(place, places[at]!) && place.web?.guest === web.guest && place.web.at === web.at));
+  if (next === null) return false;
+  land(next);
+  return true;
+}
+
+/** To the nearest place on `side` whose page is `wanted`, no tab closed on the way; false when there's none. */
+export function stepTo(side: Side, wanted: (hash: string) => boolean): boolean {
+  look();
+  const next = nextOf(side, (place) => wanted(place.hash) && !place.peek && place.settings === undefined && !place.caps);
+  if (next === null) return false;
+  land(next, false);
+  return true;
+}
+
+/** To the place at `index`: the tabs opened since close, then Home's draft, the tab on its page, the page, and what was over it. */
+function land(index: number, close = true): void {
+  const { places, at } = trail.get();
+  const from = places[at]!;
+  let place = places[index]!;
+  if (close) for (const each of places.slice(index + 1, at + 1).toReversed()) closeOpened(each, place);
+  trail.set({ places, at: index });
+  landing = { place, at: performance.now() };
+  if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null });
+  // Its project's Home is in that project's space.
+  if (place.hash === "" && place.project) showProject(place.project, false);
+  const owner = ownerOf(place);
+  if (owner !== null && place.tab && readTabsOf(owner)) {
+    place = showTab(owner, place.tab, place, from, index > at);
+    trail.set({ places: trail.get().places.with(index, place), at: index });
+    landing.place = place;
+  }
+  const lay = () => (laySheets(place), layPeek(place));
+  if (window.location.hash === place.hash) return lay();
+  // The sheets close as the page changes, so this one's open after.
+  addEventListener("hashchange", lay, { once: true });
+  window.location.hash = place.hash;
+}
+
+/** Closes the tab the user opened in the step `each`: never a terminal, an agent's, or one still in front at `to`. */
+function closeOpened(each: Place, to: Place): void {
+  const owner = ownerOf(each);
+  const tab = each.opens && owner !== null && each.tab !== to.tab ? readTabsOf(owner)?.tabs.find(({ id }) => id === each.tab) : undefined;
+  if (!tab || tab.driver || tab.kind === "terminal") return;
+  gone.set(tab.id, tab);
+  closeTab(owner!, tab.id);
+  closeBrowserPage(tab.id);
+}
+
+/** Tab `id` in front with what `place` had in it, opened again if Back closed it. The place it came to: a page elsewhere since stays there. */
+function showTab(owner: string, id: string, place: Place, from: Place, forward: boolean): Place {
+  const was = gone.get(id);
+  if (id !== CHAT && was && !readTabsOf(owner)!.tabs.some((tab) => tab.id === id)) reopen(owner, place, was);
+  else if (readTabsOf(owner)!.active !== id) selectTab(owner, id);
+  const tab = readTabsOf(owner)!.tabs.find((each) => each.id === id);
+  if (!tab || !fits(tab, place, [])) return place;
+  if (place.kind === "new" && tab.kind === "browser") toNewTab(owner, tab);
+  else if (place.kind === "browser" && place.target) {
+    if (tab.kind === "new") replaceTab(owner, id, "browser", place.target);
+    else if (addressOf(id, tab.target) !== place.target) {
+      const here = from.tab === id && from.hash === place.hash && homeKey(from) === homeKey(place);
+      if (!here && pageReady(id)) return { ...place, target: addressOf(id, tab.target), web: webOf(id) };
+      if (!here || !toWeb(id, place, forward)) {
+        // No page of its own to step in: a new one, there.
+        setTabUrl(owner, id, place.target);
+        closeBrowserPage(id);
+      }
+    }
+  } else if ((place.kind === "file" || place.kind === "note") && tab.target !== place.target) replaceTab(owner, id, place.kind, place.target);
+  return place;
+}
+
+function reopen(owner: string, place: Place, was: Tab): void {
+  const { id, line, scope, profile } = was;
+  const target = targetOf(place, was);
+  if (place.kind === "file" && target !== undefined) {
+    openFile(owner, target, { id, ...(target === was.target && line !== undefined && { line }), preview: was.preview === true && !readTabsOf(owner)!.tabs.some((tab) => tab.preview) });
+  } else openTab(owner, place.kind!, target, id);
+  // Opened by Forward, in a step the trail has.
+  userOpened.delete(id);
+  if (profile && (place.kind === "browser" || place.kind === "new")) setTabProfile(owner, id, profile);
+  if (scope && place.kind === "review") setTabScope(owner, id, scope);
+}
+
+/** Takes `id`'s live page to `place` in its own history, or on to it from the history's end; false when it can't. */
+function toWeb(id: string, place: Place, forward: boolean): boolean {
+  const page = guestIn(id);
+  const now = webOf(id);
+  if (!page || !now) return false;
+  if (place.web?.guest === now.guest) {
+    const by = place.web.at - now.at;
+    userUsed(id);
+    if (by === -1 && page.canGoBack()) page.goBack();
+    else if (by === 1 && page.canGoForward()) page.goForward();
+    else if (by !== 0) page.goToOffset(by);
+    // Still on its way to the address left.
+    else page.stop();
+    return true;
+  }
+  if (!forward || page.canGoForward()) return false;
+  userUsed(id);
+  loadPage(id, urlOf(place)!);
+  return true;
+}
+
+/** Settings and Extensions as `place` had them, or closed. */
+function laySheets({ settings, caps }: Place): void {
+  if (settings !== undefined) return openSettingsRoute(settings);
+  if (dialog.get().open) closeSettings();
+  if (caps) {
+    setCapsView({ show: caps.show, add: caps.browse ? "catalog" : null });
+    sheet.set({ open: true, detail: caps.detail });
+  } else if (sheet.get().open) sheet.set({ ...sheet.get(), open: false });
+}
+
+/** Peek as `place` had it: stepped in its page, on that link, open again, or on its way out. */
+function layPeek(place: Place): void {
+  const now = peek.get();
+  const open = now && !now.closing ? now : null;
+  if (!place.peek) return void (open && peek.set({ ...open, closing: true }));
+  const { from, url } = place.peek;
+  const id = open?.id;
+  if (id && open.at === from.at && open.among === from.among && pageReady(id)) {
+    if (addressOf(id, open.url) !== url && !toWeb(id, place, true)) loadPage(id, url);
+    return;
+  }
+  const profile = from.profile ?? from.found?.profile;
+  // One closed comes back as another, so it opens from where it did, on a page of its own.
+  peek.set({ ...from, id: id ?? `t-${newId()}`, url, ...(profile && { found: { url, profile } }) });
+}
+
+/** A browser tab is the New tab it was, in its place; `left` keeps its page for Forward. */
+function toNewTab(owner: string, tab: Tab): void {
+  const url = addressOf(tab.id, tab.target);
+  if (url) left.set(tab.id, url);
+  replaceTab(owner, tab.id, "new");
+  closeBrowserPage(tab.id);
+}
+
+/** Whether a browser tab's own Back goes somewhere: its page's, else the New tab it started as. */
+export function canTabBack(tabId: string, pageCanGoBack: boolean): boolean {
+  const tab = tabAnywhere(tabId)?.tab;
+  return pageCanGoBack || (fresh.has(tabId) && tab?.kind === "browser" && !tab.driver);
+}
+/** Whether a browser tab's own Forward goes somewhere: its page's, else from the New tab to the page it left. */
+export const canTabForward = (tabId: string, pageCanGoForward: boolean): boolean => pageCanGoForward || (left.has(tabId) && tabAnywhere(tabId)?.tab.kind === "new");
+
+/** A browser tab's, or Peek's, own Back (-1) or Forward (1): through its page's history and its New tab, never closing it. */
+export function stepTabHistory(owner: string, tabId: string, delta: Side): boolean {
+  const page = pageReady(tabId) ? browserPage(tabId) : undefined;
+  if (delta < 0 ? page?.canGoBack : page?.canGoForward) {
+    userUsed(tabId);
+    go(tabId, delta < 0 ? "back" : "forward");
+    return true;
+  }
+  if (delta < 0 ? !canTabBack(tabId, false) : !canTabForward(tabId, false)) return false;
+  if (delta < 0) toNewTab(owner, tabAnywhere(tabId)!.tab);
+  else replaceTab(owner, tabId, "browser", left.get(tabId)!);
+  return true;
+}

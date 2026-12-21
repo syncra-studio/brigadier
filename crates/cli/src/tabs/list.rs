@@ -29,7 +29,7 @@ impl super::Tabs {
         id == CHAT || self.at(id).is_some()
     }
 
-    /// The tab already showing this file or PR, or the session's one tab of its kind, so one never
+    /// The tab already showing this file or page, or the session's one tab of its kind, so one never
     /// gets two tabs.
     pub(super) fn same(&self, kind: &str, target: &Option<String>) -> Option<String> {
         let one = ONE.contains(&kind);

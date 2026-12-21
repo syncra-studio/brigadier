@@ -17,7 +17,7 @@ import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AccountRows } from "./account-rows";
 import { type Account, type SwitchAgent, refreshProviders } from "./api";
 import { AgentMark, CheckAgainButton, PlanChip, ROW_LINE, ROW_TITLE, SetupLine, standing, versionText } from "./parts";
-import { type AtLimit, accountAppsRow, activePlan, nowOn } from "../../../shared/accounts";
+import { type AtLimit, accountAppsRow, activePlan, DEFAULT } from "../../../shared/accounts";
 
 /**
  * An agent's page under Providers, the old app's [D2053]: Providers to go back, its mark, name and how it stands,
@@ -53,12 +53,7 @@ export function AgentPage({
   const enabledKey = `${agent.name}:enabled`;
   const appsKey = `${agent.name}:apps`;
   const apps = agent.apps && accountAppsRow(agent, agent.apps.adds);
-  const rerouted = Boolean(accounts?.accounts && accounts.accounts.use !== nowOn(accounts));
-  const accountsAside = !accounts?.accounts
-    ? undefined
-    : rerouted || atLimit !== "wait"
-      ? `Auto-switch: ${atLimit === "switch" ? "other accounts, then next agent" : atLimit === "accounts" ? "other accounts" : "waiting for reset"}`
-      : "New chats start on the account marked In use";
+  const accountsAside = accounts?.accounts ? DEFAULT.aside : undefined;
   const checkAgain = async () => {
     setRechecking(true);
     await act(key, () => refreshProviders(agent.name));

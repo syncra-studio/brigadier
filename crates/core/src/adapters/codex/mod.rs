@@ -31,17 +31,17 @@ impl Adapter for Codex {
     fn name(&self) -> &'static str {
         "codex"
     }
+    fn unguarded(&self, data: &Path) -> Option<String> {
+        control::veto::unguarded(&crate::cli_version_in(Some(data), self))
+    }
     fn label(&self) -> &'static str {
         "Codex"
     }
+    /// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
     fn seeds(&self) -> &'static [Seed] {
         &[
-            ("code", "gptsol", None, 20),
-            ("debug", "gptsol", None, 30),
             ("web", "gptterra", None, 20),
             ("drive", "gptterra", None, 20),
-            ("quick", "gptluna", None, 20),
-            ("review", "gptsol", None, 20),
         ]
     }
 

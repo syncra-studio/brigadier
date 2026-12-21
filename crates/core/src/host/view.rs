@@ -102,6 +102,7 @@ impl Pr {
         let query = format!(
             "query($owner: String!, $name: String!) {{ viewer {{ login }} repository(owner: $owner, name: $name) {{ pullRequest(number: {number}) {{ ...F {PAGE} }} }} }} fragment F on PullRequest {{ {FIELDS} }}"
         );
+        let started_ms = now_ms();
         let (data, partial) = super::graphql(&gh, repo, &query, &[]).map_err(io::Error::other)?;
         super::avatars::keep(&self.avatars, &data);
         let found = &data["repository"];
@@ -117,7 +118,8 @@ impl Pr {
         let local_head = other.is_none().then(|| self.local_head()).flatten();
         let mine =
             other.is_none() && super::prs::belongs(pr, repo, &self.branch, local_head.as_deref());
-        let checks: Vec<Value> = checks_of(pr).iter().map(check).collect();
+        let checks_read = checks_of(pr);
+        let checks: Vec<Value> = checks_read.items.iter().map(check).collect();
         let login = |a: &Value| a["login"].clone();
         // A sent review's own words, apart from its line comments; one with none says nothing here.
         // Each kind is numbered apart, so line comments carry an `r` and reviews a `v`.
@@ -203,12 +205,17 @@ impl Pr {
             .collect();
         let conflicts = conflicting(pr);
         let facts = Facts {
-            failed: Some(failed),
-            running: Some(running),
+            failed: (checks_read.complete || failed > 0).then_some(failed),
+            running: (checks_read.complete || running > 0).then_some(running),
             cancelled: None,
             conflicts,
             changes: !changes_by.is_empty(),
             behind: pr["mergeStateStatus"] == "BEHIND",
+        };
+        let problem = if pr["state"] == "OPEN" {
+            partial.or(checks_read.problem).or(checks_read.error)
+        } else {
+            partial
         };
         let status = status(state, &facts, pr["reviewDecision"] == "REVIEW_REQUIRED");
         let blocked = failed > 0 || !changes_by.is_empty() || conflicts;
@@ -243,7 +250,7 @@ impl Pr {
             "links": {"author": pr["author"]["url"], "repo": pr["repository"]["url"],
                 "branch": (pr["headRepository"]["url"].as_str()).zip(pr["headRef"]["name"].as_str())
                     .map(|(repo, branch)| format!("{repo}/tree/{}", crate::adapters::encode(branch)))},
-            "checkedAtMs": now_ms(), "problem": partial,
+            "checkedAtMs": now_ms(), "problem": problem,
             "additions": pr["additions"], "deletions": pr["deletions"], "files": pr["changedFiles"],
             "commitCount": pr["history"]["totalCount"], "commits": commits,
             "reviewers": reviewers, "checks": checks, "comments": comments, "events": events,
@@ -253,7 +260,7 @@ impl Pr {
                 .flat_map(|r| started_by(r, &threads)).collect::<Vec<_>>(),
         });
         keep(&kept_path(&self.dir, other, number, "json"), &view);
-        self.keep_row(pr, mine);
+        self.keep_row(pr, mine, started_ms);
         Ok(view)
     }
 }

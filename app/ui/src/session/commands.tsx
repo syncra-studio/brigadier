@@ -15,7 +15,6 @@ import type { Runner } from "./composer";
 import { SETTINGS_PAGES, type SettingsPageId } from "../settings/pages";
 import { ROUTING_ROWS } from "../settings/routing";
 import { openSettings, openSettingsRoute } from "../settings/shell";
-import { leavePlace } from "../sidebar/in-place";
 import { HOME_DRAFT } from "./draft";
 import { type ListedCommand, listedCommand, typedChip, uniqueById } from "../../../shared/menus";
 import type { Draft } from "../components/composer/draft";
@@ -128,7 +127,7 @@ const plainName = (name: string) =>
  */
 export function openChip(owner: string, kind: OpenKind, id: string, command?: SlashCommand, run?: Runner, name?: string) {
   const home = owner === HOME_DRAFT;
-  if (kind === "chat") return void (leavePlace(), (location.hash = `#thread/${id}`));
+  if (kind === "chat") return void (location.hash = `#thread/${id}`);
   if (kind === "tab") return selectTab(owner, id);
   if (kind === "note") return openTab(owner, "note", id);
   if (kind === "plugin") return pluginPage(id);

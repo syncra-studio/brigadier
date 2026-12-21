@@ -4,7 +4,8 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
-import { useDaemonStatus, useRows } from "../daemon";
+import { useDaemonStatus } from "../daemon";
+import { useRowsWord } from "../daemon-hooks";
 import { own } from "../shell/tab-store";
 import { ChevronDown, Phone, Spinner } from "../icons";
 import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/device";
@@ -147,9 +148,9 @@ export function useDeviceWindows(): void {
   // The chat in front's pictures in picture, windows of their own above every app; new ones at their corner.
   const { views, session: shown } = useViews();
   const pips = JSON.stringify(views.pips.map(({ device, corner, width, x, y }) => ({ device, x: x ?? 0, y: y ?? 0, w: width + 16, h: Math.round(width * 2.2 + 100), session: shown, pip: true, ...(x === undefined && { corner }) })));
-  const liveSessions = useRows()?.filter((each) => !each.archived).map((each) => each.id).join("\n");
+  const liveSessions = useRowsWord((all) => (all ? all.filter((each) => !each.archived).map((each) => each.id).join("\n") : "\0"));
   useEffect(() => {
-    if (!every || liveSessions === undefined) return;
+    if (!every || liveSessions === "\0") return;
     const live = new Set(liveSessions.split("\n").filter(Boolean));
     const list = Object.entries(every)
       .filter(([session]) => session.startsWith("@home") || live.has(session))

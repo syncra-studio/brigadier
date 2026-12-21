@@ -2,7 +2,7 @@
 // momentumPhase, scrollingDeltaX/Y, hasPreciseScrollingDeltas, timestamp, and contentView coordinates arrive
 // straight via a JS callback (no polling) and forward to the matching BrowserWindow's renderer. Also drives
 // watchScrolls' lift callbacks for Back/Forward and guest page swipes [D3110] with no 16 ms poll.
-import type { BrowserWindow, WebContents } from "electron";
+import { systemPreferences, type BrowserWindow, type WebContents } from "electron";
 
 export type ScrollWheelSample = {
   phase: number;
@@ -13,7 +13,12 @@ export type ScrollWheelSample = {
   timestamp: number;
   x: number;
   y: number;
+  /** At a scroll's start, whether macOS's "Swipe between pages" takes a two finger scroll. */
+  pages: boolean;
 };
+
+/** macOS's own setting for swiping between pages with a two finger scroll, on unless turned off; elsewhere always on. */
+export const swipesPages = () => process.platform !== "darwin" || systemPreferences.isSwipeTrackingFromScrollEventsEnabled();
 
 export type ScrollAddon = {
   windowNumber?: (handle: Buffer) => number;
@@ -55,7 +60,7 @@ export function useScrollAddon(loaded: ScrollAddon): void {
         continue;
       }
       if (addon.windowNumber?.(win.getNativeWindowHandle()) === windowNumber) {
-        const sample: ScrollWheelSample = { phase, momentumPhase, dx, dy, precise, timestamp, x, y };
+        const sample: ScrollWheelSample = { phase, momentumPhase, dx, dy, precise, timestamp, x, y, pages: (phase & 1) !== 0 && swipesPages() };
         win.webContents.send("scroll-wheel", sample);
         break;
       }

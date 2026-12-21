@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { BrowserWindow, net, protocol, session } from "electron";
+import { BrowserWindow, net, protocol, session, webContents } from "electron";
 
 import { handleFromApp } from "./appPage";
 
@@ -157,6 +157,21 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
 export function installMockupCheck(): void {
   handleFromApp("brigadier:mockup-check", (_event, url: string, viewport?: Viewport) =>
     check(String(url), viewport === "mobile" ? "mobile" : "desktop"),
+  );
+  handleFromApp(
+    "brigadier:capture-rect",
+    async (event, rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }) => {
+      const width = Math.max(1, Math.round(Number(rect?.width) || 0));
+      const height = Math.max(1, Math.round(Number(rect?.height) || 0));
+      const guest = typeof rect?.guest === "number" ? webContents.fromId(rect.guest) : undefined;
+      if (rect?.guest !== undefined && (!guest || guest.hostWebContents?.id !== event.sender.id)) return null;
+      const shot = guest
+        ? await guest.capturePage()
+        : await event.sender.capturePage({ x: Math.max(0, Math.round(Number(rect?.x) || 0)), y: Math.max(0, Math.round(Number(rect?.y) || 0)), width, height });
+      if (shot.isEmpty()) return null;
+      const image = rect?.jpeg && shot.getSize().width > width ? shot.resize({ width, quality: "good" }) : shot;
+      return (rect?.jpeg ? image.toJPEG(80) : image.toPNG()).toString("base64");
+    },
   );
 }
 

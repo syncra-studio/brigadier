@@ -107,6 +107,47 @@ pub(super) fn at_rest(
         && worker["kind"] != "working"
 }
 
+/// A lead's workers by where they stand, for its row's `workerCounts`; a reviewer isn't one.
+#[derive(Default)]
+struct Counts {
+    of: BTreeMap<&'static str, u64>,
+    files: BTreeSet<String>,
+}
+
+impl Counts {
+    fn add(&mut self, w: &Value) {
+        if !w["reviews"].is_null() {
+            return;
+        }
+        let merge = w["merge"].as_str();
+        let at = match w["kind"].as_str() {
+            Some("working") => "active",
+            Some("needsYou" | "limit") => "needs",
+            Some("failed") => "failed",
+            Some("paused") => "paused",
+            Some("doneNotMerged") => "unmerged",
+            _ if matches!(merge, Some("conflict" | "waiting_lead")) => "unmerged",
+            _ => return,
+        };
+        *self.of.entry(at).or_default() += 1;
+        for o in w["overlaps"].as_array().into_iter().flatten() {
+            self.files.extend(o["file"].as_str().map(String::from));
+        }
+    }
+
+    /// None when every count is zero.
+    fn json(self) -> Option<Value> {
+        if self.of.is_empty() && self.files.is_empty() {
+            return None;
+        }
+        let n = |k: &str| self.of.get(k).copied().unwrap_or(0);
+        Some(
+            serde_json::json!({"active": n("active"), "needs": n("needs"), "failed": n("failed"),
+            "paused": n("paused"), "unmerged": n("unmerged"), "overlaps": self.files.len()}),
+        )
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Rollup {
     /// Every known worker session id mapped to its top-level root session id.
@@ -161,6 +202,7 @@ impl Rollup {
         }
         // Aggregate worker state per affected root in a single O(workers) scan.
         let mut flags: BTreeMap<&str, (bool, bool, bool)> = BTreeMap::new();
+        let mut counts: BTreeMap<&str, Counts> = BTreeMap::new();
         for (wid, root) in &self.worker_roots {
             if !affected.contains(root) {
                 continue;
@@ -191,6 +233,7 @@ impl Rollup {
                 || answers;
             entry.2 |= w["background"].as_array().is_some_and(|a| !a.is_empty())
                 || w["watches"].as_array().is_some_and(|a| !a.is_empty());
+            counts.entry(root.as_str()).or_default().add(&w["worker"]);
         }
         let mockups = crate::mods::mockups_on(data);
         for root in affected {
@@ -261,6 +304,7 @@ impl Rollup {
             row["workersBusy"] = busy.into();
             row["workerNeeds"] = needs.into();
             row["workerBg"] = bg.into();
+            row["workerCounts"] = counts.remove(root.as_str()).and_then(Counts::json).into();
             if rows.get(&root) != Some(&row) {
                 rows.insert(root, row.clone());
                 changed.push(row);

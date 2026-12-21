@@ -15,7 +15,7 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
-use marks::Marks;
+use marks::{Marks, Stamp};
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 use rusqlite::Connection;
 pub use search::search;
@@ -72,12 +72,7 @@ struct Entry {
 }
 
 type Row = (String, &'static str, u64, String, String);
-type Key = (
-    u64,
-    Option<SystemTime>,
-    Option<SystemTime>,
-    Option<SystemTime>,
-);
+type Key = (u64, Stamp, Option<SystemTime>, Option<SystemTime>);
 
 /// An archive entry as the index keeps it: reference, sender, time, words, files.
 fn row(e: core::archive::Entry) -> Row {
@@ -145,10 +140,8 @@ impl Index {
 
     /// Looks at these sessions in the next pass, at rest or not: what only the daemon knows changed.
     pub fn touch(&mut self, ids: &[String]) {
-        for id in ids {
-            if let Some(e) = self.entries.get_mut(id) {
-                e.rest = None;
-            }
+        for (_, e) in self.entries.iter_mut().filter(|(id, _)| ids.contains(id)) {
+            e.rest = None;
         }
     }
 
@@ -163,9 +156,7 @@ impl Index {
         let projects_changed = self.projects.refresh(&self.data);
         let full = full || projects_changed;
         self.looked.clear();
-        let gone: Vec<String> = self
-            .entries
-            .keys()
+        let mut gone: Vec<String> = (self.entries.keys())
             .filter(|id| ids.binary_search(id).is_err())
             .cloned()
             .collect();
@@ -174,10 +165,8 @@ impl Index {
         let fresh = !self.once
             && (ids.iter()).any(|id| core::check_id(id).is_ok() && !self.entries.contains_key(id));
         if fresh {
-            let at = |id: &String| {
-                let log = core::session_dir(&self.data, id).join("log");
-                fs::metadata(log).and_then(|m| m.modified()).ok()
-            };
+            let log = |id: &String| core::session_dir(&self.data, id).join("log");
+            let at = |id: &String| fs::metadata(log(id)).and_then(|m| m.modified()).ok();
             let new = |id: &String| !self.entries.contains_key(id);
             ids.sort_by_cached_key(|id| (new(id), std::cmp::Reverse(at(id))));
         }
@@ -190,6 +179,11 @@ impl Index {
         let mut known = None;
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
+            // Being removed: it goes from the list, never reset to a blank "New chat" row.
+            if !dir.join("session.json").exists() {
+                gone.push(id.clone());
+                continue;
+            }
             let meta = fs::metadata(dir.join("log")).ok();
             let len = meta.as_ref().map_or(0, |m| m.len());
             let updated = meta
@@ -204,14 +198,14 @@ impl Index {
             let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
             // Read before all else, so a change meanwhile shows in the next pass.
             let at = |p: &str| time(&dir.join(p));
-            let key: Key = (len, time(&dir), at("peers/in"), at("results"));
+            let key: Key = (len, Stamp::of(&dir), at("peers/in"), at("results"));
             if fresh && new {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
             // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
             // until their folder/log/inbox changes or the project list changes.
-            if e.rest == Some(key)
+            if e.rest.as_ref() == Some(&key)
                 && !poked.contains(id)
                 && (!full || (e.archived_settled && !projects_changed))
             {
@@ -245,9 +239,8 @@ impl Index {
                 }
                 None => (status["state"].clone(), status["reason"].clone()),
             };
-            let at = touched(&dir);
-            if at != e.marks.at {
-                e.marks = Marks::read(&dir, at);
+            if key.1 != e.marks.stamp {
+                e.marks = Marks::read(&dir, key.1.clone());
                 e.spec = None;
             }
             if key.2 != e.held.0 {
@@ -440,6 +433,10 @@ impl Index {
             let rests = at_rest(&f.fold, &live, shell_none, mark, &worker);
             e.rest = rests.then_some(key);
             e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
+            if !dir.join("session.json").exists() {
+                gone.push(id.clone());
+                continue;
+            }
             pending.insert(id.clone(), row);
             // The rest have no entry, so the next pass looks at them, at rest or not.
             if started.is_some_and(|t| t.elapsed() >= BUDGET) {

@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
  * read as that project's space (main.tsx's Shell).
  */
 
-/** No space of the user's: every space's chats, as the Library and Rust know them. */
+/** No space of the user's: every space's chats, as Rust knows them. */
 export const ALL = "all";
 const KEY = "sidebar.space";
 // JSON, as windows/ and the stored settings read it; a bare id, as an earlier build wrote, still reads.

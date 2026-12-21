@@ -34,7 +34,7 @@ declare global {
       onGuestEscape(listener: (details: { from: number }) => void): void;
       onGuestAction?(listener: (details: { from: number; action: "inspect" | "pick" }) => void): void;
       onGuestKey(listener: () => void): void;
-      /** A swipe over a tab's page so far, and at its end (main's browser/guestSwipe.ts) [D3110]. */
+      /** A swipe over a tab's page so far, 0 once it's off or back where it began, and at its end (main's browser/guestSwipe.ts) [D3110]. */
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
       onGuestShortcut(listener: (key: string) => void): void;
       answerPermission(request: number, answer: "once" | "visiting" | "never" | "dismiss"): Promise<void>;
@@ -54,8 +54,8 @@ declare global {
       /** Offscreen thumbnail capture for a lightweight HTML mockup (mockupCheck.ts). */
       checkMockup(url: string, viewport?: "desktop" | "mobile"): Promise<{ ok: boolean; blank: boolean; fatal: string[]; errors: string[]; png: string | null }>;
       auditPage(req: Record<string, unknown>): Promise<Record<string, unknown>>;
-      /** A board frame's live page, by its iframe's name (main's browser/mockupBoard.ts). */
-      mockupBoard?: import("../mockup/page").AskPage;
+      mockupBoard?: import("../mockup/page").AskPage; // A board frame's live page, by its iframe's name (main's browser/mockupBoard.ts).
+      captureRect?(rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null>;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
       onGuestSignIn(listener: (details: { from: number } & SignInSeen) => void): void;
     };

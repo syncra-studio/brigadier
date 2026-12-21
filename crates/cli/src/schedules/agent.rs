@@ -37,32 +37,40 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     }
     let takes = match verb {
         "edit" => 3,
-        "on" | "off" | "run" | "delete" => 2,
+        "add" | "on" | "off" | "run" | "delete" => 2,
         _ => return refuse("Not a schedule command. `brigadier schedule --help` shows them."),
     };
     if words.len() != takes {
         return refuse(&format!(
             "`brigadier schedule {verb}` takes {}. `brigadier schedule --help` shows how.",
-            if takes == 3 {
-                "an id and JSON"
-            } else {
-                "an id"
+            match verb {
+                "edit" => "an id and JSON",
+                "add" => "JSON",
+                _ => "an id",
             }
         ));
     }
     if crate::workers::link(data, me).is_some() {
         return refuse("Only a lead changes schedules, and only when the user asks.");
     }
-    if verb == "edit" {
-        let given: Value = match serde_json::from_str(words[2]) {
+    let mut call: Vec<String> = ["schedule"]
+        .into_iter()
+        .chain(words.iter().map(|w| w.as_str()))
+        .map(String::from)
+        .collect();
+    if verb == "edit" || verb == "add" {
+        let mut given: Value = match serde_json::from_str(words[takes - 1]) {
             Ok(v @ Value::Object(_)) => v,
             _ => {
-                return refuse(
-                    "edit's JSON must be an object, as `brigadier schedule --help` shows.",
-                );
+                return refuse(&format!(
+                    "{verb}'s JSON must be an object, as `brigadier schedule --help` shows."
+                ));
             }
         };
-        let known = ["name", "when", "limit", "decide"];
+        let known: &[&str] = match verb {
+            "add" => &["name", "when", "same", "limit", "decide"],
+            _ => &["name", "when", "limit", "decide"],
+        };
         if let Some(k) = given
             .as_object()
             .into_iter()
@@ -71,21 +79,31 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             .find(|k| !known.contains(&k.as_str()))
         {
             return refuse(&format!(
-                "`{k}` can't be changed here: name, when, limit and decide can."
+                "`{k}` isn't one {verb} takes: {}.",
+                known.join(", ")
             ));
         }
+        // What each run does is this chat's own start, kept as New schedule started it.
+        if verb == "add" {
+            let kept = (brigadier_core::load(data, me).ok())
+                .and_then(|s| serde_json::from_str::<Vec<String>>(s.opts.get("scheduling")?).ok());
+            let Some(start) = kept else {
+                return refuse("Only a chat started from New schedule adds one.");
+            };
+            given["start"] = json!(start);
+            call[2] = given.to_string();
+        }
     }
-    let call: Vec<String> = ["schedule"]
-        .into_iter()
-        .chain(words.iter().map(|w| w.as_str()))
-        .map(String::from)
-        .collect();
     match super::run(data, &call) {
         Ok(_) if verb == "delete" => json!({"ok": true, "text": format!("Deleted {}.", words[1])}),
         Ok(r) => {
-            let s: Option<Schedule> = (r["schedules"].as_array().into_iter().flatten())
-                .find(|s| s["id"] == words[1].as_str())
-                .and_then(|s| serde_json::from_value(s.clone()).ok());
+            let mut all = r["schedules"].as_array().into_iter().flatten();
+            // A new one is the list's last.
+            let s: Option<Schedule> = match verb {
+                "add" => all.last(),
+                _ => all.find(|s| s["id"] == words[1].as_str()),
+            }
+            .and_then(|s| serde_json::from_value(s.clone()).ok());
             json!({"ok": true, "text": s.map_or(String::new(), |s| line(&s, me))})
         }
         Err(e) => refuse(&e.to_string()),

@@ -1,6 +1,6 @@
 // The first-run tour [D3109]: on first landing the window wakes round the intro's mark, which then shows the user eight
-// stops, one colour each, and has them do the main things themselves: open ⌘K, make a space and swipe to it, open the
-// Library. Every step the user does also has Next, and one that can't happen is shown, not asked. The last three tell
+// stops, one colour each, and has them do the main things themselves: open ⌘K, make a space and swipe to it. Every
+// step the user does also has Next, and one that can't happen is shown, not asked. The last three tell
 // what the brigade does once work runs: their parts lit when on screen, else the line stands alone mid-window. ⌘K's
 // Take the tour and Settings › General start it again, without the opening.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -8,10 +8,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSidebar } from "../components/sidebar";
 import { CHAT, HOME, selectTab, useTabs } from "../shell/tab-store";
 import { holdShortcuts, keysOf } from "../shortcuts";
-import { openLibrary } from "../sidebar/library";
 import { spaceHere } from "../sidebar/here";
 import { draftSpace } from "../sidebar/spaces";
 import { setProfile, store, useProfile } from "./api";
+import { pauseLoopMarks } from "./mark";
 import { boxOf, hideHomeMark, homeMark, lights, type MarkAt, place, type Side, Stage, useTarget, wake } from "./tour-stage";
 
 type Beat = {
@@ -30,7 +30,6 @@ type Beat = {
 
 /** Another layer is up: the palette, a dialog, a menu or a list the user is working in (a note keeps an empty one, no menu). */
 const layerUp = () => document.querySelector("[data-slot=dialog-content], [role=menu], [role=listbox]:not(:empty)") !== null;
-const libraryOpen = () => document.querySelector("[data-slot=sidebar-wrapper][data-library-open]") !== null;
 const SIDEBAR = '[data-sidebar="sidebar"]';
 
 // The stops' colours (theme.css's data-tint): sky, sunflower, mint, rose, violet, coral, tangerine, periwinkle.
@@ -44,16 +43,13 @@ const BEATS: readonly Beat[] = [
   { stop: 2, target: ".sidebar-plus-btn", side: "right", title: "Give each kind of work a space.", line: "Press +, then New space.", done: () => draftSpace.get() !== null },
   { stop: 2, target: SIDEBAR, side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
   // The Inbox and a space are always there, so there's always one to swipe to.
-  { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's icon below it.", done: (from) => spaceHere() !== from },
-  // The whole sidebar lit, so its button takes the click and its list the swipe.
-  { stop: 3, target: SIDEBAR, side: "right", title: "Open the Library.", line: `Its button, ${keysOf("library")[0]}, or swipe right past the first space.`, when: () => !libraryOpen(), done: libraryOpen },
-  { stop: 3, target: ".library-page", side: "right", title: "The rest lives in the Library.", line: "This Mac, spaces, projects, archived chats and Settings." },
-  { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals, web pages and pull requests, as tabs." },
+  { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's dot below it.", done: (from) => spaceHere() !== from },
+  { stop: 3, target: ".sidebar-foot", side: "right", title: "Check your account limits.", line: "Click the bulb to see usage or change Keep awake. Updates appear above the dots." },
+  { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals and web pages, as tabs." },
   { stop: 5, target: '[data-slot="composer-status-slot"]', side: "below", title: "Workers take it from there.", line: "Each in its own worktree, side by side. Live work shows what every one is doing." },
   { stop: 6, side: "below", title: "A rival checks the work.", line: "Another company's agent checks risky changes before they reach you." },
   { stop: 7, side: "below", title: "The chat never has to end.", line: "When the context fills, it renews and keeps your rules, the plan and every decision." },
 ];
-const LIBRARY = 7;
 
 /** The opening film, a beat, or the ending. */
 type At = "film" | "end" | number;
@@ -107,9 +103,18 @@ export function TourHost({ home }: { home: boolean }) {
   const { box: target, ready } = useTarget(beat ? (beat.target ?? "") : undefined);
   const [mark, setMark] = useState<MarkAt>(() => ({ x: innerWidth / 2, y: innerHeight / 2, size: 112 }));
   const [moment, setMoment] = useState<"dark" | "lit" | "wake" | undefined>();
+  const [lit, setLit] = useState(false);
   const [ending, setEnding] = useState<MarkAt | null>(null);
+  const markRef = useRef(mark);
   const sidebarRef = useRef(sidebar);
   sidebarRef.current = sidebar;
+
+  // Pause Home's background mark while the tour is open so it doesn't force 120 Hz GPU re-blurring behind the veil.
+  useEffect(() => {
+    if (now === null) return;
+    pauseLoopMarks(true);
+    return () => pauseLoopMarks(false);
+  }, [now === null]);
 
   // On first landing, once: no offer, it starts by itself and is seen from then on.
   useEffect(() => {
@@ -118,12 +123,11 @@ export function TourHost({ home }: { home: boolean }) {
     at.set(reduced() ? from(0) : "film");
   }, [home, profile?.onboarded, profile?.tour_seen]);
 
-  // Each start, the sidebar shown and the Library shut, so every stop's part is there to press.
+  // Each start, the sidebar shown, so every stop's part is there to press.
   useEffect(() => {
     if (now === null) return;
-    const { open, setOpen, setLibrary } = sidebarRef.current;
+    const { open, setOpen } = sidebarRef.current;
     if (!open) setOpen(true);
-    setLibrary(false);
   }, [now === null]);
 
   // It opens on Home's own page, whatever page or tab was in front; Home's tabs can be read after it starts.
@@ -134,25 +138,15 @@ export function TourHost({ home }: { home: boolean }) {
     if (front !== CHAT) selectTab(HOME, CHAT);
   }, [now, front]);
 
-  // Leaving the Library's stop, it slides out once its light is out, so no ring sits on a moving page.
-  const leaveLibrary = () => setTimeout(() => sidebarRef.current.setLibrary(false), 220);
   const next = () => {
     const index = at.get();
     if (index === "film") return at.set(from(0));
     if (typeof index !== "number") return close();
-    const to = from(index + 1);
-    if (index === LIBRARY && to !== LIBRARY) leaveLibrary();
-    at.set(to);
-  };
-  // Skip from the Library's stop leaves the app as it was: the tour opened the Library there.
-  const skip = () => {
-    if (at.get() === LIBRARY) sidebarRef.current.setLibrary(false);
-    close();
+    at.set(from(index + 1));
   };
   const back = () => {
     const index = at.get();
     if (typeof index !== "number" || BEATS[index]!.stop === 0) return;
-    if (index === LIBRARY) leaveLibrary();
     at.set(from(BEATS.findIndex((each) => each.stop === BEATS[index]!.stop - 1)));
   };
 
@@ -162,9 +156,10 @@ export function TourHost({ home }: { home: boolean }) {
     [
       [0, () => setMoment("dark")],
       [250, () => setMoment("lit")],
-      [900, lights],
+      [900, () => (lights(), setLit(true))],
       [2000, () => ((film = wake()), setMoment("wake"))],
       [2300, () => (hideHomeMark(2000), setMark(homeAt()))],
+      [3950, () => setLit(false)],
       [4300, () => at.get() === "film" && at.set(from(0))],
     ],
     now === "film",
@@ -172,7 +167,12 @@ export function TourHost({ home }: { home: boolean }) {
   useLayoutEffect(() => {
     if (now !== "film") setMoment(undefined);
     if (now !== "end") setEnding(null);
-    if (now === null) setMark({ x: innerWidth / 2, y: innerHeight / 2, size: 112 });
+    if (now !== "film" && now !== "end") setLit(false);
+    if (now === null) {
+      const centre = { x: innerWidth / 2, y: innerHeight / 2, size: 112 };
+      markRef.current = centre;
+      setMark(centre);
+    }
     // Home first: the film's mark glides onto Home's own.
     if (now === "film") (document.activeElement as HTMLElement | null)?.blur();
   }, [now]);
@@ -181,26 +181,23 @@ export function TourHost({ home }: { home: boolean }) {
   useTimeline(
     [
       [0, () => (setEnding(homeAt()), hideHomeMark(3200))],
-      [900, lights],
+      [900, () => (lights(), setLit(true))],
       [3200, close],
     ],
     now === "end",
   );
 
-  // Each beat: the mark beside its part; Library's opens it for the user who pressed Next; one the user does, met, moves on.
+  // Each beat: the mark beside its part; one the user does, met, moves on.
   useEffect(() => {
-    if (!beat) return;
-    if (now === LIBRARY && !libraryOpen()) openLibrary(sidebarRef.current);
-    if (!beat.done) return;
+    if (!beat?.done) return;
     const begun = spaceHere();
     const watch = setInterval(() => beat.done!(begun) && next(), 150);
     return () => clearInterval(watch);
   }, [now]);
   const placed = place(target, beat?.side ?? "right");
   // The mark and the line come with the light, once the part rests; till then the mark waits where it was.
-  useLayoutEffect(() => {
-    if (beat && ready) setMark(placed.mark);
-  }, [now, ready, target?.left, target?.top, target?.width, target?.height]);
+  const shownMark = now === "film" ? mark : beat && ready ? placed.mark : markRef.current;
+  markRef.current = shownMark;
 
   // A step the user does lets the app's shortcuts through; one only shown holds them, as the film and ending do.
   const asking = Boolean(beat?.done);
@@ -213,7 +210,7 @@ export function TourHost({ home }: { home: boolean }) {
       const on = (selector: string) => event.target instanceof Element && event.target.closest(selector) !== null;
       if (layerUp() || (asking && on("input, textarea, [contenteditable=true]")) || ((event.key === "Enter" || event.key === " ") && on("[data-slot=tour] button"))) return;
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-      if (event.key === "Escape") skip();
+      if (event.key === "Escape") close();
       else if (!plain || event.repeat) return;
       else if (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ") next();
       else if (event.key === "ArrowLeft") back();
@@ -231,10 +228,10 @@ export function TourHost({ home }: { home: boolean }) {
   if (now === null) return null;
   if (now === "end") {
     const composer = document.querySelector(".home-composer")?.getBoundingClientRect();
-    const markAt = ending ?? mark;
+    const markAt = ending ?? markRef.current;
     const say = composer && markAt.home ? { left: composer.left + composer.width / 2, top: composer.bottom + 40, centre: true } : { left: innerWidth / 2, top: markAt.y + markAt.size / 2 + 24, centre: true };
     const name = profile?.name.trim();
-    return <Stage spot={null} veil={false} asking={false} mark={markAt} say={say} title={name ? `Your move, ${name}.` : "Your move."} sayKey="end" stop={null} stops={STOPS} onNext={close} onSkip={skip} />;
+    return <Stage spot={null} veil={false} asking={false} lit={lit} mark={markAt} say={say} title={name ? `Your move, ${name}.` : "Your move."} sayKey="end" stop={null} stops={STOPS} onNext={close} onSkip={close} />;
   }
   return (
     <Stage
@@ -243,7 +240,8 @@ export function TourHost({ home }: { home: boolean }) {
       veil={beat !== null}
       asking={asking}
       tint={beat ? STOPS[beat.stop]!.tint : undefined}
-      mark={mark}
+      lit={lit}
+      mark={shownMark}
       say={beat && ready ? placed.say : null}
       title={beat?.title}
       line={beat?.line}
@@ -251,7 +249,7 @@ export function TourHost({ home }: { home: boolean }) {
       stop={beat?.stop ?? null}
       stops={STOPS}
       onNext={next}
-      onSkip={skip}
+      onSkip={close}
     />
   );
 }

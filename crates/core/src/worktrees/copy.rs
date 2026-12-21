@@ -305,12 +305,17 @@ pub(super) fn share_built(
     // shortcut: a start run in a CLI with no daemon ends its copy as it exits, as a cut-short one.
     std::thread::spawn(move || {
         let _lock = lock;
-        if !dir.join("session.json").exists()
-            || crate::session::retired(&dir).is_some()
-            || dir.join(COPY_CANCEL).exists()
-        {
+        let quit = || {
+            !dir.join("session.json").exists()
+                || crate::session::retired(&dir).is_some()
+                || dir.join(COPY_CANCEL).exists()
+        };
+        // Its clone takes a place of its own, as the start that spawned it has let its go: on
+        // this thread, never twice on one. A cancel while it waits lets `copy.lock` go, as a
+        // start holding a place may be draining it.
+        let Some(_gate) = super::gate::hold_unless(quit) else {
             return;
-        }
+        };
         // An archive or delete meanwhile, under the same lock, leaves nothing made again.
         let place = |into: &mut dyn FnMut() -> io::Result<()>| {
             let _held = lock_beside(&dir)?;

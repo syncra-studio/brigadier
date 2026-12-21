@@ -3,15 +3,14 @@ import type { ComponentType, ReactNode } from "react";
 import type { AppPagePinId } from "../../../shared/pins";
 import { NavBadge } from "../components/nav";
 import { FileIcon } from "../icons/file-types";
-import { Clock, type IconProps, Plugin, PullRequestOpen } from "../icons";
-import { ClockFilled, PluginFilled, PullRequestFilled, StickyNoteFilled } from "../icons/pins";
+import { Clock, type IconProps, Plugin } from "../icons";
+import { ClockFilled, PluginFilled, StickyNoteFilled } from "../icons/pins";
 import { StickyNote } from "../icons/tab";
 import { type TabKind, TAB_KINDS } from "../shell/tab-store";
 
 // How each kind of pin looks: its outline picture, in a theme group's colour on its tile.
 
 export function pageIcon(page: AppPagePinId, className?: string): ReactNode {
-  if (page === "pulls") return <PullRequestOpen className={className} />;
   if (page === "notes") return <StickyNote className={className} />;
   if (page === "scheduled") return <Clock className={className} />;
   return <Plugin className={className} />;
@@ -19,7 +18,6 @@ export function pageIcon(page: AppPagePinId, className?: string): ReactNode {
 
 // An app page's colour: its tile's picture's (`ink`), and its chip's under a filled white one.
 export const PAGE_LOOKS: Record<AppPagePinId, { ink: string; icon: ComponentType<IconProps>; tone: string }> = {
-  pulls: { ink: "text-group-green", icon: PullRequestFilled, tone: "bg-group-green" },
   notes: { ink: "text-group-yellow", icon: StickyNoteFilled, tone: "bg-group-yellow" },
   scheduled: { ink: "text-group-teal", icon: ClockFilled, tone: "bg-group-teal" },
   extensions: { ink: "text-group-purple", icon: PluginFilled, tone: "bg-group-purple" },
@@ -33,14 +31,13 @@ export const SETTINGS_INKS: Record<string, string> = Object.fromEntries(
 /** An app page's chip, as ⌘K shows it. */
 export const PageChip = ({ page }: { page: AppPagePinId }) => <NavBadge icon={PAGE_LOOKS[page].icon} tone={PAGE_LOOKS[page].tone} />;
 
-// A tab kind's colour: Pull requests', Notes' and a bare web page's own where it is one of those, else the nearest
+// A tab kind's colour: Notes' and a bare web page's own where it is one of those, else the nearest
 // Settings or project page's (a terminal is project Setup's orange, a review Git's pink, Agents Providers' purple).
 // Some pictures (a file's, the Agents glyph) bring their own colour: this wins.
 const TAB_INKS: Record<TabKind, string> = {
   new: "text-group-grey!",
   terminal: "text-group-orange!",
   file: "text-group-blue!",
-  pr: "text-group-green!",
   review: "text-group-pink!",
   attachment: "text-group-cyan!",
   background: "text-group-brown!",
@@ -49,6 +46,7 @@ const TAB_INKS: Record<TabKind, string> = {
   browser: "text-group-grey!",
   mockup: "text-group-teal!",
   mockups: "text-group-teal!",
+  schedule: "text-group-teal!",
   workers: "text-group-purple!",
   subagents: "text-group-purple!",
 };

@@ -11,7 +11,15 @@ impl Thread {
     /// work as a subagent's does [D115, D118].
     pub(super) fn team_row(&mut self, row: Value) {
         self.break_group();
-        self.add(row);
+        // The first result continues the block that dispatched the work, even after a reply.
+        if (row["word"] == "started" || row["type"] == "messaged")
+            && let Some(o) = self.open.as_mut().or(self.ended.as_mut())
+            && !o.quiet
+        {
+            o.woken = true;
+        }
+        let at = self.add(row);
+        self.late_row(at);
     }
 
     /// A row that stays out of its turn's work fold, as the user's words do [D99].
@@ -277,13 +285,30 @@ impl Thread {
         }
         self.run_over(wid);
         self.worker_ended(ts);
-        let merge =
-            (merge.split_once('=')).map(|(m, into)| json!({"into": into, "ok": m == "merged"}));
+        let merge = json!(
+            (merge.split_once('=')).map(|(m, into)| json!({"into": into, "ok": m == "merged"}))
+        );
         let word = match how {
             "finished" => "finished",
             "stopped" => "stopped",
             _ => "failed",
         };
+        // The block's newest row on this worker says just that, nobody's message to it since: its
+        // next task's end, or one end told by both a note and an input, is no second row.
+        let turn = self.turn_id().unwrap_or_default();
+        let from = self.first_rows.get(&turn).copied();
+        let told = (from.unwrap_or(self.items.len())..self.items.len())
+            .rev()
+            .map(|at| &self.items[at])
+            .find(|r| {
+                let on = |w: &Vec<Value>| w.iter().any(|w| w == wid);
+                r["turnId"] == turn.as_str() && r["workers"].as_array().is_some_and(on)
+            });
+        if told.is_some_and(|r| {
+            r["kind"] == "team" && r["how"] == how && r["merge"] == merge && r["hidden"] != true
+        }) {
+            return;
+        }
         // How this run ended, in its place and kept as it was, whatever its worker does next: its
         // start row keeps its start [D103, D175, D328]. It is also its wake's input.
         self.team_row(

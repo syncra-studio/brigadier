@@ -5,7 +5,7 @@ import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 /** A project as Rust keeps it [D165, D171]: `trusted`: adding a project trusts it, false marks it untrusted [D85]; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
-export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; /** Taken out of the sidebar: not one of its spaces, its sessions still in the Library and All sessions. */ out_of_sidebar?: boolean; /** Its spot in the order dragged, from Rust's list. */ place?: number; /** The space it's in, and its group there closed (spaces.ts). */ space?: string; folded?: boolean; icon?: string | null; /** Its colour, picked beside its icon (Rust's projects/icon.rs), a place in the tiles; null: its name's (`hueOf`). */ colour?: number | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
+export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** That agent's model and effort a new chat here starts on; null: its last. */ default_model?: string | null; default_effort?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; /** Taken out of the sidebar: not one of its spaces, its sessions still in All sessions. */ out_of_sidebar?: boolean; /** Its spot in the order dragged, from Rust's list. */ place?: number; /** The space it's in, and its group there closed (spaces.ts). */ space?: string; folded?: boolean; icon?: string | null; /** Its colour, picked beside its icon (Rust's projects/icon.rs), a place in the tiles; null: its name's (`hueOf`). */ colour?: number | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
 /** An id made here for a project being added, so its row shows at once and settles by it [D30]. */
 export const newProjectId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** A session's row; `mark` and the facts behind it (reason, resets, sent, finished) are Rust's [D173]. */
@@ -60,6 +60,8 @@ export type Row = {
   workerNeeds?: boolean;
   /** One or more workers in its family have background processes or watches running. */
   workerBg?: boolean;
+  /** Its family's workers by how they stand, Rust's rollup. */
+  workerCounts?: { active: number; needs: number; failed: number; paused: number; unmerged: number; overlaps: number } | null;
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */
   background?: Job[];
   /** Something has run in its background: the card keeps its Background history button [D200]. */ background_ran?: boolean;
@@ -174,9 +176,9 @@ export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 /**
  * One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id;
  * `copy`, a Brigadier test copy's data folder: its app, daemon and hosts are this one job; `task`, the id the agent's CLI gave a
- * command or watch it sent to the background.
+ * command or watch it sent to the background; `under`, its agent still holds it, where the rest is what a command left behind.
  */
-export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string };
+export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string; under?: boolean };
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 /** The CLI's words that stop session `session`'s job: a `!` command by its id, else its process, a test copy with its data. */
@@ -186,8 +188,8 @@ export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 /** A long-lived service or open app (listening on a port, an open app, or a test copy), shown in the summary card. */
 export const isQuietService = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean =>
   job.pid > 0 && (Boolean(job.copy) || job.apps.length > 0 || job.ports.length > 0);
-/** Active ephemeral background work (watch/monitor, background command, or plain process without ports/apps), shown in the live work strip. */
-export const isActiveBackground = (job: Pick<Job, "pid" | "ports" | "apps" | "copy">): boolean => !isQuietService(job);
+/** What the agent or the user put in the background, shown in the live work strip; a process a command merely left behind is only in the history. */
+export const isActiveBackground = (job: Job): boolean => !isQuietService(job) && Boolean(job.under || job.task || job.command);
 
 /**
  * A session's overnight, Rust's, on its row: `asking`, on and its agent asking its last questions, the night starting
@@ -231,6 +233,17 @@ export type WorkerRow = {
   note?: string | null;
   /** Its newest call at work, while it works [D143]. */
   now?: { step: StepKind; name: string; input: string; description?: string | null } | null;
+  /** Its branch, the branch it merges into, its commits on top, and how many files its worktree has uncommitted. */
+  branch?: string | null;
+  base?: string | null;
+  commits?: number | null;
+  dirty?: number | null;
+  /** Where its merge stands in the merge queue, and why, in a line. */
+  merge?: "queued" | "merging" | "merged" | "conflict" | "waiting_lead" | null;
+  mergeNote?: string | null;
+  /** The files it changed, and those another worker changed too. */
+  files?: string[];
+  overlaps?: { file: string; workers: string[] }[];
 };
 
 /** What Rust read of a project's repository: `projects branches`. */

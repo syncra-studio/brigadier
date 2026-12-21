@@ -47,13 +47,18 @@ pub(super) fn lead(
     let kept = fs::read_to_string(&file)
         .ok()
         .filter(|b| !b.trim().is_empty());
+    // Who works beside it now, so it keeps off their files from the start.
+    let task = match (!review).then(|| beside(data, me)).flatten() {
+        Some(them) => format!("{}\n\n{them}", task.trim_end()),
+        None => task.to_string(),
+    };
     let mut reply = match kept.as_deref().filter(|_| !review) {
         Some(b) => start(&format!(
             "{}\n\nYour lead's brief for the whole task, yours a part of it:\n{}",
             task.trim_end(),
             b.trim()
         )),
-        None => start(task),
+        None => start(&task),
     };
     if let Some(t) =
         (reply["text"].as_str()).filter(|_| kept.is_none() && !review && reply["ok"] == true)
@@ -64,9 +69,10 @@ pub(super) fn lead(
     reply
 }
 
-/// How a worker lands its work: reviewed first [D385], merged into `base` in `to` with plain git
-/// [D97], changed in `folder` directly with no project (proposed, C70), or kept on its branch; a
-/// commit and merge only if it changed files [D311]. Committed work may ask for its review [D46].
+/// How a worker lands its work: reviewed first [D385], committed on its branch for Brigadier's
+/// merge queue to merge into `base` in `to` (`merge`), changed in `folder` directly with no
+/// project (proposed, C70), or kept on its branch; a commit only if it changed files [D311].
+/// Committed work may ask for its review [D46].
 pub(crate) fn land_line(
     merge: Option<(&str, &str, &str)>,
     review: bool,
@@ -81,15 +87,46 @@ pub(crate) fn land_line(
             )
         }
         (Some((to, branch, base)), _) => {
-            let (dir, b) = (sh(to), sh(branch));
             format!(
-                "If you changed files, commit them on your branch when your work is done and right, then merge it into {base}: `git -C {dir} merge --no-edit {b}`. If that conflicts, run `git -C {dir} merge --abort` at once, rebase your branch onto {base}, resolve there, then merge again; never leave {to} mid-merge, and never touch its uncommitted changes. If it can't merge, say why. If you committed nothing, don't merge. {ASK}"
+                "If you changed files, commit them on your branch {branch}, in your own folder, when your work is done and right. Never run git in your lead's folder {}, and never merge: once your work is reviewed, Brigadier merges your branch into {base} by itself, one worker at a time. If it conflicts, you're asked to rebase onto {base} in your own folder. {ASK}",
+                sh(to)
             )
         }
         (None, None) => {
             format!("If you changed files, commit them on your branch and don't merge it. {ASK}")
         }
     }
+}
+
+/// The lead `me`'s workers at work now, their branches and the files they touch, at most 8 of
+/// each: none when it has none.
+fn beside(data: &Path, me: &str) -> Option<String> {
+    let busy = super::working(data, me);
+    let lines: Vec<String> = (super::records(data, me).into_iter())
+        // A reviewer works on no branch of its own.
+        .filter(|r| r.review.is_null() && busy.contains(&r.wid))
+        .filter(|r| !super::skill::helper_of(data, me, &r.wid))
+        .take(8)
+        .map(|r| {
+            let t = super::overlap::touched(data, &r.wid).unwrap_or_default();
+            let mut files: Vec<&str> = t.files.iter().take(8).map(String::as_str).collect();
+            if t.files.len() > 8 {
+                files.push("…");
+            }
+            let on = match (t.branch.is_empty(), files.is_empty()) {
+                (true, _) => String::new(),
+                (false, true) => format!(" on {}, no files changed yet", t.branch),
+                (false, false) => format!(" on {}, changing {}", t.branch, files.join(", ")),
+            };
+            format!("- {} ({}){on}", r.title, r.wid)
+        })
+        .collect();
+    (!lines.is_empty()).then(|| {
+        format!(
+            "Working beside you now; keep off their files, or tell your lead if you can't:\n{}",
+            lines.join("\n")
+        )
+    })
 }
 
 /// The author's ask: it may add a review, never waive one [beat-competitors D46].

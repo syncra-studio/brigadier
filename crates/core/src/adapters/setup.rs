@@ -104,7 +104,7 @@ pub fn refresh() -> Login {
     command.args(["-l", "-i", "-c", &format!("printf {MARK}; /usr/bin/env -0")]);
     // And the user's JAVA_HOME, which Settings › Simulators reads before offering a JDK.
     let wanted: Vec<String> = (super::all().iter().flat_map(|a| a.keys()))
-        .chain(["JAVA_HOME".into()])
+        .chain(build::WANTED.iter().map(|s| (*s).into()))
         .collect();
     let mut login = Login {
         path: SYSTEM_PATH.into(),

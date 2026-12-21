@@ -18,24 +18,18 @@ import type { Space } from "../../../shared/spaces";
 
 /*
  * A space's look, on two popovers beside the sidebar. Its icon: an emoji, one of our icons, or an image of your own.
- * Its theme, Arc's way: light, dark or as the system is; a pad to pick any colour (every hue across, deeper downwards), the presets a page at a time
+ * Its theme, Arc's way: a pad to pick any colour (every hue across, deeper downwards), the presets a page at a time
  * (the tiles, then each mixed into black), and how strongly it tints the window. Every pick keeps text clear and calm
  * (theme.css's [data-tint]), and the window wears it as it's picked.
  */
 
-type Look = Pick<Space, "name" | "colour" | "hue" | "intensity" | "depth" | "mode">;
+type Look = Pick<Space, "name" | "colour" | "hue" | "intensity" | "depth">;
 type Tab = "emoji" | "icons" | "image";
 
 const TABS = [
   { value: "emoji", label: "Emoji" },
   { value: "icons", label: "Icons" },
   { value: "image", label: "Image" },
-] as const;
-
-const MODES = [
-  { value: "auto", label: "Auto" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
 ] as const;
 
 /** A deep preset's depth: its tile at half black. */
@@ -189,7 +183,6 @@ export function ThemePanel({ look, onLook }: { look: Look; onLook: (part: Partia
   const preset = look.hue == null ? spaceTint(look) : null;
   return (
     <div className="flex w-80 flex-col gap-3 p-3">
-      <Segmented label="Mode" value={look.mode ?? "dark"} options={MODES} fill onChange={(mode) => onLook({ mode: mode === "dark" ? null : mode })} />
       <Pad look={look} onLook={onLook} />
       <div className="flex items-center gap-0.5">
         <TooltipIconButton tooltip="Bright colours" size="icon-xs" disabled={page === 0} onClick={() => setPage(0)}>

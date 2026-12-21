@@ -1,6 +1,9 @@
 //! The resolver: a worker's model and account from its job, by quota where the user lets it
 //! [D2037, D2040, D2041, D51, D375, D387].
 
+mod next;
+pub(crate) use next::next;
+
 use super::place::{account_for, fell_back, place};
 use super::receipt::label;
 use super::rules::resolve_effort;
@@ -89,25 +92,28 @@ pub(crate) fn resolve(
     let mut own_why: Vec<(String, &str)> = vec![];
     // The switch's reviewers already tried, for the next one's why line.
     let mut tried: Vec<String> = vec![];
+    let source = if images {
+        jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
+    } else {
+        job.as_ref()
+    };
+    // A score refresh may change the defaults between attempts. Explicit edits still win.
+    let automatic =
+        source.is_some() && review.is_none() && !read(&data.join(FILE))["jobs"].is_array();
+    let order: Option<Vec<Value>> = flags("job-order")
+        .filter(|_| automatic)
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let entries = order.as_ref().or_else(|| source?["entries"].as_array());
     let list = match &model {
         Some(m) => {
             let a = agent.clone().unwrap_or(mine);
             vec![json!({"agent": a, "model": m, "effort": null})]
         }
         None => {
-            let own = match images {
-                true => {
-                    jobs::by_id(&all, jobs::IMAGES_ID).or_else(|| jobs::named(&all, jobs::IMAGES))
-                }
-                false => job.as_ref(),
-            };
-            let mut list = (own.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default();
+            let mut list = entries.cloned().unwrap_or_default();
             // A retry's next step: the entries after the one that ran [D350].
-            if let Some(ran) =
-                flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
-            {
-                let same = |e: &Value| e["agent"] == ran["agent"] && e["model"] == ran["model"];
-                list.drain(..list.iter().position(same).map_or(0, |i| i + 1));
+            if let Some(ran) = flags("job-after").and_then(|x| serde_json::from_str(&x).ok()) {
+                list = jobs::after_entries(&groups, list, &ran);
             }
             if let Some(authors) = review {
                 // Never on its author's agent [D385] nor of its company, nor of one that can't be
@@ -232,6 +238,9 @@ pub(crate) fn resolve(
         if images {
             pick.ran["images"] = true.into();
         }
+        if automatic && let Some(entries) = entries {
+            pick.ran["default_order"] = json!(entries);
+        }
         if e["same_company"] == true {
             pick.ran["same_company"] = true.into();
         } else if passed && !review.is_some_and(|by| by.iter().any(|x| x["agent"] == a)) {
@@ -347,154 +356,4 @@ pub(crate) fn resolve(
     pick.hold = json!({"job": name, "why": why, "out": jobs::and(&out), "resets": soonest,
         "use": super::hold::other(data, &groups, &t, name.as_deref(), parent, f)});
     Ok(pick)
-}
-
-/// A worker at its limit moves within its own job [D2037, D2041, D375]: another account on the same
-/// model where the user moves work to other accounts (`spreads`) [D51], else the job's next entry the user
-/// allows with an account that has room; none, and it holds for the user's call [D2028]: the hold
-/// to ask (`Err`), none with no link. Writes nothing, so the caller asks under its fence.
-pub(crate) fn next(
-    data: &Path,
-    wid: &str,
-    spec: &Spec,
-    f: &Fold,
-    cur: &str,
-) -> io::Result<Result<(crate::switching::To, Value), Option<Value>>> {
-    let Some(l) = workers::link(data, wid) else {
-        return Ok(Err(None));
-    };
-    let parent = core::load(data, &l.parent)?;
-    let pf = core::fold(&parent.dir, true)?.fold;
-    let _one = lock(data)?;
-    let groups = groups(data, Some(wid));
-    let t = table(data, &groups);
-    let rules = t["rules"].as_array().cloned().unwrap_or_default();
-    let backend = if f.backend.is_empty() {
-        &spec.backend
-    } else {
-        &f.backend
-    };
-    let now = f
-        .models
-        .get(backend)
-        .cloned()
-        .or(spec.model.clone())
-        .unwrap_or_default();
-    let all = t["jobs"].as_array().cloned().unwrap_or_default();
-    let job = l.ran["job_id"]
-        .as_str()
-        .and_then(|id| jobs::by_id(&all, id))
-        .or_else(|| (l.ran["job"].as_str()).and_then(|j| jobs::named(&all, j)));
-    let images = l.ran["images"] == true;
-    let list = match job {
-        _ if images => jobs::by_id(&all, jobs::IMAGES_ID)
-            .or_else(|| jobs::named(&all, jobs::IMAGES))
-            .and_then(|j| j["entries"].as_array().cloned())
-            .unwrap_or_default(),
-        Some(j) => j["entries"].as_array().cloned().unwrap_or_default(),
-        None => vec![],
-    };
-    let job_id = job.map(|j| str_of(j, "id").to_string());
-    let job = job.map(|j| str_of(j, "name").to_string());
-    let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
-    let at = list
-        .iter()
-        .position(|e| e["agent"] == backend.as_str() && e["model"] == now.as_str());
-    let same = json!({"agent": backend, "model": now, "effort": l.ran["effort"]});
-    let mut out = vec![str_of(&l.ran, "name").to_string()];
-    let mut by_why = vec![(out[0].clone(), FULL)];
-    let mut soonest = None::<u64>;
-    let mut tries: Vec<(Value, bool)> = vec![(same, true)];
-    tries.extend(
-        list.into_iter()
-            .skip(at.map_or(0, |i| i + 1))
-            .filter(|e| !(e["agent"] == backend.as_str() && e["model"] == now.as_str()))
-            .map(|e| (e, false)),
-    );
-    for (e, same) in tries {
-        let (a, id) = (str_of(&e, "agent"), str_of(&e, "model"));
-        let Ok(m) = allowed(data, &groups, &rules, a, id) else {
-            if !same {
-                by_why.push(unusable(data, &groups, &rules, a, id));
-            }
-            continue;
-        };
-        let Some(adapter) = adapters::get(a).filter(|_| !images || m["draws"] == true) else {
-            continue;
-        };
-        // The same model only on another account, where work on its agent spreads [D51, D182].
-        if same && !super::place::spreads(&accounts::load(data), adapter) {
-            continue;
-        }
-        let Ok((runs_at, effort_source, capped)) = resolve_effort(
-            &rules,
-            a,
-            m,
-            false,
-            false,
-            (e["effort"].as_str(), job_id.as_deref()),
-            asked_effort.as_deref(),
-            None,
-        ) else {
-            continue;
-        };
-        let base = account_for(data, &parent, &pf, a);
-        let skip: &[&str] = if same { &[cur] } else { &[] };
-        let placed = place(data, adapter, id, &base, &spec.cwd, wid, skip, true);
-        // A move onto the login its Use pick fell back to says so, as a start does (proposed).
-        let placed = placed.map(|(x, kept)| (fell_back(data, &parent, &pf, a, &x), x, kept));
-        if let Ok((Err(_), ..)) = placed {
-            let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
-            by_why.push((name.into(), NO_LOGIN));
-            continue;
-        }
-        match placed {
-            Ok((why, account, kept)) => {
-                let name = m.get("name").unwrap_or(&m["id"]).clone();
-                let note = match same {
-                    true => format!(
-                        "{} hit its limit, so it went on with another account",
-                        out[0]
-                    ),
-                    false if images => format!(
-                        "{} had no account with room, so another model that makes images ran",
-                        jobs::and(&out)
-                    ),
-                    false => format!(
-                        "{}, so the next in {} ran",
-                        jobs::reasons(&by_why),
-                        job.as_deref().unwrap_or("")
-                    ),
-                };
-                let effort = runs_at.or(m["default_effort"].as_str().map(String::from));
-                let mut ran = json!({
-                    "agent": a, "model": id, "account": account, "job": job, "job_id": job_id,
-                    "name": name, "effort": effort, "effort_source": effort_source,
-                    "asked_effort": asked_effort, "label": kept["label"], "quota": kept["quota"],
-                    "capped": capped, "note": note
-                });
-                if images {
-                    ran["images"] = true.into();
-                }
-                ran["fell_back"] = why.ok().flatten().into();
-                return Ok(Ok(((adapter, account, Some(id.into()), effort), ran)));
-            }
-            Err(r) => {
-                let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
-                if !same && out.last().is_none_or(|x| x != name) {
-                    out.push(name.into());
-                    by_why.push((name.into(), FULL));
-                }
-                soonest = r.map_or(soonest, |r| Some(soonest.map_or(r, |s| s.min(r))));
-            }
-        }
-    }
-    let why = match &job {
-        Some(j) => format!("{j}'s models are at their limit"),
-        None => format!("{} is at its limit", out[0]),
-    };
-    let resets = soonest.or(f.resets);
-    let hold = json!({"job": job, "why": why, "out": jobs::and(&out), "resets": resets,
-            "use": super::hold::other(data, &groups, &t, job.as_deref(), &parent, &pf)});
-    Ok(Err(Some(hold)))
 }

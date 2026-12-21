@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 
 import { showToast } from "../components/toast";
-import { connected, useDaemon, view } from "../daemon";
+import { connected, useDaemonStatus, view } from "../daemon";
 import { newSession } from "../home/start";
 import { warmAvatars } from "../landing/pr-parts";
 import { errorText, run, store } from "../onboarding/api";
@@ -60,7 +60,7 @@ const ownerOf = (repo: string) => repo.split("/")[0]!;
 
 /** Each daemon reads the GitHub list once it's up, and its accounts' pictures load, so the first look shows both at once [D678, D627]. */
 export function useWarmProjects(): void {
-  const pid = useDaemon().daemon?.pid;
+  const pid = useDaemonStatus().daemon?.pid;
   useEffect(() => {
     if (pid) run(["projects", "warm"]).then(lookAround, () => {});
   }, [pid]);

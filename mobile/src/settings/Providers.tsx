@@ -168,7 +168,7 @@ export function Providers({ go }: { go: Go }) {
                       <StateDot tone={agent.enabled ? tone : "off"} />
                       <Text style={[st.rowLine, { flex: 1 }]}>{summary}</Text>
                     </View>
-                    {agent.enabled && limit ? <UsageText limit={limit} suffix=" · in use" /> : null}
+                    {agent.enabled && limit ? <UsageText limit={limit} /> : null}
                   </>
                 }
               >

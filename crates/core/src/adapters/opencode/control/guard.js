@@ -9,8 +9,8 @@ const SKILL =
 // any, else its hint naming the `brigadier` command that covers it (archived-bench D39). It alone
 // reads one, so a brief that only names what it refuses passes, as on every agent.
 const BRIGADIER = __BRIGADIER__
-const check = (command, tool = "") => {
-  const r = spawnSync(BRIGADIER, ["hook", "drive"], { input: JSON.stringify({ tool_name: tool, tool_input: { command } }) })
+const check = (command, tool = "", input = {}, cwd) => {
+  const r = spawnSync(BRIGADIER, ["hook", "drive"], { input: JSON.stringify({ tool_name: tool, tool_input: { ...input, command }, cwd }) })
   if (r.status === 0) {
     try { return { hint: JSON.parse(String(r.stdout)).hookSpecificOutput.additionalContext } } catch { return {} }
   }
@@ -31,9 +31,13 @@ export default {
       // An MCP tool (`<server>_<tool>`) that boots, opens or ends a device outside Brigadier.
       const device = /sim|emulator|avd/i.test(e.tool) && check("", e.tool).why
       if (device) throw new Error(device)
+      // A file a worker's tool changes in a worktree not its own: an MCP server's tool too.
+      const file = /edit|write|patch|replace|create|delete|move/i.test(e.tool) && check("", e.tool, e.input).why
+      if (file) throw new Error(file)
     })
     await ctx.shell.hook("create.before", (e) => {
-      const { why, hint } = check(e.command)
+      // Where it runs: its `workdir`, else the session's folder.
+      const { why, hint } = check(e.command, "", {}, e.cwd)
       if (why) e.command = `${say(why)}; exit 2`
       // After the command, so the level's rules still match its start, and with its exit status.
       else if (hint) e.command = `${e.command}\n__b=$?; ${say(hint)}; (exit $__b)`

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
@@ -21,7 +21,7 @@ import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { activeSpace } from "../sidebar/active";
 import { daemonRun } from "../session/composer";
-import { type Draft, EMPTY_DRAFT } from "../components/composer/draft";
+import type { Draft } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
@@ -30,14 +30,11 @@ import { pickedOn, startChoice } from "../../../shared/session/start";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
-import { scheduleDraft } from "../scheduled/chip";
 import { useRepo } from "./branch";
-import { type HomeProps, HomeView, InBar } from "./view";
+import { type HomeProps, HomeView } from "./view";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { HOME_WORDS } from "../../../shared/words";
 import { dropWarm, warmFor } from "./warm";
-import { prName } from "../pull-requests/route";
-import { useReviewProject } from "../pull-requests/review";
 
 /** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
 type LevelGroup = ModelGroup & { levels: PermissionLevel[]; level: PermissionLevel | null; held: boolean };
@@ -49,12 +46,15 @@ export type OwnDraft = {
   key: string;
   words?: Draft;
   onWords: (words: Draft) => void;
-  onStart: (args: string[]) => void;
+  /** Its start's arguments; `chat` starts it as a real chat instead, with these `--opt`s (New schedule's). */
+  onStart: (args: string[], chat: (opts: string[]) => void) => void;
   /** Why its send is held, as the composer holds Home's. */
   held?: string;
   /** The rest of the form, under its composer, with what the draft holds to pick from. */
   below: NonNullable<HomeProps["below"]>;
-  submit: { current: (() => void) | null };
+  submit?: { current: (() => void) | null };
+  /** The whole composer as on New chat, its Send, place, level and model too; else the form draws those as rows. */
+  full?: boolean;
 };
 
 /** What a row tells of the model its session last ran on (1q's fold). */
@@ -65,14 +65,13 @@ type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | 
  * Home's draft on Rust's data [D161], a project's or Chats'. The model: the project's own, else the last picked there (Rust's), else the project's last
  * session's, else the first an agent offers there, one on this computer first; only a model the list still has counts [D129].
  */
-export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its own whatever the bar does to the shared draft. */ review?: string; own?: OwnDraft }) {
+export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const daemon = useOnline();
   const rows = useRows();
   const savedProjects = useDaemonProjects();
   const projects = useProjects()?.filter((each) => !each.pending);
   const shared = useHomeDraft();
-  // The review only from its own prop: Home stays mounted under a PR's sheet and must not take the review's look [D162].
-  const draft = mine ? mine.draft : { ...shared, review };
+  const draft = mine ? mine.draft : shared;
   const set = mine?.set ?? setHomeDraft;
   const { agents: accounts, switchAgents, switchAccounts } = useAccounts();
   const allowAccountSwitch = switchAccounts !== false || switchAgents === true;
@@ -86,10 +85,8 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
       .filter((entry) => entry.model && !entry.fork && !rows?.some((row) => row.id === entry.id))
       .map((entry) => ({ project: entry.project, sent: entry.sent ?? Date.now(), backend: entry.model!.provider, model: entry.model!.model, effort: entry.model!.effort })),
   ];
-  // A PR's review chat is in the project of its repository when there's one, else in none, the agent reading it through gh [D162 D198].
   const home = useHomeProject();
-  const reviewIn = useReviewProject(draft.review);
-  const project = mine || draft.review ? (projects?.find((each) => each.id === (mine ? draft.project : reviewIn)) ?? null) : home;
+  const project = mine ? (projects?.find((each) => each.id === draft.project) ?? null) : home;
 
   const [listed, setListed] = useState<{ key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] } | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -98,8 +95,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const id = project?.id;
   // A folder of repos has no placement: each chat works in its own folder and claims copies there [D494].
   const once = draft.once?.project === project?.id ? draft.once : undefined;
-  // A review reads the local checkout, or a worktree from it while a session holds it.
-  const held = (place: string) => rows?.some((row) => row.project === place && row.local && !row.archived);
   const read = useRepo(id, Boolean(daemon));
   // A schedule's runs start from the repository's default branch, not the one checked out as it's made.
   const repo = mine && read.info?.default ? { ...read, info: { ...read.info, current: read.info.default } } : read;
@@ -107,7 +102,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const saved = savedWorkIn(project, repo.info?.worktrees);
   const waiting = !once && id !== undefined && draft.existing === id;
   const scratch = id !== undefined && draft.scratch === id;
-  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : mine || project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
+  const workIn = mine || project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
@@ -117,7 +112,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const base = known(spot?.base, repo.info && [...repo.info.branches, ...(repo.info.upstreams ?? [])], (each) => each === spot?.base);
   // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
   const [carry, setCarry] = useState(false);
-  const carryShown = workIn === "worktree" && !draft.review && !mine && carries(repo.info, base);
+  const carryShown = workIn === "worktree" && !mine && carries(repo.info, base);
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
   const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
   /** A place picked here is the project's own from now on, shown at once [D30]. */
@@ -204,7 +199,6 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
     groups, freshOf, pinned, saved: savedPick, project: project ?? undefined, last: last as Ran | undefined, available: availableProvider, sameLogin: normAccount,
     accountFor: (provider) => draft.accounts?.[provider] ?? accountFor(provider),
   });
-  const inBar = useContext(InBar);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);
   const provider = model?.provider ?? preferred;
@@ -266,17 +260,12 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
   const other = agent?.level && !levels.includes(agent.level) ? levels[0] : undefined;
   const pick = !agent || agent.held ? undefined : levels.includes(draft.level!) ? draft.level : other;
   const level = pick ?? agent?.level ?? undefined;
-  const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review, carry: carryShown && carry, scratch };
-  // Home's Schedule saves what New schedule does, a branch: the one picked here or the picked worktree's, else the default.
-  const onBranch = workIn === "existing" ? repo.info?.worktrees.find((each) => each.path === worktree)?.branch : workIn === "worktree" ? base : null;
-  const from = onBranch ?? repo.info?.default ?? repo.info?.current ?? null;
+  const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, carry: carryShown && carry, scratch };
 
   return (
     <>
       <HomeView
-        review={draft.review && prName(draft.review)}
-        // Its project is looked up first: until then it can't start.
-        projects={draft.review && reviewIn === undefined ? undefined : projects}
+        projects={projects}
         project={project}
         // What's in the other draft is Rust's to say.
         onProject={(id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
@@ -285,7 +274,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         onAddProject={(path) => openAddProject(path, activeSpace())}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined}
-        onWorkIn={(next) => saveWorkIn(next)}
+        onWorkIn={(next) => (mine ? next !== "worktree" && void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn(next))}
         repo={repo}
         base={base}
         onBase={(branch) => id && set({ spot: { project: id, base: branch }, once: undefined, scratch: undefined })}
@@ -295,7 +284,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         onCarry={carryShown ? setCarry : undefined}
         worktree={worktree}
         worktreeName={once?.name}
-        onWorktree={(path) => saveWorkIn("existing", path)}
+        onWorktree={(path) => (mine ? void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn("existing", path))}
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
@@ -306,7 +295,7 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         sendHeld={mine?.held ?? lastSaid.current}
         accountWarning={freshOf(provider) ? accountBlocked : undefined}
         onSetUp={setSetUp}
-        level={agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine && SCHEDULE_WORDS.permissions} />}
+        level={agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine && !mine.full ? SCHEDULE_WORDS.permissions : undefined} />}
         asks={level === "ask"}
         overnight={draft.overnight === true}
         onOvernight={mine ? undefined : (overnight) => setHomeDraft({ overnight })}
@@ -318,19 +307,17 @@ export function HomeDraft({ review, own: mine }: { /** A PR's review chat, its o
         onDraft={mine ? mine.onWords : (text) => {
           keepDraft(daemonRun, key, text);
           // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
-          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, chosen);
+          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, chosen);
         }}
         loadDraft={mine ? undefined : () => loadDraft(daemonRun, key)}
         focus={draft.focus}
-        onSend={(text, parts) => model && !accountBlocked && (mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)) : start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen))}
-        // Home's own draft as a schedule: it empties as a send does, and nothing starts now.
-        onSchedule={mine || draft.review || inBar ? undefined : (text, parts, { when, limit, decide, scratch }, done) => model && !accountBlocked && scheduleDraft({ name: "", when, limit, decide, start: startArgs(id ?? null, { workIn: "worktree", base: from, worktree: null, scratch }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen) }, () => {
-          keepDraft(daemonRun, key, EMPTY_DRAFT);
-          setHomeDraft({ overnight: undefined });
-          done();
-        })}
-        scheduleFrom={project ? from : null}
+        onSend={(text, parts) => {
+          if (!model || accountBlocked) return;
+          const go = (own?: string[]) => start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen, own);
+          return mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen), go) : go();
+        }}
         submit={mine?.submit}
+        full={mine?.full}
         below={mine?.below}
       />
       <SetUpAgentDialog

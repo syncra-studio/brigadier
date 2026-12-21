@@ -23,7 +23,13 @@ const newest = (id: string, source: Source) => {
 
 /** The session's turn as its thread shows it (app/shared/session/turn.ts), its thread followed. */
 export function useTurn(id: string, row: ComposerRow | undefined, source: Source, sending: boolean) {
-  return turnState(useSyncExternalStore(source.subscribe, () => newest(id, source)), row, sending);
+  // Compact primitive snapshot so heardAt updates on streaming tokens never re-render SessionComposer.
+  const snap = useSyncExternalStore(source.subscribe, () => {
+    const turn = newest(id, source);
+    return turn ? `${turn.status}\0${turn.held ? 1 : 0}\0${turn.stopping ? 1 : 0}` : "";
+  });
+  const [status, held, stopping] = snap ? snap.split("\0") : [];
+  return turnState(snap ? ({ status, held: held === "1", stopping: stopping === "1" } as Parameters<typeof turnState>[0]) : undefined, row, sending);
 }
 
 /**

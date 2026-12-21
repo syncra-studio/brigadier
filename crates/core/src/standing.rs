@@ -35,6 +35,8 @@ pub struct Told {
     pub mockups: bool,
     /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
     pub drive: Option<String>,
+    /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
+    pub job: Option<(String, String)>,
 }
 
 /// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
@@ -58,6 +60,13 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
             "{repos}This chat runs on the user's schedule {id}: `brigadier schedule` shows its name and timing. Change it only when they ask (`brigadier schedule --help`).\n\n"
         ),
         None => repos,
+    };
+    // New schedule's chat: its agent sets the schedule up with the user.
+    let repos = match spec.opts.contains_key("scheduling") {
+        true => format!(
+            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with `brigadier a2ui form` or your question tool. Then do the task once now, so the user sees a real result. Then show a card with its name and timing and a Schedule button (`brigadier a2ui show`). When they press it, save it with `brigadier schedule add` (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort.\n\n"
+        ),
+        false => repos,
     };
     let own = if spec.naked { WORKER } else { LEAD };
     let list = (HELP.lines())
@@ -101,8 +110,14 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     } else {
         String::new()
     };
+    let job_notes = match (&spec.told.job, spec.naked) {
+        (Some((name, text)), true) if !text.trim().is_empty() => {
+            format!("\n\nJob instructions ({name}):\n{}", text.trim())
+        }
+        _ => String::new(),
+    };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{widgets}\n\n{own}"
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{widgets}{job_notes}\n\n{own}"
     )
 }
 

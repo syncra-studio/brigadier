@@ -9,13 +9,13 @@ import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
-import { ask, showStop, useDaemonStatus, useRow, view } from "../daemon";
+import { ask, showStop, useDaemonStatus, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
-import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
+import { answerWith, answeringSource, SessionApprovals, SessionQuestions, useDecisions } from "./decisions";
 import { SessionLevel } from "./level";
 import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
@@ -57,11 +57,12 @@ let hadKeyboard = false;
  * queued message. Rust keeps the queue and sends it in order; Stop (■, Esc Esc) pauses it until Resume [D159]. `!`
  * first makes it a command, which waits its turn in the queue and runs at once between turns [D316].
  */
-export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringSource, placeholder = COMPOSER_WORDS.placeholder, worker = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean }) {
+export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringSource, placeholder = COMPOSER_WORDS.placeholder, worker = false, isolated = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean; /** Thread composer on an opaque ground: isolates its glass strips from the thread tail above. */ isolated?: boolean }) {
   const field = useRef<ComposerFieldHandle>(null);
   const model = useSessionModel(id, row, offline, worker);
   // An approval takes the composer's place [D199, D317].
-  const approval = useApprovalWaiting(id, source);
+  const waiting = useDecisions(id, source);
+  const approval = waiting.approvals.length > 0;
   const [initial] = useState(() => draftOf(id));
   const [empty, setEmpty] = useState(() => blank(initial?.parts ?? []));
   const [shell, setShell] = useState(() => !worker && isShell(initial?.parts ?? []));
@@ -82,7 +83,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [to, setTo] = useState<string | null>(() => pulledRef(id).current?.to ?? null);
   const [toSending, setToSending] = useState(false);
   const { daemon } = useDaemonStatus();
-  const toRow = useRow(to ?? undefined);
+  const toRow = useSteadyRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
   const onBoard = useSession() === id && !worker;
   const boardTool = useViewOf(id, (view) => (onBoard ? view.tool : null));
@@ -377,17 +378,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const commentHint = boardTool === "comment" ? "Click a frame to leave a comment" : undefined;
 
   return (
-    <SharedComposer
-      rail={
+    <SharedComposer isolated={isolated} rail={
         <>
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue {...card} canEdit={empty} onEdit={edit} />
-          <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
+          <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
-      above={<SessionApprovals id={id} run={run} source={source} />}
+      above={<SessionApprovals id={id} run={run} waiting={waiting} />}
       // Kept while an approval has its place, so the draft and its caret stay.
       hidden={approval}
       shell={shell && !toWorker}

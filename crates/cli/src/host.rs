@@ -1,20 +1,11 @@
-//! `brigadier host <id> view|list|files|search|project`: a session's PRs through its git host [D1030]. `view <n>`
-//! reads PR n whole, `view <n> kept` answers its last read at once [D207]; `list` reads all the
-//! session's PRs now (Check again); `files <n>` is its Files changed, `files <n> kept` the last
-//! read [D231]; `search <query>...` is the tab's other views, GitHub's search of the repository's
-//! PRs, every query in one read, `--kept` their last reads [D258], `--after <next>` one query's next
-//! page [D613], `--as <login>` on `@` as that gh account alone, and `@ scopes` the page's Project and Account
-//! menus [D243]; `runs <query>... [--kept]`,
-//! `run <id> [kept]`, `job-log <job>` and `rerun <id> <all|failed>` are the Actions tab [D264];
-//! `sides <n> <path>` is a file's two sides whole [D262]; `project <owner/name>` is the project
-//! whose repository that is, or null, for a PR's review chat [D198].
-//! `<id>` may be `@`, the Code Review page, with no session or project: its PRs are named
-//! `host/owner/name#n` and its search has no repository scope [D159]. The PR page's writes and the
-//! reads behind them (`users`, `stack`, `generated`) take that name only [D161, D164–D166], a
-//! session's going as its project's account, with no checkout, as its reads of one named so; a
-//! session's `create`, `attach`/`detach` and `compare` are its branch row's [D168, D169].
-//! `watch` and `update-branch` are in `host/watch.rs`.
+//! `brigadier host <id> view|list|files|search|project|account`: a session's PRs through its git
+//! host [D1030]. `search` and `@ scopes` feed the live folders and phone app; `runs`, `run`,
+//! `job-log` and `rerun` are the Actions tab [D264]; `project <owner/name>` finds a repository's
+//! project [D198]; `account <url>` reports the host name and connected login for a PR page.
+//! `create`, `attach`/`detach` and `compare` are the branch row's [D168, D169]; `watch` and
+//! `update-branch` are in `host/watch.rs`.
 
+pub(crate) mod link;
 mod watch;
 
 use super::arg;
@@ -73,6 +64,9 @@ fn pr_run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     if arg(args, 2)? == "project" {
         return Ok(json!({"ok": true, "project": host::project_of(data, arg(args, 3)?)}));
+    }
+    if arg(args, 2)? == "account" {
+        return Ok(link::account(data, id, arg(args, 3)?, &args[4..]));
     }
     if let Some(done) = actions(data, id, args)? {
         return Ok(done);

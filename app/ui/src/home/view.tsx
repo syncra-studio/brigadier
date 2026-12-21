@@ -22,20 +22,18 @@ import { payload, useComposerFiles } from "../session/files";
 import { VoiceInput } from "../session/voice";
 import { type RepoState } from "./branch";
 import { type DraftProject, type WorkIn } from "./pills";
+import { QuickButtons } from "./quick-buttons";
 import { WherePicker } from "./where";
 import { OVERNIGHT } from "../sessions/overnight";
-import { OvernightMoon, OvernightPill } from "../sessions/overnight-parts";
+import { OvernightMoon } from "../sessions/overnight-parts";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 import { HOME_WORDS } from "../../../shared/words";
-import { ScheduleChip, type Timing } from "../scheduled/chip";
 
 /** Inside ⌘T's New chat bar: the composer alone, `end` before its buttons. */
 export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 
 export type HomeProps = {
-  /** A PR's review chat not started yet: its composer alone, in the floating review chat [D162 D237]. */
-  review?: string;
   /** undefined while the projects load. */
   projects: readonly DraftProject[] | undefined;
   project: DraftProject | null;
@@ -98,12 +96,10 @@ export type HomeProps = {
   onSend: (text: string, parts?: string) => void;
   /** Changed to put the cursor back in the field (⌘N on Home). */
   focus?: number;
-  /** Home's Schedule beside the moon: the draft as a schedule, `done` once it's made, which empties the field. */
-  onSchedule?: (text: string, parts: string | undefined, timing: Timing, done: () => void) => void;
-  /** The branch a schedule's runs start from, which its popover says. */
-  scheduleFrom?: string | null;
   /** A draft of its own in a form (New schedule): the composer alone, no Send; the form's button calls this. */
   submit?: { current: (() => void) | null };
+  /** That form's composer whole, with its Send and the line under it. */
+  full?: boolean;
   /** The rest of that form, under the composer: it draws where the runs work, the model and the level as rows of its own. */
   below?: (draft: FormDraft) => ReactNode;
 };
@@ -171,7 +167,7 @@ export function HomeView(props: HomeProps) {
           return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
         }),
   );
-  const send = (parts: Draft["parts"], when?: Timing) => {
+  const send = (parts: Draft["parts"]) => {
     const tiles = files.tiles();
     if (isEmpty({ parts, attachmentIds: tiles })) return;
     // Said in a toast: text under the composer would move it [D388].
@@ -179,8 +175,7 @@ export function HomeView(props: HomeProps) {
     if (waits) return void showToast(waits);
     setRefused(null);
     // Emptied as it goes: the commander's bar stays up a moment, and its tiles leaving would save its words back.
-    if (!when) return void (props.onSend(plainText(parts).trim(), payload(parts, tiles)), props.submit || (field.current?.set([]), setEmpty(true)), files.sent());
-    props.onSchedule?.(plainText(parts).trim(), payload(parts, tiles), when, () => (field.current?.set([]), setEmpty(true), files.sent()));
+    props.onSend(plainText(parts).trim(), payload(parts, tiles)), props.submit || (field.current?.set([]), setEmpty(true)), files.sent();
   };
   useEffect(() => void (props.submit && (props.submit.current = () => send(field.current?.parts() ?? []))));
   // In the bar, a frame on: the dialog puts focus back on itself as the search field leaves.
@@ -221,13 +216,11 @@ export function HomeView(props: HomeProps) {
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
     <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
-      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
+      <WherePicker place={bar ? "bar" : props.full ? "schedule" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} worktreeName={props.worktreeName} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
     </div>
   );
-  // Home's and the bar's: one slim field, the moon in it, where and how under it. A review chat keeps the full card.
-  const slim = !props.review;
-  const night = level && props.onOvernight && (slim ? <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} /> : <OvernightPill on={props.overnight === true} onChange={props.onOvernight} />);
-  const chip = props.onSchedule && <ScheduleChip enabled={!empty} from={props.scheduleFrom} onSchedule={(timing) => send(field.current?.parts() ?? [], timing)} />;
+  // Home's and the bar's: one slim field, the moon in it, where and how under it.
+  const night = level && props.onOvernight && <OvernightMoon on={props.overnight === true} onChange={props.onOvernight} />;
   const modelPill = pickerModel && (
     <span className="flex min-w-0 items-center">
       <ModelPill groups={props.groups ?? []} value={pickerModel} onChange={props.onModel} onSetUp={props.onSetUp} asksSwitch={false} disabled={modelDisabled} asked={chooseAsked} usageFor={props.usageFor} />
@@ -311,10 +304,8 @@ export function HomeView(props: HomeProps) {
       onDrop={files.onDrop}
       tiles={files.tilesRow}
       plus={extras.plus}
-      level={slim ? undefined : <>{level}{night}</>}
-      status={slim ? <>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{chip}{(night || chip) && <PillDivider />}</> : undefined}
-      model={slim ? undefined : modelPill}
-      line={slim && !props.submit && (
+      status={<>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{night && <PillDivider />}</>}
+      line={(!props.submit || props.full) && (
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
           {where}
           {level}
@@ -322,13 +313,13 @@ export function HomeView(props: HomeProps) {
           {modelPill}
         </div>
       )}
-      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={!props.submit && sendOff === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
-      send={!props.submit && <SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={sendOff} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
+      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(!props.submit || props.full) && sendOff === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
+      send={(!props.submit || props.full) && <SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={sendOff} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
       <ComposerField
         ref={field}
         initial={props.initial}
-        placeholder={props.review ? "Ask about this pull request" : props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
+        placeholder={props.overnight ? "What should be done by morning?" : bar ? (project ? `${HOME_WORDS.buildIn} ${project.name}?` : HOME_WORDS.build) : COMPOSER_WORDS.placeholder}
         autoFocus
         attachments={files.attachments}
         onAttach={files.attach}
@@ -346,8 +337,7 @@ export function HomeView(props: HomeProps) {
       />
     </SharedComposer>
   );
-  // A review chat's draft is the floating review chat's composer alone, its header saying whose PR [D237].
-  if (props.review || bar) return composer;
+  if (bar) return composer;
   if (props.below)
     return (
       <>
@@ -366,6 +356,7 @@ export function HomeView(props: HomeProps) {
           {HOME_WORDS.greeting(new Date().getHours())}
         </h1>
         <div className="home-composer -mb-3 w-full">{composer}</div>
+        <QuickButtons />
       </div>
     </div>
   );

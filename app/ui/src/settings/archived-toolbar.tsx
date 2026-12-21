@@ -1,4 +1,4 @@
-import { type ReactElement, useRef } from "react";
+import { useRef } from "react";
 
 import { Button } from "../components/button";
 import {
@@ -20,8 +20,7 @@ export type ArchivedFilter = {
   kind: "all" | "session" | "chat";
   /** "all", "chats" or a project's id. */
   project: string;
-  /** "archived" is the Library's, whose rows show when they were archived; it puts them in that order itself. */
-  order: "archived" | "updated" | "created" | "alphabetical";
+  order: "updated" | "created" | "alphabetical";
 };
 
 const KIND_CHOICES = [
@@ -31,7 +30,6 @@ const KIND_CHOICES = [
 ] as const;
 
 const ORDER_CHOICES = [
-  { value: "archived", label: "Archived" },
   { value: "updated", label: "Updated" },
   { value: "created", label: "Created" },
   { value: "alphabetical", label: "Alphabetical" },
@@ -78,18 +76,18 @@ export function SearchField({ label, value, onChange }: { label: string; value: 
 
 const check = <Check className="size-icon-md" />;
 
-/** Which kind shows (all, sessions, chats) and in what order. The Library opens it from its own `button`, and can order by when each was archived. */
-export function KindMenu({ filter, onChange, button }: { filter: ArchivedFilter; onChange: (next: Partial<ArchivedFilter>) => void; button?: ReactElement }) {
+/** Which kind shows (all, sessions, chats) and in what order. */
+export function KindMenu({ filter, onChange }: { filter: ArchivedFilter; onChange: (next: Partial<ArchivedFilter>) => void }) {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         render={
-          button ?? <SelectTrigger label="Filter archived chats" icon={<Filter aria-hidden className="size-icon-sm shrink-0" />} className="w-40">
+          <SelectTrigger label="Filter archived chats" icon={<Filter aria-hidden className="size-icon-sm shrink-0" />} className="w-40">
             {KIND_CHOICES.find((choice) => choice.value === filter.kind)?.label}
           </SelectTrigger>
         }
       />
-      <DropdownMenuContent align="end" className={button ? undefined : "w-anchor"}>
+      <DropdownMenuContent align="end" className="w-anchor">
         <DropdownMenuLabel>Type</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={filter.kind} onValueChange={(kind) => onChange({ kind })}>
           {KIND_CHOICES.map((choice) => (
@@ -101,7 +99,7 @@ export function KindMenu({ filter, onChange, button }: { filter: ArchivedFilter;
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Sort by</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={filter.order} onValueChange={(order) => onChange({ order })}>
-          {ORDER_CHOICES.filter((choice) => button || choice.value !== "archived").map((choice) => (
+          {ORDER_CHOICES.map((choice) => (
             <DropdownMenuRadioItem key={choice.value} value={choice.value} indicator={check}>
               {choice.label}
             </DropdownMenuRadioItem>
@@ -127,10 +125,10 @@ export function ProjectMenu({ value, choices, onChange }: { value: string; choic
 }
 
 /** "…": Delete all (of what shows). */
-export function MoreMenu({ count, narrowed, onDeleteAll, button }: { count: number; narrowed: boolean; onDeleteAll: () => void; button?: ReactElement }) {
+export function MoreMenu({ count, narrowed, onDeleteAll }: { count: number; narrowed: boolean; onDeleteAll: () => void }) {
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={button ?? <Button variant="ghost" size="icon-sm" aria-label="More" className="text-quiet-foreground" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="More" className="text-quiet-foreground" />}>
         <DotsHorizontal />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

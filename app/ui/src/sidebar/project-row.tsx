@@ -11,7 +11,6 @@ import { errorText, run, store } from "../onboarding/api";
 import { openProject } from "../projects/store";
 import { pinProject, setProject, type Project } from "../projects/projects";
 import { openRemoveProject } from "../projects/remove";
-import { PinMenuItem } from "./pin-menu";
 import { MoveToSpaceItems } from "./space-menu";
 import { archiveRows } from "../sessions/archive";
 import type { SessionRow } from "./words";
@@ -19,8 +18,6 @@ import { fileManager } from "../../../shared/files";
 
 /** The project a rename asks about. */
 const asking = store<{ project: Project } | null>(null);
-/** Opens the rename box for a project, as its menu's Rename does. */
-export const askProjectRename = (project: Project) => asking.set({ project });
 
 /** A project's actions, in this order [D29 D30]. */
 export function ProjectMenuItems({ project, chats }: { project: Project; chats: SessionRow[] }) {
@@ -36,7 +33,6 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         {project.pinned ? <Unpin /> : <Pin />}
         {project.pinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
-      <PinMenuItem place={{ kind: "project", project: project.id, label: project.name }} />
       <DropdownMenuItem onClick={() => asking.set({ project })}>
         <Pencil />
         Rename

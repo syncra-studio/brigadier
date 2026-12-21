@@ -120,6 +120,13 @@
   --color-fill-subtle: rgb(255 255 255 / 5.2%);
   --color-fill: rgb(255 255 255 / 7.8%);
   --color-fill-hover: rgb(255 255 255 / 12%);
+  /* The sidebar's favorites and rows, white washes (owner's OK): a tile and hovered; a row hovered, and selected with its
+     top line. */
+  --color-sidebar-tile: rgb(255 255 255 / 7.5%);
+  --color-sidebar-tile-hover: rgb(255 255 255 / 11%);
+  --color-sidebar-row-hover: rgb(255 255 255 / 13.5%);
+  --color-sidebar-row-on: rgb(255 255 255 / 15.5%);
+  --color-sidebar-row-on-line: rgb(255 255 255 / 28%);
   /* The old feedback note's field. */
   --color-feedback-field: color-mix(in oklab, var(--color-muted) 60%, transparent);
   /* Ghost active; a toolbar's and the strip's idle icons. */
@@ -467,15 +474,12 @@
   --spacing-sidebar-min: 20rem;
   --spacing-sidebar-max: 29.25rem;
   --spacing-sidebar-thread-min: 20rem;
-  /* The left sidebar: 252 wide with its 10 from the window and the card (oRRjI); dragged between 184 and 520 (its column
-     164 to 500), folding under 102, and held at its default within 14 of it (sidebar/motion.ts) [lead's Arc numbers]. */
+  /* The left sidebar starts at its minimum of 252, grows to 520 and folds below 102. */
   --spacing-left-sidebar: 15.75rem;
-  --spacing-left-sidebar-min: 11.5rem;
   --spacing-left-sidebar-max: 32.5rem;
   --spacing-left-sidebar-fold: 6.375rem;
   --spacing-left-sidebar-snap: 0.875rem;
   /* The strip, the folded sidebar: a 52 rail of 36 buttons 8 in [D11 D226]. */
-  --spacing-rail: 3.25rem;
   /* The panel's grab area, over the gap and its card's edge. */
   --spacing-resize-handle: 1rem;
   /* A window narrower than this folds the sidebar by itself. */
@@ -582,6 +586,8 @@
   --shadow-tooltip: 0 8px 18px oklch(0 0 0 / 25%);
   --shadow-find: 0 0 0 0.5px oklch(1 0 0 / 8.2%), 0 8px 16px -4px oklch(0 0 0 / 12%);
   --shadow-thumb: 0 1px 2px oklch(0 0 0 / 20%);
+  /* A favorite or row held in a drag (owner's OK). */
+  --shadow-sidebar-held: 0 8px 20px rgb(0 0 0 / 35%);
   /* A mockup's floating note box and a pin's white ring (the old app's). */
   --shadow-mockup-control: 0 0 0 1px oklch(1 0 0 / 6%), 0 4px 16px oklch(0 0 0 / 20%);
   --shadow-mockup-pin: 0 0 0 1px oklch(1 0 0);
@@ -594,14 +600,12 @@
   --ease-enter: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
-  /* One sweep in the first second of every four, in 48 steps; at rest the band is past the end. */
-  --animate-shimmer: shimmer 4s 600ms infinite;
+  /* One sweep in the first second of every four, triggered by daemon-hooks so Blink doesn't tick at 120Hz during the 3s rest. */
+  --animate-shimmer: shimmer 1s steps(30, end) 1 both;
   @keyframes shimmer {
     0% {
       background-position: -100% 0;
-      animation-timing-function: steps(48, end);
     }
-    25%,
     100% {
       background-position: 250% 0;
     }
@@ -713,20 +717,25 @@
       transform: translate(calc(var(--spacing) * -2), var(--spacing)) scale(0.92);
     }
   }
-  /* The jump button's three dots while a reply streams: each rises in turn. */
-  --animate-wave-dot: wave-dot 1s ease-in-out infinite;
+  /* The jump button's three dots while a reply streams: each rises in turn, stepped at ~30fps to avoid 120fps window swaps. */
+  --animate-wave-dot: wave-dot 1s linear infinite;
   @keyframes wave-dot {
     0%,
-    10%,
-    70%,
-    100% {
+    10% {
       transform: translateY(0);
+      animation-timing-function: steps(5, end);
     }
     25% {
       transform: translateY(1.2px);
+      animation-timing-function: steps(9, end);
     }
     55% {
-      transform: translateY(calc(var(--spacing) * -0.5));
+      transform: translateY(-0.125rem);
+      animation-timing-function: steps(5, end);
+    }
+    70%,
+    100% {
+      transform: translateY(0);
     }
   }
   --animate-spin: spin 1s linear infinite;
@@ -762,127 +771,6 @@
 
 :root {
   color-scheme: dark;
-}
-
-/* Light (the owner's light mockups: plain light, a space's colour a pale wash over it through frame-ground and
-   space-tint). The space's look sets data-scheme on the window's ground; the tokens are set again on the root, so
-   the ones mixed from them and everything portaled out of the ground follow. */
-:root:has(.frame-ground[data-scheme="light"]) {
-  color-scheme: light;
-  --color-background: #ffffff;
-  --color-card: #ffffff;
-  --color-ground: #ececee;
-  --color-ground-graphite: #d9d9de;
-  --color-tab-strip: rgb(0 0 0 / 5%);
-  --color-popover: #ffffff;
-  --color-popover-edge: rgb(0 0 0 / 10%);
-  --color-summary-edge: #e3e3e6;
-  --color-control: rgb(0 0 0 / 4.5%);
-  --color-glass-stroke: rgb(0 0 0 / 8%);
-  --color-selection: rgb(0 0 0 / 6.5%);
-  --color-muted: #e6e6e9;
-  --color-resize-line: rgb(0 0 0 / 15%);
-  --color-foreground: #1d1d1f;
-  --color-chat-title: #0d0d0d;
-  --color-primary: #0d0d0d;
-  --color-primary-fg: #ffffff;
-  --color-destructive: #d92d2a;
-  --color-warning: #c24a06;
-  --color-success: oklch(0.56 0.15 155);
-  --color-border: rgb(0 0 0 / 9%);
-  --color-divider: rgb(0 0 0 / 8%);
-  --color-input: rgb(0 0 0 / 16%);
-  --color-link: #0a6fd6;
-  /* The system's light colours; yellow darker still, as GitHub's light attention ink, so the "needs you" hand and
-     the notes icon read on white. */
-  --color-group-orange: #ff9500;
-  --color-group-blue: #007aff;
-  --color-group-green: #28a745;
-  --color-group-pink: #ff2d55;
-  --color-group-purple: #af52de;
-  --color-group-yellow: #a67c00;
-  --color-group-teal: #1f9fb5;
-  --color-group-red: #ff3b30;
-  --color-group-indigo: #5856d6;
-  --color-group-mint: #00a8a0;
-  --color-group-cyan: #1f9fd6;
-  --color-group-brown: #a2845e;
-  --color-group-grey: #8e8e93;
-  --color-pr-yellow: #9a6700;
-  --color-file-yellow: #9e9e1f;
-  --color-file-white: #7c8a8f;
-  --color-capture-press: rgb(0 0 0 / 10%);
-  --color-fill-subtle: rgb(0 0 0 / 4%);
-  --color-fill: rgb(0 0 0 / 6%);
-  --color-fill-hover: rgb(0 0 0 / 9%);
-  --color-fill-active: rgb(0 0 0 / 12%);
-  --color-fill-faint: rgb(0 0 0 / 2.5%);
-  --color-toolbar-foreground: rgb(0 0 0 / 52%);
-  --color-faint-foreground: rgb(0 0 0 / 48%);
-  /* Code: GitHub's light highlighter theme, as the dark is its dark. */
-  --color-syntax-keyword: #cf222e;
-  --color-syntax-function: #8250df;
-  --color-syntax-constant: #0550ae;
-  --color-syntax-string: #0a3069;
-  --color-syntax-builtin: #953800;
-  --color-syntax-comment: #6e7781;
-  --color-syntax-tag: #116329;
-  /* The terminal's colours that aren't a status colour: VS Code's light terminal's. */
-  --color-ansi-black: #000000;
-  --color-ansi-yellow: #949800;
-  --color-ansi-magenta: #bc05bc;
-  --color-ansi-cyan: #0598bc;
-  --color-ansi-white: #555555;
-  --color-ansi-bright-black: #666666;
-  --color-ansi-bright-red: #cd3131;
-  --color-ansi-bright-green: #14ce14;
-  --color-ansi-bright-yellow: #b5ba00;
-  --color-ansi-bright-blue: #0451a5;
-  --color-ansi-bright-magenta: #bc05bc;
-  --color-ansi-bright-cyan: #0598bc;
-  --color-ansi-bright-white: #a5a5a5;
-  --color-surface-under: #f4f4f5;
-  --color-dialog-backdrop: rgb(0 0 0 / 12%);
-  --color-glyph-1: oklch(0.55 0.18 300);
-  --color-glyph-2: oklch(0.55 0.12 190);
-  --color-glyph-3: oklch(0.55 0.19 350);
-  --color-glyph-4: oklch(0.55 0.16 145);
-  --color-glyph-5: oklch(0.6 0.15 70);
-  --color-glyph-6: oklch(0.52 0.17 250);
-  --color-glyph-7: oklch(0.56 0.18 30);
-  --color-glyph-8: oklch(0.58 0.15 115);
-  --color-composer: #ffffff;
-  --color-bubble: #f0f0f2;
-  --color-chat-foreground: #111113;
-  --color-chat-link: #2459c7;
-  --color-code-card: #f6f6f7;
-  --color-code-card-edge: #e5e5e8;
-  --color-rail-glass: rgb(255 255 255 / 70%);
-  /* Edges dark where the dark theme's are light. */
-  --shadow-hairline: inset 0 0 0 0.5px rgb(0 0 0 / 10%);
-  --shadow-composer: 0 0 0 0.5px rgb(0 0 0 / 10%), 0 4px 16px rgb(0 0 0 / 6%);
-  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 6%);
-  --shadow-find: 0 0 0 0.5px rgb(0 0 0 / 8%), 0 8px 16px -4px rgb(0 0 0 / 10%);
-  --shadow-mockup-control: 0 0 0 1px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 12%);
-  --shadow-material:
-    inset 0 0.5px 0 0.5px rgb(255 255 255 / 60%), 0 0 0 0.5px rgb(0 0 0 / 12%), 0 12px 32px -4px rgb(0 0 0 / 14%), 0 2px 8px rgb(0 0 0 / 8%);
-  /* The window's ground: the tint pale at the top over the light ground, not darkened. */
-  & .frame-ground::before {
-    background-image: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--tint) 30%, var(--color-ground)) 0%,
-      color-mix(in srgb, var(--tint) 14%, var(--color-ground)) 35%,
-      color-mix(in srgb, var(--tint) 4%, var(--color-ground)) 80%
-    );
-  }
-  /* Swiping Back and Forward: a grey disc and dark arrow, as Chromium's in light. */
-  & .swipe-round {
-    background: var(--color-muted);
-    color: var(--color-foreground);
-    &[data-armed] {
-      background: color-mix(in srgb, var(--color-foreground) 18%, var(--color-muted));
-    }
-  }
 }
 
 @layer base {
@@ -980,9 +868,12 @@
   background-repeat: no-repeat;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: var(--animate-shimmer);
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
+  animation: none;
+  contain: paint;
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-shimmer] {
+      animation: var(--animate-shimmer);
+    }
   }
 }
 
@@ -1074,40 +965,7 @@
 
 /* A user's message cut 20 lines down, or further, to the end of a code block crossing that line (message.tsx
    measures it). */
-/* Not styled or painted while off screen, sized as last drawn: a PR's hundreds of open diff cards [D656]. */
-/* A PR's Summary [D165]: one column of heading, PR details and the rest; from 800 wide two, the details 300 wide on
-   the right beside both. */
-@utility pr-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  column-gap: --spacing(10);
-  padding-top: --spacing(2);
-  & > [data-pr-heading] {
-    padding-bottom: --spacing(4.5);
-  }
-  & > [data-pr-body] {
-    padding-top: --spacing(5);
-  }
-  /* Its wrapper is the `pr-page` container. */
-  @container pr-page (width >= 800px) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: min-content 1fr;
-    row-gap: --spacing(5);
-    padding-top: --spacing(8);
-    & > [data-pr-heading],
-    & > [data-pr-body] {
-      grid-column-start: 1;
-      padding: 0;
-    }
-    & > [data-pr-aside] {
-      grid-column-start: 2;
-      grid-row: 1 / span 2;
-      width: 300px;
-      padding-top: --spacing(1.5);
-    }
-  }
-}
+/* Not styled or painted while off screen, sized as last drawn [D656]. */
 
 @utility drawn-when-seen {
   content-visibility: auto;
@@ -1200,6 +1058,19 @@
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
 }
+/* Pause infinite CSS animations while the window is hidden or occluded so they don't tick unseen. */
+:root[data-hidden] *,
+:root[data-hidden] *::before,
+:root[data-hidden] *::after {
+  animation-play-state: paused !important;
+}
+/* Behind another window, calm ambient motion keeps working cues visible at lower swap cost. */
+:root[data-unfocused] .motion-safe\:animate-row-spin {
+  animation-timing-function: steps(24, end);
+}
+:root[data-unfocused] .wave-dot {
+  animation-play-state: paused;
+}
 [data-dnd-dragging]:not([data-dnd-dropping]) {
   translate: var(--dnd-translate) !important;
 }
@@ -1227,7 +1098,7 @@
   visibility: hidden;
 }
 /* Its Cursor and PreventSelection plugins' rules, which it applies only while a drag is on; the tab strip's too. */
-:root:has([data-dnd-dragging], .tab-scroll > [data-held]) * {
+:root[data-grabbing] * {
   cursor: grabbing !important;
   user-select: none !important;
 }
@@ -1281,7 +1152,7 @@
 /* What starts a composer menu's list: its first heading, 4px under the edge [D332]. */
 @custom-variant list-top (:where([data-slot="composer-menu-list"] > :first-child) &);
 /* Recording with nothing typed: the card's other rows step aside for the mic's, one pill [D163]. */
-@custom-variant pill-only (&:has([data-pill]) > :not([data-slot="composer-footer"]));
+@custom-variant pill-only (&[data-pill] > :not([data-slot="composer-footer"]));
 /* The composer rail, while a menu (`@`, `/`, +) covers it from the card below. */
 @custom-variant menu-over (:where([data-slot="composer"]:has([data-slot="composer-menu"][data-side="top"])) &);
 
@@ -1995,26 +1866,15 @@
   }
 }
 
-/* The page and the fold reach only the parts that read them (sidebar-width-source), so their springs restyle those few
-   each frame, not the chat and the lists under them. */
-@property --sidebar-page {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
+/* The fold reaches only the parts that read it (sidebar-width-source), so its spring restyles those few each frame, not
+   the chat and the lists under them. */
 @property --sidebar-fold {
   syntax: "<number>";
   inherits: false;
   initial-value: 0;
 }
-/* The Library's width with its rail: a length, so the card's edge can spring from one page's width to the next. */
-@property --spacing-rail {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-/* The curve and time of the spring moving the page or the fold (components/sidebar.tsx), for the side easing beside
-   it: like them, reaching only the parts that read them. */
+/* The curve and time of the spring moving the fold (components/sidebar.tsx), for the side easing beside it: like it, reaching
+   only the parts that read them. */
 @property --glide-easing {
   syntax: "*";
   inherits: false;
@@ -2029,28 +1889,20 @@
   inherits: true;
   initial-value: transparent;
 }
-/* The sidebar's width, where it was dragged (data-width) or the default, in its range [D21], narrower only where the
-   content beside it would get less than its least room. Behind it and the content card, the window's ground. */
+/* Older saved widths can be smaller than the default. Keep room for the thread when widening. */
 @utility sidebar-width-source {
   --sidebar-open-width: clamp(
-    var(--spacing-left-sidebar-min),
+    var(--spacing-left-sidebar),
     attr(data-width px, var(--spacing-left-sidebar)),
-    max(var(--spacing-left-sidebar-min), min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min)))
+    min(var(--spacing-left-sidebar-max), 100vw - var(--spacing-sidebar-thread-min))
   );
-  /* 1 hidden, 0 shown; and which page shows, 1 the Library, 0 the sidebar. Springs and swipes move them between
-     (components/sidebar.tsx). */
+  /* 1 hidden, 0 shown; a spring moves it between (components/sidebar.tsx). */
   --sidebar-fold: 1;
-  --sidebar-page: 0;
-  &[data-library-open] {
-    --sidebar-page: 1;
-  }
   & > *,
   & > * > :is(.sidebar-room, main, .titlebar-search),
   & .sidebar-room > *,
   & main > .right-panel-width-source {
-    --sidebar-page: inherit;
     --sidebar-fold: inherit;
-    --spacing-rail: inherit;
     --glide-easing: inherit;
     --glide-duration: inherit;
   }
@@ -2064,44 +1916,21 @@
      further. Shown and hidden are its two ends, and the fold carries it straight between them, so it never doubles back. */
   & > .titlebar-clear {
     --tabs-start: calc(
-      max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) *
-        (1 - var(--sidebar-fold)) + (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
+      max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
+        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
     );
-  }
-  /* While the Library is open, the top row hides and the content card rises to the top inset. Once settled,
-     visibility: hidden also drops the fixed header from Electron's drag regions over the Library's top controls. */
-  & > :is(.titlebar-nav, .session-tab-bar) {
-    opacity: clamp(0, 1 - var(--sidebar-page) * (1 - var(--sidebar-fold)) / 0.45, 1);
-  }
-  &[data-library-open][data-state="expanded"] > :is(.titlebar-nav, .session-tab-bar) {
-    pointer-events: none;
-  }
-  &[data-library-open][data-state="expanded"]:not([data-paging]) > :is(.titlebar-nav, .session-tab-bar) {
-    visibility: hidden;
-  }
-  /* Shut and settled, the Library lies under the sidebar and card: hidden, so its drag regions don't take their clicks. */
-  &:not([data-library-open]):not([data-paging]) .library-page {
-    visibility: hidden;
   }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
-    margin-top: calc(var(--spacing-tab-bar) - (var(--spacing-tab-bar) - var(--spacing) * 2.5) * var(--sidebar-page) * (1 - var(--sidebar-fold)));
-    clip-path: inset(
-      calc(var(--spacing-tab-bar) * -1 * (1 - var(--sidebar-page) * (1 - var(--sidebar-fold)))) 0 0 calc(var(--spacing) * -5 * var(--sidebar-page) * (1 - var(--sidebar-fold)))
-        round var(--radius-content-card)
-    );
-  }
-  /* A Library wider than the sidebar pushes the content card, which keeps its width, clipped at the end; its leading
-     edge casts a shadow, so it reads as a card over the Library's own cards. */
-  &:is([data-library-open], [data-paging]) > .content-card {
-    translate: calc(max(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page) * (1 - var(--sidebar-fold))) 0;
-    box-shadow: var(--shadow-find);
   }
 }
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
    (data-tint, its place in the tile colours), bright at the top and dark at the foot. */
 @utility frame-ground {
   --tint: var(--color-ground-graphite);
+  /* The space's own tint even while a swipe holds --tint at the old one (sidebar/swipe.ts): what's tinted on the
+     cards (space-tint) changes with the rest of the window, not when the ground's fade ends. */
+  --tint-own: var(--color-ground-graphite);
   position: relative;
   isolation: isolate;
   background-color: var(--color-ground);
@@ -2109,8 +1938,11 @@
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
-  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat. */
-  &::before {
+  /* The gradient on a layer of its own, so a device screen's hole masks it (data-screen-hole) rather than repaint it flat.
+     .ground-next is the next space's, faded in over it as a swipe goes (sidebar/swipe.ts): fading a layer costs a frame
+     nothing, where easing the ground's --tint restyles the whole window every frame. */
+  &::before,
+  & > .ground-next {
     content: "";
     position: absolute;
     inset: 0;
@@ -2123,7 +1955,11 @@
       color-mix(in srgb, var(--tint) 5%, var(--color-ground)) 80%
     );
   }
-  &[data-screen-hole]::before {
+  & > .ground-next {
+    opacity: 0;
+  }
+  &[data-screen-hole]::before,
+  &[data-screen-hole] > .ground-next {
     mask: var(--hole-bands);
   }
 }
@@ -2136,15 +1972,10 @@
 [data-tint] {
   --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.45%);
   --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.5%));
-  --tint: color-mix(in srgb, var(--tint-shade) var(--tint-share), var(--color-ground));
+  --tint-own: color-mix(in srgb, var(--tint-shade) var(--tint-share), var(--color-ground));
+  --tint: var(--tint-own);
   /* Its colour at no depth, under what's drawn in tile ink (new-project-go). */
   --tint-lit: color-mix(in srgb, var(--tint-hue) var(--tint-share), var(--color-ground));
-}
-/* On a light window (data-scheme="light") a pale wash: 30% of the tile at full, a deep one a quarter into black, so
-   no ground goes grey: dark text 12.5:1 or more at every pick, muted and faint within a tenth of the bare ground's. */
-[data-tint][data-scheme="light"] {
-  --tint-share: calc(attr(data-intensity type(<number>), 100) * 0.3%);
-  --tint-shade: color-mix(in oklab, var(--tint-hue), black calc(attr(data-depth type(<number>), 0) * 0.25%));
 }
 [data-tint="own"] { --tint-hue: oklch(0.8 0.13 attr(data-own type(<number>), 0)); }
 [data-tint="0"] { --tint-hue: var(--color-tile-coral); }
@@ -2187,25 +2018,12 @@
 @utility sidebar-panel-width {
   width: var(--sidebar-open-width);
 }
-/* The sidebar's room: its width, narrowing to a Library narrower than it as the page goes (a wider one pushes the
-   content card instead), and to none as it hides, sliding out to the left. Under the Library the sidebar
-   stays and fades over the first 45% of the way [Arc's recording, measured]. */
+/* The sidebar's room: its width, and none as it hides, sliding out to the left. */
 @utility sidebar-room {
-  width: calc((var(--sidebar-open-width) + min(0px, var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)));
+  width: calc(var(--sidebar-open-width) * (1 - var(--sidebar-fold)));
 }
 @utility sidebar-page {
-  opacity: clamp(0, 1 - var(--sidebar-page) / 0.45, 1);
-  clip-path: inset(0 calc(max(0px, var(--sidebar-open-width) - var(--spacing-rail)) * var(--sidebar-page)) 0 0);
   translate: calc(var(--sidebar-open-width) * var(--sidebar-fold) * -1) 0;
-}
-/* The Library rides in from the left on the content card's leading edge, its end at that edge, fading in as the sidebar
-   fades out in place [Arc's recording, measured]; one narrower than the sidebar waits at the start for the edge. */
-@utility library-page {
-  opacity: clamp(0, var(--sidebar-page) / 0.45, 1);
-  translate: calc(
-      min(0px, (var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page)) * (1 - var(--sidebar-fold)) - var(--spacing-rail))
-    )
-    0;
 }
 /* The titlebar's Search, there as the sidebar hides: it grows in and fades with the fold. */
 @utility titlebar-search {
@@ -2214,8 +2032,9 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The page's own spring moves the room, tabs and pane: they don't ease meanwhile. */
-[data-paging] :is(.sidebar-room, .titlebar-clear) {
+/* The fold's own spring and sidebar resize move the room, tabs and nav: they don't ease meanwhile. */
+[data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav),
+[data-slot="sidebar-wrapper"]:has([data-resizing]) :is(.titlebar-nav, .session-tab-bar[data-slot]) {
   transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
@@ -2236,34 +2055,25 @@
   background-color: var(--color-fill);
   font-size: var(--text-xs);
 }
-/* The pinned places under the pill (data-count tiles): each row filled, at most 4 to a row and none under 47px wide, in
-   rows as even as they go (6 are 3 and 3, 7 are 4 and 3), the last row from the start. sidebar/tile-drag.ts moves each
-   tile to its slot. */
+/* The favorites under the pill (data-count tiles): 41 tall, none under 41 wide, 6 apart; as many to a row
+   as fit, in rows as even as they go (6 are 3 and 3, 7 are 4 and 3, 11 are 4, 4 and 3), the last row from the start
+   at the same width. sidebar/tile-drag.ts moves each tile to its slot. */
 @utility sidebar-tiles {
   --tiles: attr(data-count type(<integer>), 1);
   display: flex;
   flex-wrap: wrap;
-  gap: calc(var(--spacing) * 2);
+  gap: 6px;
   container-type: inline-size;
   /* The column's gap above it (sidebar.tsx gap-2.5) is its own, so a drop there stays on it as it grows. */
   margin-top: calc(var(--spacing) * -2.5);
   padding-top: calc(var(--spacing) * 2.5);
   & > * {
-    --tiles-most: 4;
+    --tiles-most: max(1, round(down, (100cqw + 6px) / 47px, 1));
     --tiles-rows: round(up, var(--tiles) / var(--tiles-most), 1);
     --tiles-across: round(up, var(--tiles) / var(--tiles-rows), 1);
-    --tiles-slot: calc((100cqw - (var(--tiles-across) - 1) * var(--spacing) * 2) / var(--tiles-across));
+    --tiles-slot: calc((100cqw - (var(--tiles-across) - 1) * 6px) / var(--tiles-across));
     flex: none;
     width: var(--tiles-slot);
-    @container (width < 13.25rem) {
-      --tiles-most: 3;
-    }
-    @container (width < 9.8125rem) {
-      --tiles-most: 2;
-    }
-    @container (width < 6.375rem) {
-      --tiles-most: 1;
-    }
   }
   /* With none shown, still a place to drop one: the gap above, and none below. */
   &:not(:has(> :not([hidden]))) {
@@ -2282,10 +2092,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(var(--spacing) * 9);
+  height: 41px;
   padding-inline: var(--spacing);
-  border-radius: var(--radius-surface);
-  background-color: var(--color-fill);
+  border-radius: 10px;
+  background-color: var(--color-sidebar-tile);
   color: var(--color-strip-foreground);
   cursor: pointer;
   /* Pressed, it springs (sidebar/motion.ts press). */
@@ -2298,12 +2108,20 @@
     height: var(--spacing-icon-lg);
   }
   &:hover {
-    background-color: var(--color-fill-hover);
+    background-color: var(--color-sidebar-tile-hover);
     color: var(--color-foreground);
   }
+  /* Open, its space's tint lit ([data-tint]), else (no tint, or none at intensity 0) a selected row's fill; hovered, a
+     row's hover wash over it. */
   &[aria-current="page"] {
-    background-color: var(--color-fill-active);
+    background-color: var(--tint-lit, var(--color-sidebar-row-on));
     color: var(--color-foreground);
+    [data-intensity="0"] & {
+      background-color: var(--color-sidebar-row-on);
+    }
+    &:hover {
+      background-image: linear-gradient(var(--color-sidebar-row-hover), var(--color-sidebar-row-hover));
+    }
   }
   &:focus-visible {
     @apply focus-ring;
@@ -2333,42 +2151,13 @@
   line-height: calc(var(--spacing) * 3.5);
   text-align: center;
 }
-/* Unpin on the pinned's line (iKtFT): hovered, its arrow lifts. */
-@utility sidebar-clear {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing);
-  color: var(--color-faint-foreground);
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition: color var(--duration-sidebar-clear);
-  & > svg {
-    transition: transform var(--duration-sidebar-clear) var(--ease-sidebar-quick);
-  }
-  &:hover:not(:disabled) {
-    color: var(--color-foreground);
-    & > svg {
-      transform: translateY(-2px);
-    }
-  }
-  &:disabled {
-    cursor: default;
-  }
-  &:focus-visible {
-    @apply focus-ring;
-  }
+/* The sidebar's rows, filled with a wash: hovered (or its menu open), and selected, brighter with a light top line. */
+[data-sidebar="sidebar"] :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
+  background-color: var(--color-sidebar-row-hover);
 }
-/* Cancel and Unpin, once the line asks in its place. */
-@utility sidebar-clear-answer {
-  padding-inline: var(--spacing);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  &:hover {
-    background: var(--color-fill-hover);
-  }
-  &:focus-visible {
-    @apply focus-ring;
-  }
+[data-sidebar="sidebar"] [data-nav-row]:is([aria-current="page"], [data-active]) {
+  background-color: var(--color-sidebar-row-on);
+  box-shadow: inset 0 0.5px 0 var(--color-sidebar-row-on-line);
 }
 /* A session row's Pin and Archive spring as they're pressed (sidebar/motion.ts press), in place of the kit's press. */
 [data-sidebar="sidebar"] [data-row-id] > div > button {
@@ -2412,16 +2201,50 @@
     background-color: var(--color-foreground);
   }
 }
-/* The spaces' strip, faded across its side margins: a slide's words going by fade out, not stop mid-word. */
+/* The spaces' strip, faded across its side margins while it slides (sidebar/swipe.ts): a slide's words going by fade
+   out, not stop mid-word; at rest, crisp to its edges. */
 @utility sidebar-slides {
-  mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
+  &[data-sliding] {
+    mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
+  }
 }
-/* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as --held-x/y. */
+/* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as data-x/y. */
 @utility sidebar-held {
-  left: calc(var(--held-x) + var(--spacing) * 3);
-  top: calc(var(--held-y) - var(--spacing) * 8);
+  left: calc(attr(data-x type(<length>)) + var(--spacing) * 3);
+  top: calc(attr(data-y type(<length>)) - var(--spacing) * 8);
 }
-/* The foot's Library and + (oRRjI, aE7YA): the strip's icon button, its size and hover; pressed, they give a little. */
+/* What a drag holds (sidebar/held.tsx): its layer at the pointer, data-translate, and none while that's out of the window. */
+@utility sidebar-held-at {
+  inset: 0 auto auto 0;
+  translate: attr(data-translate type(<length>+));
+  &[data-out] {
+    opacity: 0;
+  }
+}
+/* Its picture there, the size, place and corners it has as a tile or a row; each of the two fills it, over its own look
+   (so !important), and fades as its data-opacity says. The row's fill is its own, else a hovered row's. */
+@utility sidebar-held-picture {
+  left: attr(data-left type(<length>));
+  top: attr(data-top type(<length>));
+  width: attr(data-width type(<length>));
+  height: attr(data-height type(<length>));
+  border-radius: attr(data-border-radius type(<length>));
+  box-shadow: var(--shadow-sidebar-held);
+  & > * {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+  }
+  & > [data-opacity] {
+    opacity: attr(data-opacity type(<number>));
+  }
+  & > [data-fill] {
+    background-color: attr(data-fill type(<color>), var(--color-sidebar-row-hover)) !important;
+  }
+}
+/* The foot's status and + icon buttons (oRRjI, aE7YA): their size and hover; pressed, they give a little. */
 @utility sidebar-foot-button {
   display: flex;
   flex-shrink: 0;
@@ -2440,6 +2263,9 @@
     width: var(--spacing-icon-md);
     height: var(--spacing-icon-md);
   }
+  &[data-lit] {
+    color: var(--color-foreground);
+  }
   &:is(:hover, [aria-expanded="true"]) {
     background-color: var(--color-fill);
     color: var(--color-foreground);
@@ -2451,57 +2277,94 @@
     @apply focus-ring;
   }
 }
-/* How much usage is gone, round the Library's icon at the foot. */
-@utility library-ring {
-  .sidebar-foot-button > & {
-    position: absolute;
-    inset: 0;
+/* The sidebar's foot (sidebar/bottom.tsx): one stationary row floating over the list's bottom, which scrolls under it;
+   update pills float above while waiting. 8px in from the column's sides, as wide as the rows' hover. */
+@utility sidebar-foot {
+  position: absolute;
+  inset-inline: calc(var(--spacing) * 2);
+  bottom: 0;
+  /* Keep awake and Usage's ringed bulb (26px) and its animated usage arc. */
+  & .sidebar-status-icon {
     width: calc(var(--spacing) * 6.5);
     height: calc(var(--spacing) * 6.5);
-    margin: auto;
+  }
+  & .sidebar-status-arc {
+    transition:
+      stroke-dasharray var(--duration-fold) var(--ease-sidebar),
+      stroke var(--duration-sidebar-strip),
+      color var(--duration-sidebar-strip);
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
   }
 }
-/* A space's icon in the foot (erUtr): the one showing lit and a little larger, the others dimmed until pointed at. */
-@utility sidebar-space-icon {
-  position: relative;
+/* The spaces' dots (space-dots.tsx): centred in the foot row, never moving. */
+@utility sidebar-dots {
+  margin-inline: auto;
+  /* A little past the dots, so one dragged slightly off keeps its place. */
+  padding-block: var(--spacing);
+  width: calc(attr(data-shows type(<number>), 1) * 16px);
+  transition: width var(--duration-fold) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+@utility sidebar-dots-track {
   display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  /* The fade at an edge with more: the dot there shows half faded. */
+  --edge-size-x: 12px;
+}
+@utility sidebar-dot-slot {
   flex-shrink: 0;
+  width: 16px;
+  scroll-snap-align: start;
+}
+/* A space's dot: its hit is the whole slot, as tall as a pill; the dot is drawn inside. */
+@utility sidebar-dot {
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 27px;
-  height: 27px;
+  width: 16px;
+  height: calc(var(--spacing) * 5.5);
   border-radius: var(--radius-control);
   cursor: pointer;
   transition:
     background-color var(--duration-sidebar-strip),
     scale var(--duration-sidebar-press);
-  & > :first-child {
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-capsule);
+    background-color: var(--color-strip-foreground);
     opacity: 0.45;
-    filter: saturate(0.5);
     transition:
+      background-color var(--duration-sidebar-strip),
       opacity var(--duration-sidebar-strip),
-      filter var(--duration-sidebar-strip),
       scale var(--duration-sidebar-strip);
-  }
-  &:hover > :first-child,
-  &[aria-pressed="true"] > :first-child {
-    opacity: 1;
-    filter: none;
   }
   &:hover {
     background-color: var(--color-fill);
   }
-  &[aria-pressed="true"] {
-    background-color: var(--color-fill-active);
-    & > :first-child {
-      scale: 1.1;
-    }
+  /* An agent works there. */
+  &[data-runs]::before {
+    opacity: 1;
+  }
+  /* Something there needs you. */
+  &[data-needs]::before {
+    background-color: var(--color-link);
+    opacity: 1;
+  }
+  /* The space showing: lit, and a touch larger. */
+  &[aria-pressed="true"]::before {
+    background-color: var(--color-foreground);
+    opacity: 1;
+    scale: 1.34;
   }
   &:active {
     scale: var(--scale-press-button);
-  }
-  &:focus-visible {
-    @apply focus-ring;
   }
   /* A chat or a project held over it would join it. */
   &[data-drop="join"] {
@@ -2509,16 +2372,139 @@
     box-shadow: inset 0 0 0 1.5px var(--color-link);
   }
 }
-/* Something in that space waits on you: a blue dot on its corner, ringed in the ground. */
-@utility sidebar-space-dot {
+/* The sidebar list runs to the window's foot, under the foot row (sidebar-foot), with room at its end (--foot-room, the
+   foot's 54px, and while update pills float, theirs) so its last row and a space's create/settings page clear it. The
+   rows dissolve into the ground behind the foot along a smoothstep, gone above its icons and pills: a mask, so what shows
+   through is the ground itself, any space's tint. While there's more to scroll the fade rises a row or so above the
+   foot (edge-fade-sidebar's --edge-bottom); at the end, and in a short list, it stays in the empty room. */
+@property --foot-float {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.sidebar-column {
+  position: relative;
+}
+.sidebar-column > :first-child {
+  --foot-float: 0px;
+  /* Through the column's bottom padding, to the window's edge. */
+  margin-bottom: calc(var(--spacing) * -3.5);
+  transition: --foot-float var(--duration-fold) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+.sidebar-column:has(> [data-float]) > :first-child {
+  /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
+  --foot-float: 1.5rem;
+}
+.sidebar-column :is([data-space-list], [data-space-page]) {
+  --foot-room: calc(var(--spacing) * 13.5 + var(--foot-float) * 1.25);
+  padding-bottom: var(--foot-room);
+}
+.sidebar-column [data-space-list] {
+  --edge-size-bottom: 3rem;
+  scroll-padding-bottom: calc(var(--foot-room) + var(--edge-size-bottom));
+  /* Gone half a rem above the foot's room: behind the icons, and above the pills while they float. */
+  --fade-end: calc(var(--foot-room) - var(--spacing) * 2);
+  --fade-size: min(var(--edge-bottom) + var(--spacing) * 2, 50% - var(--fade-end));
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black min(var(--edge-top), 50%, max(0px, 100% - var(--foot-room) - var(--spacing-nav-row))),
+    black calc(100% - var(--fade-end) - var(--fade-size)),
+    rgb(0 0 0 / 0.9) calc(100% - var(--fade-end) - var(--fade-size) * 0.8),
+    rgb(0 0 0 / 0.65) calc(100% - var(--fade-end) - var(--fade-size) * 0.6),
+    rgb(0 0 0 / 0.35) calc(100% - var(--fade-end) - var(--fade-size) * 0.4),
+    rgb(0 0 0 / 0.1) calc(100% - var(--fade-end) - var(--fade-size) * 0.2),
+    transparent calc(100% - var(--fade-end))
+  );
+}
+/* The update pills, centred over the list just above the foot row's dots: gliding up as they fade in, down as they leave. */
+@utility sidebar-updates-float {
   position: absolute;
-  top: 0;
-  inset-inline-start: 19px;
-  width: 7px;
-  height: 7px;
+  inset-inline: 0;
+  bottom: calc(100% - var(--spacing) * 0.5);
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  gap: var(--spacing);
+  pointer-events: none;
+  transition:
+    translate var(--duration-fold) var(--ease-sidebar),
+    opacity var(--duration-fold) var(--ease-sidebar);
+  & > :not([inert]) {
+    pointer-events: auto;
+  }
+  &[data-leaving] {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 4);
+    & > * {
+      pointer-events: none;
+    }
+  }
+  @starting-style {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 4);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+/* An update pill: round, a secondary button's fill, the small type; an icon, then a short value. */
+@utility sidebar-update-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: calc(var(--spacing) * 0.75);
+  height: calc(var(--spacing) * 5.5);
+  min-width: calc(var(--spacing) * 5.5);
+  padding-inline: calc(var(--spacing) * 1.25) calc(var(--spacing) * 1.5);
   border-radius: var(--radius-capsule);
-  background-color: var(--color-link);
-  outline: 1.5px solid var(--color-ground);
+  background-color: var(--color-control);
+  color: var(--color-strip-foreground);
+  font-size: var(--text-2xs);
+  line-height: 1;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-sidebar-strip),
+    color var(--duration-sidebar-strip),
+    scale var(--duration-sidebar-press);
+  & svg {
+    width: var(--spacing-icon-xs);
+    height: var(--spacing-icon-xs);
+    flex-shrink: 0;
+  }
+  &[data-lit] {
+    color: var(--color-foreground);
+  }
+  &.text-destructive {
+    color: var(--color-destructive);
+  }
+  &:is(:hover, [aria-expanded="true"]) {
+    background-color: var(--color-fill-hover);
+  }
+  &:is(:hover, [aria-expanded="true"]):not(.text-destructive) {
+    color: var(--color-foreground);
+  }
+  &:active {
+    scale: var(--scale-press-button);
+  }
+}
+@utility sidebar-update-value {
+  display: inline-flex;
+  align-items: center;
+}
+/* The agents with an update, their marks overlapped. */
+@utility sidebar-update-marks {
+  display: flex;
+  align-items: center;
+  & > * + * {
+    margin-inline-start: calc(var(--spacing) * -1);
+  }
 }
 /* The footer + button: fades and shrinks out while the New project page is open. */
 @utility sidebar-plus-btn {
@@ -2591,110 +2577,6 @@
     }
   }
 }
-/* The Library at the window's edge: its 104 rail, a hairline, then its bare pane as wide as what it shows: a list alone
-   (This Mac, Archive, Projects with none) 336; Settings 90% of the window with the rail; every other, one width so a
-   tile changes nothing, the list's 296 and a reading width, but never past that 90%. */
-[data-library] {
-  --library-pane-width: 21rem;
-  --spacing-rail: calc(var(--spacing) * 26 + var(--library-pane-width) + var(--spacing) * 2.5);
-}
-[data-library="page"] {
-  --library-pane-width: min(calc(var(--spacing) * 74 + var(--container-reading)), max(21rem, calc(90vw - var(--spacing) * 28.5)));
-}
-[data-library="settings"] {
-  --library-pane-width: max(21rem, calc(90vw - var(--spacing) * 28.5));
-}
-/* The Library's rail: full height from the window's top, clearing the traffic lights inside it. */
-@utility library-rail {
-  width: calc(var(--spacing) * 26);
-  padding-top: calc(var(--spacing) * 15.5);
-  :root:is([data-fullscreen], [data-platform="win32"], [data-platform="linux"]) & {
-    padding-top: calc(var(--spacing) * 3.5);
-  }
-  /* Its arrow back, as big as the parts' icons. */
-  & .sidebar-foot-button svg {
-    width: var(--spacing-icon-mark);
-    height: var(--spacing-icon-mark);
-  }
-}
-/* The Library's bare pane beside its rail: one hairline between them, width fitting the part at once, the content card's
-   edge sliding to it. It lies on the window's ground, as the sidebar does; what a page opens is a card of the thread
-   card's own even colour (library-sheet, library-detail), the same gap from it as between any two cards. */
-@utility library-pane {
-  width: var(--library-pane-width);
-  border-inline-start: 1px solid var(--color-border);
-}
-/* A Library part in its rail: 88×74, 24 icon over semi-bold name; the lit tile's icon takes the link colour. */
-@utility library-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: calc(var(--spacing) * 1.75);
-  width: calc(var(--spacing) * 22);
-  height: calc(var(--spacing) * 18.5);
-  border-radius: var(--radius-content-card);
-  color: var(--color-muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-sidebar-clear) var(--ease-sidebar-quick),
-    color var(--duration-sidebar-clear) var(--ease-sidebar-quick),
-    scale var(--duration-sidebar-press);
-  & svg {
-    width: var(--spacing-icon-mark);
-    height: var(--spacing-icon-mark);
-  }
-  &:hover {
-    color: var(--color-foreground);
-  }
-  &[aria-current="page"] {
-    background-color: var(--color-fill);
-    color: var(--color-foreground);
-    & svg {
-      color: var(--color-link);
-    }
-  }
-  &:active {
-    scale: var(--scale-press-button);
-  }
-  &:focus-visible {
-    @apply focus-ring;
-  }
-}
-/* Settings in the Library's pane (settings/shell.tsx): its nav bare on the window's ground, its page a card as the
-   thread's, as Projects' list and the chosen project. */
-@utility library-sheet {
-  & .page-card {
-    background-color: transparent;
-  }
-  & nav.page-card {
-    width: calc(var(--spacing) * 68);
-  }
-  & main.page-card {
-    @apply space-tint;
-  }
-  & [data-slot="scroll-fade"],
-  & [data-slot="settings-page"] > .app-drag {
-    display: none;
-  }
-}
-/* The chosen project's sessions beside the Library's Projects list. */
-@utility library-detail {
-  border-radius: var(--radius-content-card);
-  @apply space-tint;
-}
-/* A space's card in the Library's Spaces, in its own colour; lit while what's dragged would land on it. */
-@utility library-space {
-  border-radius: var(--radius-panel);
-  background-color: color-mix(in srgb, var(--tint) 45%, var(--color-background));
-  &[data-drop] {
-    outline: var(--focus-ring-width) solid var(--color-ring);
-    outline-offset: calc(var(--focus-ring-width) * -1);
-  }
-}
 /* The composer's usage ring track. */
 @utility usage-ring-track {
   stroke: var(--color-fill-active);
@@ -2706,7 +2588,7 @@
   /* The sidebar's room where its fold is going, not where it is, so the side's slide has one end to ease to. */
   --sidebar-to: 0px;
   [data-slot="sidebar-wrapper"][data-state="expanded"] & {
-    --sidebar-to: calc(var(--sidebar-open-width) + (var(--spacing-rail) - var(--sidebar-open-width)) * var(--sidebar-page));
+    --sidebar-to: var(--sidebar-open-width);
   }
   --right-panel-shown: clamp(
     var(--spacing-sidebar-min),
@@ -2749,9 +2631,15 @@
   border-radius: var(--radius-content-card);
   background-color: var(--color-background);
   clip-path: inset(calc(var(--spacing-tab-bar) * -1) 0 0 0 round var(--radius-content-card));
-  &:has([data-slot="tabbed-main"]) {
+  &:has(> [data-slot="tabbed-main"]) {
     background-color: transparent;
   }
+}
+
+/* The main card's own round clip, by clip-path as well as overflow: inside the content card's clip-path, a glass popup
+   over it (the Browser's address suggestions) drops a rounded overflow clip, and its top corners turn square. */
+@utility page-surface-clip {
+  clip-path: inset(0 round var(--radius-content-card));
 }
 
 /* Full screen takes the traffic lights away, and the toggle moves to the titlebar's start. */
@@ -2759,20 +2647,38 @@
   --spacing-toggle-start: var(--spacing-window-inset);
 }
 
-/* Back, Forward and the sidebar toggle right after the traffic lights on the titlebar's middle line, Search after them while it's hidden [D34 D265 D297]. */
+/* Sidebar toggle after the traffic lights, Back and Forward flushed to the sidebar's end (and docked beside the toggle
+   with Search after them while hidden) [D34 D265 D297]. */
 @utility titlebar-nav {
   /* Back and Forward dim further than other disabled buttons while there's nowhere to go (the old app's). */
   --opacity-disabled: var(--opacity-titlebar-nowhere);
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
+  width: calc(
+    (var(--sidebar-open-width) - var(--spacing) * 4 - var(--spacing-toggle-start)) * (1 - var(--sidebar-fold)) +
+      (var(--spacing) * 33.5) * var(--sidebar-fold)
+  );
+  transition:
+    width var(--duration-fold) var(--ease-sidebar),
+    inset-inline-start var(--duration-fold) var(--ease-sidebar);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
-/* Swiping Back and Forward's half disc, Chromium's as Arc ships it (history_overlay_controller.mm) [D3110]: a black disc
-   140 across at the chat's edge, halfway down, in by up to half its width as --swipe goes 0 to 1, its black 25% to 65%
-   with it; armed, 75% and 10 taller. Clipped at the chat's edge; no shadow, no easing while the fingers lead; let go,
-   gone or not, it fades in 0.4 s where it is. */
+/* Swiping Back and Forward's arrow [D3110]: a round of the menus' glass, halfway down the chat's edge. It comes in from past
+   the edge (cut there) as --swipe goes 0 to 1, to rest 14 in, following the fingers with no easing; pulled past 1 it gives
+   less and less. Armed (a lift goes) it springs from 72 to 82 across with its arrow at full strength. Let go or turned off,
+   gone or not, it shrinks, blurs and fades away where it is. */
 @utility swipe-round {
   --swipe: attr(data-swipe type(<number>), 0);
-  --disc: 140px;
+  --disc: 72px;
+  --rest: 14px;
+  /* How far its outer edge is in from the chat's. */
+  --in: calc((var(--disc) + var(--rest)) * (min(var(--swipe), 1) + 1 - 1 / (max(var(--swipe) - 1, 0) * 0.15 + 1)) - var(--disc));
+  /* A spring, damping 0.7 and response 0.18 s, and the ease its arrow and glass change by. */
+  --spring: 280ms linear(0, 0.052, 0.174, 0.327, 0.486, 0.632, 0.757, 0.857, 0.932, 0.984, 1.018, 1.037, 1.045, 1.046, 1.042, 1.035, 1.028, 1.021, 1.014, 1.009, 1.005, 1.002, 1);
+  --change: 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --away: 200ms ease-in;
   position: fixed;
   z-index: 50;
   top: attr(data-y type(<length>), 50%);
@@ -2781,33 +2687,63 @@
   place-items: center;
   width: var(--disc);
   height: var(--disc);
-  padding-inline-start: calc(var(--disc) / 2);
+  border: 1px solid var(--color-popover-edge);
   border-radius: 50%;
-  background: rgb(0 0 0 / clamp(0.25, var(--swipe), 0.65));
-  color: #fff;
+  background-color: var(--color-material);
+  backdrop-filter: blur(var(--blur-material)) saturate(165%);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--color-foreground);
   pointer-events: none;
-  translate: calc(var(--disc) * (var(--swipe) / 2 - 1)) -50%;
-  clip-path: inset(0 0 0 calc(var(--disc) * (1 - var(--swipe) / 2)));
+  translate: var(--in) -50%;
+  clip-path: inset(-3rem -3rem -3rem calc(-1 * var(--in)));
+  transition:
+    width var(--spring),
+    height var(--spring),
+    background-color var(--change);
   &[data-side="back"] .swipe-forward,
   &[data-side="forward"] .swipe-back {
     display: none;
   }
   &[data-side="forward"] {
-    padding-inline: 0 calc(var(--disc) / 2);
-    translate: calc(var(--disc) * var(--swipe) / -2) -50%;
-    clip-path: inset(0 calc(var(--disc) * (1 - var(--swipe) / 2)) 0 0);
-  }
-  &[data-armed] {
-    height: calc(var(--disc) + 10px);
-    background: rgb(0 0 0 / 0.75);
+    translate: calc(-100% - var(--in)) -50%;
+    clip-path: inset(-3rem calc(-1 * var(--in)) -3rem -3rem);
   }
   & svg {
-    width: var(--spacing-icon-lg);
-    height: var(--spacing-icon-lg);
+    width: 28px;
+    height: 28px;
+    opacity: 0.5;
+    stroke: currentColor;
+    stroke-width: 1px;
+    transition:
+      width var(--spring),
+      height var(--spring),
+      opacity var(--change);
+  }
+  &[data-armed] {
+    --disc: 82px;
+    & svg {
+      width: 34px;
+      height: 34px;
+      opacity: 1;
+    }
   }
   &[data-gone] {
+    scale: 0.01;
     opacity: 0;
-    transition: opacity 400ms ease-in-out;
+    filter: blur(10px);
+    transition:
+      width var(--spring),
+      height var(--spring),
+      background-color var(--change),
+      scale var(--away),
+      opacity var(--away),
+      filter var(--away);
+  }
+  /* Between swipes, and as one starts. */
+  &[data-swipe="0"],
+  &[data-swipe="0"] svg {
+    visibility: hidden;
+    transition: none;
   }
 }
 
@@ -3121,7 +3057,7 @@
     }
   }
   /* Chat's mark, in its icon's place. */
-  .session-tab:has(> [data-slot="tab-mark"]) {
+  .session-tab[data-marked] {
     & > [role="tab"] > :first-child,
     & > .tab-project-settings {
       visibility: hidden;
@@ -3326,7 +3262,7 @@
    One even colour from top to foot, on every card (the main card, the side's), and what sits on it (the bottom fade,
    the jump button) fills with the same, so none shows as a band. */
 @utility space-tint {
-  --tint-ground: color-mix(in srgb, var(--tint) 8%, var(--color-background));
+  --tint-ground: color-mix(in srgb, var(--tint-own, var(--tint)) 8%, var(--color-background));
   /* Its colour, not an image: a device screen's hole keeps an element's colour round it (device/native.ts). */
   background-color: var(--tint-ground);
 }
@@ -3871,37 +3807,40 @@
   /* Never slides between parts: it goes out where it is and comes up on the next, a touch larger settling in. */
   opacity: 0;
   scale: 1.02;
+  will-change: scale, opacity;
   transition:
     opacity 0.2s,
-    scale 0.2s,
-    border-color 0.6s,
-    box-shadow 0.6s;
+    scale 0.2s;
   .tour[data-veil] &[data-on] {
     opacity: 1;
     scale: 1;
     transition:
       opacity 0.6s var(--intro-ease),
-      scale 0.7s var(--intro-ease),
-      border-color 0.6s,
-      box-shadow 0.6s;
+      scale 0.7s var(--intro-ease);
   }
 }
 .tour-mark {
-  left: calc(attr(data-x px, 0px) - attr(data-size px, 0px) / 2);
-  top: calc(attr(data-y px, 0px) - attr(data-size px, 0px) / 2);
-  width: attr(data-size px, 0px);
-  height: attr(data-size px, 0px);
+  /* Fixed 112px box placed and sized via transform so gliding between stops stays on the GPU compositor (0 layouts). */
+  left: 0;
+  top: 0;
+  width: 112px;
+  height: 112px;
+  transform: translate3d(calc(attr(data-x px, 0px) - 56px), calc(attr(data-y px, 0px) - 56px), 0) scale(calc(attr(data-size type(<number>), 112) / 112));
+  will-change: transform;
   transition:
-    left 1s var(--intro-ease),
-    top 1s var(--intro-ease),
-    width 1s var(--intro-ease),
-    height 1s var(--intro-ease),
+    transform 1s var(--intro-ease),
     color 0.45s ease,
-    opacity 0.5s,
-    filter 0.6s;
+    opacity 0.5s;
+  .tour[data-film] & {
+    transition:
+      transform 1s var(--intro-ease),
+      color 0.45s ease,
+      opacity 0.5s,
+      filter 0.6s;
+  }
   &[data-tint] {
     color: var(--tint-hue);
-    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--tint-hue) 66%, transparent));
+    filter: drop-shadow(0 0 38px color-mix(in srgb, var(--tint-hue) 66%, transparent));
   }
   &[data-home] {
     color: var(--color-foreground);
@@ -3955,6 +3894,7 @@
   justify-content: center;
   align-items: center;
   gap: 0.5rem;
+  contain: layout style;
   font-size: 0.8125rem;
   color: var(--color-intro-subtitle);
   transition: opacity 0.4s;
@@ -4062,10 +4002,9 @@
   width: calc(attr(data-digits type(<number>), 1) * 1ch + var(--spacing) * 8);
 }
 
-/* A highlighted token in the theme's own colour (data-colour from shiki's pierre-dark, data-light from pierre-light,
-   picked by the page's color-scheme) [D1059]. */
+/* A highlighted token in the theme's own colour (data-colour from shiki's pierre-dark) [D1059]. */
 @utility token-colour {
-  color: light-dark(attr(data-light type(<color>), currentcolor), attr(data-colour type(<color>), currentcolor));
+  color: attr(data-colour type(<color>), currentcolor);
 }
 
 /* A message rail tick's line: its width grows by `data-grow` (0–1, the fisheye) toward the hovered size. */
@@ -4371,6 +4310,52 @@
 :root[data-page-beneath] #root {
   clip-path: url(#brigadier-hole);
 }
+/* Peek (browser/peek-view.tsx): its page lies over the tabs' and nothing of theirs over it, only its own Pick. Its backdrop and the dialogs
+   it was opened over are cut where the page shows, whose edges it keeps on :root, as #root is by its hole. */
+#brigadier-tab-layer webview[data-peek] {
+  z-index: 1;
+}
+:root[data-peek] #brigadier-agent-layer > :not([data-peek]) {
+  display: none;
+}
+:root {
+  --peek-left: attr(data-peek-left px, 0px);
+  --peek-top: attr(data-peek-top px, 0px);
+  --peek-right: attr(data-peek-right px, 0px);
+  --peek-bottom: attr(data-peek-bottom px, 0px);
+}
+/* Only while the page shows: a dialog under a clip loses its own blur. */
+:root[data-peek-cut] [data-slot="peek-backdrop"],
+:root[data-peek-cut] [data-under-peek] {
+  clip-path: polygon(
+    evenodd,
+    0 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 0,
+    var(--peek-left) var(--peek-top),
+    var(--peek-right) var(--peek-top),
+    var(--peek-right) var(--peek-bottom),
+    var(--peek-left) var(--peek-bottom),
+    var(--peek-left) var(--peek-top)
+  );
+}
+[data-under-peek] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-popup);
+}
+[data-slot="peek-bar"] button {
+  @media (prefers-reduced-motion: no-preference) {
+    &:hover:not(:disabled) {
+      translate: 0 -1px;
+    }
+    &:active:not(:disabled) {
+      scale: var(--scale-press-button);
+    }
+  }
+}
 #brigadier-hole-svg {
   position: fixed;
   width: 0;
@@ -4451,15 +4436,7 @@
   }
 }
 
-/* A PR's state pill: its state's colour, washed 10% behind it, 15% on hover where it opens a menu [D238]. */
-@utility state-pill {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
-  &:is(button):hover {
-    background-color: color-mix(in srgb, currentColor 15%, transparent);
-  }
-}
-
-/* The Notes and Pull Requests pages' cards on the window's ground: their list beside what's open, each rounded as
+/* The Notes page's cards on the window's ground: their list beside what's open, each rounded as
    the main card (rUiiI, EeR6H). */
 @utility page-card {
   display: flex;
@@ -4496,10 +4473,6 @@
     max-width: none;
     padding-inline: 0;
   }
-}
-/* What a page under it keeps clear at its foot. */
-@utility pb-dock {
-  padding-bottom: calc(var(--spacing) * 30);
 }
 
 

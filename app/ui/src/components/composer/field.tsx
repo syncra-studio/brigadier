@@ -446,8 +446,8 @@ function Keys({
       if (!(char || paste) || event.defaultPrevented || event.isComposing || !root?.checkVisibility() || root.closest("[inert]")) return;
       // On the Mockups canvas, single-letter tools (V/H/C) stay the canvas's unless focus is inside the minichat.
       if (root.closest("[data-minichat]") && !document.activeElement?.closest("[data-minichat]")) return;
-      // A focused sidebar row's U and E are its triage keys.
-      if (document.activeElement?.closest("[data-row-id]") && (matches(event, "mark-unread") || matches(event, "archive-next"))) return;
+      // A focused sidebar row's E is its triage key.
+      if (document.activeElement?.closest("[data-row-id]") && matches(event, "archive-next")) return;
       // The model picker takes the letters typed in it [D92]; a Device screen sends its keys to the device.
       if (document.activeElement?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [data-slot=model-picker]:has(input), [data-own-keys]") || document.querySelector(OVERLAYS)) return;
       // At the draft's end, wherever the caret was left; focus() alone keeps the old selection.

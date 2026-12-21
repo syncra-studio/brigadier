@@ -69,7 +69,7 @@ export function Away({ limit, onLimit, deciding, onDeciding, decide, onDecide }:
   );
 }
 
-/** What a new schedule rarely needs changed: where its runs work, on what, and its name. */
+/** What a schedule rarely needs changed: where its runs work, on what, and its name. */
 export function Advanced({ draft, same, onSame, name, onName }: { draft: FormDraft; same: boolean; onSame: (same: boolean) => void; name: string; onName: (name: string) => void }) {
   const { project, pickerModel: model, modelDisabled: disabled, level } = draft;
   const groups = draft.groups ?? [];

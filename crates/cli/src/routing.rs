@@ -52,8 +52,8 @@ fn read(path: &Path) -> Value {
 }
 
 /// The job whose name or line names the first of `words` that one names (custom jobs checked
-/// before seeded defaults), falling back to built-in `drive` for driving and `quick` for look-ups,
-/// else a list of the real jobs to pick from; None when the user has none.
+/// before seeded defaults), falling back to preserved `drive` or built-in `quick` for driving and
+/// `quick` for look-ups, else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
     let jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
@@ -220,6 +220,7 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
 /// The table [C5]: the user's jobs (the seeds or carried rows until the first save), rules and
 /// review switch.
 fn table(data: &Path, groups: &[Value]) -> Value {
+    jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
     let rules = rules_of(&saved);
     json!({"jobs": jobs::of(&saved, groups), "rules": rules, "review": saved["reviews"] != false})
@@ -230,7 +231,8 @@ pub(crate) fn current(data: &Path) -> Value {
     table(data, &groups(data, None))
 }
 
-/// A lead's look-up model and startable jobs at launch. Every launch carries the rules' check [D376].
+/// A lead's look-up model and startable jobs, or a worker's own job instructions, at launch.
+/// Every launch carries the rules' check [D376].
 pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
@@ -238,6 +240,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     (spec.told.computer, spec.told.simulators) =
         (crate::computer::on(data), crate::mods::simulators_on(data));
     spec.told.mockups = crate::mods::mockups_on(data);
+    let link = crate::workers::link(data, &spec.id);
     if !spec.naked {
         let t = current(data);
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
@@ -246,10 +249,11 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         spec.told.rule_lines = rules::lines(data);
         spec.told.drive = job_for(data, &["browser", "simulator", "computer"]);
         sync::seed_told(data, &spec.id, all);
+    } else if let Some(l) = link.as_ref().filter(|l| l.asked["skill"].is_null()) {
+        spec.told.job = jobs::instructions_of(data, &l.ran);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
-    spec.review = review_on(data)
-        && crate::workers::link(data, &spec.id).is_none_or(|l| l.review["of"].is_null());
+    spec.review = review_on(data) && link.is_none_or(|l| l.review["of"].is_null());
     spec
 }
 
@@ -434,45 +438,35 @@ pub(crate) fn asked(asked: &Value, ran: &Value) -> Option<String> {
     differs.then(|| format!("Asked for {}", words.join(" · ")))
 }
 
-/// The entries on other agents in the first job holding `agent`'s `model`, in the user's order,
-/// each one the user allows at the effort the rules let it run: the session limit switch's order
-/// [D2028, D376]. Those after it first; at the job's end, those above it, which the user ranks
-/// higher, so never a silent downgrade. Routing naming none, why, in words (proposed).
+/// Lead backups in the user's order, independent of the model chosen for the chat.
+/// A full legacy table may have no room for the new job.
 pub(crate) fn after(
     data: &Path,
     agent: &str,
-    model: &str,
+    session: &str,
 ) -> Result<Vec<(String, String, Option<String>)>, String> {
-    let groups = groups(data, None);
+    let groups = groups(data, Some(session));
     let t = table(data, &groups);
-    let rules = t["rules"].as_array().cloned().unwrap_or_default();
-    let it = |e: &Value| e["agent"] == agent && e["model"] == model;
-    let named = (model_of(&groups, agent, model).and_then(|m| m["name"].as_str()))
-        .unwrap_or(model)
-        .to_string();
-    let all_jobs = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    let Some(job) = jobs::startable(all_jobs)
-        .chain(all_jobs.iter().filter(|j| j["id"] == jobs::REVIEW_ID))
-        .find(|j| j["entries"].as_array().is_some_and(|l| l.iter().any(it)))
-    else {
-        return Err(format!(
-            "{named} is in no job in Settings › Routing, so no agent comes next. Add it to a job there."
-        ));
-    };
-    let list = job["entries"].as_array().cloned().unwrap_or_default();
-    let at = list.iter().position(it).unwrap_or(0);
-    let found: Vec<_> = (list[at + 1..].iter().chain(&list[..at]))
+    let rules = t["rules"].as_array().map_or(&[][..], Vec::as_slice);
+    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    let job = jobs::by_id(all, jobs::ORCHESTRATE_ID)
+        .or_else(|| jobs::by_id(all, jobs::CODE_ID))
+        .ok_or("Choose backup models for the lead in Settings › Routing.")?;
+    let found: Vec<_> = job["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter(|e| e["agent"] != agent)
         .filter_map(|e| {
             let (a, id) = (str_of(e, "agent"), str_of(e, "model"));
-            let m = allowed(data, &groups, &rules, a, id).ok()?;
-            let (effort, _) = effort_of(&rules, a, m, e["effort"].as_str()).ok()?;
+            let m = allowed(data, &groups, rules, a, id).ok()?;
+            let (effort, _) = effort_of(rules, a, m, e["effort"].as_str()).ok()?;
             Some((a.to_string(), id.to_string(), effort))
         })
         .collect();
     if found.is_empty() {
         return Err(format!(
-            "{} in Settings › Routing has no model of another agent you allow, so no agent comes next.",
+            "No other agent is eligible. Add an allowed model from another agent to {} in Settings › Routing.",
             job["name"].as_str().unwrap_or("Its job")
         ));
     }

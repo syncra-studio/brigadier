@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Pencil } from "../icons";
 import { SimpleSmile } from "../icons/note";
 import type { Project } from "../projects/projects";
 import { Login, Profile } from "../projects/settings";
-import { useScopes } from "../pull-requests/inbox";
+import { useScopes } from "../pull-requests/sections";
 import { ProjectBadge } from "./row";
 import { IconPopover, LookDot, lookName, ThemePanel } from "./space-look";
 import { SpaceMark } from "./space-mark";
@@ -58,7 +58,8 @@ const NONE = { value: "", label: "None" };
 export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kept?: Space; projects: Project[]; seen: Spaces }) {
   const picks = draftPicks.use();
   const [listing, setListing] = useState(false);
-  const accounts = useScopes()?.accounts ?? [];
+  const scopes = useScopes();
+  const accounts = scopes?.githubAccounts ?? (scopes?.accounts ?? []).filter((each) => !each.includes(":") || each.startsWith("github:"));
   const profiles = useProfiles().filter((each) => !each.deleting);
   const account = draft.github_account ?? "";
   const profile = draft.browser_profile ?? "";
@@ -81,6 +82,7 @@ export function CreateSpace({ draft, kept, projects, seen }: { draft: Space; kep
   const pickedProjects = offered.filter((each) => picks.includes(each.id));
   return (
     <div
+      data-space-page
       className="col-start-1 row-start-1 flex min-h-0 flex-1 animate-fade-in flex-col gap-4 px-1 pt-10"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;

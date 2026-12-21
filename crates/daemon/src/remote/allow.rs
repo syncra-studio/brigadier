@@ -116,11 +116,12 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("partial", &|v| v.is_boolean())?;
             &["partial"]
         }
-        "thread_unwatch" => &[],
-        "thread" | "peek" => {
+        // `side`: a worker's thread beside its lead's, as the desktop's, the lead's left watched.
+        "thread" | "peek" | "thread_unwatch" => {
             copy("from", &num)?;
             copy("to", &num)?;
-            &["from", "to"]
+            copy("side", &|v| v.is_boolean())?;
+            &["from", "to", "side"]
         }
         "thread_older" | "thread_around" | "thread_find" => {
             for key in ["before", "after", "n", "limit"] {

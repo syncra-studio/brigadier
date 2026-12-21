@@ -5,7 +5,6 @@ import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
 import { CheckCircle, PauseCircle } from "../icons";
 import { SidebarError } from "../icons/sidebar";
-import { leavePlace } from "../sidebar/in-place";
 import { SidebarMark } from "../sidebar/row";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
 import { peek } from "../../../shared/markdown";
@@ -71,7 +70,7 @@ function Line({ run, at, row, mark, said }: Ran & Came) {
   const title = runWords(run) ?? run.said;
   if (!row) return <div title={title} className={look}>{line}</div>;
   return (
-    <button type="button" title={title} onClick={() => (leavePlace(), void (window.location.hash = `#thread/${encodeURIComponent(row.id)}`))} className={cx(look, "cursor-pointer hover:bg-fill-subtle focus-visible:focus-ring")}>
+    <button type="button" title={title} onClick={() => void (window.location.hash = `#thread/${encodeURIComponent(row.id)}`)} className={cx(look, "cursor-pointer hover:bg-fill-subtle focus-visible:focus-ring")}>
       {line}
     </button>
   );

@@ -14,7 +14,7 @@ import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
 import { Fork } from "../fork/Fork";
-import { thread } from "../mac/mac";
+import { lists, thread } from "../mac/mac";
 import { macNow } from "../link";
 import { type Power, refusal } from "../powers/powers";
 import { lostRewinds, Rewind } from "../rewind/Rewind";
@@ -110,11 +110,20 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
   );
 }
 
+/** Whether session `id` is `lead` or one of its workers, theirs too. */
+function under(id: string, lead: string): boolean {
+  const rows = lists.get().rows;
+  for (let at: string | undefined = id, hops = 0; at && hops < 32; at = rows.find((row) => row.id === at)?.worker?.parent, hops++) if (at === lead) return true;
+  return false;
+}
+
 /** Session `id`'s sheet, under its thread; `onOpen` opens another session in its place (a fork). */
-export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title: string) => void }) {
+export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, title: string) => void }) {
   const open = useSyncExternalStore(sheet.subscribe, sheet.get);
-  if (open?.id !== id) return null;
-  const close = () => sheet.set(null);
+  if (!open || !under(open.id, lead)) return null;
+  // A worker's page opens its own files and links under its id: they show here, and closing goes back to its page.
+  const id = open.id;
+  const close = () => sheet.set(id === lead || open.kind === "workers" ? null : { id: lead, kind: "workers", worker: id });
   const backToTabs = () => sheet.set({ id, kind: "tabs" });
   const inTabs = (fromTabs: boolean | undefined, child: ReactNode) => (fromTabs ? <SheetFlow key="tabs" onBack={backToTabs}>{child}</SheetFlow> : child);
   switch (open.kind) {

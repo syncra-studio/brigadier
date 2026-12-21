@@ -28,9 +28,8 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
 }
 
-/// A file, PR, attachment, note and browser tab need their target, a Review or Device tab may have one (its file, its device), every other kind refuses one. A
-/// file's is its file, relative and staying in the session's checkout; a PR's is its number, written plainly so one
-/// PR is one tab [D1032].
+/// A file, attachment, note and browser tab need their target, a Review, Device or Schedule tab may have one (its file, its device, the schedule it made), every other kind refuses one. A
+/// file's is its file, relative and staying in the session's checkout [D1032].
 pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
     let ok = match (kind, target) {
         // shortcut: a string check, so a symlink in the checkout could lead out; resolve it when 2.23 reads the file.
@@ -41,12 +40,10 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
                     .split('/')
                     .all(|s| !s.is_empty() && s != "." && s != "..")
         }
-        // `list`: the session's PRs when it has several [D205]; `owner/name#n`, another repository's [D213].
-        ("pr", Some(target)) => target == "list" || core::host::pr_ref(target).is_some(),
         ("attachment", Some(target)) => target.split_once('/').is_some_and(|(id, name)| {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
-        ("note" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
+        ("note" | "workers" | "subagents" | "schedule", Some(id)) => core::check_id(id).is_ok(),
         // A simulator's UDID or an emulator's AVD name; none, before D77, the session's own device.
         ("device", Some(id)) => {
             !id.is_empty() && id.len() <= 256 && !id.contains(|c: char| c.is_control() || c == '/')
@@ -60,7 +57,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
                         .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
                 })
         }
-        ("file" | "pr" | "attachment" | "note" | "browser", None) => false,
+        ("file" | "attachment" | "note" | "browser", None) => false,
         (_, target) => target.is_none(),
     };
     if ok {

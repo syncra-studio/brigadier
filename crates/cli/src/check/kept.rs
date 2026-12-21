@@ -4,10 +4,11 @@
 use super::{CACHE, Slot, now_ms, shell, top_and_head};
 use brigadier_core::{background, worktree_setup, worktrees::lost};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 /// Each check's exit, a JSON line per run, in its caller's session folder.
@@ -159,10 +160,11 @@ pub fn kept_for_worker(dir: &Path, wid: &str, cmds: &[String]) -> Option<i64> {
     })
 }
 
-/// Of the checks that one of `by`, a session and its workers, saw pass in `dir`'s repository, those
-/// that fail at its commit now, each as it's named and with its output's end: as kept for that
-/// commit, else run here. One that never passed says nothing of the work: it was mistyped, or broken
-/// before. `session`: whose folder has their logs.
+/// Of the checks that one of `by`, a session and its workers, saw pass on an ancestor of `dir`'s
+/// commit now in its repository, those that fail at this commit, each as it's named and with its
+/// output's end: as kept for that commit, else run here. One that never passed on work already in
+/// this commit says nothing of it: it was mistyped, broken before, or passed only on an unmerged
+/// branch. `session`: whose folder has their logs.
 /// shortcut: what this daemon remembers, so a day, and only since it last started.
 pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)> {
     /// When it ran, its exit and its output's end.
@@ -172,43 +174,71 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
     let Some((top, now, repo)) = top_and_head(dir) else {
         return vec![];
     };
-    // Each with its newest run at this commit.
-    let mut checks: BTreeMap<(PathBuf, String), Option<Ran>> = BTreeMap::new();
-    let cache = CACHE.0.lock().unwrap_or_else(|e| e.into_inner());
-    for s in cache.values() {
-        if let Slot::Done {
-            exit: 0,
-            by: who,
-            top: its,
-            what: (r, place, cmd),
-            ..
-        } = s
-            && *r == repo
-            && by.contains(who)
-            // One that names another checkout's folder checks that one, not this.
-            && (*its == top || !cmd.contains(&*its.to_string_lossy()))
-        {
-            checks.insert((place.clone(), cmd.clone()), None);
+    // Each passing check with the commits it passed on, and its newest run at `now`.
+    let mut passed: BTreeMap<(PathBuf, String), HashSet<String>> = BTreeMap::new();
+    let mut at_now: BTreeMap<(PathBuf, String), Ran> = BTreeMap::new();
+    {
+        let cache = CACHE.0.lock().unwrap_or_else(|e| e.into_inner());
+        for s in cache.values() {
+            if let Slot::Done {
+                exit: 0,
+                by: who,
+                top: its,
+                head,
+                what: (r, place, cmd),
+                ..
+            } = s
+                && *r == repo
+                && by.contains(who)
+                // One that names another checkout's folder checks that one, not this.
+                && (*its == top || !cmd.contains(&*its.to_string_lossy()))
+            {
+                passed
+                    .entry((place.clone(), cmd.clone()))
+                    .or_default()
+                    .insert(head.clone());
+            }
+        }
+        for s in cache.values() {
+            if let Slot::Done {
+                exit,
+                output,
+                at,
+                head,
+                what: (r, place, cmd),
+                ..
+            } = s
+                && *r == repo
+                && *head == now
+                && passed.contains_key(&(place.clone(), cmd.clone()))
+                && at_now
+                    .get(&(place.clone(), cmd.clone()))
+                    .is_none_or(|(was, ..)| was < at)
+            {
+                at_now.insert((place.clone(), cmd.clone()), (*at, *exit, output.clone()));
+            }
         }
     }
-    for s in cache.values() {
-        if let Slot::Done {
-            exit,
-            output,
-            at,
-            head,
-            what: (r, place, cmd),
-            ..
-        } = s
-            && *r == repo
-            && *head == now
-            && let Some(ran) = checks.get_mut(&(place.clone(), cmd.clone()))
-            && ran.as_ref().is_none_or(|(was, ..)| was < at)
-        {
-            *ran = Some((*at, *exit, output.clone()));
+    let mut ancestors: HashMap<String, bool> = HashMap::new();
+    let mut is_in = |head: &str| -> bool {
+        if let Some(&yes) = ancestors.get(head) {
+            return yes;
         }
+        let yes = head == now || ancestor(&top, head, &now);
+        ancestors.insert(head.to_string(), yes);
+        yes
+    };
+    let checks: Vec<_> = passed
+        .into_iter()
+        .filter(|(_, heads)| heads.iter().any(|h| is_in(h)))
+        .map(|(k, _)| {
+            let ran = at_now.remove(&k);
+            (k, ran)
+        })
+        .collect();
+    if checks.is_empty() {
+        return vec![];
     }
-    drop(cache);
     let tmp = background::temp(session);
     worktree_setup::copied(&top, QUIET);
     (checks.into_iter())
@@ -230,4 +260,26 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
             (!matches!(exit, 0 | 127)).then_some((name, end))
         })
         .collect()
+}
+
+/// Whether `commit` is an ancestor of `head` in `top`'s repository.
+fn ancestor(top: &Path, commit: &str, head: &str) -> bool {
+    let mut cmd = brigadier_frames::spawn::windowless("git");
+    for k in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+    ] {
+        cmd.env_remove(k);
+    }
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .arg("-C")
+        .arg(top)
+        .args(["merge-base", "--is-ancestor", commit, head])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }

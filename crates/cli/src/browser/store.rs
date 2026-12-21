@@ -70,6 +70,12 @@ const SCHEMA: &[&str] = &[
         at_ms INTEGER NOT NULL
     );
 ",
+    // The default pins, seeded once per profile, so one unpinned never comes back.
+    r"
+    INSERT OR IGNORE INTO pinned_sites (url, title, at_ms) VALUES
+        ('https://github.com/', 'GitHub', 0),
+        ('https://brigadier.sh/', 'Brigadier', 1);
+",
 ];
 
 pub struct Store {

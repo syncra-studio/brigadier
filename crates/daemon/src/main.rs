@@ -230,6 +230,7 @@ fn main() -> io::Result<()> {
     accounts::read_ahead(data.clone());
     git::auto_fetch(data.clone());
     brigadier::clean::startup(data.clone());
+    brigadier_core::agent::budget::spawn_daemon(&SHUTDOWN);
     let mut index = Index::open(&data, false)?;
     let listener = wire::bind(&data.join("daemon.sock"))?;
     let state = Shared::default();
@@ -256,9 +257,7 @@ fn main() -> io::Result<()> {
             project: Box::new(move |p| crate::lock(&projects).projects.get(p).cloned()),
         });
     }
-    // Saves each session's thread as its turns end, and at start every one not saved yet, the
-    // first time once [D503]: in the background, at the lowest priority, so it never holds up
-    // a live turn or the app.
+    // Saves threads at turn ends and startup, lowest priority: a live turn never waits [D503].
     let (ended, queue) = std::sync::mpsc::channel::<String>();
     {
         let (data, store) = (data.clone(), store.clone());
@@ -351,7 +350,7 @@ fn main() -> io::Result<()> {
                             brigadier::computer::turn_ended(id, finished);
                             brigadier::sim::turn_ended(&data, id, running);
                         }
-                        check::turn_ended(&data, id);
+                        check::turn_ended(&data, row, was.as_ref(), looked);
                     } else if !running && was.is_some_and(|w| w.1) {
                         // A host that died wrote no finish: its devices go all the same.
                         brigadier::sim::turn_ended(&data, id, false);
@@ -372,6 +371,7 @@ fn main() -> io::Result<()> {
                     brigadier::computer::gone(id);
                     brigadier::browser::gone(id);
                     brigadier::sim::removed(&data, id);
+                    brigadier::rename::auto::gone(id);
                 }
                 let lid = Some(lid.shown(&data));
                 publish(&state, &data, rows, gone, lid, Some(index.behind))
