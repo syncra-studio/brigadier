@@ -69,6 +69,11 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
         .map(|l| l["reason"].clone())
         .unwrap_or_default();
     let cause = json!({"op": "note", "data": {"event": "interrupted", "reason": reason}});
+    if due["died"] == true
+        && let Err(e) = call(cause)
+    {
+        return json!({"ok": false, "error": e.to_string()});
+    }
     let mut reply = if due["died"] == true {
         with_back(
             spec,
@@ -100,13 +105,6 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
         };
         send(spec, f, child, call, cid, "system", &msg, backend, of)
     };
-    let went = matches!(
-        reply["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
-    );
-    if due["died"] == true && went {
-        let _ = call(cause);
-    }
     reply["recovered"] = "reconnected".into();
     reply
 }

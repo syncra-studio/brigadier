@@ -388,7 +388,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let reply = recover(data, id, true)?;
                     let went = matches!(reply["result"].as_str(), Some("delivered" | "logged" | "sent"));
                     if reply["ok"] != true && !went {
-                        if let Some(first) = q.items.iter_mut().find(|i| i.own()) {
+                        if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
                             let why = reply["message"].as_str().or(reply["error"].as_str());
                             first.error = Some(why.unwrap_or("refused").into());
                         }
@@ -452,7 +452,7 @@ pub fn release(dir: &Path) -> io::Result<()> {
 
 fn go_on(q: &mut Queue) {
     (q.paused, q.stopping) = (false, false);
-    if let Some(first) = q.items.iter_mut().find(|i| i.own()) {
+    if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
         first.error = None;
     }
 }
