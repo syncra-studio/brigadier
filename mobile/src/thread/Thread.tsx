@@ -155,7 +155,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const last = session.turns.at(-1);
   const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
-  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup), [make, session.items, turns, work, opened, session.after, setup, session.id]);
+  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup, opened), [make, session.items, turns, work, opened, session.after, setup, session.id]);
   const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
   const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
   const found = lines.findIndex((line) => line.id === start);

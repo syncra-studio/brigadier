@@ -135,7 +135,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
   const setup = useMemo(() => threadSetup(session?.setup, items, turnList?.at(-1), cli), [session?.setup, items, turnList, cli]);
-  const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup), [threadRows, setup, session?.id]);
+  const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup, open), [threadRows, setup, open, session?.id]);
   // Older rows arriving above: Virtua keeps what is on screen in place when told the list grew at its start, but until
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
   // rows arrive above, everything stays as drawn for one painted frame, in which Virtua measures what was drawn before
