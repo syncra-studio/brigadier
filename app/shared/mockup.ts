@@ -93,7 +93,6 @@ export type Board = {
 
 /** What the app asks of Rust about a session's board: `mockup <session> <verb> <json of the rest>`. */
 export type BoardAsk =
-  | { verb: "level"; level: BoardLevel }
   | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string }
   | { verb: "build"; frame: string }
   | { verb: "fix"; n: number }

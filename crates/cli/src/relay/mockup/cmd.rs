@@ -96,10 +96,11 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             }
             _ => Err("Say who and what: `brigadier mockup tell <frame|all> \"<words>\"`.".into()),
         },
-        "add" if me == owner => lead::add(data, &owner, rest),
+        "add" if me == owner => lead::add(data, &owner, rest, &a),
+        "round" if me == owner => lead::round(data, &owner, rest, &a),
         "drop" if me == owner => lead::drop_frame(data, &owner, rest),
         "build" if me == owner => super::build::chosen(data, &owner, rest),
-        "start" | "stop" | "tell" | "add" | "drop" | "build" => {
+        "start" | "stop" | "tell" | "add" | "round" | "drop" | "build" => {
             Err("Only the chat the board is on runs it.".into())
         }
         "setup" => match core::load(data, me) {

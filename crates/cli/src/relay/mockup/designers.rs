@@ -30,7 +30,7 @@ pub(super) fn start(
         (shared.as_ref()).map(|s| super::live::folder(s, frame).to_string_lossy().into_owned());
     let mut brief = words::designer(
         &b.title,
-        &b.brief,
+        f.brief.as_deref().unwrap_or(&b.brief),
         (&f.name, f.why.as_deref()),
         f.level,
         frame,
