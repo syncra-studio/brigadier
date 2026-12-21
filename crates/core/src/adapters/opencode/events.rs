@@ -22,6 +22,7 @@ pub fn refusal(error: &Value) -> Option<Event> {
     match error["status"].as_u64() {
         Some(429) => Some(Event::Limited(said, None)),
         Some(401 | 403) => Some(Event::SignIn(said)),
+        Some(408) => Some(Event::Failed("timeout", said)),
         Some(402) => Some(Event::OutOfCredits),
         Some(500..) => Some(Event::Failed("capacity", said)),
         Some(_) => None,
@@ -31,6 +32,10 @@ pub fn refusal(error: &Value) -> Option<Event> {
 
 /// A failed turn's error, with the cause its type names [D487]; its words, not its JSON.
 fn failed(error: &Value) -> Event {
+    // An end recorded without its error says nothing, never "null".
+    if error.is_null() {
+        return Event::Failed("", String::new());
+    }
     let cause = match s(error, &["type"]) {
         "provider.internal" => "capacity",
         "provider.transport" => "connection",
@@ -70,6 +75,15 @@ pub fn server(v: &Value) -> Option<Vec<Event>> {
             let ids = d.as_array().into_iter().flatten().filter_map(Value::as_str);
             vec![Event::Awaiting(ids.map(String::from).collect(), vec![])]
         }
+        // A background command's end: its call's row ends with its exit [D78].
+        "brigadier.ended" => vec![Event::ToolEnd(Done {
+            id: id("id"),
+            ok: d["status"] == "exited" && d["exit"] == 0,
+            exit: d["exit"].as_i64(),
+            child: Some(id("shell")),
+            at: v["created"].as_u64(),
+            ..Default::default()
+        })],
         "brigadier.commands" => vec![Event::Commands(d.as_array().cloned().unwrap_or_default())],
         "session.compaction.started" => vec![Event::Compaction("running")],
         // Its summary comes whole with its end.
@@ -128,7 +142,7 @@ pub fn server(v: &Value) -> Option<Vec<Event>> {
             let n = |v: &Value| v.as_u64().unwrap_or(0);
             let used =
                 n(&t["input"]) + n(&t["cache"]["read"]) + n(&t["cache"]["write"]) + n(&t["output"]);
-            vec![Event::Context(used, None, false)]
+            vec![Event::Context(used, d["window"].as_u64(), false)]
         }
         "session.execution.interrupted" => vec![Event::TurnEnd(false)],
         "session.execution.failed" => {
@@ -313,8 +327,13 @@ fn form(f: &Value) -> Event {
                    "multiSelect": q["type"] == "multiselect"})
         })
         .collect();
-    Event::Question(json!({"id": f["id"], "title": null, "items": items,
-                           "cli": {"session": f["sessionID"], "fields": fields}}))
+    let mut q = json!({"id": f["id"], "title": null, "items": items,
+                       "cli": {"session": f["sessionID"], "fields": fields}});
+    // A subagent's, under the call that runs it.
+    if let Some(call) = f["parent"].as_str() {
+        q["parent"] = call.into();
+    }
+    Event::Question(q)
 }
 
 /// A tool part as a step, by OpenCode's tool names [D48, D65]. It comes once it ended, with its

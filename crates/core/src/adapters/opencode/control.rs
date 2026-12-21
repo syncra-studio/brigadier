@@ -149,12 +149,7 @@ pub fn model_info(m: &Value, local: &impl Fn(&str) -> bool, images: Option<bool>
         name: m["name"].as_str().unwrap_or(&id).into(),
         efforts,
         images: Some(input.is_none_or(|i| i.is_empty() || i.iter().any(|x| x == "image"))),
-        // The window OpenCode's own compaction measures: its input limit where smaller (gpt-6-luna:
-        // 922k of 1.05M), so the buffer left above the line is left where it counts [D31].
-        window: ["input", "context"]
-            .iter()
-            .filter_map(|k| m["limit"][k].as_u64().filter(|&n| n > 0))
-            .min(),
+        window: window(m),
         draws: super::image::draws(m, images),
         cost: (m["cost"][0]["input"]
             .as_f64()
@@ -166,6 +161,13 @@ pub fn model_info(m: &Value, local: &impl Fn(&str) -> bool, images: Option<bool>
             local(&id) || crate::agent::local_address(s(m, &["settings", "baseURL"])),
         )
     }
+}
+
+/// The window OpenCode's own compaction measures: its input limit where smaller (gpt-6-luna:
+/// 922k of 1.05M), so the buffer left above the line is left where it counts [D31].
+pub fn window(m: &Value) -> Option<u64> {
+    let limit = |k: &str| m["limit"][k].as_u64().filter(|&n| n > 0);
+    ["input", "context"].into_iter().filter_map(limit).min()
 }
 
 /// The model picked, as its server names it: `provider/model`, the effort as its variant.
