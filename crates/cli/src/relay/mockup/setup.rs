@@ -146,3 +146,52 @@ fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf>
     }
     Ok(css)
 }
+
+/// The `class` and `data-*` attributes the app's own index.html gives its `<html>` and `<body>`,
+/// ready to go into those tags: its ground, font and colours.
+pub(super) fn ground(root: &Path) -> [String; 2] {
+    let mut html = fs::read_to_string(root.join("index.html")).unwrap_or_default();
+    while let Some(from) = html.find("<!--") {
+        let to = html[from..].find("-->").map_or(html.len(), |n| from + n + 3);
+        html.replace_range(from..to, "");
+    }
+    ["<html", "<body"].map(|tag| attributes(&html, tag))
+}
+
+/// Those of the first `tag` in `html`, each with a space before it.
+fn attributes(html: &str, tag: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let after = |at: usize| html[at + tag.len()..].starts_with(|c: char| c.is_whitespace() || c == '>');
+    let Some((at, _)) = lower.match_indices(tag).find(|(at, _)| after(*at)) else {
+        return String::new();
+    };
+    let (mut rest, mut out) = (&html[at + tag.len()..], String::new());
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let end = rest.find(|c: char| c.is_whitespace() || "=>/".contains(c));
+        let Some(end) = end.filter(|_| !rest.starts_with('>')) else {
+            return out;
+        };
+        let name = rest[..end].to_ascii_lowercase();
+        rest = rest[end..].trim_start();
+        let mut value = "";
+        if let Some(v) = rest.strip_prefix('=') {
+            let v = v.trim_start();
+            let quote = v.chars().next().filter(|c| matches!(c, '"' | '\''));
+            let v = &v[quote.map_or(0, char::len_utf8)..];
+            let close = v.find(|c: char| match quote {
+                Some(q) => c == q,
+                None => c.is_whitespace() || c == '>',
+            });
+            let Some(close) = close else {
+                return out;
+            };
+            value = &v[..close];
+            rest = &v[close + quote.map_or(0, char::len_utf8)..];
+        }
+        let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if plain && (name == "class" || name.starts_with("data-")) {
+            out += &format!(" {name}=\"{}\"", value.replace('"', "&quot;"));
+        }
+    }
+}

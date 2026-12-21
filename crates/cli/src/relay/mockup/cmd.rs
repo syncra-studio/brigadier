@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 /// Flags that take a value.
 const VALUES: [&str; 5] = ["--title", "--direction", "--level", "--el", "--dir"];
 pub(super) const NONE: &str = "This chat has no Mockups board.";
-const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. Then announce each with `brigadier mockup section \"<section>\"` and draw just it, one edit per section.";
+const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \"<section>\" \"<section>\"…`, at least 3 sections, top to bottom. Then announce each with `brigadier mockup section \"<section>\"` and build just it.";
+const UNSEEN: &str = "You haven't looked at your page since you last changed it. Run `brigadier mockup look` and read the picture it saves as a strict reviewer: layout, alignment, spacing, contrast, clipped or missing text, and components that don't look like the project's own. Fix every flaw, then run `brigadier mockup done`.";
 
 pub(super) struct Args<'a> {
     words: Vec<&'a str>,
@@ -102,11 +103,11 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             (Some(to), Some(words)) if !words.is_empty() => {
                 super::talk::tell(data, &owner, to, words)
             }
-            _ => Err("Say who and what: `brigadier mockup tell <frame|all> \"<words>\"`.".into()),
+            _ => Err("Say who and what: `brigadier mockup tell <frame|drawing|latest|all> \"<words>\"`.".into()),
         },
         "add" if me == owner => lead::add(data, &owner, rest, a.words.get(2).copied(), &a),
         "round" if me == owner => lead::round(data, &owner, rest, &a),
-        "drop" if me == owner => lead::drop_frame(data, &owner, rest),
+        "drop" if me == owner => lead::drop_frames(data, &owner, &a.words[1..]),
         "build" if me == owner => super::build::chosen(data, &owner, rest),
         "start" | "stop" | "tell" | "add" | "round" | "drop" | "build" => {
             Err("Only the chat the board is on runs it.".into())
@@ -177,12 +178,12 @@ fn plan(data: &Path, dir: &Path, me: &str, names: &[&str]) -> Result<String, Str
     as_agent(dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         (f.of, f.drawn, f.step, f.at) = (Some(n), 0, None, now_ms());
-        f.state = "drawing".into();
+        (f.state, f.looked_at) = ("drawing".into(), None);
         if let Some(a) = b.agent_mut(me) {
             (a.state, a.line) = ("working".into(), format!("Planned {n} sections"));
         }
         Ok(format!(
-            "{n} sections show on your page. Now, before you read any code, sketch the whole screen on it in one quick edit. Then `brigadier mockup section \"{}\"` and draw just it.",
+            "{n} sections show on your page. Announce the first with `brigadier mockup section \"{}\"`, then build it as the real, styled screen, from the theme and components your level has you use.",
             names[0]
         ))
     })
@@ -203,11 +204,12 @@ fn section(data: &Path, owner: &str, me: &str, name: Option<&str>) -> Result<Str
         let drawn = f.drawn + u32::from(f.step.is_some());
         (f.step, f.drawn, f.state) = (Some(name.into()), drawn, "drawing".into());
         f.of = f.of.map(|n| n.max(drawn + 1));
+        f.looked_at = None;
         if let Some(a) = b.agent_mut(me) {
             (a.state, a.line) = ("working".into(), format!("Drawing {name}"));
         }
         let said = format!(
-            "Drawing {name} on the board: fill its box with its real words and rows now, then swap in the real components, one command per edit of 60 lines or fewer: the page stands still while you write."
+            "Drawing {name} on the board: build it now with the real components your level has you use and its real content, in small, clean edits that each leave the page working, so the user watches it fill in."
         );
         Ok((frame.to_string(), said))
     })?;
@@ -311,8 +313,10 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
     if let Some(id) = &fid {
         let _ = board::update(dir, |b| {
             if let Some(f) = b.frame_mut(id) {
-                f.looked_at = Some(now_ms());
-                f.error = f.error.take().filter(|_| mine.is_none());
+                // Only its own designer's look counts for `done`.
+                if mine.is_some() {
+                    (f.looked_at, f.error) = (Some(now_ms()), None);
+                }
             }
             Ok(())
         });
@@ -339,13 +343,17 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         }
         _ => return Err(format!("A whole page in one step is refused. {PLAN}")),
     }
-    live::undrawn(&dir, me)?;
     if f.url.is_empty() {
         return Err(
             "Show your page first: `brigadier mockup page <localhost address or .html file>`."
                 .into(),
         );
     }
+    if f.looked_at.is_none() {
+        return Err(UNSEEN.into());
+    }
+    // Last: it stamps the page, so a refusal after it would want one more change.
+    live::undrawn(&dir, me)?;
     let refused = |e: String| {
         let line = format!("Page refused: {}", e.trim_end_matches(['.', ' ']));
         let _ = board::update(&dir, |b| {
@@ -362,18 +370,25 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let (png, warnings) = gate::capture(&f.url, f.w < 600.0).map_err(refused)?;
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
     kept::keep_page(&dir, f);
-    as_agent(&dir, me, |b, _, frame| {
+    let ready = as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         f.drawn += u32::from(f.step.is_some());
-        (f.state, f.shot, f.step, f.error) = ("ready".into(), Some(shot.clone()), None, None);
-        f.good = true;
+        (f.shot, f.step, f.error, f.good) = (Some(shot.clone()), None, None, true);
+        // A change asked for while its picture was taken: it goes on drawing.
+        if f.looked_at.is_none() {
+            return Ok(false);
+        }
+        f.state = "ready".into();
         // Its page is done though its turn still ends: no cursor, no "drawing", nothing to stop.
         if let Some(a) = b.agent_mut(me) {
             (a.state, a.line) = ("idle".into(), "Ready".into());
         }
         super::designed(b);
-        Ok(())
+        Ok(true)
     })?;
+    if !ready {
+        return Ok("A change to your page was asked for just now: its message comes to you. Make it, then `brigadier mockup look` and `brigadier mockup done`.".into());
+    }
     let warn = if warnings.is_empty() {
         String::new()
     } else {

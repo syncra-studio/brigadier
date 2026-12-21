@@ -36,6 +36,8 @@ pub(super) struct Shared {
     fixtures: PathBuf,
     cwd: PathBuf,
     css: Option<String>,
+    /// What its index.html sets on `<html>` and `<body>`.
+    ground: [String; 2],
 }
 
 /// The lead's Vite app with its fixtures folder made, else None: its designers draw as before.
@@ -52,12 +54,8 @@ pub(super) fn shared(data: &Path, owner: &str) -> Option<Shared> {
             .and_then(|c| c.strip_prefix(&app.root).ok())
             .map(|c| format!("../../{}", c.to_string_lossy().replace('\\', "/"))),
     };
-    Some(Shared {
-        root: app.root,
-        fixtures,
-        cwd,
-        css,
-    })
+    let ground = setup::ground(&app.root);
+    Some(Shared { root: app.root, fixtures, cwd, css, ground })
 }
 
 /// The folder direction `frame` draws in.
@@ -71,9 +69,11 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// A starter page: the direction's name and its planned sections as placeholders.
-fn starter(name: &str, sections: &[String], css: Option<&str>) -> String {
-    let link = css.map_or(String::new(), |c| {
+/// A starter page: the direction's name and its planned sections as placeholders, on the app's own
+/// ground where its server serves it.
+fn starter(name: &str, sections: &[String], s: Option<&Shared>) -> String {
+    let [html, ground] = s.map_or(Default::default(), |s| s.ground.clone());
+    let link = s.and_then(|s| s.css.as_ref()).map_or(String::new(), |c| {
         format!("<link rel=\"stylesheet\" href=\"{c}\">")
     });
     let body = match sections.is_empty() {
@@ -83,7 +83,7 @@ fn starter(name: &str, sections: &[String], css: Option<&str>) -> String {
             .collect(),
     };
     format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{0}</title>{link}</head>\n<body><main><h1>{0}</h1>{body}</main></body></html>\n",
+        "<!doctype html>\n<html lang=\"en\"{html}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{0}</title>{link}</head>\n<body{ground}><main><h1>{0}</h1>{body}</main></body></html>\n",
         escape(name)
     )
 }
@@ -117,7 +117,7 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
         }
         if let Some(s) = s {
             let own = folder(s, &f.id);
-            let page = starter(&f.name, &[], s.css.as_deref());
+            let page = starter(&f.name, &[], Some(s));
             let _ = fs::create_dir_all(&own).and_then(|_| fs::write(own.join("index.html"), page));
         }
         made.push(f.id.clone());
@@ -139,14 +139,12 @@ pub(super) fn planned(data: &Path, dir: &Path, b: &Board, frame: &str, sections:
     };
     let base = board::dir(dir).join(frame).join("page.html");
     let fixtures = shared(data, &b.session);
-    let own = fixtures
-        .as_ref()
-        .map(|s| (folder(s, frame).join("index.html"), s.css.clone()));
-    for (path, css) in [(base, None)].into_iter().chain(own) {
-        let blank = starter(&f.name, &[], css.as_deref());
+    let own = (fixtures.as_ref()).map(|s| (folder(s, frame).join("index.html"), Some(s)));
+    for (path, s) in [(base, None)].into_iter().chain(own) {
+        let blank = starter(&f.name, &[], s);
         let ours = fs::read_to_string(&path).is_ok_and(|t| t == blank);
         if ours {
-            let _ = fs::write(&path, starter(&f.name, sections, css.as_deref()));
+            let _ = fs::write(&path, starter(&f.name, sections, s));
         }
     }
     changed(f);
@@ -173,18 +171,18 @@ fn newest(folder: &Path) -> Option<SystemTime> {
         .max()
 }
 
-/// Err: the last step announced, or the sketch after the plan, left the page as it was.
+/// Err: the last section announced left the page as it was.
 pub(super) fn undrawn(dir: &Path, me: &str) -> Result<(), String> {
     let b = board::read(dir).ok_or(cmd::NONE)?;
     let (_, frame) = cmd::mine(&b, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
-    if changed(f) || f.of.is_none() || (f.step.is_none() && f.drawn > 0) {
-        return Ok(());
+    // Asked first, always: it stamps the page as the section announced next finds it.
+    match (changed(f), &f.step) {
+        (false, Some(step)) => Err(format!(
+            "Nothing on your page changed since you announced {step}. Build it first, then go on."
+        )),
+        _ => Ok(()),
     }
-    Err(match &f.step {
-        Some(step) => format!("Nothing on your page changed since you announced {step}. Draw it in its own edit first, then go on."),
-        None => "Your page is still the placeholders. Sketch the whole screen on it first, in one quick edit: plain boxes and the real words, before you read any code.".into(),
-    })
 }
 
 /// Vite up as session `dir`'s preview `name`, polling `watched`: its address once it answers, and

@@ -2,12 +2,15 @@
 //! the user's own message to that worker, off the caller's thread.
 
 use crate::attach::book::present;
-use brigadier_core::board::{self, Board, Pin};
+use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
+
+/// How a designer ends every change.
+const CHECKED: &str = "Then run `brigadier mockup look`, read the picture, fix what is off, and run `brigadier mockup done`.";
 
 /// Whether an agent can still hear: working, between turns or held at its limit.
 fn live(state: &str) -> bool {
@@ -30,7 +33,8 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
 }
 
 /// Direction `frame` drawn again for a change, till the board is finished: its frame drawing from now,
-/// till `done` or its designer's turn ends. False: no direction open to change.
+/// till `done`, which wants it looked at again, or its designer's turn ends. False: no direction
+/// open to change.
 pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
     let open = b.phase != "shipped";
     let Some(f) = (b.frame_mut(frame)).filter(|f| open && f.kind == "direction") else {
@@ -39,6 +43,7 @@ pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
     if f.state != "drawing" {
         (f.state, f.step) = ("drawing".into(), None);
     }
+    f.looked_at = None;
     // A build or review under way goes on.
     if b.phase == "designed" {
         b.phase = "designing".into();
@@ -128,66 +133,85 @@ fn said(parts: &Value) -> String {
         words.push_str(&piece);
     }
     format!(
-        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change your page for it now, then `brigadier mockup done`. A question that suggests a change, like \"why not…?\" or \"could it…?\", is that change: make it. Only a question that asks nothing of your page is the lead's to answer: then end your turn, your page as it is.)"
+        "The user, in the Mockups board's chat: {words}\n(An element reads as [name `selector` in frame]. Change your page for it now, before you draw anything else. {CHECKED} A question that suggests a change, like \"why not…?\" or \"could it…?\", is that change: make it. Only a question that asks nothing of your page is the lead's to answer: then end your turn, your page as it is.)"
     )
 }
 
-/// The lead's `tell <frame|all> "<words>"`: to that frame's live agent, or every live designer.
+/// The lead's `tell <frame|drawing|latest|all> "<words>"`: to that frame's live agent, to those of
+/// the directions being drawn now or of the newest round, or to every live designer. A direction
+/// whose designer is gone gets a new one with it, but for `drawing` and `all`.
 pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let words = format!(
-        "From the lead, for the user: {words}\n(Change your page for it now, then `brigadier mockup done`.)"
+        "From the lead, for the user: {words}\n(This comes before what you're drawing now: change your page for it at once, then draw any sections still missing. {CHECKED})"
     );
-    let (_, (ids, names, fresh)) = board::update(&dir, |b| {
+    let (_, (ids, names, fresh, held)) = board::update(&dir, |b| {
         if b.phase == "shipped" {
             return Err("The board is finished: its agents are done.".to_string());
         }
-        let frame = match to {
-            "all" => None,
-            named => Some(super::cmd::frame_id(b, named)?),
+        let directions = |on: &dyn Fn(&Frame) -> bool| -> Vec<String> {
+            (b.frames.iter())
+                .filter(|f| f.kind == "direction" && on(f))
+                .map(|f| f.id.clone())
+                .collect()
         };
-        let ids: Vec<String> = match &frame {
-            None => designers(b),
-            Some(frame) => (live_on(b, frame).into_iter())
-                .filter(|a| a != owner)
+        let frames = match to {
+            "all" => (designers(b).iter())
+                .filter_map(|id| Some(b.agent(id)?.frame.clone()))
                 .collect(),
+            "drawing" => directions(&|f| f.state == "drawing"),
+            "latest" => directions(&|f| {
+                f.round.max(1) == b.round() && b.picked.as_ref() != Some(&f.id)
+            }),
+            named => vec![super::cmd::frame_id(b, named)?],
         };
-        // A direction whose designer is gone: a new one starts on its page with the change.
-        if let Some(frame) = frame.filter(|_| ids.is_empty())
-            && redraw(b, &frame)
-        {
-            let name = b.frame(&frame).map_or(to.to_string(), |f| f.name.clone());
-            return Ok((ids, vec![name], Some(frame)));
+        if to == "drawing" && frames.is_empty() {
+            return Err("No direction is being drawn now. `brigadier mockup tell latest \"<words>\"` changes the newest round, `brigadier mockup tell <frame> \"<words>\"` one frame, and `brigadier mockup round` draws new directions.".into());
         }
-        // One held at its limit takes nothing till the user answers its card.
-        let held = |id: &String| b.agent(id).is_some_and(|a| a.state == "waiting");
-        if !ids.is_empty() && ids.iter().all(held) {
-            return Err("Held at its usage limit: it waits till the user answers its card.".into());
-        }
-        let ids: Vec<String> = ids.iter().filter(|id| !held(id)).cloned().collect();
-        if ids.is_empty() {
-            return Err(format!(
-                "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
-            ));
-        }
-        let mut names = Vec::new();
-        let mut frames = Vec::new();
-        for a in b.agents.iter_mut().filter(|a| ids.contains(&a.id)) {
-            (a.state, a.line) = ("working".into(), "Reading your message".into());
-            names.push(a.name.clone());
-            frames.push(a.frame.clone());
-        }
+        let (mut ids, mut names) = (Vec::new(), Vec::new());
+        let (mut fresh, mut held) = (Vec::new(), Vec::new());
         for frame in frames {
-            redraw(b, &frame);
+            let name = b.frame(&frame).map_or(frame.clone(), |f| f.name.clone());
+            match live_on(b, &frame).filter(|a| a != owner) {
+                Some(id) => {
+                    // One held at its limit takes nothing till the user answers its card.
+                    let Some(a) = b.agent_mut(&id).filter(|a| a.state != "waiting") else {
+                        held.push(name);
+                        continue;
+                    };
+                    (a.state, a.line) = ("working".into(), "Reading your message".into());
+                    redraw(b, &frame);
+                    ids.push(id);
+                }
+                // Its designer is gone: a new one starts on its page with the change.
+                None if to != "drawing" && redraw(b, &frame) => fresh.push(frame),
+                None => continue,
+            }
+            names.push(name);
         }
-        Ok((ids, names, None))
+        if !names.is_empty() {
+            return Ok((ids, names, fresh, held));
+        }
+        Err(if !held.is_empty() {
+            "Held at its usage limit: it waits till the user answers its card.".into()
+        } else if to == "drawing" {
+            "The designers of the directions being drawn are still starting: tell them again in a moment.".into()
+        } else {
+            format!(
+                "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
+            )
+        })
     })?;
     steer_as(data, Some(owner), &ids, &words, None);
-    if let Some(frame) = fresh {
-        super::designers::again(data, owner, &frame, &words);
+    for frame in &fresh {
+        super::designers::again(data, owner, frame, &words);
     }
+    let held = match held.is_empty() {
+        true => String::new(),
+        false => format!(" Not told, held at a usage limit: {}.", held.join(", ")),
+    };
     Ok(format!(
-        "Told {}. They change their page now, and the board shows it.",
+        "Told {}. They change their page now, and the board shows it.{held}",
         names.join(", ")
     ))
 }
@@ -195,7 +219,7 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
 /// What a stopped agent reads when the user has it go on.
 pub(super) fn go_on(role: &str) -> String {
     let what = match role {
-        "designer" => "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then finish with `brigadier mockup done`.",
+        "designer" => "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then look at the whole page with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`.",
         "builder" => "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`.",
         _ => "Pin what is left to pin, as your brief says, then end your turn.",
     };
@@ -207,7 +231,7 @@ pub(super) fn comment(pin: &Pin) -> String {
         format!(" on {} `{}`", e.name, e.selector)
     });
     format!(
-        "The user pinned comment {} on your frame {} at {},{}{on}: {}\nChange your page for it, then `brigadier mockup resolve {} \"<what you changed>\"`.",
+        "The user pinned comment {} on your frame {} at {},{}{on}: {}\nChange your page for it, then `brigadier mockup resolve {} \"<what you changed>\"`. {CHECKED}",
         pin.n,
         pin.frame,
         pin.x.round(),
@@ -218,7 +242,7 @@ pub(super) fn comment(pin: &Pin) -> String {
 }
 
 pub(super) fn retry() -> String {
-    "The user asked for your page again from the start. Draw it again, announcing each section, then finish with `brigadier mockup done`.".into()
+    "The user asked for your page again from the start. Draw it again, announcing each section, then look at it with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`.".into()
 }
 
 pub(super) fn fix(pin: &Pin) -> String {
@@ -269,7 +293,7 @@ pub(super) fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &
 /// never made.
 pub(super) fn redo(change: &str) -> String {
     format!(
-        "\n\nYour page is drawn already, by a designer before you: keep it and skip steps 2 to 4 (if it isn't there, draw it from step 1 with this in it). Make this change in it now, then `brigadier mockup done`:\n{change}"
+        "\n\nYour page is drawn already, by a designer before you: keep it and don't plan it again (if it isn't there, or only its placeholders are, draw it from step 1 with this in it). Read it and the components it uses, make this change in it now, and draw any section still missing. {CHECKED} The change:\n{change}"
     )
 }
 
