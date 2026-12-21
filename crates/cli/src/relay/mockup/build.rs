@@ -116,7 +116,10 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
         "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
     )?;
     let dir = core::session_dir(data, owner);
-    let (_, (line, stop, back)) = board::update(&dir, |b| pick(b, frame, now_ms(), &dir))?;
+    let (_, (line, stop, back)) = board::update(&dir, |b| {
+        let id = cmd::frame_id(b, frame)?;
+        pick(b, &id, now_ms(), &dir)
+    })?;
     super::talk::stop(data, owner, &stop, back);
     Ok(line)
 }

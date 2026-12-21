@@ -19,9 +19,14 @@ const PLAN: &str = "Plan your page first: `brigadier mockup plan \"<section>\" \
 pub(super) struct Args<'a> {
     words: Vec<&'a str>,
     values: Vec<(&'a str, &'a str)>,
+    flags: Vec<&'a str>,
 }
 
 impl Args<'_> {
+    pub(super) fn has(&self, k: &str) -> bool {
+        self.flags.contains(&k)
+    }
+
     pub(super) fn value(&self, k: &str) -> Option<&str> {
         self.values
             .iter()
@@ -43,12 +48,15 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
     let mut out = Args {
         words: vec![],
         values: vec![],
+        flags: vec![],
     };
     let mut rest = args.iter().skip(1).map(String::as_str);
     while let Some(a) = rest.next() {
         if VALUES.contains(&a) {
             out.values
                 .push((a, rest.next().ok_or_else(|| format!("{a} needs a value."))?));
+        } else if a == "--replace" {
+            out.flags.push(a);
         } else if a == "--json" {
         } else if a.starts_with("--") {
             return Err(format!(
@@ -96,7 +104,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             }
             _ => Err("Say who and what: `brigadier mockup tell <frame|all> \"<words>\"`.".into()),
         },
-        "add" if me == owner => lead::add(data, &owner, rest, &a),
+        "add" if me == owner => lead::add(data, &owner, rest, a.words.get(2).copied(), &a),
         "round" if me == owner => lead::round(data, &owner, rest, &a),
         "drop" if me == owner => lead::drop_frame(data, &owner, rest),
         "build" if me == owner => super::build::chosen(data, &owner, rest),
@@ -131,6 +139,13 @@ pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
     (b.agent(me))
         .map(|a| (a.role.clone(), a.frame.clone()))
         .ok_or_else(|| "You aren't an agent on the Mockups board.".into())
+}
+
+/// The id of the frame named by its id or its name.
+pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
+    (b.find_frame(named))
+        .map(|f| f.id.clone())
+        .ok_or_else(|| format!("No frame {named}: `brigadier mockup list` has them."))
 }
 
 /// Changes the board for its agent `me`: its role, its frame and the board.
@@ -273,11 +288,7 @@ fn look(dir: &Path, me: &str, what: Option<&str>) -> Result<String, String> {
         None | Some("") => Some(own.clone()),
         Some("built") => Some(built().ok_or("Nothing is built yet.")?),
         Some(u) if gate::loopback(u) => None,
-        Some(id) => Some(
-            b.frame(id)
-                .map(|f| f.id.clone())
-                .ok_or_else(|| format!("No frame {id}: `brigadier mockup list` has them."))?,
-        ),
+        Some(named) => Some(frame_id(&b, named)?),
     };
     let (url, mobile, name) = match &fid {
         Some(id) => {

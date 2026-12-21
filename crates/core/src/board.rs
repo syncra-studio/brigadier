@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 /// A frame's page size: a desktop's, the room between frames, and a phone's width.
 pub const DESKTOP: (f64, f64) = (1280.0, 800.0);
 pub const GAP: f64 = 120.0;
+/// How many frames a row takes before a round goes on under it: layout only, never a cap.
+const ROW_MAX: usize = 4;
 /// Agents' cursor colours, as tab groups name theirs; orange is the lead's.
 const COLORS: [&str; 12] = [
     "blue", "green", "pink", "purple", "yellow", "teal", "red", "indigo", "mint", "cyan", "brown",
@@ -134,6 +136,13 @@ impl Board {
         self.frames.iter().find(|f| f.id == id)
     }
 
+    /// The frame an agent names by its id, else by its name in any case, the newest first.
+    pub fn find_frame(&self, query: &str) -> Option<&Frame> {
+        let query = query.trim();
+        let name = query.to_lowercase();
+        (self.frame(query)).or_else(|| self.frames.iter().rev().find(|f| f.name.to_lowercase() == name))
+    }
+
     pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
         self.frames.iter_mut().find(|f| f.id == id)
     }
@@ -172,24 +181,26 @@ impl Board {
             .unwrap_or(1)
     }
 
-    /// A new direction's empty frame in the newest round, right of the last one, being drawn.
+    /// A new direction's empty frame in the newest round, being drawn.
     pub fn add_direction(&mut self, name: &str, why: Option<String>, at: u64) -> String {
         self.add_in(self.round(), name, why, at)
     }
 
-    /// A new direction's empty frame in `round`: right of the last in its row, or a new row under
-    /// the board's. It takes its round's brief.
+    /// A new direction's empty frame in `round`: right of the last in its lowest row, or, that row
+    /// full or none yet, a new row under the board's. It takes its round's brief.
     pub fn add_in(&mut self, round: u32, name: &str, why: Option<String>, at: u64) -> String {
         let id = self.next_frame();
-        let row = (self.frames.iter())
-            .find(|f| f.kind == "direction" && f.round.max(1) == round)
-            .map(|f| (f.y, f.brief.clone()));
-        let (y, brief) = row.unwrap_or_else(|| {
-            let under = (self.frames.iter())
-                .map(|f| f.y + f.h + GAP)
-                .fold(0.0, f64::max);
-            (under, None)
-        });
+        let of = || {
+            (self.frames.iter()).filter(|f| f.kind == "direction" && f.round.max(1) == round)
+        };
+        let brief = of().next().and_then(|f| f.brief.clone());
+        let y = (of().map(|f| f.y).reduce(f64::max))
+            .filter(|y| self.frames.iter().filter(|f| f.y == *y).count() < ROW_MAX)
+            .unwrap_or_else(|| {
+                (self.frames.iter())
+                    .map(|f| f.y + f.h + GAP)
+                    .fold(0.0, f64::max)
+            });
         let x = (self.frames.iter().filter(|f| f.y == y))
             .map(|f| f.x + f.w + GAP)
             .fold(0.0, f64::max);

@@ -2,27 +2,29 @@
 //! reviewer's briefs.
 
 /// Agent help text for `brigadier help mockup`.
-pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"… [--level 0|1|2]
+pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<screen>\" --direction \"<name>|<why>\"… [--level 0|1|2] [--replace]
 brigadier mockup [list]
 brigadier mockup tell <frame|all> \"<words>\"
 brigadier mockup look <frame>
 brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2]
-brigadier mockup add \"<name>|<why>\" [--level 0|1|2]
+brigadier mockup add \"<name>|<why>\" [\"<brief>\"] [--level 0|1|2]
 brigadier mockup drop <frame>
 brigadier mockup stop
 brigadier mockup build <frame>
 brigadier mockup building [<localhost address>]
 brigadier mockup built <localhost address>
 
+<frame> is a frame's id or its name.
+
 The Mockups board: for a big UI change, designers draw directions as live pages side by side in a Mockups tab beside the user's chat, before anything is built. Offer it first, on a question card: Sketch 3 directions, One direction, or Just build it. Ask on the same card how far the designers may stray from the user's design, and pass the answer as --level: Stay in my design (0), Mix in new ideas (1), Surprise me (2). Ask this once, before `start`, and never again: what the user wants next they say in the chat. Never for a small fix.
 
-start: one designer per --direction (1 to 4), each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. One `start` per board: never run it again to draw more, as it replaces the board and every page on it. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
+start: one designer per --direction, each drawing its own page from your brief. Give the board everything they need: the screen, who uses it, what it must do, what to keep. --level is how far they may go: 0 the project's own components only (the default), 1 those plus new pieces in their style, 2 a new look. One `start` per board: to draw more, `round` or `add`. --replace throws away the whole board, every page on it: only when the user asks to discard it all and start over. The tab opens behind the user's chat at once. The designers are not your workers: you don't wait on them.
 list: the board as it stands, each frame with its agent and pins.
 tell: gives one frame's designer or builder, or every designer, the user's change in your words.
 look: a frame's picture, to read. It is how you see any page on the board: never `brigadier browser` or `brigadier show` for them, which open tabs in front of the user.
-round: 1 to 4 new directions with new designers, in a row under the earlier rounds. Those stay as they are, ready to play and build. Pass a brief when the user asks for something the board's brief doesn't say, and make it whole: the new designers read it in place of the board's. Pass --level when their words move how far to stray (\"more experimental\" is a level up, \"closer to my app\" one down); without it the level stays.
-add: one more direction with its own designer, beside the newest round's, 4 to a round. --level is for that frame alone.
-round and add work until a direction is picked.
+round: new directions with new designers, under the earlier rounds. Those stay as they are, ready to play and build. Pass a brief when the user asks for something the board's brief doesn't say, and make it whole: the new designers read it in place of the board's. Pass --level when their words move how far to stray (\"more experimental\" is a level up, \"closer to my app\" one down); without it the level stays.
+add: one more direction with its own designer, in the newest round. Its brief, whole like a round's, and --level are for that frame alone; without a brief it takes the round's.
+round, add and tell work while a build or its review goes on too, until the user finishes the review.
 drop: one direction gone, with its designer.
 stop: ends the turn of every agent at work on the board. Pages and their servers stay; a page whole before goes back to that, and the user can Continue the rest.
 build: builds that direction instead of the one chosen, as the board's Build this instead does: it stops the earlier build's builder and reviewer, marks it Chosen and puts its Built frame on the board. Its answer is the new builder's start: run it at once, its brief as it stands.

@@ -6,6 +6,7 @@ use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 const NAME_MAX: usize = 60;
 
@@ -22,13 +23,9 @@ fn direction(raw: &str) -> Result<(String, Option<String>), String> {
     Ok((name.into(), (!why.is_empty()).then(|| why.into())))
 }
 
-/// Every `--direction`, at most 4: a round's.
+/// Every `--direction`: a round's.
 fn directions(a: &Args) -> Result<Vec<(String, Option<String>)>, String> {
-    let all = a.all("--direction");
-    if all.len() > 4 {
-        return Err("At most 4 directions.".into());
-    }
-    all.into_iter().map(direction).collect()
+    a.all("--direction").into_iter().map(direction).collect()
 }
 
 /// `--level`, when given.
@@ -39,10 +36,12 @@ fn level(a: &Args) -> Result<Option<u8>, String> {
         .transpose()
 }
 
-/// Directions are drawn till one is picked.
-fn unpicked(b: &Board) -> Result<(), String> {
-    if !matches!(b.phase.as_str(), "designing" | "designed") {
-        return Err("A direction is already picked on this board.".into());
+/// Directions are drawn till the review is finished; a build or review under way goes on.
+fn open(b: &mut Board) -> Result<(), String> {
+    match b.phase.as_str() {
+        "shipped" => return Err("The review is finished: the board is closed.".into()),
+        "designed" => b.phase = "designing".into(),
+        _ => {}
     }
     Ok(())
 }
@@ -65,8 +64,8 @@ fn begin(data: &Path, owner: &str, frames: &[String]) -> Result<String, String> 
     Ok(lines.join("\n"))
 }
 
-/// The lead's `round ["<brief>"] --direction "<name>|<why>"…`: new directions in a row under the
-/// rounds before, which stay as they are.
+/// The lead's `round ["<brief>"] --direction "<name>|<why>"…`: new directions under the rounds
+/// before, which stay as they are.
 pub(super) fn round(
     data: &Path,
     owner: &str,
@@ -76,13 +75,12 @@ pub(super) fn round(
     let brief = brief.map(str::trim).filter(|b| !b.is_empty());
     let (directions, level) = (directions(a)?, level(a)?);
     if directions.is_empty() {
-        return Err("Name 1 to 4 directions: `brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2]`.".into());
+        return Err("Name at least one direction: `brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2]`.".into());
     }
     let (_, (next, frames)) = board::update(&core::session_dir(data, owner), |b| {
-        unpicked(b)?;
+        open(b)?;
         let (next, at) = (b.round() + 1, now_ms());
         b.level = level.unwrap_or(b.level);
-        b.phase = "designing".into();
         let mut frames = Vec::new();
         for (name, why) in directions {
             let id = b.add_in(next, &name, why, at);
@@ -95,31 +93,32 @@ pub(super) fn round(
     })?;
     live::open(data, owner);
     Ok(format!(
-        "Round {next} is being drawn in a row under the earlier ones, which stay as they are:\n{}\nEnd your turn.",
+        "Round {next} is being drawn under the earlier ones, which stay as they are:\n{}\nEnd your turn.",
         begin(data, owner, &frames)?
     ))
 }
 
-/// The lead's `add "<name>|<why>"`: one more direction, beside the newest round's, with its own
-/// designer. `--level` is that frame's alone.
-pub(super) fn add(data: &Path, owner: &str, raw: Option<&str>, a: &Args) -> Result<String, String> {
-    let (name, why) =
-        direction(raw.ok_or("Name it: `brigadier mockup add \"<name>|<why>\" [--level 0|1|2]`.")?)?;
+/// The lead's `add "<name>|<why>" ["<brief>"]`: one more direction in the newest round, with its
+/// own designer. The brief and `--level` are that frame's alone.
+pub(super) fn add(
+    data: &Path,
+    owner: &str,
+    raw: Option<&str>,
+    brief: Option<&str>,
+    a: &Args,
+) -> Result<String, String> {
+    let (name, why) = direction(raw.ok_or(
+        "Name it: `brigadier mockup add \"<name>|<why>\" [\"<brief>\"] [--level 0|1|2]`.",
+    )?)?;
+    let brief = brief.map(str::trim).filter(|b| !b.is_empty());
     let level = level(a)?;
     let dir = core::session_dir(data, owner);
     let (b, frame) = board::update(&dir, |b| {
-        unpicked(b)?;
-        let round = b.round();
-        let dirs = (b.frames.iter()).filter(|f| f.kind == "direction" && f.round.max(1) == round);
-        if dirs.count() >= 4 {
-            return Err(
-                "This round has 4 directions already: draw a new one under it, `brigadier mockup round --direction \"<name>|<why>\"`, or drop one first, `brigadier mockup drop <frame>`.".into(),
-            );
-        }
-        b.phase = "designing".into();
+        open(b)?;
         let id = b.add_direction(&name, why, now_ms());
-        if let (Some(level), Some(f)) = (level, b.frame_mut(&id)) {
-            f.level = level;
+        if let Some(f) = b.frame_mut(&id) {
+            f.level = level.unwrap_or(f.level);
+            f.brief = brief.map(String::from).or(f.brief.take());
         }
         Ok(id)
     })?;
@@ -133,11 +132,12 @@ pub(super) fn add(data: &Path, owner: &str, raw: Option<&str>, a: &Args) -> Resu
 
 /// The lead's `drop <frame>`: the direction, its designer and its comments leave the board.
 pub(super) fn drop_frame(data: &Path, owner: &str, frame: Option<&str>) -> Result<String, String> {
-    let frame = frame.ok_or("Name the frame: `brigadier mockup drop <frame>`.")?;
+    let named = frame.ok_or("Name the frame: `brigadier mockup drop <frame>`.")?;
     let dir = core::session_dir(data, owner);
-    let (_, (name, gone)) = board::update(&dir, |b| {
-        let f = (b.frame(frame)).ok_or("No such frame: `brigadier mockup list` has them.")?;
-        if f.kind != "direction" || b.picked.as_deref() == Some(frame) {
+    let (_, (frame, name, gone)) = board::update(&dir, |b| {
+        let frame = super::cmd::frame_id(b, named)?;
+        let f = b.frame(&frame).ok_or("That frame is gone.")?;
+        if f.kind != "direction" || b.picked.as_ref() == Some(&frame) {
             return Err("Only a direction that isn't picked is dropped.".into());
         }
         let name = f.name.clone();
@@ -149,10 +149,10 @@ pub(super) fn drop_frame(data: &Path, owner: &str, frame: Option<&str>) -> Resul
         b.agents.retain(|a| a.frame != frame);
         b.pins.retain(|p| p.frame != frame);
         super::designed(b);
-        Ok((name, gone))
+        Ok((frame, name, gone))
     })?;
     super::talk::stop(data, owner, &gone, Vec::new());
-    super::kept::forget(&dir, Some(frame));
+    super::kept::forget(&dir, Some(&frame));
     Ok(format!("Dropped {frame} · {name} from the board."))
 }
 
@@ -177,13 +177,24 @@ pub(super) fn start(
         directions.push((title.into(), None));
     }
     let dir = core::session_dir(data, owner);
-    if board::read(&dir).is_some_and(|b| {
-        b.agents
-            .iter()
-            .any(|a| matches!(a.state.as_str(), "working" | "waiting"))
-            && b.phase != "shipped"
-    }) {
-        return Err("A Mockups board is running in this chat. For more directions on it, `brigadier mockup round`. For another screen, `brigadier mockup stop`, then start again.".into());
+    if let Some(existing) = board::read(&dir).filter(|b| b.phase != "shipped") {
+        if !a.has("--replace") {
+            let n = existing.frames.len();
+            return Err(format!(
+                "This chat already has a Mockups board, with {n} frame{}: draw on it. `brigadier mockup round --direction \"<name>|<why>\"…` draws new directions and keeps every frame, `brigadier mockup add \"<name>|<why>\"` one more, and `brigadier mockup tell <frame> \"<words>\"` changes one that's there. `--replace` is only for when the user explicitly asked to discard the whole board and start over.",
+                if n == 1 { "" } else { "s" }
+            ));
+        }
+        let live: Vec<String> = (existing.agents.iter())
+            .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
+            .map(|a| a.id.clone())
+            .collect();
+        super::talk::stop(data, owner, &live, Vec::new());
+        // Ended first: the new board's frames take the same ids, and so the same folders.
+        let until = Instant::now() + Duration::from_secs(20);
+        while live.iter().any(|w| super::talk::stopping(w)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     let at = now_ms();
     let mut b = super::ask::new_board(owner, title, brief, level, at);
