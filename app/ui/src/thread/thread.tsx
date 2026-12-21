@@ -11,7 +11,7 @@ import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { KeptHold } from "./kept";
-import { heights, keepHeights, type Heights } from "./left";
+import { heights, keepHeights, store as storeItem, type Heights } from "./left";
 import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
@@ -68,7 +68,16 @@ function Newer({ after, newer }: { after: number; newer?: () => void }) {
 
 // The blocks the user's click opened (true) or shut (false), by session: nothing else ever does either.
 // shortcut: never cleared, as kept.ts's; drop a session's with it once that matters.
-const clicked = new Map<string, ReadonlyMap<string, boolean>>();
+// In sessionStorage too, as left.ts's: a page reloaded after its renderer died draws them as they were.
+const CLICKED = "thread-clicked";
+const clicked = ((): Map<string, ReadonlyMap<string, boolean>> => {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(CLICKED) ?? "{}") as Record<string, [string, boolean][]>;
+    return new Map(Object.entries(kept).map(([id, blocks]) => [id, new Map(blocks)]));
+  } catch {
+    return new Map();
+  }
+})();
 const NONE: ReadonlyMap<string, boolean> = new Map();
 
 /** The list's known row heights (left.ts's): by id, since the rows held then can start elsewhere. */
@@ -233,6 +242,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       // What the user opens stays where it is instead of the list following the bottom.
       follow.hold();
       clicked.set(id ?? "", new Map(clicked.get(id ?? "")).set(block, open));
+      storeItem(CLICKED, Object.fromEntries([...clicked].map(([key, blocks]) => [key, [...blocks]])));
       redraw();
     },
     [follow, id],

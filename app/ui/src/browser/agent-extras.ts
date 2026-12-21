@@ -3,7 +3,7 @@
 import { connected, rows, view } from "../daemon-hooks";
 import { run } from "../onboarding/api";
 import { allTabs, closeTab, subscribe as subscribeTabs, type Tab, tabsOf } from "../shell/tab-store";
-import { finished } from "../../../shared/workers";
+import { finished, onHand } from "../../../shared/workers";
 import { errorOf, failed, type Result } from "./agent-answer";
 import { loaded, settled, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
@@ -21,7 +21,7 @@ const dueToClose = new Map<string, { owner: string; driver: string }>();
 const sweeping = new Set<string>();
 /** Bumped when an agent acts again, so a cleanup still reading the setting sets no timer. */
 const epochs = new Map<string, number>();
-/** A worker's turn ended: its untouched tabs close after this, sooner than the setting's wait. */
+/** A worker's turn ended: its untouched tabs close after this, sooner than the setting's wait, once it has finished. */
 const WORKER_GRACE_MINS = 2;
 
 /** Cancels any pending idle auto-cleanup timer for `tabId` (e.g. when the agent acts again). */
@@ -67,11 +67,14 @@ function closeIfUntouched(owner: string, tabId: string, driver: string, deferFro
   closeBrowserPage(tabId);
 }
 
-function armCleanup(owner: string, driver: string, tabId: string, delayMs: number): void {
+function armCleanup(owner: string, driver: string, tabId: string, delayMs: number, restMs = 0): void {
   cancelTabCleanup(tabId);
   if (delayMs <= 0) return closeIfUntouched(owner, tabId, driver, true);
   const timer = setTimeout(() => {
     cleanupTimers.delete(tabId);
+    // A worker still on hand (its lead or the user to answer, or paused) goes on in them: the setting's whole wait.
+    const worker = rows.get(driver)?.worker;
+    if (restMs > 0 && worker && onHand(worker)) return armCleanup(owner, driver, tabId, restMs);
     closeIfUntouched(owner, tabId, driver, true);
   }, delayMs);
   cleanupTimers.set(tabId, { driver, timer });
@@ -142,7 +145,7 @@ export function scheduleAgentTabCleanup(owner: string, driver: string, tabIds: r
     const mins = Number((reply as { settings?: { agent_tab_cleanup_mins?: string } })?.settings?.agent_tab_cleanup_mins ?? "15");
     if (!Number.isFinite(mins) || mins <= 0 || epochs.get(driver) !== epoch) return;
     const delayMs = (owner === driver ? mins : Math.min(mins, WORKER_GRACE_MINS)) * 60_000;
-    for (const tabId of tabIds) armCleanup(owner, driver, tabId, delayMs);
+    for (const tabId of tabIds) armCleanup(owner, driver, tabId, delayMs, mins * 60_000 - delayMs);
   }, () => {});
 }
 
