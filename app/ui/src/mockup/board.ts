@@ -73,7 +73,7 @@ export function setMinichat(session: string, change: Partial<Minichat>) {
 /** A pick for its field unfolds the logo to the bar, where the window was. */
 export const unfoldMinichat = (session: string) => viewOf(session).minichat.mode === "bubble" && setMinichat(session, { mode: "bar" });
 const fresh = (session: string): View => ({
-  tool: "hand",
+  tool: "select",
   selection: [],
   hover: null,
   play: null,
@@ -165,5 +165,5 @@ export function pickEl(session: string, chip: Chip | null, how: PickHow, more = 
   waiting.set(session, queue);
 }
 
-/** Once a direction is picked, the others are dimmed: not picked, outlined or hovered. */
+/** Once a direction is picked, the others are drawn dimmed; everything on them still works. */
 export const dimmed = (board: Board | null, id: string) => !!board?.picked && id !== board.picked && board.frames.find((f) => f.id === id)?.kind === "direction";

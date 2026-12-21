@@ -146,7 +146,7 @@ const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; 
   const review = reviewer(worker);
   const working = worker.kind === "working" || Boolean(under);
   return (
-    <li>
+    <li data-idle-board={worker.id === BOARD_ROW && worker.kind === "needsYou" ? "" : undefined}>
       <div className="flex min-w-0 items-start">
         <button
           type="button"
