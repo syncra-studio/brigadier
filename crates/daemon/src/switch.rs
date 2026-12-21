@@ -280,6 +280,8 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
 /// Sessions waiting in this daemon to resume a turn the network cut, each with the try it waits
 /// for: one wait each, for the try its row says is due now.
 static RECONNECTS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
+/// Sessions whose last reconnect tries failed: the try that failed, how many in a row, and when the next may run.
+static RECONNECT_FAILS: Mutex<BTreeMap<String, (Value, u32, Instant)>> = Mutex::new(BTreeMap::new());
 
 /// Resumes each turn the network cut, once its agent's API answers again [D339]: a wait that
 /// doubles each try (15 s, 30 s, 60 s), then a connect to its API's host (its DNS and a route)
@@ -294,17 +296,25 @@ pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
     let archived = |r: &Value| !matches!(r["archived"], Value::Null | Value::Bool(false));
     let eligible = |r: &Value| r["reconnect"].is_object() && !archived(r);
     lock(&RECONNECTS).retain(|id, due| rows.get(id).is_some_and(|r| eligible(r) && r["reconnect"] == *due));
+    lock(&RECONNECT_FAILS).retain(|id, (due, ..)| rows.get(id).is_some_and(|r| eligible(r) && r["reconnect"] == *due));
     for (id, row) in rows.iter().filter(|(_, r)| eligible(r)) {
         let due = row["reconnect"].clone();
+        let failed = lock(&RECONNECT_FAILS).get(id).cloned();
+        if failed.as_ref().is_some_and(|(_, _, at)| Instant::now() < *at) {
+            continue;
+        }
         if lock(&RECONNECTS).insert(id.clone(), due.clone()).is_some() {
             continue;
         }
+        let retry = failed.is_some();
         let data = data.to_path_buf();
         let id = id.clone();
         thread::spawn(move || {
             let current = || lock(&RECONNECTS).get(&id) == Some(&due);
-            let attempt = due["attempt"].as_u64().unwrap_or(1).clamp(1, 4);
-            thread::sleep(Duration::from_secs(15 << (attempt - 1)));
+            if !retry {
+                let attempt = due["attempt"].as_u64().unwrap_or(1).clamp(1, 4);
+                thread::sleep(Duration::from_secs(15 << (attempt - 1)));
+            }
             let (mut wait, mut named) = (5, 0);
             while let Some(h) = due["host"].as_str().filter(|h| current() && !reachable(h)) {
                 if h.to_socket_addrs().is_ok() {
@@ -319,28 +329,30 @@ pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
             if !current() {
                 return;
             }
-            let r = brigadier::run(&data, &["reconnect".into(), id.clone()]);
-            let keep = match &r {
-                Ok(v) if v["ok"] == true || v["error"] == "not_due" => false,
-                Ok(v) => {
-                    eprintln!("brigadierd: reconnect {id}: {}", v["error"]);
-                    !brigadier::retryable(&r)
-                }
-                Err(e) => {
-                    eprintln!("brigadierd: reconnect {id}: {e}");
-                    false
-                }
+            let why = match brigadier::run(&data, &["reconnect".into(), id.clone()]) {
+                Ok(v) if v["ok"] == true || v["error"] == "not_due" => None,
+                Ok(v) => Some(v["error"].to_string()),
+                Err(e) => Some(e.to_string()),
             };
-            // A non-retryable refusal (gone folder, untrusted, removed login) leaves `due` recorded
-            // so the same try doesn't spin every 15 s; a transient failure waits a minute first.
-            if !keep {
-                if !r.as_ref().is_ok_and(|v| v["ok"] == true || v["error"] == "not_due") {
-                    thread::sleep(Duration::from_secs(60));
+            // A failed or refused try waits before the next, 15 s doubling to an hour, so a lifted
+            // rule or freed trust file resumes on its own without spinning every 15 s.
+            if let Some(why) = &why {
+                eprintln!("brigadierd: reconnect {id}: {why}");
+                if current() {
+                    let mut fails = lock(&RECONNECT_FAILS);
+                    let n = fails.get(&id).filter(|(d, ..)| d == &due).map_or(0, |(_, n, _)| n + 1);
+                    let wait = Duration::from_secs((15 << n.min(8)).min(3600));
+                    fails.insert(id.clone(), (due.clone(), n, Instant::now() + wait));
                 }
-                let mut waits = lock(&RECONNECTS);
-                if waits.get(&id) == Some(&due) {
-                    waits.remove(&id);
+            } else {
+                let mut fails = lock(&RECONNECT_FAILS);
+                if fails.get(&id).is_some_and(|(d, ..)| d == &due) {
+                    fails.remove(&id);
                 }
+            }
+            let mut waits = lock(&RECONNECTS);
+            if waits.get(&id) == Some(&due) {
+                waits.remove(&id);
             }
         });
     }

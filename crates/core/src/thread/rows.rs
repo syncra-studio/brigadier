@@ -43,11 +43,14 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
-        // The agent's next output ends a wait on the user [D77], and settles any open limit row.
+        // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
         if matches!(kind, "text" | "text_delta" | "reasoning" | "tool" | "tool_done" | "compaction" | "unknown") {
             self.end_wait(ts);
         }
-        if matches!(kind, "text" | "text_delta" | "reasoning" | "reasoning_delta" | "tool" | "tool_done" | "question" | "approval" | "compaction" | "image" | "unknown" | "unknown_frame") {
+        let own_tool = kind == "tool" && item["parent"].is_null() && !item["step"].as_str().unwrap_or("").is_empty();
+        if self.open.is_some()
+            && (own_tool || matches!(kind, "text" | "text_delta" | "reasoning" | "reasoning_delta" | "question" | "approval" | "compaction" | "image" | "unknown" | "unknown_frame"))
+        {
             self.end_limit();
         }
         let Some(turn) = self.turn_id() else {
