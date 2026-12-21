@@ -1,7 +1,7 @@
 //! What a command prints.
 
-use super::{flag, has, index, owner};
-use brigadier_core::{self as core, fold};
+use super::{flag, has, index};
+use brigadier_core as core;
 use brigadier_frames::{log, procs};
 use serde_json::{Value, json};
 use std::io::{self, ErrorKind, Write};
@@ -26,13 +26,10 @@ pub(crate) fn thread(data: &Path, id: &str) -> io::Result<Value> {
     let setup = core::worktrees::setup_state(&spec.dir, true);
     saved.advance(&spec.dir, false)?;
     let mut thread = saved.thread;
-    let f = thread.status_fold();
-    let live = fold::live(f, owner::state(data, id), &spec.dir, &procs::all());
-    let state = &fold::status(f, &live)["state"];
-    if thread.running() && index::cut_off(f, &live, state.as_str().unwrap_or("")) {
-        thread.interrupt(log::now_ms());
-    }
-    thread.sync_setup(setup, live.child.is_some());
+    index::end_lost(data, id, &mut thread, false);
+    let child = (thread.status_fold().child.as_ref()).filter(|c| !c.exited);
+    let alive = child.is_some_and(|c| procs::same_in(&procs::all(), c.pid, c.start_us).is_some());
+    thread.sync_setup(setup, alive);
     Ok(thread.session(id, "", None, None))
 }
 

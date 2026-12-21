@@ -229,7 +229,7 @@ impl Thread {
                     }
                 }
             }
-            // A worker waits on the user, at Ask: its block waits with it, that time waited [D551].
+            // A worker waits on the user, at Ask: a block its turn left open waits with it [D551].
             Some("waits") => {
                 (self.asking).extend(
                     ids.as_array()
@@ -238,9 +238,7 @@ impl Thread {
                         .filter_map(Value::as_str)
                         .map(String::from),
                 );
-                if self.asking.iter().any(|w| self.fold.workers.contains(w)) {
-                    self.worker_waits(ts);
-                }
+                self.worker_waits(ts);
                 self.review_waits();
             }
             Some("waited") => {
@@ -439,6 +437,25 @@ impl Thread {
                 self.items[at][k] = item[k].clone();
             }
             self.changed_items.insert(at);
+        }
+    }
+
+    /// Whether a worker waits on the user: only one still at work, as a Stop or a failure lets go
+    /// of them all [D3011].
+    pub(super) fn worker_asks(&self) -> bool {
+        self.asking.iter().any(|w| self.fold.workers.contains(w))
+    }
+
+    /// With no turn running, a worker's wait on the user is the newest held block's, from `ts`.
+    pub(super) fn worker_waits(&mut self, ts: u64) {
+        if self.open.is_some() || !self.worker_asks() {
+            return;
+        }
+        let held = self.held.values_mut().map(|(o, _)| o).max_by_key(|o| o.at);
+        if let Some(o) = held.filter(|o| o.wait.is_none()) {
+            o.wait = Some(ts);
+            self.turns[o.at]["waitingSince"] = ts.into();
+            self.changed_turns.insert(o.at);
         }
     }
 

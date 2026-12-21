@@ -3,8 +3,11 @@
 //! worker left background processes or watches running.
 
 use super::Entry;
-use brigadier_core::fold::{Fold, Live, Owner};
-use brigadier_core::projects;
+use crate::owner;
+use brigadier_core::fold::{self, Fold, Live, Owner};
+use brigadier_core::thread::Thread;
+use brigadier_core::{self as core, projects};
+use brigadier_frames::procs;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -98,6 +101,27 @@ pub fn cut_off(f: &Fold, live: &Live, state: &str) -> bool {
         "uncertain" | "undelivered" => orphaned || live.owner == Owner::Dead,
         _ => false,
     }
+}
+
+/// Ends in `thread`, a copy of session `id`'s, what its log may never say ended: a turn cut off
+/// [D60], and a block held for a wake or a carry-on that isn't coming. `stuck`: its rebirth failed.
+pub fn end_lost(data: &Path, id: &str, thread: &mut Thread, stuck: bool) {
+    if !thread.running() {
+        return;
+    }
+    let f = thread.status_fold();
+    let dir = core::session_dir(data, id);
+    let live = fold::live(f, owner::state(data, id), &dir, &procs::all());
+    let state = &fold::status(f, &live)["state"];
+    if cut_off(f, &live, state.as_str().unwrap_or("")) {
+        return thread.interrupt(live.now);
+    }
+    if f.turn.is_some() {
+        return;
+    }
+    let due = core::load(data, id).map(|s| core::rebirth::due(&s, f));
+    let cuts = stuck || !matches!(due, Ok(Some("cut" | "switch")));
+    thread.unwoken(live.child.is_some(), cuts, live.now);
 }
 
 /// Whether a session is completely idle and can be skipped until its log, folder, or inbox changes.

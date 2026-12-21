@@ -3,6 +3,7 @@
 //! sent again on each step stays small.
 
 use super::{Open, Thread};
+use crate::fold::DUE_MS;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -23,6 +24,7 @@ impl Thread {
             self.turns[o.at]["held"] = true.into();
             self.ended = Some(o.clone());
             self.held.insert(o.id.clone(), (o, Value::Null));
+            self.worker_waits(ts);
         } else {
             self.project(&mut o, Some((status, ts)));
             self.ended = Some(o);
@@ -104,19 +106,27 @@ impl Thread {
     /// up to its last subagent's end, its last answer final. A Brigadier cut waits for its carry-on
     /// past its process's end, until `cuts` says another turn came instead [D108, D124].
     pub(super) fn settle_held(&mut self, cuts: bool) {
-        let done: Vec<String> = (self.held.iter())
-            .filter(|(_, (o, _))| (cuts || !o.cut()) && self.turns[o.at]["helpers"] == 0)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in done {
-            self.settle_one(&id);
-        }
+        self.settle_unwoken(cuts, u64::MAX);
     }
 
     /// Settles every held turn unconditionally before opening a new user/peer workblock so only
     /// one workblock is ever live at a time.
     pub(super) fn settle_held_all(&mut self) {
         for id in self.held.keys().cloned().collect::<Vec<_>>() {
+            self.settle_one(&id);
+        }
+    }
+
+    /// The same for those whose wake didn't come in the time their row waits for one: a later one
+    /// still carries the block on [D117].
+    pub(super) fn settle_unwoken(&mut self, cuts: bool, now: u64) {
+        let late = |t: &Value| t["endedAt"].as_u64().is_some_and(|at| at + DUE_MS <= now);
+        let done: Vec<String> = (self.held.iter())
+            .filter(|(_, (o, _))| (cuts || !o.cut()) && self.turns[o.at]["helpers"] == 0)
+            .filter(|(_, (o, _))| late(&self.turns[o.at]))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in done {
             self.settle_one(&id);
         }
     }

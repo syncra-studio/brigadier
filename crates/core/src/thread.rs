@@ -405,9 +405,9 @@ impl Thread {
         self.settle_held(true);
     }
 
-    /// True while a turn or a subagent still runs.
+    /// True while a turn or a subagent still runs, or a block is held for what they left.
     pub fn running(&self) -> bool {
-        self.open.is_some() || !self.children.is_empty()
+        self.open.is_some() || !self.children.is_empty() || !self.held.is_empty()
     }
 
     /// The status fold this thread keeps, for the live checks only the daemon can make.
