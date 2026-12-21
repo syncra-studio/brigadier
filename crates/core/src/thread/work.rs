@@ -113,7 +113,8 @@ impl Thread {
             self.break_group();
             let at = self.add(row);
             key.map(|key| self.named.insert(key, at));
-            let turn = &self.items[at]["turnId"];
+            // Under a pick's line its row has no turn, till a wake carries that block on.
+            let turn = self.turn_id().unwrap_or_default();
             let from = self.starts.last().map_or(at, |s| s.2);
             let above = |o: &Open| {
                 (from..at).all(|i| {
@@ -127,7 +128,7 @@ impl Thread {
             (self.open.iter_mut())
                 .chain(self.held.values_mut().map(|(o, _)| o))
                 .chain(&mut self.ended)
-                .filter(|o| *turn == o.id.as_str())
+                .filter(|o| turn == o.id)
                 .for_each(|o| o.kept.push(at as u64 + 1));
         }
     }

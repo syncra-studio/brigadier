@@ -146,7 +146,7 @@ impl Thread {
                     r["kind"] == "team"
                         && r["word"] == "started"
                         && r["hidden"] != true
-                        && r["turnId"] == json!(turn)
+                        && (r["turnId"] == json!(turn) || self.under_pick(r))
                 });
                 if let Some(at) = at.filter(|_| joins) {
                     if let Some(w) = self.items[at]["workers"].as_array_mut() {
@@ -347,7 +347,10 @@ impl Thread {
         };
         let row = (from.unwrap_or(self.items.len())..self.items.len())
             .rev()
-            .find(|&at| self.items[at]["turnId"] == turn.as_str() && on(&self.items[at]));
+            .find(|&at| {
+                let r = &self.items[at];
+                (r["turnId"] == turn.as_str() || r["turnId"] == "") && on(r)
+            });
         // One still waiting to land, when it came after that row.
         let waits = (self.results.iter().rev())
             .find(|(_, came, r)| on(r) && row.is_none_or(|at| at < *came));
