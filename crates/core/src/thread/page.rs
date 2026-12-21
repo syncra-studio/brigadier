@@ -10,7 +10,8 @@ use std::collections::HashSet;
 const PAGE: usize = 2000;
 
 impl Thread {
-    /// The view's Session with only its newest page of rows; what changed so far counts as sent.
+    /// The view's Session with only its newest page of rows, and every subagent's row, a page's or
+    /// not, for the list of them; what changed so far counts as sent.
     /// Given `from` and `to` (`n`s), it reaches back to row `from`'s turn and ends before row `to`:
     /// a view opened again gets the rows it held, an island's too, so its place comes back [D516].
     pub fn session(&mut self, id: &str, title: &str, from: Option<u64>, to: Option<u64>) -> Value {
@@ -23,6 +24,7 @@ impl Thread {
         page["title"] = title.into();
         page["setup"] = self.setup.clone();
         page["rewind"] = self.fold.points().into();
+        page["subagents"] = self.agents.iter().map(|&at| self.items[at].clone()).collect();
         for (k, v) in self.requests().as_object().into_iter().flatten() {
             page[k] = v.clone();
         }

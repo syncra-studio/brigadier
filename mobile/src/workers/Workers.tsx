@@ -62,9 +62,12 @@ function useReviewers(id: string): Worker[] {
   return useMemo(() => reviewersOf(rows, id).map((row) => asWorker(row)), [rows, id]);
 }
 
-/** The open thread's subagents, newest first (only the rows it holds, as the desktop's). */
+/** The open thread's subagents, newest first: all of them, held rows or not, as the desktop's. */
 function useAgents(owner: string): Agent[] {
-  const items = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === owner ? thread.get()?.session?.items : undefined));
+  const items = useSyncExternalStore(thread.subscribe, () => {
+    const session = thread.get()?.id === owner ? thread.get()?.session : undefined;
+    return session?.subagents ?? session?.items;
+  });
   return useMemo(() => subagentItems(items).reverse(), [items]);
 }
 
