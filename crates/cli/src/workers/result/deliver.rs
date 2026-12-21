@@ -2,7 +2,7 @@
 //! its turns, settled by the parent's log [D3006, D54, D82, D48].
 
 use super::take::said;
-use super::{OPEN, Res, all, fresh, into, known, told, unsent};
+use super::{OPEN, Res, all, fresh, into, known, open_dir, told, unsent};
 use crate::workers::{closing, read_json, write_json};
 use crate::{owner, queue};
 use brigadier_core::fold::{self, Owner};
@@ -10,6 +10,7 @@ use brigadier_core::{self as core};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -26,6 +27,13 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
     let parents: Vec<String> = {
         let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         let open = open.get_or_insert_with(|| known(data));
+        // Drain cross-process wake markers written by CLI commands (e.g. `workers stop`/`pause`).
+        for entry in fs::read_dir(open_dir(data)).into_iter().flatten().flatten() {
+            if let Some(pid) = entry.file_name().to_str() {
+                open.insert(pid.to_string());
+            }
+            let _ = fs::remove_file(entry.path());
+        }
         open.retain(|p| rows.contains_key(p));
         open.iter().cloned().collect()
     };
@@ -46,10 +54,13 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
         }
         let (data, pid, state) = (data.to_path_buf(), pid.clone(), row["state"].clone());
         let finished = row["finished"].as_u64().unwrap_or(0);
+        // Defer between-turn wake while native compaction or a non-renew rebirth is due [D31, D88].
+        let defer = row["compacting"] == true
+            || (!row["rebirth"].is_null() && row["rebirth"] != "renew");
         thread::spawn(move || {
             // A bug in it still frees the parent for its next pass.
             let state = state.as_str().unwrap_or("");
-            let done = std::panic::catch_unwind(|| settle(&data, &pid, state, finished));
+            let done = std::panic::catch_unwind(|| settle(&data, &pid, state, finished, defer));
             if let Ok(Err(e)) = done {
                 eprintln!("brigadierd: worker result for {pid}: {e}");
             }
@@ -86,7 +97,7 @@ pub(crate) use brigadier_core::handoff::settled;
 
 /// Moves a parent's results on: a sent one settles by the parent's log, then the oldest written
 /// one is sent. A parent with none left open leaves the set.
-fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> {
+fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io::Result<()> {
     let mut results = all(data, pid);
     // A stopped worker's result goes once a turn of the parent's ends after it [D314].
     let due = |r: &Res| r.state == "held" && !r.ended && r.at < finished;
@@ -128,8 +139,33 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
             write_json(path, &r)?;
             continue;
         }
-        // Steered and not yet taken in: its receipt, or a Stop's cancel, settles it [D75 T2].
-        if r.state == "sending" || f.acking.contains_key(&r.id) {
+        // Steered and not yet taken in: wait only while the child that took it is still alive.
+        if f.acking.contains_key(&r.id) {
+            let went_to = f.acking.get(&r.id).map(|i| &i["child"]);
+            let host = owner::pid(data, pid);
+            let alive = (f.child.as_ref()).is_some_and(|c| {
+                !c.exited
+                    && went_to.is_none_or(|w| w.is_null() || w == c.start_us)
+                    && procs::same(c.pid, c.start_us).is_some_and(|p| Some(p.ppid) == host)
+            });
+            if alive {
+                r.state = "sent".into();
+                write_json(path, &r)?;
+                continue;
+            }
+            // The child died or restarted before acking: resend live worker asks so they never
+            // hang; mark non-ask results uncertain so they don't stay stuck in `sent` forever.
+            if r.how == "asks" && fresh(data, &r) {
+                into::retry_id(&f, &mut r);
+            } else if r.how == "asks" {
+                r.state = "dropped".into();
+            } else {
+                r.state = "uncertain".into();
+            }
+            write_json(path, &r)?;
+            continue;
+        }
+        if r.state == "sending" {
             r.state = "sent".into();
             write_json(path, &r)?;
             continue;
@@ -141,10 +177,10 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
         write_json(path, &r)?;
     }
     let proving = unsent::proved(data, pid, &f, state)?;
-    // A worker's ask answered or gone before it went isn't sent [D131].
+    // A worker's ask or rewound result answered or gone before it went isn't sent [D131].
     for (path, mut r) in all(data, pid)
         .into_iter()
-        .filter(|(_, r)| r.state == "written" && !fresh(data, r))
+        .filter(|(_, r)| matches!(r.state.as_str(), "written" | "held") && !fresh(data, r))
     {
         r.state = "dropped".into();
         write_json(&path, &r)?;
@@ -172,6 +208,9 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64) -> io::Result<()> 
     // A busy lead takes it into the turn it runs [D48].
     if !TAKES.contains(&state) {
         return into::give(data, pid);
+    }
+    if defer {
+        return Ok(());
     }
     // Under the parent's queue lock: the user's queued messages go first; those that can't go now
     // don't hold a block this result's worker holds open, which it carries on [D521].

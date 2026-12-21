@@ -30,7 +30,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                 None => "Limit".into(),
             },
         ),
-        _ if !f.kept.is_empty() => ("needsYou", "Needs you".to_string()),
+        _ if f.kept.values().any(|r| r["to"].is_null()) => ("needsYou", "Needs you".to_string()),
         _ if l.paused => ("paused", "Paused".into()),
         "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "stalled"
         | "asking" => ("working", "Working".into()),
@@ -165,7 +165,7 @@ pub(super) fn merged(data: &Path, wid: &str) {
         *at = Instant::now();
     }
     let dir = core::session_dir(data, wid);
-    if core::worktrees::unlanded(&dir).is_ok_and(|b| b.is_none()) {
+    if core::worktrees::merged(&dir).unwrap_or(false) {
         // Under its queue lock, as every change to its link, so none is lost.
         if let Ok(_queue) = crate::queue::hold(&dir)
             && let Some(mut l) = link(data, wid)

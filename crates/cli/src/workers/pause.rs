@@ -106,6 +106,16 @@ fn retry(data: &Path, wid: &str) -> Value {
     let Some(l) = link(data, wid) else {
         return refuse("the worker hasn't started yet");
     };
+    let dir = core::session_dir(data, wid);
+    if let Some(why) = core::session::retired(&dir) {
+        return refuse(why);
+    }
+    if super::rewound::cut_off(data, wid) {
+        return refuse("It was cut off by a rewind.");
+    }
+    if l.review["of"].is_string() {
+        return refuse("Reviews can't be retried this way.");
+    }
     if l.paused {
         return refuse("It's paused: Resume carries it on.");
     }
@@ -116,14 +126,10 @@ fn retry(data: &Path, wid: &str) -> Value {
         return merge::land(data, wid)
             .map_or_else(|e| refuse(&e), |s| json!({"ok": true, "merge": s.state}));
     }
-    crate::peers::send(
-        data,
-        &l.parent,
-        &json!({"id": wid}),
-        CONTINUE,
-        None,
-        &|| true,
-    )
+    // Clear any queue pause left by an earlier stop so the retry turn drains at once.
+    let _ = crate::queue::release(&dir);
+    let row = json!({"id": wid, "archived": core::session::lifecycle(&dir).0});
+    crate::peers::send(data, &l.parent, &row, CONTINUE, None, &|| true)
 }
 
 /// `workers <id> pause|resume <wid>`, for the user, on a worker below `top`.
@@ -167,45 +173,65 @@ fn told(data: &Path, how: &str, ids: &[String]) {
 
 fn pause(data: &Path, top: &str, wid: &str) -> Value {
     let dir = core::session_dir(data, wid);
-    let mark = |paused: bool| -> io::Result<Value> {
+    let unmark = || -> io::Result<()> {
         let (root, _) = place(data, wid);
         let _family = family_lock(data, &root)?;
-        // Under its queue lock too, as every change to its link, so no other change is lost.
         let _queue = crate::queue::hold(&dir)?;
-        let mut l = link(data, wid).ok_or_else(|| io::Error::other("the worker has ended"))?;
-        l.paused = paused;
-        write_json(&dir.join("worker.json"), &l)?;
-        Ok(l.last)
+        if let Some(mut l) = link(data, wid) {
+            l.paused = false;
+            write_json(&dir.join("worker.json"), &l)?;
+        }
+        Ok(())
     };
-    {
+    // Check liveness and mark `paused = true` under one lock so a concurrent `end` can't slip in.
+    let before = {
         let (root, _) = place(data, wid);
         let Ok(_family) = family_lock(data, &root) else {
             return refuse("Couldn't pause the worker");
         };
-        let Some(l) = link(data, wid) else {
+        let Ok(_queue) = crate::queue::hold(&dir) else {
+            return refuse("Couldn't pause the worker");
+        };
+        let Some(mut l) = link(data, wid) else {
             return refuse("the worker has ended");
         };
         if l.paused {
             return json!({"ok": true});
         }
+        if record(data, &l.parent, wid).is_some_and(|r| r.state == "held") {
+            return refuse("the worker is held waiting on quota");
+        }
+        if matches!(
+            l.review["state"].as_str(),
+            Some("running" | "glancing" | "sending")
+        ) {
+            return refuse("the worker is in review");
+        }
         // Its reported task, or a turn the user started in it.
         if !busy(data, wid) && !crate::sessions::working(data, wid, &procs::all()) {
             return refuse("the worker isn't running");
         }
-    }
-    // Marked before its turn ends, so the stopped turn writes no result.
-    let before = match mark(true) {
-        Ok(last) => last,
-        Err(e) => return refuse(&e.to_string()),
+        let last = l.last.clone();
+        l.paused = true;
+        if let Err(e) = write_json(&dir.join("worker.json"), &l) {
+            return refuse(&e.to_string());
+        }
+        last
     };
     if let Err(e) = halt(data, top, wid, "pause") {
-        let _ = mark(false);
+        let _ = unmark();
         return refuse(&e.to_string());
     }
-    // Its task ended by itself before the Pause took: its result goes as ever, nothing is paused.
+    // Its task ended by itself before the Pause took: its result or review goes as ever.
     let _ = super::result::write_ended(data, wid, false);
-    if link(data, wid).is_some_and(|l| l.last != before) {
-        let _ = mark(false);
+    if link(data, wid).is_some_and(|l| {
+        l.last != before
+            || matches!(
+                l.review["state"].as_str(),
+                Some("running" | "glancing" | "sending")
+            )
+    }) {
+        let _ = unmark();
         // Its finish's merge, held off while it read paused.
         merge::unpaused(data, wid);
         return refuse("the worker finished before it could pause");
@@ -251,6 +277,13 @@ fn resume(data: &Path, wid: &str) -> Value {
     // Read again under its queue lock: a review or a peer may have changed it meanwhile.
     let wrote = crate::queue::hold(&dir).and_then(|_queue| {
         let mut l = link(data, wid).unwrap_or(l);
+        if l.review["state"] == "sent" {
+            let mut on = l.review["fix_on"].as_array().cloned().unwrap_or_default();
+            if !on.iter().any(|x| x == &cid) {
+                on.push(cid.clone().into());
+            }
+            l.review["fix_on"] = on.into();
+        }
         (l.report, l.paused, l.last) = (vec![cid], false, Value::Null);
         write_json(&dir.join("worker.json"), &l)
     });

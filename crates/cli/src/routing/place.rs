@@ -110,9 +110,13 @@ fn prune_in(data: &Path, u: &Value, held: &mut Value, now: u64) {
             l.retain(|r| {
                 let at = r["at"].as_u64().unwrap_or(0);
                 let wid = str_of(r, "wid");
-                let done = *ended
-                    .entry(wid.into())
-                    .or_insert_with(|| workers::link(data, wid).is_some_and(|l| !l.last.is_null()));
+                let done = *ended.entry(wid.into()).or_insert_with(|| {
+                    match workers::link(data, wid) {
+                        Some(l) => !l.last.is_null(),
+                        // Deleted or failed before `worker.json` was written (allow 30s for `make`).
+                        None => now.saturating_sub(at) > 30_000,
+                    }
+                });
                 now.saturating_sub(at) < usage::STALE_MS && newest <= at && !done
             });
         }

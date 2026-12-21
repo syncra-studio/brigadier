@@ -253,7 +253,9 @@ fn over_but(data: &Path, pid: &str, wid: &str, but: &str) -> bool {
         return record(data, pid, wid).is_none_or(|r| r.state != "starting");
     };
     let due = |r: &result::Res| {
-        r.wid == wid && r.id != but && matches!(r.state.as_str(), "written" | "sent")
+        r.wid == wid
+            && r.id != but
+            && (r.state == "written" || (but.is_empty() && r.state == "sent"))
     };
     rewound::cut_off(data, wid)
         || !l.paused
@@ -481,7 +483,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
         asks::pass(data, id, row);
         crate::relay::mockup::lines(data, id, row);
         // A hold the user said to wait out goes on as picked once its reset has passed [D2028].
-        if (row["worker"]["due"].as_u64()).is_some_and(|at| at <= log::now_ms())
+        if shown
+            && !rewound::cut_off(data, id)
+            && (row["worker"]["due"].as_u64()).is_some_and(|at| at <= log::now_ms())
             && matches!(
                 row["state"].as_str(),
                 Some("new" | "idle" | "limited" | "out_of_credits")

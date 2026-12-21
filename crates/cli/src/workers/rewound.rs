@@ -211,6 +211,17 @@ pub(crate) fn tell(data: &Path, id: &str, op: &str, sent: Sent) {
     }
 }
 
+/// Workers below `id` at work or held on a quota card, so a rewind cancels their hold too.
+fn active(data: &Path, id: &str) -> Vec<String> {
+    let mut now = working(data, id);
+    for r in below(data, id) {
+        if r.state == "held" && !now.contains(&r.wid) {
+            now.push(r.wid);
+        }
+    }
+    now
+}
+
 /// Whether worker `w` has anything to stop: it, or one of its own, works now (`now`), or it's paused.
 fn busy(data: &Path, now: &[String], w: &str) -> bool {
     now.iter().any(|n| n == w)
@@ -220,7 +231,7 @@ fn busy(data: &Path, now: &[String], w: &str) -> bool {
 
 /// Of `wids`, the titles of those a rewind would stop: what its confirmation names.
 pub(crate) fn stops(data: &Path, id: &str, wids: &[String]) -> Vec<String> {
-    let now = working(data, id);
+    let now = active(data, id);
     (records(data, id).into_iter())
         .filter(|r| wids.contains(&r.wid) && busy(data, &now, &r.wid))
         .map(|r| r.title)
@@ -383,7 +394,7 @@ fn cut(data: &Path, id: &str, op: &str, wids: &[String]) -> Vec<String> {
             }
         }
     }
-    let now = working(data, id);
+    let now = active(data, id);
     let mine: Vec<String> = (wids.iter())
         .filter(|w| busy(data, &now, w))
         .cloned()

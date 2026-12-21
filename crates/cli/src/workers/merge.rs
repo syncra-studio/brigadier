@@ -95,7 +95,10 @@ pub(super) fn unpaused(data: &Path, wid: &str) {
 pub(in crate::workers) fn why(data: &Path, wid: &str) -> Option<String> {
     let s = read(&core::session_dir(data, wid));
     let then = match s.state.as_str() {
-        "conflict" => "Brigadier asks it to rebase in its own folder, then merges again",
+        "conflict" if !s.steered && s.by != "user" => {
+            "Brigadier asks it to rebase in its own folder, then merges again"
+        }
+        "conflict" => "resolve the conflict and merge by hand, or Reset its merge",
         "waiting_lead" => "Brigadier merges it by itself once that clears",
         _ => return None,
     };
@@ -209,7 +212,11 @@ fn steer(data: &Path, wid: &str, why: &str) -> Result<(), String> {
     if let Some(why) = core::session::retired(&dir) {
         return Err(why.into());
     }
-    let lands = core::worktrees::lands(&dir).ok().flatten();
+    let lands = core::worktrees::lands(&dir).ok().flatten().or_else(|| {
+        core::folder::claims(&dir)
+            .into_iter()
+            .find_map(|(_, rec)| core::worktrees::lands(&rec).ok().flatten())
+    });
     let base = lands.map_or_else(|| "your base".into(), |l| l.base);
     let text = format!(
         "{why} In your own folder, rebase your branch onto the latest {base} (`git rebase {base}`), resolve each conflict, run your checks and commit. Never run git in your lead's folder: Brigadier merges your branch again once you finish."
@@ -286,9 +293,15 @@ fn held(data: &Path, wid: &str, by: &str, was: bool) -> Option<String> {
     if let Some(why) = core::session::retired(&dir) {
         return Some(why.into());
     }
+    if super::closing(data, wid) || super::rewound::cut_off(data, wid) {
+        return Some("It has ended.".into());
+    }
     let Some(l) = link(data, wid) else {
         return Some("It has ended.".into());
     };
+    if let Some(why) = core::session::retired(&core::session_dir(data, &l.parent)) {
+        return Some(why.into());
+    }
     if l.paused {
         return Some("It's paused: Resume carries it on.".into());
     }
@@ -375,19 +388,13 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
             // What changed while it waited in line: its state as it was, the queue not shown.
             // Reset while it waited: its state cleared, none of it comes back.
             if read(&dir).state.is_empty() {
-                return State {
-                    note: "Its merge was reset.".into(),
-                    ..State::default()
-                };
+                return State { note: "Its merge was reset.".into(), ..State::default() };
             }
             if let Some(why) = held(data, wid, by, was) {
                 if by != "pass" && !dir.join("archived").exists() {
                     save(&dir, &before);
                 }
-                return State {
-                    note: why,
-                    ..State::default()
-                };
+                return State { note: why, ..State::default() };
             }
             if by != "pass" {
                 s.state = "merging".into();

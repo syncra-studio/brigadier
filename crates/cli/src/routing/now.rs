@@ -79,7 +79,18 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
             json!({"text": format!("Full until {}", clock(at)), "off": true, "full": true, "resets": at}),
             true,
         ),
-        Err(None) => (json!({"text": "Full", "off": true, "full": true}), true),
+        Err(None) => {
+            let listed = accounts_of(&snap.accounts, agent);
+            let auto = super::place::spreads(&snap.accounts, a);
+            let signed_out = listed
+                .iter()
+                .filter(|(aid, _)| auto || aid == &base)
+                .all(|(aid, _)| usage::usable_in(&snap.usage, agent, aid) == Some(false));
+            match signed_out {
+                true => (json!({"text": "Signed out", "off": true}), true),
+                false => (json!({"text": "Full", "off": true, "full": true}), true),
+            }
+        }
     }
 }
 
