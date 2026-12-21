@@ -60,6 +60,9 @@ pub(crate) fn due(data: &Path, id: &str, op: Option<&str>) -> Vec<String> {
     for op in ops {
         let at = dir.join(PENDING).join(&op);
         if f.fold.rewinds.contains(&op) {
+            // Before the queue's lock goes, so no result of theirs goes in ahead of the cut.
+            let wids: Vec<String> = read_json(&at).unwrap_or_default();
+            mark(data, id, &op, &wids);
             due.push(op);
         } else if let Err(e) = std::fs::remove_file(&at)
             && e.kind() != io::ErrorKind::NotFound
@@ -380,10 +383,9 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     landed
 }
 
-/// Cuts off `wids` for rewind `op`: each and its own workers marked first, so no result of theirs
-/// goes on or wakes a stopped one, then those at work ended as the user's Stop ends them, the
-/// lead's row saying the rewind ended those it did. Those whose stop failed.
-fn cut(data: &Path, id: &str, op: &str, wids: &[String]) -> Vec<String> {
+/// Marks `wids` and their own workers as cut off by rewind `op`, so no result of theirs goes on or
+/// wakes a stopped one.
+fn mark(data: &Path, id: &str, op: &str, wids: &[String]) {
     for w in wids {
         for x in std::iter::once(w.clone()).chain(below(data, w).into_iter().map(|r| r.wid)) {
             let dir = core::session_dir(data, &x);
@@ -394,6 +396,13 @@ fn cut(data: &Path, id: &str, op: &str, wids: &[String]) -> Vec<String> {
             }
         }
     }
+}
+
+/// Cuts off `wids` for rewind `op`: marked again for any worker one started since, then those at
+/// work ended as the user's Stop ends them, the lead's row saying the rewind ended those it did.
+/// Those whose stop failed.
+fn cut(data: &Path, id: &str, op: &str, wids: &[String]) -> Vec<String> {
+    mark(data, id, op, wids);
     let now = active(data, id);
     let mine: Vec<String> = (wids.iter())
         .filter(|w| busy(data, &now, w))

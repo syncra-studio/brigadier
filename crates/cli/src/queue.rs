@@ -202,11 +202,6 @@ fn mine(q: &Queue) -> bool {
     q.items.iter().any(|i| i.to.is_none()) || q.editing.as_ref().is_some_and(|e| e.to.is_none())
 }
 
-/// The same, read without the lock.
-pub fn waiting(dir: &Path) -> bool {
-    read(dir).is_ok_and(|q| mine(&q))
-}
-
 /// Whether what waits stays put: Stop paused the queue and none of its messages is being edited. A rewind may go
 /// ahead of it then, the messages staying queued [D384].
 pub fn held_still(dir: &Path) -> io::Result<bool> {

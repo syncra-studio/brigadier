@@ -366,6 +366,11 @@ pub(in crate::sim) fn ended(session: &str) {
     lock(&SAID).retain(|k, _| k.0 != session);
 }
 
+/// Whether card `id` is a fill of this daemon's.
+pub(in crate::sim) fn live(id: &str) -> bool {
+    lock(&CARDS).contains_key(id)
+}
+
 /// Whether card `request` is a fill's.
 pub(in crate::sim) fn ours(request: &str) -> bool {
     request.starts_with("simulator-fill-")

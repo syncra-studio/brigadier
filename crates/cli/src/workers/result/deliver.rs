@@ -86,8 +86,8 @@ pub fn will_deliver(data: &Path, pid: &str, state: &str, f: &fold::Fold) -> bool
     TAKES.contains(&state)
         && !fold::resumable(f, state)
         && !closing(data, pid)
-        // The user's queued messages go first, as `settle` yields to them.
-        && (!queue::waiting(&core::session_dir(data, pid))
+        // The user's queued messages that can go now go first, as `settle` yields to them.
+        && (!queue::takes(&core::session_dir(data, pid), None)
             || crate::workers::holds(data, pid, f, crate::child(data, pid).is_some()))
         && all(data, pid).iter().any(|(_, r)| due(r))
 }
@@ -212,13 +212,13 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     if defer {
         return Ok(());
     }
-    // Under the parent's queue lock: the user's queued messages go first; those that can't go now
-    // don't hold a block this result's worker holds open, which it carries on [D521].
-    let (_lock, waiting) = queue::hold(&dir)?;
+    // Under the parent's queue lock: the user's queued messages go first, but one that can't go now
+    // (paused, refused, being edited) keeps no result back [D521].
+    let _lock = queue::hold(&dir)?;
     let ended = core::fold(&dir, true)?.fold.dealt;
+    let held = crate::workers::holding(data, pid).then_some(ended);
     // A wait may have taken it since it was read.
-    if (waiting && (!crate::workers::holding(data, pid) || queue::takes(&dir, Some(ended))))
-        || read_json::<Res>(&path).is_none_or(|now| now.state != "written")
+    if queue::takes(&dir, held) || read_json::<Res>(&path).is_none_or(|now| now.state != "written")
     {
         return Ok(());
     }
