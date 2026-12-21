@@ -152,8 +152,11 @@ function probe(): void {
   const [target, seen] = [socket, lastData];
   const current = dial();
   check = current;
+  const asked = Date.now();
   const miss = setTimeout(() => {
     current.destroy();
+    // Far too late: the computer slept or this process was held, and an answer may wait unread. The next probe judges.
+    if (Date.now() - asked > ANSWER_MS + 1000) return;
     // Another link since, or this one answered: nothing to drop.
     if (socket !== target || lastData !== seen) return;
     silent = true;

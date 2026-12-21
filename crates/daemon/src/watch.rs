@@ -75,7 +75,8 @@ pub(super) fn watch(
         }
         let owner = brigadier::owner::state(data, id);
         let live = fold::live(thread.status_fold(), owner, &dir, &procs::all());
-        if fold::status(thread.status_fold(), &live)["state"] == "interrupted" {
+        let state = &fold::status(thread.status_fold(), &live)["state"];
+        if brigadier::index::cut_off(thread.status_fold(), &live, state.as_str().unwrap_or("")) {
             thread.interrupt(now_ms());
         }
     };

@@ -3,6 +3,7 @@
 //! worker left background processes or watches running.
 
 use super::Entry;
+use brigadier_core::fold::{Fold, Live, Owner};
 use brigadier_core::projects;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,10 +89,21 @@ pub(super) fn own_mark(
     }
 }
 
+/// Whether the turn its log still has open lost its host or agent, so nothing of it runs [D60]:
+/// cut off, or its message never proven taken. One a live host still starts isn't.
+pub fn cut_off(f: &Fold, live: &Live, state: &str) -> bool {
+    let orphaned = f.turn.as_ref().is_some_and(|t| t.orphaned);
+    match state {
+        "interrupted" => true,
+        "uncertain" | "undelivered" => orphaned || live.owner == Owner::Dead,
+        _ => false,
+    }
+}
+
 /// Whether a session is completely idle and can be skipped until its log, folder, or inbox changes.
 pub(super) fn at_rest(
-    f: &brigadier_core::fold::Fold,
-    live: &brigadier_core::fold::Live,
+    f: &Fold,
+    live: &Live,
     shell_bg_empty: bool,
     mark: Option<&'static str>,
     worker: &Value,
