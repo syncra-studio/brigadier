@@ -29,17 +29,20 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
         .collect()
 }
 
-/// Direction `frame` drawn again for a change while the board designs: its frame drawing from now,
+/// Direction `frame` drawn again for a change, till the board is finished: its frame drawing from now,
 /// till `done` or its designer's turn ends. False: no direction open to change.
 pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
-    let open = matches!(b.phase.as_str(), "designing" | "designed");
+    let open = b.phase != "shipped";
     let Some(f) = (b.frame_mut(frame)).filter(|f| open && f.kind == "direction") else {
         return false;
     };
     if f.state != "drawing" {
         (f.state, f.step) = ("drawing".into(), None);
     }
-    b.phase = "designing".into();
+    // A build or review under way goes on.
+    if b.phase == "designed" {
+        b.phase = "designing".into();
+    }
     true
 }
 
@@ -139,16 +142,22 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
         if b.phase == "shipped" {
             return Err("The board is finished: its agents are done.".to_string());
         }
-        let ids: Vec<String> = match to {
-            "all" => designers(b),
-            frame => (live_on(b, frame).into_iter())
+        let frame = match to {
+            "all" => None,
+            named => Some(super::cmd::frame_id(b, named)?),
+        };
+        let ids: Vec<String> = match &frame {
+            None => designers(b),
+            Some(frame) => (live_on(b, frame).into_iter())
                 .filter(|a| a != owner)
                 .collect(),
         };
         // A direction whose designer is gone: a new one starts on its page with the change.
-        if ids.is_empty() && to != "all" && redraw(b, to) {
-            let name = b.frame(to).map_or(to.to_string(), |f| f.name.clone());
-            return Ok((ids, vec![name], Some(to.to_string())));
+        if let Some(frame) = frame.filter(|_| ids.is_empty())
+            && redraw(b, &frame)
+        {
+            let name = b.frame(&frame).map_or(to.to_string(), |f| f.name.clone());
+            return Ok((ids, vec![name], Some(frame)));
         }
         // One held at its limit takes nothing till the user answers its card.
         let held = |id: &String| b.agent(id).is_some_and(|a| a.state == "waiting");

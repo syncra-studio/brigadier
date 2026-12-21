@@ -157,10 +157,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 if b.phase == "shipped" {
                     return Err("The board is finished: directions can't be drawn again.".into());
                 }
-                if b.picked.is_some() {
-                    return Err("A direction is picked: directions can't be drawn again.".into());
-                }
                 let frame = frame_of(v)?;
+                if b.picked.as_ref() == Some(&frame) {
+                    return Err("This direction is picked: it can't be drawn again.".into());
+                }
                 let f = b.frame(&frame).ok_or_else(gone)?;
                 if f.kind != "direction" {
                     return Err("Only a direction is drawn again.".into());
@@ -239,8 +239,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     (b.on(&frame, role)).filter(|a| a.state == "stopped").map(|a| a.id.clone())
                 };
                 let (who, words) = match (f.kind.as_str(), f.state.as_str()) {
-                    ("direction", "stopped") if b.picked.is_none() => {
-                        b.phase = "designing".into();
+                    ("direction", "stopped") if b.phase != "shipped" => {
+                        if b.phase == "designed" {
+                            b.phase = "designing".into();
+                        }
                         (stopped(b, "designer").filter(ran), talk::go_on("designer"))
                     }
                     ("built", "stopped") if b.phase == "building" => {
