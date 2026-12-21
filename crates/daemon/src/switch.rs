@@ -85,7 +85,16 @@ pub fn auto_switch(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashM
                     true => tries += 1,
                     false => (tries, waits) = (0, waits + 1),
                 }
-                thread::sleep(Duration::from_secs(wait));
+                // Sleep against the wall clock in short steps so macOS sleep doesn't miss a reset
+                // and a superseded attempt exits promptly.
+                let until_ms = log::now_ms().saturating_add(wait.saturating_mul(1000));
+                while log::now_ms() < until_ms {
+                    if !lock(&SETTLED).get(&id).is_some_and(|e| e.0 == n) {
+                        return;
+                    }
+                    let left_ms = until_ms.saturating_sub(log::now_ms());
+                    thread::sleep(Duration::from_millis(left_ms.min(30_000)));
+                }
                 // Switching again, unless a newer attempt owns the row now: that one decides.
                 if !settle(None) {
                     return;
@@ -103,7 +112,9 @@ fn switchable(row: &Value) -> Option<&str> {
     // worker waits on the user's call: never moved [D3026, D2028].
     let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
     let held = !w["reviews"].is_null() || !w["due"].is_null() || row["state"] == "waiting_answer";
-    (row["switchable"].as_str()).filter(|s| !archived && (w.is_null() || *s == "limited" && !held))
+    (row["switchable"].as_str()).filter(|s| {
+        !archived && (w.is_null() || *s == "unresumable" || (*s == "limited" && !held))
+    })
 }
 
 /// Whether the daemon's own move of session `id` is under way: what's queued for it waits on that.
@@ -208,13 +219,13 @@ pub fn holds(data: &Path, row: &Value, settings: &mut Option<Value>) -> bool {
 
 /// Whether session `id`'s last rebirth failed and waits before its next try.
 pub fn rebirth_failed(id: &str) -> bool {
-    (lock(&FAILS).get(id)).is_some_and(|(_, at)| Instant::now() < *at)
+    (lock(&FAILS).get(id)).is_some_and(|(_, _, at)| Instant::now() < *at)
 }
 
 /// Sessions with a rebirth under way in this daemon: one each at a time.
 static REBIRTHS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-/// Sessions whose last rebirth tries failed: how many in a row, and when the next may run.
-static FAILS: Mutex<BTreeMap<String, (u32, Instant)>> = Mutex::new(BTreeMap::new());
+/// Sessions whose last rebirth tries failed: its rebirth kind, how many in a row, and when the next may run.
+static FAILS: Mutex<BTreeMap<String, (String, u32, Instant)>> = Mutex::new(BTreeMap::new());
 
 /// Starts each rebirth Rust found due [D88, D108]: a last turn ended past its threshold, or one its
 /// window refused. Its fixed command id keeps a repeat or a racing pass to one.
@@ -231,13 +242,14 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
     let due = |r: &Value| {
         !r["rebirth"].is_null() && !archived(r) && !(r["rebirth"] == "renew" && waits(r))
     };
-    lock(&FAILS).retain(|id, _| rows.get(id).is_some_and(due));
+    // A stricter level ("switch") clears an earlier renew/cut backoff so its first try never waits [D17],
+    // while repeated failures of the same kind still back off.
+    lock(&FAILS).retain(|id, (k, _, _)| rows.get(id).is_some_and(|r| due(r) && r["rebirth"] == k.as_str()));
     for (id, row) in rows.iter().filter(|(_, r)| due(r)) {
-        // A stricter level stops the running step at once, so it never waits [D17].
-        let stricter = row["rebirth"] == "switch";
-        if rebirth_failed(id) && !stricter || !lock(&REBIRTHS).insert(id.clone()) {
+        if rebirth_failed(id) || !lock(&REBIRTHS).insert(id.clone()) {
             continue;
         }
+        let kind = row["rebirth"].as_str().unwrap_or("").to_string();
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
             let why = match brigadier::run(&data, &["rebirth".into(), id.clone()]) {
@@ -251,10 +263,10 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
                 eprintln!("brigadierd: rebirth {id}: {why}");
             }
             let mut fails = lock(&FAILS);
-            if why.is_some() && !stricter {
-                let n = fails.get(&id).map_or(0, |(n, _)| n + 1);
+            if why.is_some() {
+                let n = fails.get(&id).filter(|(k, ..)| k == &kind).map_or(0, |(_, n, _)| n + 1);
                 let wait = Duration::from_secs((15 << n.min(8)).min(3600));
-                fails.insert(id.clone(), (n, Instant::now() + wait));
+                fails.insert(id.clone(), (kind, n, Instant::now() + wait));
                 redo(&id); // its row stops holding on it
             } else {
                 fails.remove(&id);
@@ -279,8 +291,10 @@ static RECONNECTS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 /// try still due, under its own command id: a repeat finds it logged, a message sent meanwhile
 /// made it not due.
 pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
-    lock(&RECONNECTS).retain(|id, due| rows.get(id).is_some_and(|r| r["reconnect"] == *due));
-    for (id, row) in rows.iter().filter(|(_, r)| r["reconnect"].is_object()) {
+    let archived = |r: &Value| !matches!(r["archived"], Value::Null | Value::Bool(false));
+    let eligible = |r: &Value| r["reconnect"].is_object() && !archived(r);
+    lock(&RECONNECTS).retain(|id, due| rows.get(id).is_some_and(|r| eligible(r) && r["reconnect"] == *due));
+    for (id, row) in rows.iter().filter(|(_, r)| eligible(r)) {
         let due = row["reconnect"].clone();
         if lock(&RECONNECTS).insert(id.clone(), due.clone()).is_some() {
             continue;
@@ -305,14 +319,28 @@ pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
             if !current() {
                 return;
             }
-            match brigadier::run(&data, &["reconnect".into(), id.clone()]) {
-                Ok(r) if r["ok"] == true || r["error"] == "not_due" => {}
-                Ok(r) => eprintln!("brigadierd: reconnect {id}: {}", r["error"]),
-                Err(e) => eprintln!("brigadierd: reconnect {id}: {e}"),
-            }
-            let mut waits = lock(&RECONNECTS);
-            if waits.get(&id) == Some(&due) {
-                waits.remove(&id);
+            let r = brigadier::run(&data, &["reconnect".into(), id.clone()]);
+            let keep = match &r {
+                Ok(v) if v["ok"] == true || v["error"] == "not_due" => false,
+                Ok(v) => {
+                    eprintln!("brigadierd: reconnect {id}: {}", v["error"]);
+                    !brigadier::retryable(&r)
+                }
+                Err(e) => {
+                    eprintln!("brigadierd: reconnect {id}: {e}");
+                    false
+                }
+            };
+            // A non-retryable refusal (gone folder, untrusted, removed login) leaves `due` recorded
+            // so the same try doesn't spin every 15 s; a transient failure waits a minute first.
+            if !keep {
+                if !r.as_ref().is_ok_and(|v| v["ok"] == true || v["error"] == "not_due") {
+                    thread::sleep(Duration::from_secs(60));
+                }
+                let mut waits = lock(&RECONNECTS);
+                if waits.get(&id) == Some(&due) {
+                    waits.remove(&id);
+                }
             }
         });
     }

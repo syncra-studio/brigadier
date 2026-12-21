@@ -53,7 +53,7 @@ export function SwitchRow({ item }: { item: Switch }) {
   useEffect(() => {
     looked.current++;
     setPending(null);
-  }, [item.id, item.state]);
+  }, [item.id, item.state, item.error, item.to]);
   const go = (account: string | undefined, to: string, auto = false) => {
     if (!session) return;
     const mine = ++looked.current;
@@ -112,7 +112,7 @@ export function SwitchRow({ item }: { item: Switch }) {
         carries={live ? session?.reset : null}
         logo={listOf()?.find((group) => group.provider === row.toBackend)?.mark}
         // A picked switch that failed isn't at a limit, so it has no automatic one to try again.
-        onRetry={pending || item.reason !== "picked" ? () => (pending?.look && pending.account !== undefined ? ask(pending.account) : pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true)) : undefined}
+        onRetry={session !== null && !session.offline && (pending || item.reason !== "picked") ? () => (pending?.look && pending.account !== undefined ? ask(pending.account) : pending ? go(pending.account, pending.to, pending.auto) : go(undefined, "", true)) : undefined}
       />
       {live && agents === undefined && <ErrorLine error={error} />}
       <SwitchAgentDialog

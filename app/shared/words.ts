@@ -400,7 +400,7 @@ export function switchWords(change: Switch, state: Switch["state"], from: string
 
 function switchParts(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string } {
   // Agent, the login it names, then model and effort: "Claude Code · Sonnet 5.5 High" (D133, D231); a row from before, Rust's names.
-  const run = [change.model, change.effort && effortLabel(change.effort)].filter(Boolean).join(" ");
+  const run = change.model ? [change.model, change.effort && effortLabel(change.effort)].filter(Boolean).join(" ") : "";
   const to = change.agent ? [change.agent, change.login, run].filter(Boolean).join(" · ") : change.model ? `${change.to} · ${change.model}` : (change.to ?? "");
   const refused = change.reason === "unresumable";
   const hit = refused ? `${from} couldn’t resume this conversation` : change.reason === "credits" ? `Out of credits on ${from}` : `Usage limit on ${from}`;
