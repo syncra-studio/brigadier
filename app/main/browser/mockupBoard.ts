@@ -184,8 +184,11 @@ const spots = (said: unknown): Spot[] =>
       : [];
   });
 
-/** The window's child frames, or `null` while the window or its main frame is gone (e.g. during a crash reload). */
-function liveFrames(contents: Electron.WebContents): Electron.WebFrameMain[] | null {
+/**
+ * The window's child frames, or `null` while the window or its main frame is gone (e.g. during a crash reload).
+ * Electron lists a frame as null while its page is being swapped, whatever its types say.
+ */
+function liveFrames(contents: Electron.WebContents): (Electron.WebFrameMain | null)[] | null {
   if (contents.isDestroyed()) return null;
   try {
     const top = contents.mainFrame;
@@ -198,7 +201,7 @@ function liveFrames(contents: Electron.WebContents): Electron.WebFrameMain[] | n
 
 /** A board frame's own live page by its name, and only while it stays on this computer. */
 function pageOf(contents: Electron.WebContents, name: string) {
-  const frame = liveFrames(contents)?.find((each) => !each.isDestroyed() && each.name === name);
+  const frame = liveFrames(contents)?.find((each) => each && !each.isDestroyed() && each.name === name);
   return frame && (loopback(frame.url) || frame.url.startsWith("mockup:")) ? frame : null;
 }
 
@@ -268,18 +271,22 @@ function trackerOf(contents: Electron.WebContents): Tracker {
 function scan(contents: Electron.WebContents): void {
   const t = trackers.get(contents);
   if (!t) return;
-  const frames = liveFrames(contents);
-  if (!frames) {
+  const listed = liveFrames(contents);
+  if (!listed) {
     if (contents.isDestroyed() && t.timer) {
       clearInterval(t.timer);
       t.timer = null;
     }
     return;
   }
-  const present = new Set(frames.map((each) => each.frameTreeNodeId));
-  for (const ftn of t.known.keys()) if (!present.has(ftn)) t.known.delete(ftn);
-  for (const ftn of t.reported) if (!present.has(ftn)) t.reported.delete(ftn);
-  for (const [name, entry] of t.pending) if (!present.has(entry.ftn)) t.pending.delete(name);
+  const frames = listed.filter((each) => each !== null);
+  // A null one can't be told apart from a removed one, so nothing is forgotten until all can be read.
+  if (frames.length === listed.length) {
+    const present = new Set(frames.map((each) => each.frameTreeNodeId));
+    for (const ftn of t.known.keys()) if (!present.has(ftn)) t.known.delete(ftn);
+    for (const ftn of t.reported) if (!present.has(ftn)) t.reported.delete(ftn);
+    for (const [name, entry] of t.pending) if (!present.has(entry.ftn)) t.pending.delete(name);
+  }
 
   const newlyDead: { ftn: number; name: string; pid: number }[] = [];
   for (const frame of frames) {
@@ -347,7 +354,7 @@ function isFrameDead(contents: Electron.WebContents, name: string): boolean {
   const frames = t ? liveFrames(contents) : null;
   if (!t || !frames) return false;
   for (const frame of frames) {
-    if (frame.isDestroyed() && t.known.get(frame.frameTreeNodeId)?.name === name) return true;
+    if (frame?.isDestroyed() && t.known.get(frame.frameTreeNodeId)?.name === name) return true;
   }
   return false;
 }
