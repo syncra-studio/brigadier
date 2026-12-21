@@ -47,7 +47,9 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
   if (pending && (pending.id !== id || row?.level_op === pending.op)) setPending(null);
   const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, models.of(modelScope(id, row)));
   const held = chosen ? chosen.held : row?.held === true;
-  const value = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
+  const kept = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
+  // Auto on a model without it runs as Ask.
+  const value = kept === "auto" && levels.length > 0 && !levels.includes("auto") ? "ask" : kept;
   const shown = LEVELS.find((each) => each.level === value)!;
   const offered = LEVELS.filter((each) => levels.includes(each.level));
   const tone = value === "full" ? color.fullAccess : color.mutedForeground;
@@ -63,7 +65,7 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
     });
   };
   const pick = (level: Level) => {
-    if (level === value && !row?.level_refused) return;
+    if (level === kept && !row?.level_refused) return;
     setError(null);
     const asked = { op: newId(), level };
     if (level === "full") setAsking(asked);
