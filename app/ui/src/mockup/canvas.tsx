@@ -487,7 +487,7 @@ function Canvas({ active }: { active: boolean }) {
         <ZoomPill />
       </div>
       {play && <PlayLayer key={play.frame} />}
-      <Minichat active={active} />
+      {!play && <Minichat active={active} />}
     </div>
   );
 }

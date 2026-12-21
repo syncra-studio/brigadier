@@ -18,7 +18,7 @@ export type View = {
   play: { frame: string; device: Device } | null;
   /** The finding whose comparison is open. */
   compare: number | null;
-  /** The minichat's mode, size and place in the tab; kept per session, the same in Play. */
+  /** The minichat's mode, size and place on the canvas; kept per session. */
   minichat: Minichat;
   /** The lead's newest reply seen open: the logo and the bar count the ones after it; null until there's one to count from. */
   seenReply: string | null;

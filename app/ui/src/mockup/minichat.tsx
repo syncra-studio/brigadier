@@ -1,4 +1,4 @@
-// The minichat over the canvas and Play: the session's own chat in a floating window. Three modes: the compact bar (its
+// The minichat over the canvas: the session's own chat in a floating window. Three modes: the compact bar (its
 // composer alone), open (its thread above that) and the bubble (the logo). Its header moves it, its edges size it, and
 // only its own buttons, a double click on the header and Escape change its mode. Kept per session.
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -19,16 +19,12 @@ import { ChatHost } from "../shell/tab-views";
 import { MINICHAT, setMinichat, setView, useBoard, useSession, useView, viewOf } from "./board";
 import { put, type Rect } from "./engine";
 
-/** The gap it keeps to the stage's edges, and to Play's toolbar. */
+/** The gap it keeps to the stage's edges. */
 const PAD = 12;
 /** The logo's size (size-11). */
 const BUBBLE = 44;
 type Room = { w: number; h: number; top: number };
-const roomOf = (session: string, stage: HTMLElement): Room => ({
-  w: stage.clientWidth,
-  h: stage.clientHeight,
-  top: PAD + (viewOf(session).play ? Number(stage.dataset.top) || 0 : 0),
-});
+const roomOf = (stage: HTMLElement): Room => ({ w: stage.clientWidth, h: stage.clientHeight, top: PAD });
 /** The part that shows, the logo or the card, where it is now. */
 function shownBox(el: HTMLElement): Rect {
   const shown = el.firstElementChild as HTMLElement;
@@ -46,7 +42,7 @@ const placeAt = (box: Rect, room: Room) => {
 /** Puts it at its kept place and size, as far as the stage has the room now. */
 function settle(session: string, el: HTMLElement) {
   const stage = el.parentElement!;
-  const room = roomOf(session, stage);
+  const room = roomOf(stage);
   // Hidden, or in the user's hand.
   if (!room.w || stage.hasAttribute("data-dragging")) return;
   const at = viewOf(session).minichat;
@@ -60,16 +56,16 @@ function settle(session: string, el: HTMLElement) {
 
 /** The thread opens from the bar, up in the stage's lower half and down in its upper one. */
 function toOpen(session: string, el: HTMLElement) {
-  setMinichat(session, { mode: "open", ...(viewOf(session).minichat.placed && placeAt(shownBox(el), roomOf(session, el.parentElement!))) });
+  setMinichat(session, { mode: "open", ...(viewOf(session).minichat.placed && placeAt(shownBox(el), roomOf(el.parentElement!))) });
 }
 /** An open thread folds down to the bar, its composer staying where it is; whether it was open. */
-export function toBar(session: string, stage: HTMLElement): boolean {
+function toBar(session: string, stage: HTMLElement): boolean {
   const el = stage.querySelector<HTMLElement>("[data-minichat]");
   const { mode, placed } = viewOf(session).minichat;
   if (!el || mode !== "open") return false;
   const { x, y, h } = shownBox(el);
   setMinichat(session, { mode: "bar", ...(placed && { x, y: y + h, edge: "bottom" }) });
-  // Its field let go, a second Escape is the canvas's or Play's.
+  // Its field let go, a second Escape is the canvas's.
   if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   return true;
 }
@@ -77,7 +73,7 @@ export function toBar(session: string, stage: HTMLElement): boolean {
 function toBubble(session: string, el: HTMLElement) {
   const { mode, placed } = viewOf(session).minichat;
   if (mode === "bubble") return;
-  const room = roomOf(session, el.parentElement!);
+  const room = roomOf(el.parentElement!);
   const box = shownBox(el);
   const third = Math.floor(((box.x + box.w / 2) / room.w) * 3);
   const bubble = { x: box.x + ((box.w - BUBBLE) / 2) * between(third, 0, 2), y: box.y + box.h - BUBBLE };
@@ -85,11 +81,11 @@ function toBubble(session: string, el: HTMLElement) {
 }
 /** Follows a press from `e`'s handle: `next` says the box for how far it went, `done` gets the last one. Under 4px it's a
  *  click, and nothing moves. */
-function track(session: string, el: HTMLElement, e: React.PointerEvent, next: (from: Rect, dx: number, dy: number, room: Room) => Rect, done: (box: Rect, room: Room) => void) {
+function track(el: HTMLElement, e: React.PointerEvent, next: (from: Rect, dx: number, dy: number, room: Room) => Rect, done: (box: Rect, room: Room) => void) {
   if (e.button !== 0 || !e.isPrimary) return;
   const stage = el.parentElement!;
-  const room = roomOf(session, stage);
-  // A played page under it would take the moves and the release: it ignores the pointer until this ends.
+  const room = roomOf(stage);
+  // Keeps the card's height still and pauses layout settles while dragged or sized.
   stage.toggleAttribute("data-dragging", true);
   const from = shownBox(el);
   let box: Rect | null = null;
@@ -201,7 +197,6 @@ export function Minichat({ active }: { active: boolean }) {
   const board = useBoard((b) => b);
   const row = useRow(session);
   const place = useView((view) => view.minichat);
-  const playing = useView((view) => view.play !== null);
   const unread = useUnread();
   const box = useRef<HTMLDivElement>(null);
   const bodySlot = useRef<HTMLDivElement>(null);
@@ -221,22 +216,21 @@ export function Minichat({ active }: { active: boolean }) {
     if (!active || folded || !board || !host || !bodySlot.current) return;
     return host(bodySlot.current);
   }, [active, folded, !board, host]);
-  // Escape folds the open thread, from inside it, or from anywhere in Play. Heard on the body: after the field's own
-  // Escape, before Stop's and Play's.
+  // Escape folds the open thread from inside it. Heard on the body: after the field's own Escape, before Stop's.
   useEffect(() => {
     if (!open || !active) return;
     const key = (e: KeyboardEvent) => {
       const el = box.current;
       if (e.key !== "Escape" || e.defaultPrevented || !el || el.closest("[inert]") || document.querySelector(OVERLAYS)) return;
-      if (!playing && !el.contains(e.target as Node) && !el.contains(document.activeElement)) return;
+      if (!el.contains(e.target as Node) && !el.contains(document.activeElement)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       toBar(session, el.parentElement!);
     };
     document.body.addEventListener("keydown", key);
     return () => document.body.removeEventListener("keydown", key);
-  }, [open, active, playing, session]);
-  // Its place is written outside React, and again whenever it, the stage or Play's toolbar changes size.
+  }, [open, active, session]);
+  // Its place is written outside React, and again whenever it or the stage changes size.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -245,10 +239,8 @@ export function Minichat({ active }: { active: boolean }) {
     const sized = new ResizeObserver(keep);
     sized.observe(el.firstElementChild!);
     sized.observe(el.parentElement!);
-    const toolbar = new MutationObserver(keep);
-    toolbar.observe(el.parentElement!, { attributeFilter: ["data-top"] });
-    return () => (sized.disconnect(), toolbar.disconnect());
-  }, [active, place, playing, session, !board]);
+    return () => sized.disconnect();
+  }, [active, place, session, !board]);
   if (!board) return null;
   const status = boardStatus(board);
   const toggle = () => (open ? toBar(session, box.current!.parentElement!) : toOpen(session, box.current!));
@@ -260,7 +252,7 @@ export function Minichat({ active }: { active: boolean }) {
           working={statusWorks(status)}
           unread={unread}
           onDrag={(e, done) =>
-            track(session, box.current!, e, dragged, (at, room) => {
+            track(box.current!, e, dragged, (at, room) => {
               done();
               // The window goes with it, to open on the same side of it as it folds.
               const third = between(Math.floor(((at.x + at.w / 2) / room.w) * 3), 0, 2);
@@ -276,7 +268,7 @@ export function Minichat({ active }: { active: boolean }) {
           className={cx("flex shrink-0 cursor-grab items-center gap-1.5 ps-3 pe-1.5 text-xs text-muted-foreground select-none active:cursor-grabbing", open ? "h-9 border-b border-border" : "h-8")}
           // The field keeps the keyboard as the window is moved, opened or folded.
           onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => offButtons(e) && track(session, box.current!, e, dragged, (at, room) => setMinichat(session, placeAt(at, room)))}
+          onPointerDown={(e) => offButtons(e) && track(box.current!, e, dragged, (at, room) => setMinichat(session, placeAt(at, room)))}
           onDoubleClick={(e) => offButtons(e) && toggle()}
         >
           <DragDots className="h-3 w-2 shrink-0 text-faint-foreground" />
@@ -303,7 +295,7 @@ export function Minichat({ active }: { active: boolean }) {
             className={cx("absolute", className)}
             onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) =>
-              track(session, box.current!, e, resized(edge), (at, room) => setMinichat(session, { ...placeAt(at, room), ...(/[ew]/.test(edge) && { w: at.w }), ...(/[ns]/.test(edge) && { h: at.h }) }))
+              track(box.current!, e, resized(edge), (at, room) => setMinichat(session, { ...placeAt(at, room), ...(/[ew]/.test(edge) && { w: at.w }), ...(/[ns]/.test(edge) && { h: at.h }) }))
             }
           />
         ))}

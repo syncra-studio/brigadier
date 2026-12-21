@@ -5147,9 +5147,6 @@
     /* A picture whole, at any width. */
     object-fit: contain;
   }
-  [data-dragging] & .frame-page {
-    pointer-events: none;
-  }
 }
 /* The card's small picture of the board: a frame's sections as bars. */
 .board-thumb-frame {
