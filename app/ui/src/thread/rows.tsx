@@ -57,7 +57,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.item.kind === "board_line" ? (
         <BoardLineRow item={props.item} />
       ) : props.item.kind === "board" ? (
-        <BoardRow card={props.item.card} />
+        <BoardRow item={props.item} />
       ) : props.item.kind === "overnight" ? (
         <OvernightRow item={props.item} />
       ) : props.item.kind === "peer" ? (

@@ -26,9 +26,6 @@ import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPa
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, RowTime, WorkersStrip } from "./strip";
-import { act as boardAct } from "../mockup/acts";
-import { useBoardOf } from "../mockup/board";
-import { BOARD_ROW, boardRow, BoardRowLines } from "../mockup/board-card";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
@@ -151,18 +148,15 @@ function StillRows({ owner, workers }: { owner: string; workers: Worker[] }) {
 /**
  * The strip over the composer: while the session uses the computer its row [4.23], then its workers and active
  * reviewers still on hand [D3010], its running subagents, and active background commands, processes, or watches
- * from the session and its active workers; a Mockups board's one row stands for its own workers.
+ * from the session and its active workers.
  */
 export function SessionWorkersStrip({ id }: { id: string }) {
   const chat = useRow(id);
   const family = useFamily(id);
   const use = (of: string) => (of === id ? chat : family.find((each) => each.row.id === of)?.row)?.computerUse;
-  const board = useBoardOf(id, (each) => each);
-  const boardWorker = useMemo(() => boardRow(board), [board]);
-  const onBoard = (worker: string | undefined) => Boolean(worker && boardWorker && board?.agents.some((agent) => agent.id === worker));
   // Active reviewers stay in the strip so a running review isn't invisible while spinning the session.
   const workers = useWorkers(id)
-    .filter((worker) => (!reviewer(worker) || onHand(worker)) && !onBoard(worker.id) && !onBoard(worker.reviews))
+    .filter((worker) => !reviewer(worker) || onHand(worker))
     .map((worker) => {
       const at = use(worker.id);
       return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
@@ -181,18 +175,11 @@ export function SessionWorkersStrip({ id }: { id: string }) {
     () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),
     [agents],
   );
-  const acts = act(id);
-  // The Mockups board is one row, on the Chat tab and in the minichat alike.
   return (
     <Opens owner={id}>
       <WorkersStrip
-        workers={boardWorker ? [boardWorker, ...workers] : workers}
-        boardLines={<BoardRowLines session={id} />}
-        act={async (how, ids) => {
-          if (ids.includes(BOARD_ROW) && how === "stop" && (boardWorker?.kind === "working" || boardWorker?.kind === "limit")) boardAct(id, { verb: "stop" });
-          const rest = ids.filter((each) => each !== BOARD_ROW);
-          return rest.length ? acts(how, rest) : undefined;
-        }}
+        workers={workers}
+        act={act(id)}
         subagents={subagents}
         openSubagent={(agent) => openTab(id, "subagents", agent)}
         background={background}

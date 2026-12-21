@@ -124,8 +124,8 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
 }
 
 /**
- * A worker on one line: its glyph, name and time, ticking; Pause or Resume and End while on hand, a reviewer only its
- * End review, a worker under `review` only the review's End. `compact` fits the slim strip above the composer [desktop workers/strip.tsx].
+ * A worker on one line: its glyph, name and time, ticking; Pause or Resume and End while on hand, a Mockups board's only
+ * End, a reviewer only its End review, a worker under `review` only the review's End. `compact` fits the slim strip above the composer [desktop workers/strip.tsx].
  */
 export function WorkerLine({ worker, review, busy = false, compact = false, onOpen, onAct }: { worker: Worker; review?: Worker; busy?: boolean; compact?: boolean; onOpen?: () => void; onAct?: (how: How, id: string) => void }) {
   const done = finished(worker);
@@ -144,7 +144,7 @@ export function WorkerLine({ worker, review, busy = false, compact = false, onOp
   const isReview = reviewer(ends);
   const controls = onAct && onHand(ends) && (
     <View style={[styles.controls, compact && styles.compactControls]}>
-      {!isReview && worker.kind !== "limit" && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct(paused ? "resume" : "pause", worker.id)} />}
+      {!isReview && worker.kind !== "limit" && (paused || !worker.board) && <Icon label={`${paused ? "Resume" : "Pause"} ${worker.name}`} icon={paused ? PlayCircle : PauseCircle} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct(paused ? "resume" : "pause", worker.id)} />}
       <Icon label={isReview ? "End review" : `End ${worker.name}`} icon={X} size={glyphSize} compact={compact} busy={busy} onPress={() => onAct("stop", ends.id)} />
     </View>
   );

@@ -365,8 +365,9 @@ fn over(data: &Path, wid: &str) -> io::Result<Option<(File, File)>> {
     Ok(over.then_some((queue, fence)))
 }
 
-/// Whether the board it works on still needs its server and worktree: its parent's board isn't
-/// shipped, and it's on it, not failed (a stopped one can be continued); or Play had its page up lately.
+/// Whether the board it works on still needs its server and worktree: its feature there isn't
+/// built, and it's not failed (a stopped one can be continued); a designer's page drawn after the
+/// build stays up a while too; or Play had its page up lately.
 fn holds(data: &Path, wid: &str) -> bool {
     if crate::relay::mockup::woken(wid) {
         return true;
@@ -375,8 +376,16 @@ fn holds(data: &Path, wid: &str) -> bool {
         return false;
     };
     let parent = core::session_dir(data, &l.parent);
-    core::board::read(&parent)
-        .is_some_and(|b| b.phase != "shipped" && b.agent(wid).is_some_and(|a| a.state != "failed"))
+    let lately = || {
+        let ended = l.last["at"].as_u64().map(Duration::from_millis);
+        let now = Duration::from_millis(log::now_ms());
+        ended.is_none_or(|at| now < at + crate::relay::mockup::AWAKE)
+    };
+    core::board::read_on(&parent, |b| b.agent(wid).is_some()).is_some_and(|b| {
+        b.agent(wid).is_some_and(|a| {
+            a.state != "failed" && (b.phase != "built" || (a.role == "designer" && lately()))
+        })
+    })
 }
 
 fn is_over(data: &Path, wid: &str, l: &Link) -> bool {

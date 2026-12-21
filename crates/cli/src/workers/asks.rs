@@ -186,12 +186,12 @@ pub(crate) fn relay(
     }
 }
 
-/// Whether worker `wid` works on its parent's Mockups board: its page or findings are the board's,
+/// Whether worker `wid` works on its parent's Mockups board: its page is the board's,
 /// never a code review of its own. A builder joins the board itself, so its brief doesn't say so.
 pub(super) fn boarded(data: &Path, l: &Link, wid: &str) -> bool {
     l.asked["board"].is_string()
         || core::board::read(&core::session_dir(data, &l.parent))
-            .is_some_and(|b| b.agent(wid).is_some())
+            .is_some_and(|b| b.having(wid).is_some())
 }
 
 /// Tells worker `wid`'s parent once that its row is out and the user decides (`why`: "Quick's

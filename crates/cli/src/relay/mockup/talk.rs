@@ -5,9 +5,7 @@ use crate::attach::book::present;
 use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Mutex;
 
 /// How a designer ends every change.
 const CHECKED: &str = "Then run `brigadier mockup look`, read the picture, fix what is off, and run `brigadier mockup done`.";
@@ -20,7 +18,7 @@ fn live(state: &str) -> bool {
 /// The live agent drawing or building frame `frame`.
 pub(super) fn live_on(b: &Board, frame: &str) -> Option<String> {
     (b.agents.iter().rev())
-        .find(|a| a.frame == frame && a.role != "reviewer" && live(&a.state))
+        .find(|a| a.frame == frame && live(&a.state))
         .map(|a| a.id.clone())
 }
 
@@ -32,19 +30,17 @@ pub(super) fn designers(b: &Board) -> Vec<String> {
         .collect()
 }
 
-/// Direction `frame` drawn again for a change, till the board is finished: its frame drawing from now,
-/// till `done`, which wants it looked at again, or its designer's turn ends. False: no direction
-/// open to change.
+/// Direction `frame` drawn again for a change: its frame drawing from now, till `done`, which wants
+/// it looked at again, or its designer's turn ends. False: not a direction.
 pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
-    let open = b.phase != "shipped";
-    let Some(f) = (b.frame_mut(frame)).filter(|f| open && f.kind == "direction") else {
+    let Some(f) = (b.frame_mut(frame)).filter(|f| f.kind == "direction") else {
         return false;
     };
     if f.state != "drawing" {
         (f.state, f.step) = ("drawing".into(), None);
     }
     f.looked_at = None;
-    // A build or review under way goes on.
+    // A build under way goes on.
     if b.phase == "designed" {
         b.phase = "designing".into();
     }
@@ -69,39 +65,38 @@ pub(crate) fn hear(data: &Path, session: &str, parts: &mut Value, cid: &str) {
     let mut told: Vec<Value> = Vec::new();
     let mut fresh: Vec<String> = Vec::new();
     let heard = board::update(&dir, |b| {
-        // A finished board's agents are done: the lead alone hears it.
-        if b.phase == "shipped" {
-            return Err(String::new());
-        }
         for frame in frames {
             if told.iter().any(|t| t["frame"] == frame) {
                 continue;
             }
+            let at = b.bring(|b| b.has(frame));
             let name = b.frame(frame).map(|f| f.name.clone());
+            let waits = |w: &str| b.agent(w).is_some_and(|a| a.state == "waiting");
             match live_on(b, frame) {
-                // The lead itself, when it builds, hears it as its own message.
-                Some(wid) if wid == session => continue,
-                // One held at its limit takes nothing till its card is answered: the lead hears it.
-                Some(wid) if b.agent(&wid).is_some_and(|a| a.state == "waiting") => continue,
+                // The lead itself, when it builds, hears it as its own message; one held at its
+                // limit takes nothing till its card is answered: the lead hears it.
+                Some(wid) if wid == session || waits(&wid) => {}
                 Some(wid) => {
                     // Tried again, one that has it starts no turn: its state stays.
                     if !present(&core::session_dir(data, &wid), &under(cid, &wid)) {
                         redraw(b, frame);
                         to.push(wid.clone());
                     }
-                    let Some(a) = b.agent_mut(&wid) else {
-                        continue;
-                    };
-                    if to.contains(&wid) {
-                        (a.state, a.line) = ("working".into(), "Reading your message".into());
+                    if let Some(a) = b.agent_mut(&wid) {
+                        if to.contains(&wid) {
+                            (a.state, a.line) = ("working".into(), "Reading your message".into());
+                        }
+                        told.push(json!({"name": a.name, "frame": frame}));
                     }
-                    told.push(json!({"name": a.name, "frame": frame}));
                 }
                 None if redraw(b, frame) => {
                     told.push(json!({"name": name, "frame": frame}));
                     fresh.push(frame.into());
                 }
                 None => {}
+            }
+            if let Some(i) = at {
+                b.swap(i);
             }
         }
         Ok(())
@@ -138,17 +133,20 @@ fn said(parts: &Value) -> String {
 }
 
 /// The lead's `tell <frame|drawing|latest|all> "<words>"`: to that frame's live agent, to those of
-/// the directions being drawn now or of the newest round, or to every live designer. A direction
-/// whose designer is gone gets a new one with it, but for `drawing` and `all`.
-pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<String, String> {
+/// the feature's directions being drawn now or of its newest round, or to its every live designer.
+/// A direction whose designer is gone gets a new one with it, but for `drawing` and `all`.
+pub(super) fn tell(
+    data: &Path,
+    owner: &str,
+    to: &str,
+    words: &str,
+    a: &super::cmd::Args,
+) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let words = format!(
         "From the lead, for the user: {words}\n(This comes before what you're drawing now: change your page for it at once, then draw any sections still missing. {CHECKED})"
     );
-    let (_, (ids, names, fresh, held)) = board::update(&dir, |b| {
-        if b.phase == "shipped" {
-            return Err("The board is finished: its agents are done.".to_string());
-        }
+    let change = |b: &mut Board, to: &str| {
         let directions = |on: &dyn Fn(&Frame) -> bool| -> Vec<String> {
             (b.frames.iter())
                 .filter(|f| f.kind == "direction" && on(f))
@@ -163,10 +161,13 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
             "latest" => {
                 directions(&|f| f.round.max(1) == b.round() && b.picked.as_ref() != Some(&f.id))
             }
-            named => vec![super::cmd::frame_id(b, named)?],
+            named => vec![named.to_string()],
         };
         if to == "drawing" && frames.is_empty() {
-            return Err("No direction is being drawn now. `brigadier mockup tell latest \"<words>\"` changes the newest round, `brigadier mockup tell <frame> \"<words>\"` one frame, and `brigadier mockup round` draws new directions.".into());
+            return Err(format!(
+                "No direction of \"{}\" is being drawn now. `brigadier mockup tell latest \"<words>\"` changes the newest round, `brigadier mockup tell <frame> \"<words>\"` one frame, `--feature \"<title>\"` names another feature, and `brigadier mockup round` draws new directions.",
+                b.title
+            ));
         }
         let (mut ids, mut names) = (Vec::new(), Vec::new());
         let (mut fresh, mut held) = (Vec::new(), Vec::new());
@@ -201,6 +202,14 @@ pub(super) fn tell(data: &Path, owner: &str, to: &str, words: &str) -> Result<St
                 "Nobody live on {to}: `brigadier mockup list` has the frames and who is on them."
             )
         })
+    };
+    let (_, (ids, names, fresh, held)) = board::update(&dir, |b| {
+        if matches!(to, "all" | "drawing" | "latest") {
+            let id = super::lead::feature(b, a)?.unwrap_or(b.id);
+            return b.with(|b| b.id == id, |b| change(b, to));
+        }
+        let id = super::cmd::frame_id(b, to)?;
+        b.with(|b| b.has(&id), |b| change(b, &id))
     })?;
     steer_as(data, Some(owner), &ids, &words, None);
     for frame in &fresh {
@@ -222,10 +231,9 @@ pub(super) fn go_on(role: &str) -> String {
         "designer" => {
             "Your page is as you left it: draw the sections still missing, announcing each with `brigadier mockup section`, then look at the whole page with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`."
         }
-        "builder" => {
+        _ => {
             "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`."
         }
-        _ => "Pin what is left to pin, as your brief says, then end your turn.",
     };
     format!("The user stopped you, and now asks you to go on. {what}")
 }
@@ -247,17 +255,6 @@ pub(super) fn comment(pin: &Pin) -> String {
 
 pub(super) fn retry() -> String {
     "The user asked for your page again from the start. Draw it again, announcing each section, then look at it with `brigadier mockup look`, fix what is off, and finish with `brigadier mockup done`.".into()
-}
-
-pub(super) fn fix(pin: &Pin) -> String {
-    let on = pin
-        .el
-        .as_ref()
-        .map_or(String::new(), |e| format!(" ({} `{}`)", e.name, e.selector));
-    format!(
-        "Fix finding {} on the built screen{on}: {}\nOne pass: change the build so it matches the picked mockup there, then `brigadier mockup resolve {} \"<what you changed>\"`.",
-        pin.n, pin.text, pin.n
-    )
 }
 
 /// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn.
@@ -294,6 +291,13 @@ pub(super) fn steer_as(
                 if let Some(owner) = owner {
                     super::designers::unheard(&data, &owner, &wid, &words);
                 }
+            } else if let Some(owner) = owner {
+                // Its page's server, let go with a built board, back up: the user sees the change.
+                let on = |b: &Board| b.agent(&wid).is_some();
+                let b = board::read_on(&core::session_dir(&data, &owner), on);
+                if let Some(a) = b.as_ref().and_then(|b| b.agent(&wid)) {
+                    let _ = super::live::wake(&data, &owner, &a.frame);
+                }
             }
         });
     }
@@ -312,32 +316,7 @@ fn under(cid: &str, wid: &str) -> String {
     format!("{cid}-{wid}")
 }
 
-/// Lead fix messages whose `send::message` call is still in flight: `lines::pass` waits for it
-/// before judging whether the message reached the log or queue.
-static SENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-pub(super) fn begin_send(cid: &str) {
-    SENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(cid.into());
-}
-
-pub(super) fn end_send(cid: &str) {
-    SENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(cid);
-}
-
-pub(super) fn sending(cid: &str) -> bool {
-    SENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(cid)
-}
-
-/// The owner's message to its own session, as if typed: the board's Build and its unbuilt fixes.
+/// The owner's message to its own session, as if typed: the board's Build.
 /// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
 pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     let parts = json!({"parts": [said], "brief": brief}).to_string();
@@ -347,103 +326,5 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
         if let Err(e) = crate::send::message(&data, &args, false) {
             eprintln!("brigadierd: board message to {session}: {e}");
         }
-    });
-}
-
-/// Like `lead`, under `cid` so the board tracks that message's own turn: if sending fails or is
-/// refused, its working finding reopens at once.
-pub(super) fn lead_fix(data: &Path, session: &str, cid: &str, said: &str, brief: &str) {
-    let parts = json!({"parts": [said], "brief": brief}).to_string();
-    let (data, session, cid, said) = (
-        data.to_path_buf(),
-        session.to_string(),
-        cid.to_string(),
-        said.to_string(),
-    );
-    std::thread::spawn(move || {
-        let args = ["send", &session, &said, "--parts", &parts, "--cid", &cid].map(String::from);
-        let sent = crate::send::message(&data, &args, false);
-        let ok = sent.as_ref().is_ok_and(|v| {
-            v["ok"] == true
-                || matches!(
-                    v["result"].as_str(),
-                    Some("delivered" | "logged" | "sent" | "queued")
-                )
-        });
-        if !ok {
-            if let Err(e) = sent {
-                eprintln!("brigadierd: board message to {session}: {e}");
-            }
-            let dir = core::session_dir(&data, &session);
-            let _ = board::update(&dir, |b| {
-                let mut reopened = false;
-                for p in (b.pins.iter_mut()).filter(|p| {
-                    p.kind == "finding"
-                        && p.state == "working"
-                        && p.fix.as_deref() == Some(cid.as_str())
-                }) {
-                    (p.state, p.fix) = ("open".into(), None);
-                    reopened = true;
-                }
-                if !reopened {
-                    return Err(String::new());
-                }
-                super::build::reviewed(b);
-                Ok(())
-            });
-        }
-        end_send(&cid);
-    });
-}
-
-/// The board's agents whose Stop is under way: till their stopped turns have reported, a Continue
-/// would land in a queue Stop holds, and their stopped end come after it.
-static STOPPING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-/// Whether agent `wid`'s Stop is still under way.
-pub(super) fn stopping(wid: &str) -> bool {
-    STOPPING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(wid)
-}
-
-/// The user's Stop of the board's agents, as the Agents tab's; once their turns have ended, the
-/// pages in `back` put back as they were when last whole.
-pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>) {
-    // The lead itself, when it built, is no worker of its own.
-    let ids: Vec<String> = (ids.iter())
-        .filter(|w| !w.is_empty() && *w != session)
-        .cloned()
-        .collect();
-    if ids.is_empty() && back.is_empty() {
-        return;
-    }
-    STOPPING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .extend(ids.iter().cloned());
-    let (data, session) = (data.to_path_buf(), session.to_string());
-    std::thread::spawn(move || {
-        let args: Vec<String> = ["workers".into(), session.clone(), "stop".into()]
-            .into_iter()
-            .chain(ids.iter().cloned())
-            .collect();
-        if !ids.is_empty()
-            && let Err(e) = crate::workers::run(&data, &args)
-        {
-            eprintln!("brigadierd: board stop: {e}");
-        }
-        for w in &ids {
-            let _ = crate::workers::write_ended(&data, w, false);
-            while crate::workers::result_writing(w) {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-        }
-        super::kept::put_back(&data, &session, &back);
-        STOPPING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|w| !ids.contains(w));
     });
 }

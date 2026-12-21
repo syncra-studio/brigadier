@@ -10,6 +10,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
+import { useBoardOf, useFeaturesOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
 import { useScheduled } from "../scheduled/store";
 import { PinMenuItem } from "../sidebar/pin-menu";
@@ -106,7 +107,10 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   // A schedule by its name; one not made yet, New schedule.
   const schedules = useScheduled().schedules;
   const scheduleName = tab.target ? schedules?.find((each) => each.id === tab.target)?.name : SCHEDULE_WORDS.new;
-  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tabName(tab);
+  // The Mockups tab says which feature it shows once there are several.
+  const several = useFeaturesOf(owner, (all) => tab.kind === "mockups" && all.length > 1);
+  const feature = useBoardOf(owner, (board) => (several && board?.title) || "");
+  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : feature || tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a schedule not made yet and a page not on the web, none.
@@ -121,7 +125,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
           : null
         : tab.kind === "new" || (tab.kind === "schedule" && !tab.target)
           ? null
-          : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: name };
+          : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: feature ? tabName(tab) : name };
   return (
     <TabFace
       id={tab.id}

@@ -1,5 +1,5 @@
-// A frame on the board: its live page (or its picture once the page's server is gone), its label, its pins and a
-// finding's side-by-side comparison.
+// A frame on the board: its live page (or its picture once the page's server is gone), its label and its
+// comment pins.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { hasPage, type Board, type BoardFrame, type BoardPin } from "../../../shared/mockup";
@@ -9,9 +9,9 @@ import { Check, Play, Reload, Warning, X } from "../icons";
 import { showToast } from "../components/toast";
 import { act, wakePage } from "./acts";
 import { stageEl } from "./engine";
-import { agentOf, frameTag, pinState } from "../../../shared/board";
-import { dimmed, pickEl, setView, useBoard, useSession, useView, wholeFrame } from "./board";
-import { findIn, loadedPage, onReload, pageName, seenRect, useBlankPage } from "./page";
+import { agentOf, dimmed, frameTag, pinState } from "../../../shared/board";
+import { pickEl, setView, useBoard, useFeaturesOf, useSession, useView, wholeFrame } from "./board";
+import { loadedPage, onReload, pageName, useBlankPage } from "./page";
 
 /** Plays a frame: its own live page fills the tab, so it keeps its state and never loads again. */
 export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop" } });
@@ -20,9 +20,8 @@ export const closePlay = (session: string) => setView(session, { play: null });
 /** Whether a frame's saved page error still has a live agent fixing it. */
 const fixing = (board: Board | null, frame: BoardFrame) =>
   !!frame.error &&
-  board?.phase !== "shipped" &&
   (frame.state === "drawing" ||
-    !!board?.agents.some((a) => a.frame === frame.id && a.role !== "reviewer" && (a.state === "working" || a.state === "waiting" || (a.state === "idle" && a.line === "Fixing a page error"))));
+    !!board?.agents.some((a) => a.frame === frame.id && (a.state === "working" || a.state === "waiting" || (a.state === "idle" && a.line === "Fixing a page error"))));
 /** Whether a frame can be played right now: drawn to its end, its page or picture there. A direction not chosen plays too. */
 export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
   frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id] && !fixing(board, frame);
@@ -102,7 +101,7 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
   const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
   const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
   const dim = useBoard((board) => dimmed(board, id));
-  const canRetry = useBoard((board) => !!board && board.phase !== "shipped" && board.picked !== id);
+  const canRetry = useBoard((board) => !!board && board.picked !== id);
   const fixingErr = useBoard((board) => {
     const frame = board?.frames.find((each) => each.id === id);
     return frame ? fixing(board, frame) : false;
@@ -152,7 +151,6 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
   const session = useSession();
   const tool = useView((view) => view.tool);
   const picked = useBoard((board) => board?.picked ?? null);
-  const shipped = useBoard((board) => board?.phase === "shipped");
   const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
   const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
   const gone = useView((view) => !!view.gone[f.id]);
@@ -198,7 +196,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
         )}
         {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
         {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
-        {f.state === "stopped" && !shipped && (
+        {f.state === "stopped" && (
           <button className="frame-btn frame-continue cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
             Continue
           </button>
@@ -222,7 +220,7 @@ function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: 
             <span className="frame-word">{waking ? "Starting…" : "Reload"}</span>
           </button>
         )}
-        {!built && !shipped && hasPage(f) && picked !== f.id && !broken && (
+        {!built && hasPage(f) && picked !== f.id && !broken && (
           <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
             Build this
             {picked && <span className="frame-instead">instead</span>}
@@ -239,7 +237,7 @@ function Pins({ frame }: { frame: string }) {
   const draft = useView((view) => view.draft);
   return (
     <>
-      {pins?.filter((pin) => pin.frame === frame).map((pin) => (pin.kind === "finding" ? <FindingPin key={pin.n} pin={pin} /> : <CommentPin key={pin.n} pin={pin} />))}
+      {pins?.filter((pin) => pin.frame === frame).map((pin) => <CommentPin key={pin.n} pin={pin} />)}
       {draft?.frame === frame && <Draft />}
     </>
   );
@@ -251,15 +249,15 @@ const Anchor = ({ x, y, children }: { x: number; y: number; children: ReactNode 
 );
 function CommentPin({ pin }: { pin: BoardPin }) {
   const session = useSession();
-  const open = useView((view) => view.compare === pin.n);
+  const open = useView((view) => view.comment === pin.n);
   return (
     <Anchor x={pin.x} y={pin.y}>
       <button
         type="button"
         aria-label={`Comment ${pin.n}`}
         aria-expanded={open}
-        className={cx("comment-pin cursor-pointer", pin.state === "done" && "pin-done", pin.state === "working" && "pin-working")}
-        onClick={() => setView(session, { compare: open ? null : pin.n, draft: null })}
+        className={cx("comment-pin cursor-pointer", pin.state === "done" && "pin-done")}
+        onClick={() => setView(session, { comment: open ? null : pin.n, draft: null })}
       >
         {pin.state === "done" ? <Check className="size-3" /> : pin.n}
       </button>
@@ -270,21 +268,18 @@ function CommentPin({ pin }: { pin: BoardPin }) {
 function CommentPop({ pin }: { pin: BoardPin }) {
   const session = useSession();
   const pop = usePopSide();
-  const state = pinState(pin);
   return (
     <div ref={pop} className="pin-pop glass">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-sm">{pin.text}</span>
-        <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>
+        <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { comment: null })}>
           <X className="size-3.5" />
         </button>
       </div>
-      {(pin.el?.name || state) && (
-        <div className="flex items-center justify-between gap-2 text-xs text-quiet-foreground">
-          <span className="truncate">{pin.el?.name}</span>
-          {state && <span className={cx("shrink-0", pin.state === "done" && "text-success")}>{state}</span>}
-        </div>
-      )}
+      <div className="flex items-center justify-between gap-2 text-xs text-quiet-foreground">
+        <span className="truncate">{pin.el?.name}</span>
+        <span className={cx("shrink-0", pin.state === "done" && "text-success")}>{pinState(pin)}</span>
+      </div>
     </div>
   );
 }
@@ -303,7 +298,7 @@ function usePopSide() {
 function Draft() {
   const session = useSession();
   const draft = useView((view) => view.draft)!;
-  const next = useBoard((board) => Math.max(0, ...(board?.pins.map((pin) => pin.n) ?? [])) + 1);
+  const next = useFeaturesOf(session, (all) => Math.max(0, ...all.flatMap((each) => each.pins.map((pin) => pin.n))) + 1);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const pop = usePopSide();
@@ -348,71 +343,5 @@ function Draft() {
         </div>
       </div>
     </Anchor>
-  );
-}
-
-// ---------- findings and their comparison ----------
-function FindingPin({ pin }: { pin: BoardPin }) {
-  const session = useSession();
-  const open = useView((view) => view.compare === pin.n);
-  return (
-    <Anchor x={pin.x} y={pin.y}>
-      <button
-        className={cx("comment-pin review-pin cursor-pointer", pin.state === "done" && "pin-done", pin.state === "kept" && "pin-kept", pin.state === "working" && "pin-working")}
-        onClick={() => setView(session, { compare: open ? null : pin.n })}
-      >
-        {pin.state === "done" ? <Check className="size-3" /> : pin.n}
-      </button>
-      {open && <Compare pin={pin} />}
-    </Anchor>
-  );
-}
-
-/** One side: the frame's page, cropped to the thing and scaled to fit, readable first. */
-function Crop({ frame, selector }: { frame: BoardFrame; selector: string }) {
-  const session = useSession();
-  const box = useRef<HTMLDivElement>(null);
-  const [rect, setRect] = useState(() => seenRect(session, { frame: frame.id, selector }));
-  const [width, setWidth] = useState(316);
-  useEffect(() => {
-    if (selector) void findIn(session, frame.id, [selector]).then(([found]) => found && setRect(found));
-  }, [session, frame.id, selector]);
-  useLayoutEffect(() => setWidth(box.current?.clientWidth || 316), []);
-  const [x, y, w, h] = rect ?? [0, 0, frame.w, Math.min(frame.h, 120)];
-  const k = Math.max(0.25, Math.min(1, width / w, 80 / h));
-  return (
-    <div ref={box} className="compare-crop" data-h={h * k} data-k={k} data-x={-x} data-y={-y} data-pw={frame.w} data-ph={frame.h}>
-      <FramePage frame={frame} name={`${pageName(session, frame.id)}:crop`} />
-    </div>
-  );
-}
-function Compare({ pin }: { pin: BoardPin }) {
-  const session = useSession();
-  const board = useBoard((b) => b) as Board;
-  const mockup = board.frames.find((f) => f.id === board.picked);
-  const built = board.frames.find((f) => f.id === pin.frame);
-  const selector = pin.el?.selector ?? "";
-  const pop = usePopSide();
-  return (
-    <div ref={pop} className="pin-pop compare-pop border border-popover-edge bg-popover">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 text-sm">{pin.text}</span>
-        <button className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { compare: null })}>
-          <X className="size-3.5" />
-        </button>
-      </div>
-      {mockup && (
-        <div className="flex flex-col gap-1.5 rounded-control bg-fill-subtle p-2">
-          <span className="text-xs text-quiet-foreground">Mockup</span>
-          <Crop frame={mockup} selector={selector} />
-        </div>
-      )}
-      {built && (
-        <div className="flex flex-col gap-1.5 rounded-control bg-fill-subtle p-2">
-          <span className="text-xs text-quiet-foreground">Built</span>
-          <Crop frame={built} selector={selector} />
-        </div>
-      )}
-    </div>
   );
 }

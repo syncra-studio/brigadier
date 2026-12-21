@@ -35,7 +35,7 @@ import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeO
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
-import { onPick, pickEl, setView, unfoldMinichat, useBoardOf, useSession, useViewOf, viewOf } from "../mockup/board";
+import { onPick, pickEl, setView, unfoldMinichat, useFeaturesOf, useSession, useViewOf, viewOf } from "../mockup/board";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -89,7 +89,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const boardTool = useViewOf(id, (view) => (onBoard ? view.tool : null));
   // The board works for the session: its Stop stops the board too, on the Chat tab and in the minichat alike.
   // A build whose builder hasn't joined yet works too: its stand-in.
-  const boardBusy = useBoardOf(id, (board) => !worker && Boolean(board?.agents.some((a) => a.state === "working" || a.state === "waiting")));
+  const boardBusy = useFeaturesOf(id, (all) => !worker && all.some((board) => board.agents.some((a) => a.state === "working" || a.state === "waiting")));
   useLayoutEffect(() => () => void (hadKeyboard = document.activeElement?.closest("[data-slot=composer-field]") != null), []);
   useEffect(() => {
     if (hadKeyboard) field.current?.focus();
