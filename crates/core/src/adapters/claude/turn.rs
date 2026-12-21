@@ -131,9 +131,13 @@ pub fn user(text: &str, images: &[PathBuf], cid: Option<&str>) -> String {
 pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
     let mut content = json!(text);
     if !images.is_empty() {
-        let blocks = images.iter().filter_map(|p| {
-            let data = brigadier_frames::base64(&crate::images::fitted(p)?);
-            Some(json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}}))
+        // One it can't read goes as a note, as the send path tells of a file, so the reply says so.
+        let blocks = images.iter().map(|p| match crate::images::fitted(p) {
+            Some(bytes) => {
+                let data = brigadier_frames::base64(&bytes);
+                json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}})
+            }
+            None => json!({"type": "text", "text": format!("[Image {} could not be read, so it was not sent: tell the user]", p.display())}),
         });
         content = std::iter::once(json!({"type": "text", "text": text}))
             .chain(blocks)
