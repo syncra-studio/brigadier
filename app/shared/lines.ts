@@ -394,8 +394,11 @@ export function markSentDrawn(cid: string): void {
   if (drawnPending.size > DRAWN_MAX) drawnPending.delete(drawnPending.values().next().value!);
 }
 
+/** A row as these two read it: a line, or a row an app made of several. */
+type Drawn = Line | { type: "block"; id: string };
+
 /** Where in `now` the last row `was` also had is, -1 with none: the ends are looked at first, so only rows that moved cost a whole pass. */
-export function lastHeld(was: readonly Line[], now: readonly Line[]): number {
+export function lastHeld(was: readonly Drawn[], now: readonly Drawn[]): number {
   const end = was.at(-1)?.id;
   if (end === undefined) return -1;
   if (now.at(-1)?.id === end) return now.length - 1;
@@ -406,7 +409,7 @@ export function lastHeld(was: readonly Line[], now: readonly Line[]): number {
 
 /** The rows that came under the rest since `was`, to fade in: none when none came, they took others' place (a group),
  * or they are a user message whose pending bubble was already on screen [D130]. */
-export function cameUnder(was: readonly Line[], now: readonly Line[]): string[] {
+export function cameUnder(was: readonly Drawn[], now: readonly Drawn[]): string[] {
   if (!was.length || now.length <= was.length) return [];
   const last = lastHeld(was, now);
   if (last < 0) return [];

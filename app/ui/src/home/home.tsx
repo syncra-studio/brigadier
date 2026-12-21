@@ -11,7 +11,8 @@ import { UserBubble } from "../components/thread/message";
 import { launching, pendingSetup } from "../../../shared/lines";
 import { STARTING_CONVERSATION } from "../../../shared/session/turn";
 import { SetupRow } from "../components/thread/setup";
-import { WorkHeader, WorkingLine } from "../components/thread/work";
+import { WorkingLine } from "../components/thread/work";
+import { Working } from "../thread/bottom";
 import { savePick, threadSource, useDaemonProjects, useOnline, usePicks, useRows } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
@@ -421,19 +422,18 @@ export function StartingSetup({ id }: { id: string }) {
   const going = !entry.error && !entry.unknown && entry.outcome !== "logged";
   const setup = (mine && session.setup && (going ? launching(session.setup, cli) : session.setup)) || (entry.worktree && !entry.error && !entry.outcome ? pendingSetup(entry.worktree.base) : null);
   if (!setup) return null;
-  // Its turn's header is there from the start, as the thread draws it, so nothing moves when the turn comes [D85]; its clock starts with Rust's turn.
-  // A start that failed or can't be confirmed has no turn coming: no "Working" over it.
+  // Its working line is there from the start, as the thread draws it, so nothing moves when the turn comes [D85]; its clock starts with Rust's turn.
+  // A start that failed or can't be confirmed has no turn coming: no "Working" under it.
   return (
     <>
-      {/* The thread's gaps (rows.tsx): its turn's header 12 under the message, the setup 12 under that. */}
-      {!entry.error && !entry.unknown && (
-        <div className="pt-3">
-          <WorkHeader turn={{ id: entry.cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />
-        </div>
-      )}
       <div className="pt-3">
         <SetupRow keep={`${id}:setup`} setup={setup} whole />
       </div>
+      {!entry.error && !entry.unknown && (
+        <div className="pt-3">
+          <Working turn={{ id: entry.cid, status: "running", startedAt: Infinity, endedAt: null }} />
+        </div>
+      )}
     </>
   );
 }
