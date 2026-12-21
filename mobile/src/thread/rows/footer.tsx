@@ -3,9 +3,8 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import type { Row } from "../../../../app/shared/blocks";
 import { type Draft, plainText } from "../../../../app/shared/draft";
-import { launching, markSentDrawn, pendingSetup } from "../../../../app/shared/lines";
+import { launching, type Line as ThreadLine, markSentDrawn, pendingSetup, threadActivity } from "../../../../app/shared/lines";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
 import { sends } from "../../../../app/shared/session/sent";
 import { pickRow } from "../../../../app/shared/session/picks";
@@ -21,12 +20,12 @@ import { forMac, modelPicks, sides } from "../../compose/state";
 import { computers, lists } from "../../mac/mac";
 import { again, discard, heldIn, type Starting as StartingNow, starts, textOf } from "../../start/starting";
 import { color, space } from "../../theme";
-import { useBottomLine, Working } from "./bottom";
 import { Bubble, chipsOf, PeerBubble, ThinkingLine } from "./message";
 import { Live, s } from "./parts";
 import { SetupRow } from "./setup";
 import { StartedLine } from "./moments";
 import { ChangeLine, SwitchRow } from "./notices";
+import { WorkHeader } from "./work";
 import { waitingFor } from "../../../../app/shared/session/composer";
 
 /** The live line in words: "Still starting" quiet, else Thinking with Brigadier's mark. */
@@ -37,7 +36,7 @@ const LiveLine = ({ line, turn }: { line: "thinking" | "starting"; turn: string 
  * will be, so the row takes a bubble's place without a shift [D30]. Rust's queue may show one instead: never both.
  * `session` is null before the thread's first rows come: what's sent meanwhile still shows.
  */
-export function SentBubbles({ id, session, tail, onSent }: { id: string; session: Session | null; tail?: Row; onSent: () => void }) {
+export function SentBubbles({ id, session, tail, onSent }: { id: string; session: Session | null; tail?: ThreadLine; onSent: () => void }) {
   const { uncertain } = forMac();
   const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
@@ -65,20 +64,20 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const told = session?.setup?.after === null ? session.setup : null;
   const setup = told ? (waiting ? launching(told, waiting.worktree?.cli ?? null) : told) : waiting?.worktree ? pendingSetup(waiting.worktree.base) : null;
   const last = session?.turns.at(-1);
-  // What goes on now, the desktop's under its rows: over what's sent since.
-  const bottom = useBottomLine(id, session, tail);
+  // The running turn's own line, the desktop's in its rows: over what's sent since.
+  const line = threadActivity(tail, last, session?.after, row);
   const status = statusLineOf(row);
   let progress: ReactNode;
   if (setup) {
     progress = (
       <View style={{ gap: space(3) }}>
+        {waiting && <WorkHeader turn={{ id: waiting.entry.cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />}
         <SetupRow keep={id + ":setup"} setup={setup} />
-        {waiting ? <Working turn={{ id: waiting.entry.cid, status: "running", startedAt: Infinity, endedAt: null }} /> : bottom}
       </View>
     );
   } else if (status) progress = status.live ? <Live>{status.words}</Live> : <Text style={cs.muted}>{status.words}</Text>;
   else if (waiting) progress = <Live>{STARTING_CONVERSATION}</Live>;
-  else if (bottom) progress = bottom;
+  else if (line) progress = <LiveLine line={line} turn={last?.id} />;
   const activity = (progress || blocked) && (
     <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
       {progress}

@@ -204,21 +204,16 @@ export function PeerBubble({ from: sender, text: words, at, waiting = false }: {
 }
 
 /** The agent's message, an image path in it shown when tapped, its files and folders as refs; under a turn's final answer, its marks. */
-export function AssistantMessage({ item, final, under = false }: { item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt">>; final: boolean; /** More work or another answer right under it: its marks show on a tap, so the rows stay evenly spaced. */ under?: boolean }) {
+export function AssistantMessage({ item, final }: { item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt">>; final: boolean }) {
   const said = useMemo(() => tidy(item.text), [item.text]);
-  const [shown, setShown] = useState(false);
-  const reader = useScreenReader();
-  const tucked = under && !reader;
   return (
     <View style={{ gap: space(1.5) }}>
-      <Pressable accessible={false} disabled={!final || !tucked} onPress={() => setShown(!shown)}>
-        <ReplyImages keep={item.id} streaming={item.streaming}>
-          <AnswerRefs text={said} done={!item.streaming}>
-            <Markdown text={said} keep={item.id} streaming={item.streaming} />
-          </AnswerRefs>
-        </ReplyImages>
-      </Pressable>
-      {final && (!tucked || shown) && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} />}
+      <ReplyImages keep={item.id} streaming={item.streaming}>
+        <AnswerRefs text={said} done={!item.streaming}>
+          <Markdown text={said} keep={item.id} streaming={item.streaming} />
+        </AnswerRefs>
+      </ReplyImages>
+      {final && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} />}
     </View>
   );
 }
@@ -257,8 +252,8 @@ function SaveAsNote({ text: words }: { text: string }) {
   );
 }
 
-/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]; `rest`, a clock after it. */
-export function ThinkingLine({ heading, rest, turn }: { heading?: string | null; rest?: string; turn: string | undefined }) {
+/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
+export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   const still = useStill();
   const pulse = useRef(new Animated.Value(0)).current;
@@ -276,12 +271,12 @@ export function ThinkingLine({ heading, rest, turn }: { heading?: string | null;
   }, [still, pulse]);
   const motion = still ? undefined : { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }], opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) };
   return (
-    <View accessibilityLiveRegion={rest ? "none" : "polite"} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       {/* Brigadier's colourful intro mark animating while the agent works [D187]. */}
       <Animated.View style={motion}>
         <BrigadierMark spinning={!still} spectrum width={15} height={15} />
       </Animated.View>
-      <Live key={words} style={{ flexShrink: 1, fontVariant: ["tabular-nums"] }}>{words}{rest}</Live>
+      <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
     </View>
   );
 }

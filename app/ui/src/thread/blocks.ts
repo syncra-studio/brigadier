@@ -1,9 +1,9 @@
-// The thread's work as blocks: the steps between two replies are one row, on the lines lines.ts makes.
-import { type Gap, type Line, type StepLine, threadActivity } from "./lines";
-import type { TeamItem } from "./team-words";
-import type { FoldKind, Item, Session, StepKind, Turn } from "./thread";
-import { groupRowMeta } from "./thread-rows";
-import { duration, ORDER } from "./words";
+// The thread's work as blocks: the steps between two replies are one row, on the lines app/shared/lines.ts makes.
+import { ORDER } from "../../../shared/words";
+import { groupRowMeta } from "../../../shared/thread-rows";
+import { type TeamItem } from "../workers/team-words";
+import type { FoldKind, Item, StepKind, Turn } from "./item";
+import type { Gap, Line, StepLine } from "./lines";
 
 export type BlockLine = {
   type: "block";
@@ -18,7 +18,7 @@ export type BlockLine = {
   kind?: FoldKind;
   denied?: number;
 };
-/** A row a thread draws. */
+/** A row the desktop's thread draws. */
 export type Row = Exclude<Line, { type: "group" | "marks" }> | BlockLine;
 
 /** What the line maker takes for the opened set: every fold and group open, none shut, since blocks do the folding. */
@@ -180,9 +180,7 @@ export function shownSteps(block: BlockLine, open: boolean | undefined): StepLin
 /** The one step a block is, drawn as that step alone; none when it has more to say, as a stop does. */
 export function loneStep(block: BlockLine): StepLine | undefined {
   const [only, ...more] = block.steps.filter(({ item }) => item.kind !== "reasoning");
-  // A start line says "finished" in place once its worker is over, the same words as the result line under the reply: folded, they show once.
-  const start = only?.item.kind === "team" && only.item.word === "started";
-  return more.length > 0 || start || block.denied || block.kind === "stopped" || block.kind === "failed" ? undefined : only;
+  return more.length > 0 || block.denied || block.kind === "stopped" || block.kind === "failed" ? undefined : only;
 }
 
 /** "Read 3 files, searched 2 times, ran a command": what a block did, and its first kind's icon. */
@@ -222,34 +220,6 @@ export function blockWords(block: BlockLine): { words: string; kind: StepKind | 
   const first = ORDER.find((each) => count[each] || each === kind);
   return { words: words.charAt(0).toUpperCase() + words.slice(1), kind: first, mcp: mcp && first === "other" && !count.other };
 }
-
-/** The quieter words after those: how many steps a running block has past the `shown` ones, then how it ended and what was denied. */
-export function blockMore(block: BlockLine, shown: number): string {
-  const count = block.steps.filter(isStep).length;
-  if (block.live) return count > shown ? ` · ${count} steps` : "";
-  const ended = block.kind === "stopped" || block.kind === "failed" ? `, ${block.kind}${block.ms === undefined ? "" : ` after ${duration(block.ms)}`}` : block.ms === undefined ? "" : `, ${duration(block.ms)}`;
-  return `${ended}${block.denied ? ` · ${block.denied} denied` : ""}`;
-}
-
-/**
- * What the one line under all of a thread's rows says: the lead's work and its clock (`still` while it waits on the
- * user), or, while the lead is idle, the workers or subagents it `waits` on. None where a row or the session's own
- * status line says it.
- */
-export function bottomLine(tail: Row | undefined, last: Turn | undefined, after: Session["after"], row: Parameters<typeof threadActivity>[3], waits: boolean): "starting" | "working" | "still" | "waits" | null {
-  if (after != null) return null;
-  if (last && !last.quiet && (last.status === "running" || (last.held && !waits))) {
-    // A switch or a reconnect under way says so in its own row; no step does, so the clock never leaves.
-    const own = tail?.type === "item" && (tail.item.kind === "switch" || tail.item.kind === "notice") ? tail : undefined;
-    const now = threadActivity(own, last, after, row);
-    if (now) return now === "starting" ? now : "working";
-    return row?.state === "waiting_answer" || row?.state === "sign_in" ? "still" : null;
-  }
-  return waits ? "waits" : null;
-}
-
-/** "Waiting on 2 workers". */
-export const waitingOn = (count: number, one: "worker" | "subagent") => `Waiting on ${count} ${one}${count === 1 ? "" : "s"}`;
 
 const read = new WeakMap<BlockLine, Map<boolean | undefined, Line>>();
 /** A block as find and the rail read the thread's rows: its lone step, or a group open or closed over what it doesn't show. */

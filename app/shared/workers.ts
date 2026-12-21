@@ -70,15 +70,17 @@ const cutOff = (worker: Named) => worker.kind === "failed" && worker.word === "C
 
 /**
  * How the batch went: working while any is on hand, else finished, with errors when one failed; cut off when every one
- * was, as their own lines say. A batch of one reads as that worker's own line: needs you, paused, its merge.
+ * was, as their own lines say. Workers whose End has its own "Ended" row (`endRows`) keep their start, so the end reads
+ * once, in its place [D328]. A batch of one reads as that worker's own line: needs you, paused, its merge.
  */
-export function batchWords(workers: readonly Named[]): string {
-  if (workers.length === 1) return outcomeWords(workers[0]!);
+export function batchWords(workers: readonly Named[], endRows = false): string {
+  const [only] = workers;
+  if (workers.length === 1 && !(endRows && only!.kind === "stopped")) return outcomeWords(only!);
   if (workers.some(onHand)) return "started working";
   if (workers.length > 0 && workers.every(cutOff)) return "cut off";
   if (workers.some((worker) => worker.kind === "failed")) return "finished with errors";
   if (workers.some((worker) => FINISHED_KINDS.has(worker.kind))) return "finished";
-  return "stopped";
+  return endRows ? "started working" : "stopped";
 }
 
 /** One agent's own outcome in the opened batch: a worker's merge said there alone [D175]; not merged yet, its page says (D80). */

@@ -25,8 +25,7 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { asLine, blockMaker, EVERYTHING, type Row as ThreadRow } from "../../../app/shared/blocks";
-import { cameUnder, type Line, lineMaker, threadSetup, withSetup } from "../../../app/shared/lines";
+import { cameUnder, type Line, lineMaker, openedWith, threadSetup, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
@@ -145,20 +144,18 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
  */
 function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: string; session: Session; /** The computer's own read, not only the rows kept on the phone. */ ready: boolean; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
   const make = useMemo(lineMaker, []);
-  const blocks = useMemo(blockMaker, []);
-  const key = `${mac}\n${session.id}`;
   // A place kept by the old flipped list measured from the other end: opened at the newest instead.
   const [back] = useState(() => {
     const saved = threadPlace(mac, session.id);
     return saved?.flat ? saved : undefined;
   });
-  const [open, setOpen] = useState(() => clicked.get(key) ?? NONE);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => back?.opened ?? new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
   const work = useMemo(() => new Map((session.work ?? []).map((w) => [w.turnId, w])), [session.work]);
   const last = session.turns.at(-1);
   const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
-  const lines = useMemo(() => blocks(withSetup(make(session.items, turns, work, EVERYTHING, session.after != null), session.id, setup), session.items), [make, blocks, session.items, turns, work, session.after, setup, session.id]);
+  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup), [make, session.items, turns, work, opened, session.after, setup, session.id]);
   const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
   const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
   const found = lines.findIndex((line) => line.id === start);
@@ -171,7 +168,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
   const lift = useLift();
   const frozen = useDerivedValue(() => sheetHeld.value > 0);
-  const list = useRef<FlatList<ThreadRow>>(null);
+  const list = useRef<FlatList<Line>>(null);
   const retried = useRef(0);
   // At the newest row, following what comes under it.
   const atEnd = useRef(!back);
@@ -182,21 +179,21 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const follow = useRef(!back);
   const from = useRef(back?.from ?? 0);
   const seen = useRef((back?.rows ?? 1) - 1);
-  const first = useRef<ThreadRow | undefined>(undefined);
+  const first = useRef<Line | undefined>(undefined);
   const offsets = useRef(new Map<string, number>());
-  const viewed = useRef(({ viewableItems }: { viewableItems: { item: ThreadRow; index?: number }[] }) => {
+  const viewed = useRef(({ viewableItems }: { viewableItems: { item: Line; index?: number }[] }) => {
     first.current = viewableItems[0]?.item;
     seen.current = Math.max(0, ...viewableItems.map((each) => each.index ?? 0));
   });
   const [away, setAway] = useState(back?.away ?? false);
-  const current = useRef({ session, away, lines, hidden });
-  current.current = { session, away, lines, hidden };
+  const current = useRef({ session, opened, away, lines, hidden });
+  current.current = { session, opened, away, lines, hidden };
   useLayoutEffect(() => () => {
-    const { session, away } = current.current;
+    const { session, opened, away } = current.current;
     const id = first.current?.id;
     const y = id === undefined ? undefined : offsets.current.get(id);
     const anchor = id !== undefined && y !== undefined ? { id, offset: from.current - y } : back?.anchor;
-    rememberThreadPlace(mac, session, atEnd.current ? undefined : { from: from.current, rows: seen.current + 1, flat: true, away, anchor });
+    rememberThreadPlace(mac, session, atEnd.current ? undefined : { from: from.current, rows: seen.current + 1, opened, flat: true, away, anchor });
   }, [mac]);
   const end = () => Math.max(0, height.current - view.current + inset.current);
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
@@ -266,20 +263,23 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     startAt(at - 5);
   }, [lines, startAt]);
   const leave = useCallback(() => void (follow.current = atEnd.current = false), []);
-  // As find reads them: a block not opened by a tap, its newest steps too, holds its steps shut away.
-  const read = useMemo(() => lines.map((line) => asLine(line, open.get(line.id) === true)), [lines, open]);
-  useEffect(() => findRows.set(new Map(findRows.get()).set(session.id, { session, lines: read, top: () => first.current?.id })), [session, read]);
+  useEffect(() => findRows.set(new Map(findRows.get()).set(session.id, { session, lines, top: () => first.current?.id })), [session, lines]);
   useEffect(() => () => {
     const next = new Map(findRows.get());
     next.delete(session.id);
     findRows.set(next);
   }, [session.id]);
+  useFindGoTo(session.id, lines, hidden, reach, list, setOpened, leave);
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
-  const toggle = useCallback((id: string, open = true) => {
-    clicked.set(key, new Map(clicked.get(key)).set(id, open));
-    setOpen(clicked.get(key)!);
-  }, [key]);
-  useFindGoTo(session.id, read, hidden, reach, list, toggle, leave);
+  const toggle = useCallback(
+    (id: string) =>
+      setOpened((was) => {
+        const next = new Set(was);
+        next.has(id) ? next.delete(id) : next.add(id);
+        return next;
+      }),
+    [],
+  );
   const newest = useCallback(() => {
     follow.current = atEnd.current = true;
     setAway(false);
@@ -306,16 +306,16 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   );
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
-  const keyOf = useCallback((line: ThreadRow) => line.id, []);
+  const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
-  // The answers with more of their stretch right under them, and the messages dated, as one word each: the rows redraw only when one or a tap changes.
-  const followed = lines.filter((line, at) => line.type === "item" && line.actions && lines[at + 1] && lines[at + 1]!.gap !== "input").map((line) => line.id).join("\n");
-  const days = [...dated].join("\n");
-  const drawn = useMemo(() => ({ open, followed: new Set(followed.split("\n")), dated: new Set(days.split("\n")) }), [open, followed, days]);
-  const drawnRef = useRef(drawn);
-  drawnRef.current = drawn;
-  const renderRow = useCallback(({ item }: { item: ThreadRow }) => <Row line={item} onToggle={toggle} opened={drawnRef.current.open.get(item.id)} under={drawnRef.current.followed.has(item.id)} dated={drawnRef.current.dated.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
+  // The messages dated, as one word: the rows redraw only when one changes.
+  const days = [...dated].join("
+");
+  const datedRef = useRef(new Set<string>());
+  datedRef.current = useMemo(() => new Set(days.split("
+")), [days]);
+  const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
   const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, lift, frozen, onInset]);
   return (
     <View style={styles.fill}>
@@ -325,7 +325,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         data={data}
-        extraData={drawn}
+        extraData={days}
         onViewableItemsChanged={viewed.current}
         // A step of older rows and the ones being read under it are always drawn, so the list shifts by their true height and never blanks.
         initialNumToRender={PAGE * 2}
@@ -403,27 +403,33 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
 }
 
 /**
- * Find's go-to (Find.tsx): the row that holds the item, its block opened first where it is shut away, brought to the
- * middle of the list.
+ * Find's go-to (Find.tsx): the row that holds the item, its work fold or group opened first where it is shut away,
+ * brought to the middle of the list.
  */
-function useFindGoTo(id: string, lines: Line[], hidden: number, reach: (at: number) => void, list: React.RefObject<FlatList<ThreadRow> | null>, open: (id: string) => void, away: () => void) {
+function useFindGoTo(id: string, lines: Line[], hidden: number, reach: (at: number) => void, list: React.RefObject<FlatList<Line> | null>, setOpened: (open: (was: ReadonlySet<string>) => ReadonlySet<string>) => void, away: () => void) {
   const target = useSyncExternalStore(findGoTo.subscribe, findGoTo.get);
   const done = useRef(0);
   useEffect(() => {
     if (!target || target.id !== id || done.current === target.at) return;
     const at = lines.findIndex((line) => holds(line, target.item));
     const line = lines[at];
-    if (line?.type === "group" && !line.open && line.item.id !== target.item) return open(line.id);
+    if (line?.type === "group" && !line.open && line.item.id !== target.item) return setOpened((was) => new Set(was).add(line.id));
+    if (!line) {
+      // In a turn's folded work: its folds opened (a shut latest one by dropping its shut key), the next lines hold it.
+      const shut = lines.filter((each) => each.type === "work" && each.open === false && each.turn.id === target.turn);
+      if (shut.length) setOpened((was) => openedWith(was, shut.map((each) => each.id), shut));
+      else done.current = target.at;
+      return;
+    }
     done.current = target.at;
-    if (!line) return;
     away();
     if (at < hidden) return reach(at);
     list.current?.scrollToIndex({ index: at - hidden, viewPosition: 0.5, animated: true });
-  }, [id, target, lines, hidden, reach, list, open, away]);
+  }, [id, target, lines, hidden, reach, list, setOpened, away]);
 }
 
 const holds = (line: Line, item: string) =>
-  line.type === "group" ? line.item.id === item || line.steps.some((each) => each.item.id === item) || line.members.some((each) => each.id === item) : line.type === "item" ? line.item.id === item || Boolean(line.batch?.some((each) => each.id === item)) : false;
+  line.type === "group" ? line.item.id === item || line.members.some((each) => each.id === item) : line.type === "item" ? line.item.id === item || Boolean(line.batch?.some((each) => each.id === item)) : false;
 
 /** Composer heights for the first frame, before the composer lays out. */
 const pads = new Map<string, number>();
@@ -443,17 +449,13 @@ export function useLift() {
   return Math.max(0, useSafeAreaInsets().bottom - 8);
 }
 
-/** What the user's taps last made each block, by computer and session: only they open or shut one. */
-const clicked = new Map<string, ReadonlyMap<string, boolean>>();
-const NONE: ReadonlyMap<string, boolean> = new Map();
-
 /** How far from the newest row, in points, the jump back to it shows. */
 const AWAY = 200;
 /** The rows the list opens with, and adds at a time as the reader scrolls up. */
 const PAGE = 20;
 
 const cellOf = (measured: (id: string, y: number) => void) =>
-  function Cell({ item, onLayout, style, children }: { item: ThreadRow; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  function Cell({ item, onLayout, style, children }: { item: Line; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
     return <View onLayout={(e) => (onLayout?.(e), measured(item.id, e.nativeEvent.layout.y))} style={style}>{children}</View>;
   };
 

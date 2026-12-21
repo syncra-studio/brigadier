@@ -6,7 +6,7 @@ import type { Worker } from "./chip";
 import { subagentItems, subagentOf } from "../../../shared/workers";
 import { Opens } from "./live";
 import { BatchRow } from "./sentence";
-import { subagentParts } from "../../../shared/team-words";
+import { subagentParts } from "./team-words";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 /*
