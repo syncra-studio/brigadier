@@ -30,12 +30,46 @@ pub(super) fn begin(turns: &mut Vec<Turn>, waiting: &mut Vec<String>, running: &
     }
 }
 
-/// The running turn ends `how`.
-pub(super) fn end(turns: &mut [Turn], running: &mut bool, how: &'static str) {
+/// The running turn ends `how`; if cut or failed (e.g. a limit), its inputs are held in `carried`
+/// so the carry-on turn that finishes them counts as having answered them.
+pub(super) fn end(
+    turns: &mut [Turn],
+    running: &mut bool,
+    how: &'static str,
+    carried: &mut Vec<String>,
+) {
     if let Some(t) = turns.last_mut().filter(|_| *running) {
         t.end = how;
+        if matches!(how, "cut" | "failed") {
+            carried.extend(t.took.iter().cloned());
+        } else {
+            carried.clear();
+        }
     }
     *running = false;
+}
+
+/// A carry-on input (limit switch, cut rebirth, or retry) inherits unfinished inputs from the
+/// turn it carries on; a fresh user message supersedes them.
+pub(super) fn carry_input(
+    item: &serde_json::Value,
+    waiting: &mut Vec<String>,
+    carried: &mut Vec<String>,
+) {
+    if item["kind"] != "input" || !item["control"].is_null() {
+        return;
+    }
+    if item["origin"] == "user" {
+        carried.clear();
+    } else if !carried.is_empty()
+        && (item["retry_of"].is_string()
+            || matches!(
+                item["switch"]["why"].as_str(),
+                Some("limited" | "cut" | "switched")
+            ))
+    {
+        waiting.extend(std::mem::take(carried));
+    }
 }
 
 /// How a frame that isn't its CLI's end ends the running turn, as the fold closes it: a stop, the

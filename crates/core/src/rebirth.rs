@@ -117,14 +117,20 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
 }
 
 /// Whether its CLI compacts: one started, or asked for under 2 minutes ago; what's queued waits.
+/// A dead child with no open turn is no longer compacting.
 pub fn compacting(f: &Fold) -> bool {
+    let dead = f.child.as_ref().is_some_and(|c| c.exited) && f.turn.is_none();
     let asked = (f.cycle.asked).map(|t| brigadier_frames::log::now_ms().saturating_sub(t));
-    f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS)
+    !dead && (f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS))
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
 /// at a lull past the soft ceiling, or idle past the floor; never while `busy` [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
+    let next = step(spec, f);
+    if next == Some("compact") {
+        return false;
+    }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let lull = || {
         !compacting(f)
@@ -132,7 +138,7 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
             && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
             && at_lull(spec, f)
     };
-    !busy(f) && (step(spec, f) == Some("rebirth") || idle_expired(spec, f) || lull())
+    !busy(f) && (next == Some("rebirth") || idle_expired(spec, f) || lull())
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,

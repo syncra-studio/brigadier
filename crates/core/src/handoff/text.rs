@@ -20,6 +20,49 @@ pub(super) fn tail(s: &str, max: usize) -> &str {
     &s[at..]
 }
 
+/// The first `max` bytes snapped back to a whole line (or word boundary if one line exceeds `max`).
+pub(super) fn head_lines(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut at = max;
+    while !s.is_char_boundary(at) {
+        at -= 1;
+    }
+    let slice = &s[..at];
+    if let Some(nl) = slice.rfind('\n') {
+        return &s[..nl + 1];
+    }
+    if let Some(sp) = slice.rfind(char::is_whitespace) {
+        return &s[..sp];
+    }
+    slice
+}
+
+/// The last `max` bytes snapped forward to a whole line (or word boundary if no newline fits).
+pub(super) fn tail_lines(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut at = s.len().saturating_sub(max);
+    while !s.is_char_boundary(at) {
+        at += 1;
+    }
+    if at == 0 || s.as_bytes()[at - 1] == b'\n' {
+        return &s[at..];
+    }
+    let slice = &s[at..];
+    if let Some(nl) = slice.find('\n')
+        && nl + 1 < slice.len()
+    {
+        return &slice[nl + 1..];
+    }
+    if let Some(sp) = slice.find(char::is_whitespace) {
+        return slice[sp..].trim_start();
+    }
+    slice
+}
+
 /// `ms` as the local clock, "21:13", with its weekday when that's another day than `end`'s.
 pub(super) fn clock(ms: u64, end: u64) -> String {
     let (tm, then) = (

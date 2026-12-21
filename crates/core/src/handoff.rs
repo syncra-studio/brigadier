@@ -71,8 +71,8 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
     // Answers as Brigadier gave them, on every agent (Codex logs no answer of its own), kept once
     // the agent has them: written, or acked without an error. cid → (at, text, by, acked).
     let mut given = std::collections::HashMap::<String, (String, String, String, bool)>::new();
-    // The messages the next turn takes, and whether one runs.
-    let (mut waiting, mut running) = (vec![], false);
+    // The messages the next turn takes, unfinished inputs carried from a cut/failed turn, and whether one runs.
+    let (mut waiting, mut carried, mut running) = (vec![], vec![], false);
     // The agent's process, by pid and backend.
     let mut agent = (None, String::new());
     // Inside a stop (Brigadier's own: a rebirth, a picked model or level, the guard; or the
@@ -135,6 +135,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         if summary {
             return;
         }
+        records::carry_input(item, &mut waiting, &mut carried);
         let cid = |k: &str| item[k].as_str().unwrap_or("").to_string();
         match item["kind"].as_str() {
             Some("input") if c["kind"] == "answer" => {
@@ -167,12 +168,12 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
                     "" => "done",
                     _ => "cut",
                 };
-                records::end(&mut p.turns, &mut running, how);
+                records::end(&mut p.turns, &mut running, how, &mut carried);
             }
             Some("spawned") => agent = (item["pid"].as_i64(), cid("backend")),
             // One its CLI never ended: what else ends a turn in the fold ends it here.
             _ if let Some(how) = records::ended(item, &agent).filter(|_| running) => {
-                records::end(&mut p.turns, &mut running, how)
+                records::end(&mut p.turns, &mut running, how, &mut carried)
             }
             // A step's output stays in the log: the hand-off gives its size, end and reference,
             // the step's own reference that `tool_done` frame, which opens the output whole.
@@ -290,7 +291,9 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
-    // Given once per compaction, once built: Brigadier's next turn doesn't give it again [send::recover].
+    if open::recalled(spec, f) >= open::recall_target(f) {
+        return Ok(String::new());
+    }
     let r = recovered(spec, f)?;
     if !r.is_empty() {
         open::recall_given(spec, f);
@@ -357,14 +360,7 @@ pub fn build(
     let was = was.filter(|w| *w != spec.cwd);
     if skeleton::on() {
         let room = room::room(spec, f, to, model, pending);
-        let ctx = skeleton::Context {
-            why,
-            from,
-            last,
-            pending,
-            ahead,
-            was: was.as_deref(),
-        };
+        let ctx = skeleton::Context { why, from, to, model, last, pending, ahead, was: was.as_deref() };
         return Ok(skeleton::packet(spec, f, &p, &ctx, room));
     }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
@@ -405,7 +401,7 @@ pub fn build(
     out += &state::section(spec, f, &p);
     let (section, fresh) = note::workers(spec, f, &p);
     out += &section;
-    out += &board::section(spec, f, &p);
+    out += &board::section(spec, f, &p, Some((to, model)), true);
 
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
     // It's put in once the rest is built, fitted to what's left.

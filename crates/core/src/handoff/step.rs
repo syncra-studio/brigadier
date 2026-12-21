@@ -67,6 +67,9 @@ pub(super) fn next(
         "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => {
             super::FOLLOWS.into()
         }
+        _ if last["outcome"] == "done" && p.turns.last().is_some_and(|t| t.end.is_empty()) => {
+            "A turn is in progress. Check the files, carry on from where it stands, and don't redo anything already done.".into()
+        }
         _ if last["outcome"] == "done" => {
             "Your last turn was done. Look at the live state above, then say only that you're ready for the next message.".into()
         }
