@@ -1,34 +1,45 @@
 import { useSyncExternalStore } from "react";
 
+import { ALL_SPACES } from "../../../shared/spaces";
+
 /*
  * The space this window shows: its own, kept in sessionStorage so each window keeps one; localStorage only seeds a new
  * window with the last one picked. A window opened on a space has it seeded from ?space= (windows/) before this runs.
- * One kept as ALL, the Inbox an earlier build had, is none picked: the first space. A project's id, as before spaces, is
- * read as that project's space (main.tsx's Shell).
+ * ALL_SPACES is one too; the last of the user's own is kept beside it, where new things go from there. A project's id, as
+ * before spaces, is read as that project's space (main.tsx's Shell).
  */
 
-/** No space of the user's: every space's chats, as Rust knows them. */
-export const ALL = "all";
 const KEY = "sidebar.space";
 // JSON, as windows/ and the stored settings read it; a bare id, as an earlier build wrote, still reads.
-const read = (raw: string | null) => {
-  const id = raw?.startsWith('"') ? (JSON.parse(raw) as string) : raw;
-  return id === ALL ? null : id;
-};
-let here = read(sessionStorage.getItem(KEY)) ?? read(localStorage.getItem(KEY));
+const read = (raw: string | null) => (raw?.startsWith('"') ? (JSON.parse(raw) as string) : raw);
+const stored = (key: string) => read(sessionStorage.getItem(key)) ?? read(localStorage.getItem(key));
+function keep(key: string, id: string) {
+  sessionStorage.setItem(key, JSON.stringify(id));
+  localStorage.setItem(key, JSON.stringify(id));
+}
+let here = stored(KEY);
 const listeners = new Set<() => void>();
 
 /** The space showing, as kept: null before any was picked. */
 export const spaceHere = () => here;
 
-/** Where an add from this window goes: its space; null: the first. */
-export const spaceToAdd = spaceHere;
+const LAST = "sidebar.lastSpace";
+let last = stored(LAST);
+/** The last of the user's own spaces this window showed: where new things go from All spaces, and what shows once it's removed. */
+export const lastSpace = () => last;
+export function keepLast(id: string): void {
+  if (id === last) return;
+  last = id;
+  keep(LAST, id);
+}
+
+/** Where an add from this window goes: its space, the last one on All spaces; null: the first. */
+export const spaceToAdd = () => (here === ALL_SPACES ? last : here);
 
 export function setSpaceHere(id: string): void {
   if (id === here) return;
   here = id;
-  sessionStorage.setItem(KEY, JSON.stringify(id));
-  localStorage.setItem(KEY, JSON.stringify(id));
+  keep(KEY, id);
   for (const listener of listeners) listener();
 }
 

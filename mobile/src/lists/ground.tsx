@@ -6,7 +6,7 @@ import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedSt
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { store } from "../../../app/shared/store";
 import { tintOf } from "../../../app/shared/sidebar";
-import { INBOX, type Space } from "../../../app/shared/spaces";
+import { ALL_SPACES, type Space } from "../../../app/shared/spaces";
 import { computers, type ListedSpace, showing } from "../mac/mac";
 import { color } from "../theme";
 
@@ -29,11 +29,15 @@ activeSpace.subscribe(() => {
   } catch {}
 });
 
+/** All spaces' look till a computer says its own; one that still calls it the Inbox sends that with no icon. */
+const INBOX: Space = { id: ALL_SPACES, name: "All spaces", icon: "glyph:Spaces", colour: 4 };
+const changed = ({ name, icon, colour }: Space) => (name !== INBOX.name || icon !== INBOX.icon || colour !== INBOX.colour) && (name !== "Inbox" || Boolean(icon) || colour != null);
+
 /** The computer whose Inbox look shows: the picked one, on All computers the first whose Inbox was changed. */
 const inboxMac = () =>
   showing.get() !== "all"
     ? showing.get()
-    : Object.entries(computers.get()).find(([, { inbox }]) => inbox && (inbox.icon || inbox.colour != null || inbox.name !== INBOX.name))?.[0];
+    : Object.entries(computers.get()).find(([, { inbox }]) => inbox && changed(inbox))?.[0];
 
 /** The Inbox's name, icon and colour as its settings on the computer have them. */
 export function useInboxLook(): Space & { mac?: string } {

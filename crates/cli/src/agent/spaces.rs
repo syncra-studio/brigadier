@@ -5,7 +5,7 @@
 
 use super::{refuse, str_of};
 use brigadier_core::projects;
-use brigadier_core::spaces::{self, Saved};
+use brigadier_core::spaces::{self, INBOX, Saved};
 use serde_json::{Value, json};
 use std::path::Path;
 use view::View;
@@ -110,9 +110,10 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
     let view = View::new(&saved, &list, rows, me);
     let verb = a.words.first().copied().unwrap_or("list");
     let mutating = ["create", "edit", "order", "delete", "move", "folder"];
-    if !mutating.contains(&verb) {
+    if !mutating.contains(&verb) && (verb, a.words.len()) != (INBOX, 2) {
         return match (verb, a.words.get(1)) {
             ("list", None) => Ok(view.list()),
+            ("show", Some(&INBOX)) | (INBOX, None) => Ok(view.list()),
             ("show", Some(s)) if a.words.len() == 2 => view.show(&view.space(s)?),
             ("show", _) => Err(refuse(
                 "`brigadier spaces show` takes one space, by id or name.",
@@ -154,8 +155,16 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
             call(&w);
             format!("Made space {} ({id}).", str_of(&space, "name"))
         }
+        (INBOX, Some(on @ ("on" | "off"))) => {
+            call(&["space", "edit", INBOX, &json!({"off": on == "off"}).to_string()]);
+            format!("Turned All spaces {on}.")
+        }
+        (INBOX, _) => return Err(refuse("`brigadier spaces all on|off`.")),
         ("edit", _) => {
-            let id = view.space(word(1, "space")?)?;
+            let id = match word(1, "space")? {
+                INBOX => INBOX.into(),
+                s => view.space(s)?,
+            };
             let mut edit = json!({});
             if let Some(n) = a.one("--name") {
                 edit["name"] = n.into();
@@ -292,6 +301,11 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
 
 /// A space by id, else by its one name, either case.
 pub(super) fn space_id(saved: &Saved, word: &str) -> Result<String, Value> {
+    if word == INBOX {
+        return Err(refuse(
+            "All spaces shows what every space holds and has nothing of its own: name one space.",
+        ));
+    }
     if let Some(s) = saved.spaces.iter().find(|s| s.id == word) {
         return Ok(s.id.clone());
     }

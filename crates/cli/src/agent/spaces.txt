@@ -11,11 +11,15 @@ A live folder fills itself, with the space's pull requests (pulls) or a schedule
 takes nothing put in by hand.
 `list` says where this session sits, then every space in order (yours marked *), with its projects,
 folders and loose chats. `show` gives one space's whole tree with each chat's id, title and state.
+All spaces (all) comes first: a place that shows every space's projects and chats together. It holds
+nothing itself, and turning it off deletes nothing.
 A space is named by its id or its name; a project by its id or name.
 
 Only create, rename, move, or delete spaces and folders when the user asks. Only a lead may:
 brigadier spaces create "<name>" [--icon emoji:<e>|glyph:<name>] [--colour 0-7] [--intensity 0-100] [--project <p>]...
 brigadier spaces edit <space> [--name "…"] [--icon …] [--colour N] [--intensity N] [--fold <project> on|off]
+brigadier spaces edit all [--name "…"] [--icon …] [--colour N] [--intensity N]
+brigadier spaces all on|off                    shows All spaces in the sidebar, or removes it
 brigadier spaces order <space> <space> ...     the new order; spaces left out go last
 brigadier spaces delete <space>                its contents go to the space before it; the last space stays
 brigadier spaces move project <project> <space>

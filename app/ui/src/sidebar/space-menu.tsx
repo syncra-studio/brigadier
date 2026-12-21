@@ -12,12 +12,12 @@ import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
 import { NewFolderItem } from "./folders";
 import { goSpace, keepLeft, setSpaceHere, spaceHere } from "./here";
-import { activeSpace, spaceProject } from "./active";
+import { activeSpace, shownSpace, spaceProject } from "./active";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
-import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, spaceStep, useSpaces } from "./spaces";
+import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, removeAllSpaces, removingAll, spaceStep, useSpaces } from "./spaces";
 import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
-import type { Space } from "../../../shared/spaces";
+import { ALL_SPACES, type Space } from "../../../shared/spaces";
 
 /*
  * A space's menu (add a project, its settings, its view, delete with its one-line ask), a project's Move to space,
@@ -33,22 +33,25 @@ const VIEWS = [
   ["projects", "Projects view", Folders],
 ] as const;
 
-/** A space's own actions, in the pill's menu, its right-click and its dot's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. */
+/** A space's own actions, in the pill's menu, its right-click and its dot's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. All spaces has no settings page or place to move to, and is removed. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
-  const { list } = useSpaces();
+  const { list, all } = useSpaces();
+  const isAll = space.id === ALL_SPACES;
   const left = spaceStep(list, space.id, -1);
   const right = spaceStep(list, space.id, 1);
-  const view = list.find((each) => each.id === space.id)?.view ?? "inbox";
+  const view = (isAll ? all : list.find((each) => each.id === space.id))?.view ?? "inbox";
   return (
     <>
-      <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
+      <DropdownMenuItem onClick={() => openAddProject("", isAll ? undefined : space.id)}>
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
-        <SettingsSlider />
-        Space settings…
-      </DropdownMenuItem>
+      {!isAll && (
+        <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
+          <SettingsSlider />
+          Space settings…
+        </DropdownMenuItem>
+      )}
       <DropdownMenuSeparator />
       {VIEWS.map(([id, name, Icon]) => (
         <DropdownMenuItem key={id} aria-current={id === view || undefined} onClick={() => id !== view && void editSpace(space.id, { view: id })}>
@@ -70,7 +73,16 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
           Move right
         </DropdownMenuItem>
       )}
-      {!only && (
+      {isAll && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => removingAll.set(true)}>
+            <X />
+            Remove All spaces…
+          </DropdownMenuItem>
+        </>
+      )}
+      {!isAll && !only && list.length > 1 && (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => deleting.set(space.id)}>
@@ -100,12 +112,16 @@ export function SpaceContextMenu({ space, only, onNewSpace, render, children }: 
       <ContextMenuContent>
         {space && (
           <>
-            <DropdownMenuItem onClick={() => (activeSpace() !== space.id && goSpace(space.id), newSession(spaceProject(space.id)))}>
+            <DropdownMenuItem onClick={() => (shownSpace() !== space.id && goSpace(space.id), newSession(spaceProject(space.id)))}>
               <ChatCompose />
               New chat
             </DropdownMenuItem>
-            <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
-            <LiveFolderItems space={space.id} />
+            {space.id !== ALL_SPACES && (
+              <>
+                <NewFolderItem onClick={() => void newFolder({ space: space.id, project: null, parent: null, place: Date.now() }, [])} />
+                <LiveFolderItems space={space.id} />
+              </>
+            )}
             <SpaceMenuItems space={space} only={only} />
             <DropdownMenuSeparator />
           </>
@@ -142,6 +158,25 @@ export function DeleteSpaceAsk({ counts }: { counts: (id: string) => { projects:
         if (to && spaceHere() === space.id) setSpaceHere(to.id);
         keepLeft(space.id, null);
         deleteSpace(space.id, list);
+      }}
+    />
+  );
+}
+
+/** Remove All spaces' ask, mounted once: nothing in it goes. */
+export function RemoveAllSpacesAsk() {
+  return (
+    <ConfirmDialog
+      open={removingAll.use()}
+      onOpenChange={(open) => !open && removingAll.set(false)}
+      title="Remove All spaces?"
+      description="Your spaces, projects and chats all stay. You can add All spaces back from + at the bottom."
+      confirm="Remove"
+      onConfirm={() => {
+        removingAll.set(false);
+        // Showing it, the window goes to its last space first.
+        if (shownSpace() === ALL_SPACES) goSpace(activeSpace());
+        removeAllSpaces();
       }}
     />
   );

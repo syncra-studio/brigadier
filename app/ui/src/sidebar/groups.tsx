@@ -13,6 +13,7 @@ import { store } from "../onboarding/api";
 import type { Project } from "../projects/projects";
 import { pinProject } from "../projects/projects";
 import { type DropZone, heldProject, PROJECT_DRAG } from "./drop";
+import { keepLast } from "./here";
 import { ProjectMenuItems } from "./project-row";
 import { Level, type LevelProps, Rolled } from "./folders";
 import { HIDE_ON_HOVER, PinAction, ProjectBadge, stepIn } from "./row";
@@ -84,7 +85,7 @@ export function Group({ laid, space, active, under, className, children }: { lai
           <RowActionsSlot thread className="end-1">
             {project?.pinned && <PinAction pinned onClick={() => void pinProject(project, false)} />}
             <Tooltip>
-              <TooltipTrigger render={<RowAction thread aria-label={newChat} onClick={() => newSession(project?.id ?? null)} />}>
+              <TooltipTrigger render={<RowAction thread aria-label={newChat} onClick={() => (keepLast(space), newSession(project?.id ?? null))} />}>
                 <Plus />
               </TooltipTrigger>
               <TooltipContent side="bottom">{newChat}</TooltipContent>

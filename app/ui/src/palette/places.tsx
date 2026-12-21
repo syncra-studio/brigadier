@@ -24,7 +24,7 @@ import { TabIcon, tabName } from "../shell/other-tab";
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
-import { activeSpace } from "../sidebar/active";
+import { shownSpace } from "../sidebar/active";
 import { LiveIcon } from "../sidebar/live";
 import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { openAppPage, PageChip } from "../sidebar/pins";
@@ -70,7 +70,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   useBrowserPages();
   const projectOf = new Map(projects.map((each) => [each.id, each]));
   const rowOf = new Map(rows.map((each) => [each.id, each]));
-  const here = activeSpace();
+  const here = shownSpace();
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
     // Its space, with it and the folders it's in open, as its tile opens it.
@@ -114,7 +114,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
 
   return [
     ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, keys: keysOf(page)?.[0], place: "Page", run: () => openAppPage(page) })),
-    ...spaces.list
+    ...[...(spaces.all ? [spaces.all] : []), ...spaces.list]
       .filter((each) => each.id !== here)
       .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => goSpace(each.id) })),
     // The project in front first, as its General is listed with nothing typed.

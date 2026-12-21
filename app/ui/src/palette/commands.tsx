@@ -7,6 +7,7 @@ import { spaceProject } from "../home/start";
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
+import { SpacesIcon } from "../icons/sidebar";
 import { useMoveNote } from "../note/top-bar";
 import { startTour } from "../onboarding/tour";
 import { prCommands, runPrCommand } from "../panel/create-pr";
@@ -20,10 +21,11 @@ import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-s
 import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
-import { activeSpace } from "../sidebar/active";
+import { shownSpace } from "../sidebar/active";
 import { pinCommands, runPinCommand } from "../sidebar/pins";
-import { newSpace, spaceStep, useSpaces } from "../sidebar/spaces";
+import { addAllSpaces, newSpace, removingAll, spaceStep, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
+import { ALL_SPACES } from "../../../shared/spaces";
 import { openHome, showSidebar } from "./places";
 
 /** `also`: other words that find it; `keys`: its shortcut, written; `place`: what a place is or is in, at its row's end; `typed`: listed only once something is typed. */
@@ -41,12 +43,12 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const { hash } = window.location;
   const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
   const side = useSide(thread ?? HOME);
-  const spaces = useSpaces().list;
+  const { list: spaces, all: allSpaces } = useSpaces();
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
   const owner = thread ?? (hash === "" ? HOME : null);
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
-  const here = activeSpace();
+  const here = shownSpace();
   const left = spaceStep(spaces, here, -1);
   const right = spaceStep(spaces, here, 1);
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
@@ -104,16 +106,19 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("forward", "Forward", <ArrowRight />),
     press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
-    { id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) },
+    ...(here === ALL_SPACES ? [] : [{ id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) }]),
     { id: "new-schedule", title: "New schedule…", also: "scheduled repeat every", icon: <TAB_KINDS.background.icon />, run: newSchedule },
     press("clear", "Clear finished chats", <ArrowDown />, "archive space"),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
+    allSpaces
+      ? { id: "all-spaces", title: "Remove All spaces…", also: "hide every space", icon: <X />, run: () => removingAll.set(true) }
+      : { id: "all-spaces", title: "Add All spaces", also: "show every space together", icon: <SpacesIcon />, run: () => (showSidebar(), addAllSpaces()) },
     press("previous-space", "Previous space", <ArrowLeft />, "left"),
     press("next-space", "Next space", <ArrowRight />, "right"),
     ...(left ? [{ id: "space-left", title: "Move space left", also: "reorder order", icon: <ArrowLeft />, run: left }] : []),
     ...(right ? [{ id: "space-right", title: "Move space right", also: "reorder order", icon: <ArrowRight />, run: right }] : []),
     { id: "add-project", title: "Add project…", also: "repo open folder clone github", icon: <FolderOpen />, keys: keysOf("open-folder")[0], run: () => openAddProject() },
-    ...(window.brigadier ? [{ id: "new-window", title: "New window", icon: <ExternalLink />, keys: keysOf("new-window")[0], run: () => window.brigadier!.openWindow({ space: here ?? undefined }) }] : []),
+    ...(window.brigadier ? [{ id: "new-window", title: "New window", icon: <ExternalLink />, keys: keysOf("new-window")[0], run: () => window.brigadier!.openWindow({ space: here }) }] : []),
     { id: "feedback", title: "Send feedback", also: "bug report issue problem idea", icon: <Bug />, run: () => void openFeedback() },
     { id: "tour", title: "Take the tour", icon: <Lightbulb />, run: startTour },
     ...prCommands().map((each) => ({ ...each, icon: each.id === "pr-open" ? <ExternalLink /> : <PullRequestOpen />, run: () => void runPrCommand(each.id) })),
