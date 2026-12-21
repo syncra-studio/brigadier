@@ -36,7 +36,8 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
     {
         return;
     }
-    let Some(l) = link(data, wid) else {
+    // A board agent's are the board's: neither in its parent's thread nor with its next input.
+    let Some(l) = link(data, wid).filter(|l| !l.asked["board"].is_string()) else {
         return;
     };
     let Ok(f) = core::fold(&core::session_dir(data, wid), true) else {
@@ -74,16 +75,17 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
     }
 }
 
-/// The turns the user started in the worker, each followed to the switch or rebirth that carries
-/// it on, as `reported` does: their ends report quietly.
+/// The turns the user started in the worker, a steer its agent ran as a turn of its own too, each
+/// followed on as `reported` does: their ends report quietly.
 pub(super) fn turns(f: &core::fold::Fold) -> Vec<String> {
-    let started = f.direct.iter().filter(|d| d["steer"] != true);
-    let mut out: Vec<String> = started
-        .filter_map(|d| d["cid"].as_str().map(String::from))
-        .collect();
-    for t in &mut out {
-        while let Some(next) = f.carried.get(t) {
-            *t = next.clone();
+    let mut out: Vec<String> = vec![];
+    for d in &f.direct {
+        let Some(cid) = d["cid"].as_str() else {
+            continue;
+        };
+        let t = super::take::on(f, cid);
+        if (d["steer"] != true || super::take::own(f, cid)) && !out.contains(&t) {
+            out.push(t);
         }
     }
     out

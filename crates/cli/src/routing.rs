@@ -239,6 +239,7 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     spec.told.browser = crate::settings::get(data, "agent_browser") == "brigadier";
     (spec.told.computer, spec.told.simulators) =
         (crate::computer::on(data), crate::mods::simulators_on(data));
+    spec.told.mockups = crate::mods::mockups_on(data);
     let link = crate::workers::link(data, &spec.id);
     if !spec.naked {
         let t = current(data);

@@ -16,7 +16,7 @@ use home::is_home;
 pub use home::{back, carry};
 pub use read::phone;
 use read::read;
-pub(crate) use read::{browser, mockup_open, profile};
+pub(crate) use read::{browser, profile};
 
 use crate::{HOME_DRAFT, USAGE, arg};
 use brigadier_core::{self as core, projects, session, worktrees};
@@ -32,9 +32,9 @@ const CHAT: &str = "chat";
 /// The old app's New tab chooser, and a terminal, its shell on its own host (`terminal`) [D315]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
-/// its address [D2002]; a mockup, by its worker [D2066]; the session's Mockups list; the one Agents tab, `workers` on a worker or
+/// its address [D2002]; the session's Mockups board; the one Agents tab, `workers` on a worker or
 /// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one.
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 13] = [
     "new",
     "terminal",
     "review",
@@ -43,7 +43,6 @@ const KINDS: [&str; 14] = [
     "note",
     "actions",
     "browser",
-    "mockup",
     "mockups",
     "workers",
     "subagents",
@@ -191,7 +190,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .flatten();
     let allowed = |kind: &str| match shut.filter(|_| kind == TERMINAL) {
         Some(why) => Err(io::Error::other(why)),
-        None => Ok(()),
+        None => crate::relay::mockup::tab(data, kind),
     };
     let kind = || {
         let kind = arg(args, 4)?;

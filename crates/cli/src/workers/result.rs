@@ -26,7 +26,7 @@ pub(crate) use measured::{active, now};
 pub(super) use report::{Of, own, write, write_as};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -88,8 +88,41 @@ pub(super) struct Res {
 static OPEN: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 /// Each worker's end last looked at, so a pass folds only one that changed.
 static SEEN: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
-/// Workers whose results are being written off the daemon's loop: one at a time each.
-static WRITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Workers whose results are being written: refcounted across daemon and direct callers.
+static WRITING: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+
+/// Keeps `wid` marked as writing in `WRITING` until dropped, even on panic.
+pub(super) struct Writing(String);
+
+impl Writing {
+    pub(super) fn enter(wid: &str) -> Self {
+        let mut writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        *writing.entry(wid.into()).or_insert(0) += 1;
+        Self(wid.into())
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        let done = {
+            let mut writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            match writing.get_mut(&self.0) {
+                Some(n) if *n > 1 => {
+                    *n -= 1;
+                    false
+                }
+                Some(_) => {
+                    writing.remove(&self.0);
+                    true
+                }
+                None => false,
+            }
+        };
+        if done {
+            crate::queue::wake::now();
+        }
+    }
+}
 
 pub(super) fn dir_of(data: &Path, pid: &str) -> PathBuf {
     core::session_dir(data, pid).join("results")
@@ -156,10 +189,7 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
             return;
         }
     }
-    WRITING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(wid.into());
+    let guard = Writing::enter(wid);
     let (data, wid, cut) = (
         data.to_path_buf(),
         wid.to_string(),
@@ -176,25 +206,22 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
                 .as_mut()
                 .map(|s| s.remove(&wid));
         }
-        WRITING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&wid);
-        crate::queue::wake::now();
+        drop(guard);
     });
 }
 
 /// Whether `wid`'s result is being written now: its archive waits, as the result reads its folder.
-pub(super) fn writing(wid: &str) -> bool {
+pub(crate) fn writing(wid: &str) -> bool {
     WRITING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .contains(wid)
+        .contains_key(wid)
 }
 
 /// Writes the result of each reported turn of `wid` that ended and has none yet. `cut`: its host
 /// died, so a turn it left open ended too, failed. Says whether one waits on its background work.
-pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool> {
+pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool> {
+    let _writing = Writing::enter(wid);
     let Some(mut l) = link(data, wid) else {
         return Ok(false);
     };

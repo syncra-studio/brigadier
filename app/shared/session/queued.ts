@@ -108,10 +108,10 @@ export const heldKey = (session: Session | null, want: readonly string[]) => {
 /** The ids `heldKey` named. */
 export const heldOf = (key: string): ReadonlySet<string | undefined> => new Set(key ? key.split("\n") : []);
 
-/** A queued row's words: the text with each mention's and command's name in place. */
+/** A queued row's words: the text with each mention's, command's and board element's name in place. */
 export const preview = (draft: Draft): string =>
   draft.parts
-    .map((part) => (typeof part === "string" ? part : part.kind === "mention" || part.kind === "command" ? part.label : ""))
+    .map((part) => (typeof part === "string" ? part : "label" in part ? part.label : ""))
     .join("")
     .replace(/\s+/g, " ")
     .trim();

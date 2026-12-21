@@ -13,7 +13,7 @@ pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
 
 /// Sends an ordinary user message. A widget action cannot answer an unrelated request card.
 pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
-    let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
+    let (id, text, mut parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
     // row never shows there again; one sent or deleted elsewhere meanwhile isn't sent again, but this one's retry is [D75 T2, D363].
     if let Some(qid) = flag(args, "--edited") {
@@ -22,6 +22,9 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
             return Ok(json!({"ok": true, "gone": true}));
         }
     }
+    let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
+    // What names elements on the Mockups board reaches their frames' agents now; the lead hears who.
+    crate::relay::mockup::hear(data, id, &mut parts, &cid);
     // A command typed out in full never steers in: it waits for the turn's end, as a picked one does [D54, D219].
     let typed = || core::message::typed_in(&core::load(data, id)?, text, &parts);
     if has(args, "--steer") && !typed().map_err(unsent)? {
@@ -30,7 +33,6 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
             let dir = core::load(data, id).map_err(unsent)?.dir;
             core::message::take(data, &dir, &parts, Some(from)).map_err(unsent)?;
         }
-        let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
         let reply = control::steer_as(data, id, text, &parts, Some(&cid), "user", false)?;
         // A summary turn takes no steer: as a message, it waits in the queue [rev 3 §2.2]. A turn
         // whose host died takes none either: as a message, it starts the host again.
@@ -49,7 +51,7 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
         return Ok(reply);
     }
     owner::ensure(data, &spec).map_err(unsent)?;
-    let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
+    let kept = (!parts.is_null()).then(|| parts.to_string());
     // A block only held open takes it at once, as the next turn in it, as the queue's drain would
     // a beat later: queued, it would show there first for nothing [D521]. Under the queue's lock,
     // an older message the drain sends next goes first, and this one waits behind it.
@@ -82,7 +84,7 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
         id,
         text,
         &cid,
-        flag(args, "--parts"),
+        kept.as_deref(),
         flag(args, "--retry-of"),
     )
 }

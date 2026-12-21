@@ -31,7 +31,6 @@ mod turn;
 mod work;
 
 pub use saved::{Rows, Saved};
-pub use team::MockupMark;
 pub use work::in_block;
 
 /// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].
@@ -207,9 +206,6 @@ pub struct Thread {
     /// The thought still being written, by index, until its whole text comes [D6].
     #[serde(default)]
     thinking: Option<usize>,
-    /// Each mockup card's row and title, by mockup id, and the option a Build message picked, oldest first.
-    #[serde(default)]
-    mockups: Vec<(String, team::MockupMark)>,
 }
 
 impl Thread {
@@ -273,9 +269,6 @@ impl Thread {
             }
         }
         if answering {
-            if item["origin"] == "user" {
-                self.mockup_pick(item["text"].as_str().unwrap_or(""));
-            }
             if let Some(at) = self.open.as_mut().and_then(|o| o.asked.take()) {
                 self.items[at]["answer"] = item["text"].clone();
                 self.items[at]["files"] = json!([item["parts"]["files"]]);
@@ -474,7 +467,6 @@ impl Thread {
         }
         self.dirty_proj = true;
         self.asked(&row, n);
-        self.mockup_mark(&row, n);
         self.mark_row(&mut row);
         self.items.push(row);
         self.changed_items.insert(at);

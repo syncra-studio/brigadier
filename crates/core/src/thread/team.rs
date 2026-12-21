@@ -6,9 +6,6 @@
 use super::Thread;
 use serde_json::{Value, json};
 
-mod mockup;
-pub use mockup::MockupMark;
-
 impl Thread {
     /// A worker's row, its own and never a step under a group's header, folds with its turn's
     /// work as a subagent's does [D115, D118].
@@ -72,6 +69,14 @@ impl Thread {
 
     pub(super) fn kept_row(&mut self, row: Value) -> usize {
         self.kept_as(row, None)
+    }
+
+    /// A board's Review card it has already, since its Live card: a build switched or built again
+    /// draws from the same board.
+    pub(super) fn reviewed(&self, item: &Value) -> bool {
+        let last =
+            |c: &str| (self.items.iter()).rposition(|r| r["kind"] == "board" && r["card"] == c);
+        item["event"] == "board" && item["card"] == "review" && last("review") > last("live")
     }
 
     /// Its kind keeps it out of the work fold; it ends the run of steps before it.

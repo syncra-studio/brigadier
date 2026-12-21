@@ -13,6 +13,7 @@ import { Counts } from "../panel/source/rows";
 import { duration, useSecond } from "../thread/words";
 import { finished, onHand, reviewer, type Worker, WorkersPanel, waiting } from "./chip";
 import { run } from "../onboarding/api";
+import { BOARD_ROW } from "../mockup/board-card";
 import { appIcon } from "../browser/imports";
 import { stopComputer } from "../settings/notices";
 import type { Row } from "../daemon";
@@ -49,7 +50,8 @@ const BUTTON = "shrink-0 rounded-icon-button text-row-foreground hover:text-fore
 /** How long a worker has been at it, ticking; once finished, how long ago it last spoke with `ago`, else nothing. */
 export function RowTime({ worker, ago: since = false, className }: { worker: Worker; ago?: boolean; className?: string }) {
   const done = finished(worker);
-  const shown = !done || (since && worker.lastAt !== undefined);
+  const idleBoard = worker.id === BOARD_ROW && worker.kind !== "working";
+  const shown = !idleBoard && (!done || (since && worker.lastAt !== undefined));
   const now = useSecond(shown);
   if (!shown) return null;
   return (
@@ -62,7 +64,8 @@ export function RowTime({ worker, ago: since = false, className }: { worker: Wor
 /** The user's End for one worker while it works, waits or is paused: no confirm, its work stays on its branch. */
 function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
   const stop = useAction();
-  if (!onHand(worker)) return null;
+  // The board's Stop ends its agents: only while they work or wait at a limit, not while the board waits on the user.
+  if (!onHand(worker) || (worker.id === BOARD_ROW && worker.kind !== "working" && worker.kind !== "limit")) return null;
   const review = reviewer(worker);
   return (
     <>
@@ -87,8 +90,8 @@ function StopWorker({ worker, act }: { worker: Worker; act: Act }) {
 /** The user's pause/resume toggle for one worker [D3041]: one "Paused …" or "Resumed …" line in the thread. */
 function PauseWorker({ worker, act }: { worker: Worker; act: Act }) {
   const toggle = useAction();
-  // At a limit nothing of it runs to pause; End still shows. Reviews aren't paused.
-  if (!onHand(worker) || worker.kind === "limit" || reviewer(worker)) return null;
+  // At a limit nothing of it runs to pause; End still shows. Reviews and the Mockups board aren't paused.
+  if (!onHand(worker) || worker.kind === "limit" || reviewer(worker) || worker.id === BOARD_ROW) return null;
   const paused = worker.kind === "paused";
   return (
     <>
@@ -132,35 +135,36 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
 
 /**
  * One worker: `[g] Name · what it does · 1m 2s · +12 −3`: while it works its call at work, shimmering, else its
- * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A
- * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46]. A `subagent`'s
+ * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A `subagent`'s
  * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here. While its
  * `review` runs it reads "Reviewing · ‹model›" and its X ends the review.
  */
-const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, review: under, lone = false, act, icon, onOpen, busy, subagent = false }) => {
+const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; subagent?: boolean; lines?: ReactNode }> = ({ worker, review: under, lone = false, act, subagent = false, lines }) => {
   const { open } = useContext(WorkersPanel);
+  // The Mockups board's row opens in place, to its directions or its build and review.
+  const [opened, setOpened] = useState(false);
   const review = reviewer(worker);
-  // A mockup's at work as its record says, as its tab's spinner [mockup-rebuild D7].
-  const working = busy ?? (worker.kind === "working" || Boolean(under));
+  const working = worker.kind === "working" || Boolean(under);
   return (
-    <li>
+    <li data-idle-board={worker.id === BOARD_ROW && worker.kind === "needsYou" ? "" : undefined}>
       <div className="flex min-w-0 items-start">
         <button
           type="button"
           data-slot="workers-strip-row"
           data-worker-state={worker.kind}
-          onClick={() => (onOpen ? onOpen() : open(worker.id))}
+          aria-expanded={lines ? opened : undefined}
+          onClick={() => (lines ? setOpened(!opened) : open(worker.id))}
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
-            {icon ?? <WorkerGlyph id={worker.id} outline={subagent} className="size-4 shrink-0" />}
+            <WorkerGlyph id={worker.id} outline={subagent} className="size-4 shrink-0" />
             {(subagent || review) && (
               <>
                 <span className={cx("shrink-0 text-tool-box-text", lone && BRIGHTENS)}>{subagent ? "Subagent" : "Review"}</span>
                 <span aria-hidden className="text-row-object">·</span>
               </>
             )}
-            <span className={cx(onOpen ? "max-w-1/2" : "max-w-1/3", "shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
+            <span className={cx("max-w-1/3 shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
             {worker.repos?.length ? (
               <>
                 <span aria-hidden className="text-row-object">·</span>
@@ -171,20 +175,17 @@ const StripRow: FC<{ worker: Worker; review?: Worker; lone?: boolean; act: Act; 
             <span className={cx("min-w-0 flex-1 truncate", working ? "shimmer" : cx("text-row-foreground", lone && BRIGHTENS))}>
               {under ? reviewingWords(under) : working ? (worker.now ?? worker.word) : worker.word}
             </span>
-            {!onOpen && <RowTime worker={worker} />}
-            {!onOpen && (worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
+            {lines && <ChevronRight className="size-icon-sm shrink-0 text-row-chevron chevron-motion group-hover/strip-row:text-foreground group-aria-expanded/strip-row:rotate-90" />}
+            <RowTime worker={worker} />
+            {(worker.added ?? 0) + (worker.removed ?? 0) > 0 && <Counts added={worker.added ?? 0} removed={worker.removed ?? 0} />}
           </span>
         </button>
         {/* Level with the first line, however many lines the row has. */}
         <span className="flex h-8 shrink-0 items-center">
-          {onOpen && (
-            <Button size="xs" variant="ghost" data-slot="mockup-strip-open" onClick={onOpen} className="text-row-foreground hover:text-foreground">
-              Open
-            </Button>
-          )}
           {!subagent && <WorkerControls worker={worker} review={under} act={act} />}
         </span>
       </div>
+      {opened && lines}
     </li>
   );
 };
@@ -316,6 +317,8 @@ type StripProps = {
   onOpenBackground?: (job: BackgroundProcess) => void;
   /** The session's own place at the computer, its row first [4.23]. */
   computer?: ReactNode;
+  /** The Mockups board's row opened, under it. */
+  boardLines?: ReactNode;
 };
 
 /**
@@ -338,7 +341,7 @@ export const WorkersStrip: FC<StripProps> = (props) => {
 const NONE: readonly Worker[] = [];
 const NO_BG: readonly BackgroundProcess[] = [];
 
-const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents = NONE, openSubagent = () => {}, background = NO_BG, onStopBackground, onOpenBackground }) => {
+const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents = NONE, openSubagent = () => {}, background = NO_BG, onStopBackground, onOpenBackground, boardLines }) => {
   const [open, setOpen] = useState(initiallyOpen);
   const pause = useAction();
   const end = useAction();
@@ -347,7 +350,7 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
   const rows = (lone = false) => (
     <>
       {ordered.map((worker) => (
-        <StripRow key={worker.id} worker={worker} review={reviewOf.get(worker.id)} lone={lone} act={act} />
+        <StripRow key={worker.id} worker={worker} review={reviewOf.get(worker.id)} lone={lone} act={act} lines={worker.id === BOARD_ROW ? boardLines : undefined} />
       ))}
       {/* A subagent opens its own read-only view, as the Subagents card's. */}
       <WorkersPanel.Provider value={{ open: (id) => id && openSubagent(id) }}>

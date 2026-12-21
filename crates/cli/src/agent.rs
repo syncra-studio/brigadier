@@ -10,7 +10,7 @@ pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
-use crate::{models, peers, workers};
+use crate::{models, mods, peers, relay::mockup, workers};
 use brigadier_core::{self as core, agent::COMMANDS};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -182,7 +182,11 @@ pub fn run(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let help = args.iter().any(|a| a == "--help");
+    if let Some(no) = (!help).then(|| mockup::no_tab(data, me, args)).flatten() {
+        return refuse(no);
+    }
     match args.first().map(String::as_str) {
+        Some("mockup") if !help => return mockup::agent(data, me, args),
         Some("a2ui") => return crate::a2ui::agent(data, me, &args[1..]),
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
@@ -234,12 +238,10 @@ pub fn run(
             .id
             .and_then(|c| crate::mods::exec::help_for(data, me, c));
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| {
-            let extra = crate::mods::exec::help_footer(data, me);
-            if extra.is_empty() {
-                HELP.to_string()
-            } else {
-                format!("{HELP}{extra}")
-            }
+            // The board's line only while Mockups is on.
+            let on = |l: &&str| mods::mockups_on(data) || !l.starts_with("  brigadier mockup ");
+            let help: String = HELP.split_inclusive('\n').filter(on).collect();
+            help + &crate::mods::exec::help_footer(data, me)
         });
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),

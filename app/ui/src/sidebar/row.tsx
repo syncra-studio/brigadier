@@ -147,7 +147,7 @@ function glyphOf(mark: Mark, row?: SessionRow) {
   return glyph === "approval" ? <HandRaised className="size-icon-md text-group-yellow" /> : <SidebarQuestion className="size-icon-md text-group-yellow" />;
 }
 
-const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
+export const ROW_SLOT = "flex h-5 w-5.25 shrink-0 items-center justify-center";
 /** A row `depth` steps into a space's list (a group's chats one, a folder's in it two): its start (theme.css), its fill still the list's width. */
 export const stepIn = (depth: number) => ({ "data-step-in": depth || undefined });
 /** A row's Pin, or Unpin once pinned, over its end: a chat's, a folder's, a project's. */

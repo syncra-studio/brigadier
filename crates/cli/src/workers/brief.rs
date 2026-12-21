@@ -160,10 +160,15 @@ pub(crate) fn shell_line(words: &[String]) -> String {
 /// is its standing text [D3000, D3023, D59]; `land`, how its work
 /// lands (`land_line`). `root`: the family's first session, where the user's own words are,
 /// however deep it is.
-pub(super) fn fixed_line(parent: &str, pid: &str, root: &str, land: &str) -> String {
-    format!(
-        "You're a worker for {parent} ({pid}). {land} `brigadier read {root} --user` has the user's own words. What you leave running ends when you finish."
-    )
+pub(super) fn fixed_line(parent: &str, pid: &str, root: &str, land: &str, asked: &Value) -> String {
+    let words = format!("`brigadier read {root} --user` has the user's own words.");
+    // A board agent lands nothing, and the board keeps its server while it's needed.
+    match asked["board"].is_null() {
+        true => format!(
+            "You're a worker for {parent} ({pid}). {land} {words} What you leave running ends when you finish."
+        ),
+        false => format!("You're a worker for {parent} ({pid}). {words}"),
+    }
 }
 
 /// A no-project family's folder for edits and its name: its first session's, however deep the

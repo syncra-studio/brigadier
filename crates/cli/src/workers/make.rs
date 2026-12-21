@@ -97,9 +97,9 @@ pub(crate) fn ours(
     let held = models::held(data, parent.project.as_deref());
     // A skill run's command and where it runs, Rust's own: agents can't pass --skill [D60].
     let skill = flags("--skill").and_then(|s| serde_json::from_str::<Value>(&s).ok());
-    // It works in its caller's own folder: no worktree, branch or merge.
-    let project =
-        (parent.project.clone()).filter(|p| skill.is_none() && projects::get(data, p).is_ok());
+    // It works in its caller's own folder: no worktree, branch or merge; a board's designer too.
+    let here = skill.is_some() || flags("here").is_some();
+    let project = (parent.project.clone()).filter(|p| !here && projects::get(data, p).is_ok());
     // A review of a worker starts at that worker's head.
     let at = review.as_ref().and_then(|r| r.base.clone());
     let base = project.as_ref().and_then(|_| {
@@ -115,7 +115,7 @@ pub(crate) fn ours(
         .or(review.as_ref().map(|r| r.title.clone()))
         .map_or_else(String::new, |t| core::title::worker(&t));
     let mut asked = json!({"job": flags("--job"), "agent": flags("--agent"), "model": flags("--model"),
-        "effort": flags("--effort")});
+        "effort": flags("--effort"), "board": flags("board"), "here": flags("here")});
     if let Some(mut s) = skill {
         // No worktree, but its caller's project still scopes its library [D62].
         s["project"] = parent.project.clone().into();
@@ -139,7 +139,8 @@ pub(crate) fn ours(
         };
         let shown = retry.as_ref().is_some_and(|r| r.ask.is_some());
         let wid_ = if shown { "" } else { wid.as_str() };
-        let authors = review.as_ref().map(|r| r.authors.as_slice());
+        let board = flags("authors").and_then(|a| serde_json::from_str::<Vec<Value>>(&a).ok());
+        let authors = (review.as_ref().map(|r| r.authors.as_slice())).or(board.as_deref());
         let mut p = routing::resolve(data, me, &parent, &f, &picked, wid_, authors)?;
         if let Some(rt) = &retry {
             rt.apply(&mut p);
@@ -318,7 +319,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let dir = core::session_dir(data, &r.wid);
     let cwd = match &r.project {
         Some(_) => core::worktrees::path(data, &r.wid),
-        None if r.asked["skill"].is_object() => parent.cwd.clone().into(),
+        None if r.asked["skill"].is_object() || r.asked["here"] == "1" => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };
     // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
@@ -447,7 +448,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let into = r.project.is_none().then(|| edits(data, &r.root)).flatten();
     let folder = into.as_ref().map(|(dir, of)| (dir.as_str(), of.as_str()));
     let land = land_line(merge, !r.review.is_null(), folder);
-    let line = fixed_line(&core::share::title(&parent), pid, &r.root, &land);
+    let line = fixed_line(&core::share::title(&parent), pid, &r.root, &land, &r.asked);
     let text = format!("{}\n\n{line}", r.brief.trim_end());
     if record(data, pid, &r.wid).is_some_and(|now| now.state == "stopped") {
         return Err(io::Error::other("It was stopped before it started."));

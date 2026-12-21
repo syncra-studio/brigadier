@@ -50,7 +50,7 @@ impl Thread {
             o.answers.followed |= row["cid"] != o.id.as_str();
             o.woken = false;
         }
-        let spoke = matches!(row["kind"].as_str(), Some("question" | "mockup"))
+        let spoke = matches!(row["kind"].as_str(), Some("question" | "board"))
             || row["kind"] == "message" && row["role"] == "assistant";
         if spoke {
             self.spoke();

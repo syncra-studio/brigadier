@@ -60,7 +60,7 @@ export function usePlaced() {
 }
 
 /** A chip's colour in the text: a command's kind's; a note's orange; any other mention blue. */
-export const chipTone = (chip: { kind: string; type: string }) => (chip.kind === "command" ? COMMAND_TONES[chip.type as Command["kind"]] : chip.type === "note" ? color.warning : color.link);
+export const chipTone = (chip: { kind: string; type?: string }) => (chip.kind === "command" ? COMMAND_TONES[chip.type as Command["kind"]] : chip.type === "note" ? color.warning : color.link);
 
 /** A row's name, the letters the query matched in bold. */
 export function MatchedText({ words, query }: { words: string; query: string }) {

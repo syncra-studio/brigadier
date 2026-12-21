@@ -62,6 +62,7 @@ export function SessionThread({ id }: { id: string }) {
           {missing ? (
             <EmptyState variant="centered" icon={Chat} title="This conversation isn’t available" detail="Brigadier has no conversation by this name. Pick another in the sidebar." className="m-auto" />
           ) : (
+            <SessionOfThread value={sessionCtx}>
             <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", full && "reading-full", offline && "opacity-disabled")}>
               {row?.schedule && <RunBar id={row.schedule} />}
               {/* A load error leaves the thread's place empty: its notice and Retry are on the composer's rail. */}
@@ -72,8 +73,7 @@ export function SessionThread({ id }: { id: string }) {
                 {row?.archived ? (
                   <ArchivedPage row={row} />
                 ) : threadStatus.endsWith("\0error") ? null : (starting || threadStatus.startsWith(`${id}\0`)) && (
-                <SessionOfThread value={sessionCtx}>
-                  {/* A worker's asks name the session that answers them [D131]. */}
+                  /* A worker's asks name the session that answers them [D131]. */
                   <ParentName value={parent?.title || PARENT}>
                   <RewindProvider key={id} id={id} row={row} offline={offline}>
                   <Thread
@@ -98,13 +98,13 @@ export function SessionThread({ id }: { id: string }) {
                   />
                   </RewindProvider>
                   </ParentName>
-                </SessionOfThread>
                 )}
               </ThreadDrop>
               </DrawBoundary>
               {/* A follow-up waits for the start to land, never sent to a session Rust hasn't made [D30]. */}
               {!row?.archived && <SessionComposer key={id} onSent={(cid) => thread.current?.sent(cid)} id={id} row={row} offline={offline} isolated blocked={starting && starting.outcome !== "delivered" ? "Starting…" : undefined} />}
             </div>
+            </SessionOfThread>
           )}
         </div>
     </TabbedMain>

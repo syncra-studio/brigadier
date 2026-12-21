@@ -1,6 +1,6 @@
 // The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, pull
 // requests, sources, tabs), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
-// (it, read only) or a mockup's row (its tab, read only). A held message selects its
+// (it, read only) or a Mockups board's card (the board, read only). A held message selects its
 // text, so nothing hangs on that.
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
@@ -21,7 +21,7 @@ import { lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, FileSheet } from "./Changes";
 import { Files } from "./Files";
-import { Mockup } from "./Mockup";
+import { BoardSheet } from "./Board";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { openTerminal, Tabs } from "./Tabs";
@@ -237,8 +237,8 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
       return <SheetFlow key={open.fromTabs ? "tabs" : "workers"} onBack={open.fromTabs ? backToTabs : undefined}><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
     case "attachment":
       return inTabs(open.fromTabs, <AttachmentSheet owner={id} file={open.file} onClose={close} />);
-    case "mockup":
-      return <Mockup target={open.target} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
+    case "board":
+      return inTabs(open.fromTabs, <BoardSheet id={id} onClose={close} />);
     case "menu":
     case "rewinds":
       return <SessionMenu key={open.kind} id={id} rewinds={open.kind === "rewinds"} />;

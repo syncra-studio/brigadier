@@ -88,9 +88,19 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // Inline visual mockups (and legacy mockup log rows) stay visible outside the work fold.
-        if item["event"] == "mockup" {
-            return self.mockup_row(item);
+        // The old mockup sets' notes, which the Mockups board replaced, and what one of the board's
+        // agents "said" as it simply ended, which the board shows: only its failures stay. The
+        // board's card is drawn from the board itself ("live" or "review"), one review a board.
+        let said = item["event"] == "board" && item["card"] == "said";
+        if item["event"] == "mockup" || (said && item["error"] != true) || self.reviewed(item) {
+            return;
+        }
+        if item["event"] == "board" {
+            self.kept_row(match said {
+                true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
+                false => json!({"kind": "board", "card": item["card"]}),
+            });
+            return;
         }
         let r = &item["request"];
         if item["phase"] == "asked" {
@@ -288,8 +298,6 @@ impl Thread {
         }
         let by_user = !matches!(c["by"].as_str(), Some("parent" | "review" | "relayed"));
         if self.items[at]["kind"] == "question" && by_user {
-            let answer = self.items[at]["answer"].as_str().unwrap_or("").to_string();
-            self.mockup_pick(&answer);
             self.spoke();
         }
         let row = &mut self.items[at];

@@ -219,6 +219,7 @@ fn main() -> io::Result<()> {
     brigadier::computer::started(&data);
     brigadier::sim::started(&data);
     brigadier::voice::started(&data);
+    brigadier::mockups_started(&data);
     // Terminals nothing holds any more, from a cleanup cut short [repo D35].
     let _ = brigadier::run(&data, &["terminal".into(), "sweep".into()]);
     let _ = brigadier::run(&data, &["shell".into(), "settle".into()]);
@@ -256,8 +257,7 @@ fn main() -> io::Result<()> {
             project: Box::new(move |p| crate::lock(&projects).projects.get(p).cloned()),
         });
     }
-    // Save threads at turn end and any missing ones on startup. Use the lowest priority
-    // so this never holds up a live turn or the app [D503].
+    // Saves threads at turn ends and startup, lowest priority: a live turn never waits [D503].
     let (ended, queue) = std::sync::mpsc::channel::<String>();
     {
         let (data, store) = (data.clone(), store.clone());

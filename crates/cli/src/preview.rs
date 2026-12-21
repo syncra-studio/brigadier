@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) use copy::end_all;
 pub(crate) use memory::critical;
-pub(crate) use pages::serves;
 use pages::url;
+pub(crate) use pages::{given, serves};
 pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 
 pub const HELP: &str = "brigadier preview [--all] [--json]

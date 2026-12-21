@@ -171,17 +171,41 @@ pub fn hop(data: &Path, pid: &str, id: &str) -> Option<(u64, u64)> {
         .map(|(_, r)| (r.hop, r.at))
 }
 
-/// The turns a worker reports, each one a limit switch carried on followed to the switch's own
-/// input, as its log says [D2041]: what a crash before `worker.json` moved can't lose.
-pub fn reported<'a>(l: &'a Link, f: &'a Fold) -> Vec<String> {
-    let on = |mut t: &'a String| {
-        // Each switch's input is newer than the turn it carries on: this ends.
-        while let Some(next) = f.carried.get(t) {
-            t = next;
+/// The turns a worker reports, each followed on as its log says (`on`) [D2041]: what a crash
+/// before `worker.json` moved can't lose.
+pub fn reported(l: &Link, f: &Fold) -> Vec<String> {
+    l.report.iter().map(|t| on(f, t)).collect()
+}
+
+/// Where `turn`'s report goes on: to the input of each limit switch that carried it on [D2041],
+/// and to the user's steer sent while it ran that its agent ran as a turn of its own instead.
+pub(super) fn on(f: &Fold, turn: &str) -> String {
+    let mut t = turn.to_string();
+    // Each switch's input, and each such steer, is newer than the turn it carries on: this ends.
+    loop {
+        let steer = || {
+            let e = f.end(&t)?;
+            let into = |d: &&Value| {
+                d["steer"] == true
+                    && d["ts"]
+                        .as_u64()
+                        .is_some_and(|ts| ts > e.began && ts <= e.at)
+                    && d["cid"].as_str().is_some_and(|c| own(f, c))
+            };
+            f.direct.iter().find(into)?["cid"]
+                .as_str()
+                .map(String::from)
+        };
+        match f.carried.get(&t).cloned().or_else(steer) {
+            Some(next) => t = next,
+            None => return t,
         }
-        t.clone()
-    };
-    l.report.iter().map(on).collect()
+    }
+}
+
+/// Whether input `cid` ran as a turn of its own, not in another's.
+pub(super) fn own(f: &Fold, cid: &str) -> bool {
+    f.ends.contains_key(cid) || f.turn.as_ref().is_some_and(|t| t.id == cid)
 }
 
 /// The turn of `wid` its usage limit cut with no result written: a routed worker's limit isn't its

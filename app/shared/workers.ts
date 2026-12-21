@@ -1,5 +1,6 @@
 // The words a session's workers and subagents read in, for both apps [D58].
 import { maskEmails } from "./accounts";
+import { BOARD_ROW } from "./board";
 import type { Item, Progress } from "./thread";
 import { isActiveBackground, type Job, type Row, type WorkerRow, type WorkerStateKind } from "./rows";
 import { actionWords, duration, toolObject, VERBS } from "./words";
@@ -308,7 +309,7 @@ export function pauseResumeTargets<W extends StripWorker>(workers: readonly W[])
   const regular = live.filter((worker) => !reviewer(worker));
   const reviewOf = new Map(live.filter((worker) => regular.some((each) => each.id === worker.reviews)).map((worker) => [worker.reviews!, worker]));
   const reviews = live.filter((worker) => reviewer(worker) && !reviewOf.has(worker.reviews!));
-  const pausable = regular.filter((worker) => worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
+  const pausable = regular.filter((worker) => worker.id !== BOARD_ROW && worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
   const paused = regular.filter((worker) => worker.kind === "paused").map((worker) => worker.id);
   const resuming = pausable.length === 0;
   return { regular, reviewOf, ordered: [...regular, ...reviews], resuming, toggled: resuming ? paused : pausable };

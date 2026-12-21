@@ -1,6 +1,6 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
-import type { Mockup } from "./mockup";
+import type { Board } from "./mockup";
 import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
@@ -29,8 +29,8 @@ export type Session = {
   questions?: PendingQuestion[];
   /** The user messages a rewind can go back to, by command id; Rust decides [D384]. */
   rewind?: string[];
-  /** The mockups this session shows, whole, as Rust keeps them; a frame's own `mockups` replaces them [mockup-rebuild D7]. */
-  mockups?: Mockup[];
+  /** Its Mockups board, whole, as Rust keeps it, or null; a frame's own `board` replaces it. */
+  board?: Board | null;
   /** Its tabs on the computer, as Rust lists them for the phone; a frame's own `tabs` replaces them. */
   tabs?: { open: SessionTab[]; closed: SessionTab[] };
 };
@@ -327,8 +327,10 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** Inline visual mockup card (1–6 HTML/image options); `text` kept for legacy pre-rethink rows. */
-    | { kind: "mockup"; mockup?: Mockup; text?: string }
+    /** The Mockups board's card: `live` as its designers start, `review` as its reviewer does (Rust's board). */
+    | { kind: "board"; card: "live" | "review" }
+    /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
+    | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
     | {
         kind: "peer";

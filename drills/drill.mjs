@@ -3060,8 +3060,7 @@ async function inheritDrill() {
 // Each call says it waits, in one line, inside 25 s; its card outlives its turn; a late answer wakes the
 // idle session; a yes lets the repeat through once, a yes for the session covers its site's other scripts, not another
 // site nor the session made again; a no refuses the repeat at once, with no card; two asks at once each get their own
-// answer; an inline mockup's Build leaves an open card open and marks its pick; a card survives a hand-off to a fresh
-// conversation; a daemon restart withdraws a card left up.
+// answer; a card survives a hand-off to a fresh conversation; a daemon restart withdraws a card left up.
 function asksPage(urls) {
   const frame = (o) => { const b = Buffer.from(JSON.stringify(o)); const h = Buffer.alloc(4); h.writeUInt32BE(b.length); return Buffer.concat([h, b]) }
   const page = net.connect(daemonAddr())
@@ -3080,8 +3079,7 @@ function asksPage(urls) {
       const url = urls[call.op.tab] ?? 'https://example.test/'
       // A click asks only as what it declares (pay, send…), as the page's script finds it.
       const asks = call.op.asks && (call.op.op !== 'click' || !!call.op.declared)
-      // A mockup variant's page check: it drew, with no errors, and its picture (2×2, black and white) isn't one color.
-      const answer = call.op.op === 'check' ? { result: 'evaluated', ok: true, errors: [], fatal: [], png: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGNgYGD4//8/GDMwAAAp5AX71ZPZmwAAAABJRU5ErkJggg==' } : call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
+      const answer = call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
         : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: call.op.declared ?? 'script', what: 'button "Send"' }
       page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
     }
@@ -3361,28 +3359,6 @@ async function asksDrill() {
   r.two = { yes: yes.out.slice(0, 60), no: no.out.slice(0, 60) }
   r.two_at_once = asksCards('p0').length === 2 && yes.out.startsWith('The user was asked first') && yes.out.endsWith('two') && no.out.startsWith('The user said no')
 
-  // An inline mockup: two HTML options in the thread and in `mockup list`; its Build goes as the user's plain message
-  // and leaves an open card open.
-  await asksSession('m0')
-  const looks = ['Calm', 'Bold'].map((n) => { const f = `${DATA}/look-${n}.html`; fs.writeFileSync(f, `<!doctype html><title>${n}</title><h1>${n} header</h1>`); return `${n}|A ${n.toLowerCase()} header.|${f}` })
-  const posted = await asksAgent('m0', ['mockup', '--title', 'Header look', ...looks.flatMap((o) => ['--option', o])])
-  const mid = posted.out.match(/\((m-\d+)\)/)?.[1]
-  const shownRow = () => (cli(['thread', 'm0']).out.items ?? []).find((i) => i.kind === 'mockup' && i.mockup?.id === mid)
-  const listed = (await asksAgent('m0', ['mockup', 'list'])).out
-  r.mockup = { out: posted.out.slice(0, 80), mid, keys: shownRow()?.mockup?.items?.map((o) => o.key), listed: listed.slice(0, 120) }
-  r.mockup_posted = !!mid && posted.out.startsWith('Shown mockup "Header look"') && r.mockup.keys?.join() === 'A,B'
-  r.mockup_listed = listed.includes(`${mid} · Header look`) && listed.includes('A · Calm') && listed.includes('B · Bold')
-  await eval_('m0', 'm=1')
-  const [mc] = asksCards('m0').map((c) => c.id)
-  await asksIdle('m0')
-  // As the app's Build sends it, in app/shared/mockup.ts's buildOptionMessage words: in the daemon, as the user's message.
-  const build = 'Build option A (Calm) from "Header look" into the app. say:1'
-  await daemonCall({ op: 'run', args: ['mockup', 'm0', 'send', build, '--cid', 'mockup-build-1'] }, 10000)
-  r.build_sent = (await waitFor(() => asksTold('m0', build), 15000)).ok
-  r.build_left_card = !!mc && !asksResolved('m0', mc) && (await asksShown('m0')).includes(mc)
-  const picked = (await asksAgent('m0', ['mockup', 'list'])).out
-  r.build_picked = picked.includes(`${mid} · Header look · picked A`)
-
   // A card raised past the renewal line: it stays open across another turn, and once answered
   // the deferred hand-off runs and delivers the decision to the fresh conversation.
   await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
@@ -3420,7 +3396,6 @@ async function asksDrill() {
     repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
     session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
     auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once,
-    mockup_inline_posted: r.mockup_posted, mockup_listed: r.mockup_listed, mockup_build_sent_as_user: r.build_sent, mockup_build_left_card_open: r.build_left_card, mockup_build_picked: r.build_picked,
     card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
   })
 }

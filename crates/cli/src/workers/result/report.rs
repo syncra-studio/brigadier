@@ -110,7 +110,8 @@ pub(in crate::workers) fn write_as(
     error: Option<&str>,
     of: Of,
 ) -> io::Result<()> {
-    let direct = of.direct;
+    let _writing = super::Writing::enter(wid);
+    let (board, direct) = (l.asked["board"].is_string(), of.direct);
     let dir = core::session_dir(data, wid);
     let spec = core::load(data, wid).ok();
     let cwd = spec.as_ref().map_or(String::new(), |s| s.cwd.clone());
@@ -302,14 +303,9 @@ pub(in crate::workers) fn write_as(
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
-    let newest = || {
-        super::all(data, &l.parent)
-            .into_iter()
-            .rev()
-            .map(|(_, r)| r)
-    };
+    let newest = || super::all(data, &l.parent).into_iter().map(|(_, r)| r);
     let repeat = (of.late && how == "finished" && last.is_none())
-        .then(|| newest().find(|r| r.wid == wid && r.turn == turn))
+        .then(|| newest().rfind(|r| r.wid == wid && r.turn == turn))
         .flatten()
         // The same lines, past its Checks lines at `head`.
         .filter(|r| r.text.get(..head) == text.get(..head))
@@ -377,14 +373,14 @@ pub(in crate::workers) fn write_as(
             ),
             &merge,
             commits,
-            last,
+            last.as_deref(),
         );
-    } else if let Some(mut last) = last {
-        if last.len() > super::LAST {
-            last.truncate(last.floor_char_boundary(super::LAST));
-            last += "\n[cut at 16 KB]";
-        }
-        text += &format!("Its words:\n{}\n", last.trim_end());
+    } else if let Some(s) = last.as_deref() {
+        let body = &s[..s.floor_char_boundary(super::LAST)];
+        text += &match body.len() < s.len() {
+            true => format!("Its words:\n{body}\n[cut at 16 KB]\n"),
+            false => format!("Its words:\n{}\n", s.trim_end()),
+        };
     }
     if !direct && error.is_none() {
         // Its turn's screen recordings, from its own start, not its last wake's.
@@ -408,7 +404,7 @@ pub(in crate::workers) fn write_as(
         // A stopped task's result never wakes the parent: it goes with its next turn [D314]. A
         // connector's helper's is never sent: its caller reads its log [D215].
         state: match how {
-            _ if direct => "quiet",
+            _ if direct && !board => "quiet",
             _ if tries || crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
             _ if review::ours(l) => "review",
             "stopped" => "held",
@@ -437,6 +433,7 @@ pub(in crate::workers) fn write_as(
         }
         write_json(&path, &res)?;
     }
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
     let lock = crate::queue::hold(&dir)?; // as every change to its link, so none is lost
@@ -450,7 +447,7 @@ pub(in crate::workers) fn write_as(
         write_json(&link_path, &l)?;
         drop(lock);
         // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].
-        if spec.is_some() && !direct {
+        if spec.is_some() && !direct && !board {
             let end = json!({"event": "outcome", "phase": "end", "how": how, "commits": commits, "at": res.at, "temporary": why.is_some(), "reason": why, "cause": cause});
             let _ = owner::call(data, wid, json!({"op": "note", "data": end}));
         }
@@ -459,7 +456,7 @@ pub(in crate::workers) fn write_as(
     // goes to the work it reviewed [D115, D456], and a turn the user started's, its words quiet
     // [D303]. A stopped one's waits for the parent's next turn: its log says it holds no block [D314].
     let note = match res.state.as_str() {
-        s if tries || matches!(s, "review" | "quiet") => {
+        s if !board && (tries || matches!(s, "review" | "quiet")) => {
             json!({"event": "worker", "phase": "result", "result": take::said(data, &l.parent, &res)})
         }
         "held" => json!({"event": "worker", "phase": "held", "ids": [wid]}),
@@ -472,7 +469,7 @@ pub(in crate::workers) fn write_as(
 }
 
 /// A turn the user started, told in at most 1 KB: how it ended, its merge, its last message cut to what's left, its `read` [D303].
-fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<String>) -> String {
+fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<&str>) -> String {
     let merge = match merge.split_once('=') {
         Some(("merged", base)) => format!("Merged into {base}: yes, {commits} commits.\n"),
         Some((_, base)) => format!("Merged into {base}: no, {commits} commits of its own.\n"),

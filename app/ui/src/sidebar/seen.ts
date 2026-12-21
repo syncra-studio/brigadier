@@ -22,7 +22,8 @@ export function useSeen(open: SessionRow | undefined): void {
   const finished = open?.finished ?? 0;
   // Before Rust answers, the tabs read as Chat in front; wait for its answer.
   const read = useTabsRead(id ?? "");
-  const chatInFront = useTabs(id ?? "").active === CHAT;
+  const tabs = useTabs(id ?? "");
+  const chatInFront = tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups";
   const focused = useSyncExternalStore(onFocus, () => document.hasFocus());
   useEffect(() => {
     keptUnread.set(null);

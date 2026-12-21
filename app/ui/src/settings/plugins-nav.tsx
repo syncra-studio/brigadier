@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { Cursor, Phone, Plug, Plugin } from "../icons";
 import { Mic } from "../icons/browser";
+import { Grid } from "../icons/tab";
 import { store } from "../onboarding/api";
 import { openSettingsRoute } from "./shell";
 
@@ -40,6 +41,7 @@ export function openExtensions(way?: Way): void {
 }
 
 const MOD_STYLE: Record<string, { icon: typeof Plugin; tone: string }> = {
+  mockups: { icon: Grid, tone: "bg-group-pink" },
   voice: { icon: Mic, tone: "bg-group-pink" },
   "computer-use": { icon: Cursor, tone: "bg-group-blue" },
   simulators: { icon: Phone, tone: "bg-group-green" },

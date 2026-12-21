@@ -33,7 +33,10 @@ pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, will_deliver,
     with_next,
 };
-pub(crate) use result::{hop as result_hop, now, settled, standing, take_shell, told_shell, unrun};
+pub(crate) use result::{
+    hop as result_hop, now, settled, standing, take_shell, told_shell, unrun, write_ended,
+    writing as result_writing,
+};
 pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
 pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_now};
@@ -476,6 +479,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
             row::merged(data, id);
         }
         asks::pass(data, id, row);
+        crate::relay::mockup::lines(data, id, row);
         // A hold the user said to wait out goes on as picked once its reset has passed [D2028].
         if (row["worker"]["due"].as_u64()).is_some_and(|at| at <= log::now_ms())
             && matches!(

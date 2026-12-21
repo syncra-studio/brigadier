@@ -16,13 +16,43 @@ pub(super) fn tool(id: &str) -> &'static str {
             "Use Brigadier's browser (`brigadier browser`) for this, and have your workers use it too."
         }
         "mockup" => {
-            "Show me 2-3 mockup options before building: have one worker draw them from the app's real components, on real app routes (`brigadier mockup setup`, then `brigadier help mockup`)."
+            "Before building, sketch 2-3 directions on a Mockups board (`brigadier help mockup`)."
         }
         "image" => "Make or edit the images this needs with your image tool.",
         "research" => "Research this on the web, and give me your sources.",
         "workers" => "Split this job across workers (`brigadier start`) that run in parallel.",
         _ => "",
     }
+}
+
+/// An element of a Mockups board's frame, as an agent reads it.
+pub fn element(part: &Value) -> String {
+    let of = |k: &str| part[k].as_str().unwrap_or("");
+    format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
+}
+
+/// A message from the Mockups board: who on it already has one that names its elements
+/// (`board`: `[{"name", "frame"}]`), so the lead never sends it on, and a click's `brief`, which
+/// the agent reads and the thread never shows.
+pub(super) fn board(parts: &Value) -> Vec<String> {
+    let brief = parts["brief"].as_str().map(String::from);
+    told(&parts["board"]).into_iter().chain(brief).collect()
+}
+
+fn told(list: &Value) -> Option<String> {
+    let who: Vec<String> = (list.as_array()?.iter())
+        .map(|t| {
+            let of = |k: &str| t[k].as_str().unwrap_or("");
+            format!("{} ({})", of("name"), of("frame"))
+        })
+        .collect();
+    if who.is_empty() {
+        return Some("[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Nobody live draws that frame, so only you have this message.]".into());
+    }
+    Some(format!(
+        "[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Brigadier already gave this message to {}, who change their page now: don't pass it on. Answer the user in a line, or answer their question.]",
+        who.join(" and ")
+    ))
 }
 
 /// A chip from another agent's list (`run:<agent>:<name>`, "From <agent> · runs there"): what

@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const FOLDER: &str = "mockup-fixtures";
+pub(super) const FOLDER: &str = "mockup-fixtures";
 /// In the session's own folder: what its last `setup --dir` was given.
 const CHOSEN: &str = "mockup-app";
 
@@ -21,14 +21,6 @@ fn chosen(session: &Path, cwd: &Path) -> Option<PathBuf> {
 /// The web app in the folder `--dir` gave this session, else the one found in `cwd`.
 pub(super) fn app(session: &Path, cwd: &Path) -> Option<App> {
     (chosen(session, cwd).and_then(|root| detect_at(&root, cwd))).or_else(|| detect_app(cwd))
-}
-
-/// The fixtures folder already in the folder `--dir` gave, else in the app, else in `cwd`.
-pub(super) fn existing(session: &Path, cwd: &Path, app: Option<&App>) -> Option<PathBuf> {
-    let roots = [chosen(session, cwd), app.map(|a| a.root.clone())];
-    (roots.into_iter().flatten().chain([cwd.to_path_buf()]))
-        .map(|root| root.join(FOLDER))
-        .find(|p| p.is_dir())
 }
 
 pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
@@ -53,7 +45,7 @@ pub(super) fn run(session: &Path, cwd: &Path, dir: Option<&str>) -> Value {
     }
 }
 
-fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
+pub(super) fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
     // Any agent may run this without asking, so it writes only inside its own folder.
     let inside = |p: &Path| Ok::<_, io::Error>(p.canonicalize()?.starts_with(cwd.canonicalize()?));
     let outside = || io::Error::other("the folder must be inside your session's folder.");
@@ -104,7 +96,6 @@ fn make(cwd: &Path, root: &Path, app: Option<&App>) -> io::Result<Value> {
         }
         (None, None) => String::new(),
     };
-    text += super::words::STEPS;
     Ok(json!({
         "ok": true,
         "fixtures": fixtures,
@@ -135,7 +126,8 @@ fn exclude(fixtures: &Path) -> io::Result<(Option<PathBuf>, bool)> {
     Ok((Some(file), excluded))
 }
 
-/// `mockup.css`: the app's theme, and this folder as a source, since Tailwind 4 skips what git does.
+/// `mockup.css`: the app's theme, and this folder's files as sources: Tailwind 4 skips what git does,
+/// a folder named outright too, but never a glob of files.
 /// One already there is the agent's.
 fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf> {
     let css = fixtures.join("mockup.css");
@@ -143,10 +135,66 @@ fn stylesheet(fixtures: &Path, root: &Path, theme: &Path) -> io::Result<PathBuf>
     let theme = theme.to_string_lossy().replace('\\', "/");
     match OpenOptions::new().write(true).create_new(true).open(&css) {
         Ok(mut out) => {
-            write!(out, "@import \"../{theme}\";\n@source \"./\";\n")?;
+            let files = "*.{html,js,jsx,ts,tsx,vue,svelte,astro,mdx}";
+            write!(
+                out,
+                "@import \"../{theme}\";\n@source \"./{files}\";\n@source \"./*/{files}\";\n"
+            )?;
         }
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
     Ok(css)
+}
+
+/// The `class` and `data-*` attributes the app's own index.html gives its `<html>` and `<body>`,
+/// ready to go into those tags: its ground, font and colours.
+pub(super) fn ground(root: &Path) -> [String; 2] {
+    let mut html = fs::read_to_string(root.join("index.html")).unwrap_or_default();
+    while let Some(from) = html.find("<!--") {
+        let to = html[from..]
+            .find("-->")
+            .map_or(html.len(), |n| from + n + 3);
+        html.replace_range(from..to, "");
+    }
+    ["<html", "<body"].map(|tag| attributes(&html, tag))
+}
+
+/// Those of the first `tag` in `html`, each with a space before it.
+fn attributes(html: &str, tag: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let after =
+        |at: usize| html[at + tag.len()..].starts_with(|c: char| c.is_whitespace() || c == '>');
+    let Some((at, _)) = lower.match_indices(tag).find(|(at, _)| after(*at)) else {
+        return String::new();
+    };
+    let (mut rest, mut out) = (&html[at + tag.len()..], String::new());
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let end = rest.find(|c: char| c.is_whitespace() || "=>/".contains(c));
+        let Some(end) = end.filter(|_| !rest.starts_with('>')) else {
+            return out;
+        };
+        let name = rest[..end].to_ascii_lowercase();
+        rest = rest[end..].trim_start();
+        let mut value = "";
+        if let Some(v) = rest.strip_prefix('=') {
+            let v = v.trim_start();
+            let quote = v.chars().next().filter(|c| matches!(c, '"' | '\''));
+            let v = &v[quote.map_or(0, char::len_utf8)..];
+            let close = v.find(|c: char| match quote {
+                Some(q) => c == q,
+                None => c.is_whitespace() || c == '>',
+            });
+            let Some(close) = close else {
+                return out;
+            };
+            value = &v[..close];
+            rest = &v[close + quote.map_or(0, char::len_utf8)..];
+        }
+        let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if plain && (name == "class" || name.starts_with("data-")) {
+            out += &format!(" {name}=\"{}\"", value.replace('"', "&quot;"));
+        }
+    }
 }

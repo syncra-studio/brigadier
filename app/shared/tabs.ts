@@ -1,6 +1,5 @@
 // A session tab's name, both apps' (the desktop's tab bar and the phone's Tabs sheet): each kind's, and a tab's own.
 import { baseName } from "./files";
-import { MOCKUPS_WORDS } from "./mockup";
 import { TERMINAL_WORDS } from "./terminal";
 
 /** Each kind's name; one Agents tab for both `workers` and `subagents` [D80]. */
@@ -16,7 +15,7 @@ export const TAB_NAMES = {
   actions: "Actions",
   browser: "Browser",
   mockup: "Mockup",
-  mockups: MOCKUPS_WORDS.name,
+  mockups: "Mockups",
   workers: "Agents",
   subagents: "Agents",
   device: "Device",

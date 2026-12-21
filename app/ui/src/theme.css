@@ -287,8 +287,6 @@
   /* A mockup's note pin (the old app's --marker, blue) and the stage its frames sit on, a step off the page. */
   --color-mockup-pin: oklch(0.63 0.18 259);
   --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
-  /* A variant's screenshot, on the white a page with no background of its own shows. */
-  --color-mockup-shot: var(--color-web-page);
   /* A device view's hardware (device/frame.tsx, run 20261203-1558-simulator D71): bezel, rim, side buttons, an
      iPhone's earpiece and home button, and the black of an island or a camera's cut-out. */
   --color-device-bezel: #0b0b0c;
@@ -518,13 +516,10 @@
   --spacing-rail-marker-height: 0.625rem;
   --spacing-rail-line: 0.375rem;
   --spacing-rail-line-hover: 1.625rem;
-  /* A mockup's tab (the old app's): a note's pin and the gap from it to the note's box, the box's width and heights,
-     the zoom menu. */
+  /* A note's pin (the old app's), and a note box's width and field height. */
   --spacing-mockup-marker: 1.875rem;
-  --spacing-mockup-marker-gap: 0.75rem;
   --spacing-mockup-note: 18.375rem;
   --spacing-mockup-note-input: 2.75rem;
-  --spacing-mockup-note-edit: 7.5rem;
   --spacing-rail-line-height: 0.125rem;
   --spacing-rail-fade: 2.5rem;
   --spacing-queue-max: 30dvh;
@@ -1346,27 +1341,13 @@
   width: attr(data-width px, auto);
   max-height: min(var(--spacing-command-list), attr(data-room px, var(--spacing-command-list)));
 }
-/* A mockup's pin, at fractions of its frame's width across and down (mockup/pins.tsx). */
-@utility mockup-at {
-  left: calc(attr(data-x type(<number>), 0) * 100%);
-  top: calc(attr(data-y type(<number>), 0) * 100cqw);
-}
-/* A mockup's live page, laid out at its saved picture's size and drawn to fill `device-point-plane`'s box in
-   `device-pips` (mockup/tab.tsx). */
-@utility mockup-page {
-  width: attr(data-width px, 100%);
-  height: attr(data-height px, 100%);
-  max-width: none;
-  transform-origin: 0 0;
-  scale: min(tan(atan2(100cqw, attr(data-width px, 1px))), tan(atan2(100cqh, attr(data-height px, 1px))));
-}
 /* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
    at most 62vh tall: the field and Send stay in view under it. */
 @utility feedback-shot {
   width: min(100% - --spacing(6), 62vw);
   margin-inline: auto;
 }
-/* What draws over a variant's live page, on its frame's box in the window (mockup/frame.tsx). */
+/* What draws over a picked page, on its box in the window (browser/pick-layer.tsx). */
 @utility mockup-over {
   left: attr(data-left px, 0px);
   top: attr(data-top px, 0px);
@@ -1516,7 +1497,7 @@
 @utility capture-banner-title {
   color: white;
 }
-/* A mockup's live phone area (mockup/tab.tsx), a size container its page scales to. */
+/* A device's live phone area (device/native.ts), a size container its page scales to. */
 @utility device-pips {
   container-type: size;
 }
@@ -4494,3 +4475,727 @@
   }
 }
 
+
+/* ---------- The Mockups board ----------
+   Places come as data attributes the canvas writes each frame (mockup/engine.ts); an agent's colour is its tab group's,
+   from data-group-color. */
+.board-world {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  transform-origin: 0 0;
+  --z: attr(data-z type(<number>), 1);
+  --inv: calc(1 / var(--z));
+  --cx: attr(data-x px, 0px);
+  --cy: attr(data-y px, 0px);
+  transform: translate(var(--cx), var(--cy)) scale(var(--z));
+}
+/* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
+   stay 20 to 40 screen px apart, never a crowd. */
+.board-stage {
+  --z: attr(data-z type(<number>), 1);
+  --dot-gap: calc(20px * var(--z) * pow(2, round(up, log(1 / var(--z), 2), 1)));
+  background-image: radial-gradient(circle, var(--color-marker) 1px, transparent 1.5px);
+  background-size: var(--dot-gap) var(--dot-gap);
+  background-position: attr(data-x px, 0px) attr(data-y px, 0px);
+  /* Its size is what a played page fills (.play-spot). */
+  container-type: size;
+  /* Playing, only the played page shows, on the plain dark stage. */
+  &[data-playing] {
+    background-image: none;
+    & > :not(.board-world),
+    & .frame-wrap:not(.frame-played),
+    & .frame-played > :not(.frame-box) {
+      visibility: hidden;
+    }
+  }
+}
+/* A thing over the canvas at a screen place: outlines, flashes, wipes. */
+.board-place {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  translate: attr(data-x px, 0px) attr(data-y px, 0px);
+  width: attr(data-w px, 0px);
+  height: attr(data-h px, 0px);
+  opacity: attr(data-o type(<number>), 1);
+}
+.board-dot {
+  background: var(--group);
+}
+/* The Mockups tab's mark while its agents work. */
+/* Frames */
+.frame-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  --fw: attr(data-w px, 1280px);
+  --fx: attr(data-x px, 0px);
+  --fy: attr(data-y px, 0px);
+  width: var(--fw);
+  height: attr(data-h px, 900px);
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px));
+  transition:
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 400ms ease-out;
+  /* An open comment box or comparison sits above the neighbouring frames. */
+  &:has(.pin-pop) {
+    z-index: 5;
+  }
+}
+/* A direction not chosen: quiet, full strength under the pointer or selected (frame.tsx), still playable. */
+.frame-dim {
+  opacity: 0.35;
+  transition: opacity 400ms ease-out;
+  &:hover {
+    opacity: 1;
+  }
+}
+/* A build before its builder gives it the screen: its mockup's picture, dimmed. */
+.frame-starting > .frame-page {
+  opacity: 0.35;
+}
+.frame-slide {
+  animation: frame-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes frame-slide {
+  from {
+    opacity: 0;
+    translate: -120px 0;
+  }
+}
+.frame-box {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+/* A frame with nothing to show yet: the app's background, the quiet making look over it, its agent's colour around. */
+.frame-idle {
+  background: var(--color-background);
+  box-shadow: 0 0 0 calc(1px * var(--inv)) color-mix(in srgb, var(--group) 45%, transparent);
+}
+.frame-making {
+  position: absolute;
+  inset: 0;
+  background-size: calc(12px * var(--inv)) calc(12px * var(--inv));
+}
+.frame-live {
+  background: var(--color-background);
+  animation: frame-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-divider);
+}
+@keyframes frame-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+.frame-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+  contain: layout paint;
+  object-fit: cover;
+  object-position: top;
+  transition: opacity 300ms;
+  &[data-hidden] {
+    /* Covered at once: only showing it fades. */
+    transition: none;
+    opacity: 0;
+  }
+}
+.frame-fail {
+  position: absolute;
+  inset-inline-start: 50%;
+  top: 62%;
+  transform: translateX(-50%) scale(var(--inv));
+  transform-origin: top;
+}
+.frame-label {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: scale(var(--inv));
+  transform-origin: 0 100%;
+  padding-bottom: 10px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+}
+/* The header row is the frame's width on screen; as it narrows it drops whole items, never cutting one. Each width
+   below is what the fullest row still showing the item needs (the name at its smallest), plus some room to spare.
+   The fuller rows, with Continue or Reload, drop theirs sooner. */
+.frame-row {
+  display: flex;
+  align-items: center;
+  /* 8px, and 6px on a row under 320px: a container can't ask its own width, but its gap's % is that width. */
+  gap: clamp(6px, 100% - 312px, 8px);
+  min-height: 26px;
+  width: calc(var(--fw) * var(--z));
+  overflow: hidden;
+  container-type: inline-size;
+  & > * {
+    flex-shrink: 0;
+  }
+  /* The name gives way first, down to its smallest, then alone on the narrowest row. */
+  & > .frame-name {
+    flex-shrink: 1;
+  }
+}
+@container (width < 740px) {
+  .frame-row:has(> .frame-continue, > .frame-reload) > .frame-level {
+    display: none;
+  }
+}
+@container (width < 560px) {
+  .frame-row > .frame-level {
+    display: none;
+  }
+}
+/* Its Continue already says it stopped. */
+@container (width < 540px) {
+  .frame-row:has(> .frame-reload) > .frame-state:has(+ .frame-btn) {
+    display: none;
+  }
+}
+@container (width < 470px) {
+  .frame-reload ~ .frame-build > .frame-instead {
+    display: none;
+  }
+}
+@container (width < 430px) {
+  .frame-row > .frame-state:has(+ .frame-btn) {
+    display: none;
+  }
+}
+@container (width < 420px) {
+  .frame-row:has(> .frame-reload) .frame-word {
+    display: none;
+  }
+}
+@container (width < 360px) {
+  .frame-instead {
+    display: none;
+  }
+}
+/* A build's step can be a whole sentence. */
+@container (width < 345px) {
+  .frame-row:has(> .frame-reload) > .frame-drawing {
+    display: none;
+  }
+}
+@container (width < 320px) {
+  .frame-row:has(> .frame-continue) .frame-word,
+  .frame-row:has(> .frame-continue ~ .frame-reload) > .frame-state,
+  .frame-continue ~ .frame-reload ~ .frame-build {
+    display: none;
+  }
+}
+@container (width < 305px) {
+  .frame-row > .frame-drawing {
+    display: none;
+  }
+}
+@container (width < 270px) {
+  .frame-row > .frame-state,
+  .frame-continue ~ .frame-build,
+  .frame-reload ~ .frame-build {
+    display: none;
+  }
+}
+@container (width < 245px) {
+  .frame-row .frame-word,
+  .frame-continue ~ .frame-reload {
+    display: none;
+  }
+}
+@container (width < 200px) {
+  .frame-row > :is(.frame-build, .frame-continue, .frame-reload) {
+    display: none;
+  }
+}
+@container (width < 120px) {
+  .frame-row > .frame-play {
+    display: none;
+  }
+  .frame-row > .frame-name {
+    min-width: 0;
+  }
+}
+.frame-name {
+  min-width: 3.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-muted-foreground);
+  &:hover {
+    color: var(--color-foreground);
+  }
+}
+.frame-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-fill-subtle);
+  color: var(--color-quiet-foreground);
+}
+.frame-drawing {
+  color: var(--group);
+}
+.frame-chosen {
+  background: color-mix(in srgb, var(--color-success) 18%, transparent);
+  color: var(--color-success);
+}
+.frame-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+  background: var(--color-fill-subtle);
+  &:hover {
+    color: var(--color-foreground);
+    background: var(--color-fill);
+  }
+}
+.frame-play {
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-foreground);
+}
+.frame-build,
+.frame-build:hover {
+  background: var(--color-foreground);
+  color: var(--color-background);
+}
+.frame-build:hover {
+  opacity: 0.9;
+}
+
+/* Outlines */
+.outline-hover {
+  box-shadow: 0 0 0 2px var(--color-ring);
+}
+.outline-selected {
+  box-shadow: 0 0 0 1px var(--color-ring);
+}
+.outline-size {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-ring);
+  color: white;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Agent cursors */
+.agent-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: translate, opacity;
+  z-index: 5;
+  translate: attr(data-x px, 0px) attr(data-y px, 0px);
+  opacity: attr(data-o type(<number>), 0);
+  & svg {
+    display: block;
+    transform-origin: 2px 1.5px;
+    scale: attr(data-k type(<number>), 1);
+    fill: var(--group);
+    stroke: white;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 40%));
+  }
+}
+.agent-pill {
+  position: absolute;
+  left: 14px;
+  top: 18px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--group);
+  color: white;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+/* What the agent is doing now, under its name. */
+.agent-line {
+  position: absolute;
+  left: 14px;
+  top: 40px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--color-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+/* Flashes, scan lines and wipes */
+.fx-flash-box {
+  position: absolute;
+  inset: calc(attr(data-off px, 5px) * -1);
+  border: 1.5px solid var(--group);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--group) 8%, transparent);
+}
+.fx-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(attr(data-t type(<number>), 0) * 100%);
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--group), transparent);
+  box-shadow: 0 0 12px var(--group);
+}
+.fx-wipe-box {
+  --e: attr(data-e type(<number>), 1);
+  position: absolute;
+  inset: -3px;
+  border: 1.5px dashed var(--group);
+  border-radius: 4px;
+  clip-path: inset(-2px calc((1 - var(--e)) * 100%) calc((1 - var(--e)) * 100%) -2px);
+}
+.fx-wipe.open .fx-wipe-box {
+  animation: breathe-edge 3.2s ease-in-out infinite;
+}
+@keyframes breathe-edge {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--group) 0%, transparent);
+    border-color: color-mix(in srgb, var(--group) 70%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 14px 1px color-mix(in srgb, var(--group) 45%, transparent);
+    border-color: var(--group);
+  }
+}
+.fx-wipe.done .fx-wipe-box {
+  animation: none;
+  border-style: solid;
+  border-color: var(--group);
+  box-shadow: 0 0 18px 2px color-mix(in srgb, var(--group) 50%, transparent);
+}
+/* An effect stays inside its frame (engine.ts writes the frame's edges), its label inside its box. */
+.fx-flash,
+.fx-wipe {
+  clip-path: inset(attr(data-ct px, -100vmax) attr(data-cr px, -100vmax) attr(data-cb px, -100vmax) attr(data-cl px, -100vmax));
+}
+.fx-gen {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--group) 22%, var(--color-card));
+  color: var(--color-foreground);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 300ms;
+}
+.fx-wipe.open .fx-gen {
+  opacity: 1;
+}
+.fx-wipe.done .fx-gen {
+  opacity: 0;
+}
+
+/* Pins */
+.pin-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--inv));
+  z-index: 4;
+}
+.comment-pin {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-mockup-pin);
+  background: var(--color-mockup-pin);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: var(--shadow-mockup-pin);
+  animation: pin-drop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: background 250ms;
+}
+/* A finding's pin, and its number in the thread's review card. */
+.review-pin {
+  background: var(--color-group-purple);
+}
+.pin-done {
+  background: var(--color-success);
+}
+.pin-kept {
+  background: var(--color-fill);
+  color: var(--color-faint-foreground);
+}
+.pin-working {
+  animation: board-breathe 1.2s ease-in-out infinite;
+}
+@keyframes pin-drop {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.6;
+  }
+}
+.pin-pop {
+  position: absolute;
+  left: 32px;
+  top: -24px;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-overlay);
+  animation: msg-in 180ms ease-out both;
+}
+.pin-pop[data-left] {
+  left: auto;
+  right: 32px;
+}
+.compare-pop {
+  width: 360px;
+  box-shadow: var(--shadow-mockup-control);
+}
+/* One side of a comparison: the page's thing, cropped and scaled to fit. */
+.compare-crop {
+  position: relative;
+  overflow: hidden;
+  height: attr(data-h px, 80px);
+  --pw: attr(data-pw px, 1280px);
+  --ph: attr(data-ph px, 900px);
+  --k: attr(data-k type(<number>), 1);
+  --x: attr(data-x px, 0px);
+  --y: attr(data-y px, 0px);
+  & > * {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    border: 0;
+    pointer-events: none;
+    transform-origin: 0 0;
+    width: var(--pw);
+    height: var(--ph);
+    max-width: none;
+    transform: scale(var(--k)) translate(var(--x), var(--y));
+  }
+}
+
+/* Chrome over the canvas */
+.canvas-chrome {
+  position: absolute;
+  z-index: 10;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-mockup-control);
+}
+.tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--color-muted-foreground);
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
+  &:hover {
+    color: var(--color-foreground);
+    background: var(--color-fill-subtle);
+  }
+}
+.tool-on,
+.tool-on:hover {
+  color: white;
+  background: var(--color-ring);
+}
+/* The minichat: its top-left in the tab, and the size its window has there (mockup/minichat.tsx). */
+.minichat-place {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate3d(attr(data-x px, 0px), attr(data-y px, 0px), 0);
+}
+.minichat-card {
+  /* The thread's fades end in the window's own ground. */
+  --tint-ground: var(--color-card);
+  width: attr(data-w px, 620px);
+  max-height: attr(data-room px, none);
+  /* Open and folded, its height eases between the two; still while it is dragged or sized. */
+  interpolate-size: allow-keywords;
+  transition: height var(--duration-fold) var(--ease-sidebar);
+  [data-dragging] > .minichat-place > & {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+  &[data-open] {
+    height: attr(data-h px, 500px);
+  }
+  /* The bar: only the composer. */
+  &:not([data-open]) div:has(~ div > [data-slot="composer"]) {
+    display: none;
+  }
+  /* The chat page's own composer, without the page's gutters, at the window's foot; what's over its field scrolls
+     rather than pushing the thread out. */
+  & div:has(> [data-slot="composer"]) {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    min-height: 0;
+    margin-top: auto;
+    padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
+  }
+  & [data-slot="composer"] {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    padding-inline: 0;
+  }
+  & [data-slot="composer-rail"] {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 12rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  & [data-slot="composer-rail-item"],
+  & [data-slot="composer-card"],
+  & [data-slot="approval-slot"] {
+    flex-shrink: 0;
+  }
+  & [data-slot="composer-field"] {
+    max-height: min(8rem, 25dvh);
+  }
+  /* The board's idle row says what the window's own title does; its strip goes too, and the rail, once it's all they hold. */
+  & [data-slot="workers-strip"] > [data-idle-board],
+  & [data-slot="composer-rail-item"]:has([data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])),
+  & [data-slot="composer-rail"]:has(> :only-child [data-slot="workers-strip"] > [data-idle-board]:only-child):not(:has([data-slot="computer-strip"])) {
+    display: none;
+  }
+}
+.minichat-circle:active {
+  cursor: grabbing;
+}
+/* Where a played page sits in the tab, under Play's toolbar (data-top, its height, and data-device, from
+   mockup/play.tsx): Desktop edge to edge; Tablet and Phone at their own width, centred on the dark stage, which a press
+   goes back from. Measured from the stage, the size container around it. */
+.play-spot {
+  --pt: attr(data-top px, 0px);
+  --pw: 100cqw;
+  --ph: calc(100cqh - var(--pt));
+  --pl: calc((100cqw - var(--pw)) / 2);
+  &[data-device="tablet"],
+  &[data-device="phone"] {
+    --pt: calc(attr(data-top px, 0px) + 24px);
+    --ph: calc(100cqh - var(--pt) - 24px);
+  }
+  &[data-device="tablet"] {
+    --pw: min(834px, 100cqw);
+  }
+  &[data-device="phone"] {
+    --pw: min(390px, 100cqw);
+  }
+}
+/* The played frame's own box, lifted out of the camera to that place at 1:1, so its page never loads again. */
+.frame-played {
+  opacity: 1;
+  transition: none;
+  & > .frame-box {
+    inset: auto;
+    left: calc((var(--pl) - var(--cx)) / var(--z) - var(--fx));
+    top: calc((var(--pt) - var(--cy)) / var(--z) - var(--fy));
+    width: var(--pw);
+    height: var(--ph);
+    transform: scale(var(--inv));
+    transform-origin: 0 0;
+    border-radius: 0;
+    box-shadow: none;
+    cursor: default;
+  }
+  /* A device's page, as the Browser tab shows one (browser-device). */
+  .play-spot:is([data-device="tablet"], [data-device="phone"]) & > .frame-box {
+    border-radius: var(--radius-control);
+    box-shadow: 0 0 0 1px var(--color-border), var(--shadow-overlay);
+  }
+  & .frame-page {
+    pointer-events: auto;
+    /* A picture whole, at any width. */
+    object-fit: contain;
+  }
+}
+/* The card's small picture of the board: a frame's sections as bars. */
+.board-thumb-frame {
+  border-radius: 3px;
+  &[data-drawing] {
+    outline: 1px solid var(--group);
+  }
+}
+
+/* Small motion */
+.msg-in {
+  animation: msg-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.status-line {
+  animation: msg-in 300ms ease-out both;
+}
+@keyframes board-breathe {
+  50% {
+    opacity: 0.4;
+  }
+}

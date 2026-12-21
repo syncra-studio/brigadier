@@ -31,6 +31,8 @@ pub struct Told {
     /// Computer use and Simulators on.
     pub computer: bool,
     pub simulators: bool,
+    /// Mockups on (Settings › Plugins): only then does a lead hear of the board.
+    pub mockups: bool,
     /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
     pub drive: Option<String>,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
@@ -69,6 +71,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     let own = if spec.naked { WORKER } else { LEAD };
     let list = (HELP.lines())
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
+        .filter(|l| spec.told.mockups || !l.starts_with("  brigadier mockup "))
         .collect::<Vec<_>>()
         .join("\n");
     // A lead's try-it offer, while its project has a tool left to try [D9].
@@ -143,9 +146,13 @@ fn capabilities(t: &Told, naked: bool) -> String {
 
 /// A line of `brigadier help` only a lead may use: a worker's list leaves it out.
 pub fn lead_only(line: &str) -> bool {
-    ["  brigadier start ", "  brigadier stop "]
-        .iter()
-        .any(|s| line.starts_with(s))
+    [
+        "  brigadier start ",
+        "  brigadier stop ",
+        "  brigadier mockup ",
+    ]
+    .iter()
+    .any(|s| line.starts_with(s))
 }
 
 /// The style an agent starts with: `writer::style`'s while "Commit and pull request rules" is on;

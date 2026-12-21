@@ -203,7 +203,7 @@ pub(super) fn holds(
     f: &Fold,
     key: &str,
 ) -> Option<&'static str> {
-    let on = how == "finished" && routing::review_on(data);
+    let on = how == "finished" && routing::review_on(data) && !super::asks::boarded(data, l, wid);
     if l.review.is_null() && !on {
         return Some(how);
     }

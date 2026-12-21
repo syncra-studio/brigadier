@@ -462,9 +462,10 @@ function applyThread(frame: Frame) {
   const session = applyThreadFrame(open.session, frame, open.session.before ?? null, open.session.after ?? null, itemAt);
   itemsAt = session.items;
   threadN = frame.n;
-  const mockups = frame.mockups ? { mockups: frame.mockups as Session["mockups"] } : {};
+  // Its Mockups board, whole, when Rust's board file changed; null once it's gone.
+  const board = "board" in frame ? { board: frame.board as Session["board"] } : {};
   const tabs = frame.tabs ? { tabs: frame.tabs as Session["tabs"] } : {};
-  pendingThread = { ...open, session: { ...session, ...mockups, ...tabs } };
+  pendingThread = { ...open, session: { ...session, ...board, ...tabs } };
   if (threadRaf === null) threadRaf = requestAnimationFrame(flushThread);
 }
 

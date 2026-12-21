@@ -8,6 +8,7 @@ pub mod agent;
 pub mod archive;
 mod atomic;
 pub mod background;
+pub mod board;
 pub mod checked;
 pub mod feedback;
 pub mod fold;
@@ -27,7 +28,6 @@ pub mod lid;
 #[cfg_attr(not(target_os = "linux"), path = "lid/hidden.rs")]
 pub mod lid;
 pub mod message;
-pub mod mockup;
 pub mod mods;
 pub mod nearby;
 pub mod norm;

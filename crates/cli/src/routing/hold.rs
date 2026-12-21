@@ -433,7 +433,9 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
 pub(crate) fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
     let mut l = workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
     l.ran = ran;
-    workers::write_json(&core::session_dir(data, wid).join("worker.json"), &l)
+    workers::write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
+    crate::relay::mockup::moved(data, wid, &l.ran);
+    Ok(())
 }
 
 /// The model its CLI said a worker's pick runs, by its own id, kept on its `ran` once: a move
@@ -481,9 +483,7 @@ pub(crate) fn unhold(
         (r.backend, r.model, r.effort, r.account) = (backend.into(), model, effort, account);
         (r.pick, r.hold, r.state) = (ran.clone(), Value::Null, "starting".into());
         workers::save(data, pid, &r)?;
-        let mut l = workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
-        l.ran = ran;
-        workers::write_json(&spec.dir.join("worker.json"), &l)?;
+        set_ran(data, wid, ran)?;
     }
     workers::begin(data, pid, wid);
     Ok(json!({"ok": true}))

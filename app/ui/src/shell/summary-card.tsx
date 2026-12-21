@@ -4,7 +4,6 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { type Row, threadSource, useDaemonProjects, useDaemonStatus, useRow } from "../daemon";
 import { useStart } from "../home/start";
-import { isNotePicture } from "../mockup/notes";
 import { BackgroundCard } from "../panel/background";
 import { AttachmentsCard, type CardFile, ChangesCard, FolderChanges, summaryReady, type TouchedRepo } from "../panel/card";
 import { PrsCard } from "../panel/card-prs";
@@ -82,7 +81,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
     if (!has) return;
     let live = true;
     void daemonRun(["attach", owner, "list"]).then((reply) => {
-      const sent = (reply.files ?? []).filter((file: { sent: boolean; name: string }) => file.sent && !isNotePicture(file.name));
+      const sent = (reply.files ?? []).filter((file: { sent: boolean; name: string }) => file.sent);
       sentFiles.set(owner, sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, url: `/attachment/${owner}/${file.id}` })));
       if (live) setRead((n) => n + 1);
     });

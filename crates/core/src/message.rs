@@ -11,7 +11,7 @@ pub mod notes;
 pub use again::again;
 
 use crate::{Spec, check_id, data_of, session_dir};
-pub use chips::{kept, typed_in};
+pub use chips::{element, kept, typed_in};
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -208,8 +208,7 @@ fn compose_on(
     }
     let data = data_of(spec);
     notes::freeze(&data, &spec.dir, &mut parts)?;
-    let mut mentioned = vec![];
-    let (mut agent, mut notes) = (String::new(), vec![]);
+    let (mut agent, mut notes, mut mentioned) = (String::new(), vec![], vec![]);
     let mut lead: Option<String> = None;
     let file = |id: &str| file_in(&sent(&spec.dir), id);
     for part in parts["parts"].as_array().into_iter().flatten() {
@@ -293,9 +292,11 @@ fn compose_on(
                     agent += &fs::read_to_string(path)?;
                 }
             }
+            (Some("element"), _) => agent += &chips::element(part),
             _ => agent += label,
         }
     }
+    notes.extend(chips::board(&parts));
     if let Some(lead) = lead {
         agent = format!("{lead} {}", agent.trim_start());
     }

@@ -1,5 +1,5 @@
 //! Reading a session's strip and its projections: the phone's list, the `@` menu's browser tabs, a
-//! tab's pin, and whether a mockup's tab is open.
+//! tab's pin.
 
 use super::{CHAT, FILE, KINDS, NEW, TERMINAL, Tab, Tabs, file, list};
 use brigadier_core as core;
@@ -124,14 +124,6 @@ pub(crate) fn browser(data: &Path, session: &str) -> Vec<(String, String, Option
         .filter(|t| t.kind == "browser")
         .filter_map(|t| Some((t.id, t.target.filter(|u| u.starts_with("http"))?, t.driver)))
         .collect()
-}
-
-/// Whether mockup `mid` is open in a tab of session `owner`: its Preview, or one option's.
-pub(crate) fn mockup_open(data: &Path, owner: &str, mid: &str) -> bool {
-    read(data, owner).tabs.iter().any(|t| {
-        let target = t.target.as_deref().unwrap_or("");
-        t.kind == "mockup" && target.split(':').next() == Some(mid)
-    })
 }
 
 /// A browser or New tab's saved pin; the registry decides whether it is still live.

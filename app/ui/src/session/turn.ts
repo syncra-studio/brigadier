@@ -60,7 +60,8 @@ export function useMark(row: SessionRow, active: boolean): Mark {
   );
   // Marked unread while open, it shows so till another is opened.
   const kept = keptUnread.use() === row.id;
-  const chatInFront = useTabs(active ? row.id : "").active === CHAT && !kept;
+  const tabs = useTabs(active ? row.id : "");
+  const chatInFront = (tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups") && !kept;
   if (!active) return row.mark;
   if (sending) return "working";
   if (live === "card") return "needs";
