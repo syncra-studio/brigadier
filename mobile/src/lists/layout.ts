@@ -123,7 +123,7 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   }
 
   const sections: Section[] = [];
-  const away = pc !== "all" ? everyRows.filter((row) => row.mac !== pc && connectedSet.has(row.mac) && listed(row) && needsYou(row)).sort(byTime) : [];
+  const away = pc !== "all" ? everyRows.filter((row) => row.mac !== pc && connectedSet.has(row.mac) && listed(row) && !row.scheduling && needsYou(row)).sort(byTime) : [];
   if (away.length) sections.push({ key: "needs", title: SECTIONS.needs, open: true, noFold: true, data: away.map((row) => ({ kind: "row", row, indent: 0, badged: true, named: true })) });
 
   const here = meta.slides.find((s) => s.key === slideKey);

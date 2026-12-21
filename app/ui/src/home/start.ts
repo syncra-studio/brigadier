@@ -441,6 +441,8 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   useEffect(() => { if (known && open && missingOpen) openThread(open); }, [known, open, missingOpen]);
   if (!rows) return rows;
   for (const entry of pending.values()) if (entry.title) titles.set(entry.id, entry.title);
+  // A schedule's setup, or a fork of one, says so from its first row: it's never in a space's list.
+  const setsUp = ({ args, fork }: Pick<Starting, "args" | "fork">) => args.includes("scheduling=1") || Boolean(fork && rows.find((row) => row.id === fork.source)?.scheduling);
   // While Rust finishes creating a new session (before its first message is logged), keep its optimistic title, timestamp and mark.
   const named = rows.some((row) => (!row.title && titles.has(row.id)) || pending.has(row.id))
     ? rows.map((row) => {
@@ -448,7 +450,7 @@ export function useStartingRows(open: string | null): Row[] | undefined {
         const title = row.title || entry?.title || titles.get(row.id) || row.title;
         if (!entry || begun(row, Boolean(entry.fork))) return title === row.title ? row : { ...row, title };
         const at = Math.max(row.sent, entry.sent ?? 0) || loaded;
-        return { ...row, title, sent: at, updated: Math.max(row.updated, at), mark: entry.error ? ("amber" as const) : (row.mark ?? ("working" as const)) };
+        return { ...row, title, scheduling: row.scheduling || setsUp(entry), sent: at, updated: Math.max(row.updated, at), mark: entry.error ? ("amber" as const) : (row.mark ?? ("working" as const)) };
       })
     : rows;
   const mine = [...pending.values()].filter((entry) => !rows.some((row) => row.id === entry.id));
@@ -456,7 +458,7 @@ export function useStartingRows(open: string | null): Row[] | undefined {
   return [
     ...named,
     ...mine.map(({ id, project, model, title, sent, error, outcome, fork, args }) => ({
-      id, title, space: flagOf(args, "--space") ?? undefined, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
+      id, title, scheduling: setsUp({ args, fork }), space: flagOf(args, "--space") ?? undefined, state: error || outcome === "logged" ? "undelivered" : "starting", reason: null,
       mark: error ? ("amber" as const) : ("working" as const), resets: null, sent: sent ?? loaded, finished: 0,
       project, backend: model?.provider ?? "", updated: sent ?? loaded, items: 0, error: error ?? null, forkOf: fork?.source ?? null,
     })),

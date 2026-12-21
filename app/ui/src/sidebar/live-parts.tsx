@@ -110,9 +110,9 @@ export function QuietLine({ id, depth, title, onClick, children }: { id: string;
   );
 }
 
-/** On a schedule, a run of it waits for you: the sidebar's raised hand. */
-export const WaitsMark = () => (
-  <span role="img" aria-label={SCHEDULE_WORDS.waits} title={SCHEDULE_WORDS.waits} className="flex shrink-0">
+/** On a schedule, a run of it waits for you, or the chat setting one up (`label`): the sidebar's raised hand. */
+export const WaitsMark = ({ label = SCHEDULE_WORDS.waits }: { label?: string }) => (
+  <span role="img" aria-label={label} title={label} className="flex shrink-0">
     <HandRaised className="size-icon-md text-group-yellow" />
   </span>
 );

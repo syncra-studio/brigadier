@@ -70,6 +70,13 @@ export const SCHEDULE_WORDS = {
   /** The raised hand on a schedule. */
   waits: "A run is waiting for you",
   waiting: "Waiting for you",
+  /** The chats that set a schedule up, first on the page till it's saved. */
+  settingUp: "Setting up",
+  setupLine: "Setting up a schedule. This chat stays in Scheduled until you save it.",
+  setupWorking: "Working",
+  notSaved: "Not saved yet",
+  continue: "Continue",
+  open: "Open Scheduled",
   save: "Save",
   view: "View",
   /** New schedule's tab, over its composer. */

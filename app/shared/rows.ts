@@ -76,6 +76,8 @@ export type Row = {
   noteChat?: boolean;
   /** The schedule whose run it is, by id; null for any other chat, a deleted schedule's runs too. */
   schedule?: string | null;
+  /** It sets a schedule up, till that's saved: listed on the Scheduled page, under Setting up. */
+  scheduling?: boolean;
   /** The session it was forked from, which its row sits under [D48]. */
   forkOf?: string | null;
   /** Where it works: its worktree, else its project's folder; null for a chat with no folder [D348, D2022]. */
@@ -367,9 +369,10 @@ export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.
 /**
  * Whether a chat is listed in the Inbox, or in its space. A schedule's run is its schedule's, not one of the chats: only
  * a pinned one is in both, one that needs you in the Inbox, and one in a folder or, of a project, waiting in its space.
+ * One that sets a schedule up is on the Scheduled page alone, unless pinned.
  */
-export const listedIn = (at: "inbox" | "space", row: Pick<Row, "schedule" | "pinned" | "mark" | "project" | "within">, within = row.within): boolean =>
-  !row.schedule || Boolean(row.pinned) || (at === "inbox" ? needsYou(row) : Boolean(within) || (row.project !== null && row.mark === "needs"));
+export const listedIn = (at: "inbox" | "space", row: Pick<Row, "schedule" | "scheduling" | "pinned" | "mark" | "project" | "within">, within = row.within): boolean =>
+  Boolean(row.pinned) || (!row.scheduling && (!row.schedule || (at === "inbox" ? needsYou(row) : Boolean(within) || (row.project !== null && row.mark === "needs"))));
 
 /** Whether a session (or its workers) has live background processes or monitorings. */
 export const hasBackground = (row: Pick<Row, "state" | "background" | "watches" | "workerBg">): boolean =>

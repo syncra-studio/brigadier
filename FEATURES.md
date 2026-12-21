@@ -292,8 +292,9 @@ away from what you're doing.
 - **Library › Scheduled** lists your schedules, with the one you pick beside them: its prompt, its form when you
   edit it, and its runs, with how each ended, what it said and how long it took. A run that needs you says so in the
   list and in the sidebar.
-- The chat you set a schedule up in sits in its space until you save the schedule. Then it moves to **Library ›
-  Scheduled** as the first run.
+- The chat you set a schedule up in is in **Library › Scheduled**, first in the list under Setting up, and never in a
+  space. Continue or delete it there; the sidebar's Scheduled button shows when it waits for you. Once you save the
+  schedule, it's the first run.
 - Times follow your computer's clock, right across clock changes.
 - A run that's still working when the next is due skips that one and says so.
 - Missed while Brigadier was closed or the computer slept, it runs once when it's back, and says why

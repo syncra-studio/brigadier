@@ -236,10 +236,10 @@ export function loadModels(run: Runner, id: string, on: { list: (groups: ModelGr
 
 /**
  * A project's newest chat of the user's own (or Chats' when null, any project's when omitted): never a worker, a note's
- * chat, a schedule's run or one archived. What a new chat started on before Rust kept its pick [D129].
+ * chat, a schedule's run or setup, or one archived. What a new chat started on before Rust kept its pick [D129].
  */
-export const latestOf = <T extends Pick<Row, "project" | "sent"> & Partial<Pick<Row, "worker" | "noteChat" | "schedule" | "archived">>>(rows: readonly T[], project?: string | null): T | undefined => {
-  const own = rows.filter((row) => !row.worker && !row.noteChat && !row.schedule && !row.archived);
+export const latestOf = <T extends Pick<Row, "project" | "sent"> & Partial<Pick<Row, "worker" | "noteChat" | "schedule" | "scheduling" | "archived">>>(rows: readonly T[], project?: string | null): T | undefined => {
+  const own = rows.filter((row) => !row.worker && !row.noteChat && !row.schedule && !row.scheduling && !row.archived);
   const match = own.filter((row) => (project === undefined ? row.project : (row.project ?? null) === project));
   return [...match].sort((a, b) => b.sent - a.sent)[0];
 };

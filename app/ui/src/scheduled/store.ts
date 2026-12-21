@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { Schedule, Schedules, When } from "../../../shared/schedules";
+import { closed } from "../../../shared/session/actions";
 import { ask, type Row, useDaemonStatus, useRows } from "../daemon";
 import { useRowsWord } from "../daemon-hooks";
 import { failure } from "../session/composer";
@@ -95,10 +96,10 @@ export function useScheduledFromRust(): void {
 /** A schedule's run started this session. */
 export const useScheduledRun = (session: string): boolean => useSyncExternalStore(subscribe, () => runs.has(session));
 
-/** The schedules' runs waiting for you. */
+/** The schedules' runs waiting for you, and the chats setting one up that do. */
 export function useWaitingRuns(): Row[] {
   const { schedules } = useScheduled();
-  return useRows()?.filter((row) => row.mark === "needs" && !row.archived && schedules?.some((each) => each.id === row.schedule)) ?? [];
+  return useRows()?.filter((row) => row.mark === "needs" && !closed(row) && (row.scheduling || schedules?.some((each) => each.id === row.schedule))) ?? [];
 }
 
 const swap = (id: string, change: (each: Schedule) => Schedule) => (now: Schedule[]) => now.map((each) => (each.id === id ? change(each) : each));
