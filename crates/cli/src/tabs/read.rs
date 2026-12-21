@@ -134,11 +134,11 @@ pub(crate) fn mockup_open(data: &Path, owner: &str, mid: &str) -> bool {
     })
 }
 
-/// A browser tab's saved pin; the registry decides whether it is still live.
+/// A browser or New tab's saved pin; the registry decides whether it is still live.
 pub(crate) fn profile(data: &Path, session: &str, tab: &str) -> Option<String> {
     read(data, session)
         .tabs
         .into_iter()
-        .find(|t| t.id == tab && t.kind == "browser")?
+        .find(|t| t.id == tab && matches!(t.kind.as_str(), "browser" | super::NEW))?
         .profile
 }

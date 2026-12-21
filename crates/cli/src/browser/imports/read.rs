@@ -149,6 +149,8 @@ pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<
         "type": "ready",
         "cookies": cookies,
         "skippedBound": skipped_bound,
+        "unreadableCookies": read.unreadable,
+        "walled": secrets::walled(),
         "record": record,
     }))
 }
