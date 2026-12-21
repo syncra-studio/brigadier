@@ -6,15 +6,17 @@ use super::{Shared, State, say};
 use serde_json::{Value, json};
 
 /// A command it sent to the background by its shell id, from call `call`: the list with it, once;
-/// its end at once where it exited first.
-pub(super) fn shell(st: &mut State, id: Option<&str>, call: &str) {
-    let Some(id) = id else { return };
+/// its end at once where it exited first, and then true.
+pub(super) fn shell(st: &mut State, id: Option<&str>, call: &str) -> bool {
+    let Some(id) = id else { return false };
     if let Some(v) = st.exited.get(id).cloned() {
-        return ended(st, id, call, &v);
+        ended(st, id, call, &v);
+        return true;
     }
     if st.shells.insert(id.into(), call.into()).is_none() {
         pending(st);
     }
+    false
 }
 
 /// A background command's end (`shell.exited`), which its session wakes on: the list without it

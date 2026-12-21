@@ -443,7 +443,10 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                         .get(&key)
                         .is_some_and(|t| t["input"]["background"] == true);
                     let id = d["metadata"]["shellID"].as_str().filter(|_| background);
-                    steps::shell(&mut st, id, &key);
+                    // Already exited: its end is said, so this would only undo it.
+                    if steps::shell(&mut st, id, &key) {
+                        return;
+                    }
                     String::new()
                 }
                 "session.text.ended" | "session.reasoning.ended" => {
