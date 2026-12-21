@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { Entry, Routing } from "../../../shared/routing";
+import { type Entry, REVIEW_ID, type Routing } from "../../../shared/routing";
 import { Button } from "../components/button";
 import { type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { StateDot } from "../components/state-dot";
@@ -30,6 +30,8 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
     const row = rowOf(job);
     if (!row || row.shown.yours) continue;
     const gone = isGone(groups, table.rules, from);
+    // Review may run another than its first, never one of the coder's company: only a move that shows is told.
+    if (!gone && job === REVIEW_ID && row.shown.now && keyOf(row.shown.now) !== keyOf(to)) continue;
     const points = (entry: Entry) => row.shown.states[keyOf(entry)]?.points;
     const [old, now] = [points(from), points(to)];
     tell(gone ? from : to, gone ? "gone" : old != null && now != null && now <= old ? "moved" : "ahead", { row, from, entry: to });
@@ -57,7 +59,7 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
             </p>
             {items.map(({ row, from, entry }) =>
               from ? (
-                <Line key={row.job.id} text={gone ? `${row.job.name} switched to ${nameOf(groups, entry)}.` : `${row.job.name} switched to it from ${nameOf(groups, from)}.`}>
+                <Line key={row.job.id} text={gone ? `${row.job.name} switched to ${nameOf(groups, row.shown.now ?? entry)}.` : `${row.job.name} switched to it from ${nameOf(groups, from)}.`}>
                   {!gone && (
                     <Button variant="soft" size="xs" aria-label={`Switch ${row.job.name} back`} onClick={() => does.back(row, from)}>
                       Switch back

@@ -156,7 +156,12 @@ fn act(data: &Path, me: &str, a: &Args, rows: &[Value]) -> Result<Value, Value> 
             format!("Made space {} ({id}).", str_of(&space, "name"))
         }
         (INBOX, Some(on @ ("on" | "off"))) => {
-            call(&["space", "edit", INBOX, &json!({"off": on == "off"}).to_string()]);
+            call(&[
+                "space",
+                "edit",
+                INBOX,
+                &json!({"off": on == "off"}).to_string(),
+            ]);
             format!("Turned All spaces {on}.")
         }
         (INBOX, _) => return Err(refuse("`brigadier spaces all on|off`.")),

@@ -104,10 +104,12 @@ export function outOf(rows: Row[], groups: ModelGroup[]): string[] {
 const list = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 /** Why a model does these jobs, in a few words; without votes on it, none are claimed. */
 export function because(rows: Row[], coder: string | null): string {
-  const voted = rows.filter(({ shown }) => shown.now && shown.states[keyOf(shown.now)]?.points != null).map((row) => row.job);
+  const best = rows.filter(({ job, shown }) => !(job.kept && shown.now && job.entries[0] && keyOf(shown.now) === keyOf(job.entries[0])));
+  if (!best.length) return "You switched back to it";
+  const voted = best.filter(({ shown }) => shown.now && shown.states[keyOf(shown.now)]?.points != null).map((row) => row.job);
   const on = [...new Set(voted.flatMap((job) => (job.id !== REVIEW_ID && job.on) || []))];
   if (on.length) return `Best at ${list(on)}`;
-  const review = rows.some((row) => row.job.id === REVIEW_ID);
+  const review = best.some((row) => row.job.id === REVIEW_ID);
   if (!voted.length) return review ? "From another company" : "No votes on it yet";
   if (review) return coder ? "Best from another company" : "Best second opinion";
   return voted.some((job) => job.id === "quick") ? "Best of the fast ones" : "Best overall";

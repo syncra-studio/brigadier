@@ -163,6 +163,11 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
         }
         if picks == "brigadier" || j["mode"] == "auto" {
             j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready).into();
+            // The user switched back to it over a better one, so nobody calls it the best.
+            let best = ranked(&rules, groups, &id, &[]);
+            j["kept"] = (best.first())
+                .is_some_and(|b| clear(&rules, groups, &id, &j["entries"][0], b))
+                .into();
             if rec["from"].is_object() && same(&rec["first"], &j["entries"][0]) {
                 moved.push(
                     json!({"job": id, "from": rec["from"], "to": rec["first"], "on": judged(&id)}),
@@ -411,6 +416,7 @@ pub(in crate::routing) fn keep(saved: &mut Value, now: &Settled) {
     }
     for j in jobs.iter_mut().filter_map(Value::as_object_mut) {
         j.remove("on");
+        j.remove("kept");
     }
     (saved["picks"], saved["jobs"]) = (now.picks.into(), jobs.into());
 }

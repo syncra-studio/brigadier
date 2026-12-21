@@ -247,7 +247,7 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
         groups={groups}
         does={{
           back: ({ job }, from) =>
-            void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, entries: first(from, each.entries) } : each)) }), {
+            void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, entries: first(from, each.entries), kept: true } : each)) }), {
               said: `${job.name} is back on ${nameOf(groups, from)}`,
               news: { job: job.id, answer: "back" },
             }),
