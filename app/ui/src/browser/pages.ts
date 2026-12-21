@@ -22,6 +22,8 @@ type BrowserPage = {
   url: string;
   title: string;
   loading: boolean;
+  /** Told to go to `url`, which it hasn't come to yet. */
+  asked?: boolean;
   ready?: boolean;
   /** True when the <webview> was unloaded in the background to free RAM while keeping tab state. */
   suspended?: boolean;
@@ -123,6 +125,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     url,
     title: page?.title ?? "",
     loading: true,
+    asked: true,
     blocked: null,
     ready: made.has(id),
     suspended: false,
@@ -143,6 +146,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
         update(id, {
           url: event.url,
           loading: event.loading,
+          ...(event.start ? {} : { asked: false }),
           // Only a load starting clears them: a navigation within it or the page keeps the errors it caught.
           ...(event.start ? { failed: null, error: null, crashed: false } : {}),
           // Another site's. A pushState looks like any other load here and nothing sends its icon again;
@@ -194,7 +198,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     if (focusOnOpen.delete(id)) focusPage(id);
     sweepIdlePages(true);
   } catch (error) {
-    update(id, { loading: false });
+    update(id, { loading: false, asked: false });
     throw error;
   }
 }

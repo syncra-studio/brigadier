@@ -16,6 +16,7 @@ let view: View = { show: "all", add: null };
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
+export const capsView = (): View => view;
 export const useCapsView = () => useSyncExternalStore(subscribe, () => view);
 export function setCapsView(change: Partial<View>): void {
   view = { ...view, ...change };
