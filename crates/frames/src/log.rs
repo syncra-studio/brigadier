@@ -31,6 +31,23 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// When the computer last woke from sleep (ms); 0 for never. A wait an agent is judged by counts
+/// from here at the earliest, as nothing ran while the computer slept.
+/// shortcut: macOS only, a wait elsewhere counts the sleep; read their wake time if that ever shows.
+pub fn woke_ms() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        let mut at: libc::timeval = unsafe { std::mem::zeroed() };
+        let mut size = std::mem::size_of_val(&at);
+        let name = c"kern.waketime".as_ptr();
+        let out = (&raw mut at).cast();
+        if unsafe { libc::sysctlbyname(name, out, &mut size, std::ptr::null_mut(), 0) } == 0 {
+            return at.tv_sec as u64 * 1000 + at.tv_usec as u64 / 1000;
+        }
+    }
+    0
+}
+
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub seq: u64,

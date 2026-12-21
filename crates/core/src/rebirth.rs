@@ -10,6 +10,7 @@ mod fit;
 
 use crate::fold::Fold;
 use crate::{Spec, adapters, as_run};
+use brigadier_frames::log::{now_ms, woke_ms};
 pub use fit::{ceiling, line, line_to, net, room_line, threshold, window};
 use fit::{lull_base, window_to};
 use serde_json::{Value, json};
@@ -74,7 +75,7 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     let (ms, floor) = (idle_renew_ms(), (line * 52 / 100).min(60_000));
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
-    let idle = brigadier_frames::log::now_ms().saturating_sub(last_ts);
+    let idle = now_ms().saturating_sub(last_ts);
     ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
@@ -120,7 +121,7 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
 /// A dead child with no open turn is no longer compacting.
 pub fn compacting(f: &Fold) -> bool {
     let dead = f.child.as_ref().is_some_and(|c| c.exited) && f.turn.is_none();
-    let asked = (f.cycle.asked).map(|t| brigadier_frames::log::now_ms().saturating_sub(t));
+    let asked = (f.cycle.asked).map(|t| now_ms().saturating_sub(t.max(woke_ms())));
     !dead && (f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS))
 }
 
@@ -227,7 +228,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         // (a question, an approval) and has no step of its own: it's stopped at once, as a
         // second line [§4].
         if t.origin == "summary" {
-            let ran = brigadier_frames::log::now_ms().saturating_sub(t.ts);
+            let ran = now_ms().saturating_sub(t.ts.max(woke_ms()));
             let tool = t.first_tool > 0 || t.asked_at > 0;
             let late = ran > crate::summary::LIMIT.as_millis() as u64 || tool;
             return late.then_some("late");
