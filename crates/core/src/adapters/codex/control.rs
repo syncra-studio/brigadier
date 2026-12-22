@@ -181,11 +181,11 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28] unless its page's
-/// switch is on, and each of `own` [D209]; its plugins' (`plugins.rs`) go by plugin. Its skills
-/// listed to it, Codex's bundled ones among them [D63].
-fn naked(config: &mut Value, own: &[Value]) {
-    config["features.apps"] = super::super::account_apps("codex").into();
+/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28] unless the user
+/// lets agents use their accounts' connectors, and each of `own` [D209]; its plugins'
+/// (`plugins.rs`) go by plugin. Its skills listed to it, Codex's bundled ones among them [D63].
+fn naked(config: &mut Value, own: &[Value], data: &Path) {
+    config["features.apps"] = super::super::account_connectors(data).into();
     for server in own
         .iter()
         .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
@@ -222,7 +222,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
         .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
         .cloned()
         .collect();
-    naked(&mut config, &own);
+    naked(&mut config, &own, &data);
     // One with no copy of Codex's own that stays on (its plugins' are off): Codex signs in to it
     // at its url, as before.
     let kept = |s: &&Value| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:"));

@@ -175,7 +175,6 @@ impl Adapter for Codex {
             sign_out: &["logout"],
             kinds: &["ChatGPT account", "API key"],
             trust: Some(trust::TRUST),
-            apps: Some("tools like Video Understanding from your ChatGPT account"),
         })
     }
 

@@ -17,6 +17,16 @@ pub enum Hold {
     Unknown(String),
 }
 
+/// The connectors an account of a CLI holds by itself.
+#[derive(Clone, Default)]
+pub struct Connectors {
+    pub names: Vec<String>,
+    /// Why some may be missing and what to do, one line for the agent that asked.
+    pub note: Option<String>,
+    /// Not read yet, or its last read failed: `names` may be old or empty.
+    pub unread: bool,
+}
+
 /// How its CLI signs in to a server [D72].
 pub enum SignIn {
     /// Its CLI with these arguments, run in a terminal: it opens the browser and waits there.
@@ -64,7 +74,7 @@ pub trait Reach: Sync {
         Err("It has no direct call.".into())
     }
     /// The account's connectors its CLI holds by itself, by name [D60].
-    fn connectors(&self, _spec: Option<&Spec>) -> Vec<String> {
-        vec![]
+    fn connectors(&self, _spec: Option<&Spec>) -> Connectors {
+        Connectors::default()
     }
 }

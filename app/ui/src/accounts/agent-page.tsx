@@ -6,18 +6,17 @@ import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { ErrorLine } from "../components/error-line";
 import { SettingsCard } from "../components/settings-card";
-import { SettingsRow } from "../components/settings-row";
 import { showToast } from "../components/toast";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { ChevronRight, Spinner } from "../icons";
 import { runFailure, stateOf, type useAgentSetup } from "../onboarding/agents";
-import { type Agent, changeAgentPath, setApps, setEnabled, setModelOn } from "../onboarding/api";
+import { type Agent, changeAgentPath, setEnabled, setModelOn } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AccountRows } from "./account-rows";
 import { type Account, type SwitchAgent, refreshProviders } from "./api";
 import { AgentMark, CheckAgainButton, PlanChip, ROW_LINE, ROW_TITLE, SetupLine, standing, versionText } from "./parts";
-import { type AtLimit, accountAppsRow, activePlan, DEFAULT } from "../../../shared/accounts";
+import { type AtLimit, activePlan, DEFAULT } from "../../../shared/accounts";
 
 /**
  * An agent's page under Providers, the old app's [D2053]: Providers to go back, its mark, name and how it stands,
@@ -51,8 +50,6 @@ export function AgentPage({
   const on = agent.enabled !== false;
   const key = `check:${agent.name}`;
   const enabledKey = `${agent.name}:enabled`;
-  const appsKey = `${agent.name}:apps`;
-  const apps = agent.apps && accountAppsRow(agent, agent.apps.adds);
   const accountsAside = accounts?.accounts ? DEFAULT.aside : undefined;
   const checkAgain = async () => {
     setRechecking(true);
@@ -97,13 +94,6 @@ export function AgentPage({
             <AccountRows agent={agent} accounts={accounts} atLimit={atLimit} online={online} setup={setup} onRemove={(account) => accounts && onRemove(accounts, account)} />
           </SettingsCard>
           <ErrorLine error={failed[`${agent.name}:remove`]} className="px-1" />
-          {agent.apps && apps && (
-            <SettingsCard>
-              <SettingsRow {...apps} error={failed[appsKey]}>
-                <Switch checked={agent.apps.on} disabled={!online} aria-label={apps.label} onCheckedChange={(next) => void act(appsKey, () => setApps(agent.name, next))} />
-              </SettingsRow>
-            </SettingsCard>
-          )}
         </SettingsSection>
         <SettingsSection title="Installation" setting="Installation">
           <Installation agent={agent} online={online} setup={setup} failed={failed} act={act} />

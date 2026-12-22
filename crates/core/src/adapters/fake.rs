@@ -48,7 +48,6 @@ impl Adapter for Fake {
             sign_out: &["logout"],
             kinds: &["fake"],
             trust: None,
-            apps: None,
         })
     }
 

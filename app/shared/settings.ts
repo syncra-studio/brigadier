@@ -124,7 +124,7 @@ export const CONFIGURATION_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new chats may do without asking" },
   account_connectors: {
     label: "Connectors from your agent accounts",
-    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Off, they still have your servers in Plugins.",
+    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Off, they still have your servers in Plugins. In a Codex chat already running, Codex's own apps change the next time its agent starts.",
   },
   // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
   global_rules: {

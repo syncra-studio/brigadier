@@ -144,7 +144,6 @@ impl Adapter for Claude {
             sign_out: &["auth", "logout"],
             kinds: &["Claude account"],
             trust: Some(trust::TRUST),
-            apps: None,
         })
     }
 

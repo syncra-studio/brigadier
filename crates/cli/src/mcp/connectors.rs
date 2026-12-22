@@ -15,14 +15,17 @@ use std::time::{Duration, Instant};
 /// A login a chat could go on to: its agent and account ("" the computer's login) [D225].
 pub(super) type On<'a> = Option<(&'a str, &'a str)>;
 
-/// Settings › Permissions' switch for the connectors of the user's agent accounts, off by default.
-pub(crate) const SETTING: &str = "account_connectors";
+/// What an agent is told while the user keeps the connectors of their agent accounts off.
+const OFF: &str = "Connectors from the user's agent accounts are off. The user can turn them on in Settings › Permissions.";
 
-/// What an agent is told while that switch is off; None while it's on.
-pub(super) fn off(data: &Path) -> Option<&'static str> {
-    (crate::settings::get(data, SETTING) != "true").then_some(
-        "Connectors from the user's agent accounts are off. The user can turn them on in Settings › Permissions.",
-    )
+/// The connectors `listed` found, as servers.
+#[derive(Default)]
+pub(super) struct Listed {
+    pub servers: Vec<Value>,
+    /// Why some may be missing, a line each: off, still loading, signed out, a failed read.
+    pub notes: Vec<String>,
+    /// The agents whose connectors aren't known now, by name.
+    pub unread: Vec<&'static str>,
 }
 
 /// The most a direct call waits for its server's answer.
@@ -69,12 +72,21 @@ pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> Vec<core::
 /// The servers and connectors session `me` would reach on `agent`'s login `account` and not on its
 /// own (`gained`), and the reverse (`lost`), by name [D225].
 pub fn changes(data: &Path, me: &str, agent: &str, account: &str) -> Value {
-    let names = |on| -> std::collections::BTreeSet<String> {
-        (super::servers(data, me, on).0.iter())
+    let (now, _, here) = super::servers(data, me, None);
+    let (then, _, there) = super::servers(data, me, Some((agent, account)));
+    // Connectors not read on either login are no change to tell of.
+    let unread = [here.unread, there.unread].concat();
+    let names = |all: Vec<Value>| -> std::collections::BTreeSet<String> {
+        (all.iter())
+            .filter(|s| {
+                !unread
+                    .iter()
+                    .any(|a| s["account"] == true && s["via"] == *a)
+            })
             .filter_map(|s| s["name"].as_str().map(String::from))
             .collect()
     };
-    let (now, then) = (names(None), names(Some((agent, account))));
+    let (now, then) = (names(now), names(then));
     json!({"gained": then.difference(&now).collect::<Vec<_>>(), "lost": now.difference(&then).collect::<Vec<_>>()})
 }
 
@@ -88,15 +100,16 @@ pub(super) fn own(runs: &[core::Spec], a: &dyn Adapter, folder: &Path) -> Vec<Va
     }
 }
 
-/// The connectors each agent's CLI holds by itself on the account a call runs on, as servers; none,
-/// and no CLI asked, while the user keeps them off.
-pub(super) fn listed(data: &Path, me: &str, on: On) -> Vec<Value> {
-    if off(data).is_some() {
-        return vec![];
+/// The connectors each agent's CLI holds by itself on the account a call runs on; none, and no CLI
+/// asked, while the user keeps them off.
+pub(super) fn listed(data: &Path, me: &str, on: On) -> Listed {
+    let mut all = Listed::default();
+    if !adapters::account_connectors(data) {
+        all.notes.push(OFF.into());
+        return all;
     }
     let spec = core::load(data, me).ok();
     let runs = runs(data, spec.as_ref(), on);
-    let mut all = vec![];
     for a in reaching() {
         let run = runs.iter().skip(1).find(|r| r.backend == a.name());
         // Not a login Remove took, whose own config this reads with no account [#1056].
@@ -104,8 +117,13 @@ pub(super) fn listed(data: &Path, me: &str, on: On) -> Vec<Value> {
             continue;
         }
         let by = a.label();
-        for name in a.reach().map(|r| r.connectors(run)).unwrap_or_default() {
-            all.push(json!({"name": name, "agent": by, "via": a.name(), "command": format!("its connector, called through {by}"), "connector": true}));
+        let held = a.reach().map(|r| r.connectors(run)).unwrap_or_default();
+        for name in held.names {
+            all.servers.push(json!({"name": name, "agent": by, "via": a.name(), "command": format!("its connector, called through {by}"), "connector": true, "account": true}));
+        }
+        all.notes.extend(held.note);
+        if held.unread {
+            all.unread.push(a.name());
         }
     }
     all
@@ -128,7 +146,7 @@ pub fn run(
         ["call", s, tool, rest @ ..] if rest.len() <= 1 => (*s, Some(*tool), Some(rest.first())),
         _ => return None,
     };
-    let (all, cwd) = super::servers(data, me, None);
+    let (all, cwd, _) = super::servers(data, me, None);
     let server = super::named(&all, s).filter(|c| c["connector"] == true)?;
     let args = match rest {
         None => json!({}),
