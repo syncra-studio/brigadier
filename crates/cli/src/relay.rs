@@ -215,16 +215,21 @@ fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
             return crate::agent::refuse("Only a lead adds notes, and only when the user asks.");
         }
         return match &words[1..] {
-            [_, "--file", path] => crate::agent::refuse(&format!("Couldn't read note file {path:?}.")),
-            [title, body] => match note::add(data, me, title, body) {
-                Ok(mut r) if r["ok"] == true => {
-                    let (id, name) = (r["id"].as_str().unwrap_or(""), r["name"].as_str().unwrap_or(""));
-                    r["text"] = format!("Added note {id} \"{name}\".").into();
-                    r
+            [title, "--file", path] if !matches!(*title, "--file" | "-") => {
+                crate::agent::refuse(&format!("Couldn't read note file {path:?}."))
+            }
+            [_, "--stdin", err] => crate::agent::refuse(&format!("Couldn't read note text from stdin: {err}.")),
+            [title, body] if !matches!(*title, "--file" | "-") && *body != "--file" => {
+                match note::add(data, me, title, body) {
+                    Ok(mut r) if r["ok"] == true => {
+                        let (id, name) = (r["id"].as_str().unwrap_or(""), r["name"].as_str().unwrap_or(""));
+                        r["text"] = format!("Added note {id} \"{name}\".").into();
+                        r
+                    }
+                    Ok(r) => r,
+                    Err(e) => crate::agent::refuse(&e.to_string()),
                 }
-                Ok(r) => r,
-                Err(e) => crate::agent::refuse(&e.to_string()),
-            },
+            }
             _ => crate::agent::refuse(
                 "`brigadier notes add` takes a title and text (or `-` / `--file <path>`). `brigadier notes --help` shows how.",
             ),

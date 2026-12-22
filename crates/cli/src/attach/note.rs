@@ -118,21 +118,22 @@ pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
     if args.get(1).map(String::as_str) != Some("add") || args.iter().any(|a| a == "--help") {
         return args;
     }
-    if let Some(i) = args.iter().skip(3).position(|a| a == "--file").map(|p| p + 3)
-        && let Some(path) = args.get(i + 1).cloned()
-    {
-        if let Ok(file) = fs::File::open(&path) {
+    let pos: Vec<usize> = (2..args.len()).filter(|&i| args[i] != "--json").collect();
+    if pos.is_empty() || matches!(args[pos[0]].as_str(), "--file" | "-") {
+        return args;
+    }
+    if pos.len() == 3 && args[pos[1]] == "--file" {
+        if let Ok(file) = fs::File::open(&args[pos[2]]) {
             let mut raw = String::new();
             if file.take(MAX_BYTES + 1).read_to_string(&mut raw).is_ok() {
-                args.splice(i..i + 2, [raw]);
+                args[pos[1]] = raw;
+                args.remove(pos[2]);
             }
         }
         return args;
     }
-    let dash = args.iter().skip(3).position(|a| a == "-").map(|p| p + 3);
-    let words = args.iter().skip(2).filter(|a| *a != "--json").count();
-    let want_stdin = dash.is_some() || (words == 1 && !io::stdin().is_terminal());
-    if !want_stdin {
+    let dash = (pos.len() == 2 && args[pos[1]] == "-").then(|| pos[1]);
+    if dash.is_none() && !(pos.len() == 1 && !io::stdin().is_terminal()) {
         return args;
     }
     let (tx, rx) = std::sync::mpsc::channel();
@@ -141,10 +142,20 @@ pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
         let read = io::stdin().take(MAX_BYTES + 1).read_to_string(&mut text);
         let _ = tx.send(read.map(|_| text));
     });
-    if let Ok(Ok(text)) = rx.recv_timeout(std::time::Duration::from_secs(5)) {
-        match dash {
+    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(Ok(text)) => match dash {
             Some(i) => args[i] = text,
             None => args.push(text),
+        },
+        res => {
+            let err = match res {
+                Ok(Err(e)) => e.to_string(),
+                _ => "timed out".into(),
+            };
+            match dash {
+                Some(i) => { args.splice(i..=i, ["--stdin".into(), err]); }
+                None => args.extend(["--stdin".into(), err]),
+            }
         }
     }
     args
