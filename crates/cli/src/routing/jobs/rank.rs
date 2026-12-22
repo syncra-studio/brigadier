@@ -398,15 +398,21 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
     }
 
     static_entries.sort_by_key(|(rank, ai, _)| (*rank, *ai));
+    // A lone agent also lists its best of another company, so a review needn't be its author's model.
+    let second = match dynamic.as_slice() {
+        [c] if static_entries.is_empty() => (c.by_maker.iter())
+            .find(|(mk, ..)| Some(*mk) != c.maker)
+            .map(|(_, id, ..)| json!({"agent": c.agent, "model": id, "effort": null})),
+        _ => None,
+    };
     let mut entries: Vec<Value> = dynamic
         .into_iter()
         .map(|c| json!({"agent": c.agent, "model": c.model, "effort": null}))
+        .chain(second)
         .collect();
     for (_, _, e) in static_entries {
-        if !entries
-            .iter()
-            .any(|x| x["agent"] == e["agent"] && x["model"] == e["model"])
-        {
+        let same = |x: &Value| x["agent"] == e["agent"] && x["model"] == e["model"];
+        if !entries.iter().any(same) {
             entries.push(e);
         }
     }
