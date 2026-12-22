@@ -353,7 +353,9 @@ export function AgentCard({ agent, online, plain = false, starting, settingUp = 
   const setup = agent?.setup;
   const label = (plain ? agent?.plain_label : null) ?? agent?.label ?? "";
   const waiting = starting || settingUp || state === "running";
-  const problem = failed ?? (state === "error" ? agent?.error : null) ?? runFailure(setup, label);
+  // A sign-in that ended badly yet left the agent signed in is no problem: its test prompt says whether it works.
+  const signedInAnyway = state === "ready" && setup?.action === "sign-in";
+  const problem = failed ?? (state === "error" ? agent?.error : null) ?? (signedInAnyway ? null : runFailure(setup, label));
   const installing = (starting && state === "install") || setup?.action === "install" || (settingUp && state !== "signIn");
   const updating = setup?.action === "update";
   const connected = state === "ready" && !waiting && !problem;
