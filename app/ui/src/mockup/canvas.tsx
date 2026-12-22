@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Board, BoardFrame } from "../../../shared/mockup";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
+import { DrawBoundary } from "../components/thread/error-state";
 import { Expand, Minus, Plus } from "../icons";
 import { BoardSession, boardOf, canvasOf, pickEl, setView, useBoard, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import {
@@ -167,9 +168,11 @@ function ZoomPill() {
 // ---------- the tab ----------
 export function MockupsTab({ session, active }: { session: string; active: boolean }) {
   return (
-    <BoardSession.Provider value={session}>
-      <Canvas active={active} />
-    </BoardSession.Provider>
+    <DrawBoundary key={session} summary="This board couldn’t be shown" className="mx-auto min-h-0 w-full max-w-reading flex-1 px-6 pt-8">
+      <BoardSession.Provider value={session}>
+        <Canvas active={active} />
+      </BoardSession.Provider>
+    </DrawBoundary>
   );
 }
 
