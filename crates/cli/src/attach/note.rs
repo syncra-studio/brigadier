@@ -114,7 +114,7 @@ pub(crate) fn text_of(
 /// Resolves `-` (stdin), piped stdin, or `--file <path>` for `brigadier notes add` in the caller's
 /// shell before sending to the daemon, matching `a2ui::resolve_input`.
 pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
-    use std::io::{IsTerminal, Read};
+    use std::io::IsTerminal;
     if args.get(1).map(String::as_str) != Some("add") || args.iter().any(|a| a == "--help") {
         return args;
     }
@@ -123,12 +123,9 @@ pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
         return args;
     }
     if pos.len() == 3 && args[pos[1]] == "--file" {
-        if let Ok(file) = fs::File::open(&args[pos[2]]) {
-            let mut raw = String::new();
-            if file.take(MAX_BYTES + 1).read_to_string(&mut raw).is_ok() {
-                args[pos[1]] = raw;
-                args.remove(pos[2]);
-            }
+        if let Ok(raw) = fs::File::open(&args[pos[2]]).and_then(text_in) {
+            args[pos[1]] = raw;
+            args.remove(pos[2]);
         }
         return args;
     }
@@ -138,9 +135,7 @@ pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut text = String::new();
-        let read = io::stdin().take(MAX_BYTES + 1).read_to_string(&mut text);
-        let _ = tx.send(read.map(|_| text));
+        let _ = tx.send(text_in(io::stdin()));
     });
     match rx.recv_timeout(std::time::Duration::from_secs(5)) {
         Ok(Ok(text)) => match dash {
@@ -161,6 +156,18 @@ pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
         }
     }
     args
+}
+
+/// A note's text from `from`. One over the limit may end mid-character: it goes on as read, for
+/// `write` to say it's too long.
+fn text_in(from: impl io::Read) -> io::Result<String> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    from.take(MAX_BYTES + 1).read_to_end(&mut raw)?;
+    match raw.len() as u64 > MAX_BYTES {
+        true => Ok(String::from_utf8_lossy(&raw).into_owned()),
+        false => String::from_utf8(raw).map_err(io::Error::other),
+    }
 }
 
 /// Creates a new note in `me`'s project (or in none) through `write`, so locking, size limits and
