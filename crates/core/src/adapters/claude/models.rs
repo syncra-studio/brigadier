@@ -3,7 +3,9 @@
 //! folded into the model it runs, and older models of a family marked legacy; and its usage limits
 //! as it answers `get_usage` in the same run, the old app's way [D28].
 
-use super::super::{Check, Event, Limit, ModelInfo, Who, cli_home, iso_ms, mark_superseded, s};
+use super::super::{
+    Access, Check, Event, Limit, ModelInfo, Who, cli_home, is_free_plan, iso_ms, mark_superseded, s,
+};
 use super::commands;
 use crate::Spec;
 use serde_json::{Value, json};
@@ -18,6 +20,21 @@ use std::time::{Duration, Instant};
 /// Its models, usage and plan; none where its list can't be read.
 pub fn list(spec: &Spec, exe: &Path, cwd: &Path) -> Check {
     listed(spec, exe, cwd).unwrap_or_default()
+}
+
+/// How the user's sign-in pays for running a model, from Claude's status check.
+pub fn access(check: &Value, model: &Value) -> Access {
+    if model["local"] == true {
+        return Access::Local;
+    }
+    if matches!(s(check, &["how"]), "API key" | "cloud provider") {
+        return Access::PayPerUse;
+    }
+    match check["plan"].as_str().filter(|p| !p.is_empty()) {
+        Some(p) if is_free_plan(p) => Access::Free,
+        Some(_) => Access::Covered,
+        None => Access::Unknown,
+    }
 }
 
 /// Its own subagents can't run a model a rule bars: the allowlist, merged into the one `--settings`

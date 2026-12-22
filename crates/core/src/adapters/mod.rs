@@ -26,8 +26,8 @@ pub use files::{
     sha1, stopped, under, up_to_repo, uuid, uuid_of,
 };
 pub use model::{
-    Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, iso_ms, map_effort,
-    mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, is_free_plan,
+    iso_ms, map_effort, mark_superseded, sort_efforts,
 };
 pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
@@ -131,8 +131,12 @@ pub trait Adapter: Sync {
         self.name()
     }
     /// The short name a list of agents shows it by, as the old app's model picker did.
-    fn short_label(&self) -> &'static str {
-        self.label()
+    fn short_label(&self) -> &'static str { self.label() }
+    /// The agent tool name public coding benchmarks list this CLI under.
+    fn harness(&self) -> &'static str { self.label() }
+    /// How the user's sign-in pays for running `model`, from this adapter's check.
+    fn access(&self, _check: &Value, model: &Value) -> Access {
+        if model["local"] == true { Access::Local } else { Access::Unknown }
     }
     /// Its binary, and the folders under HOME its own installer puts it in.
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -443,13 +447,7 @@ pub trait Adapter: Sync {
 pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
 
 pub fn all() -> [&'static dyn Adapter; 5] {
-    [
-        &fake::Fake,
-        &claude::Claude,
-        &codex::Codex,
-        &opencode::OpenCode,
-        &antigravity::Antigravity,
-    ]
+    [&fake::Fake, &claude::Claude, &codex::Codex, &opencode::OpenCode, &antigravity::Antigravity]
 }
 
 /// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to

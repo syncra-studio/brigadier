@@ -2,7 +2,7 @@
 //! plus `agy usage --json` for account quota buckets.
 
 use super::super::{
-    Check, Limit, ModelInfo, Who, iso_ms, mark_superseded, s,
+    Access, Check, Limit, ModelInfo, Who, is_free_plan, iso_ms, mark_superseded, s,
     setup::{newer, run as bounded},
     version,
 };
@@ -59,6 +59,21 @@ pub fn cheap(models: &[ModelInfo]) -> Option<String> {
         .or_else(|| find("flash"))
         .or_else(|| find("carbon"))
         .or_else(|| models.first().map(|m| m.id.clone()))
+}
+
+/// How the user's sign-in pays for running a model, from Antigravity's status check.
+pub fn access(check: &Value, model: &Value) -> Access {
+    if model["local"] == true {
+        return Access::Local;
+    }
+    if s(check, &["how"]) == "API key" {
+        return Access::PayPerUse;
+    }
+    match check["plan"].as_str().filter(|p| !p.is_empty()) {
+        Some(p) if is_free_plan(p) => Access::Free,
+        Some(_) => Access::Covered,
+        None => Access::Unknown,
+    }
 }
 
 /// Probes `agy` version, sign-in state, entitled models/efforts, plan tier, and usage limits.

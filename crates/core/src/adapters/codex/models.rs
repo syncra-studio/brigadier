@@ -1,7 +1,9 @@
 //! Requests to a short-lived app-server, or a pooled one for deletes: Codex's own model list [D128, D129], `model/list` being its
 //! documented list, paged, with each model's efforts; and its thread delete [D35].
 
-use super::super::{Check, Failed, Limit, ModelInfo, Who, base_env, mark_superseded};
+use super::super::{
+    Access, Check, Failed, Limit, ModelInfo, Who, base_env, is_free_plan, mark_superseded, s,
+};
 use crate::Spec;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -405,6 +407,21 @@ fn info(m: &Value) -> ModelInfo {
             let at = at.map(|t| if t < 100_000_000_000 { t * 1000 } else { t });
             json!({"at": at, "to": u.get("model")})
         }),
+    }
+}
+
+/// How the user's sign-in pays for running a model, from Codex's status check.
+pub fn access(check: &Value, model: &Value) -> Access {
+    if model["local"] == true {
+        return Access::Local;
+    }
+    if s(check, &["how"]) == "API key" {
+        return Access::PayPerUse;
+    }
+    match check["plan"].as_str().filter(|p| !p.is_empty()) {
+        Some(p) if is_free_plan(p) => Access::Free,
+        Some(_) => Access::Covered,
+        None => Access::Unknown,
     }
 }
 

@@ -16,6 +16,14 @@ impl Adapter for Fake {
         "fake"
     }
 
+    fn access(&self, check: &Value, _model: &Value) -> super::Access {
+        match check["plan"].as_str().filter(|p| !p.is_empty()) {
+            Some(p) if super::is_free_plan(p) => super::Access::Free,
+            Some(_) => super::Access::Covered,
+            None => super::Access::Local,
+        }
+    }
+
     // Two models per job where it has them, so a drill shows the next entry and the ladder.
     fn seeds(&self) -> &'static [Seed] {
         &[

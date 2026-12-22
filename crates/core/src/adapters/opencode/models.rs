@@ -1,7 +1,7 @@
 //! Its models and what they need, as a server of its own lists them [D2098]: the server fills its
 //! catalogue after it starts, so it's asked until it holds what `models`, which waits, lists.
 
-use super::super::{ModelInfo, mark_superseded, uuid};
+use super::super::{Access, ModelInfo, mark_superseded, uuid};
 use super::{control, http, image};
 use brigadier_frames::base64;
 use serde_json::Value;
@@ -207,6 +207,38 @@ fn keep_keys(integrations: &Value) {
         if let Err(e) = crate::write_atomic(&path, text.as_bytes()) {
             eprintln!("OpenCode's key names weren't kept: {e}");
         }
+    }
+}
+
+/// How the user's sign-in pays for running a model in OpenCode: local servers and zero-cost
+/// models are known, saved third-party provider keys are paid per use, and OpenCode's own hosted
+/// catalogues stay unknown without proof of a subscription.
+pub(super) fn access(check: &Value, model: &Value) -> Access {
+    let id = super::s(model, &["id"]);
+    let provider = id.split_once('/').map_or("", |(p, _)| p);
+    if model["local"] == true || super::LOCAL.contains(&provider) {
+        return Access::Local;
+    }
+    if model["cost"].as_f64() == Some(0.0) {
+        return Access::Free;
+    }
+    if matches!(provider, "" | "opencode" | "opencode-go") {
+        return Access::Unknown;
+    }
+    let norm = |t: &str| -> String {
+        t.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    let want = norm(provider);
+    let saved = (check["logins"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .any(|l| norm(l) == want);
+    if saved || model["cost"].as_f64().is_some_and(|c| c > 0.0) {
+        Access::PayPerUse
+    } else {
+        Access::Unknown
     }
 }
 

@@ -37,6 +37,9 @@ impl Adapter for Codex {
     fn label(&self) -> &'static str {
         "Codex"
     }
+    fn access(&self, check: &Value, model: &Value) -> super::Access {
+        models::access(check, model)
+    }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
     fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
         let luna = |m: &&super::ModelInfo| super::family(&m.name).filter(|f| f.0 == "gptluna");

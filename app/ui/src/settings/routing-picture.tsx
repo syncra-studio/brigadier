@@ -99,18 +99,18 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
   const isReview = job.id === REVIEW_ID;
   // A review never goes to the company that wrote the code.
   const entries = shown.entries.filter((entry) => !isReview || entry.agent !== coder?.agent);
-  const voted = entries.some((entry) => shown.states[keyOf(entry)]?.points != null);
+  const scored = entries.some((entry) => shown.states[keyOf(entry)]?.points != null);
   const said = shown.stuck
     ? shown.stuck
     : isReview
       ? `Always another company than ${coder ? nameOf(groups, coder) : "the code"}'s, which writes your code.`
       : job.id === "quick"
         ? "Only the fast, low-cost models are compared."
-        : !voted
-          ? "Nobody has voted on these yet."
+        : !scored
+          ? "No benchmark scores for these yet."
           : job.on
-            ? `Points from people's votes on ${job.on}.`
-            : "Points from all of people's votes.";
+            ? `Ranked on benchmarks for ${job.on}.`
+            : "Ranked on overall benchmarks.";
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger

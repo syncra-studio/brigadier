@@ -116,20 +116,20 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Val
     };
     let listed = || check["models"].as_array().into_iter().flatten();
     let off: Vec<&Value> = listed().filter(hides).map(|m| &m["id"]).collect();
+    let adapter = adapters::get(s(check, &["name"]));
     let models: Vec<Value> = listed()
         .filter(|m| !hides(m))
         .map(|m| {
+            let access = adapter.map_or("unknown", |a| a.access(check, m).as_str());
             json!({"id": m["id"], "name": m.get("name").unwrap_or(&m["id"]), "local": m["local"],
                 "efforts": m.get("efforts").cloned().unwrap_or_else(|| json!([])),
                 "default_effort": m["default_effort"], "retiring": m["retiring"], "images": m["images"], "draws": m["draws"],
                 "fast": m["fast"], "cost": m["cost"], "auto": m["auto"], "legacy": m["legacy"] == true,
-                "default": m["default"] == true})
+                "default": m["default"] == true, "access": access})
         })
         .collect();
     let (levels, level) = levels(&check["name"], held, chosen);
-    json!({"provider": check["name"], "label": check["label"], "short": check["short"], "mark": check["mark"],
-        "unavailable": unavailable, "models": models, "hidden": off, "error": check["error"],
-        "levels": levels, "level": level, "held": held, "from": check["from"], "account": check["account"], "at": check["at"]})
+    json!({"provider": check["name"], "label": check["label"], "short": check["short"], "mark": check["mark"], "unavailable": unavailable, "models": models, "hidden": off, "error": check["error"], "levels": levels, "level": level, "held": held, "from": check["from"], "account": check["account"], "at": check["at"]})
 }
 
 fn active_agent<'a>(spec: &'a Spec, fold: &'a Fold) -> &'a str {
