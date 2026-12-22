@@ -401,7 +401,7 @@ impl Thread {
         if replaced && (t.origin == "user" || t.parts["brief"] == true) {
             self.add(json!({"kind": "line", "reason": "retried"}));
         }
-        // A worker's result sits above the block its work goes in. A tab handed back wakes its agent
+        // A worker's result is its block's first row. A tab handed back wakes its agent
         // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
             self.result_row(rest, &t.id, ts, t.ts);
