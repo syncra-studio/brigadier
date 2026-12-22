@@ -352,7 +352,9 @@ pub(super) fn restore(tree: &DesignerTree, from: &Path) -> Result<(), String> {
     }
     for rel in &remove {
         let dst = tree.wt.join(rel);
-        if no_symlink_between(&tree.wt, &dst) && dst.is_file() {
+        // One too big to be saved with a version stays: it could never come back.
+        let fits = fs::metadata(&dst).is_ok_and(|m| m.len() <= MAX_FILE_BYTES);
+        if fits && no_symlink_between(&tree.wt, &dst) && dst.is_file() {
             let _ = fs::remove_file(&dst);
             prune_empty_parents(&tree.wt, &dst);
         }
