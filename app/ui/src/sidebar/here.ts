@@ -28,7 +28,7 @@ let last = stored(LAST);
 /** The last of the user's own spaces this window showed: where new things go from All spaces, and what shows once it's removed. */
 export const lastSpace = () => last;
 export function keepLast(id: string): void {
-  if (id === last) return;
+  if (id === last || id === ALL_SPACES) return;
   last = id;
   keep(LAST, id);
 }

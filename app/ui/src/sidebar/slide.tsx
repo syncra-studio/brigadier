@@ -1,4 +1,4 @@
-import { type DragEvent as ReactDragEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
 import { NavRow } from "../components/nav";
@@ -9,17 +9,15 @@ import { FolderPlus, Plus } from "../icons";
 import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
-import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned, SECTIONS, spaceSlides, visible } from "../../../shared/sidebar";
+import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned, SECTIONS, visible } from "../../../shared/sidebar";
 import { ALL_SPACES } from "../../../shared/spaces";
-import { type DropZone, FOLDER_DRAG, heldProject, PROJECT_DRAG, useDragEnd, useDropZones } from "./drop";
+import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
 import { autoShown, ScheduledFolder, SessionPullsFolder } from "./live";
-import { Chevron, Groups, LaidGroup, NewChatRow } from "./groups";
-import { heldLabel } from "./held";
+import { Groups, LaidGroup, NewChatRow } from "./groups";
 import { ROW_DRAG } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
-import { SpaceMark } from "./space-mark";
 import { type Spaces, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
@@ -28,13 +26,11 @@ import type { SessionRow } from "./words";
  * kept) then its pinned chats, whole projects and folders; then the rest of its chats as its view has them: the Projects
  * view under its Projects header, its folders, Chats and each project a group; the Inbox view its folders, then by what
  * needs you, works and is quiet (Recents). Snoozed comes last, at the foot while the list is short. Each header folds
- * what's under it, per space. All spaces has the same, its Projects view under each space's own header (Part).
+ * what's under it, per space. All spaces has the same, of every space together.
  */
 
 export type Pinned = SharedPinned<SessionRow, Project>;
-/** `parts`: All spaces' Projects view, each space as its own lays it out. */
-export type Lay = SharedLay<SessionRow, Project> & { parts?: PartLaid[] };
-type PartLaid = { each: Space; laid: Lay };
+export type Lay = SharedLay<SessionRow, Project>;
 
 /** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, as Pinned draws them. */
 export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => {
@@ -43,19 +39,13 @@ export const lay = (each: Space, active: string | null, more: string[], seen: Sp
   return live.size > 0 ? { ...laid, order: [...live, ...laid.order.filter((row) => !live.has(row))] } : laid;
 };
 
-/** All spaces': its folders space by space, as its projects are in the Projects view, and the keyboard's order to match. */
+/** All spaces': its folders space by space, and the keyboard's order to match. */
 function layAll(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
   const laid = layOut(each, active, more, seen);
-  const { sections, groups, snoozed } = laid;
   const folders = seen.list.flatMap((space) => laid.folders.filter((entry) => entry.folder.space === space.id));
-  const parts =
-    each.space?.view === "projects"
-      ? spaceSlides(seen.list.map((space) => ({ ...space, view: "projects" as const })), each.rows, each.projects ?? [], seen).map((part) => ({ each: part, laid: layOut(part, active, more, seen) }))
-      : undefined;
-  const drawn = (of: Lay) => [...visible(of.folders, active), ...of.sections.flatMap(([, rows]) => rows), ...of.groups.flatMap((group) => group.shown)];
-  const below = new Set([...drawn(laid), ...snoozed]);
-  const order = [...laid.order.filter((row) => !below.has(row)), ...(parts ? parts.flatMap((part) => drawn(part.laid)) : drawn({ ...laid, folders })), ...snoozed];
-  return { sections, groups, snoozed, folders, pinned: laid.pinned, order, ...(parts && { parts }) };
+  const inFolders = visible(laid.folders, active);
+  const at = laid.order.indexOf(inFolders[0]!);
+  return { ...laid, folders, order: at < 0 ? laid.order : laid.order.toSpliced(at, inFolders.length, ...visible(folders, active)) };
 }
 
 /** Folders by the space they're in, one list each: a space's own is one, All spaces' one per space. */
@@ -63,7 +53,7 @@ const bySpace = (entries: FolderEntry[]) => [...Map.groupBy(entries, (entry) => 
 
 const folderList = (entries: FolderEntry[], level: Omit<LevelProps, "project" | "zone">) => entries.map((entry) => <FolderItem key={entry.folder.id} entry={entry} depth={0} {...level} />);
 
-export function Slide({ each, laid, here, slides, active, loading, row, zone, onNewSpace, onProject }: {
+export function Slide({ each, laid, here, slides, active, loading, row, zone, onNewSpace }: {
   each: Space;
   laid: Lay;
   /** The slide showing, whose lists take drops. */
@@ -74,10 +64,8 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone, on
   row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
   zone: DropZone;
   onNewSpace: () => void;
-  /** A project let go on a space's part of All spaces. */
-  onProject: (project: string, to: string) => void;
 }) {
-  const { pinned, sections, folders, groups, snoozed, parts } = laid;
+  const { pinned, sections, folders, groups, snoozed } = laid;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
   const only = slides.filter((slide) => slide.id !== ALL_SPACES).length === 1;
   const level = { space: each.id, active, row, drop };
@@ -102,7 +90,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone, on
             <NewChatRow space={each.id} />
             <SpacesHint only={only && each.id !== ALL_SPACES} name={nameOf(each)} />
             <PinnedPart here={here} pinned={pinned} live={folders.filter((entry) => entry.folder.live)} {...level} />
-            {projectsView && !parts && (
+            {projectsView && (
               <>
                 <SectionHead tall label="Projects" open={!projectsFolded} onFold={foldProjects} end={<AddProject space={each.id} />} />
                 {!projectsFolded && !each.projects?.length && (
@@ -113,9 +101,8 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone, on
                 )}
               </>
             )}
-            {parts?.map((part) => <Part key={part.each.id} {...part} here={here} active={active} row={row} onProject={onProject} />)}
-            {!parts && !restFolded && <FolderLists name="folders" entries={plain} level={level} />}
-            <Groups groups={restFolded || parts ? [] : groups} {...level} under={(project) => <AddStrip project={project} />}>
+            {!restFolded && <FolderLists name="folders" entries={plain} level={level} />}
+            <Groups groups={restFolded ? [] : groups} {...level} under={(project) => <AddStrip project={project} />}>
               {sections.map(([title, items]) => items.length > 0 && (
                 <section key={title}>
                   {title === SECTIONS.quiet ? <SectionHead label="Recents" open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
@@ -148,47 +135,6 @@ const FolderLists = ({ name, entries, level }: { name: string; entries: FolderEn
       {folderList(own, { ...level, space })}
     </ul>
   ));
-
-/** One space in All spaces' Projects view: its folders, Chats and projects under its quiet name, which folds them; a project let go on it moves there. */
-function Part({ each, laid, here, active, row, onProject }: PartLaid & { here: boolean; active: string | null; row: LevelProps["row"]; onProject: (project: string, to: string) => void }) {
-  const [folded, fold] = useFold(`all:${each.id}`);
-  const [over, setOver] = useState(false);
-  // Its own, so what's held lights and lands in this space's lists alone.
-  const zone = useDropZones(each.rows);
-  const level = { space: each.id, active, row, drop: ((...args) => (here ? zone(...args) : {})) as DropZone };
-  const plain = laid.folders.filter((entry) => !entry.folder.live);
-  const leave = () => (setOver(false), heldLabel.set(null));
-  return (
-    <section
-      className={cx("shrink-0 rounded-row transition-colors duration-150 *:[div.sidebar-drop]:pb-3", over && "bg-fill-subtle")}
-      onDragOver={(event: ReactDragEvent) => {
-        if (!event.dataTransfer.types.includes(PROJECT_DRAG) || !heldProject.id || heldProject.space === each.id) return;
-        event.preventDefault();
-        heldLabel.set(`Move ${heldProject.name} to ${nameOf(each)}`);
-        if (!over) window.brigadier?.haptic("generic");
-        setOver(true);
-      }}
-      onDragLeave={(event) => over && !event.currentTarget.contains(event.relatedTarget as Node) && leave()}
-      onDrop={(event) => {
-        if (!over) return;
-        leave();
-        const id = event.dataTransfer.getData(PROJECT_DRAG);
-        if (id) onProject(id, each.id);
-      }}
-    >
-      <div className="group/row flex h-8.5 items-end">
-        <button type="button" aria-expanded={!folded} onClick={fold} className="flex h-5.5 min-w-0 cursor-pointer items-center gap-1.5 rounded-row px-2 text-xs font-medium text-faint-foreground focus-visible:focus-ring">
-          <SpaceMark space={each.space!} size="size-3.5 text-badge" />
-          <span className="truncate">{nameOf(each)}</span>
-          <Chevron open={!folded} />
-        </button>
-      </div>
-      {!folded && laid.groups.length === 0 && plain.length === 0 && !each.projects?.length && <p className="px-2 py-1 text-xs text-quiet-foreground">No projects yet</p>}
-      {!folded && <FolderLists name="folders" entries={plain} level={level} />}
-      {!folded && <Groups groups={laid.groups} {...level} under={(project) => <AddStrip project={project} />} />}
-    </section>
-  );
-}
 
 /** Whether a chat, project or folder is held now, which the pinned take. */
 function useHolding() {

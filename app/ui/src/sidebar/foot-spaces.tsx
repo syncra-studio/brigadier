@@ -142,7 +142,7 @@ export function FootSpaces({ spaces, current, draft, active, onSpace, onChat, on
                 />
               }
             >
-              {each === all ? <SpacesIcon data-all /> : each.space && <SpaceMark space={each.space} size="size-3.5" />}
+              {each.space?.icon === "glyph:Spaces" ? <SpacesIcon data-all /> : each.space && <SpaceMark space={each.space} size="size-3.5" />}
               {needs && <span aria-hidden className="sidebar-space-needs" />}
               {works && (
                 <span aria-hidden className="sidebar-space-works">

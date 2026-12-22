@@ -307,6 +307,11 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
                 l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= end.at);
             let moves =
                 how == "limit" && !ended_stop && !l.ran["label"].is_null() && review::moves(&l);
+            // Stopped while it waited at its limit: the Stop is how it ended.
+            let (how, by) = match how == "limit" && ended_stop {
+                true => ("stopped", l.last["by"].as_str().map(Into::into)),
+                false => (how, by),
+            };
             if (l.paused && (how == "stopped" || own.is_none())) || moves {
                 break;
             }

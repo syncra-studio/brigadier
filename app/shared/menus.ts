@@ -16,7 +16,7 @@ export type Mention = {
   hint?: string;
 };
 
-/** A part of the `@` menu: its heading (none for ranked results), rows and a grey note under them. PROPOSED. */
+/** A part of the `@` menu: its heading, rows and a grey note under them. PROPOSED. */
 export type MentionGroup = { title: string | null; items: Mention[]; note?: string };
 
 /** A `/` command's kind, the order the menu lists them in. */
@@ -51,27 +51,36 @@ type Ranked = { id: string; label: string; kind: CommandKind; library?: boolean;
  * group apart [D6, D58]. */
 export const commandGroup = (command: { kind: CommandKind; library?: boolean }) => (command.kind === "skill" && !command.library ? "command" : command.kind);
 
-/** Commands matching `query`: a name typed whole first, then best first within each kind, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
 /** Each id once, its first: rows are keyed by id, and a key twice leaves stray rows behind. */
 export function uniqueById<T extends { id: string }>(list: readonly T[]): T[] {
   const seen = new Set<string>();
   return list.filter((each) => !seen.has(each.id) && !!seen.add(each.id));
 }
 
+/** Commands matching `query`: a name typed whole first, then best first within each kind, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
 export function commandMatches<T extends Ranked>(all: readonly T[], query: string): T[] {
   const commands = uniqueById(all);
   const order = { command: 0, tool: 1, skill: 2, mcp: 3, prompt: 4 };
   const group = (command: T) => (command.from ? `5 ${command.from}` : `${order[commandGroup(command)]}`);
-  const names = (command: T) => [command.label, command.id, ...(command.aliases ?? []).map((alias) => `/${alias}`)];
-  const rank = (command: T) => Math.min(...names(command).map((name) => fuzzyMatch(name, query)?.rank ?? 3));
+  // By its names without their `/`, so a name's start counts as one; never by its id, whose `command:` holds nearly any letter.
+  const bare = (name: string) => name.toLowerCase().replace(/^\//, "");
+  const want = bare(query);
+  const names = (command: T) => [command.label, ...(command.aliases ?? [])].map(bare);
+  // Its other names aren't on its row, so their start counts only while no row's own name holds the query: `/co` never lists `/usage` for its `/cost`.
+  const rank = (command: T) => {
+    const own = fuzzyMatch(bare(command.label), want)?.rank ?? 4;
+    if (own < 2) return own;
+    return names(command).some((name) => name.startsWith(want)) ? 2 : own + 1;
+  };
   // A name typed whole comes first, its group with it so no heading repeats: `/review` never picks `/ultrareview`.
-  const want = query.toLowerCase().replace(/^\/?/, "/");
-  const exact = (command: T) => (names(command).some((name) => name.toLowerCase().replace(/^\/?/, "/") === want) ? 0 : 1);
+  const exact = (command: T) => (names(command).includes(want) ? 0 : 1);
   const found = commands.filter((command) => exact(command) === 0).map(group);
   const first = (command: T) => (found.includes(group(command)) ? 0 : 1);
-  return commands
-    .map((command) => ({ command, rank: rank(command), exact: exact(command) }))
-    .filter(({ rank }) => rank < 3)
+  const ranked = commands.map((command) => ({ command, rank: rank(command), exact: exact(command) }));
+  // Letters only in order are no match while a name holds the query as typed, as in the `@` menu. A name typed whole always is.
+  const worst = Math.max(1, Math.min(3, ...ranked.map(({ rank }) => rank)));
+  return ranked
+    .filter(({ rank, exact }) => rank <= worst || exact === 0)
     .sort((a, b) => first(a.command) - first(b.command) || group(a.command).localeCompare(group(b.command)) || a.exact - b.exact || a.rank - b.rank)
     .map(({ command }) => command);
 }

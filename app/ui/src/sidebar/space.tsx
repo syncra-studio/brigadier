@@ -101,8 +101,8 @@ function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[
 
 /**
  * The top pill: the space showing, a click on its name opening its settings and another closing them; the arrows, the
- * spaces to jump to and its own actions; then Search. All spaces, with no settings page, opens the spaces from its name
- * too. A right-click anywhere on it is the space's menu.
+ * spaces to jump to and its own actions; then Search.
+ * A right-click anywhere on it is the space's menu.
  */
 export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; /** Whether its settings show. */ settings: boolean; onSpace: (id: string) => void; onNewSpace: () => void }) {
   const pill = useRef<HTMLDivElement>(null);
@@ -110,7 +110,6 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
   const only = spaces.length === 1;
   const look = current.space;
   const { all } = useSpaces();
-  const named = look && current.id !== ALL_SPACES;
   const name = (
     <>
       <span data-pill-mark className="flex shrink-0">
@@ -121,7 +120,7 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
   );
   return (
     <SpaceContextMenu space={look} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
-      {named && (
+      {look && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -147,15 +146,15 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
             <TooltipTrigger
               render={
                 <DropdownMenuTrigger
-                  aria-label={named ? "Switch space" : `${nameOf(current)}, switch space`}
+                  aria-label={look ? "Switch space" : `${nameOf(current)}, switch space`}
                   className={cx(
                     "group flex cursor-pointer items-center focus-visible:focus-ring",
-                    named ? "size-6 shrink-0 justify-center rounded-control hover:bg-fill-hover aria-expanded:bg-fill-hover" : "min-w-0 flex-1 gap-2 self-stretch text-start text-foreground",
+                    look ? "size-6 shrink-0 justify-center rounded-control hover:bg-fill-hover aria-expanded:bg-fill-hover" : "min-w-0 flex-1 gap-2 self-stretch text-start text-foreground",
                   )}
                 />
               }
             >
-              {!named && name}
+              {!look && name}
               <ChevronUpDown className="size-icon-sm shrink-0 text-faint-foreground group-hover:text-foreground group-aria-expanded:text-foreground" />
             </TooltipTrigger>
             <TooltipContent side="bottom">Switch space</TooltipContent>
