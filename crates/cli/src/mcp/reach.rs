@@ -74,11 +74,10 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
                 )
                 .env_clear()
                 .envs(brigadier_core::adapters::setup::system_env())
-                .envs([
-                    ("HOME", var("HOME")),
-                    ("USER", var("USER")),
-                    ("TMPDIR", var("TMPDIR")),
-                ])
+                .envs(
+                    (["HOME", "USER", "TMPDIR"].map(|k| (k, var(k))).into_iter())
+                        .filter(|(_, v)| !v.is_empty()),
+                )
                 .envs([
                     ("LANG", "en_US.UTF-8".to_string()),
                     ("PATH", login.path.clone()),

@@ -446,8 +446,7 @@ pub fn base_env(spec: &crate::Spec, exe: &Path, keys: &[String]) -> Vec<(String,
         ("TMPDIR".into(), var("TMPDIR")),
         ("PATH".into(), format!("{bin}{dir}{SEP}{}", login.path)),
     ];
-    // An empty HOME there is a home of "" to Node; Windows' own variables come instead.
-    #[cfg(windows)]
+    // One that isn't set stays unset: an empty HOME is a home of "" to Node, as an empty TMPDIR is to Codex.
     env.retain(|(_, v)| !v.is_empty());
     env.extend(system_env());
     // And a CLI's own home the user set (CODEX_HOME), as in their terminal; an account's replaces it.
