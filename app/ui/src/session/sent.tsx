@@ -6,6 +6,7 @@ import { type Draft, plainText } from "../components/composer/draft";
 import { showToast } from "../components/toast";
 import { SentAttachments } from "../components/composer/attachments";
 import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
+import { PendingHeader } from "../components/thread/work";
 import { threadSource, useRow, view } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { openAttachment } from "../shell/tab-store";
@@ -84,7 +85,13 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
           />
         );
       })}
-      {shown.at(-1)!.stuck === undefined && line && <div className="in-data-footer:-mt-5"><LiveLine line={line} turn={shown.at(-1)!.cid} /></div>}
+      {shown.at(-1)!.stuck === undefined && line && (
+        <div className="flex flex-col gap-3 in-data-footer:-mt-5">
+          {/* The worker panel has one header over it all. */}
+          {!hover && <PendingHeader cid={shown.at(-1)!.cid} />}
+          <LiveLine line={line} turn={shown.at(-1)!.cid} />
+        </div>
+      )}
     </div>
   );
 }
