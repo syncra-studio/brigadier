@@ -44,6 +44,9 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
         ("note" | "workers" | "subagents" | "schedule", Some(id)) => core::check_id(id).is_ok(),
+        // One Mockups tab per feature id; none keeps legacy single-tab boards opening.
+        ("mockups", Some(id)) => id.parse::<u32>().is_ok(),
+        ("mockups", None) => true,
         // A simulator's UDID or an emulator's AVD name; none, before D77, the session's own device.
         ("device", Some(id)) => {
             !id.is_empty() && id.len() <= 256 && !id.contains(|c: char| c.is_control() || c == '/')

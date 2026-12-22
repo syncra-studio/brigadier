@@ -71,7 +71,7 @@ pub(super) fn pick(
         state: "drawing".into(),
         level: f.level,
         round: f.round,
-        step: Some("Starting the build".into()),
+        step: None,
         at,
         ..Frame::default()
     });
@@ -132,8 +132,6 @@ pub(super) fn building(
                 .into(),
         );
     }
-    let spec = core::load(data, me).map_err(|e| e.to_string())?;
-    let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     let dir = core::session_dir(data, owner);
     let b = board::read(&dir).ok_or(cmd::NONE)?;
     let id = feature(data, me, &b)?;
@@ -165,24 +163,13 @@ pub(super) fn building(
             if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
                 return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
             }
-            // A builder held before its first turn is already on the board, its Built frame still at start.
             let first = b.agent(me).is_none()
-                || b.frame(&fid).is_some_and(|f| {
-                    f.url.is_empty() && f.step.as_deref() == Some("Starting the build")
-                });
+                || b.frame(&fid).is_some_and(|f| f.url.is_empty());
             if b.agent(me).is_none() {
-                b.add_agent(me, "builder", &fid, "Builder", &model);
+                b.add_agent(me, "builder", &fid, "Builder", "");
             }
             if let Some(a) = b.agent_mut(me) {
-                if a.model.is_empty() {
-                    a.model = model.clone();
-                }
-                let line = if url.is_some() {
-                    "Building"
-                } else {
-                    "Starting the build"
-                };
-                (a.state, a.line) = ("working".into(), line.into());
+                (a.state, a.line) = ("working".into(), "Building".into());
             }
             let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
             // Its builder back at work after it ended: building again.
@@ -190,9 +177,7 @@ pub(super) fn building(
                 f.state = "drawing".into();
             }
             if let Some(u) = url {
-                // What it shows until `built`: the app as it is, changing as it's built.
-                (f.url, f.at) = (u.into(), now_ms());
-                f.step = Some("Today's screen, changing as it's built".into());
+                (f.url, f.at, f.step) = (u.into(), now_ms(), None);
             }
             if let Some(png) = &shot {
                 f.shot = cmd::keep(&dir, owner, &fid, png)
@@ -317,8 +302,6 @@ pub(super) fn built(
     let png = screen(url, picked.w < 600.0).map_err(|e| {
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
-    let spec = core::load(data, me).map_err(|e| e.to_string())?;
-    let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     board::update_on(
         &dir,
         |b| b.id == id,
@@ -334,7 +317,7 @@ pub(super) fn built(
             (f.url, f.shot, f.state, f.step, f.at) =
                 (url.into(), Some(shot), "ready".into(), None, now_ms());
             if b.agent(me).is_none() {
-                b.add_agent(me, "builder", &fid, "Builder", &model);
+                b.add_agent(me, "builder", &fid, "Builder", "");
             }
             if let Some(a) = b.agent_mut(me) {
                 (a.state, a.line) = ("idle".into(), "Built".into());
@@ -344,4 +327,139 @@ pub(super) fn built(
         },
     )?;
     Ok("The build is on the board beside its mockup. End your turn by naming, in plain words, only what you left different from it on purpose.".into())
+}
+
+/// Whether builder worker `wid` already merged commits into its base branch.
+fn already_merged(data: &Path, wid: &str) -> bool {
+    let dir = core::session_dir(data, wid);
+    if crate::workers::link(data, wid).is_some_and(|l| l.last["merged"] == true) {
+        return true;
+    }
+    if crate::workers::read_json::<serde_json::Value>(&dir.join("merge.json"))
+        .is_some_and(|m| m["state"] == "merged")
+    {
+        return true;
+    }
+    let merged_rec = |rec: &Path| {
+        let Some(lands) = core::worktrees::lands(rec).ok().flatten() else {
+            return false;
+        };
+        let Some(branch) = lands.branch.as_deref() else {
+            return false;
+        };
+        let ahead = crate::workers::git(
+            &lands.repo.to_string_lossy(),
+            &[
+                "rev-list",
+                "--count",
+                &format!("{}..{branch}", lands.base_commit),
+            ],
+        )
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+        ahead > 0 && core::worktrees::merged(rec).unwrap_or(false)
+    };
+    merged_rec(&dir) || core::folder::claims(&dir).iter().any(|(_, r)| merged_rec(r))
+}
+
+/// Drops a stopped builder's unmerged worktree, branch and claimed repo copies.
+fn drop_unmerged(data: &Path, wid: &str) {
+    let wdir = core::session_dir(data, wid);
+    crate::preview::release_held(&wdir);
+    let _ = std::fs::remove_file(wdir.join("merge.json"));
+    for (_, rec) in core::folder::claims(&wdir) {
+        if let Ok(_lock) = core::worktrees::lock(&rec) {
+            if core::worktrees::delete(&rec, true).is_ok() {
+                let _ = std::fs::remove_file(rec.join(core::worktrees::RECORD));
+            }
+        }
+    }
+    if let Ok(_lock) = core::worktrees::lock(&wdir) {
+        if let Err(e) = core::worktrees::delete(&wdir, true) {
+            eprintln!("brigadierd: board stop drop worktree {wid}: {e}");
+        } else {
+            let _ = std::fs::remove_file(wdir.join(core::worktrees::RECORD));
+        }
+    }
+}
+
+/// Stops building `frame` (the picked direction or its Built frame): ends its builder, drops its
+/// unmerged work, clears the pick and removes the Built frame so the board is as before Build this.
+/// Refuses without undoing if the builder already merged.
+pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, String> {
+    let dir = core::session_dir(data, session);
+    let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
+    let fid = b.id;
+    let is_building = b.picked.as_deref() == Some(frame)
+        || b.frame(frame).is_some_and(|f| f.kind == "built");
+    if !is_building {
+        return Err("That frame isn't being built.".into());
+    }
+    let mut builders: Vec<String> = (b.agents.iter())
+        .filter(|a| a.role == "builder" && a.id != session)
+        .map(|a| a.id.clone())
+        .collect();
+    for r in crate::workers::records(data, session) {
+        if awaits(&b, &r.brief).is_some() && !builders.contains(&r.wid) {
+            builders.push(r.wid);
+        }
+    }
+    if builders.iter().any(|w| already_merged(data, w))
+        || (b.phase == "built" && builders.is_empty())
+    {
+        return Err(
+            "This build already merged, so stopping it won't undo those changes.".into(),
+        );
+    }
+    if !builders.is_empty() {
+        let mut args = vec!["workers".into(), session.into(), "stop".into()];
+        args.extend(builders.iter().cloned());
+        if let Err(e) = crate::workers::run(data, &args) {
+            eprintln!("brigadierd: board build stop: {e}");
+        }
+        for w in &builders {
+            let _ = crate::workers::write_ended(data, w, false);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while crate::workers::result_writing(w) && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        if builders.iter().any(|w| already_merged(data, w)) {
+            return Err(
+                "This build already merged before it stopped, so its changes weren't undone."
+                    .into(),
+            );
+        }
+        for w in &builders {
+            drop_unmerged(data, w);
+        }
+    }
+    let (board, _) = board::update(&dir, |b| {
+        let at = b.bring(|b| b.id == fid);
+        let old: Vec<Frame> = b
+            .frames
+            .iter()
+            .filter(|o| o.kind == "built")
+            .cloned()
+            .collect();
+        for o in &old {
+            b.pins.retain(|p| p.frame != o.id);
+            b.frames.retain(|f| f.id != o.id);
+            for f in b.frames.iter_mut().filter(|f| f.y == o.y && f.x > o.x) {
+                f.x -= o.w + GAP;
+            }
+        }
+        b.agents.retain(|a| a.role != "builder");
+        b.picked = None;
+        let drawing = b
+            .frames
+            .iter()
+            .any(|f| f.kind == "direction" && f.state == "drawing");
+        b.phase = if drawing { "designing" } else { "designed" }.into();
+        if let Some(i) = at {
+            b.swap(i);
+        }
+        Ok(())
+    })?;
+    Ok(board)
 }

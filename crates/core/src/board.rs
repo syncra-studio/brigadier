@@ -70,6 +70,12 @@ pub struct Frame {
     /// Its page's build or runtime error while it has one: the canvas shows its last good picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// How many finished versions are kept, from 1; absent = 1 of 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub versions: u32,
+    /// Which kept version is shown, from 1; absent = 1 of 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub version: u32,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -339,7 +345,11 @@ impl Board {
             model: model.into(),
             color,
             state: "working".into(),
-            line: "Starting".into(),
+            line: match role {
+                "builder" => "Building",
+                _ => "Drawing",
+            }
+            .into(),
         });
     }
 

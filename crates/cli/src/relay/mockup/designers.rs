@@ -56,11 +56,6 @@ pub(super) fn start(
             .unwrap_or("no reason given")
             .to_string());
     };
-    let model = reply["model"]
-        .as_str()
-        .or(reply["agent"].as_str())
-        .unwrap_or("")
-        .to_string();
     let dir = core::session_dir(data, owner);
     let name = f.name.clone();
     let held = held_at_start(data, owner, wid, &reply);
@@ -79,7 +74,7 @@ pub(super) fn start(
             if talk::live_on(b, frame).is_some() {
                 return Err("Another designer is already on this frame.".into());
             }
-            b.add_agent(wid, "designer", frame, &name, &model);
+            b.add_agent(wid, "designer", frame, &name, "");
             if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
                 (a.state, a.line) = ("waiting".into(), line);
             }
@@ -156,19 +151,26 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
 /// A frame whose designer didn't start says why; one no longer drawing or already owned stays so.
 pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
     let dir = core::session_dir(data, owner);
-    let _ = board::update_on(
+    let at = brigadier_frames::log::now_ms();
+    let failed = board::update_on(
         &dir,
         |b| b.has(frame),
         |b| {
+            let mut info = None;
+            let title = b.title.clone();
             if talk::live_on(b, frame).is_none()
                 && let Some(f) = b.frame_mut(frame).filter(|f| f.state == "drawing")
             {
-                (f.state, f.step) = ("failed".into(), Some(format!("Didn't start: {e}")));
+                (f.state, f.step, f.at) = ("failed".into(), Some(format!("Didn't start: {e}")), at);
+                info = Some((title, f.name.clone()));
             }
             super::designed(b);
-            Ok(())
+            Ok(info)
         },
     );
+    if let Ok((_, Some((title, name)))) = failed {
+        super::notify_failed(data, owner, &title, frame, &name, at, e);
+    }
 }
 
 /// The shared server didn't start: each direction still on its starter fails, saying why, and its
@@ -176,16 +178,20 @@ pub(super) fn unstarted(data: &Path, owner: &str, frame: &str, e: &str) {
 pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
     let dir = core::session_dir(data, owner);
     let why = format!("The page server didn't start: {e}");
+    let at = brigadier_frames::log::now_ms();
     let stopped = board::update(&dir, |b| {
         let mut stopped = Vec::new();
+        let mut notices = Vec::new();
         b.each(|b| {
             let mut failed = Vec::new();
+            let title = b.title.clone();
             for f in (b.frames.iter_mut())
                 .filter(|f| f.state == "drawing" && f.kind == "direction")
                 .filter(|f| f.url.starts_with("mockup://"))
             {
-                (f.state, f.step) = ("failed".into(), Some(why.clone()));
+                (f.state, f.step, f.at) = ("failed".into(), Some(why.clone()), at);
                 failed.push(f.id.clone());
+                notices.push((title.clone(), f.id.clone(), f.name.clone()));
             }
             let live: Vec<String> = (failed.iter())
                 .filter_map(|f| talk::live_on(b, f))
@@ -196,10 +202,13 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
             super::designed(b);
             stopped.extend(live);
         });
-        Ok(stopped)
+        Ok((stopped, notices))
     });
-    if let Ok((_, live)) = stopped {
+    if let Ok((_, (live, notices))) = stopped {
         super::stop::stop(data, owner, &live, Vec::new());
+        for (title, fid, name) in notices {
+            super::notify_failed(data, owner, &title, &fid, &name, at, &why);
+        }
     }
 }
 
@@ -232,26 +241,8 @@ pub(crate) fn held(data: &Path, wid: &str, resets: Option<u64>) {
     );
 }
 
-/// A board agent moved to another model, on a limit or the user's call: the model its board shows,
-/// as its start named it.
-pub(crate) fn moved(data: &Path, wid: &str, ran: &Value) {
-    let (Some(model), Some(l)) = (
-        ran["model"].as_str().or(ran["agent"].as_str()),
-        workers::link(data, wid),
-    ) else {
-        return;
-    };
-    let dir = core::session_dir(data, &l.parent);
-    let _ = board::update_on(
-        &dir,
-        |b| b.agent(wid).is_some(),
-        |b| {
-            let a = (b.agent_mut(wid)).filter(|a| a.model != model).ok_or("")?;
-            a.model = model.into();
-            Ok(())
-        },
-    );
-}
+/// Models are no longer shown on board cursors.
+pub(crate) fn moved(_data: &Path, _wid: &str, _ran: &Value) {}
 
 /// A board agent whose job was out of quota from the start: its waiting line, as one held mid-turn
 /// has, its reset from its record, set before `ours` returns.
@@ -271,19 +262,41 @@ pub(super) fn waits(resets: Option<u64>) -> String {
     }
 }
 
-/// A board agent's turn ended: its state and line, its frame's if it never finished, and, when it
-/// failed, its last words into the owner's chat.
+/// A board agent's turn ended: checks a finished designer's page if it didn't run `done`, updates
+/// its state and version, notifies the lead once in one line on ready or fail, and posts a quiet
+/// failure line into the thread.
 pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Option<&str>) {
     let dir = core::session_dir(data, parent);
-    if board::read(&dir).is_none_or(|b| b.having(wid).is_none()) {
+    let Some(b) = board::read_on(&dir, |b| b.agent(wid).is_some()) else {
         return;
+    };
+    // A designer that finished its turn without calling `done`: still verify it isn't broken/blank.
+    let auto = b
+        .agent(wid)
+        .filter(|a| a.role == "designer" && how == "finished")
+        .and_then(|a| b.frame(&a.frame))
+        .filter(|f| f.state == "drawing")
+        .cloned();
+    let checked = auto.as_ref().map(|f| {
+        if f.url.is_empty() {
+            return Err("no page was shown".to_string());
+        }
+        let (png, _) = super::gate::capture(&f.url, f.w < 600.0)?;
+        let (shot, _) = super::cmd::keep(&dir, parent, &f.id, &png)?;
+        let ver = super::kept::keep_page(&dir, f, Some(&png));
+        Ok((shot, ver))
+    });
+    let at = brigadier_frames::log::now_ms();
+    enum Note {
+        Ready(String, String, String, u32),
+        Failed(String, String, String, u64, String),
     }
     let told = board::update_on(
         &dir,
         |b| b.agent(wid).is_some(),
         |b| {
             let Some(a) = b.agent_mut(wid) else {
-                return Ok(None);
+                return Ok((None, None));
             };
             let (state, line) = match how {
                 "finished" => ("idle", None),
@@ -296,21 +309,36 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             if let Some(line) = line {
                 a.line = line.into();
             }
-            let (role, frame) = (a.role.clone(), a.frame.clone());
+            let (role, frame, title) = (a.role.clone(), a.frame.clone(), b.title.clone());
             let mut back = None;
+            let mut note = None;
             if role == "designer"
                 && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
             {
-                // Only `done` makes a new page ready, its page checked; a change to a whole one that
-                // ended without it leaves that page as it stands.
-                let whole = how == "finished" && f.of.is_some_and(|of| of >= 3 && f.drawn >= of);
-                if how == "stopped" && !whole {
+                let name = f.name.clone();
+                if how == "stopped" {
                     back = halt(f).then(|| frame.clone());
+                } else if let Some(Ok((shot, ver))) = &checked {
+                    f.drawn = f.drawn.max(1);
+                    (f.shot, f.step, f.error, f.good) = (Some(shot.clone()), None, None, true);
+                    if let Some(v) = *ver {
+                        (f.versions, f.version) = (v, v);
+                    }
+                    (f.state, f.at) = ("ready".into(), at);
+                    note = Some(Note::Ready(title, frame.clone(), name, f.versions));
                 } else {
-                    (f.state, f.step) = (if whole { "ready" } else { "failed" }.into(), None);
+                    let why = match &checked {
+                        Some(Err(e)) => e.clone(),
+                        _ => last.unwrap_or(how).to_string(),
+                    };
+                    (f.state, f.step, f.at) = (
+                        "failed".into(),
+                        checked.as_ref().and_then(|r| r.as_ref().err().cloned()),
+                        at,
+                    );
+                    note = Some(Note::Failed(title, frame.clone(), name, at, why));
                 }
             }
-            // Its page ready, its row says so, not the last thing it was told.
             if role == "designer"
                 && how == "finished"
                 && b.frame(&frame).is_some_and(|f| f.state == "ready")
@@ -318,7 +346,6 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             {
                 a.line = "Ready".into();
             }
-            // A builder that ended without `built`: its Built frame settles, for the user to act on.
             if role == "builder"
                 && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
             {
@@ -330,11 +357,21 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
                 (f.state, f.step) = (state.into(), None);
             }
             super::designed(b);
-            Ok(back)
+            Ok((back, note))
         },
     );
-    if let Ok((_, Some(frame))) = &told {
+    if let Ok((_, (Some(frame), _))) = &told {
         super::kept::put_back(data, parent, std::slice::from_ref(frame));
+    }
+    if let Ok((_, (_, Some(note)))) = &told {
+        match note {
+            Note::Ready(title, frame, name, ver) => {
+                super::notify_ready(data, parent, title, frame, name, *ver);
+            }
+            Note::Failed(title, frame, name, at, why) => {
+                super::notify_failed(data, parent, title, frame, name, *at, why);
+            }
+        }
     }
     if let (Ok((b, _)), Some(last)) = (told, last)
         && !matches!(how, "finished" | "stopped")

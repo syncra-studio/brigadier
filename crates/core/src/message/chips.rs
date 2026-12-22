@@ -16,7 +16,7 @@ pub(super) fn tool(id: &str) -> &'static str {
             "Use Brigadier's browser (`brigadier browser`) for this, and have your workers use it too."
         }
         "mockup" => {
-            "Before building, sketch 2-3 directions on a Mockups board (`brigadier help mockup`)."
+            "Before building, sketch a mockup on the Mockups board (`brigadier help mockup`)."
         }
         "image" => "Make or edit the images this needs with your image tool.",
         "research" => "Research this on the web, and give me your sources.",
@@ -31,28 +31,16 @@ pub fn element(part: &Value) -> String {
     format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
 }
 
-/// A message from the Mockups board: who on it already has one that names its elements
-/// (`board`: `[{"name", "frame"}]`), so the lead never sends it on, and a click's `brief`, which
-/// the agent reads and the thread never shows.
+/// A message from the Mockups board: when it points at elements, tell the lead how to pass a
+/// change on without redrawing for a question; plus a click's `brief`, hidden from the thread.
 pub(super) fn board(parts: &Value) -> Vec<String> {
+    let has_el = (parts["parts"].as_array().into_iter().flatten())
+        .any(|p| p["kind"] == "element");
+    let note = has_el.then(|| {
+        "[The user pointed at elements on the Mockups board, shown as [name `selector` in frame]. For a change, pass it on with `brigadier mockup tell <frame> \"<words>\"` naming those elements. For a question, answer it yourself without changing any drawing.]".into()
+    });
     let brief = parts["brief"].as_str().map(String::from);
-    told(&parts["board"]).into_iter().chain(brief).collect()
-}
-
-fn told(list: &Value) -> Option<String> {
-    let who: Vec<String> = (list.as_array()?.iter())
-        .map(|t| {
-            let of = |k: &str| t[k].as_str().unwrap_or("");
-            format!("{} ({})", of("name"), of("frame"))
-        })
-        .collect();
-    if who.is_empty() {
-        return Some("[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Nobody live draws that frame, so only you have this message.]".into());
-    }
-    Some(format!(
-        "[From the Mockups board's chat, where an element reads as [name `selector` in frame]. Brigadier already gave this message to {}, who change their page now: don't pass it on. Answer the user in a line, or answer their question.]",
-        who.join(" and ")
-    ))
+    note.into_iter().chain(brief).collect()
 }
 
 /// A chip from another agent's list (`run:<agent>:<name>`, "From <agent> · runs there"): what
