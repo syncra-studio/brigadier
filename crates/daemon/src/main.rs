@@ -223,6 +223,7 @@ fn main() -> io::Result<()> {
     brigadier_core::git::recover::sweep(&data);
     brigadier_core::worktrees::sweep(&data);
     brigadier::rewind::sweep(&data);
+    brigadier::queue::started(&data);
     brigadier::computer::started(&data);
     brigadier::sim::started(&data);
     brigadier::voice::started(&data);

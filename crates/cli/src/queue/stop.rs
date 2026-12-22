@@ -81,3 +81,16 @@ pub fn stopping(dir: &Path, on: bool) -> io::Result<()> {
         Ok(())
     })
 }
+
+/// The daemon's start: a Stop the last one was cut short in is over, so what's added from now on
+/// goes as usual; what waited then stays paused till Resume.
+pub fn started(data: &Path) {
+    for id in core::ids(data) {
+        let dir = core::session_dir(data, &id);
+        if super::read(&dir).is_ok_and(|q| q.stopping)
+            && let Err(e) = stopping(&dir, false)
+        {
+            eprintln!("brigadierd: queue {id}: {e}");
+        }
+    }
+}
