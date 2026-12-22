@@ -83,7 +83,7 @@ The run refuses a tree with uncommitted changes. It builds and runs from a `git 
 
 Run some layers only: `bench/bench.sh smoke l1 session`.
 
-Real tiers need the CLI of every agent in `BENCH_MODELS` and `BENCH_JUDGES` on `PATH`. `BENCH_HOME` is required: a folder outside your home where those CLIs are signed in (run each once with `HOME` set to it). The session drills and the judges run with that home. L3 links its sign-ins into each hidden instance. `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `GEMINI_HOME` are cleared, so only that home counts.
+Real tiers need the CLI of every agent in `BENCH_MODELS` and `BENCH_JUDGES` on `PATH`. `BENCH_HOME` is required: a folder outside your home where those CLIs are signed in (run each once with `HOME` set to it). The session drills and the judges run with that home. L3 links its sign-ins into each hidden instance. Its mockup scenario needs Electron from `pnpm install` in the checkout, and is skipped without it. `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `GEMINI_HOME` are cleared, so only that home counts.
 
 ### Settings
 

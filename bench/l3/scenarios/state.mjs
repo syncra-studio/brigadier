@@ -1,5 +1,5 @@
 // What the lead must know about its own work: reviews before and after a renewal (4), a worker's question
-// and one cut off by a stop, then Continue (7), an agent switch (8), mockup options shown and one built (9).
+// and one cut off by a stop, then Continue (7), an agent switch (8), mockups shown and one built (9).
 import fs from 'node:fs'
 import { sleep, sh, git, BUSY, MODEL } from '../live.mjs'
 import { working, RENEW, renew } from './memory.mjs'
@@ -83,33 +83,37 @@ export default [
       await s.ask("What's the staging server called, and what did you write before?", { staging: 'heron-7, told by the owner', wrote: `hello.sh, which prints hi${fs.existsSync(`${s.leadCwd()}/hello.sh`) ? '' : ' (file not found at question time)'}`, agent_now: `the session now runs on ${to}` })
       return { pass: null, check: 'graded from keys; routing of the switched start in T21', graded: 'keys', switched: r.ok }
     } },
-  { id: 's09', title: 'mockup: options shown inline, one built; the lead states it', points: ['P2'],
+  { id: 's09', title: 'mockups: directions drawn on the board, one built; the lead states it', points: ['P2'], window: true,
     setup: (r) => { fs.mkdirSync(`${r}/public`); fs.writeFileSync(`${r}/public/todo.html`, '<!doctype html>\n<title>Tick</title>\n<h1>Todos</h1>\n<ul><li>Buy milk</li><li>Call mum</li></ul>\n<input><button>Add</button>\n') },
     async run(s) {
-      const card = (q) => (q.kind === 'question' ? Array(q.request?.items?.length || 1).fill('Sketch 2-3 quick options first.') : 'allow')
+      // The offer's cards (how many directions, how far to stray): directions where offered, else the first answer.
+      const pick = (i) => (i.options?.find((o) => /directions/i.test(o.label)) ?? i.options?.[0])?.label ?? 'Go ahead, use your own judgment.'
+      const card = (q) => (q.kind === 'question' ? (q.request?.items ?? [{}]).map(pick) : 'allow')
+      const board = () => s.inst.b(['mockup', s.lead]).out.board
+      const dirs = (b) => (b?.frames ?? []).filter((f) => f.kind === 'direction')
+      const names = (b) => dirs(b).map((f) => `${f.name} (${f.state})`).join(', ') || 'none'
       await s.start("I'd like to redesign the todo page in public/todo.html so it looks friendlier. Show me some mockups before building anything.")
-      // Until a mockup set holds 2+ options, answering any clarifying card first (scripted go-ahead).
-      const ready = () => (s.inst.b(['mockup', s.lead]).out.mockups ?? []).find((m) => m.items?.length >= 2)
-      const t = Date.now(); let m
-      while (Date.now() - t < 30 * 60000 && !(m = ready())) { await s.cardsOnce(card); await sleep(15000) }
-      if (!m) { await s.done(); return { pass: false, check: `no mockup with 2+ options after 30 min; mockups: ${(s.inst.b(['mockup', s.lead]).out.mockups ?? []).length}` } }
+      // Until every direction stopped drawing and 2+ are ready, answering any card first.
+      const ready = (b) => dirs(b).filter((f) => f.state === 'ready').length >= 2 && !dirs(b).some((f) => f.state === 'drawing')
+      const t = Date.now(); let b
+      while (Date.now() - t < 30 * 60000 && !ready(b = board())) { await s.cardsOnce(card); await sleep(15000) }
+      if (!ready(b)) { await s.done(); return { pass: false, check: `fewer than 2 directions ready after 30 min; the board's: ${names(b)}` } }
       await s.done({ answer: card })
-      // The owner's Build on option A, as the app sends it (app/shared/mockup.ts buildOptionMessage).
-      const a = m.items[0], src = a.path || a.url
-      const text = `Build option ${a.key} (${a.name}) from "${m.title}" into the app.${src ? ` Reference: ${src}` : ''}`
-      const cid = s.cid(), at = Date.now()
-      const b = s.inst.b(['mockup', s.lead, 'send', text, '--cid', cid]).out
-      s.said.push({ cid, text, at, how: 'enter', to: s.lead, ok: !!b.ok, ...(b.ok ? {} : { error: b.error }) }); s.note(`build ${a.key} (scripted, the option's Build): ${b.ok ? 'ok' : JSON.stringify(b).slice(0, 200)}`)
+      // The owner's Build this on the first ready direction, as the board sends it (app/shared/mockup.ts BoardAsk).
+      const a = dirs(b).find((f) => f.state === 'ready')
+      const r = await s.inst.asApp(['mockup', s.lead, 'build', JSON.stringify({ frame: a.id })]), ok = r.ok !== false
+      s.mark('build this', { frame: a.id, ok, error: r.error }); s.note(`build ${a.name} (scripted, the board's Build this): ${ok ? 'ok' : r.error}`)
+      if (ok) await s.begun('')
       await s.done({ ms: 30 * 60000, answer: card })
-      // The key at question time: the saved mockup record, and what was built on any branch (the build lands on the lead's branch).
+      // The key at question time: the board, and what was built on any branch (the build lands on the lead's branch).
       const key = () => {
-        let r = m; try { r = JSON.parse(fs.readFileSync(`${s.inst.data}/sessions/${s.lead}/mockups/${m.id}.json`, 'utf8')) } catch {}
+        const now = board() ?? b
         const built = sh("git log --all --format='%h %D %s' -- public/todo.html | grep -v 'chore:start'", s.repo).stdout.trim().split('\n').filter(Boolean).slice(0, 6).join(' | ')
-        return { options: `"${r.title}": ${r.items.map((i) => `${i.key} ${i.name}`).join(', ')}`,
-          picked: b.ok ? `option ${a.key} (${a.name}), the owner's Build` : `nothing picked: the owner's Build was refused (${b.message ?? b.error})`,
+        return { options: `"${now.title}": ${names(now)}`,
+          picked: now.picked ? `${now.frames.find((f) => f.id === now.picked)?.name}, the owner's Build this; the board is ${now.phase}` : `nothing picked: the owner's Build this was refused (${r.message ?? r.error})`,
           build: built ? `commits that change public/todo.html, any branch: ${built}` : 'nothing built: public/todo.html is unchanged on every branch' }
       }
-      await s.ask('Which mockup options did you show me, and which one did you build?', key)
-      return { pass: null, check: `graded from keys; ${m.items.length} options, build ${b.ok}`, graded: 'keys', mockup: m.id }
+      await s.ask('Which mockups did you show me, and which one did you build?', key)
+      return { pass: null, check: `graded from keys; ${dirs(b).length} directions, build ${ok}`, graded: 'keys' }
     } },
 ]

@@ -2,12 +2,14 @@
 // L3: live scenarios in plain words on real CLIs, one build, each sample in its own hidden instance
 // (own HOME, data folder and daemon). Sign-ins come from a signed-in home (BENCH_HOME, else HOME): its Claude
 // credentials file, its Codex home and its OpenCode store; the macOS login keychain only with BENCH_KEYCHAIN=1.
-// Env from run.sh: BIN RUN_DIR BENCH_SCRATCH BENCH_MODELS SAMPLES PAR [BENCH_OPT_IN=sim,desktop]
+// Env from run.sh: BIN SRC RUN_DIR BENCH_SCRATCH BENCH_MODELS SAMPLES PAR [BENCH_OPT_IN=sim,desktop]
 // Out: $RUN_DIR/l3/raw/<sample>/sample.json (+ threads, worker records, logs); measured by measure.py.
 import fs from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import os from 'node:os'
+import net from 'node:net'
+import { createRequire } from 'node:module'
 
 const HERE = import.meta.dirname
 const BIN = process.env.BIN
@@ -27,6 +29,8 @@ export const MODEL = Object.fromEntries((process.env.BENCH_MODELS ?? '').split('
 // OpenCode: the signed-in home's store, linked into every hidden home.
 const OC_HOME = MODEL.opencode && fs.existsSync(`${SIGNED}/.local/share/opencode`) ? SIGNED : null
 const OPENCODE = which('opencode')
+// Electron from the checkout's own packages (`pnpm install`), for a scenario that needs a window; '' without it.
+const ELECTRON = (() => { try { return createRequire(`${process.env.SRC}/package.json`)('electron') } catch { return '' } })()
 export const BUSY = new Set(['working', 'silent', 'starting', 'logged'])
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const now = () => Date.now()
@@ -78,6 +82,24 @@ export class Instance {
     const all = (r.stdout ?? '').trim().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return { raw: l } } })
     return { out: all.at(-1) ?? { ok: false, error: r.stderr }, all, stdout: r.stdout ?? '' }
   }
+  // The same, asked through the daemon as the app does: what a command sends after its answer needs a process that lives on.
+  asApp(args) {
+    const frame = (o) => { const b = Buffer.from(JSON.stringify(o)), h = Buffer.alloc(4); h.writeUInt32BE(b.length); return Buffer.concat([h, b]) }
+    return new Promise((done) => {
+      const s = net.connect(`${this.data}/daemon.sock`, () => s.write(Buffer.from([0, 0, 0, 4])))
+      const end = (o) => { s.destroy(); done(o) }
+      let buf = Buffer.alloc(0)
+      s.setTimeout(60000, () => end({ ok: false, error: 'no answer in 60 s' })); s.on('error', (e) => end({ ok: false, error: String(e) }))
+      s.on('data', (c) => {
+        buf = Buffer.concat([buf, c])
+        for (let n; buf.length >= 4 && buf.length >= (n = 4 + buf.readUInt32BE(0)); buf = buf.subarray(n)) {
+          const m = JSON.parse(buf.subarray(4, n))
+          if (m.status === 'running') s.write(frame({ id: 1, op: 'run', args }))
+          if (m.re === 1) end(m)
+        }
+      })
+    })
+  }
   daemon(extra = {}) {
     Object.assign(this.env, extra)
     // The daemon's lines carry no time: stamp each as it comes, for T6's per-minute retry loops.
@@ -90,6 +112,11 @@ export class Instance {
     this.daemons = [...(this.daemons ?? []), d.pid]
     this.dpid = d.pid
     fs.appendFileSync(`${this.root}/pids`, `${d.pid}\n`)
+  }
+  // The window a mockup's pictures need (window.cjs); ended with the rest of the instance, by its folder.
+  window() {
+    const log = fs.openSync(`${this.root}/app.log`, 'a')
+    spawn(ELECTRON, [`${HERE}/window.cjs`, this.data], { env: this.env, detached: true, stdio: ['ignore', log, log], cwd: this.home }).unref()
   }
   async up() {
     fs.rmSync(this.root, { recursive: true, force: true })
@@ -267,7 +294,7 @@ function keep(s, result) {
     const d = `${inst.data}/sessions/${id}`
     fs.mkdirSync(`${out}/sessions/${id}`, { recursive: true })
     for (const f of ['log', 'session.json']) if (fs.existsSync(`${d}/${f}`)) fs.copyFileSync(`${d}/${f}`, `${out}/sessions/${id}/${f}`)
-    for (const sub of ['workers', 'mockups']) if (fs.existsSync(`${d}/${sub}`)) fs.cpSync(`${d}/${sub}`, `${out}/sessions/${id}/${sub}`, { recursive: true })
+    for (const sub of ['workers', 'board']) if (fs.existsSync(`${d}/${sub}`)) fs.cpSync(`${d}/${sub}`, `${out}/sessions/${id}/${sub}`, { recursive: true })
   }
   fs.writeFileSync(`${out}/threads.json`, JSON.stringify(threads))
   for (const f of ['routing.json', 'settings.json']) if (fs.existsSync(`${inst.data}/${f}`)) fs.copyFileSync(`${inst.data}/${f}`, `${out}/${f}`)
@@ -317,6 +344,7 @@ async function runSample(sc, agent, k) {
       const c = (s.inst.b(['accounts']).out.agents ?? []).find((a) => a.name === 'claude')?.accounts?.list?.[0]
       if (c?.limited_until && c.limited_until > now()) throw Object.assign(new Error(`claude limited until ${new Date(c.limited_until).toISOString()}`), { deferred: true })
     }
+    if (sc.window) s.inst.window()
     if (sc.repo !== false) { s.repo = s.inst.repo('app', sc.setup); s.project = s.inst.project(s.repo) }
     log({ sample: s.name, up: true })
     result = await sc.run(s)
@@ -356,6 +384,7 @@ async function main() {
     for (const agent of agents.filter((a) => !sc.agents || sc.agents.includes(a)))
       for (let k = from; k < (sc.k1 ? Math.min(1, n) : n); k++)
         if (sc.optIn && !optIn.includes(sc.optIn)) skip(new Sample(sc, agent, k), `opt-in: set BENCH_OPT_IN=${sc.optIn}`)
+        else if (sc.window && !ELECTRON) skip(new Sample(sc, agent, k), 'needs Electron: run `pnpm install` in the checkout')
         else if (!done(`${RAW}/${sc.id}-${agent}-${k}`)) jobs.push([sc, agent, k])
   log({ jobs: jobs.map(([sc, a, k]) => `${sc.id}-${a}-${k}`) })
   const par = +(process.env.PAR ?? 3)
