@@ -1502,7 +1502,7 @@ async function skeletonDrill() {
   Object.assign(r, {
     packets: files.length, bytes: packet.length, reply,
     kept_word_for_word: !!reply && packet.includes(`[Turn 1 | Assistant]\n${reply}\n`),
-    receipt: /\[Turn 2 \| Tools\]\n- shell big\.log \[ref: \S+\]\n/.test(packet),
+    receipt: /\[Turn 2 \| Tools\]\n- shell big\.log \(\d+ lines, \d+ chars\) \[ref: \S+\]\n/.test(packet),
     tool_output: /0{20,}\d/.test(packet),
     order: at.every((x, k) => x >= 0 && (k === 0 || x > at[k - 1])),
     ends_with_input: packet.trimEnd().endsWith('after ctx:5'),
@@ -3209,6 +3209,8 @@ async function a2uiDrill() {
     const withContext = context => ({ ...submitted, action: { ...submitted.action, context } })
     report.null_text_refused = (await action(withContext({ answer: null, day: 'wed' }), 'null-text'))?.ok === false
     report.invalid_choice_refused = (await action(withContext({ answer: 'Wednesday', day: 'fri' }), 'wrong-day'))?.ok === false
+    // The pretend agent quotes only a message's last line, so what reached it is read from its own record.
+    const heard = () => fs.readdirSync(`${DATA}/sessions/${id}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${id}/fake/${f}`, 'utf8')).join('\n')
     const sent = await action(submitted, 'a2ui-submit')
     const replay = await action(submitted, 'a2ui-submit')
     await asksIdle(id)
@@ -3216,7 +3218,7 @@ async function a2uiDrill() {
     const updated = history.find((row) => row.kind === 'a2ui')
     report.submitted_once = sent?.ok === true && replay?.dup === true
       && history.filter((row) => row.role === 'user' && row.cid === 'a2ui-submit').length === 1
-      && history.some((row) => row.role === 'assistant' && row.text?.includes('"answer":"Wednesday"'))
+      && heard().split('"answer":"Wednesday"').length === 2
     report.restored = updated?.id === original?.id
       && updated?.messages.some((message) => message.updateDataModel?.path === '/answer'
         && message.updateDataModel.value === 'Wednesday')
