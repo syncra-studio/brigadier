@@ -29,7 +29,7 @@ import { openChat } from "../sidebar/live-parts";
 import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
 import type { Schedule } from "../../../shared/schedules";
-import { atWords, flagValue, placeWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, whenWords } from "../../../shared/scheduled";
+import { atWords, didRun, flagValue, placeWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, whenWords } from "../../../shared/scheduled";
 import { editInPage, newSchedule, newScheduleFrom, openScheduled } from "./route";
 import { Runs } from "./runs";
 import { archiveSchedule, deleteSchedule, dismissFailed, editSchedule, rereadScheduled, runSchedule, setScheduleOn, useScheduled, useWaitingRuns } from "./store";
@@ -64,7 +64,10 @@ export function ScheduledPage({ active = true }: { active?: boolean }) {
         ))}
       </Group>
     );
-  const last = (each: Schedule) => (each.runs[0] ? `Ran ${new Date(each.runs[0].due).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : W.noRuns);
+  const last = (each: Schedule) => {
+    const ran = each.runs.find(didRun);
+    return ran ? `Ran ${new Date(ran.ran!).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : W.noRuns;
+  };
   return (
     <LibraryPage
       slot="scheduled-path"

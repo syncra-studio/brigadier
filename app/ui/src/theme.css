@@ -974,9 +974,10 @@
 
 /* A tab behind another, kept as it was but not drawn. Not visibility: a `transition-all` button inside would fade
    its inherited visibility, lingering over the tab in front and coming in late (shell/tab-views.tsx). Its own box
-   still paints, so it takes no background. */
+   still paints, so it takes no background or pointer events. */
 @utility undrawn {
   content-visibility: hidden;
+  pointer-events: none;
 }
 
 @utility user-message-cut {

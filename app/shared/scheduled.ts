@@ -241,6 +241,9 @@ export function readBack(when: When, ran = false, now = Date.now()): string {
   return first === null ? (when.kind === "weekly" && !when.days.length ? "Pick a day or more." : "Pick a time that's still to come.") : `${whenWords(when, now)}. ${ran ? "Next" : "First"} run ${atWords(first, now)}.`;
 }
 
+/** Whether a run actually ran (not skipped/missed, and not the setup chat adopted when saved). */
+export const didRun = (run: ScheduleRun) => run.ran !== undefined && !(!run.turn && run.how === "done" && Boolean(run.session));
+
 /** A run that started no chat, or started late, in plain words. */
 export function runWords(run: ScheduleRun): string | null {
   const late = run.ran ? clock(new Date(run.ran)) : null;
