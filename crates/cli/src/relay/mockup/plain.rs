@@ -5,17 +5,10 @@
 use super::live;
 use crate::sessions::servers;
 use brigadier_core as core;
-use brigadier_core::board::{self, Board, Server};
+use brigadier_core::board::Server;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-/// Preview names `wake` started on a lead session's folder, stopped when the board is done.
-static OWNED: Mutex<BTreeMap<PathBuf, BTreeSet<String>>> = Mutex::new(BTreeMap::new());
-/// Lead session folders already watched for board completion.
-static REAPING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 fn to_server(data: &Path, owner: &str, s: crate::preview::Served) -> Option<Server> {
     if s.session == owner && s.name == live::SERVER {
@@ -74,11 +67,8 @@ pub(super) fn start(data: &Path, owner: &str, frame: &str, s: &Server) -> Result
         return Err("The folder this page ran from is gone.".into());
     };
     core::worktree_setup::copied(&cwd, Duration::from_secs(120));
-    let (origin, used) = up_preview(&home, frame, &s.name, &s.command, &cwd)?;
-    if s.session == owner {
-        track_owned(&core::session_dir(data, owner), owner, &used);
-    }
-    Ok(origin)
+    // It ends with its session, as any preview does: stopping it sooner would delete its data.
+    up_preview(&home, frame, &s.name, &s.command, &cwd)
 }
 
 fn alt_name(frame: &str) -> String {
@@ -114,7 +104,7 @@ fn up_preview(
     name: &str,
     command: &str,
     cwd: &Path,
-) -> Result<(String, String), String> {
+) -> Result<String, String> {
     let login = core::adapters::setup::login().path;
     let mut used = name.to_string();
     let mut reply = run_preview(dir, &used, command, &login, cwd)?;
@@ -140,71 +130,5 @@ fn up_preview(
         url = v["url"].as_str().map(String::from);
     }
     let url = url.ok_or("This page's server didn't answer.")?;
-    let origin = servers::origin(&url).replacen("://0.0.0.0", "://localhost", 1);
-    Ok((origin, used))
-}
-
-/// Tracks a plain preview running on lead session `owner` so it stops once the board is done.
-pub(super) fn track_owned(dir: &Path, owner: &str, name: &str) {
-    OWNED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(dir.to_path_buf())
-        .or_default()
-        .insert(name.to_string());
-    if !REAPING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(dir.to_path_buf())
-    {
-        return;
-    }
-    let (dir, owner) = (dir.to_path_buf(), owner.to_string());
-    std::thread::spawn(move || {
-        let mut busy = Instant::now();
-        loop {
-            std::thread::sleep(Duration::from_secs(5));
-            let tracked = OWNED
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(&dir)
-                .is_some_and(|s| !s.is_empty());
-            let b = board::read(&dir);
-            if !tracked || b.is_none() {
-                REAPING.lock().unwrap_or_else(|e| e.into_inner()).remove(&dir);
-                if b.is_none() {
-                    OWNED.lock().unwrap_or_else(|e| e.into_inner()).remove(&dir);
-                }
-                return;
-            }
-            if b.as_ref().is_some_and(|b| !live::done(b)) {
-                busy = Instant::now();
-            }
-            if busy.elapsed() >= live::AWAKE && !live::woken(&owner) {
-                REAPING.lock().unwrap_or_else(|e| e.into_inner()).remove(&dir);
-                live::end(&dir);
-                return;
-            }
-        }
-    });
-}
-
-/// Stops any plain previews tracked for lead session `dir`.
-pub(super) fn end_owned(dir: &Path) {
-    let names = OWNED.lock().unwrap_or_else(|e| e.into_inner()).remove(dir);
-    for name in names.into_iter().flatten() {
-        let _ = crate::preview::hold_on(dir, &[name, "--stop".into()], None);
-    }
-}
-
-/// At daemon start, resumes cleanup tracking for any lead-owned plain preview still answering.
-pub(super) fn restore_owned(dir: &Path, owner: &str, b: &Board) {
-    for f in b.all().flat_map(|b| &b.frames) {
-        if let Some(s) = f.server.as_ref().filter(|s| s.session == owner && !s.name.is_empty())
-            && f.url.starts_with("http")
-            && servers::answers(servers::origin(&f.url))
-        {
-            track_owned(dir, owner, &s.name);
-        }
-    }
+    Ok(servers::origin(&url).replacen("://0.0.0.0", "://localhost", 1))
 }

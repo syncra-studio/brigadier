@@ -488,10 +488,9 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
     Err("Brigadier didn't start this page's server, so it can't start it again.".into())
 }
 
-/// Ends the shared server and any woken plain servers on the lead, the board done with them.
+/// Ends the shared server, the board done with it.
 pub(super) fn end(dir: &Path) {
     let _ = crate::preview::hold_on(dir, &[SERVER.into(), "--stop".into()], None);
-    super::plain::end_owned(dir);
 }
 
 fn sh(s: &str) -> String {
