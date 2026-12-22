@@ -4,7 +4,7 @@
 //!
 //!   brigadier-procs                       {pid: start_us} of every process
 //!   brigadier-procs PID START_US SIGNAL   true when signalled: SIGKILL, SIGTERM, SIGSTOP, SIGCONT
-//!   brigadier-procs ps                    Windows only: `ps -axo pid=,pgid=,ppid=,stat=,command=`'s lines
+//!   brigadier-procs ps                    Windows only: `pid pgid ppid start_us R cmd` lines
 
 #[cfg_attr(unix, path = "unix.rs")]
 #[cfg_attr(windows, path = "windows.rs")]

@@ -116,8 +116,20 @@ impl Agent {
     }
 }
 
-/// The shell the fake's steps run in: /bin/sh, or on Windows Git's `sh` on PATH.
+/// The shell the fake's steps run in: /bin/sh, or on Windows Git for Windows in its default folder
+/// (registry PATH carries only Git\cmd, not usr\bin), falling back to `sh` on PATH.
 pub(crate) fn sh() -> std::process::Command {
+    #[cfg(windows)]
+    {
+        const DIR: &str = r"C:\Program Files\Git\usr\bin";
+        let exe = std::path::Path::new(DIR).join("sh.exe");
+        if exe.is_file() {
+            let mut c = std::process::Command::new(exe);
+            let path = std::env::var("PATH").unwrap_or_default();
+            c.env("PATH", format!("{path};{DIR}"));
+            return c;
+        }
+    }
     std::process::Command::new(if cfg!(windows) { "sh" } else { "/bin/sh" })
 }
 

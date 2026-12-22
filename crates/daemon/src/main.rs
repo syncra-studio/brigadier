@@ -51,6 +51,7 @@ use lists::publish;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
