@@ -1,4 +1,4 @@
-// The Mockups board's view rules and words, for both apps: its card's title and frames, its frames' tags and
+// The Mockups board's view rules and words, for both apps: its card's frames, its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
 import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
@@ -30,22 +30,11 @@ export const directions = (board: Board) => board.frames.filter((frame) => frame
 export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;
 /** The board's latest agent in `role`: one started again replaces the last. */
 export const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
-// A build the lead does itself has no agent of its own: its frame drawing is its work.
-export const boardWorking = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working") || board?.frames.some((f) => f.kind === "built" && f.state === "drawing"));
 export const boardBuilt = (board: Board) => board.phase === "built";
 
 /** The frames its card shows: its directions, then the pick beside its build, then the build. */
 export const cardFrames = (board: Board) =>
   board.picked ? board.frames.filter((f) => f.kind === "built" || (f.id === board.picked && !boardBuilt(board))) : board.frames;
-
-/** The card's title: its directions drawing, then the build. */
-export function cardTitle(board: Board): string {
-  const dirs = directions(board);
-  const n = `${dirs.length} ${dirs.length === 1 ? "direction" : "directions"}`;
-  const stopped = board.phase === "designing" && !boardWorking(board) && dirs.some((f) => f.state === "stopped");
-  if (board.picked) return `${boardBuilt(board) ? "Built:" : "Building"} ${frameName(board, board.picked)}`;
-  return stopped ? `Stopped: ${n}` : board.phase === "designing" ? `Designing ${n}` : `Designed ${n}`;
-}
 
 /** The board's status in words: its minichat and the phone say the same. */
 export function statusWords(status: BoardStatus): string {
