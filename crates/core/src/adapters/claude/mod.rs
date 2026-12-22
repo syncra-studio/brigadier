@@ -1,6 +1,5 @@
 //! Claude Code: one long-lived `claude -p` per session reading stream-json from stdin, with its
-//! control channel beside the messages [D159]. Frame names per
-//! its public CLI docs and observed output.
+//! control channel beside the messages [D159]. Frame names per its public CLI docs and observed output.
 
 mod cleanup;
 mod commands;

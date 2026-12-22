@@ -48,7 +48,6 @@ impl Adapter for Codex {
             .max_by(|a, b| a.0.cmp(&b.0))
             .map(|(_, m)| m.id.clone())
     }
-
     /// The message writer's and the queue judge's, as Claude's Haiku is [beat-competitors D78].
     fn cheap(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         self.glance(models)

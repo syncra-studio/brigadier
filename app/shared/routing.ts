@@ -7,7 +7,7 @@ export type Entry = { agent: string; model: string; effort: string | null };
 /**
  * A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries now, in order [D383, D387]; none where it can use none.
  * `mode`: Brigadier's pick or the user's own order; `own`: the user's order, kept whole while Brigadier picks (it may hold
- * models `entries` leaves out); `on`: what people's votes on it judge ("code"), null where nobody votes on such work;
+ * models `entries` leaves out); `on`: what its benchmarks judge ("coding"), null where it has none of its own;
  * `kept`: the user switched back to its first model over a clearly better one.
  */
 export type Job = { id: string; name: string; for: string; instructions?: string; entries: Entry[]; mode: "auto" | "yours"; own: Entry[] | null; on: string | null; kept?: boolean };
