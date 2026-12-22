@@ -43,6 +43,7 @@ fn upsert_row(
     agent: String,
     effort: String,
     score: f64,
+    cost: Option<f64>,
 ) {
     if key.is_empty() || !score.is_finite() {
         return;
@@ -61,12 +62,14 @@ fn upsert_row(
     {
         if score > cur.score {
             cur.score = score;
+            cur.cost = cost;
         }
     } else {
         entry.rows.push(ScoreRow {
             agent,
             effort,
             score,
+            cost,
         });
     }
 }
@@ -116,8 +119,23 @@ pub(super) fn fetch_tb() -> Option<SourceBoard> {
         {
             published = date.to_string();
         }
+        let cost = item["metrics"]["total_cost_usd"]
+            .as_f64()
+            .zip(item["metrics"]["n_trials"].as_f64())
+            .and_then(|(usd, n)| {
+                (usd.is_finite() && usd > 0.0 && n.is_finite() && n > 0.0).then_some(usd / n)
+            });
         let name = strip_parens(label).trim().to_string();
-        upsert_row(&mut models, canonical_key(label), name, org, agent, effort, acc);
+        upsert_row(
+            &mut models,
+            canonical_key(label),
+            name,
+            org,
+            agent,
+            effort,
+            acc,
+            cost,
+        );
     }
     (!models.is_empty()).then(|| SourceBoard {
         fetched_ms: log::now_ms(),
@@ -216,6 +234,7 @@ pub(super) fn fetch_eci() -> Option<SourceBoard> {
             String::new(),
             effort,
             score,
+            None,
         );
     }
     (!models.is_empty()).then(|| SourceBoard {
@@ -268,6 +287,7 @@ pub(super) fn fetch_lmarena(cfg: &str, cat: &str, score_col: &str) -> Option<Sou
                 String::new(),
                 effort,
                 score,
+                None,
             );
         }
         let total = page["num_rows_total"].as_u64().unwrap_or(0) as usize;
@@ -307,6 +327,7 @@ pub(super) fn migrate_v2_images(bytes: &[u8], now: u64) -> Option<SourceBoard> {
                     String::new(),
                     eff.clone(),
                     score,
+                    None,
                 );
             }
         }

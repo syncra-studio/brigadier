@@ -1,10 +1,15 @@
 //! Benchmark-backed ranking of live model catalogs for default routing jobs, with provider-neutral
 //! fallback to adapter defaults and capabilities when offline or when no comparable score exists.
 
-use super::scores::{Board, EffortCtx, ModelQuery, active_dir, job_score, load};
+mod cost;
+
+pub(super) use cost::{cost_beaters, in_best_tier};
+
+use super::scores::{Board, EffortCtx, ModelQuery, ScoreEval, active_dir, job_eval, load};
 use super::*;
+use cost::{pick_agent_model, review_by_maker, scored_models};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// Automatic pick priority: covered by a plan, else paid per use, else free or unknown, else
 /// local. Unknown shares the free tier so an unchecked or older check keeps its agent rather than
@@ -68,13 +73,13 @@ fn to_infos(ms: &[&Value]) -> Vec<adapters::ModelInfo> {
         .collect()
 }
 
-fn model_score(
+fn model_eval(
     board: Option<&Board>,
     rules: &[Value],
     a: &dyn adapters::Adapter,
     m: &Value,
     job_id: &str,
-) -> Option<f64> {
+) -> Option<ScoreEval> {
     let b = board?;
     let id = str_of(m, "id");
     let supported: Vec<String> = (m["efforts"].as_array().into_iter().flatten())
@@ -121,7 +126,17 @@ fn model_score(
         legacy: m["legacy"] == true,
         ctx: &ctx,
     };
-    job_score(b, job_id, &q)
+    job_eval(b, job_id, &q)
+}
+
+fn model_score(
+    board: Option<&Board>,
+    rules: &[Value],
+    a: &dyn adapters::Adapter,
+    m: &Value,
+    job_id: &str,
+) -> Option<f64> {
+    model_eval(board, rules, a, m, job_id).map(|e| e.score)
 }
 
 /// The score `job_id` ranks an entry's model by; None where it has none.
@@ -314,44 +329,20 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             continue;
         }
         let live = current_models(&allowed);
-        let mut best: Option<(String, f64, bool, usize, Option<&'static str>)> = None;
-        let mut per_maker: BTreeMap<&'static str, (String, f64, bool, usize)> = BTreeMap::new();
-        if board.is_some() {
-            for (idx, m) in live.iter().enumerate() {
-                let id = str_of(m, "id");
-                let mk = a.maker(id);
-                let Some(score) = model_score(board.as_deref(), rules, a, m, job_id) else {
-                    continue;
-                };
-                let def = m["default"] == true;
-                if best.as_ref().is_none_or(|(_, bs, bd, bi, _)| {
-                    better_scored(score, def, idx, *bs, *bd, *bi).is_lt()
-                }) {
-                    best = Some((id.into(), score, def, idx, mk));
-                }
-                if job_id == "review"
-                    && let Some(maker) = mk
-                    && per_maker.get(maker).is_none_or(|(_, bs, bd, bi)| {
-                        better_scored(score, def, idx, *bs, *bd, *bi).is_lt()
-                    })
-                {
-                    per_maker.insert(maker, (id.into(), score, def, idx));
-                }
-            }
-        }
-        if let Some((model, score, is_default, _, maker)) = best {
-            let mut by_maker: Vec<_> = per_maker
-                .into_iter()
-                .map(|(mk, (id, s, d, _))| (mk, id, s, d))
-                .collect();
-            by_maker.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| b.3.cmp(&a.3)));
+        let scored = scored_models(board.as_deref(), rules, a, &live, job_id);
+        if let Some(best) = pick_agent_model(job_id, &scored) {
+            let by_maker = if job_id == "review" {
+                review_by_maker(job_id, &scored)
+            } else {
+                vec![]
+            };
             dynamic.push(Candidate {
                 ai,
                 agent: a.name(),
-                model,
-                score: Some(score),
-                is_default,
-                maker,
+                model: best.id.clone(),
+                score: Some(best.score),
+                is_default: best.is_default,
+                maker: best.maker,
                 by_maker,
             });
         } else if let Some(def) = live

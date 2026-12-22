@@ -74,6 +74,15 @@ pub(super) struct ScoreRow {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(super) effort: String,
     pub(super) score: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) cost: Option<f64>,
+}
+
+/// Comparable noise-normalized score and Terminal-Bench cost per trial for one model on a job.
+#[derive(Clone, Copy)]
+pub(super) struct ScoreEval {
+    pub(super) score: f64,
+    pub(super) cost: Option<f64>,
 }
 
 /// Effort context for matching a catalog model against effort-tagged benchmark variants.
@@ -348,7 +357,12 @@ fn effort_key(effort: &str, ctx: &EffortCtx<'_>) -> (u8, usize, usize) {
 /// Picks the best row: prefers rows within any saved effort cap (falling back to the lowest-effort
 /// row only when a benchmark tested a model exclusively above the cap), and prefers rows run under
 /// the adapter's own harness, matching closest effort and breaking ties by highest score.
-fn pick_row(rows: &[ScoreRow], ctx: &EffortCtx<'_>, harness: &str, label: &str) -> Option<f64> {
+fn pick_row<'a>(
+    rows: &'a [ScoreRow],
+    ctx: &EffortCtx<'_>,
+    harness: &str,
+    label: &str,
+) -> Option<&'a ScoreRow> {
     if rows.is_empty() {
         return None;
     }
@@ -371,18 +385,16 @@ fn pick_row(rows: &[ScoreRow], ctx: &EffortCtx<'_>, harness: &str, label: &str) 
     } else {
         matched
     };
-    pool.into_iter()
-        .min_by(|a, b| {
-            effort_key(&a.effort, ctx)
-                .cmp(&effort_key(&b.effort, ctx))
-                .then_with(|| b.score.total_cmp(&a.score))
-        })
-        .map(|r| r.score)
+    pool.into_iter().min_by(|a, b| {
+        effort_key(&a.effort, ctx)
+            .cmp(&effort_key(&b.effort, ctx))
+            .then_with(|| b.score.total_cmp(&a.score))
+    })
 }
 
-/// Best allowed score of an older model from the same family and maker, for a brand-new default
+/// Best allowed row of an older model from the same family and maker, for a brand-new default
 /// model that has no direct benchmark score yet.
-fn family_predecessor(src: &SourceBoard, q: &ModelQuery<'_>) -> Option<f64> {
+fn family_predecessor<'a>(src: &'a SourceBoard, q: &ModelQuery<'_>) -> Option<&'a ScoreRow> {
     let maker = q.maker?;
     let target_fvs = model_families(q.name, q.id);
     if target_fvs.is_empty() {
@@ -397,7 +409,7 @@ fn family_predecessor(src: &SourceBoard, q: &ModelQuery<'_>) -> Option<f64> {
                 .any(|(bf, bv)| target_fvs.iter().any(|(tf, tv)| tf == bf && bv < tv))
         })
         .filter_map(|m| pick_row(&m.rows, q.ctx, q.harness, q.label))
-        .reduce(f64::max)
+        .max_by(|a, b| a.score.total_cmp(&b.score))
 }
 
 // Align fallback-only models onto the main source's scale by linear z-score over overlapping
@@ -433,16 +445,17 @@ fn z_align(
     Some(mean_m + (fb_scaled - mean_f) * (std_m / std_f) - FALLBACK_PENALTY)
 }
 
-/// Returns the comparable noise-normalized benchmark score for `job_id` at the model's allowed
-/// effort; never guesses or uses a score from an effort above a saved cap.
-pub(super) fn job_score(board: &Board, job_id: &str, q: &ModelQuery<'_>) -> Option<f64> {
+/// Returns the comparable noise-normalized benchmark score and Terminal-Bench cost per trial for
+/// `job_id` at the model's allowed effort; a brand-new default non-legacy model that borrows its
+/// predecessor's score borrows its Terminal-Bench cost too.
+pub(super) fn job_eval(board: &Board, job_id: &str, q: &ModelQuery<'_>) -> Option<ScoreEval> {
     let now = log::now_ms();
     let (main_kind, fb_kind) = job_sources(job_id);
     let main = board.fresh_source(main_kind, now);
     let fb = fb_kind.and_then(|k| board.fresh_source(k, now).map(|s| (k, s)));
     let direct = |kind: SourceKind, src: &SourceBoard| {
         let m = match_model(src, q.id, q.name, q.maker)?;
-        pick_row(&m.rows, q.ctx, q.harness, q.label).map(|raw| kind.scale(raw))
+        pick_row(&m.rows, q.ctx, q.harness, q.label).map(|r| kind.scale(r.score))
     };
     let resolve = |eval: &dyn Fn(SourceKind, &SourceBoard) -> Option<f64>| match (main, fb) {
         (Some(m_src), Some((fk, f_src))) => eval(main_kind, m_src)
@@ -451,9 +464,22 @@ pub(super) fn job_score(board: &Board, job_id: &str, q: &ModelQuery<'_>) -> Opti
         (None, Some((fk, f_src))) => eval(fk, f_src),
         (None, None) => None,
     };
-    resolve(&direct).or_else(|| {
-        (q.is_default && !q.legacy)
-            .then(|| resolve(&|k, s| family_predecessor(s, q).map(|raw| k.scale(raw))))
-            .flatten()
-    })
+    let (score, borrowed) = match resolve(&direct) {
+        Some(s) => (s, false),
+        None if q.is_default && !q.legacy => (
+            resolve(&|k, s| family_predecessor(s, q).map(|r| k.scale(r.score)))?,
+            true,
+        ),
+        None => return None,
+    };
+    let cost = board.fresh_source(SourceKind::Tb, now).and_then(|tb| {
+        if let Some(m) = match_model(tb, q.id, q.name, q.maker) {
+            pick_row(&m.rows, q.ctx, q.harness, q.label)?.cost
+        } else if borrowed {
+            family_predecessor(tb, q)?.cost
+        } else {
+            None
+        }
+    });
+    Some(ScoreEval { score, cost })
 }
