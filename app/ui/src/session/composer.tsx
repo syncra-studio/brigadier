@@ -283,7 +283,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const typed = above ? (field.current?.parts() ?? []) : [];
     const back = draft?.parts ?? asWords([message]);
     field.current?.set(prependParts(back, typed));
-    if (draft) files.restore(draft.attachmentIds);
+    if (draft) files.restore(draft.attachmentIds ?? []);
     setEmpty(isEmpty({ parts: back, attachmentIds: draft?.attachmentIds ?? [] }));
     field.current?.focus();
   });

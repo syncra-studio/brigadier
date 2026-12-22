@@ -385,7 +385,7 @@ pub(super) fn first(r: &Record) -> Option<Vec<String>> {
         let rest = format!(" {rest}").trim_end().to_string();
         args.extend([
             "--parts".into(),
-            json!({ "parts": [chip, rest] }).to_string(),
+            json!({ "parts": [chip, rest], "attachmentIds": [] }).to_string(),
         ]);
     }
     Some(args)
