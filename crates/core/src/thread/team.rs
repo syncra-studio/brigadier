@@ -95,6 +95,18 @@ impl Thread {
         self.kept_as(row, Some(id));
     }
 
+    fn shown_workers(&self, ids: &Value) -> Vec<Value> {
+        ids.as_array()
+            .into_iter()
+            .flatten()
+            .filter(|w| {
+                w.as_str()
+                    .is_some_and(|id| !self.fold.mockups.reviewers.iter().any(|r| r == id))
+            })
+            .cloned()
+            .collect()
+    }
+
     /// A `worker` note: `started` joins the start row just before it, so one turn's starts read
     /// as one sentence; `ended` and `still` name every worker they're about.
     pub(super) fn team(&mut self, item: &Value, ts: u64) {
@@ -162,14 +174,7 @@ impl Thread {
                 self.worker_ended(ts);
                 // An ended worker's result wakes no one, so a block it alone held folds now [D314, D330].
                 self.settle_held(false);
-                let shown: Vec<Value> = ended
-                    .iter()
-                    .filter(|w| {
-                        w.as_str()
-                            .is_some_and(|id| !self.fold.mockups.reviewers.iter().any(|r| r == id))
-                    })
-                    .cloned()
-                    .collect();
+                let shown = self.shown_workers(&ids);
                 if !shown.is_empty() {
                     self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": shown}), false, ts);
                 }
@@ -177,16 +182,7 @@ impl Thread {
             // The user's Stop ended the block: the workers that run on hold it no longer.
             Some("still") => {
                 self.settle_held(false);
-                let shown: Vec<Value> = ids
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|w| {
-                        w.as_str()
-                            .is_some_and(|id| !self.fold.mockups.reviewers.iter().any(|r| r == id))
-                    })
-                    .cloned()
-                    .collect();
+                let shown = self.shown_workers(&ids);
                 if !shown.is_empty() {
                     self.team_row(json!({"kind": "team_still", "workers": shown}), false, ts);
                 }
@@ -244,16 +240,7 @@ impl Thread {
             // The user's own message to it, in its tab or by its To chip [D293, D303]: one that had
             // ended works again.
             Some("messaged") => {
-                let shown: Vec<Value> = ids
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|w| {
-                        w.as_str()
-                            .is_some_and(|id| !self.fold.mockups.reviewers.iter().any(|r| r == id))
-                    })
-                    .cloned()
-                    .collect();
+                let shown = self.shown_workers(&ids);
                 for w in shown.iter().filter_map(Value::as_str) {
                     self.runs_again(w, ts);
                 }
@@ -263,16 +250,7 @@ impl Thread {
             }
             // The user's Pause and Resume [D3041].
             Some(p @ ("paused" | "resumed")) => {
-                let shown: Vec<Value> = ids
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|w| {
-                        w.as_str()
-                            .is_some_and(|id| !self.fold.mockups.reviewers.iter().any(|r| r == id))
-                    })
-                    .cloned()
-                    .collect();
+                let shown = self.shown_workers(&ids);
                 if !shown.is_empty() {
                     self.team_row(
                         json!({"kind": "team_step", "type": p, "workers": shown}),

@@ -9,7 +9,7 @@ import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
 import { KeptHold } from "./kept";
-import { heights, keepHeights, kept, store as storeItem, type Heights, type Phase, type Space } from "./left";
+import { heights, keepHeights, keepOpened, opened, type Heights, type Phase, type Space } from "./left";
 import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
@@ -64,11 +64,6 @@ function Newer({ after, newer }: { after: number; newer?: () => void }) {
   );
 }
 
-// The groups and work folds the user's click opened (or shut, by its shut key), by session: nothing else ever does either.
-// shortcut: never cleared, as kept.ts's; drop a session's with it once that matters.
-// In sessionStorage too, as left.ts's: a page reloaded after its renderer died draws them as they were.
-const OPENED = "thread-opened";
-const opened = new Map<string, ReadonlySet<string>>(kept<string[]>(OPENED).map(([id, keys]) => [id, new Set(keys)]));
 const NONE: ReadonlySet<string> = new Set();
 
 /** The list's known row heights (left.ts's): by id, since the rows held then can start elsewhere. */
@@ -107,8 +102,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const open = opened.get(id ?? "") ?? NONE;
   const setOpen = useCallback(
     (next: (was: ReadonlySet<string>) => ReadonlySet<string>) => {
-      opened.set(id ?? "", next(opened.get(id ?? "") ?? NONE));
-      storeItem(OPENED, Object.fromEntries([...opened].map(([key, keys]) => [key, [...keys]])));
+      keepOpened(id, next(opened.get(id ?? "") ?? NONE));
       redraw();
     },
     [id],

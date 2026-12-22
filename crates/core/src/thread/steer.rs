@@ -1,5 +1,5 @@
 //! A message's bubble inside the running turn: a steer, or one its CLI took in after the first.
-use super::Thread;
+use super::{Open, Thread};
 use serde_json::{Value, json};
 
 impl Thread {
@@ -54,5 +54,38 @@ impl Thread {
         (self.keys.values_mut().chain(self.children.values_mut()))
             .filter(|v| **v == at)
             .for_each(|v| *v = moved);
+    }
+
+    /// A carried steer whose earlier turn replied before taking it: hide the optimistic steer
+    /// bubble in that ended turn (re-projecting it) so the new block draws the message at its top.
+    pub(super) fn move_carried_steer(&mut self, cid: &str, prev: Option<Open>, ts: u64) -> bool {
+        let floor = (self.turns.iter().rev())
+            .find(|t| !super::work::unseen(t) && t["id"] != cid)
+            .and_then(|t| t["id"].as_str())
+            .and_then(|id| self.first_rows.get(id).copied())
+            .unwrap_or_else(|| self.items.len());
+        let found = (floor..self.items.len()).rev().find(|&at| {
+            let r = &self.items[at];
+            r["kind"] == "message"
+                && r["steer"] == true
+                && r["hidden"] != true
+                && r["cid"] == cid
+                && r["turnId"] != cid
+        });
+        let Some(at) = found else {
+            return false;
+        };
+        let tid = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
+        self.hide(at);
+        self.changed_items.insert(at);
+        if let Some(mut prev) = prev.filter(|o| o.id == tid) {
+            let status = self.turns[prev.at]["status"]
+                .as_str()
+                .unwrap_or("done")
+                .to_string();
+            let ended = self.turns[prev.at]["endedAt"].as_u64().unwrap_or(ts);
+            self.project(&mut prev, Some((&status, ended)));
+        }
+        true
     }
 }

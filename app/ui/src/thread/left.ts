@@ -104,6 +104,34 @@ export function keepHeights(key: string, now: Heights | (() => Heights | undefin
   }, WRITE_MS);
 }
 
+const OPENED = "thread-opened";
+/** The groups and work folds the user's click opened (or shut, by its shut key), by session: kept in sessionStorage so a reload draws them as they were. */
+export const opened = new Map<string, ReadonlySet<string>>(
+  kept<string[]>(OPENED)
+    .filter(([id, keys]) => id !== "" && Array.isArray(keys) && keys.length > 0)
+    .map(([id, keys]) => [id, new Set(keys)]),
+);
+let opening: ReturnType<typeof setTimeout> | undefined;
+
+function storeOpened(): void {
+  store(
+    OPENED,
+    Object.fromEntries([...opened].filter(([id, keys]) => id !== "" && keys.size > 0).map(([id, keys]) => [id, [...keys]])),
+  );
+}
+
+/** Updates a session's opened keys in memory and debounces persistence; omits empty sets and demo threads without an id. */
+export function keepOpened(key: string | undefined, next: ReadonlySet<string>): void {
+  const id = key ?? "";
+  if (next.size > 0) opened.set(id, next);
+  else opened.delete(id);
+  if (!key) return;
+  opening ??= setTimeout(() => {
+    opening = undefined;
+    storeOpened();
+  }, WRITE_MS);
+}
+
 export function pruneLeft(live: ReadonlySet<string>): void {
   let dirtyL = false;
   for (const k of [...left.keys()]) if (!live.has(k)) { left.delete(k); dirtyL = true; }
@@ -111,4 +139,7 @@ export function pruneLeft(live: ReadonlySet<string>): void {
   let dirtyH = false;
   for (const k of [...heights.keys()]) if (!live.has(k)) { heights.delete(k); dirtyH = true; }
   if (dirtyH) store(SIZES, Object.fromEntries([...heights].map(([id, { by, estimate }]) => [id, { by: [...by], estimate }])));
+  let dirtyO = false;
+  for (const k of [...opened.keys()]) if (k !== "" && !live.has(k)) { opened.delete(k); dirtyO = true; }
+  if (dirtyO) storeOpened();
 }

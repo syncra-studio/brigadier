@@ -3,9 +3,22 @@
 use super::{Open, Thread};
 use crate::fold::{NO_REPLY, no_words};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+
+/// Could still become `no_words`: every complete word is `NO_REPLY`, and any trailing fragment
+/// is a prefix of it.
+fn maybe_no_words(text: &str) -> bool {
+    let mut words = text.split_whitespace().peekable();
+    while let Some(w) = words.next() {
+        let whole = words.peek().is_some() || text.ends_with(char::is_whitespace);
+        if whole && w != NO_REPLY || !whole && !NO_REPLY.starts_with(w) {
+            return false;
+        }
+    }
+    true
+}
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(super) struct Answers {
@@ -70,12 +83,19 @@ impl Thread {
         };
         let text = item["text"].as_str().unwrap_or("");
         let mut held = std::mem::take(&mut o.answers.unsaid);
-        let Some(t) = self.fold.turn.as_ref().filter(|_| !kind.is_empty()) else {
+        if kind.is_empty() {
+            return Some(if !no_words(&held) {
+                Cow::Owned(json!({"text": held}))
+            } else {
+                Cow::Borrowed(item)
+            });
+        }
+        let Some(t) = self.fold.turn.as_ref() else {
             return Some(Cow::Borrowed(item));
         };
         if kind == "text_delta" && self.streaming.is_none() {
             held += text;
-            if NO_REPLY.starts_with(held.trim()) {
+            if maybe_no_words(&held) {
                 o.answers.unsaid = held;
                 return None;
             }
@@ -84,9 +104,34 @@ impl Thread {
             return Some(Cow::Owned(item));
         }
         if kind == "text" && no_words(text) {
-            if t.users && o.answer.is_none() && o.own_words() {
+            if text.trim().is_empty() && self.streaming.is_none() && !no_words(&held) {
+                return Some(Cow::Owned(json!({"text": held})));
+            }
+            let (users, silent_reply) = (t.users, no_words(&t.reply));
+            if let Some(at) = self.streaming.take() {
+                self.items[at]["streaming"] = false.into();
+                if text.trim().is_empty() {
+                    if let Some(o) = self.open.as_mut() {
+                        o.after = None;
+                    }
+                } else {
+                    self.hide(at);
+                    if let Some(o) = self
+                        .open
+                        .as_mut()
+                        .filter(|o| o.answer == Some(at as u64 + 1))
+                    {
+                        o.answer = None;
+                    }
+                }
+                self.changed_items.insert(at);
+            }
+            let o = self.open.as_mut()?;
+            if users && o.answer.is_none() && o.own_words() {
                 // The user's own turn has an answer: the words it last said, on the way or not.
-                let mine = |r: &Value| r["kind"] == "message" && r["turnId"] == o.id.as_str();
+                let mine = |r: &Value| {
+                    r["kind"] == "message" && r["turnId"] == o.id.as_str() && r["hidden"] != true
+                };
                 let last = (o.from..self.items.len()).rfind(|&at| mine(&self.items[at]));
                 if let Some(at) = last.filter(|&at| self.items[at]["role"] == "assistant") {
                     self.items[at]
@@ -95,7 +140,7 @@ impl Thread {
                     self.changed_items.insert(at);
                     o.answer = Some(at as u64 + 1);
                 }
-            } else if !t.users && no_words(&t.reply) {
+            } else if !users && silent_reply {
                 // Words before it with no step between are still its reply.
                 o.answer = o.answers.before;
             }
