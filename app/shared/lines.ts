@@ -218,7 +218,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   const place = (turn: Turn, done: Work, each: WorkFold, at?: Item) => {
     const id = seen.has(each.id) ? `${each.id}:${at?.id ?? out.length}` : each.id;
     const shown = Boolean(each.openWhenLatest && turn.id === latest);
-    const toggleKey = shown ? shutKey(id) : id;
+    const toggleKey = shown ? shutKey(turn.id) : id;
     const opened = shown ? !open.has(toggleKey) : open.has(toggleKey);
     header(turn, id, at, { work: done, fold: each, open: each.folded[1] < each.folded[0] ? null : opened, toggleKey });
     fold = { span: each.folded, kept: each.kept ?? [], open: opened, thoughts: opened };
