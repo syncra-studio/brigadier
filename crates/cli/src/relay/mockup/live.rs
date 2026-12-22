@@ -9,14 +9,13 @@ pub(super) use wake::{done, end, wake};
 
 use super::faults::{broken, flag, page_fault, watch};
 use super::{cmd, files, gate, setup};
-use brigadier_core::board::{self, Board, Frame};
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
-use std::collections::BTreeMap;
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// The shared server's preview name, on the lead's session.
 pub(super) const SERVER: &str = "mockups";
@@ -25,8 +24,6 @@ pub(super) const SERVER: &str = "mockups";
 /// A frame's edit reloads only its own page, never the other designers'. A build error is logged
 /// on one line after `faults::FAULT`, with its file: Vite's own log spreads it over several.
 const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const mg = s.environments?.client?.moduleGraph ?? s.moduleGraph; s.middlewares.use((req, _res, next) => { const m = /^\/.*\/(f\d+)\/(?:index\.html)?(?:\?|$)/.exec(req.url ?? ""); if (m && mg) for (const mod of mg.idToModuleMap?.values() ?? []) if (mod.file?.startsWith(`${at}/${m[1]}/`)) mg.invalidateModule(mod); next(); }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; s.watcher.on("add", (file) => { const rel = relative(at, file); if (/^f\d+\/[^/]+\.(tsx?|jsx?|mjs|css)$/.test(rel) && !mg?.getModulesByFile(file)?.size) hot.send({ type: "full-reload", triggeredBy: file }); }); await s.listen(); s.printUrls();"#;
-/// Each frame's folder as its last announced step found it: when its newest file was written.
-static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
 
 /// A Vite app in the lead's tree: its root and its fixtures folder, which one server serves.
 pub(super) struct Shared {
@@ -160,28 +157,6 @@ pub(super) fn planned(data: &Path, dir: &Path, b: &Board, frame: &str, sections:
             let _ = fs::write(&path, starter(&f.name, sections, s));
         }
     }
-    changed(f);
-}
-
-/// Whether frame `f`'s page changed since its last announced step, and stamps it as it is now.
-/// Always, where its files aren't known here.
-fn changed(f: &Frame) -> bool {
-    let folder = f.path.as_deref().and_then(|p| Path::new(p).parent());
-    let Some((folder, newest)) = folder.and_then(|d| Some((d, newest(d)?))) else {
-        return true;
-    };
-    let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
-    stamps.insert(folder.into(), newest) != Some(newest)
-}
-
-/// The newest change in `folder`, its subfolders' too.
-fn newest(folder: &Path) -> Option<SystemTime> {
-    (fs::read_dir(folder).into_iter().flatten().flatten())
-        .filter_map(|e| match e.file_type().ok()?.is_dir() {
-            true => newest(&e.path()),
-            false => e.metadata().ok()?.modified().ok(),
-        })
-        .max()
 }
 
 /// Syncs a drawing standalone `.html` frame from its remembered source file when edited on disk.
@@ -229,6 +204,13 @@ fn up(
     let reply = crate::preview::hold_on(dir, &args, Some(&login))
         .inspect_err(|e| eprintln!("brigadierd: the board's server: {e}"))
         .map_err(|e| e.to_string())?;
+    let url = answered(dir, name, &reply)?;
+    let log = reply["log"].as_str().map(PathBuf::from);
+    Ok((url.trim_end_matches('/').to_string(), log))
+}
+
+/// The address of session `dir`'s preview `name`, started with `reply`, once it answers.
+pub(super) fn answered(dir: &Path, name: &str, reply: &Value) -> Result<String, String> {
     let until = Instant::now() + Duration::from_secs(60);
     let mut url = reply["url"].as_str().map(String::from);
     while url.is_none() && Instant::now() < until {
@@ -241,9 +223,7 @@ fn up(
         }
         url = v["url"].as_str().map(String::from);
     }
-    let url = url.ok_or("it didn't answer within a minute")?;
-    let log = reply["log"].as_str().map(PathBuf::from);
-    Ok((url.trim_end_matches('/').to_string(), log))
+    url.ok_or_else(|| "it didn't answer within a minute".into())
 }
 
 /// The builder's dev server, where Vite serves its app, started as its preview `web`: its fixtures
