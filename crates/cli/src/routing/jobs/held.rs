@@ -408,14 +408,16 @@ pub(in crate::routing) fn answer(
         }
         ("back", _) => {
             let (from, to) = (rec["from"].clone(), rec["first"].clone());
-            if usable(&rules, groups, job, &from) != Some(true)
-                || !rank::in_best_tier(&rules, groups, job, &from)
-            {
-                let id = str_of(&from, "model");
-                let gone =
-                    (saved["seen"][str_of(&from, "agent")]["names"][id].as_str()).unwrap_or(id);
+            let id = str_of(&from, "model");
+            let gone = (saved["seen"][str_of(&from, "agent")]["names"][id].as_str()).unwrap_or(id);
+            if usable(&rules, groups, job, &from) != Some(true) {
                 return Err(format!(
                     "{gone} can't be used now, so {name} can't switch back to it."
+                ));
+            }
+            if !rank::in_best_tier(&rules, groups, job, &from) {
+                return Err(format!(
+                    "Brigadier tries plan models first, then paid, free and local ones. To keep {gone}, choose {name}'s models yourself."
                 ));
             }
             add(&mut rec, "back", vec![key(groups, &to)]);
