@@ -124,7 +124,9 @@ pub(crate) fn ours(
     let reserved = (|| -> Result<Record, Value> {
         let _family = family_lock(data, &root).map_err(|e| refuse(&e.to_string()))?;
         if closing(data, me) || !parent.dir.join("session.json").exists() {
-            return Err(refuse("This session is being deleted, so it starts no workers."));
+            return Err(refuse(
+                "This session is being deleted, so it starts no workers.",
+            ));
         }
         if core::session::retired(&parent.dir).is_some() {
             return Err(refuse("This session is archived, so it starts no workers."));
@@ -464,7 +466,10 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     match reply["result"].as_str() {
         Some("delivered" | "logged" | "sent") => Ok(()),
         _ => Err(io::Error::other(
-            reply["message"].as_str().or(reply["error"].as_str()).unwrap_or("its brief wasn't taken"),
+            reply["message"]
+                .as_str()
+                .or(reply["error"].as_str())
+                .unwrap_or("its brief wasn't taken"),
         )),
     }
 }

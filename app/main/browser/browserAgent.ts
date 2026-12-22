@@ -442,11 +442,10 @@ export function installBrowserAgent(): void {
         });
       case "key": {
         const events = keyEvents(call.key, call.modifiers);
-        // Widget events, as Enter's. The page gets its focus first, so a focus handler that makes the field a
-        // password field has run, and then the last look: keys go into one only at Auto and Full [D518 D725].
+        // Widget events, as Enter's. The page has the emulated focus since `attach`, so a focus handler that makes the
+        // field a password field has run, and then the last look: keys go into one only at Auto and Full [D518 D725].
+        // Never `guest.focus()`: it takes the keyboard from where the user is typing.
         return acting(guest, async (send) => {
-          // A window's would come to the front of the user's screen; its page has the emulated focus already.
-          if (!openerTab(guest)) guest.focus();
           await runScript(guest, { kind: "watchEffect" });
           const looked = await send("Runtime.evaluate", { expression: FOCUSED_SECRET, returnByValue: true }) as { result?: { value?: unknown } };
           if (!call.allowPassword && looked.result?.value !== false) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");

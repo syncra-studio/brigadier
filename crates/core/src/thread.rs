@@ -367,7 +367,11 @@ impl Thread {
         for at in o.from..self.items.len() {
             let row = &self.items[at];
             let kind = row["kind"].as_str().unwrap_or("");
-            let ends = if kind == "compaction" { "failed" } else { status };
+            let ends = if kind == "compaction" {
+                "failed"
+            } else {
+                status
+            };
             if row["progress"] == "running"
                 && self.cutting != Some(at)
                 && !(lives_on && kind == "childAgent")
@@ -454,7 +458,11 @@ impl Thread {
         row["id"] = id.unwrap_or_else(|| format!("i{n}")).into();
         let turn = self.turn_id().unwrap_or_default();
         self.first_rows.entry(turn.clone()).or_insert(at);
-        row["turnId"] = if self.under_pick(&row) { "".into() } else { turn.into() };
+        row["turnId"] = if self.under_pick(&row) {
+            "".into()
+        } else {
+            turn.into()
+        };
         row["n"] = n.into();
         if let Some(cid) = row["cid"].as_str().filter(|_| row["kind"] == "message") {
             self.cids.insert(cid.into());

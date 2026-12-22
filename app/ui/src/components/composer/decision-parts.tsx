@@ -49,6 +49,8 @@ export function useCardKeys(enabled: boolean, keys: { enter?: () => void; escape
     if (within?.current?.closest("[inert]")) return;
     const target = event.target instanceof Element ? event.target : null;
     if (inField(target)) return;
+    // Over the Mockups canvas Esc steps back; only a focused card takes it as its answer.
+    if (within?.current?.closest("[data-minichat]") && !(target && within.current.contains(target))) return;
     // The find bar's own keys: its Esc closes it (thread/find-bar.tsx).
     if (target?.closest("[role=search]")) return;
     // Focus in another card (a question on the rail while an approval waits): its keys are its own.

@@ -129,7 +129,11 @@ pub(super) fn section(
     let model = to
         .and_then(|(_, m)| m)
         .or_else(|| f.models.get(backend).map(String::as_str))
-        .or_else(|| (backend == spec.backend).then_some(spec.model.as_deref()).flatten())
+        .or_else(|| {
+            (backend == spec.backend)
+                .then_some(spec.model.as_deref())
+                .flatten()
+        })
         .unwrap_or("");
     let effort = (f.efforts.get(backend)).map_or(String::new(), |e| format!(", effort {e}"));
     let on = format!("{backend} {model}").trim().to_string();

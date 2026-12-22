@@ -9,12 +9,15 @@ import { useDaemonProjects, view } from "../daemon";
 import { draftKey, homeProject, setHomeDraft, useHomeDraft } from "../home/start";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { store } from "../onboarding/api";
+import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
-import { waitingOf } from "../scheduled/route";
+import { scheduledPageOf, waitingOf } from "../scheduled/route";
 import { newId } from "../session/store";
+import { settingsPage } from "../settings/pages";
 import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
 import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
 import type { SessionRow } from "../sidebar/words";
+import { isPrUrl } from "../../../shared/prs";
 import { CHAT, closeTab, HOME, isSame, openFile, openTab, readTabsOf, replaceTab, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useTabs } from "./tab-store";
 
 /*
@@ -167,7 +170,34 @@ function look(): void {
   if (document.querySelector(".commander-composer")) return;
   const { place, pending } = placeNow();
   record(place, pending);
+  // The trail's own place, as a step still on its way shows others.
+  const key = keyOf(trail.get().places[trail.get().at]!);
+  if (key === visited) return;
+  // One with no key counts as leaving, so coming back to the last place is a visit again.
+  visited = key;
+  if (key !== null) visit(key);
 }
+
+/** The place last kept for ⌘K's Recent. */
+let visited: string | null = null;
+/** `place` by the id ⌘K's result for it has; null for one it lists none for, or whose tabs aren't read yet. */
+function keyOf(place: Place): string | null {
+  const { peek, settings, caps, hash, tab, kind } = place;
+  // Any page of a pull request is it.
+  if (peek) return isPrUrl(peek.url) ? `pr:${peek.url.replace(/(\/(?:pull|pull-requests|merge_requests)\/\d+).*$/, "$1")}` : null;
+  if (settings !== undefined) return /^providers\/./.test(settings) ? `agent:${decodeURIComponent(settings.slice("providers/".length))}` : `settings:${settingsPage(settings).id}`;
+  if (caps) return caps.detail === null ? "page:extensions" : `extension:${caps.detail}`;
+  const note = notesPageOf(hash);
+  if (note !== null) return note ? `note:${note.project}:${note.note}` : "page:notes";
+  const schedule = scheduledPageOf(hash) ?? waitingOf(hash);
+  if (schedule !== null) return schedule ? `schedule:${schedule}` : "page:scheduled";
+  const owner = ownerOf(place);
+  if (owner === null || tab === undefined) return null;
+  if (kind && kind !== "new") return `tab:${owner}:${tab}`;
+  return hash === "" ? place.project ? `project:${place.project}` : null : `session:${owner}`;
+}
+/** Where the user is now, by that id. */
+export const keyNow = (): string | null => keyOf(placeNow().place);
 
 /** Records each place the app comes to, once it has settled there, and draws again as the trail changes. */
 export function useTrail(hash: string, rows: SessionRow[] | undefined): void {

@@ -251,7 +251,8 @@ pub(super) fn release_stop(data: &Path, top: &str, wid: &str, ended: &str) {
         (by, parent, was == "running")
     };
     if was_running {
-        let own = link(data, &by).is_some_and(|f| f.review["of"] == wid && f.review["switch"] == true)
+        let own = link(data, &by)
+            .is_some_and(|f| f.review["of"] == wid && f.review["switch"] == true)
             || crate::workers::record(data, &parent, &by)
                 .is_some_and(|r| r.review["of"] == wid && r.review["switch"] == true);
         if own {

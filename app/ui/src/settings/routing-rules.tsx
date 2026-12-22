@@ -4,7 +4,6 @@ import { MAX_RULE, ROUTING_ROWS, type Rule, ruleTitle } from "../../../shared/ro
 import { Button } from "../components/button";
 import { named } from "../components/composer/model-keys";
 import { effortLabel, type ModelChoice, type ModelGroup, ModelPicker } from "../components/composer/model-picker";
-import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { SettingsCard } from "../components/settings-card";
@@ -24,7 +23,7 @@ const effortsOf = (groups: readonly ModelGroup[]) => [...new Set(groups.flatMap(
  * shared model picker), "Never above an effort…" (every agent's efforts, or one agent's), both exact [D338, D341],
  * or "Write your own…", a line under the rows that leads read.
  */
-export function Rules({ rules, groups, error, onSave }: { rules: readonly Rule[]; groups: ModelGroup[]; error: string | null; onSave: (rules: Rule[]) => Promise<boolean> }) {
+export function Rules({ rules, groups, onSave }: { rules: readonly Rule[]; groups: ModelGroup[]; onSave: (rules: Rule[]) => Promise<boolean> }) {
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   /** The model picker was asked for: it takes the focus, so the closing menu gives it to nothing. */
@@ -150,7 +149,6 @@ export function Rules({ rules, groups, error, onSave }: { rules: readonly Rule[]
           )}
         </SettingsCard>
       )}
-      <ErrorLine error={error} />
     </SettingsSection>
   );
 }

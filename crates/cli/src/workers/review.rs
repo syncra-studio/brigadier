@@ -249,7 +249,9 @@ pub(super) fn holds(
                 return None;
             }
             let made = records(data, &l.parent).into_iter().find(|x| x.wid == by);
-            let ended = result::all(data, &l.parent).iter().any(|(_, x)| x.wid == by);
+            let ended = result::all(data, &l.parent)
+                .iter()
+                .any(|(_, x)| x.wid == by);
             if !ended && made.is_some_and(|x| x.state != "stopped") {
                 return None;
             }
@@ -439,7 +441,13 @@ pub(super) fn close_sent(
         j["answer"] = cut(said, 8 << 10).into();
         job::store(data, j);
     }
-    note(data, wid, &r, [r["findings"].as_u64(), fixed, rejected, accepted], None);
+    note(
+        data,
+        wid,
+        &r,
+        [r["findings"].as_u64(), fixed, rejected, accepted],
+        None,
+    );
     let _ = save(data, wid, l);
     if r["early"] == true && how == "finished" {
         return ask::follow(data, l, wid, turn, how, f);

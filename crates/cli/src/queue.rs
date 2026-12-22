@@ -381,7 +381,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let (f, state) = cut::now(data, id)?;
                 if fold::resumable(&f, &state) || cut::resumes(&dir, &f, &state, q) {
                     let reply = recover(data, id, true)?;
-                    let went = matches!(reply["result"].as_str(), Some("delivered" | "logged" | "sent"));
+                    let went = matches!(
+                        reply["result"].as_str(),
+                        Some("delivered" | "logged" | "sent")
+                    );
                     if reply["ok"] != true && !went {
                         if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
                             let why = reply["message"].as_str().or(reply["error"].as_str());

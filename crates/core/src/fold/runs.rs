@@ -420,8 +420,7 @@ impl Fold {
         } else if outcome != "done" {
             let rep = turn.report();
             self.agents.retain(|id| {
-                !turn.tools.contains(id)
-                    && self.pending.by.get(id).map(String::as_str) != Some(rep)
+                !turn.tools.contains(id) && self.pending.by.get(id).map(String::as_str) != Some(rep)
             });
         }
     }

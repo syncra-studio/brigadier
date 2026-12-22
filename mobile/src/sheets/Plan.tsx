@@ -3,7 +3,7 @@
 import { Spinning } from "../Loader";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { CheckCircle, ChevronDown, ChevronRight, Dot, Spinner, Warning, X } from "../../../app/ui/src/icons";
+import { CheckCircle, ChevronDown, ChevronRight, Dot, PauseCircle, Warning, X } from "../../../app/ui/src/icons";
 import { lists } from "../mac/mac";
 import { color, fontWeight, space, touch } from "../theme";
 import { Card } from "./group";
@@ -11,10 +11,10 @@ import { Line, Sheet, st } from "./Sheet";
 import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, planCount, planEnded, planSaid } from "../../../app/shared/rows";
 
 type Step = { text: string; status: string };
-// The step in progress spins only while the chat works, as the desktop's.
+// The step in progress spins while the chat works, and is paused once it stops, as the desktop's.
 const MARK: Record<string, (tone: string, working: boolean) => ReactNode> = {
   completed: (tone) => <CheckCircle width={20} height={20} color={tone} />,
-  in_progress: (tone, working) => (working ? <Spinning size="small" color={tone} /> : <Spinner width={20} height={20} color={tone} />),
+  in_progress: (tone, working) => (working ? <Spinning size="small" color={tone} /> : <PauseCircle width={20} height={20} color={color.mutedForeground} />),
   cancelled: (tone) => <X width={20} height={20} color={tone} />,
   failed: () => <Warning width={20} height={20} color={color.warning} />,
 };

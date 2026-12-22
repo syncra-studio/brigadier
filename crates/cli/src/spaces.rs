@@ -158,7 +158,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             saved
         }
-        // The Inbox's look too, by its id.
+        // All spaces' look too, by its id, and whether it's off: removed from the sidebar.
         ("space", "edit") => {
             let (id, edit) = (arg(args, 2)?, parse::<Value>(arg(args, 3)?, "edit")?);
             spaces::check_id(id)?;
@@ -175,8 +175,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     None if id == spaces::INBOX => s.inbox.insert(inbox),
                     None => return err(format!("no space {id}")),
                 };
+                if let Some(off) = field(&edit, "off")? {
+                    if id != spaces::INBOX {
+                        return err("Only All spaces can be turned off.");
+                    }
+                    s.all_off = off;
+                }
                 let mut next = space.clone();
                 if let Some(name) = field::<String>(&edit, "name")? {
+                    s.all_named |= id == spaces::INBOX;
                     next.name = spaces::name(&name, "space")?;
                 }
                 if let Some(icon) = icon.clone() {

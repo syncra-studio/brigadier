@@ -315,10 +315,16 @@ pub fn shared(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
 fn own_effort(spec: &Spec) -> Option<String> {
     let (data, cwd) = (crate::data_of(spec), Path::new(&spec.cwd));
     let acct = (spec.account.as_ref()).and_then(|(_, h)| h.file_name().and_then(|n| n.to_str()));
-    let check = crate::checked::kept_on(&data, "codex", acct, cwd).or_else(|| crate::checked::kept(&data, "codex", cwd));
-    let model = (check.as_ref().and_then(|c| c["models"].as_array())).and_then(|ms| ms.iter().find(|m| m["id"].as_str() == spec.model.as_deref()));
+    let check = crate::checked::kept_on(&data, "codex", acct, cwd)
+        .or_else(|| crate::checked::kept(&data, "codex", cwd));
+    let model = (check.as_ref().and_then(|c| c["models"].as_array())).and_then(|ms| {
+        ms.iter()
+            .find(|m| m["id"].as_str() == spec.model.as_deref())
+    });
     let efforts = model.and_then(|m| m["efforts"].as_array());
-    if efforts.is_some_and(Vec::is_empty) { return None; }
+    if efforts.is_some_and(Vec::is_empty) {
+        return None;
+    }
     let set = configs(&data, &super::super::cli_home(spec, ".codex", ""), cwd)
         .find_map(|d| d.get("model_reasoning_effort")?.as_str().map(String::from))
         .filter(|e| efforts.is_none_or(|es| es.iter().any(|x| x == e.as_str())));

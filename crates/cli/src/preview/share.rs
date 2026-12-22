@@ -83,10 +83,9 @@ fn exempt(data: &Path, dir: &Path, me: &str) -> bool {
         return false;
     };
     let Some(sets) = view["mockups"].as_array() else {
-        return view["board"]["agents"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let more = view["board"]["more"].as_array().into_iter().flatten();
+        return (std::iter::once(&view["board"]).chain(more))
+            .flat_map(|b| b["agents"].as_array().into_iter().flatten())
             .any(|a| a["id"] == me);
     };
     // Before the first set is posted, setup leaves an ignored folder in the worker's checkout.

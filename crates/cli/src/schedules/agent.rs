@@ -1,9 +1,12 @@
 //! `brigadier schedule …` for a session's agent: the user's schedules in words, and a change when
 //! the user asks, through the app's own `schedule` command, so every check stays in one place.
 
-use super::{Schedule, When, local, read};
+use super::{Run, Schedule, When, local, read};
 use crate::agent::refuse;
+use brigadier_core as core;
+use brigadier_frames::log;
 use serde_json::{Value, json};
+use std::io;
 use std::path::Path;
 
 pub(crate) const HELP: &str = include_str!("help.txt");
@@ -85,7 +88,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         }
         // What each run does is this chat's own start, kept as New schedule started it.
         if verb == "add" {
-            let kept = (brigadier_core::load(data, me).ok())
+            let kept = (core::load(data, me).ok())
                 .and_then(|s| serde_json::from_str::<Vec<String>>(s.opts.get("scheduling")?).ok());
             let Some(start) = kept else {
                 return refuse("Only a chat started from New schedule adds one.");
@@ -104,10 +107,41 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                 _ => all.find(|s| s["id"] == words[1].as_str()),
             }
             .and_then(|s| serde_json::from_value(s.clone()).ok());
+            if let Some(s) = s.as_ref().filter(|_| verb == "add")
+                && let Err(e) = adopt(data, me, &s.id)
+            {
+                eprintln!(
+                    "schedule {}: its setup chat {me} stays under Setting up: {e}",
+                    s.id
+                );
+            }
             json!({"ok": true, "text": s.map_or(String::new(), |s| line(&s, me))})
         }
         Err(e) => refuse(&e.to_string()),
     }
+}
+
+/// The chat that set schedule `id` up is its first run from here on: it did the task once, and it
+/// leaves its space for Scheduled as every run does.
+fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
+    super::change(data, |saved| {
+        let now = log::now_ms();
+        super::find(saved, id)?.record(Run {
+            due: now,
+            ran: Some(now),
+            session: Some(me.into()),
+            how: Some("done".into()),
+            ..Default::default()
+        });
+        Ok((true, ()))
+    })?;
+    let mut spec = core::load(data, me)?;
+    spec.opts.remove("scheduling");
+    spec.opts.insert("schedule".into(), id.into());
+    core::write_atomic(
+        &spec.dir.join("session.json"),
+        serde_json::to_string_pretty(&spec)?.as_bytes(),
+    )
 }
 
 /// One schedule in words; this chat's marked.

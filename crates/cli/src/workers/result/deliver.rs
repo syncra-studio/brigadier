@@ -55,8 +55,8 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
         let (data, pid, state) = (data.to_path_buf(), pid.clone(), row["state"].clone());
         let finished = row["finished"].as_u64().unwrap_or(0);
         // Defer between-turn wake while native compaction or a non-renew rebirth is due [D31, D88].
-        let defer = row["compacting"] == true
-            || (!row["rebirth"].is_null() && row["rebirth"] != "renew");
+        let defer =
+            row["compacting"] == true || (!row["rebirth"].is_null() && row["rebirth"] != "renew");
         thread::spawn(move || {
             // A bug in it still frees the parent for its next pass.
             let state = state.as_str().unwrap_or("");

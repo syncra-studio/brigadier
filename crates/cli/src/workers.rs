@@ -341,18 +341,22 @@ fn halt(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
 fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
     let all = procs::all();
     // Marked ended before its stop, so nothing sent to it meanwhile goes in [D96]; a finished
-    // one keeps how it finished. Its stopped turn's result, if it has one, says more.
+    // one keeps how it finished. Its stopped turn's result, if it has one, says more. One that ended
+    // at its limit still waits in its row, so its Stop ends that wait.
     if let Ok(_lock) = queue::hold(&core::session_dir(data, wid))
-        && let Some(mut l) =
-            link(data, wid).filter(|l| l.paused || l.last.is_null() || at_work(data, wid, &all))
+        && let Some(mut l) = link(data, wid).filter(|l| {
+            l.paused || l.last.is_null() || l.last["how"] == "limit" || at_work(data, wid, &all)
+        })
     {
         l.paused = false;
         // Who ended it (`who`: whose `brigadier stop`), for its result: one the user's goes quietly [D330].
         let who = (by == "agent").then_some(top);
-        l.last = json!({"how": "stopped", "at": log::now_ms(), "by": by, "who": who});
+        l.last = row::stopped(&l.last, by, who);
         write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
     }
-    halt(data, top, wid, if by == "agent" { "lead" } else { "user" })?; // its line names it [C76]
+    let pid = parent_of(data, top, wid).unwrap_or_else(|| top.into());
+    let line = if by == "agent" { "lead" } else { "user" }; // its line names it [C76]
+    crate::relay::mockup::ending(data, &pid, wid, || halt(data, top, wid, line))?;
     crate::preview::release_held(&core::session_dir(data, wid));
     review::stop(data, top, wid, by);
     let mine: Vec<String> = (records(data, wid).into_iter())

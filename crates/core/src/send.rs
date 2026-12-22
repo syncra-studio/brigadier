@@ -157,7 +157,10 @@ fn sent(
             Ok((len, again))
                 if (picking && again.picked.is_some())
                     || (reborn
-                        && (lost || cut || redo.is_some() || crate::rebirth::renews(spec, &again))) =>
+                        && (lost
+                            || cut
+                            || redo.is_some()
+                            || crate::rebirth::renews(spec, &again))) =>
             {
                 replace = Some(len);
                 picked_fold = again;
@@ -329,12 +332,16 @@ fn sent(
         thread::spawn(move || crate::rewind::before(&spec, &f, &cid))
     }));
     let running = child.is_some() && !picking && !reborn;
-    if a.acks() { base["ack"] = true.into(); }
+    if a.acks() {
+        base["ack"] = true.into();
+    }
     if running && f.child.as_ref().is_some_and(|c| c.backend != b) {
         return json!({"ok": false, "result": "refused", "error": "another backend's process is running; stop it first"});
     }
     let delivered = move |reply: Value| {
-        if recovering && reply["ok"] == true { recover::given(spec, f, origin, text, command); }
+        if recovering && reply["ok"] == true {
+            recover::given(spec, f, origin, text, command);
+        }
         reply
     };
     let refolded;
@@ -475,10 +482,14 @@ fn sent(
 }
 struct Snap(Option<thread::JoinHandle<()>>);
 impl Snap {
-    fn join(&mut self) { self.0.take().map(|h| h.join()); }
+    fn join(&mut self) {
+        self.0.take().map(|h| h.join());
+    }
 }
 impl Drop for Snap {
-    fn drop(&mut self) { self.join(); }
+    fn drop(&mut self) {
+        self.join();
+    }
 }
 
 /// A call that carried the message and got no answer: its host may still take it and log it, so

@@ -256,9 +256,12 @@ impl Thread {
             .map(|i| body[i]);
         let stop_ms = match (folds.last().filter(|f| f["kind"] == "stopped"), settled) {
             (Some(_), _) => Some(Value::Null),
-            (None, Some(("cancelled", ended))) if o.waited > 0 => {
-                Some(ended.saturating_sub(o.started).saturating_sub(o.waited).into())
-            }
+            (None, Some(("cancelled", ended))) if o.waited > 0 => Some(
+                ended
+                    .saturating_sub(o.started)
+                    .saturating_sub(o.waited)
+                    .into(),
+            ),
             _ => None,
         };
         let turn = &mut self.turns[o.at];

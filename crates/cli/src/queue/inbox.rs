@@ -62,7 +62,9 @@ pub(super) fn fixed(q: &Queue, qid: &str) -> io::Result<()> {
         Some(i) if i.inbox => Err(io::Error::other(
             "Waiting in the agent's own queue: it goes in its order.",
         )),
-        Some(i) if i.handed.is_some() => Err(io::Error::other("That message is already on its way.")),
+        Some(i) if i.handed.is_some() => {
+            Err(io::Error::other("That message is already on its way."))
+        }
         _ => Ok(()),
     }
 }

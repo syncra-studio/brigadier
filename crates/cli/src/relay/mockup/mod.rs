@@ -1,6 +1,6 @@
 //! `brigadier mockup`: the Mockups board. Designers draw directions as live pages side by side in
-//! a tab beside the lead's chat (`sessions/<owner>/board/`); the user steers them, picks one to
-//! build, and a reviewer compares the build with it.
+//! a tab beside the lead's chat (`sessions/<owner>/board/`); the user steers them and picks one to
+//! build.
 
 mod app;
 mod ask;
@@ -8,6 +8,7 @@ mod build;
 mod cmd;
 mod designers;
 mod detect;
+mod faults;
 mod files;
 mod gate;
 mod kept;
@@ -15,22 +16,26 @@ mod lead;
 mod lines;
 mod live;
 mod setup;
+mod stop;
 mod talk;
 mod words;
 
 pub(crate) use app::{NO_TABS, OFF, board_page, no_tab, off, tab};
 pub use app::{Watch, app, started};
 use brigadier_core::board::{Agent, Board};
+pub(crate) use build::awaits;
 pub(crate) use cmd::run as agent;
 pub(crate) use designers::{ended, held, moved};
 pub(crate) use lines::pass as lines;
-pub(crate) use live::woken;
+pub(crate) use live::{AWAKE, woken};
+pub(crate) use stop::ending;
 pub(crate) use talk::hear;
 pub use words::HELP;
 
-/// A card in the owner's thread for the board: "live" once it starts, "review" once its reviewer does.
-fn card(data: &std::path::Path, owner: &str, card: &str) {
-    let note = serde_json::json!({"op": "note", "data": {"event": "board", "card": card}});
+/// A feature's one card in the owner's thread, from its start: its directions, then its build.
+fn card(data: &std::path::Path, owner: &str, feature: u32) {
+    let note = serde_json::json!({"op": "note",
+        "data": {"event": "board", "card": "live", "feature": (feature > 0).then_some(feature)}});
     let _ = crate::owner::call(data, owner, note);
 }
 

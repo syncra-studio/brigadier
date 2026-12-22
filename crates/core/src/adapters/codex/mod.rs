@@ -2,7 +2,7 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Seed, Timing, base_env, cli_home, probe_as, s, version,
+    Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -37,14 +37,6 @@ impl Adapter for Codex {
     fn label(&self) -> &'static str {
         "Codex"
     }
-    /// Historical `web` and `drive` seeds kept solely for `routing/jobs/migrate.rs::legacy_order`.
-    fn seeds(&self) -> &'static [Seed] {
-        &[
-            ("web", "gptterra", None, 20),
-            ("drive", "gptterra", None, 20),
-        ]
-    }
-
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
     fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
         let luna = |m: &&super::ModelInfo| super::family(&m.name).filter(|f| f.0 == "gptluna");

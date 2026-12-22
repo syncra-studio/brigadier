@@ -90,7 +90,7 @@ pub(crate) fn publish(
         }
     }
     let spaces_moved = saved.spaces != s.spaces.spaces;
-    let inbox_moved = saved.inbox != s.spaces.inbox;
+    let inbox_moved = saved.inbox_sent() != s.spaces.inbox_sent();
     let folders_moved = saved.folders != s.spaces.folders;
     let pulls_moved = saved.pull_prefs != s.spaces.pull_prefs;
     // A turn's start or end reads its session's checkout again [D48]: `running` is whether the fold
@@ -153,7 +153,7 @@ pub(crate) fn publish(
         update["spaces"] = json!(saved.spaces);
     }
     if inbox_moved {
-        update["inbox"] = json!(saved.inbox());
+        update["inbox"] = saved.inbox_sent();
     }
     if folders_moved {
         update["folders"] = json!(saved.folders);
@@ -192,7 +192,7 @@ pub(crate) fn publish(
 pub(crate) fn snapshot(re: &Value, s: &State) -> String {
     let (rows, projects) = (s.rows.values(), s.projects.values());
     json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
-        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox(), "folders": s.spaces.folders,
+        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox_sent(), "folders": s.spaces.folders,
         "pull_prefs": s.spaces.pull_prefs, "lid": s.lid, "picks": s.picks,
         "indexing": s.indexing, "usage": s.usage, "routing": s.routing})
     .to_string()

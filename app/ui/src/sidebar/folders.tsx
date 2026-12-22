@@ -14,6 +14,7 @@ import { store } from "../onboarding/api";
 import { Count, Drawer, LiveIcon, useLive } from "./live";
 import { FolderShape, LivePeek, usePeek } from "./live-parts";
 import { type DropZone, FOLDER_DRAG, heldFolder, litFolder } from "./drop";
+import { keepLast } from "./here";
 import { PinMenuItem } from "./pin-menu";
 import { HIDE_ON_HOVER, PinAction, SidebarMark, stepIn } from "./row";
 import { deleteFolder, editFolder, namingFolder, newFolder, openFolder, putInFolder, type Spaces } from "./spaces";
@@ -261,6 +262,8 @@ function FolderMenuItems({ folder, entry, live }: { folder: Folder; entry: Folde
           <DropdownMenuItem
             onClick={() => {
               next.set({ folder: folder.id, space: folder.space, project: folder.project, known: new Set(view.rows?.map((each) => each.id)) });
+              // From All spaces too it starts in the folder's space.
+              keepLast(folder.space);
               newSession(folder.project);
             }}
           >

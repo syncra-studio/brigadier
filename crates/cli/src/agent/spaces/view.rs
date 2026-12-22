@@ -136,6 +136,13 @@ impl<'a> View<'a> {
             .map(|s| self.space_json(&s.id))
             .collect();
         let mut text = self.here_line();
+        let every = self.saved.inbox();
+        text += &format!(
+            "{} (all){} · {}: every space's projects and chats together\n",
+            every.name,
+            icon(&json!(every)),
+            if self.saved.all_off { "off" } else { "on" }
+        );
         text += &format!("{} space(s), in order:\n", all.len());
         for s in &all {
             let mark = if s["current"] == true { "* " } else { "  " };
@@ -170,7 +177,7 @@ impl<'a> View<'a> {
             }
         }
         text += "`brigadier spaces show <space>` has one space's whole tree.\n";
-        json!({"ok": true, "here": self.here(), "spaces": all, "text": text})
+        json!({"ok": true, "here": self.here(), "all": self.saved.inbox_sent(), "spaces": all, "text": text})
     }
 
     fn folder_line(&self, f: &Value) -> String {

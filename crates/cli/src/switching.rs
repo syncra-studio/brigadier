@@ -106,7 +106,14 @@ pub fn switch_session(
     let failed = match &r {
         Ok(v) if v["ok"] == true => None,
         _ if retry && retryable(&r) => None,
-        Ok(v) if matches!(v["error"].as_str(), Some("off" | "not_limited" | "held" | "stopped while starting")) => None,
+        Ok(v)
+            if matches!(
+                v["error"].as_str(),
+                Some("off" | "not_limited" | "held" | "stopped while starting")
+            ) =>
+        {
+            None
+        }
         Ok(v) if v["error"] == "review" => None, // a reviewer's limit is its end [D3026]
         // Set to wait: the limit's row says when it carries on [D182].
         Ok(v) if v["error"] == "no_target" && v["wait"] == true => None,
@@ -215,7 +222,11 @@ fn attempt(
     let link = crate::workers::link(data, id);
     // A reviewer's limit is its end so the next eligible independent reviewer runs; an author
     // fixing review findings moves on within its job [D3026].
-    if why != "unresumable" && to.is_none() && pick.is_none() && link.as_ref().is_some_and(|l| !crate::workers::moves(l)) {
+    if why != "unresumable"
+        && to.is_none()
+        && pick.is_none()
+        && link.as_ref().is_some_and(|l| !crate::workers::moves(l))
+    {
         return Ok(
             json!({"ok": false, "error": "review", "message": "A review's turn ends at its limit."}),
         );
@@ -342,8 +353,14 @@ fn attempt(
     let shown = model
         .as_deref()
         .or_else(|| f.models.get(to.name()).map(String::as_str))
-        .or_else(|| (to.name() == spec.backend).then(|| spec.model.as_deref()).flatten());
-    let name = shown.and_then(|m| crate::routing::name_of(data, id, to.name(), m).or_else(|| Some(m.to_string())));
+        .or_else(|| {
+            (to.name() == spec.backend)
+                .then_some(spec.model.as_deref())
+                .flatten()
+        });
+    let name = shown.and_then(|m| {
+        crate::routing::name_of(data, id, to.name(), m).or_else(|| Some(m.to_string()))
+    });
     // "Opus 5.5 had no account with room, so the next in Write code ran: Codex · GPT-6.1-Sol · High".
     // Only a move this switch made: a user's account pick keeps the start's note in the receipt.
     let moved = ran["note"]

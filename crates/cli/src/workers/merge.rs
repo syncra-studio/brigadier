@@ -388,13 +388,19 @@ fn attempt(data: &Path, wid: &str, by: &str) -> State {
             // What changed while it waited in line: its state as it was, the queue not shown.
             // Reset while it waited: its state cleared, none of it comes back.
             if read(&dir).state.is_empty() {
-                return State { note: "Its merge was reset.".into(), ..State::default() };
+                return State {
+                    note: "Its merge was reset.".into(),
+                    ..State::default()
+                };
             }
             if let Some(why) = held(data, wid, by, was) {
                 if by != "pass" && !dir.join("archived").exists() {
                     save(&dir, &before);
                 }
-                return State { note: why, ..State::default() };
+                return State {
+                    note: why,
+                    ..State::default()
+                };
             }
             if by != "pass" {
                 s.state = "merging".into();

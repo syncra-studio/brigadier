@@ -1,6 +1,5 @@
 // The words a session's workers and subagents read in, for both apps [D58].
 import { maskEmails } from "./accounts";
-import { BOARD_ROW } from "./board";
 import type { Item, Progress } from "./thread";
 import { isActiveBackground, type Job, type Row, type WorkerRow, type WorkerStateKind } from "./rows";
 import { actionWords, duration, toolObject, VERBS } from "./words";
@@ -199,6 +198,8 @@ export type Worker = {
   brief?: string;
   /** What routing picked for it [D3018]. */
   receipt?: string;
+  /** On its lead's Mockups board: End stops its frame there, but the board has no pause. */
+  board?: boolean;
   /** What its review does now, or did, or why it didn't run. */
   review?: string;
   /** Its review runs: its line is the row's one line [D60]. */
@@ -252,6 +253,7 @@ export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   review: row.worker.review ?? undefined,
   reviewing: row.worker.reviewing ?? undefined,
   reviews: row.worker.reviews ?? undefined,
+  board: Boolean(row.worker.board),
   asked: row.worker.asked ?? undefined,
   why: row.worker.why ?? undefined,
   added: row.worker.added ?? undefined,
@@ -267,7 +269,7 @@ export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   files: row.worker.files,
   overlaps: row.worker.overlaps,
   // While its review runs, that is what it does [D60].
-  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : undefined,
+  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : row.worker.board === "designer" ? "Drawing the mockup" : undefined,
 });
 
 const isWorker = <R extends { worker?: WorkerRow | null }>(row: R): row is R & { worker: WorkerRow } => Boolean(row.worker);
@@ -303,18 +305,18 @@ export function ago(at: number, now: number): string {
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
-type StripWorker = { id: string; kind: WorkerStateKind; reviews?: string; startedAt: number };
+type StripWorker = { id: string; kind: WorkerStateKind; reviews?: string; board?: boolean; startedAt: number };
 
 /**
  * The strip's workers and its Pause all: those on hand, oldest first, a review of one of them in that worker's row
- * (`reviewOf`) and no Pause for it; Pause all pauses those at work or waiting, else Resume all resumes the paused.
+ * (`reviewOf`) and no Pause for it, nor for a Mockups board's; Pause all pauses those at work or waiting, else Resume all resumes the paused.
  */
 export function pauseResumeTargets<W extends StripWorker>(workers: readonly W[]) {
   const live = workers.filter(onHand).sort((a, b) => a.startedAt - b.startedAt);
   const regular = live.filter((worker) => !reviewer(worker));
   const reviewOf = new Map(live.filter((worker) => regular.some((each) => each.id === worker.reviews)).map((worker) => [worker.reviews!, worker]));
   const reviews = live.filter((worker) => reviewer(worker) && !reviewOf.has(worker.reviews!));
-  const pausable = regular.filter((worker) => worker.id !== BOARD_ROW && worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
+  const pausable = regular.filter((worker) => !worker.board && worker.kind !== "paused" && worker.kind !== "limit" && !reviewOf.has(worker.id)).map((worker) => worker.id);
   const paused = regular.filter((worker) => worker.kind === "paused").map((worker) => worker.id);
   const resuming = pausable.length === 0;
   return { regular, reviewOf, ordered: [...regular, ...reviews], resuming, toggled: resuming ? paused : pausable };

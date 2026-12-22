@@ -157,17 +157,18 @@ fn plugin(key: &str, sets: bool) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
-/// `routing set`'s table: `jobs` + `review`, plus optional legacy `rules` / `images`; Rust checks the rest.
+/// `routing set`'s table: `jobs` + `review`, plus optional `picks` and legacy `rules` / `images`; Rust checks the rest.
 fn table(raw: &str) -> Result<(), Fail> {
     let t = json_of(raw)?;
     let Some(o) = t.as_object() else {
         return Err(REFUSED);
     };
-    let known = |k: &String| matches!(k.as_str(), "jobs" | "review" | "rules" | "images");
-    let ok = (2..=4).contains(&o.len())
+    let known = |k: &String| matches!(k.as_str(), "jobs" | "review" | "rules" | "images" | "picks");
+    let ok = (2..=5).contains(&o.len())
         && o.keys().all(known)
         && t["jobs"].is_array()
         && t["review"].is_boolean()
+        && (t["picks"].is_null() || t["picks"].is_string())
         && (t["rules"].is_null() || t["rules"].is_array())
         && (t["images"].is_null() || t["images"].is_object());
     ok.then_some(()).ok_or(REFUSED)
@@ -393,6 +394,11 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         ("routing", 1) | ("models", 2) => Ok(None),
         ("routing", 2) if a(1)? == "results" => Ok(None),
         ("routing", 3) if a(1)? == "set" => table(a(2)?).and_then(|_| write()),
+        ("routing", 4)
+            if a(1)? == "news" && matches!(a(3)?, "back" | "ok" | "take" | "dismiss" | "undo") =>
+        {
+            words(a(2)?).and_then(|_| write())
+        }
         // The profile as Git's page reads it, and its message writer set.
         ("profile", 1) => Ok(None),
         ("profile", 3) if a(1)? == "--name" => words(a(2)?).and_then(|_| write()),

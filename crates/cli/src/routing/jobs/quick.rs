@@ -33,8 +33,7 @@ pub(super) fn default_instructions(id: &str) -> &'static str {
     }
 }
 
-/// Fills missing `"instructions"` on built-in jobs without overwriting explicit clearing (`""`) or
-/// stamping empty strings onto legacy jobs whose migration may still be pending.
+/// Fills missing `"instructions"` on built-in jobs without overwriting explicit clearing (`""`).
 pub(super) fn fill_instructions(jobs: &mut [Value]) {
     for j in jobs.iter_mut() {
         if j.get("instructions").is_some_and(Value::is_string) {
@@ -48,23 +47,27 @@ pub(super) fn fill_instructions(jobs: &mut [Value]) {
 }
 
 /// The job whose name or line names the first of `words` that one names, custom jobs before the
-/// seeded ones; else the built-in that does that work: preserved `drive` or `quick` for driving,
-/// `quick` for look-ups.
+/// seeded ones; else the built-in `quick` for driving and look-ups.
 pub(in crate::routing) fn job_of<'a>(jobs: &'a [Value], words: &[&str]) -> Option<&'a Value> {
     let all = custom_first(jobs);
     let says = |j: &Value, w: &str| {
         let has = |k: &str| str_of(j, k).to_lowercase().contains(w);
         has("name") || has("for")
     };
-    let any = |of: &[&str]| words.iter().any(|w| of.contains(w));
     (words.iter())
         .find_map(|w| all.iter().find(|j| says(j, w)).copied())
         .or_else(|| {
-            if any(&["computer", "simulator", "emulator", "browser"]) {
-                by_id(jobs, DRIVE_ID).or_else(|| by_id(jobs, QUICK_ID))
-            } else {
-                any(&["lookup", "look-up", "quick"]).then(|| by_id(jobs, QUICK_ID))?
-            }
+            let quick = [
+                "computer",
+                "simulator",
+                "emulator",
+                "browser",
+                "lookup",
+                "look-up",
+                "quick",
+            ];
+            let any = words.iter().any(|w| quick.contains(w));
+            any.then(|| by_id(jobs, QUICK_ID))?
         })
 }
 
@@ -133,9 +136,8 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
                 format!("job-{}", &adapters::uuid()[..8])
             }
         };
-        let legacy_blank = matches!(id.as_str(), WEB_ID | DRIVE_ID)
-            && by_id(now, &id).is_some_and(|o| str_of(o, "for").trim().is_empty());
-        if !is_builtin_id(&id) && line.is_empty() && !legacy_blank {
+        let was_blank = by_id(now, &id).is_some_and(|o| str_of(o, "for").trim().is_empty());
+        if !is_builtin_id(&id) && line.is_empty() && !was_blank {
             return Err(format!(
                 "Say what {name:?} is for so agents know when to pick it."
             ));
@@ -154,8 +156,9 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
             return Err(format!("Duplicate job id {id:?}."));
         }
         seen_names.push(name.to_lowercase());
-        let entries = j["entries"].as_array().cloned().unwrap_or_default();
         let old = by_id(now, &id).or_else(|| named(now, name));
+        let (mode, own) = held::sent(j, old);
+        let yours = mode == "yours";
         let instructions = match j.get("instructions") {
             Some(Value::String(s)) => {
                 let s = s.trim();
@@ -176,11 +179,15 @@ pub(in crate::routing) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Va
                 .and_then(|o| o["instructions"].as_str())
                 .map(String::from),
         };
-        let was_empty = old.is_some_and(|o| o["entries"].as_array().is_none_or(Vec::is_empty));
-        if id != IMAGES_ID && entries.is_empty() && !was_empty {
+        let empty = |l: &Value| l.as_array().is_some_and(Vec::is_empty);
+        if id != IMAGES_ID && yours && empty(&own) && !old.is_some_and(|o| empty(&o["own"])) {
             return Err(format!("Add at least one model to {name:?}."));
         }
-        let mut job = json!({"id": id, "name": name, "for": line, "entries": entries});
+        let entries = match yours {
+            true => own.clone(),
+            false => old.map_or_else(|| json!([]), |o| o["entries"].clone()),
+        };
+        let mut job = json!({"id": id, "name": name, "for": line, "entries": entries, "mode": mode, "own": own});
         if let Some(instructions) = instructions {
             job["instructions"] = instructions.into();
         }

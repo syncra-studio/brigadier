@@ -350,7 +350,16 @@ pub fn build(
     let was = was.filter(|w| *w != spec.cwd);
     if skeleton::on() {
         let room = room::room(spec, f, to, model, pending);
-        let ctx = skeleton::Context { why, from, to, model, last, pending, ahead, was: was.as_deref() };
+        let ctx = skeleton::Context {
+            why,
+            from,
+            to,
+            model,
+            last,
+            pending,
+            ahead,
+            was: was.as_deref(),
+        };
         return Ok(skeleton::packet(spec, f, &p, &ctx, room));
     }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");

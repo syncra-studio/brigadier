@@ -7,9 +7,9 @@ import { pin, place } from "./actions";
 import type { Entry } from "./folders";
 import { held, ROW_DRAG } from "./row";
 import { grab, land } from "./motion";
-import { editFolder, moveFolder, putInFolder } from "./spaces";
+import { editFolder, moveFolder, putInFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
-import type { Folder } from "../../../shared/spaces";
+import { ALL_SPACES, type Folder } from "../../../shared/spaces";
 
 /*
  * Where a dragged row drops within the space showing: among the pinned (`pinned`) it's pinned there, in a list it's placed
@@ -76,6 +76,7 @@ const INTO = [0.22, 0.79] as const;
 /** The props that make a list a drop zone, for the rows of the space showing (`all`). */
 export function useDropZones(all: SessionRow[]): DropZone {
   // The list a dragged row would drop in, the row it goes before (null: last), and where its line draws; or the folder it'd go in.
+  const { ofRow } = useSpaces();
   const [drop, setDrop] = useState<{ zone: string; before: string | null; y: number; into?: string } | null>(null);
   const show = (next: typeof drop) => {
     // A tap on the trackpad at each new place it would drop.
@@ -99,6 +100,8 @@ export function useDropZones(all: SessionRow[]): DropZone {
       const types = event.dataTransfer.types;
       if (types.includes(ROW_DRAG)) {
         const row = all.find((each) => each.id === held.id);
+        // On All spaces a list of one space takes only its own; its Chats, every space's.
+        if (row && level && level.space !== ALL_SPACES && ofRow(row) !== level.space) return null;
         return row && (takes ? takes(row) : rows.includes(row)) ? row.id : null;
       }
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;

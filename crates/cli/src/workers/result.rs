@@ -31,11 +31,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-pub(super) use take::{finishing, step};
 pub use take::{
     carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unrun, went_with,
     with_next,
 };
+pub(super) use take::{finishing, step};
 pub use told::{shell as told_shell, take as told_take, take_shell};
 
 /// The most of its last message a result carries [D3006].
@@ -315,6 +315,11 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
                 l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= end.at);
             let moves =
                 how == "limit" && !ended_stop && !l.ran["label"].is_null() && review::moves(&l);
+            // Stopped while it waited at its limit: the Stop is how it ended.
+            let (how, by) = match how == "limit" && ended_stop {
+                true => ("stopped", l.last["by"].as_str().map(Into::into)),
+                false => (how, by),
+            };
             if (l.paused && (how == "stopped" || own.is_none())) || moves {
                 break;
             }

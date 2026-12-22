@@ -1,6 +1,6 @@
 //! The `@` menu's search, as the old app's: with nothing typed, its sections (Workers, Notes, Message
-//! directly, Files, the top folders, the newest chats, the session's browser tabs); typed, one list ranked across workers,
-//! files, folders and other sessions, capped. Rust searches; the UI only marks the matched letters. Each reply echoes its
+//! directly, Files, the top folders, the newest chats, the session's browser tabs); typed, the same sections in the same
+//! order, each its best matches. Rust searches; the UI only marks the matched letters. Each reply echoes its
 //! query, so an older one drops [D71, D127, D2010, D2021].
 
 use brigadier_core::git::{self, Checkout, Target, files};
@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
-/// The ranked list's rows, and each section's, as the old app's.
-const RESULT_ROWS: usize = 8;
+/// Each section's rows, as the old app's.
 const SECTION_ROWS: usize = 5;
 
 /// `{owner: "@home" | id, tabs?, project?, q}`, `tabs` the Home draft whose tabs these are → `{ok, query, groups}`.
@@ -59,7 +58,7 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         let word = r["worker"]["word"].as_str().unwrap_or("").to_lowercase();
         json!({"id": r["id"], "type": "worker", "label": title(r), "hint": word})
     };
-    let direct = |r: &Value, detail: Option<&str>| json!({"id": r["id"], "type": "direct", "label": title(r), "detail": detail});
+    let direct = |r: &Value| json!({"id": r["id"], "type": "direct", "label": title(r)});
     let path = |(_, p, folder): &(u8, String, bool)| {
         let (detail, name) = p
             .rsplit_once('/')
@@ -97,7 +96,7 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         json!([
             {"title": "Workers", "items": workers.iter().map(|r| worker(r)).collect::<Vec<_>>()},
             {"title": "Notes", "items": notes.iter().take(SECTION_ROWS).map(note).collect::<Vec<_>>()},
-            {"title": "Message directly", "items": workers.iter().filter(|r| !ended(r)).map(|r| direct(r, None)).collect::<Vec<_>>()},
+            {"title": "Message directly", "items": workers.iter().filter(|r| !ended(r)).map(|r| direct(r)).collect::<Vec<_>>()},
             {"title": "Files", "items": [], "note": "Type to search for files"},
             {"title": "Folders", "items": top.map(path).collect::<Vec<_>>()},
             {"title": "Chats", "items": chats.iter().take(SECTION_ROWS).map(|r| chat(r)).collect::<Vec<_>>()},
@@ -105,31 +104,24 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         ])
     } else {
         let query = q.to_lowercase();
-        // The old app's tie order: workers (a mention before its Message directly), files, folders, chats.
-        let mut all: Vec<(u8, u8, usize, Value)> = (found.iter().take(RESULT_ROWS * 4))
-            .map(|f| (f.0, 1 + u8::from(f.2), f.1.len(), path(f)))
-            .collect();
-        for r in &workers {
-            let name = title(r);
-            if let Some(rank) = files::rank(&name, &query) {
-                all.push((rank, 0, name.len() * 2, worker(r)));
-                if !ended(r) {
-                    all.push((
-                        rank,
-                        0,
-                        name.len() * 2 + 1,
-                        direct(r, Some("Message directly")),
-                    ));
-                }
-            }
-        }
-        for r in &chats {
-            let title = chat(r);
-            if let Some(rank) = files::rank(title["label"].as_str().unwrap_or(""), &query) {
-                all.push((rank, 3, 0, title));
-            }
-        }
-        for n in &notes {
+        // Each section's matches as (rank, tie, row): workers by the shortest name, chats the newest first.
+        type Found = Vec<(u8, usize, Value)>;
+        let named = |r: &&&Value| Some((files::rank(&title(r), &query)?, title(r).len()));
+        let by_name = |row: &dyn Fn(&Value) -> Value, all: bool| -> Found {
+            (workers.iter().filter(|r| all || !ended(r)))
+                .filter_map(|r| named(&r).map(|(rank, len)| (rank, len, row(r))))
+                .collect()
+        };
+        let paths = |folder: bool| -> Found {
+            (found.iter().filter(|f| f.2 == folder).take(SECTION_ROWS))
+                .map(|f| (f.0, f.1.len(), path(f)))
+                .collect()
+        };
+        let labelled = |row: Value| {
+            let rank = files::rank(row["label"].as_str().unwrap_or(""), &query)?;
+            Some((rank, 0, row))
+        };
+        let noted = |n: &Value| {
             let row = note(n);
             let of = |v: &Value| files::rank(v.as_str().unwrap_or(""), &query);
             // Past what the row shows, a long name is found too: a given one as any name, a paragraph
@@ -139,18 +131,40 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
                 of(&n["name"]),
                 of(&n["whole"]).filter(|r| *r < 2),
             ];
-            if let Some(rank) = ranks.into_iter().flatten().min() {
-                all.push((rank, 0, 1, row));
-            }
+            Some((ranks.into_iter().flatten().min()?, 0, row))
+        };
+        let mut sections: Vec<(&str, Found)> = vec![
+            ("Workers", by_name(&worker, true)),
+            ("Notes", notes.iter().filter_map(noted).collect()),
+            ("Message directly", by_name(&direct, false)),
+            ("Files", paths(false)),
+            ("Folders", paths(true)),
+            (
+                "Chats",
+                chats.iter().filter_map(|r| labelled(chat(r))).collect(),
+            ),
+            ("Tabs", tabs.into_iter().filter_map(labelled).collect()),
+        ];
+        // Letters only in order (a name's rank 2, a path's 5) are no match while a name holds the query as typed.
+        let loose = !sections.iter().flat_map(|s| &s.1).any(|row| row.0 < 2);
+        for (_, rows) in &mut sections {
+            rows.retain(|row| loose || row.0 % 3 < 2);
+            rows.sort_by_key(|row| (row.0, row.1));
+            rows.truncate(SECTION_ROWS);
         }
-        for t in tabs {
-            if let Some(rank) = files::rank(t["label"].as_str().unwrap_or(""), &query) {
-                all.push((rank, 4, 0, t));
-            }
-        }
-        all.sort_by_key(|a| (a.0, a.1, a.2));
-        let items: Vec<Value> = all.into_iter().take(RESULT_ROWS).map(|(.., v)| v).collect();
-        json!([{"title": null, "items": items}])
+        sections.retain(|s| !s.1.is_empty());
+        // A name typed whole brings its section first, as the `/` menu's: Enter picks it.
+        let whole = |row: &Value| {
+            let name = row["name"].as_str().or(row["label"].as_str());
+            name.is_some_and(|name| name.to_lowercase() == query)
+        };
+        sections.sort_by_key(|s| !s.1.iter().any(|row| whole(&row.2)));
+        (sections.into_iter())
+            .map(|(title, rows)| {
+                let items: Vec<Value> = rows.into_iter().map(|(.., row)| row).collect();
+                json!({"title": title, "items": items})
+            })
+            .collect()
     };
     json!({"ok": true, "query": q, "groups": groups})
 }

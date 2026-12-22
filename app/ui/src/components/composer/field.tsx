@@ -388,7 +388,8 @@ function Keys({
       else ($dropChip(picked), (pending.current = null));
       return true;
     }
-    if (!onEscape) return false;
+    // Over the Mockups canvas a step back keeps the caret, which Lexical's own Esc drops; Stop lets go of it itself.
+    if (!onEscape) return Boolean(editor.getRootElement()?.closest("[data-minichat]"));
     event.preventDefault();
     onEscape();
     return true;

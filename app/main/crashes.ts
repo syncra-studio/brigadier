@@ -13,9 +13,15 @@ const SOON_MS = 30_000;
 const WAIT_MAX_MS = 60_000;
 
 let file: string | null = null;
-function log(line: string): void {
+export function logCrash(line: string): void {
   console.warn(line);
   if (file) appendFile(file, `${new Date().toISOString()} ${line}\n`, () => {});
+}
+
+/** Wait time before reloading a page that died again soon after its last reload (0, then 2 s, 4 s, … up to 60 s). */
+export function crashWait(reloadedAt: number, again: number): { again: number; wait: number } {
+  const next = Date.now() - reloadedAt < SOON_MS ? again + 1 : 0;
+  return { again: next, wait: next === 0 ? 0 : Math.min(WAIT_MAX_MS, 1000 * 2 ** next) };
 }
 
 /** Before ready, once `userData` is set, so the dumps go under it. */
@@ -30,10 +36,10 @@ export function watchCrashes(dataDir: string): void {
   // A guest's page is the user's browsing: its kind is kept, not its address.
   app.on("render-process-gone", (_event, contents, { reason, exitCode }) => {
     const page = contents.getType() === "window" ? ` ${contents.getURL()}` : "";
-    log(`${contents.getType()} renderer gone: ${reason}, exit code ${exitCode}${page}`);
+    logCrash(`${contents.getType()} renderer gone: ${reason}, exit code ${exitCode}${page}`);
   });
   app.on("child-process-gone", (_event, { type, serviceName, reason, exitCode }) => {
-    log(`${serviceName ?? type} process gone: ${reason}, exit code ${exitCode}`);
+    logCrash(`${serviceName ?? type} process gone: ${reason}, exit code ${exitCode}`);
   });
 }
 
@@ -48,9 +54,9 @@ export function reloadAfterCrash(contents: WebContents): void {
   // Reloaded meanwhile (View › Reload), the page is back: no second reload over it.
   contents.on("did-start-loading", () => clearTimeout(waiting));
   contents.on("render-process-gone", () => {
-    again = Date.now() - reloadedAt < SOON_MS ? again + 1 : 0;
-    const wait = again === 0 ? 0 : Math.min(WAIT_MAX_MS, 1000 * 2 ** again);
-    if (wait) log(`the page died again ${again} time(s) soon after its reload: reloading in ${wait / 1000} s`);
+    let wait: number;
+    ({ again, wait } = crashWait(reloadedAt, again));
+    if (wait) logCrash(`the page died again ${again} time(s) soon after its reload: reloading in ${wait / 1000} s`);
     waiting = setTimeout(() => {
       if (contents.isDestroyed()) return;
       reloadedAt = Date.now();

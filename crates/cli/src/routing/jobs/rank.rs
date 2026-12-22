@@ -78,6 +78,25 @@ fn model_score(
     job_score(b, job_id, id, str_of(m, "name"), mk, &ctx)
 }
 
+/// The score `job_id` ranks an entry's model by; None where it has none.
+pub(in crate::routing) fn points(
+    rules: &[Value],
+    groups: &[Value],
+    job_id: &str,
+    e: &Value,
+) -> Option<f64> {
+    let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
+    let m = model_of(groups, agent, id)?;
+    let mk = adapters::get(agent)?.maker(id);
+    let board = load(&active_dir());
+    model_score(board.as_deref(), rules, agent, m, job_id, mk)
+}
+
+/// Whether there are fresh scores to rank by.
+pub(super) fn scored() -> bool {
+    load(&active_dir()).is_some()
+}
+
 fn better_scored(
     a_score: f64,
     a_def: bool,

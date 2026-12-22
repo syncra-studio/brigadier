@@ -76,6 +76,8 @@ export type Row = {
   noteChat?: boolean;
   /** The schedule whose run it is, by id; null for any other chat, a deleted schedule's runs too. */
   schedule?: string | null;
+  /** It sets a schedule up, till that's saved: listed on the Scheduled page, under Setting up. */
+  scheduling?: boolean;
   /** The session it was forked from, which its row sits under [D48]. */
   forkOf?: string | null;
   /** Where it works: its worktree, else its project's folder; null for a chat with no folder [D348, D2022]. */
@@ -218,6 +220,8 @@ export type WorkerRow = {
   ended?: number | null;
   model: string;
   receipt: string;
+  /** On its lead's Mockups board, what it's there to do. */
+  board?: string | null;
   /** What its review does now, while `reviewing`; once over, what it did or why it didn't run. */
   review?: string | null;
   /** Its review runs: its line takes the row's one line [D60]. */
@@ -266,12 +270,9 @@ export const carries = (info: RepoInfo | null | undefined, base: string | null) 
 export type Hit = { id: string; snippet: string; at: [number, number][] };
 
 /** A list push put into the rows and projects held, by id. */
-/** A connector's helper: its caller's tool row, never a worker or a chat of its own [D215], nor is a board's
- *  designer or reviewer, which the board's own row stands for; shown while a card in it waits on the user. */
-export const isHelper = (row: Row): boolean => {
-  const worker = (row as { worker?: { connector?: boolean; board?: string | null } }).worker;
-  return Boolean(worker?.connector || worker?.board) && row.mark !== "needs";
-};
+/** A connector's helper: its caller's tool row, never a worker or a chat of its own [D215]; shown while a card in it
+ *  waits on the user. */
+export const isHelper = (row: Row): boolean => Boolean((row as { worker?: { connector?: boolean } }).worker?.connector) && row.mark !== "needs";
 
 export function applyListFrame(frame: Record<string, any>, rows: Map<string, Row>, projects: Map<string, Project>): void {
   for (const row of frame.rows as Row[]) {
@@ -368,9 +369,10 @@ export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.
 /**
  * Whether a chat is listed in the Inbox, or in its space. A schedule's run is its schedule's, not one of the chats: only
  * a pinned one is in both, one that needs you in the Inbox, and one in a folder or, of a project, waiting in its space.
+ * One that sets a schedule up is on the Scheduled page alone, unless pinned.
  */
-export const listedIn = (at: "inbox" | "space", row: Pick<Row, "schedule" | "pinned" | "mark" | "project" | "within">, within = row.within): boolean =>
-  !row.schedule || Boolean(row.pinned) || (at === "inbox" ? needsYou(row) : Boolean(within) || (row.project !== null && row.mark === "needs"));
+export const listedIn = (at: "inbox" | "space", row: Pick<Row, "schedule" | "scheduling" | "pinned" | "mark" | "project" | "within">, within = row.within): boolean =>
+  Boolean(row.pinned) || (!row.scheduling && (!row.schedule || (at === "inbox" ? needsYou(row) : Boolean(within) || (row.project !== null && row.mark === "needs"))));
 
 /** Whether a session (or its workers) has live background processes or monitorings. */
 export const hasBackground = (row: Pick<Row, "state" | "background" | "watches" | "workerBg">): boolean =>

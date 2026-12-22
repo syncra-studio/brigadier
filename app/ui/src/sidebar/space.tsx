@@ -15,7 +15,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Check, ChevronUpDown, MagnifyingGlassSearch, Plus, Unpin } from "../icons";
+import { SpacesIcon } from "../icons/sidebar";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { pinProject } from "../projects/projects";
@@ -27,41 +29,42 @@ import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
 import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
-import { draftSpace, orderSpaces } from "./spaces";
+import { addAllSpaces, draftSpace, editedSpace, orderSpaces, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
-import type { Space as UserSpace } from "../../../shared/spaces";
+import { ALL_SPACES, type Space as UserSpace } from "../../../shared/spaces";
 import { attentionOf } from "../../../shared/rows";
 
 /*
- * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, which
- * is the space switcher, a part's header and a section's name.
+ * The new sidebar's parts above and between its rows (oRRjI, fn0j4, NSMMq, iKtFT, qdM80): the top pill, a
+ * space's settings and the space switcher, a part's header and a section's name.
  */
 
 /** What Clear archives: nothing running or asked of you, not pinned. */
 export const finished = (row: SessionRow) => row.mark === null && !row.running && !row.workersBusy && !row.workerNeeds && !row.pinned;
 
-/** A space's row in the switcher, and its foot dot: one of the user's, with its projects. */
+/** A space's row in the switcher, and its foot icon: one of the user's, with its projects. */
 export type Space = { id: string; space?: UserSpace; project?: Project; projects?: Project[]; rows: SessionRow[] };
 export const nameOf = (each: Space) => (each.space ?? each.project)?.name ?? "";
 
-/** The spaces moved by drag (tile-drag.ts), at the foot and in the switcher: `shown` as they'd land, one not kept yet last; `own` a space's slot, that one's not dragged. */
+/** The spaces moved by drag (tile-drag.ts), at the foot and in the switcher: `shown` as they'd land, All spaces staying first and one not kept yet last; `own` a space's slot, those two not dragged. */
 export function useSpaceDrag(spaces: Space[]) {
   const draft = draftSpace.use()?.id;
-  const kept = spaces.filter((each) => each.space && each.id !== draft);
-  const { nav, lift, laid, zone, tileDrag } = useTileDrag(kept, "application/x-brigadier-space", (ids) => void orderSpaces(ids));
+  const kept = spaces.filter((each) => each.space && each.id !== draft && each.id !== ALL_SPACES);
+  const all = spaces.filter((each) => each.id === ALL_SPACES);
+  const { nav, lift, laid, zone, tileDrag } = useTileDrag(kept, "application/x-brigadier-space", (ids) => void orderSpaces(ids), { lead: all.length });
   return {
     nav,
     zone,
-    shown: [...laid, ...spaces.filter((each) => each.space && each.id === draft)],
+    shown: [...all, ...laid, ...spaces.filter((each) => each.space && each.id === draft)],
     own: (each: Space) => ({ "data-tile-slot": each.id, "data-lifted": lift?.id === each.id || undefined, ...(kept.includes(each) && tileDrag(each)) }),
   };
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-/** What a switcher row says it holds: its projects and loose chats. */
-const holds = (each: Space) => `${plural(each.projects?.length ?? 0, "project")} · ${plural(each.rows.filter((row) => !row.project).length, "chat")}`;
+/** What a switcher row says it holds: its projects and loose chats; All spaces, its projects. */
+const holds = (each: Space) => [plural(each.projects?.length ?? 0, "project"), each.id !== ALL_SPACES && plural(each.rows.filter((row) => !row.project).length, "chat")].filter(Boolean).join(" · ");
 
 /** The switcher's spaces, each dragged to its place. */
 function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[]; current: Space; active: string | null; field: RefObject<HTMLInputElement | null>; onSpace: (id: string) => void }) {
@@ -97,23 +100,65 @@ function SpaceRows({ spaces, current, active, field, onSpace }: { spaces: Space[
 }
 
 /**
- * The top pill: the space showing, a click on it opening the spaces to jump to and its own actions; then Search. A
- * right-click anywhere on it is the space's menu.
+ * The top pill: the space showing, a click on its name opening its settings and another closing them; the arrows, the
+ * spaces to jump to and its own actions; then Search.
+ * A right-click anywhere on it is the space's menu.
  */
-export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; onSpace: (id: string) => void; onNewSpace: () => void }) {
+export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace }: { spaces: Space[]; current: Space; active: string | null; /** Whether its settings show. */ settings: boolean; onSpace: (id: string) => void; onNewSpace: () => void }) {
   const pill = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const only = spaces.length === 1;
   const look = current.space;
+  const { all } = useSpaces();
+  const name = (
+    <>
+      <span data-pill-mark className="flex shrink-0">
+        <SpaceBadge space={current} />
+      </span>
+      <span className="min-w-0 truncate font-semibold">{nameOf(current)}</span>
+    </>
+  );
   return (
     <SpaceContextMenu space={look} only={only} onNewSpace={onNewSpace} render={<div ref={pill} className="sidebar-pill" />}>
+      {look && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-expanded={settings}
+                aria-label={`${nameOf(current)} settings`}
+                onClick={() => editedSpace.set(settings ? null : look)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring"
+              />
+            }
+          >
+            {name}
+          </TooltipTrigger>
+          <TooltipContent side="bottom" align="start">
+            {settings ? "Back to chats" : "Space settings"}
+          </TooltipContent>
+        </Tooltip>
+      )}
       <DropdownMenuFilter autoHighlight>
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring">
-            <SpaceBadge space={current} />
-            <span className="min-w-0 truncate font-semibold">{nameOf(current)}</span>
-            <ChevronUpDown className="size-icon-xs shrink-0 text-faint-foreground" />
-          </DropdownMenuTrigger>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  aria-label={look ? "Switch space" : `${nameOf(current)}, switch space`}
+                  className={cx(
+                    "group flex cursor-pointer items-center focus-visible:focus-ring",
+                    look ? "size-6 shrink-0 justify-center rounded-control hover:bg-fill-hover aria-expanded:bg-fill-hover" : "min-w-0 flex-1 gap-2 self-stretch text-start text-foreground",
+                  )}
+                />
+              }
+            >
+              {!look && name}
+              <ChevronUpDown className="size-icon-sm shrink-0 text-faint-foreground group-hover:text-foreground group-aria-expanded:text-foreground" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Switch space</TooltipContent>
+          </Tooltip>
           {/* New space and Space settings open their page on its name, which keeps the keyboard. */}
           <DropdownMenuContent anchor={pill} align="start" className="w-67" finalFocus={() => document.getElementById("space-name") ?? true}>
             <DropdownMenuInput ref={field} aria-label="Jump to a space" placeholder="Jump to a space" className="h-7.5 w-full bg-transparent px-2 text-xs outline-none placeholder:text-faint-foreground" />
@@ -124,6 +169,12 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
                 <Plus />
                 New space
               </DropdownMenuItem>
+              {!all && (
+                <DropdownMenuItem onClick={addAllSpaces}>
+                  <SpacesIcon />
+                  All spaces
+                </DropdownMenuItem>
+              )}
               {look && (
                 <>
                   <DropdownMenuSeparator />
@@ -135,7 +186,7 @@ export function TopPill({ spaces, current, active, onSpace, onNewSpace }: { spac
           </DropdownMenuContent>
         </DropdownMenu>
       </DropdownMenuFilter>
-      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-me-1.5" onClick={openSearch}>
+      <TooltipIconButton tooltip="Search" shortcut={keysOf("search")[0]} className="-ms-1 -me-1.5" onClick={openSearch}>
         <MagnifyingGlassSearch />
       </TooltipIconButton>
     </SpaceContextMenu>

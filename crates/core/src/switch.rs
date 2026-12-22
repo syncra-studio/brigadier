@@ -133,7 +133,9 @@ pub fn switch(
         (last_origin, last["text"].as_str().unwrap_or("").to_string())
     } else if same_model {
         let text = match to.next.is_some() {
-            true => "[Your last turn stopped early: its account hit a usage limit, which has now reset. The new message follows: take it from here.]",
+            true => {
+                "[Your last turn stopped early: its account hit a usage limit, which has now reset. The new message follows: take it from here.]"
+            }
             false => crate::reset::LIMIT_RESET,
         };
         ("system", text.to_string())

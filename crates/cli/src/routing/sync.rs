@@ -16,9 +16,12 @@ static CHECKED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 /// The same for the effort caps, kept apart so a steer that has to wait never asks for them again.
 static CAPPED: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
 
-/// Change stamp for `routing.json` alone (mtime + len).
-fn file_stamp(data: &Path) -> u64 {
-    let Ok(m) = fs::metadata(data.join(FILE)) else {
+/// What the picks were last worked out from, as `settle` saw it.
+static SETTLED: Mutex<Option<[u64; 5]>> = Mutex::new(None);
+
+/// Change stamp for one file or folder (mtime + len).
+fn stamp_of(path: &Path) -> u64 {
+    let Ok(m) = fs::metadata(path) else {
         return 0;
     };
     let t = m
@@ -27,6 +30,36 @@ fn file_stamp(data: &Path) -> u64 {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos() as u64);
     t ^ m.len().rotate_left(17)
+}
+
+/// Change stamp for `routing.json` alone.
+fn file_stamp(data: &Path) -> u64 {
+    stamp_of(&data.join(FILE))
+}
+
+/// Works out Brigadier's picks again when the scores, the agents or the table changed, so a move is
+/// kept and told with no page open. Reads only saved checks, off the pass's thread.
+fn settle(data: &Path) {
+    let at = |f| stamp_of(&data.join(f));
+    let cur = [
+        file_stamp(data),
+        jobs::scores::stamp(data),
+        at("agents"),
+        at("settings.json"),
+        at("accounts.json"),
+    ];
+    if SETTLED.lock().unwrap().replace(cur) == Some(cur) {
+        return;
+    }
+    let data = data.to_path_buf();
+    thread::spawn(move || {
+        let Ok(_one) = lock(&data) else { return };
+        let groups = groups(&data, None);
+        let lists = |g: &Value| g["models"].as_array().is_some_and(|m| !m.is_empty());
+        if groups.iter().any(lists) {
+            let _ = renamed::remember(&data, &groups);
+        }
+    });
 }
 
 /// Change stamp for `routing.json` plus `benchmarks.json` (stat-only; refreshes unsaved default
@@ -269,6 +302,7 @@ pub(crate) fn on_start_note(data: &Path, sid: &str) -> String {
 /// `turn/steer` / `/synthetic`).
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     jobs::scores::maybe_refresh(data);
+    settle(data);
     let cur = file_stamp(data);
     if cur == 0 {
         return;
@@ -399,12 +433,11 @@ fn steer_one(data: &Path, sid: &str) -> bool {
         return true;
     };
     let in_flight = reconcile(data, sid, &mut state);
-    // Read saved jobs directly when present so daemon ticks never probe provider CLIs.
+    // Read saved jobs without the agents' models so daemon ticks never probe provider CLIs.
     let saved = super::read(&data.join(FILE));
-    let saved_jobs = saved["jobs"].as_array().filter(|a| !a.is_empty()).cloned();
-    let all = match saved_jobs {
-        Some(list) => list,
-        None => super::current(data)["jobs"]
+    let all = match saved["jobs"].as_array().is_some_and(|a| !a.is_empty()) {
+        true => jobs::all(&saved, &[]),
+        false => super::current(data)["jobs"]
             .as_array()
             .cloned()
             .unwrap_or_default(),

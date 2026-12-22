@@ -292,7 +292,10 @@ impl Agent {
                 }
             }
             // `quiet:N`: its next N wakes by Brigadier end in NO_REPLY alone, as a lead with no news does.
-            "quiet" => drop(fs::write(self.home.join(format!("{}.quiet", self.sid)), n.to_string())),
+            "quiet" => drop(fs::write(
+                self.home.join(format!("{}.quiet", self.sid)),
+                n.to_string(),
+            )),
             // `wake:N`: a silent wake N s after its turn ends, a turn that says nothing (PR 976).
             "wake" => drop(thread::spawn(move || {
                 thread::sleep(Duration::from_secs(n));

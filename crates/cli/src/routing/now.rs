@@ -94,7 +94,22 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
     }
 }
 
-/// Each job by its name: `runs`, structured `active` / `skipped`, and per-entry quota by "agent/model".
+/// The model a job runs, as the page shows it.
+fn runs_on(groups: &[Value], e: &Value) -> Value {
+    let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
+    let m = model_of(groups, agent, id);
+    let efforts = m.is_some_and(|m| m["efforts"].as_array().is_some_and(|a| !a.is_empty()));
+    json!({
+        "agent": agent,
+        "model": id,
+        "name": m.and_then(|m| m["name"].as_str()).unwrap_or(id),
+        "effort": e["effort"].as_str(),
+        "auto": efforts && !e["effort"].is_string(),
+    })
+}
+
+/// Each job by its name: `runs`, structured `active` / `skipped`, and per-entry quota and
+/// score (`points`) by "agent/model". Review's `active` is who reviews Write code's model.
 pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
     let snap = Snapshot::load(data);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
@@ -104,14 +119,23 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
         let (mut active, mut skipped) = (Value::Null, Value::Null);
         let is_images = j["id"] == jobs::IMAGES_ID || j["name"] == jobs::IMAGES;
         let is_review = j["id"] == jobs::REVIEW_ID || j["name"] == jobs::REVIEW;
-        for e in j["entries"].as_array().into_iter().flatten() {
+        let list = |k: &str| j[k].as_array().cloned().unwrap_or_default();
+        let tried = list("entries");
+        // The user's own order waits while Brigadier picks; its rows show their states too.
+        for (i, e) in tried.iter().chain(&list("own")).enumerate() {
             let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = model_of(groups, agent, id);
             let name = m.and_then(|m| m["name"].as_str()).unwrap_or(id);
-            let (entry_state, off) = match is_images && m.is_some_and(|m| m["draws"] != true) {
+            let (mut entry_state, off) = match is_images && m.is_some_and(|m| m["draws"] != true) {
                 true => (json!({"text": "Doesn't make images", "off": true}), true),
                 false => state(&snap, groups, &rules, e),
             };
+            entry_state["points"] = jobs::rank::points(&rules, groups, str_of(j, "id"), e).into();
+            let key = format!("{agent}/{id}");
+            if i >= tried.len() {
+                entries.entry(key).or_insert(entry_state);
+                continue;
+            }
             if !off && runs.is_none() {
                 let has_efforts =
                     m.is_some_and(|m| m["efforts"].as_array().is_some_and(|a| !a.is_empty()));
@@ -125,13 +149,7 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
                     .as_deref()
                     .map_or(String::new(), |w| format!(" · {w}"));
                 runs = Some(format!("{name}{tail}"));
-                active = json!({
-                    "agent": agent,
-                    "model": id,
-                    "name": name,
-                    "effort": pinned,
-                    "auto": has_efforts && pinned.is_none(),
-                });
+                active = runs_on(groups, e);
             }
             if off && runs.is_none() && first.is_none() {
                 let txt = entry_state["text"].as_str().unwrap_or("");
@@ -141,7 +159,7 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
                 });
                 skipped = json!({"name": name, "reason": txt});
             }
-            entries.insert(format!("{agent}/{id}"), entry_state);
+            entries.insert(key, entry_state);
         }
         let runs = match (runs, first) {
             (Some(_), _) if is_review => {
@@ -149,13 +167,30 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
             }
             (Some(r), None) => format!("Runs {r}"),
             (Some(r), Some(passed)) => format!("{passed}, runs {r}"),
-            (None, _) if entries.is_empty() => "No model yet".into(),
+            (None, _) if tried.is_empty() => "No model yet".into(),
             (None, _) => "Nothing here can run now".to_string(),
         };
         out.insert(
             str_of(j, "name").into(),
             json!({"runs": runs, "active": active, "skipped": skipped, "entries": entries}),
         );
+    }
+    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    if let (Some(review), Some(code)) = (
+        jobs::by_id(all, jobs::REVIEW_ID),
+        jobs::by_id(all, jobs::CODE_ID),
+    ) {
+        let author = out[str_of(code, "name")]["active"].clone();
+        let list = review["entries"].as_array().cloned().unwrap_or_default();
+        let (others, same, _) = super::pick::reviewers(groups, list, std::slice::from_ref(&author));
+        let now = &mut out[str_of(review, "name")];
+        let can = |e: &&Value| {
+            let key = format!("{}/{}", str_of(e, "agent"), str_of(e, "model"));
+            now["entries"][key]["off"] != true
+        };
+        let first = others.iter().chain(&same).find(can);
+        let first = first.filter(|_| author.is_object());
+        now["active"] = first.map_or(Value::Null, |e| runs_on(groups, e));
     }
     out.into()
 }

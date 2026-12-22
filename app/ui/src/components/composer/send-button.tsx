@@ -59,7 +59,9 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
       const active = document.activeElement;
       if (!stoppable) {
         if (armed && byCard) return setArmedAt(null);
-        if (!host && !(active instanceof HTMLElement && active.matches(TEXT_FIELD))) field?.focus();
+        // Over the canvas Esc only goes back: the field is its last step.
+        if (host) field === active && field?.blur();
+        else if (!(active instanceof HTMLElement && active.matches(TEXT_FIELD))) field?.focus();
         return;
       }
       if (field && active === field) field.blur();

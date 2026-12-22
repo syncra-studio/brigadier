@@ -16,7 +16,7 @@ pub use check::{check_id, check_look, name};
 pub use pulls::{DismissedPr, PullFilter, PullFolderPrefs, PullState};
 
 const FILE: &str = "spaces.json";
-/// The Inbox's id, as the app names it: no space can have it.
+/// All spaces' id, as the app names it: no space can have it. Called the Inbox once.
 pub const INBOX: &str = "all";
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -119,9 +119,15 @@ pub struct Saved {
     pub rev: u64,
     /// The foot's order; never empty once read.
     pub spaces: Vec<Space>,
-    /// The Inbox's look (`inbox()`), once the user changed it. Never one of `spaces`: it holds nothing.
+    /// All spaces' look (`inbox()`), once the user changed it. Never one of `spaces`: it holds nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inbox: Option<Space>,
+    /// The user removed All spaces. Out here, not in its look, so an older build keeps it (`rest`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all_off: bool,
+    /// The user named All spaces, so one they call "Inbox" stays that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all_named: bool,
     pub folders: Vec<Folder>,
     /// Each project's space; one not here, or in a space that's gone, is in the first.
     pub projects: BTreeMap<String, String>,
@@ -206,22 +212,31 @@ impl Saved {
         self.spaces.first().map_or("main", |s| &s.id)
     }
 
-    /// The Inbox as it looks: the user's, else the app's own tray, with no colour.
+    /// All spaces as it looks: the user's, the app's own where they picked nothing.
     pub fn inbox(&self) -> Space {
-        self.inbox.clone().unwrap_or_else(|| Space {
+        let mut all = self.inbox.clone().unwrap_or_else(|| Space {
             id: INBOX.into(),
             name: "Inbox".into(),
             icon: None,
-            colour: None,
-            intensity: None,
-            hue: None,
-            depth: None,
-            github_account: None,
-            browser_profile: None,
-            folded: false,
-            view: None,
-            hidden_live: Vec::new(),
-        })
+            ..main_space()
+        });
+        // A record kept while it was the Inbox says so.
+        if all.name == "Inbox" && !self.all_named {
+            all.name = "All spaces".into();
+        }
+        all.icon = all.icon.or(Some("glyph:Spaces".into()));
+        all.colour = all.colour.or(Some(4));
+        all.view = all.view.or(Some(View::Projects));
+        all
+    }
+
+    /// All spaces as sent: its look, and `off` once removed.
+    pub fn inbox_sent(&self) -> Value {
+        let mut all = serde_json::json!(self.inbox());
+        if self.all_off {
+            all["off"] = true.into();
+        }
+        all
     }
 
     pub fn has(&self, space: &str) -> bool {

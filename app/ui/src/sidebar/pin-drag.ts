@@ -11,6 +11,7 @@ import { orderPins, pinPlace, unpin } from "./pin-store";
 import { held, ROW_DRAG } from "./row";
 import { moveFolder, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
+import { ALL_SPACES } from "../../../shared/spaces";
 
 // The favorites grid's drags (pins.tsx's tiles): a tile moved, a chat or live folder brought in, one taken out.
 
@@ -31,7 +32,7 @@ export const pinOut = {
     if (!heldPin.id || !event.dataTransfer.types.includes(PIN_DRAG)) return;
     event.preventDefault();
     const here = spaceHere();
-    if (heldPin.folder && here) {
+    if (heldPin.folder && here && here !== ALL_SPACES) {
       const folder = view.folders?.find((each) => each.id === heldPin.folder);
       if (folder?.live?.kind === "pulls" && folder.space !== here) {
         void moveFolder(folder.id, { space: here, project: null, parent: null, place: Date.now() });

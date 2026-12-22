@@ -2,6 +2,7 @@
 
 use super::{Link, link, read_json, write_json};
 use brigadier_core::{self as core, fold::Fold};
+use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,7 +22,17 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         None => (state, f.resets),
     };
     let last = &l.last;
+    // At a limit with nothing to go on after it: stopped there, or a review the next reviewer took over.
+    let over = waits.is_none() && last["at"].as_u64().is_some_and(|at| at >= f.finished);
     let (kind, word) = match state {
+        "limited" | "out_of_credits" if over && last["how"] == "stopped" => {
+            ("stopped", "Stopped".into())
+        }
+        "limited" | "out_of_credits"
+            if over && last["how"] == "limit" && l.review["of"].is_string() =>
+        {
+            ("stopped", "Hit its limit".into())
+        }
         "waiting_answer" | "sign_in" => ("needsYou", "Needs you".to_string()),
         "limited" | "out_of_credits" => (
             "limit",
@@ -74,12 +85,15 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         .unwrap_or_default();
     let live = (dir.parent().and_then(Path::parent))
         .and_then(|data| super::review::live_line(data, &l.review));
-    // On its lead's Mockups board, the builder too, which starts as any worker.
-    let boarded = || {
-        let data = dir.parent().and_then(Path::parent);
-        data.and_then(|data| core::board::read(&core::session_dir(data, &l.parent)))
-            .is_some_and(|b| b.agent(wid).is_some())
-    };
+    // On hand and on its lead's Mockups board, the builder too, which starts as any worker and joins
+    // it a little later.
+    let boarded = matches!(kind, "working" | "needsYou" | "limit" | "paused")
+        && (dir.parent().and_then(Path::parent))
+            .and_then(|data| core::board::read(&core::session_dir(data, &l.parent)))
+            .is_some_and(|b| {
+                let waits = |b| crate::relay::mockup::awaits(b, &l.brief).is_some();
+                b.having(wid).is_some() || b.all().any(waits)
+            });
     // As the receipt draws it: "GPT-6.1-Sol · High" [D3018].
     let shown = ran["name"].as_str().or(ran["model"].as_str());
     let effort = ran["effort"].as_str().map(crate::routing::level);
@@ -89,12 +103,14 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A line its row shows under its name, finished or not.
         "note": dir.join(super::rewound::MARK).exists().then_some("Cut off by a rewind"), "model": model.join(" · "),
         "receipt": crate::routing::receipt(ran).unwrap_or_else(|| format!("Ran on {}", model.join(" · "))),
-        "asked": crate::routing::asked(&l.asked, ran), "connector": l.asked["skill"]["connector"].is_string(), "board": l.asked["board"], "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
+        "asked": crate::routing::asked(&l.asked, ran), "connector": l.asked["skill"]["connector"].is_string(), "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
         // A folder chat's worker: the repos it claimed, for its row [D494].
         "repos": core::folder::claims(dir).into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "now": if kind == "working" { f.calls.last() } else { None },
+        // On its lead's Mockups board, what it's there to do.
+        "board": l.asked["board"].as_str().or(boarded.then_some("builder")),
         // Its newest words this turn, for its line on a Mockups board.
-        "saying": (f.turn.as_ref().filter(|_| kind == "working" && boarded()))
+        "saying": (f.turn.as_ref().filter(|_| kind == "working" && boarded))
             .and_then(|t| t.reply.rsplit("\n\n").next()).filter(|s| !s.is_empty()),
         // What its review does now, its row's one line while it runs [D60]; once over, what it did
         // or why it didn't run.
@@ -178,4 +194,16 @@ pub(super) fn merged(data: &Path, wid: &str) {
     } else {
         super::merge::pass(data, wid);
     }
+}
+
+/// How a worker ended once it's stopped. One that waited at its limit has its result written already:
+/// what it made and whether that landed stay true.
+pub(super) fn stopped(was: &Value, by: &str, who: Option<&str>) -> Value {
+    let mut last = json!({"how": "stopped", "at": log::now_ms(), "by": by, "who": who});
+    if was["how"] == "limit" {
+        for k in ["landed", "merged", "commits", "added", "removed"] {
+            last[k] = was[k].clone();
+        }
+    }
+    last
 }

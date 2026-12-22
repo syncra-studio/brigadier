@@ -427,8 +427,12 @@ fn found_result(data: &Path, f: &Link, find: &str, kept: Option<u64>, why: Optio
 pub(super) fn already(data: &Path, l: &mut Link, wid: &str) {
     let by = l.review["by"].as_str().unwrap_or("").to_string();
     let Some(rev) = link(data, &by) else { return };
-    let Some(job) = job::of(data, &rev) else { return };
-    let (Some(batch), Some(line)) = (job["batch"].as_str(), job["line"].as_str()) else { return };
+    let Some(job) = job::of(data, &rev) else {
+        return;
+    };
+    let (Some(batch), Some(line)) = (job["batch"].as_str(), job["line"].as_str()) else {
+        return;
+    };
     if job["verdict"] == "incomplete" {
         return;
     }
@@ -440,14 +444,28 @@ pub(super) fn already(data: &Path, l: &mut Link, wid: &str) {
             json!({"agent": rev.ran["agent"], "model": rev.ran["model"]}),
             job["spent"].clone(),
         );
-        let framed = format!("Above are the findings of {by}'s review of this same change, which another request started.");
+        let framed = format!(
+            "Above are the findings of {by}'s review of this same change, which another request started."
+        );
         let tried = json!({"by": by, "how": "finished"});
-        to_author(data, l, wid, &by, "finished", None, kept, Some(batch.to_string()), &framed, tried);
+        to_author(
+            data,
+            l,
+            wid,
+            &by,
+            "finished",
+            None,
+            kept,
+            Some(batch.to_string()),
+            &framed,
+            tried,
+        );
         return;
     }
     (l.review["state"], l.review["verdict"]) = ("done".into(), "nothing".into());
     reviewed_at(data, l, wid);
-    l.review["line"] = format!("Not reviewed again: {by} reviewed this same change already ({line})").into();
+    l.review["line"] =
+        format!("Not reviewed again: {by} reviewed this same change already ({line})").into();
 }
 
 /// An agent-asked reviewer's batch, its result in place of its raw answer.

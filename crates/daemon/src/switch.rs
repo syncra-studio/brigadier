@@ -112,9 +112,8 @@ fn switchable(row: &Value) -> Option<&str> {
     // worker waits on the user's call: never moved [D3026, D2028].
     let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
     let held = !w["reviews"].is_null() || !w["due"].is_null() || row["state"] == "waiting_answer";
-    (row["switchable"].as_str()).filter(|s| {
-        !archived && (w.is_null() || *s == "unresumable" || (*s == "limited" && !held))
-    })
+    (row["switchable"].as_str())
+        .filter(|s| !archived && (w.is_null() || *s == "unresumable" || (*s == "limited" && !held)))
 }
 
 /// Whether the daemon's own move of session `id` is under way: what's queued for it waits on that.
@@ -257,7 +256,10 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
     };
     // A stricter level ("switch") clears an earlier renew/cut backoff so its first try never waits [D17],
     // while repeated failures of the same kind still back off.
-    lock(&FAILS).retain(|id, (k, _, _)| rows.get(id).is_some_and(|r| due(r) && r["rebirth"] == k.as_str()));
+    lock(&FAILS).retain(|id, (k, _, _)| {
+        rows.get(id)
+            .is_some_and(|r| due(r) && r["rebirth"] == k.as_str())
+    });
     for (id, row) in rows.iter().filter(|(_, r)| due(r)) {
         if rebirth_failed(id) || !lock(&REBIRTHS).insert(id.clone()) {
             continue;
@@ -277,7 +279,10 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
             }
             let mut fails = lock(&FAILS);
             if why.is_some() {
-                let n = fails.get(&id).filter(|(k, ..)| k == &kind).map_or(0, |(_, n, _)| n + 1);
+                let n = fails
+                    .get(&id)
+                    .filter(|(k, ..)| k == &kind)
+                    .map_or(0, |(_, n, _)| n + 1);
                 let wait = Duration::from_secs((15 << n.min(8)).min(3600));
                 fails.insert(id.clone(), (kind, n, Instant::now() + wait));
                 redo(&id); // its row stops holding on it
@@ -294,7 +299,8 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
 /// for: one wait each, for the try its row says is due now.
 static RECONNECTS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 /// Sessions whose last reconnect tries failed: the try that failed, how many in a row, and when the next may run.
-static RECONNECT_FAILS: Mutex<BTreeMap<String, (Value, u32, Instant)>> = Mutex::new(BTreeMap::new());
+static RECONNECT_FAILS: Mutex<BTreeMap<String, (Value, u32, Instant)>> =
+    Mutex::new(BTreeMap::new());
 
 /// Resumes each turn the network cut, once its agent's API answers again [D339]: a wait that
 /// doubles each try (15 s, 30 s, 60 s), then a connect to its API's host (its DNS and a route)
@@ -308,12 +314,21 @@ static RECONNECT_FAILS: Mutex<BTreeMap<String, (Value, u32, Instant)>> = Mutex::
 pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
     let archived = |r: &Value| !matches!(r["archived"], Value::Null | Value::Bool(false));
     let eligible = |r: &Value| r["reconnect"].is_object() && !archived(r);
-    lock(&RECONNECTS).retain(|id, due| rows.get(id).is_some_and(|r| eligible(r) && r["reconnect"] == *due));
-    lock(&RECONNECT_FAILS).retain(|id, (due, ..)| rows.get(id).is_some_and(|r| eligible(r) && r["reconnect"] == *due));
+    lock(&RECONNECTS).retain(|id, due| {
+        rows.get(id)
+            .is_some_and(|r| eligible(r) && r["reconnect"] == *due)
+    });
+    lock(&RECONNECT_FAILS).retain(|id, (due, ..)| {
+        rows.get(id)
+            .is_some_and(|r| eligible(r) && r["reconnect"] == *due)
+    });
     for (id, row) in rows.iter().filter(|(_, r)| eligible(r)) {
         let due = row["reconnect"].clone();
         let failed = lock(&RECONNECT_FAILS).get(id).cloned();
-        if failed.as_ref().is_some_and(|(_, _, at)| Instant::now() < *at) {
+        if failed
+            .as_ref()
+            .is_some_and(|(_, _, at)| Instant::now() < *at)
+        {
             continue;
         }
         if lock(&RECONNECTS).insert(id.clone(), due.clone()).is_some() {
@@ -353,7 +368,10 @@ pub fn reconnect(data: &Path, rows: &BTreeMap<String, Value>) {
                 eprintln!("brigadierd: reconnect {id}: {why}");
                 if current() {
                     let mut fails = lock(&RECONNECT_FAILS);
-                    let n = fails.get(&id).filter(|(d, ..)| d == &due).map_or(0, |(_, n, _)| n + 1);
+                    let n = fails
+                        .get(&id)
+                        .filter(|(d, ..)| d == &due)
+                        .map_or(0, |(_, n, _)| n + 1);
                     let wait = Duration::from_secs((15 << n.min(8)).min(3600));
                     fails.insert(id.clone(), (due.clone(), n, Instant::now() + wait));
                 }
