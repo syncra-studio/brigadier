@@ -7,9 +7,12 @@ The user's scheduled chats: each sends a saved message at its time, in the compu
 `list` gives each one's id, name, timing, whether it's on and its next run, its time limit and how long
 a question waits; this chat's is marked. Change one only when the user asks ("make this weekly",
 "pause this"): `off` pauses it, `on` resumes it, `run` runs it now, `delete` removes it.
-`add`, in a chat started from New schedule, saves a new one once the user presses Schedule: each run sends this
-chat's first message, in its place, model and effort. Its JSON takes "name" and "when", and may take "same": true
-(every run goes on in one chat), "limit" and "decide", as below.
+`add` (leads only) saves a new one when the user asks: each run runs in this chat's place, model and
+effort. A run spends the user's plan unattended, so first show a card with its name, timing and message
+and a Schedule button (`brigadier a2ui show`), and call `add` only after they press Schedule.
+Its JSON takes "name", "when", and "message" (what each run sends; optional in a New schedule chat,
+which defaults to its first message), and may take "same": true (every run goes on in one chat),
+"limit" and "decide", as below.
 `edit` takes what changes, as JSON:
   "name": "…"
   "when": {"kind": "once", "at": <unix ms>} | {"kind": "hourly", "minute": 0-59}

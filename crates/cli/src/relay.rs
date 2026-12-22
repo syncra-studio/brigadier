@@ -23,7 +23,12 @@ pub(crate) type Spec = (
 pub fn spec(cmd: &str) -> Option<Spec> {
     Some(match cmd {
         "notes" => (
-            "brigadier notes [<id>] [--json]\n\nThe user's notes in your project, pinned first, then the newest: id, name and first line. With an id, prints that note whole and its file. Read only: change a note only when the user asks, by editing its file.",
+            "brigadier notes [<id>] [--json]
+brigadier notes add \"<title>\" \"<text>\" [--json]
+brigadier notes add \"<title>\" - | --file <path> [--json]
+
+The user's notes in your project, pinned first, then the newest: id, name and first line. With an id, prints that note whole and its file.
+`add` (leads only) makes a note in your project, or in none when this chat has none; pass `-` (or pipe stdin) or `--file <path>` for long text. Add or change a note (by editing its file) only when the user asks.",
             &[],
             &[],
         ),
@@ -106,6 +111,7 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
         .collect();
     let mut reply = match args[0].as_str() {
         "terminal" => crate::tabs::terminal::agent::run(data, me, &words),
+        "notes" => notes(data, me, &words),
         _ => crate::mcp::run(data, me, &words),
     };
     if json {
@@ -123,8 +129,12 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
 }
 
 /// The caller's side, before the daemon: a page's file or `--dir` found in the caller's folder
-/// goes as its full path; one not there stays as typed, for the session's folder.
+/// goes as its full path; one not there stays as typed, for the session's folder. Also resolves
+/// `notes add` stdin or `--file <path>` in the caller's shell.
 pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
+    if args.first().map(String::as_str) == Some("notes") {
+        return crate::attach::note::resolve_input(args);
+    }
     if args.first().map(String::as_str) != Some("mockup") {
         return args;
     }
@@ -155,7 +165,6 @@ pub fn run(
 ) -> Option<Value> {
     match cmd {
         "skill" => Some(skill(data, me, arg)),
-        "notes" => Some(notes(data, me, arg)),
         "search" => Some(crate::index::found(
             data,
             me,
@@ -183,10 +192,10 @@ pub fn run(
     }
 }
 
-/// The caller's project's notes, or one whole, read only [D913 D921].
-fn notes(data: &Path, me: &str, id: Option<&str>) -> Value {
+/// The caller's project's notes: list, read one whole, or (leads only) add one [D913 D921].
+fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
     use crate::attach::note;
-    let Some(id) = id else {
+    if words.is_empty() {
         let list = note::listed(data, me, None).unwrap_or_default();
         let text: String = (list.iter())
             .map(|n| {
@@ -198,13 +207,33 @@ fn notes(data: &Path, me: &str, id: Option<&str>) -> Value {
                 )
             })
             .collect();
-        let text = if text.is_empty() {
-            "No notes.\n".into()
-        } else {
-            text
+        let body = if text.is_empty() { "No notes.\n".into() } else { text };
+        return json!({"ok": true, "notes": list, "text": body + "`brigadier notes <id>` prints one."});
+    }
+    if words[0] == "add" {
+        if crate::workers::link(data, me).is_some() {
+            return crate::agent::refuse("Only a lead adds notes, and only when the user asks.");
+        }
+        return match &words[1..] {
+            [_, "--file", path] => crate::agent::refuse(&format!("Couldn't read note file {path:?}.")),
+            [title, body] => match note::add(data, me, title, body) {
+                Ok(mut r) if r["ok"] == true => {
+                    let (id, name) = (r["id"].as_str().unwrap_or(""), r["name"].as_str().unwrap_or(""));
+                    r["text"] = format!("Added note {id} \"{name}\".").into();
+                    r
+                }
+                Ok(r) => r,
+                Err(e) => crate::agent::refuse(&e.to_string()),
+            },
+            _ => crate::agent::refuse(
+                "`brigadier notes add` takes a title and text (or `-` / `--file <path>`). `brigadier notes --help` shows how.",
+            ),
         };
-        return json!({"ok": true, "notes": list, "text": text + "`brigadier notes <id>` prints one."});
-    };
+    }
+    if words.len() > 1 || words[0].starts_with('-') {
+        return crate::agent::refuse("Not a notes option. `brigadier notes --help` shows how.");
+    }
+    let id = words[0];
     match note::text_of(data, me, id) {
         Ok(Some((path, text))) => {
             let images = note::images_of(&path, &text);
