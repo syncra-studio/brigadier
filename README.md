@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="https://brigadier.sh">
-    <img src=".github/assets/screenshot.png" width="100%" alt="Brigadier: Your agents are good. As a brigade, they're better. Under the headline, ten glass columns in the app's colours stand in a row as the Brigadier mark.">
+    <img src=".github/assets/screenshot.png" width="100%" alt="Brigadier: Your agents are good. As a brigade, they're better. The word BRIGADIER on a night sky with the shadows of leaves, and the app rising in front of it with a chat and its workers.">
   </a>
 </p>
 
