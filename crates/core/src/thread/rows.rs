@@ -456,7 +456,8 @@ impl Thread {
     /// its turns aren't the fork's own [D35].
     pub(crate) fn inherit(&mut self, items: &[Value], forked: &Value) {
         let from = Thread::settled(items);
-        self.agents.clone_from(&from.agents);
+        let base = self.items.len();
+        self.agents.extend(from.agents.iter().map(|&at| base + at));
         for mut row in from.items.iter().cloned() {
             row["inherited"] = true.into();
             self.changed_items.insert(self.items.len());

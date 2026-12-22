@@ -329,7 +329,7 @@ impl Thread {
             self.close_turn(&outcome, ts);
             self.open_turn(&t, ts);
         }
-        self.land_results(false, ts);
+        self.land_results_on(kind, ts);
         self.project_live();
     }
 

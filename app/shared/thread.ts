@@ -398,12 +398,21 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     if (i < 0 && (after !== null || (before !== null && turn.startedAt < (turns[0]?.startedAt ?? 0)))) continue;
     turns = i < 0 ? [...turns, turn] : turns.map((each, j) => (j === i ? turn : each));
   }
-  const agents = (frame.items as Item[]).filter((item) => item.kind === "childAgent");
+  let subagents = session.subagents;
+  if (subagents && (frame.items as Item[]).some((item) => item.kind === "childAgent")) {
+    subagents = subagents.slice();
+    for (const item of frame.items as Item[]) {
+      if (item.kind !== "childAgent") continue;
+      const i = subagents.findLastIndex((each) => each.id === item.id);
+      if (i < 0) subagents.push(item);
+      else subagents[i] = item;
+    }
+  }
   const work = after === null ? (frame.work as Work[]) : (frame.work as Work[]).filter((each) => turns.some((turn) => turn.id === each.turnId));
   return {
     ...session,
     items,
-    subagents: session.subagents && agents.length ? [...new Map([...session.subagents, ...agents].map((item) => [item.id, item])).values()] : session.subagents,
+    subagents,
     turns,
     // A block carried on comes again by its turn id: its new work replaces its old.
     work: work.length ? [...(session.work ?? []).filter((each) => !work.some((w) => w.turnId === each.turnId)), ...work] : session.work,

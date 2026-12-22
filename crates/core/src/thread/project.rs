@@ -149,34 +149,37 @@ impl Thread {
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];
         let vis: Vec<bool> = (0..body.len()).map(|i| row(i)["hidden"] != true).collect();
-        let cuts: Vec<usize> = (0..body.len())
-            .filter(|&i| vis[i] && steer(row(i)))
-            .collect();
-        let tail = cuts.last().map_or(0, |&c| c + 1);
+        let (mut first_cut, mut tail, mut wants_answer) = (None, 0, false);
+        let mut answer = vec![false; body.len()];
+        for i in 0..body.len() {
+            if !vis[i] {
+                continue;
+            }
+            let r = row(i);
+            if steer(r) {
+                first_cut.get_or_insert(i);
+                tail = i + 1;
+                wants_answer = true;
+            } else if wants_answer && kind(r) == "message" && r["role"] == "assistant" {
+                answer[i] = true;
+                wants_answer = false;
+            }
+        }
         let last = (end.and(o.answer).map(|n| n as usize - 1))
             .and_then(|at| (tail..body.len()).find(|&i| body[i] == at && vis[i]));
         let pinned = o.kept_till(u64::MAX);
-        // Under the user's words taken mid-turn, a line about helpers is out of sight of its header:
-        // it folds with the rest.
+        // Under the user's words taken mid-turn, a worker line is out of sight of its header:
+        // it folds with the rest; running subagents and "still running" stay shown.
         let strays = |i: usize| {
-            cuts.first().is_some_and(|&c| i > c)
-                && matches!(
-                    kind(row(i)),
-                    "childAgent" | "team" | "team_step" | "team_still"
-                )
+            first_cut.is_some_and(|c| i > c) && matches!(kind(row(i)), "team" | "team_step")
         };
-        // The first words after them are their answer: they stay with them.
-        let says =
-            |i: &usize| vis[*i] && kind(row(*i)) == "message" && row(*i)["role"] == "assistant";
-        let answers: Vec<usize> = (cuts.iter())
-            .filter_map(|&c| (c + 1..body.len()).find(says))
-            .collect();
         let mut kept = vec![false; body.len()];
         let mut next = None;
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
-            kept[i] = !strays(i) && (always_kept(row(i)) || pinned.contains(&(body[i] as u64 + 1)))
+            kept[i] = always_kept(row(i))
+                || (!strays(i) && pinned.binary_search(&(body[i] as u64 + 1)).is_ok())
                 || Some(i) == last
-                || answers.contains(&i)
+                || answer[i]
                 || retained(row(i), next.map(row));
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
                 next = Some(i);

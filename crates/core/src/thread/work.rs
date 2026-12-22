@@ -11,7 +11,7 @@ pub fn in_block(row: &Value, block: &str) -> bool {
 }
 
 /// A turn nobody sees: a quiet one or a summary.
-fn unseen(t: &Value) -> bool {
+pub(super) fn unseen(t: &Value) -> bool {
     t["quiet"] == true || t["summary"] == true
 }
 
@@ -159,6 +159,18 @@ impl Thread {
         self.rejoin_intervening(from, id);
     }
 
+    /// Only check waiting results on events that can end or hide a running step, never per delta.
+    pub(super) fn land_results_on(&mut self, kind: &str, ts: u64) {
+        if !self.results.is_empty()
+            && matches!(
+                kind,
+                "tool_done" | "approval" | "resolved" | "stopped" | "exited"
+            )
+        {
+            self.land_results(false, ts);
+        }
+    }
+
     /// Worker results land once no step runs, or at their turn's end (`ends`), never under a step
     /// still running; a subagent's line may run on for long and settles in place. One that comes
     /// while the agent is idle, or before its turn's first step, stays shown with its block shut.
@@ -168,7 +180,11 @@ impl Thread {
                 && matches!(r["progress"].as_str(), Some("running" | "pending"))
                 && r["hidden"] != true
         };
-        let busy = |o: &Open| (o.from..self.items.len()).any(|at| runs(&self.items[at]));
+        let busy = |o: &Open| {
+            (o.from..self.items.len())
+                .rev()
+                .any(|at| runs(&self.items[at]))
+        };
         if self.results.is_empty() || !ends && self.open.as_ref().is_some_and(busy) {
             return;
         }
@@ -249,13 +265,26 @@ impl Thread {
     /// `from` and the rejoined rows move into `turn`, so the rejoined block stays contiguous and
     /// never splits into two headers.
     pub(super) fn rejoin_intervening(&mut self, from: usize, turn: &str) {
-        let hidden_turn = |tid: &str| self.turns.iter().any(|t| t["id"] == tid && unseen(t));
+        let mut hidden: Option<std::collections::HashSet<&str>> = None;
         for at in from..self.items.len() {
-            if self.items[at]["hidden"] == true {
+            let row = &self.items[at];
+            if row["hidden"] == true {
                 continue;
             }
-            let tid = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
-            if !tid.is_empty() && tid != turn && hidden_turn(&tid) {
+            let Some(tid) = row["turnId"]
+                .as_str()
+                .filter(|&t| !t.is_empty() && t != turn)
+            else {
+                continue;
+            };
+            let hidden = hidden.get_or_insert_with(|| {
+                self.turns
+                    .iter()
+                    .filter(|t| unseen(t))
+                    .filter_map(|t| t["id"].as_str())
+                    .collect()
+            });
+            if hidden.contains(tid) {
                 self.items[at]["turnId"] = turn.into();
                 self.items[at].as_object_mut().map(|r| r.remove("after"));
                 self.changed_items.insert(at);

@@ -387,7 +387,8 @@ export function withSetup(rows: Line[], id: string, setup: Setup | null | undefi
   let next = rows[at + 1];
   // Over a turn that folds nothing else, the header opens and shuts the setup alone.
   if (next?.type === "work" && next.fold && next.open === null) {
-    next = { ...next, open: open.has(next.toggleKey!) };
+    const key = next.toggleKey!;
+    next = { ...next, open: key.startsWith("shut:") ? !open.has(key) : open.has(key) };
     rows = [...rows.slice(0, at + 1), next, ...rows.slice(at + 2)];
   }
   if (next?.type === "work" && next.open === false) return rows;

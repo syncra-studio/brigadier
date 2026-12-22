@@ -149,10 +149,16 @@ impl Thread {
     /// The agent's reply: it grows in one row as it's written, and its whole text, or its turn's
     /// end (kind ""), finishes that row, same id [D147].
     pub(super) fn said(&mut self, item: &Value, kind: &str, ts: u64) {
+        let orig_empty = kind.is_empty();
         let Some(item) = self.shows(item, kind) else {
             return;
         };
         let item = item.as_ref();
+        let kind = if orig_empty && !item.is_null() {
+            "text"
+        } else {
+            kind
+        };
         // The carry-on's text goes on in the reply its turn's stop cut mid-way: that row streams again [D124, D154].
         let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
         if let Some((n, ..)) = joins.filter(|_| !kind.is_empty() && self.streaming.is_none()) {
@@ -232,7 +238,7 @@ impl Thread {
         // wake's hidden text never takes the answer from the block's real reply [D329], nor does a
         // wake only the lead sees ever leave one, whatever row of it shows.
         let leads = |t: &Turn| t.quiet && t.origin.starts_with("result:asks:");
-        let lead = self.fold.turn.as_ref().is_some_and(leads);
+        let lead = !orig_empty && self.fold.turn.as_ref().is_some_and(leads);
         let words = |o: &&mut Open| item["commentary"] != true && !lead && o.own_words();
         if let Some(o) = self.open.as_mut().filter(words) {
             o.answer = Some(at as u64 + 1);
@@ -249,9 +255,8 @@ impl Thread {
         // after they ended: the agent woke for them, and carries that block on [D106, D118, D151].
         // So does the input that carries on a turn Brigadier cut [D108, D124]. Only a wake
         // rejoins a held turn; any new user or peer turn settles held turns first.
-        let hides = |t: &Value| t["summary"] == true || t["quiet"] == true;
         let last = (self.held.values().map(|(o, _)| o.at).max())
-            .filter(|&at| self.turns[at + 1..].iter().all(hides))
+            .filter(|&at| self.turns[at + 1..].iter().all(super::work::unseen))
             .and_then(|at| self.turns[at]["id"].as_str().map(String::from));
         let cut = (last.as_ref())
             .and_then(|id| self.held.get(id))
@@ -279,7 +284,8 @@ impl Thread {
         let resume = reconnect || t.origin == "system" && t.text == crate::send::RESUME;
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
-        let carried = self.cids.contains(&t.id);
+        let mut carried = self.cids.contains(&t.id);
+        let prev_ended = carried.then(|| self.ended.clone()).flatten();
         let resumed = self.carries(t, carried);
         let resuming = resumed.is_some();
         let held = last
@@ -311,6 +317,9 @@ impl Thread {
             }
             None => {
                 (!asks).then(|| self.settle_held_all());
+                if carried && self.move_carried_steer(&t.id, prev_ended, ts) {
+                    carried = false;
+                }
                 self.new_turn(t, ts);
                 let start = (t.id.clone(), t.id.clone(), self.items.len(), false);
                 self.starts.push(start);
