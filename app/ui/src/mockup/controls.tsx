@@ -1,7 +1,7 @@
 // Shared frame header controls used both on the canvas (frame.tsx) and in full screen (play.tsx):
 // version stepper (shown only from 2+ versions) and Build this -> Building + Stop building -> Built + See it in your app.
 import { roleOf } from "../../../shared/board";
-import { hasPage, type Board, type BoardFrame } from "../../../shared/mockup";
+import { boardStatus, hasPage, type Board, type BoardFrame } from "../../../shared/mockup";
 import { TooltipIconButton } from "../components/icon-button";
 import { Check, ChevronLeft, ChevronRight, ExternalLink, SidebarSpinner } from "../icons";
 import { buildFrame, seeInApp, stepVersion, stopBuilding } from "./acts";
@@ -10,16 +10,14 @@ import { useBoard, useSession } from "./board";
 /** A frame's build state, read from the board's pick, phase and built frame. */
 export function frameBuildState(board: Board | null, frame: BoardFrame): "idle" | "building" | "built" {
   if (!board) return "idle";
-  const builder = roleOf(board, "builder");
-  const built = board.frames.findLast((f) => f.kind === "built");
   if (frame.kind === "built") {
-    if (frame.state === "drawing" || builder?.state === "working") return "building";
+    if (frame.state === "drawing" || roleOf(board, "builder")?.state === "working") return "building";
     return frame.state === "ready" ? "built" : "idle";
   }
   if (board.picked !== frame.id) return "idle";
-  if (board.phase === "building" || built?.state === "drawing" || builder?.state === "working") return "building";
-  if (board.phase === "built" || built?.state === "ready") return "built";
-  return "idle";
+  const { phase } = boardStatus(board);
+  if (phase === "stopped") return "idle";
+  return phase === "building" || phase === "waiting" ? "building" : "built";
 }
 
 /** Back and forward version arrows with "Version X of Y", shown only when a drawing has 2+ versions. */
@@ -28,8 +26,7 @@ export function VersionControls({ frame, offline = false }: { frame: BoardFrame;
   const total = frame.versions ?? 1;
   if (total < 2) return null;
   const current = Math.max(1, Math.min(total, frame.version ?? total));
-  const worktreeGone = !!(frame as BoardFrame & { worktreeGone?: boolean }).worktreeGone;
-  if (worktreeGone) {
+  if (frame.worktreeGone) {
     return (
       <span
         title="Its designer’s worktree is gone, so other versions can’t be restored"
@@ -111,7 +108,8 @@ export function BuildControls({ frame, broken = false, offline = false }: { fram
     );
   }
 
-  if (frame.kind !== "direction") return null;
+  // The picked one's stopped or failed build goes on from its Built frame.
+  if (frame.kind !== "direction" || board?.picked === frame.id) return null;
   const ready = hasPage(frame) && !broken && frame.state !== "drawing";
   return (
     <button

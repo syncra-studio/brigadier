@@ -44,6 +44,8 @@ export type BoardFrame = {
   versions?: number;
   /** The version shown, from 1; absent is 1. */
   version?: number;
+  /** Its designer's worktree is gone, so its other versions can't be put back. */
+  worktreeGone?: boolean;
 };
 
 /** A worker on the board, with its own cursor. */
