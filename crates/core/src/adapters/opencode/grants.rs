@@ -200,15 +200,28 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     })
 }
 
-/// The folders it reaches without asking besides the project: those it may write, and the drawings
-/// and pictures Brigadier keeps for its chat and, for a worker, its lead's, which its brief names.
+/// The folders it reaches without asking besides the project: those it may write.
 pub(super) fn folders(spec: &crate::Spec) -> Vec<String> {
-    let mut all = crate::background::writable(spec);
-    for dir in std::iter::once(spec.dir.clone()).chain(crate::folder::parent(spec)) {
-        let kept = [crate::board::dir(&dir), dir.join("attachments")];
-        all.extend(kept.map(|p| p.display().to_string()));
-    }
-    all
+    crate::background::writable(spec)
+}
+
+/// The rules for the drawings and pictures Brigadier keeps for its chat and, for a worker, its
+/// lead's, which its brief names: read freely, changed only when the user says so, as the board's
+/// own file beside them names commands Brigadier runs.
+pub(super) fn drawings(spec: &crate::Spec) -> Vec<Value> {
+    let rule = |action: &str, resource: String, effect: &str| json!({"action": action, "resource": resource, "effect": effect});
+    let dirs = std::iter::once(spec.dir.clone()).chain(crate::folder::parent(spec));
+    dirs.flat_map(|dir| {
+        let board = crate::board::dir(&dir).display().to_string();
+        let pictures = dir.join("attachments").display().to_string();
+        [
+            rule("external_directory", format!("{board}/*/*"), "allow"),
+            rule("external_directory", format!("{pictures}/*"), "allow"),
+            rule("edit", format!("{board}/*"), "ask"),
+            rule("edit", format!("{pictures}/*"), "ask"),
+        ]
+    })
+    .collect()
 }
 
 /// Whether a shell ask only the Auto path rules made names nothing outside the project and the
@@ -240,7 +253,9 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
             last(r).is_some_and(|x| {
                 text(x, "effect") == "allow"
                     || super::control::PATHS.contains(&text(x, "resource").as_str())
-                        && words(r).iter().all(|w| named_inside(&roots, w))
+                        && (words(r).iter())
+                            .flat_map(|w| w.split(['<', '>']))
+                            .all(|w| named_inside(&roots, w))
             })
         })
 }
@@ -289,16 +304,14 @@ fn words(r: &str) -> Vec<String> {
     }
 }
 
-/// A command's word, if it names a path, resolved against the project: `~` is home; a redirect's
-/// file (2>/dev/null) and an option's value (--out=/x) count; a word with a variable never is inside.
+/// A command's word, or its part on one side of a redirect (`2>/dev/null`), if it names a path,
+/// resolved against the project: `~` is home; an option's value (--out=/x) counts; a word with a
+/// variable never is inside.
 fn named_inside(roots: &[PathBuf], word: &str) -> bool {
     if cfg!(windows) {
         return named_inside_win(roots, word);
     }
-    let w = word.trim_matches(['\'', '"']);
-    let w = w
-        .rfind(['<', '>'])
-        .map_or(w, |i| w[i + 1..].trim_start_matches('&'));
+    let w = (word.trim_start_matches('&')).trim_matches(['\'', '"']);
     let w = w.rsplit_once('=').map_or(w, |(_, v)| v);
     // `$HOME` names a path with no slash in it, so an expansion asks before anything else.
     if w.contains(['$', '`']) {

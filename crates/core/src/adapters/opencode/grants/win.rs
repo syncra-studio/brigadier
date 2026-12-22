@@ -47,11 +47,7 @@ pub(super) fn named_inside_win(roots: &[PathBuf], word: &str) -> bool {
     {
         return true;
     }
-    let w = unquote_once(word);
-    let w = unquote_once(
-        w.rfind(['<', '>'])
-            .map_or(w, |i| w[i + 1..].trim_start_matches('&').trim_start()),
-    );
+    let w = unquote_once(word.trim_start_matches('&').trim_start());
     let w = unquote_once(w.rsplit_once('=').map_or(w, |(_, v)| v.trim_start()));
     let flag_ok = |f: &str| {
         !f.is_empty()
@@ -87,7 +83,7 @@ pub(super) fn named_inside_win(roots: &[PathBuf], word: &str) -> bool {
             && named_inside_win(roots, rest.trim_start());
     }
     let sub_path = (w.split_whitespace().skip(1))
-        .any(|s| s.starts_with(['/', '\\', '~', '<', '>']) || s.starts_with(".."));
+        .any(|s| s.starts_with(['/', '\\', '~']) || s.starts_with(".."));
     let embedded_dotdot = (w.split(['/', '\\'])).any(|s| {
         s.contains("..") && s != ".." && s.contains(|c: char| c.is_whitespace() || c == '(')
     });
