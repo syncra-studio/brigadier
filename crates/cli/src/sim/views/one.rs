@@ -108,7 +108,7 @@ fn retold(all: &mut All, session: &str, before: &Owners, after: &Owners) -> Vec<
 
 /// A page now shows `session`: told, and any other chat whose devices' live place moved with it.
 pub(super) fn seen(data: &Path, mut all: All, session: &str, views: &mut Views, before: &Owners) {
-    if !views.devices().is_empty() {
+    if views.rev > 0 {
         all.sessions.insert(session.into(), views.clone());
     }
     let after = owners(data, &all);
