@@ -92,6 +92,9 @@ impl Adapter for OpenCode {
     fn maker(&self, model: &str) -> Option<&'static str> {
         models::maker(model)
     }
+    fn access(&self, check: &Value, model: &Value) -> super::Access {
+        models::access(check, model)
+    }
     fn subagents(&self) -> super::Subagents {
         super::Subagents::Defaults
     }
@@ -195,16 +198,12 @@ impl Adapter for OpenCode {
             })
             .map(|p| s(p, &["name"]))
             .collect();
-        let plan = (models.iter().any(|m| m.id.starts_with("opencode-go/"))).then(|| "Go".into());
-        let who = super::Who {
-            plan,
-            ..Default::default()
-        };
+        // Listing `opencode-go/` proves nothing about a paid plan (free accounts list it too),
+        // so `who.plan` stays None until OpenCode reports real subscription proof.
         Ok(Check {
             version,
             signed_in: Some(!saved.is_empty()),
             how: saved.join(", "),
-            who,
             logins: saved.iter().map(|n| n.to_string()).collect(),
             models,
             ..Default::default()

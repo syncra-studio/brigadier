@@ -44,6 +44,10 @@ impl Adapter for Claude {
         "Claude"
     }
 
+    fn access(&self, check: &Value, model: &Value) -> super::Access {
+        models::access(check, model)
+    }
+
     fn plans(&self) -> bool {
         true
     }

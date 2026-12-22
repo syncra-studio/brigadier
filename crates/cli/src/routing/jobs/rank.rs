@@ -1,10 +1,47 @@
 //! Benchmark-backed ranking of live model catalogs for default routing jobs, with provider-neutral
 //! fallback to adapter defaults and capabilities when offline or when no comparable score exists.
 
-use super::scores::{Board, EffortCtx, active_dir, job_score, load};
+use super::scores::{Board, EffortCtx, ModelQuery, active_dir, job_score, load};
 use super::*;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Automatic pick priority: covered by a plan, else paid per use, else free or unknown, else
+/// local. Unknown shares the free tier so an unchecked or older check keeps its agent rather than
+/// emptying a list.
+fn access_tier(m: &Value) -> u8 {
+    match m["access"].as_str().map(adapters::Access::parse) {
+        Some(adapters::Access::Covered) => 0,
+        Some(adapters::Access::PayPerUse) => 1,
+        Some(adapters::Access::Free | adapters::Access::Unknown) | None => 2,
+        Some(adapters::Access::Local) => 3,
+    }
+}
+
+fn models_of<'a>(groups: &'a [Value], agent: &str) -> Option<&'a [Value]> {
+    groups
+        .iter()
+        .find(|g| g["provider"] == agent)?
+        ["models"]
+        .as_array()
+        .map(Vec::as_slice)
+        .filter(|m| !m.is_empty())
+}
+
+fn best_access_tier(rules: &[Value], groups: &[Value], job: Option<&str>, draw: bool) -> Option<u8> {
+    adapters::all()
+        .into_iter()
+        .filter(|a| job.is_none_or(|j| !a.seeds().iter().any(|(jid, ..)| *jid == j)))
+        .filter_map(|a| {
+            let ms = models_of(groups, a.name())?;
+            allowed_models(rules, a.name(), ms)
+                .into_iter()
+                .filter(|m| !draw || m["draws"] == true)
+                .map(access_tier)
+                .min()
+        })
+        .min()
+}
 
 fn allowed_models<'a>(rules: &[Value], agent: &str, ms: &'a [Value]) -> Vec<&'a Value> {
     ms.iter()
@@ -34,10 +71,9 @@ fn to_infos(ms: &[&Value]) -> Vec<adapters::ModelInfo> {
 fn model_score(
     board: Option<&Board>,
     rules: &[Value],
-    agent: &str,
+    a: &dyn adapters::Adapter,
     m: &Value,
     job_id: &str,
-    mk: Option<&str>,
 ) -> Option<f64> {
     let b = board?;
     let id = str_of(m, "id");
@@ -45,7 +81,7 @@ fn model_score(
         .filter_map(|e| e.as_str().map(String::from))
         .collect();
     let refs: Vec<&str> = supported.iter().map(String::as_str).collect();
-    let limit = cap(rules, agent, &refs);
+    let limit = cap(rules, a.name(), &refs);
     let default = m["default_effort"].as_str();
     let target = if supported.is_empty() {
         None
@@ -75,7 +111,17 @@ fn model_score(
         default,
         cap: limit,
     };
-    job_score(b, job_id, id, str_of(m, "name"), mk, &ctx)
+    let q = ModelQuery {
+        id,
+        name: str_of(m, "name"),
+        maker: a.maker(id),
+        harness: a.harness(),
+        label: a.label(),
+        is_default: m["default"] == true,
+        legacy: m["legacy"] == true,
+        ctx: &ctx,
+    };
+    job_score(b, job_id, &q)
 }
 
 /// The score `job_id` ranks an entry's model by; None where it has none.
@@ -87,9 +133,9 @@ pub(in crate::routing) fn points(
 ) -> Option<f64> {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     let m = model_of(groups, agent, id)?;
-    let mk = adapters::get(agent)?.maker(id);
+    let a = adapters::get(agent)?;
     let board = load(&active_dir());
-    model_score(board.as_deref(), rules, agent, m, job_id, mk)
+    model_score(board.as_deref(), rules, a, m, job_id)
 }
 
 /// Whether there are fresh scores to rank by.
@@ -125,38 +171,32 @@ fn cmp_opt_score(a: (Option<f64>, bool, usize), b: (Option<f64>, bool, usize)) -
 /// else `fast`-tier or local models, else CLI default.
 fn quick_pick<'a>(
     rules: &[Value],
-    groups: &'a [Value],
-    g: &'a Value,
+    allowed: &[&'a Value],
     a: &dyn adapters::Adapter,
     board: Option<&Board>,
 ) -> Option<&'a Value> {
-    let ms = g["models"].as_array().filter(|m| !m.is_empty())?;
-    let cli_default_local = ms
-        .iter()
-        .any(|m| m["default"] == true && m["local"] == true);
-    let allowed = allowed_models(rules, a.name(), ms);
     if allowed.is_empty() {
         return None;
     }
-    let live = current_models(&allowed);
+    let cli_default_local = allowed
+        .iter()
+        .any(|m| m["default"] == true && m["local"] == true);
+    let live = current_models(allowed);
     let default_model = allowed.iter().copied().find(|m| m["default"] == true);
     let default_id = default_model
         .or_else(|| live.first().copied())
         .map(|m| str_of(m, "id"));
-    let infos = to_infos(&allowed);
+    let infos = to_infos(allowed);
     if let Some(id) = a.cheap(default_id, &infos)
         && !barred(rules, a.name(), &id)
-        && let Some(m) = model_of(groups, a.name(), &id)
+        && let Some(m) = allowed.iter().copied().find(|m| str_of(m, "id") == id)
     {
         return Some(m);
     }
     if let Some(def) = default_model.filter(|m| m["local"] == true) {
         return Some(def);
     }
-    let score_of = |m: &Value| {
-        let id = str_of(m, "id");
-        model_score(board, rules, a.name(), m, "quick", a.maker(id))
-    };
+    let score_of = |m: &Value| model_score(board, rules, a, m, "quick");
     if !cli_default_local {
         let priced: Vec<(usize, &Value, f64)> = live
             .iter()
@@ -175,42 +215,30 @@ fn quick_pick<'a>(
             return Some(m);
         }
     }
-    let fast: Vec<(usize, &Value)> = live
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| !m["fast"].is_null())
-        .map(|(i, m)| (i, *m))
-        .collect();
+    let pick_pool = |pred: fn(&Value) -> bool| -> Vec<(usize, &Value)> {
+        live.iter()
+            .enumerate()
+            .filter(|(_, m)| pred(m))
+            .map(|(i, m)| (i, *m))
+            .collect()
+    };
+    let fast = pick_pool(|m| !m["fast"].is_null());
     let pool = if !fast.is_empty() {
         fast
     } else {
-        let local: Vec<(usize, &Value)> = live
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m["local"] == true)
-            .map(|(i, m)| (i, *m))
-            .collect();
+        let local = pick_pool(|m| m["local"] == true);
         if !local.is_empty() {
             local
         } else {
-            live.iter().enumerate().map(|(i, m)| (i, *m)).collect()
+            pick_pool(|_| true)
         }
     };
     pool.into_iter()
         .min_by(|(ai, am), (bi, bm)| match (score_of(am), score_of(bm)) {
-            (Some(sa), Some(sb)) => better_scored(
-                sa,
-                am["default"] == true,
-                *ai,
-                sb,
-                bm["default"] == true,
-                *bi,
-            ),
+            (Some(sa), Some(sb)) => better_scored(sa, am["default"] == true, *ai, sb, bm["default"] == true, *bi),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (None, None) => (bm["default"] == true)
-                .cmp(&(am["default"] == true))
-                .then_with(|| ai.cmp(bi)),
+            (None, None) => (bm["default"] == true).cmp(&(am["default"] == true)).then_with(|| ai.cmp(bi)),
         })
         .map(|(_, m)| m)
 }
@@ -232,6 +260,8 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
         by_maker: Vec<(&'static str, String, f64, bool)>,
     }
     let mut dynamic: Vec<Candidate> = Vec::new();
+
+    let best_tier = best_access_tier(rules, groups, Some(job_id), false);
 
     for (ai, a) in adapters::all().into_iter().enumerate() {
         let static_for_job: Vec<_> = a
@@ -256,18 +286,22 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             }
             continue;
         }
-        let Some(g) = groups.iter().find(|g| g["provider"] == a.name()) else {
+        let Some(ms) = models_of(groups, a.name()) else {
             continue;
         };
-        let Some(ms) = g["models"].as_array().filter(|m| !m.is_empty()) else {
+        let mut allowed = allowed_models(rules, a.name(), ms);
+        if let Some(tier) = best_tier {
+            allowed.retain(|m| access_tier(m) == tier);
+        }
+        if allowed.is_empty() {
             continue;
-        };
+        }
         if job_id == "quick" {
-            let Some(m) = quick_pick(rules, groups, g, a, board.as_deref()) else {
+            let Some(m) = quick_pick(rules, &allowed, a, board.as_deref()) else {
                 continue;
             };
             let id = str_of(m, "id");
-            let score = model_score(board.as_deref(), rules, a.name(), m, job_id, a.maker(id));
+            let score = model_score(board.as_deref(), rules, a, m, job_id);
             dynamic.push(Candidate {
                 ai,
                 agent: a.name(),
@@ -279,10 +313,6 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             });
             continue;
         }
-        let allowed = allowed_models(rules, a.name(), ms);
-        if allowed.is_empty() {
-            continue;
-        }
         let live = current_models(&allowed);
         let mut best: Option<(String, f64, bool, usize, Option<&'static str>)> = None;
         let mut per_maker: BTreeMap<&'static str, (String, f64, bool, usize)> = BTreeMap::new();
@@ -290,8 +320,7 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
             for (idx, m) in live.iter().enumerate() {
                 let id = str_of(m, "id");
                 let mk = a.maker(id);
-                let Some(score) = model_score(board.as_deref(), rules, a.name(), m, job_id, mk)
-                else {
+                let Some(score) = model_score(board.as_deref(), rules, a, m, job_id) else {
                     continue;
                 };
                 let def = m["default"] == true;
@@ -361,10 +390,7 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
                     .find(|(mk, ..)| !used.contains(*mk))
                     .cloned();
                 if let Some((mk, id, s, d)) = alt {
-                    c.model = id;
-                    c.score = Some(s);
-                    c.is_default = d;
-                    c.maker = Some(mk);
+                    (c.maker, c.model, c.score, c.is_default) = (Some(mk), id, Some(s), d);
                 }
             }
             if let Some(mk) = c.maker {
@@ -408,16 +434,15 @@ pub(super) fn rank_drawing(rules: &[Value], groups: &[Value], first: &Value) -> 
         draws_first: bool,
         overall: Option<f64>,
     }
+    let best_tier = best_access_tier(rules, groups, None, true);
     let mut picks: Vec<Pick> = Vec::new();
     for (ai, a) in adapters::all().into_iter().enumerate() {
-        let Some(g) = groups.iter().find(|g| g["provider"] == a.name()) else {
+        let Some(ms) = models_of(groups, a.name()) else {
             continue;
         };
-        let all_draw: Vec<&Value> = g["models"]
-            .as_array()
+        let all_draw: Vec<&Value> = allowed_models(rules, a.name(), ms)
             .into_iter()
-            .flatten()
-            .filter(|m| m["draws"] == true && !barred(rules, a.name(), str_of(m, "id")))
+            .filter(|m| m["draws"] == true && best_tier.is_none_or(|t| access_tier(m) == t))
             .collect();
         if all_draw.is_empty() {
             continue;
@@ -428,9 +453,8 @@ pub(super) fn rank_drawing(rules: &[Value], groups: &[Value], first: &Value) -> 
             .enumerate()
             .map(|(i, m)| {
                 let id = str_of(m, "id");
-                let mk = a.maker(id);
-                let img = model_score(board.as_deref(), rules, a.name(), m, "images", mk);
-                let overall = model_score(board.as_deref(), rules, a.name(), m, "quick", mk);
+                let img = model_score(board.as_deref(), rules, a, m, "images");
+                let overall = model_score(board.as_deref(), rules, a, m, "quick");
                 (i, id, m["default"] == true, img, overall)
             })
             .min_by(|a, b| match (a.3, b.3) {
