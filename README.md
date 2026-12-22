@@ -66,9 +66,9 @@ One 180-turn run per model, against each unmodified CLI as it ships. Every promp
 | Mac, Intel | [Brigadier-x64.dmg](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-x64.dmg) |
 | Mac, Homebrew | `brew install --cask syncra-studio/tap/brigadier` |
 | Windows, x64 | [Brigadier-Setup.exe](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-Setup.exe) |
-| Linux, x64 | [AppImage](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier.AppImage), [.deb](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb) or [.rpm](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier.x86_64.rpm) |
+| Linux, x64 | [.deb](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb) (Ubuntu, Debian), [.rpm](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier.x86_64.rpm) (Fedora, RHEL) or [AppImage](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier.AppImage) |
 
-The Mac app needs macOS 13 Ventura or later, and is signed and notarized. The Windows installer is not code-signed yet: if SmartScreen warns you, choose **More info**, then **Run anyway**. Computer use works on Mac and Windows.
+The Mac app needs macOS 13 Ventura or later, and is signed and notarized. The Windows installer is not code-signed yet: if SmartScreen warns you, choose **More info**, then **Run anyway**. On Ubuntu 24.04 and later, use the `.deb` package: Ubuntu blocks AppImages from sandboxing web pages. Computer use works on Mac and Windows.
 
 ### Phone
 

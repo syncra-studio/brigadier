@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { app, session } from "electron";
 
-import { handleFromApp, refuseUnsafeSwitches, setAppPage } from "./appPage";
+import { handleFromApp, setAppPage } from "./appPage";
 import { watchProfileCookies } from "./browserClearData";
 import { installBrowserAgent, watchGuest, watchNetwork } from "./browserAgent";
 import { installBrowserAudit } from "./browserAudit";
@@ -45,7 +45,6 @@ export function usePlainAgent(): void {
 
 /** Before the window opens, so its page's will-attach-webview is guarded. `origin` is the app's page. */
 export function installBrowserHost(origin: string): void {
-  refuseUnsafeSwitches();
   setAppPage(origin);
   installDurableStorage();
   installPermissionAnswers();

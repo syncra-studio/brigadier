@@ -1,6 +1,8 @@
 // What counts as the app's own page, the one thing that gets the shell's IPC. A guest has no preload to reach
 // it with; these checks hold if that ever stops being so, or if a window of ours is sent somewhere else.
-import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, webContents } from "electron";
+import path from "node:path";
+
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, shell, webContents } from "electron";
 
 let page: URL | null = null;
 
@@ -59,12 +61,33 @@ export function handleFromApp(channel: string, handler: (event: IpcMainInvokeEve
 }
 
 const REFUSED_SWITCHES = ["remote-debugging-port", "remote-debugging-pipe", "no-sandbox", "disable-web-security"];
+const LINUX_DEB_URL = "https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb";
 
 /** A packaged app won't run with a debug port or with a page's protections off, so a shell can't undo them on the user's signed-in pages. */
-export function refuseUnsafeSwitches(): void {
+export async function refuseUnsafeSwitches(): Promise<void> {
   if (!app.isPackaged) return;
   const given = REFUSED_SWITCHES.find((name) => app.commandLine.hasSwitch(name));
   if (!given) return;
-  console.error(`brigadier: refusing to start with --${given}`);
+  const linuxSandbox = process.platform === "linux" && given === "no-sandbox";
+  console.error(
+    linuxSandbox
+      ? `brigadier: refusing to start with --no-sandbox; on Ubuntu 24.04 and later, install the .deb package (${LINUX_DEB_URL})`
+      : `brigadier: refusing to start with --${given}`,
+  );
+  if (linuxSandbox && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+    const { response } = await dialog.showMessageBox({
+      type: "info",
+      title: "Brigadier",
+      icon: path.join(__dirname, "../../icons/icon.png"),
+      message: "Install Brigadier from the .deb package",
+      detail: "Ubuntu blocks the AppImage from protecting your signed-in web pages. Install the .deb package instead, which sets this up for you.",
+      buttons: ["Download .deb", "Quit"],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response === 0) await shell.openExternal(LINUX_DEB_URL).catch(() => {});
+  }
   app.exit(1);
+  return new Promise(() => {});
 }
