@@ -33,6 +33,10 @@ fn models_of<'a>(groups: &'a [Value], agent: &str) -> Option<&'a [Value]> {
         .filter(|m| !m.is_empty())
 }
 
+pub(crate) fn makes_images(m: &Value) -> bool {
+    m["draws"] == true && m["images"] != false
+}
+
 fn best_access_tier(rules: &[Value], groups: &[Value], job: Option<&str>, draw: bool) -> Option<u8> {
     adapters::all()
         .into_iter()
@@ -41,7 +45,7 @@ fn best_access_tier(rules: &[Value], groups: &[Value], job: Option<&str>, draw: 
             let ms = models_of(groups, a.name())?;
             allowed_models(rules, a.name(), ms)
                 .into_iter()
-                .filter(|m| !draw || m["draws"] == true)
+                .filter(|m| !draw || makes_images(m))
                 .map(access_tier)
                 .min()
         })
@@ -433,7 +437,7 @@ pub(super) fn rank_drawing(rules: &[Value], groups: &[Value], first: &Value) -> 
         };
         let all_draw: Vec<&Value> = allowed_models(rules, a.name(), ms)
             .into_iter()
-            .filter(|m| m["draws"] == true && best_tier.is_none_or(|t| access_tier(m) == t))
+            .filter(|m| makes_images(m) && best_tier.is_none_or(|t| access_tier(m) == t))
             .collect();
         if all_draw.is_empty() {
             continue;

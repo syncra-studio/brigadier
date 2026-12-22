@@ -119,7 +119,7 @@ pub(crate) fn renewed(data: &Path, agent: &str, account: &str, model: &str, sinc
 
 /// `usable` on an already-loaded `usage.json` map.
 pub(crate) fn usable_in(u: &Value, agent: &str, account: &str) -> Option<bool> {
-    u[key(agent, account)]["usable"].as_bool()
+    core::account::entry_usable(&u[key(agent, account)])
 }
 
 /// Whether an account's last check found work can run on it (`accounts::usable`); None before.
@@ -132,7 +132,7 @@ pub(crate) fn usable_lately(data: &Path, agent: &str, account: &str) -> Option<b
     let e = &load(data)[key(agent, account)];
     let at = e["usable_at"].as_u64()?;
     (now_ms().saturating_sub(at) <= STALE_MS)
-        .then(|| e["usable"].as_bool())
+        .then(|| core::account::entry_usable(e))
         .flatten()
 }
 
@@ -396,8 +396,8 @@ pub(crate) fn record_check(
     c: &Check,
     check_json: Option<&Value>,
 ) {
-    let usable = c.signed_in == Some(true)
-        && core::adapters::get(agent).is_some_and(|a| accounts::kept_apart(a, account, &c.how));
+    let usable =
+        core::adapters::get(agent).is_some_and(|a| core::account::check_usable(a, account, c));
     let who = Some((
         c.signed_in,
         c.who.email.as_deref(),

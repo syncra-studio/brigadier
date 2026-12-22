@@ -221,21 +221,26 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
         })
 }
 
-/// The words of a command the path rules judge. The brief or message of a plain `brigadier start` or
-/// `send` (no `cd`, no shell around it) is prose, not a path: its words as the shell passes them,
-/// a positional one with spaces left out unless it starts as a path does or holds `..`; an option's
-/// value stays.
+/// The words of a command the path rules judge. Pure daemon IPC calls (`a2ui` without `--file`,
+/// `schedule`, `keep`, `search`) take JSON or text rather than paths; the brief or message of a
+/// plain `brigadier start` or `send` (no `cd`, no shell around it) is prose, not a path.
 fn words(r: &str) -> Vec<String> {
-    let agent = crate::agent::call(r)
+    let Some(w) = crate::agent::call(r)
         .then(|| crate::agent::plain_words(r))
-        .flatten();
-    let ours = |w: &[String]| {
-        w.first()
-            .is_some_and(|p| p.rsplit('/').next() == Some("brigadier"))
-            && matches!(w.get(1).map(String::as_str), Some("start" | "send"))
+        .flatten()
+    else {
+        return r.split_whitespace().map(String::from).collect();
     };
-    match agent {
-        Some(w) if ours(&w) => (0..w.len())
+    if !w
+        .first()
+        .is_some_and(|p| p.rsplit('/').next() == Some("brigadier"))
+    {
+        return r.split_whitespace().map(String::from).collect();
+    }
+    match w.get(1).map(String::as_str) {
+        Some("a2ui") if !w.iter().any(|x| x == "--file") => vec![],
+        Some("schedule" | "keep" | "search") => vec![],
+        Some("start" | "send") => (0..w.len())
             .filter(|&i| {
                 let prose = i > 1
                     && !w[i - 1].starts_with('-')
@@ -246,7 +251,7 @@ fn words(r: &str) -> Vec<String> {
             })
             .map(|i| w[i].clone())
             .collect(),
-        _ => r.split_whitespace().map(String::from).collect(),
+        _ => w,
     }
 }
 

@@ -151,8 +151,8 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
                 let turn_ended = ended.get(&k).is_some_and(|&t| t > last);
                 if enabled || turn_ended {
                     // One that works and has no windows has no use to keep current.
-                    let unmetered =
-                        e["usable"] == true && e["windows"].as_array().is_none_or(|w| w.is_empty());
+                    let unmetered = brigadier_core::account::entry_usable(e) == Some(true)
+                        && e["windows"].as_array().is_none_or(|w| w.is_empty());
                     // The computer's login on an added account's login is that account's twin:
                     // one login, checked at the pace of one [D213].
                     let twin = id.is_empty()

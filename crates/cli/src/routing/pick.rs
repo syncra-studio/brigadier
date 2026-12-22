@@ -206,7 +206,7 @@ pub(crate) fn resolve(
                 continue;
             }
         };
-        if images && m["draws"] != true {
+        if images && !super::jobs::rank::makes_images(m) {
             if model.is_some() {
                 return Err(refuse(&format!("{id} doesn't make images. {DRAWING}")));
             }

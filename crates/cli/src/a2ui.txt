@@ -1,5 +1,5 @@
 brigadier a2ui — inline interactive widgets rendered natively on desktop and iPhone.
-Pass compact single-line JSON in single quotes (or `-` to read stdin, or `--file PATH`).
+Pass compact single-line JSON in single quotes as one plain command (needs no approval; escape ' as \u0027 or '\'', never write a script or temp file).
 
 Quick builders (preferred — auto-wire bindings, IDs, and fallbacks):
   brigadier a2ui form '{"title":"Deploy","submit":"Run","action":"deploy","fields":[{"name":"env","type":"select","label":"Environment","value":"staging","options":["staging","prod"]},{"name":"replicas","type":"slider","label":"Replicas","value":2,"min":1,"max":10},{"name":"dryRun","type":"switch","label":"Dry run","value":true},{"name":"note","type":"text","label":"Note","placeholder":"Optional"}]}'
@@ -13,8 +13,9 @@ Quick builders (preferred — auto-wire bindings, IDs, and fallbacks):
   Kinds: bar, line (up to 24 x-points, 4 series), sparkline (uses "label","value","values":[...]).
 
 Custom layouts & in-place updates:
+  brigadier a2ui show '{"id":"schedule","root":{"component":"Card","title":"Morning check-in","children":[{"component":"KeyValueList","items":[{"label":"When","value":"Weekdays at 09:00"},{"label":"Task","value":"Summarize today\u0027s inbox"}]},{"component":"Button","label":"Schedule","onClick":{"name":"schedule"}}]}}'
   brigadier a2ui show '{"id":"status","data":{"ok":true},"root":{"component":"Card","title":"Summary","children":[{"component":"Grid","children":[{"component":"Stat","label":"Tests","value":"42/42"},{"component":"Stat","label":"Errors","value":0}]},{"component":"Alert","tone":"success","title":"Ready","message":"All checks passed."}]}}' [--fallback TEXT]
-  Also accepts raw A2UI 1.0 wire JSON. Nested child objects auto-flatten; editable inputs need {"@path":"/field"} and matching keys in "data".
+  Also accepts raw A2UI 1.0 wire JSON, `-` for stdin, or `--file PATH`. Nested child objects auto-flatten; editable inputs need {"@path":"/field"} and matching keys in "data".
 
   brigadier a2ui update <surfaceId> '{"data":{"status":"done"}}'
   brigadier a2ui update <surfaceId> '{"root":{...}}'   (or '{"delete":true}' to remove)

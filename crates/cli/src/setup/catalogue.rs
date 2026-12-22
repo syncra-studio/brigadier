@@ -80,7 +80,6 @@ pub(crate) fn checked_lately(
         let name = core::checked::name(a.name(), chosen.get(a.name()).map(String::as_str));
         let ready = |c: &Value| {
             c["error"].is_null()
-                && c["signed_in"] != false
                 && c["account_usable"] != false
                 && c["models"].as_array().is_some_and(|m| !m.is_empty())
         };

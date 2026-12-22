@@ -398,7 +398,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
                 ran["label"] = label(data, &accounts::load(data), &backend, &account).into();
                 ran["quota"] = Value::Null;
             }
-            if a.accounts().is_some() && usage::usable(data, &backend, &account) == Some(false) {
+            if usage::usable(data, &backend, &account) == Some(false) {
                 let who = match account.is_empty() {
                     true => "This computer's login",
                     false => ran["label"].as_str().unwrap_or("Its account"),

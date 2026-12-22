@@ -210,7 +210,9 @@ pub fn list(spec: &Spec, exe: &Path, cwd: &Path, secs: u64) -> Option<Check> {
     let mut models: Vec<ModelInfo> = models.iter().map(info).collect();
     // Its image tool is the provider's, so every model makes images or none does [D298].
     let draws = draws.and_then(|c| c["imageGeneration"].as_bool());
-    models.iter_mut().for_each(|m| m.draws = draws);
+    models
+        .iter_mut()
+        .for_each(|m| m.draws = draws.map(|d| d && m.images != Some(false)));
     mark_superseded(&mut models);
     let mut who = Who::read(&account, ["email", "planType", "accountId"]);
     who.plan = who.plan.as_deref().and_then(plan_name);

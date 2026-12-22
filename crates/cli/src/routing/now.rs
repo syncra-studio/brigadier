@@ -115,10 +115,11 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
             let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = model_of(groups, agent, id);
             let name = m.and_then(|m| m["name"].as_str()).unwrap_or(id);
-            let (mut entry_state, off) = match is_images && m.is_some_and(|m| m["draws"] != true) {
-                true => (json!({"text": "Doesn't make images", "off": true}), true),
-                false => state(&snap, groups, &rules, e),
-            };
+            let (mut entry_state, off) =
+                match is_images && m.is_some_and(|m| !jobs::rank::makes_images(m)) {
+                    true => (json!({"text": "Doesn't make images", "off": true}), true),
+                    false => state(&snap, groups, &rules, e),
+                };
             entry_state["points"] = jobs::rank::points(&rules, groups, str_of(j, "id"), e).into();
             let key = format!("{agent}/{id}");
             if i >= tried.len() {

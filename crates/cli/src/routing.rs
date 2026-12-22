@@ -277,7 +277,7 @@ fn drawing_error(groups: &[Value], e: &Value) -> Option<String> {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     let m = model_of(groups, agent, id)?;
     let name = m["name"].as_str().unwrap_or(id);
-    (m["draws"] != true).then(|| {
+    (!jobs::rank::makes_images(m)).then(|| {
         format!(
             "{name} doesn't make images, so it can't be in {}.",
             jobs::IMAGES

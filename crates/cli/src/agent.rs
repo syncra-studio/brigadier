@@ -470,7 +470,7 @@ fn models(data: &Path, me: &str) -> Value {
                 .collect();
             let efforts = Some(efforts.join(", ")).filter(|e| !e.is_empty());
             let mut efforts = efforts.map_or(String::new(), |e| format!(": {e}"));
-            if m["draws"] == true {
+            if m["draws"] == true && m["images"] != false {
                 efforts += " (makes images)";
             }
             text += &format!("  {}{efforts}\n", str_of(m, "id"));

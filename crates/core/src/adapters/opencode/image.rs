@@ -63,12 +63,22 @@ pub(super) fn kept(p: &mut Value) {
 /// `GET` [`LIST`]; None where it couldn't be read.
 pub(super) fn any(listed: Result<Value, String>) -> Option<bool> {
     let v = listed.ok()?;
-    Some(v["data"].as_array()?.iter().any(|m| m["enabled"] != false))
+    // OpenCode leaves public image entries `enabled: true` (token input cost 0), while its
+    // inference endpoint rejects `apiKey: "public"` without a saved key.
+    Some(
+        v["data"]
+            .as_array()?
+            .iter()
+            .any(|m| m["enabled"] != false && m["settings"]["apiKey"] != "public"),
+    )
 }
 
 /// Whether its chat model makes images: OpenCode offers the tool to a model that calls tools
-/// while a connected provider has an image model.
+/// while a connected provider has an image model, and the model must see images to check its work.
 // shortcut: a config's `experimental.image_generate: false` still reads as true; read the config if users turn it off.
 pub(super) fn draws(chat: &Value, images: Option<bool>) -> Option<bool> {
-    images.map(|any| any && chat["capabilities"]["tools"] != false)
+    let sees = chat["capabilities"]["input"]
+        .as_array()
+        .is_none_or(|i| i.is_empty() || i.iter().any(|x| x == "image"));
+    images.map(|any| any && sees && chat["capabilities"]["tools"] != false)
 }

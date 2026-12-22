@@ -314,7 +314,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 crate::usage::record_check(data, a.name(), &account, c, Some(&entry));
                 if chosen.is_some()
                     || a.accounts().is_none()
-                    || (c.signed_in == Some(true) && accounts::kept_apart(a, &account, &c.how))
+                    || brigadier_core::account::check_usable(a, &account, c)
                 {
                     break;
                 }
@@ -329,10 +329,11 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
             (checked, latest.join().ok().flatten(), account)
         });
         if a.accounts().is_some() {
-            out["account"] = account.into();
+            out["account"] = account.as_str().into();
         }
         match checked {
             Ok(c) => {
+                let usable = brigadier_core::account::check_usable(a, &account, &c);
                 let older: Vec<&str> = (c.models.iter().filter(|m| m.legacy))
                     .map(|m| m.id.as_str())
                     .collect();
@@ -345,9 +346,8 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                 out["latest"] = latest.into();
                 out["version"] = c.version.into();
                 out["signed_in"] = c.signed_in.into();
-                if let Some(id) = chosen {
-                    out["account_usable"] =
-                        (c.signed_in == Some(true) && accounts::kept_apart(a, id, &c.how)).into();
+                if chosen.is_some() {
+                    out["account_usable"] = usable.into();
                 }
                 out["how"] = c.how.into();
                 out["plan"] = c.who.plan.into();
@@ -356,7 +356,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                     .map(|m| json!({"id": m.id, "name": m.name, "local": m.local, "efforts": m.efforts, "default_effort": m.default_effort, "retiring": m.retiring, "images": m.images, "draws": m.draws, "fast": m.fast, "legacy": m.legacy, "window": m.window, "auto": m.auto, "cost": m.cost, "default": m.default}))
                     .collect();
                 // A list that couldn't be read is the last one read, never a guess.
-                if c.signed_in != Some(false) && out["models"] == json!([]) {
+                if usable && out["models"] == json!([]) {
                     let last = last_check(data, &key, cwd)
                         .map(|v| v["models"].clone())
                         .filter(Value::is_array);
