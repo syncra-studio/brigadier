@@ -1,6 +1,7 @@
 //! A review's words: the counts its messages say, and the line its worker's result carries.
 
-use brigadier_core as core;
+use super::{Link, is_fix, result, same_turn};
+use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::log;
 use serde_json::Value;
 use std::path::Path;
@@ -222,4 +223,49 @@ pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String>
         .filter_map(|idx| thread.items[idx]["text"].as_str())
         .collect();
     (!said.is_empty()).then(|| said.join("\n"))
+}
+
+/// The job turn a review held, when `turn` is its fix turn (or a carry-on of it) and the review is done.
+pub(in crate::workers) fn held<'a>(l: &'a Link, turn: &str, f: &Fold) -> Option<&'a str> {
+    let r = &l.review;
+    (r["turn"].as_str()).filter(|_| is_fix(r, f, turn) && r["state"] == "done")
+}
+
+/// What a reviewed worker's result says of its review, onto `text`: its one status line, the full
+/// findings left in the review's record. After a fix turn, the last message its result carries is
+/// the one of the turn its review held, which no result carried yet, then the fix turn's own; a
+/// result written since that job ended said newer words, so the job's are left out.
+pub(in crate::workers) fn said(
+    data: &Path,
+    l: &Link,
+    wid: &str,
+    turn: &str,
+    f: &Fold,
+    text: &mut String,
+) -> Option<String> {
+    let r = &l.review;
+    // Only the result of the job it decided, or of its fix turn (carried too): never a later job's.
+    let line = (r["line"].as_str())
+        .filter(|_| same_turn(f, r["turn"].as_str(), turn) || is_fix(r, f, turn))?;
+    // The early review's before it, when what came after was reviewed too [D48].
+    if let Some(e) = r["earlier"].as_str() {
+        *text += &format!("{e}.\n");
+    }
+    *text += &format!("{line}.\n");
+    let job = held(l, turn, f)?;
+    let end = f.end(job).map_or(0, |e| e.at);
+    // Asks and UI-only notes aren't results: never a sign the job's was replaced.
+    let stale = (result::all(data, &l.parent).iter()).any(|(_, x)| {
+        x.wid == wid
+            && x.state != "noted"
+            && x.how != "asks"
+            && x.turn != job
+            && x.turn != turn
+            && x.at > end
+    });
+    let job = last_of_turn(data, wid, job).filter(|_| !stale);
+    match (job, last_of_turn(data, wid, turn)) {
+        (Some(job), Some(fix)) => Some(format!("{job}\n\nAfter its review's fix turn:\n{fix}")),
+        (job, fix) => job.or(fix),
+    }
 }

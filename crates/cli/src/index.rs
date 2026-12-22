@@ -15,6 +15,7 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
+pub use marks::touched;
 use marks::{Marks, Stamp};
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 pub use rollup::{cut_off, end_lost};
@@ -82,15 +83,6 @@ fn row(e: core::archive::Entry) -> Row {
         false => format!("{} {}", e.who, e.text),
     };
     (e.at, e.from, e.ts, text, e.files.join(" "))
-}
-
-/// When a folder last changed (ms), or 0.
-pub fn touched(dir: &Path) -> u64 {
-    fs::metadata(dir)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 pub struct Index {

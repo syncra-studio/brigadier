@@ -11,13 +11,15 @@
 mod check;
 mod into;
 
+use into::lock;
+
 use super::{Link, link, read_json, write_json};
 use brigadier_core as core;
 use brigadier_frames::log;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
@@ -486,18 +488,4 @@ fn landed(data: &Path, dir: &Path, wid: &str) {
         (l.last["landed"], l.last["merged"]) = (true.into(), true.into());
         let _ = write_json(&dir.join("worker.json"), &l);
     }
-}
-
-/// `path` locked: waited on when `wait`, else only taken when free.
-fn lock(path: &Path, wait: bool) -> io::Result<fs::File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    match wait {
-        true => file.lock()?,
-        false => file.try_lock().map_err(|_| io::Error::other("busy"))?,
-    }
-    Ok(file)
 }

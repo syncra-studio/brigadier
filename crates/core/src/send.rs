@@ -13,7 +13,7 @@ pub use setup::relevel;
 pub mod warm;
 pub(crate) use applied::CONFIRM_WAIT;
 pub use applied::applied;
-use setup::{idle, retuned};
+use setup::{idle, retuned, unheld};
 
 use crate::adapters::{Delivery, Retune};
 use crate::fold::Fold;
@@ -496,12 +496,4 @@ impl Drop for Snap {
 /// what a later call answers proves nothing of it [D54].
 pub(crate) fn unanswered(e: std::io::Error) -> Value {
     json!({"ok": false, "error": e.to_string(), "answered": false})
-}
-
-/// A given setup without its marks: being held or a lead's level changes no model, effort or level
-/// by itself, so it never retunes.
-fn unheld(given: &Value) -> Value {
-    let mut given = given.clone();
-    (given.as_object_mut()).map(|o| (o.remove("held"), o.remove("lead")));
-    given
 }

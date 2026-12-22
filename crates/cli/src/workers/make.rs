@@ -2,7 +2,7 @@
 //! under the family's lock, answered at once, then made off the caller's turn, each step safe to
 //! run again under the same ids after a restart [D54].
 
-use super::brief::{edits, fixed_line, land_line, sh};
+use super::brief::{edits, fixed_line, land_line, say, sh};
 use super::lead::LEAD_ONLY;
 use super::{
     Link, Record, closing, family_lock, git, place, record, refuse, result, save, write_json,
@@ -472,28 +472,6 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 .unwrap_or("its brief wasn't taken"),
         )),
     }
-}
-
-/// Every message text 4.3 sends goes through here, so wave 3's message payload changes it in one
-/// place: a worker's brief, as its parent's (`send`), and a result into its parent (`core::send`).
-fn say(data: &Path, id: &str, text: &str, cid: &str) -> io::Result<Value> {
-    crate::run(data, &["send", id, text, "--cid", cid].map(String::from))
-}
-
-/// The same for a result into its parent: under its own id, with the parent's idle guard in
-/// `call`, and its origin naming the worker and how it ended.
-pub(super) fn say_result(
-    spec: &Spec,
-    f: &core::fold::Fold,
-    child: core::Running,
-    call: core::Call,
-    id: &str,
-    origin: &str,
-    text: &str,
-) -> Value {
-    let msg = core::message::Message::plain(text);
-    let spec = &crate::routing::told(&core::data_of(spec), spec);
-    core::send(spec, f, child, call, id, origin, &msg, None, None)
 }
 
 /// Whether any of `ids` is being made in this daemon now.

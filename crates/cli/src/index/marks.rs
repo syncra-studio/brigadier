@@ -116,3 +116,12 @@ impl Marks {
         }
     }
 }
+
+/// When a folder last changed (ms), or 0.
+pub fn touched(dir: &Path) -> u64 {
+    fs::metadata(dir)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64)
+}

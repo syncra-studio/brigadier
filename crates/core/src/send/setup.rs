@@ -277,3 +277,11 @@ fn lead_level(spec: &Spec) -> Option<&'static str> {
     let held = crate::projects::held(&data, &lead);
     level(&lead, adapters::get(&lead.backend)?, held).ok()?
 }
+
+/// A given setup without its marks: being held or a lead's level changes no model, effort or level
+/// by itself, so it never retunes.
+pub(super) fn unheld(given: &Value) -> Value {
+    let mut given = given.clone();
+    (given.as_object_mut()).map(|o| (o.remove("held"), o.remove("lead")));
+    given
+}

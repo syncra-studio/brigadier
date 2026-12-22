@@ -181,22 +181,6 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28] unless its page's
-/// switch is on, and each of `own` [D209]; its plugins' (`plugins.rs`) go by plugin. Its skills
-/// listed to it, Codex's bundled ones among them [D63].
-fn naked(config: &mut Value, own: &[Value]) {
-    config["features.apps"] = super::super::account_apps("codex").into();
-    for server in own
-        .iter()
-        .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
-    {
-        config[format!(
-            "mcp_servers.{}.enabled",
-            server["name"].as_str().unwrap_or("")
-        )] = false.into();
-    }
-}
-
 /// The library for every thread [D2043, D62]: its skills' folder as an extra root, which the helper
 /// sets, and the user's own copy of a skill by its file off for this thread [D407]. No MCP server,
 /// its own or the library's, but one only it signs in to: each is reached only through
@@ -288,6 +272,7 @@ fn skills_config(data: &Path, home: &Path, folder: &Path) -> Vec<String> {
 
 pub(super) mod mapped;
 mod mcp;
+use mcp::naked;
 pub(super) mod veto;
 pub(super) use mcp::skills;
 

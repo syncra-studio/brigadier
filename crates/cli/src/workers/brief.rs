@@ -1,10 +1,10 @@
 //! What a worker is told after its brief: how its work lands, its lead's brief and the fixed line
 //! [D3000, D3023]; and the lead's own brief, given with `start --brief` [archived-bench D72, D14].
 
-use brigadier_core::{self as core, standing::BRIEF};
+use brigadier_core::{self as core, Spec, standing::BRIEF};
 use serde_json::{Value, json};
-use std::fs;
 use std::path::Path;
+use std::{fs, io};
 
 /// A lead's start: the worker's task with the lead's brief for the whole after it, as the start
 /// reserves it, so a later brief never reaches it (a review's gets none). `--brief` gives a new one,
@@ -182,4 +182,26 @@ pub(crate) fn edits(data: &Path, root: &str) -> Option<(String, String)> {
     core::load(data, root)
         .ok()
         .map(|s| (s.cwd.clone(), core::share::title(&s)))
+}
+
+/// Every message text 4.3 sends goes through here, so wave 3's message payload changes it in one
+/// place: a worker's brief, as its parent's (`send`), and a result into its parent (`core::send`).
+pub(super) fn say(data: &Path, id: &str, text: &str, cid: &str) -> io::Result<Value> {
+    crate::run(data, &["send", id, text, "--cid", cid].map(String::from))
+}
+
+/// The same for a result into its parent: under its own id, with the parent's idle guard in
+/// `call`, and its origin naming the worker and how it ended.
+pub(super) fn say_result(
+    spec: &Spec,
+    f: &core::fold::Fold,
+    child: core::Running,
+    call: core::Call,
+    id: &str,
+    origin: &str,
+    text: &str,
+) -> Value {
+    let msg = core::message::Message::plain(text);
+    let spec = &crate::routing::told(&core::data_of(spec), spec);
+    core::send(spec, f, child, call, id, origin, &msg, None, None)
 }

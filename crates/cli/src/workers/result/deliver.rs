@@ -263,6 +263,6 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         false => format!("{}\n\n{}\n\n{}", notes.trim_start(), r.text, fold::WAKE),
     };
     let reply =
-        crate::workers::make::say_result(&spec, &f.fold, child, &call, &r.id, &origin, &text);
+        crate::workers::brief::say_result(&spec, &f.fold, child, &call, &r.id, &origin, &text);
     unsent::after(data, pid, &spec, &path, r, &reply)
 }

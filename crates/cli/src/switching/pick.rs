@@ -113,3 +113,17 @@ pub(super) fn pick_agent(
         })
     }))
 }
+
+/// "Work (Claude Code)", "this computer's login (Claude Code)", or just the agent for one that
+/// keeps one login.
+pub(crate) fn label(data: &Path, v: &Value, a: &dyn Adapter, id: &str) -> String {
+    if a.accounts().is_none() {
+        return a.label().into();
+    }
+    let name = crate::accounts::named(data, v, a.name(), id);
+    let name = name.unwrap_or_else(|| match id.is_empty() {
+        true => "this computer's login".into(),
+        false => "another account".into(),
+    });
+    format!("{name} ({})", a.label())
+}

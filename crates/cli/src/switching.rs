@@ -12,6 +12,7 @@ use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
 use brigadier_core::{self as core, Spec, fold};
 use brigadier_frames::log;
+pub(crate) use pick::label;
 use pick::{pick_account, pick_agent};
 use serde_json::{Value, json};
 use std::fs::File;
@@ -44,20 +45,6 @@ pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     save(data, &v)?;
     Ok(json!({"ok": true, "agents": v["agents"], "accounts": v["move_accounts"]}))
-}
-
-/// "Work (Claude Code)", "this computer's login (Claude Code)", or just the agent for one that
-/// keeps one login.
-pub(crate) fn label(data: &Path, v: &Value, a: &dyn Adapter, id: &str) -> String {
-    if a.accounts().is_none() {
-        return a.label().into();
-    }
-    let name = crate::accounts::named(data, v, a.name(), id);
-    let name = name.unwrap_or_else(|| match id.is_empty() {
-        true => "this computer's login".into(),
-        false => "another account".into(),
-    });
-    format!("{name} ({})", a.label())
 }
 
 /// `switch <session> [--account A] [--auto] [--agent B] [--retry]`; with `--look` it moves nothing

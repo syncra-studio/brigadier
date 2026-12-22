@@ -40,6 +40,7 @@ pub(crate) use result::{
 pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
 pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_now};
+pub(crate) use row::cause;
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, pause::run, skill::still};
 
@@ -429,25 +430,6 @@ pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
         ended(data, id, &mine, by);
     }
     Ok(())
-}
-
-/// What ended a worker's last task where it didn't finish: "infrastructure", "environment",
-/// "quota", "user", "refused" or "unknown"; "" where it did. One written before causes were kept: a failure
-/// its log has no end of was its host dying.
-pub(crate) fn cause<'a>(l: &'a Link, notes: &[Value]) -> &'a str {
-    if let Some(c) = l.last["cause"].as_str() {
-        return c;
-    }
-    let end = notes.iter().rev().find(|n| n["phase"] == "end");
-    match l.last["how"].as_str() {
-        Some("failed") if end.is_none_or(|e| e["how"] != "failed" || e["temporary"] == true) => {
-            "infrastructure"
-        }
-        Some("failed" | "context") => "unknown",
-        Some("limit") => "quota",
-        Some("stopped") => "user",
-        _ => "",
-    }
 }
 
 /// The start and end outcomes in a worker's log [D2038].
