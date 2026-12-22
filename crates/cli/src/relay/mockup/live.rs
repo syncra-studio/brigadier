@@ -228,8 +228,13 @@ fn up(
     let mut url = reply["url"].as_str().map(String::from);
     while url.is_none() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(300));
-        url = (crate::preview::hold_on(dir, &[name.into()], None).ok())
-            .and_then(|v| v["url"].as_str().map(String::from));
+        let Ok(v) = crate::preview::hold_on(dir, &[name.into()], None) else {
+            break;
+        };
+        if v["state"] == "not running" {
+            return Err("its server exited before answering".into());
+        }
+        url = v["url"].as_str().map(String::from);
     }
     let url = url.ok_or("it didn't answer within a minute")?;
     let log = reply["log"].as_str().map(PathBuf::from);
@@ -380,10 +385,40 @@ pub(crate) fn woken(id: &str) -> bool {
     woken.get(id).is_some_and(|at| at.elapsed() < AWAKE)
 }
 
-/// Play's frame live again: its page's server started where it no longer answers, a direction's as
-/// the shared one, a Built frame's as its builder's own `web`, and every frame that was on the old
-/// address moved to the new. One start of a server at a time (`preview::hold_on`): a second call
-/// finds the first's. Err: why its page can't be had.
+fn mark_woken(id: &str) {
+    WOKEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id.into(), Instant::now());
+}
+
+/// Moves every frame on `was` to `base` (when the port changed) and advances `at` so live views
+/// reload; optionally backfills `server` for older boards woken from a preview record.
+fn moved(dir: &Path, was: &str, base: &str, save: Option<&board::Server>) -> Result<(), String> {
+    let at = now_ms();
+    board::update(dir, |b| {
+        b.each(|b| {
+            for f in (b.frames.iter_mut()).filter(|f| servers::origin(&f.url) == was) {
+                if base != was {
+                    f.url = format!("{base}{}", &f.url[was.len()..]);
+                }
+                if f.server.is_none()
+                    && let Some(s) = save
+                {
+                    f.server = Some(s.clone());
+                }
+                f.at = at.max(f.at + 1);
+            }
+        });
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Play's frame live again: its page's server started where it no longer answers — a remembered
+/// plain preview, a Vite direction's shared server, or a Vite Built frame's `web` — and every
+/// frame on the old address moved to the new. One start of a server at a time (`preview::hold_in`):
+/// a second call finds the first's. Err: why its page can't be had.
 pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> {
     let dir = core::session_dir(data, owner);
     let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
@@ -396,7 +431,9 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
         return Ok(());
     }
     let built = f.kind == "built";
-    let who: &str = if built {
+    let who: &str = if let Some(s) = f.server.as_ref().filter(|s| super::plain::valid(data, owner, s)) {
+        &s.session
+    } else if built {
         &b.on(frame, "builder").ok_or("Its builder is gone.")?.id
     } else if f.path.is_none() {
         b.on(frame, "designer").map_or(owner, |a| a.id.as_str())
@@ -404,50 +441,57 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
         owner
     };
     // First, so what ends a finished worker's servers and frees its folder leaves them.
-    (WOKEN.lock().unwrap_or_else(|e| e.into_inner())).insert(who.into(), Instant::now());
+    mark_woken(who);
+    if let Some(a) = b.on(frame, if built { "builder" } else { "designer" })
+        && a.id != who
+    {
+        mark_woken(&a.id);
+    }
     let was = servers::origin(&f.url);
     if servers::answers(was) {
         return Ok(());
     }
+    if let Some(srv) = &f.server {
+        let base = super::plain::start(data, owner, frame, srv)?;
+        return moved(&dir, was, &base, None);
+    }
+    if let Some(s) = shared(data, who) {
+        let path = gate::parts(&f.url).map_or("", |(.., path)| path);
+        let file = path.split('?').next().unwrap_or("").trim_matches('/');
+        if !built && !s.root.join(file).exists() {
+            return Err("This page's files are gone.".into());
+        }
+        let (name, watched) = match built {
+            true => ("web", &s.root),
+            false => (SERVER, &s.fixtures),
+        };
+        let home = core::session_dir(data, who);
+        let (base, log) = up(&home, name, (&s.cwd, &s.root, watched))
+            .map_err(|_| "This page's dev server didn't answer.")?;
+        moved(&dir, was, servers::origin(&base), None)?;
+        // A finished builder's servers are ended by its daemon's pass; the lead's by its watch.
+        if let Some(log) = log.filter(|_| !built) {
+            let (data, owner) = (data.to_path_buf(), owner.to_string());
+            std::thread::spawn(move || watch(&data, &dir, &owner, &log));
+        }
+        return Ok(());
+    }
+    // Older boards without `server`: fall back to a preview record still on disk for that port.
+    if let Some(rec) = super::plain::from_record(data, owner, who, &f.url) {
+        mark_woken(&rec.session);
+        let base = super::plain::start(data, owner, frame, &rec)?;
+        return moved(&dir, was, &base, Some(&rec));
+    }
     if !core::load(data, who).is_ok_and(|s| Path::new(&s.cwd).is_dir()) {
         return Err("The folder this page ran from is gone.".into());
     }
-    let s = shared(data, who)
-        .ok_or("This page isn't from a Vite app, so Brigadier can't start it again.")?;
-    let path = gate::parts(&f.url).map_or("", |(.., path)| path);
-    let file = path.split('?').next().unwrap_or("").trim_matches('/');
-    if !built && !s.root.join(file).exists() {
-        return Err("This page's files are gone.".into());
-    }
-    let (name, watched) = match built {
-        true => ("web", &s.root),
-        false => (SERVER, &s.fixtures),
-    };
-    let home = core::session_dir(data, who);
-    let (base, log) = up(&home, name, (&s.cwd, &s.root, watched))
-        .map_err(|_| "This page's dev server didn't answer.")?;
-    if base != was {
-        let at = now_ms();
-        board::update(&dir, |b| {
-            b.each(|b| {
-                for f in (b.frames.iter_mut()).filter(|f| servers::origin(&f.url) == was) {
-                    (f.url, f.at) = (format!("{base}{}", &f.url[was.len()..]), at);
-                }
-            });
-            Ok(())
-        })?;
-    }
-    // A finished builder's servers are ended by its daemon's pass; the lead's by its watch.
-    if let Some(log) = log.filter(|_| !built) {
-        let (data, owner) = (data.to_path_buf(), owner.to_string());
-        std::thread::spawn(move || watch(&data, &dir, &owner, &log));
-    }
-    Ok(())
+    Err("Brigadier didn't start this page's server, so it can't start it again.".into())
 }
 
-/// Ends the shared server, the board done with it.
+/// Ends the shared server and any woken plain servers on the lead, the board done with them.
 pub(super) fn end(dir: &Path) {
     let _ = crate::preview::hold_on(dir, &[SERVER.into(), "--stop".into()], None);
+    super::plain::end_owned(dir);
 }
 
 fn sh(s: &str) -> String {

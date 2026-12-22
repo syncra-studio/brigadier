@@ -171,7 +171,8 @@ pub(super) fn building(
                 f.state = "drawing".into();
             }
             if let Some(u) = url {
-                (f.url, f.at, f.step) = (u.into(), now_ms(), None);
+                let server = super::plain::remember(data, owner, me, u);
+                (f.url, f.at, f.step, f.server) = (u.into(), now_ms(), None, server);
             }
             if let Some(png) = &shot {
                 f.shot = cmd::keep(&dir, owner, &fid, png)
@@ -335,9 +336,11 @@ pub(super) fn built(
                 return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
             }
             let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
+            let server = super::plain::remember(data, owner, me, url);
             let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
             (f.url, f.shot, f.state, f.step, f.at) =
                 (url.into(), Some(shot), "ready".into(), None, now_ms());
+            f.server = server.or(f.server.take());
             if b.agent(me).is_none() {
                 b.add_agent(me, "builder", &fid, "Builder", "");
             }

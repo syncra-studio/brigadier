@@ -285,9 +285,12 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             return Err("no page was shown".to_string());
         }
         let (png, _) = super::gate::ready(&f.url, f.w < 600.0, f.path.as_deref())?;
+        let server = super::gate::loopback(&f.url)
+            .then(|| super::plain::remember(data, parent, wid, &f.url))
+            .flatten();
         let (shot, _) = super::cmd::keep(&dir, parent, &f.id, &png)?;
         let ver = super::kept::keep_page(data, parent, &b_now, &f, Some(&png));
-        Ok((shot, ver))
+        Ok((shot, ver, server))
     });
     let at = brigadier_frames::log::now_ms();
     enum Note {
@@ -321,9 +324,12 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
                 let name = f.name.clone();
                 if how == "stopped" {
                     back = halt(f).then(|| frame.clone());
-                } else if let Some(Ok((shot, ver))) = &checked {
+                } else if let Some(Ok((shot, ver, server))) = &checked {
                     f.drawn = f.drawn.max(1);
                     (f.shot, f.step, f.error, f.good) = (Some(shot.clone()), None, None, true);
+                    if let Some(s) = server.clone() {
+                        f.server = Some(s);
+                    }
                     if let Some(v) = *ver {
                         (f.versions, f.version) = (v, v);
                     }
