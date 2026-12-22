@@ -202,7 +202,7 @@ pub(super) fn git(dir: &str, args: &[&str]) -> Option<String> {
 
 /// Git in `dir`, as `family::git`: its exit code, output and error.
 fn run(dir: &str, args: &[&str]) -> Option<(i32, String, String)> {
-    let mut cmd = brigadier_frames::spawn::windowless("git");
+    let mut cmd = brigadier_frames::spawn::git();
     for k in [
         "GIT_DIR",
         "GIT_WORK_TREE",

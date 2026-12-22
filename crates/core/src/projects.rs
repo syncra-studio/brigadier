@@ -245,28 +245,28 @@ fn clean(name: &str) -> io::Result<String> {
 /// The top folder of the main checkout of the repository `dir` is in, canonical: a linked
 /// worktree gives its main checkout's, so every worktree of one repository is one project.
 pub fn root(dir: &Path) -> Option<PathBuf> {
-    let git = |args: &[&str]| {
+    root_checked(dir).ok().flatten()
+}
+
+/// Like `root`, distinguishing Git not being installed (`NotFound`) from `dir` not being in a repo.
+pub fn root_checked(dir: &Path) -> io::Result<Option<PathBuf>> {
+    let git = |args: &[&str]| -> io::Result<Option<Vec<u8>>> {
         let mut command = crate::worktrees::command(dir);
         command.args(args);
-        let out = setup::run(&mut command, GIT_SECS).ok()?;
-        out.status.success().then_some(out.stdout)
+        match setup::run(&mut command, GIT_SECS) {
+            Ok(out) => Ok(out.status.success().then_some(out.stdout)),
+            Err(e) if e == brigadier_frames::spawn::NO_GIT => Err(io::Error::new(io::ErrorKind::NotFound, e)),
+            Err(_) => Ok(None),
+        }
     };
-    let top = git(&["rev-parse", "--show-toplevel"])?;
-    let top = String::from_utf8_lossy(&top)
-        .trim_end_matches(['\r', '\n'])
-        .to_string();
+    let Some(top) = git(&["rev-parse", "--show-toplevel"])? else { return Ok(None); };
+    let top = String::from_utf8_lossy(&top).trim_end_matches(['\r', '\n']).to_string();
     // The first entry is the main checkout, unless the repository is bare.
-    let worktrees = git(&["worktree", "list", "--porcelain", "-z"]).unwrap_or_default();
+    let worktrees = git(&["worktree", "list", "--porcelain", "-z"])?.unwrap_or_default();
     let worktrees = String::from_utf8_lossy(&worktrees);
-    let first: Vec<&str> = worktrees
-        .split('\0')
-        .take_while(|f| !f.is_empty())
-        .collect();
-    let main = first
-        .first()
-        .and_then(|f| f.strip_prefix("worktree "))
-        .filter(|_| !first.contains(&"bare"));
-    brigadier_frames::canonical(main.unwrap_or(&top)).ok()
+    let first: Vec<&str> = worktrees.split('\0').take_while(|f| !f.is_empty()).collect();
+    let main = first.first().and_then(|f| f.strip_prefix("worktree ")).filter(|_| !first.contains(&"bare"));
+    Ok(brigadier_frames::canonical(main.unwrap_or(&top)).ok())
 }
 
 /// Refuses a folder no project may be in: Brigadier's own data folder or one inside it.
@@ -312,7 +312,7 @@ fn repo(data: &Path, path: &str) -> io::Result<(PathBuf, String)> {
         Ok(m) if !m.is_dir() => return err("That's a file. Choose a folder.".into()),
         Ok(_) => {}
     }
-    let Some(folder) = root(Path::new(path)) else {
+    let Some(folder) = root_checked(Path::new(path))? else {
         plain(data, Path::new(path))?;
         // A folder holding repositories is added as it is, one project [D494].
         let folder = brigadier_frames::canonical(path)?;

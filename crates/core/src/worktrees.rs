@@ -90,33 +90,26 @@ fn err<T>(message: String) -> io::Result<T> {
 /// Git in `dir` and nowhere else: what the environment says about another repository is dropped,
 /// as the old app's runner did, and it never prompts.
 pub(crate) fn command(dir: &Path) -> Command {
-    let mut command = with_hooks(dir);
+    command_in(dir, None)
+}
+
+pub(crate) fn command_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Command {
+    let mut command = with_hooks_in(dir, path);
     // No repository hooks before its trust gate [D166, D211]; checkouts by one worker a core.
-    command.args([
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "checkout.workers=0",
-    ]);
+    command.args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "checkout.workers=0"]);
     command
 }
 
 /// `command` with the repository's own hooks, for a trusted project's push (Git LFS's pre-push).
-pub(crate) fn with_hooks(dir: &Path) -> Command {
-    let mut command = brigadier_frames::spawn::windowless("git");
+pub(crate) fn with_hooks_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Command {
+    let mut command = match path {
+        Some(_) => brigadier_frames::spawn::git_in(path),
+        None => brigadier_frames::spawn::git(),
+    };
     for key in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_PREFIX",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_NAMESPACE",
-        "GIT_CEILING_DIRECTORIES",
-        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX",
+        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+        "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM",
     ] {
         command.env_remove(key);
     }

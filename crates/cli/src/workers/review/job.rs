@@ -43,7 +43,7 @@ pub(super) fn ended(data: &Path, key: &str, why: &str, spent: &Value) {
 
 /// `git` with its output as bytes, a diff's whitespace and binary parts kept.
 fn bytes(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let out = brigadier_frames::spawn::windowless("git")
+    let out = brigadier_frames::spawn::git()
         .arg("-C")
         .arg(dir)
         .args(args)

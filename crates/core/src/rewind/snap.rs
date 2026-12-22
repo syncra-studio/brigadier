@@ -183,7 +183,7 @@ impl Store {
 
     /// Git on the store, over the working folder. Literal paths, and bytes as they are on disk.
     pub(super) fn store(&self, index: &Path, args: &[&str]) -> Command {
-        let mut command = brigadier_frames::spawn::windowless("git");
+        let mut command = brigadier_frames::spawn::git();
         for key in STRIP_GIT_ENV {
             command.env_remove(key);
         }
@@ -248,7 +248,7 @@ impl Store {
         if self.git.join("info/attributes").exists() {
             return Ok(());
         }
-        let mut command = brigadier_frames::spawn::windowless("git");
+        let mut command = brigadier_frames::spawn::git();
         for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]
             .into_iter()
             .chain(STRIP_GIT_ENV)
