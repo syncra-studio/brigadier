@@ -207,9 +207,9 @@ pub(crate) fn starts_on(dir: &Path, f: &mut Fold) {
     f.started = now;
 }
 
-/// The data folder a session's folder sits in (`<data>/sessions/<id>`).
+/// The data folder a session's folder sits in (`<data>/sessions/<id>`), a writer run's too.
 pub fn data_of(spec: &Spec) -> PathBuf {
-    spec.dir
+    crate::writer::session(&spec.dir)
         .parent()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
