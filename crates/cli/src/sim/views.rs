@@ -260,13 +260,9 @@ fn keep(
         return json!({"ok": false, "error": "A picture in picture's corner is tl, tr, bl or br."});
     }
     next.rev = rev + 1;
-    let empty = next.tabs.is_empty() && next.pips.is_empty() && next.windows.is_empty();
     let mut views = next.clone();
-    if empty {
-        all.sessions.remove(session);
-    } else {
-        all.sessions.insert(session.into(), next);
-    }
+    // Kept while empty too: a rev that started over would make every later change of its pages stale.
+    all.sessions.insert(session.into(), next);
     let others = one::moved(data, &mut all, session, &mut views);
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if let Err(e) = core::write_atomic(&data.join("sim-views.json"), &bytes) {
@@ -308,14 +304,15 @@ pub fn carry(data: &Path, home: &str, to: &str) {
         .values_mut()
         .filter(|s| *s == home)
         .for_each(|s| *s = to.into());
+    let empty = Views {
+        rev: home_rev + 1,
+        ..Views::default()
+    };
+    all.sessions.insert(home.into(), empty.clone());
     all.sessions.insert(to.into(), carried.clone());
     one::told(data, &all, to, &mut carried);
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
-        let empty = Views {
-            rev: home_rev + 1,
-            ..Views::default()
-        };
         broadcast(&empty, home, None);
         broadcast(&carried, to, None);
         for d in devices {
@@ -396,8 +393,6 @@ pub(super) fn remove_device(data: &Path, device: &str) {
     if changed.is_empty() {
         return;
     }
-    all.sessions
-        .retain(|_, v| !v.tabs.is_empty() || !v.pips.is_empty() || !v.windows.is_empty());
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
     if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
         for (session, mut views) in changed {
