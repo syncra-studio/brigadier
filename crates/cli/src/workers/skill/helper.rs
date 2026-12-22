@@ -107,14 +107,19 @@ pub(super) fn again(
     here: Here,
 ) -> Option<(Value, Option<String>)> {
     let cid = crate::control::new_cid();
-    let (was, mut r) = (record(data, me, wid)?, record(data, me, wid)?);
-    let (had, mut l) = (link(data, wid)?, link(data, wid)?);
     let dir = brigadier_core::session_dir(data, wid);
-    r.cid = cid.clone();
-    l.report.push(cid.clone());
-    l.last = Value::Null;
-    save(data, me, &r).ok()?;
-    write_json(&dir.join("worker.json"), &l).ok()?;
+    let (was, mut r) = (record(data, me, wid)?, record(data, me, wid)?);
+    let had = {
+        let _queue = crate::queue::hold(&dir).ok()?;
+        let had = link(data, wid)?;
+        let mut l = had.clone();
+        r.cid = cid.clone();
+        l.report.push(cid.clone());
+        l.last = Value::Null;
+        save(data, me, &r).ok()?;
+        write_json(&dir.join("worker.json"), &l).ok()?;
+        had
+    };
     let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from));
     // Queued behind a call its caller stopped waiting for goes next, never twice. One not sent
     // leaves the helper as it was, and a fresh one takes the call.
@@ -131,7 +136,9 @@ pub(super) fn again(
     }
     if !sent.as_ref().is_ok_and(took) {
         let _ = save(data, me, &was);
-        let _ = write_json(&dir.join("worker.json"), &had);
+        if let Ok(_queue) = crate::queue::hold(&dir) {
+            let _ = write_json(&dir.join("worker.json"), &had);
+        }
         return None;
     }
     Some((

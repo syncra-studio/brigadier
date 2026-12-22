@@ -51,7 +51,7 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
       return <SubagentRow items={batch ?? [item]} />;
     case "compaction":
       // Without a reported progress it draws as done (D71).
-      return <Compaction progress={item.progress} />;
+      return <Compaction id={item.turnId ? `${item.turnId}:${item.id}` : item.id} progress={item.progress} />;
     case "notice":
       return <NoticeItem item={item} />;
     case "line":

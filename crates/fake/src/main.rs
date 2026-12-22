@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use std::{env, process, thread};
+use tool::{own_session, sh, sleeper};
 
 struct Agent {
     sid: String,
@@ -38,43 +39,8 @@ struct Agent {
     grants: HashSet<String>,
     /// The id of the input it is about to act on.
     took: Option<String>,
-}
-
-/// The shell the fake's steps run in: /bin/sh, or on Windows Git's `sh` on PATH.
-fn sh() -> std::process::Command {
-    std::process::Command::new(if cfg!(windows) { "sh" } else { "/bin/sh" })
-}
-
-/// `sleep secs` as its own process: /bin/sleep, or on Windows Git's through its `sh`.
-fn sleeper(secs: &str) -> std::process::Command {
-    match cfg!(windows) {
-        true => {
-            let mut c = sh();
-            c.args(["-c", &format!("exec sleep {secs}")]);
-            c
-        }
-        false => {
-            let mut c = std::process::Command::new("/bin/sleep");
-            c.arg(secs);
-            c
-        }
-    }
-}
-
-/// `c`, out of its group once it starts: a session of its own, or on Windows out of its group's job.
-fn own_session(c: &mut std::process::Command) -> &mut std::process::Command {
-    #[cfg(unix)]
-    unsafe {
-        std::os::unix::process::CommandExt::pre_exec(c, || {
-            (libc::setsid() >= 0)
-                .then_some(())
-                .ok_or_else(std::io::Error::last_os_error)
-        });
-    }
-    // CREATE_BREAKAWAY_FROM_JOB
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(c, 0x0100_0000);
-    c
+    /// What was steered in under a step, said once that ends, as a CLI reads it then.
+    steered: Vec<String>,
 }
 
 fn now() -> u64 {
@@ -324,7 +290,20 @@ impl Agent {
         if let Some(summary) = self.summary_text(text) {
             self.say_summary(&summary);
         } else if first.starts_with('[') || body.is_empty() {
-            self.say("Carried on from where I stopped. All done.");
+            // `quiet:N` left a mark: its next N wakes end in the word for no reply.
+            let mark = self.home.join(format!("{}.quiet", self.sid));
+            let left = fs::read_to_string(&mark)
+                .ok()
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(0);
+            if left > 0 {
+                let _ = fs::write(&mark, (left - 1).to_string());
+            }
+            self.say(if left > 0 {
+                "NO_REPLY"
+            } else {
+                "Carried on from where I stopped. All done."
+            });
         } else if let Some(last) = text
             .trim_end()
             .lines()
@@ -365,6 +344,7 @@ fn agent(args: &[String]) {
         answers: HashMap::new(),
         grants: HashSet::new(),
         took: None,
+        steered: vec![],
     };
     agent.backlog.extend(control::left(&agent.home, &agent.sid));
     control::hello(&agent.home, &agent.sid);
@@ -395,17 +375,8 @@ fn agent(args: &[String]) {
                 .join(", "),
             None => v["text"].as_str().unwrap_or("").to_string(),
         };
-        // The images a message carried, named back, so a demo sees them arrive [D2008].
-        let before = std::mem::take(&mut before);
-        let images: Vec<&str> = (v["images"].as_array().into_iter().flatten())
-            .chain(&before)
-            .filter_map(|p| p.as_str()?.rsplit('/').next())
-            .collect();
-        let text = if images.is_empty() {
-            text
-        } else {
-            format!("{text}\n[sees images: {}]", images.join(", "))
-        };
+        before.extend(v["images"].as_array().into_iter().flatten().cloned());
+        let text = control::sees(text, &std::mem::take(&mut before));
         if !text.trim().is_empty() || (agent.waiting && v["answer"]["answers"].is_array()) {
             agent.took = v["id"].as_str().map(String::from);
             agent.handle(&text);

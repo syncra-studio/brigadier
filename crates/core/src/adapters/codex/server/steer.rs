@@ -1,8 +1,8 @@
 //! A steer is taken in when Codex's `userMessage` item comes back under its id, not when
 //! `turn/steer` answers: an accepted steer waits in Codex's memory, and a Stop before it's read
-//! drops it [D6; research/codex-side/delivery]. One its turn ended without goes again once, as the
-//! next turn's first words: at once after an end of Codex's own, with the next start after a Stop,
-//! so it's never lost and never sent twice [D75 T2].
+//! drops it [D6; research/codex-side/delivery]. One a done turn ended without goes again once, as
+//! the next turn's first words, so it's never lost and never sent twice; a Stop or a failed turn
+//! refuses it back to the strip, as on other agents [D75 T2].
 
 use super::{Pending, State, ask, reply};
 use serde_json::{Value, json};
@@ -40,20 +40,28 @@ pub(super) fn took(st: &mut State, item: &Value) {
     }
 }
 
-/// Before the turn's end is said: with a switch picked, what it never took in goes back to wait
-/// for that, even after a Stop: this thread has no next turn to carry it.
-pub(super) fn yielded(st: &mut State) {
-    let none = st.steers.is_empty() && st.carrying.is_empty() && st.missed.is_empty();
-    let dir = std::env::var_os(crate::agent::SESSION).filter(|_| !none);
-    if !dir.is_some_and(|d| crate::send::setup::switching(d.as_ref())) {
+/// Before the turn's end is said: what it never took in goes back to the strip when a switch is
+/// picked (this thread has no next turn to carry it), the user stopped it, or it failed, so it
+/// neither rides silently on the next prompt nor starts turn after failing turn.
+pub(super) fn yielded(st: &mut State, status: &Value) {
+    if st.steers.is_empty() && st.carrying.is_empty() && st.missed.is_empty() {
         return;
     }
+    let dir = std::env::var_os(crate::agent::SESSION);
+    let why = match () {
+        _ if dir.is_some_and(|d| crate::send::setup::switching(d.as_ref())) => {
+            "Codex didn't read it before the switch."
+        }
+        _ if st.stopped => "Stopped before Codex read it.",
+        _ if status != "completed" => "The turn ended before Codex read it.",
+        _ => return,
+    };
     let carried = std::mem::take(&mut st.carrying);
     let mut left = std::mem::take(&mut st.missed);
     left.extend(carried.into_iter().flat_map(|(_, s)| s));
     left.append(&mut st.steers);
     for (cid, _) in left {
-        reply(&cid, Some("Codex didn't read it before the switch.".into()));
+        reply(&cid, Some(why.into()));
     }
 }
 
@@ -69,15 +77,21 @@ pub(super) fn ended(st: &mut State) {
         return;
     }
     let first = st.missed[0].0.clone();
+    let mut params = own_turn(st, json!([]));
+    params["clientUserMessageId"] = first.into();
+    let then = carry(st, &mut params, String::new());
+    ask(st, "turn/start", params, then);
+}
+
+/// A turn Brigadier starts itself, on the last turn's settings (model, effort, tier, policy, cwd).
+pub(super) fn own_turn(st: &State, input: Value) -> Value {
     let mut params = match st.last_turn.is_object() {
         true => st.last_turn.clone(),
         false => json!({}),
     };
     params["threadId"] = st.thread.clone().into();
-    params["input"] = json!([]);
-    params["clientUserMessageId"] = first.into();
-    let then = carry(st, &mut params, String::new());
-    ask(st, "turn/start", params, then);
+    params["input"] = input;
+    params
 }
 
 /// A turn's start takes the steers that missed theirs, ahead of its own words, in order. They're

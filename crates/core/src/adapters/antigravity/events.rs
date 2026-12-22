@@ -226,9 +226,15 @@ fn tool(d: &Value) -> Tool {
                 .unwrap_or(title)
                 .into(),
         ),
-        // Tools of its own, no subagents: one it starts runs apart, its call ending at once with
-        // nothing to stream, so it reads as the call that started it.
-        ("invoke_subagent" | "send_message" | "manage_subagents" | "swarm", _) => (
+        // A subagent it starts, by its role or prompt; it runs apart, its call ending at once.
+        ("invoke_subagent" | "swarm", _) => (
+            "agent",
+            first_str(raw, &["Role", "Prompt", "role", "name"])
+                .unwrap_or(title)
+                .into(),
+        ),
+        // Its talk with subagents already started: tools of its own.
+        ("send_message" | "manage_subagents", _) => (
             "other",
             first_str(raw, &["Role", "Prompt", "role", "name"])
                 .unwrap_or(title)

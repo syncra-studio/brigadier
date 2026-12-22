@@ -10,6 +10,9 @@ impl Thread {
     /// agent says ended well finished before the Stop took. One its host or agent dropped says
     /// so, a line that stays once another turn runs [D92].
     pub(super) fn turn_ended(&mut self, t: &Turn, item: &Value, outcome: &str, ts: u64) {
+        if !matches!(outcome, "limited" | "unresumable") {
+            self.end_limit();
+        }
         if t.stopping && !(item["kind"] == "turn_end" && item["ok"] != false) {
             self.user_stopped(ts);
         } else if outcome == "interrupted" && t.delivered.is_some() && t.origin != "summary" {
@@ -27,7 +30,6 @@ impl Thread {
         }
     }
 
-    /// The row of the limit `turn` ended on, while no switch took it.
     /// A turn its full window failed: its rebirth's divider follows, or the loop guard's line
     /// says it stopped [D88, D144]. True when that is all it shows.
     pub(super) fn full(&mut self, item: &Value) -> bool {
@@ -53,16 +55,42 @@ impl Thread {
             .filter(|&at| self.items[at]["turnId"] == turn)
     }
 
-    /// The same limit said again in its turn (a CLI's event, then its words): one row, its latest
-    /// words and the first time said [D74].
-    pub(super) fn limit_again(&mut self, item: &Value, turn: &str) -> bool {
-        let Some(at) = self.limit_of(turn) else {
+    /// The same limit said again in its turn, or on a silent turn right after it with no visible
+    /// rows between: one row, its latest words and reset time [D74].
+    pub(super) fn limit_again(&mut self, item: &Value, kind: &str, turn: &str, ts: u64) -> bool {
+        let Some(at) = self.limit_row else {
             return false;
         };
-        self.items[at]["text"] = item["message"].clone();
-        if let Some(resets) = item["resets"].as_u64() {
-            self.items[at]["resets"] = resets.into();
-            self.reset_at = Some(resets);
+        let why = if item["credits"] == true {
+            "credits"
+        } else {
+            reason(Some(kind))
+        };
+        let acc = self
+            .fold
+            .accounts
+            .get(&self.fold.backend)
+            .map_or("", String::as_str);
+        let same_turn = self.items[at]["turnId"] == turn;
+        let same_side = self.items[at]["backend"] == self.fold.backend.as_str()
+            && self.items[at]["account"] == acc
+            && (self.items[at]["reason"] == why || why == "credits")
+            && !self.items.iter().skip(at + 1).any(|r| r["hidden"] != true);
+        if !same_turn && !same_side {
+            return false;
+        }
+        if !same_turn {
+            self.failed = Some(turn.into());
+        }
+        if item["message"].as_str().is_some_and(|s| !s.is_empty()) {
+            self.items[at]["text"] = item["message"].clone();
+        }
+        if why == "credits" {
+            self.items[at]["reason"] = "credits".into();
+        }
+        (self.items[at]["state"], self.items[at]["error"]) = ("limit".into(), Value::Null);
+        if let Some(r) = item["resets"].as_u64() {
+            (self.items[at]["resets"], self.reset_at) = (r.into(), (r > ts).then_some(r));
         }
         self.changed_items.insert(at);
         true
@@ -70,14 +98,15 @@ impl Thread {
 
     /// An automatic switch that couldn't happen: its limit's row says so, with Try again [D51].
     pub(super) fn switch_failed(&mut self, item: &Value) {
-        if let Some(at) = self.limit_row {
-            let row = &mut self.items[at];
-            row["state"] = "failed".into();
-            row["automatic"] = true.into();
-            row["error"] = item["message"].clone();
-            row["to"] = item["to"].clone();
-            self.changed_items.insert(at);
-        }
+        let Some(at) = self.limit_row else { return };
+        let r = &mut self.items[at];
+        (r["state"], r["automatic"], r["error"], r["to"]) = (
+            "failed".into(),
+            true.into(),
+            item["message"].clone(),
+            item["to"].clone(),
+        );
+        self.changed_items.insert(at);
     }
 
     pub(super) fn new_turn(&mut self, t: &Turn, ts: u64) {
@@ -93,7 +122,7 @@ impl Thread {
             at,
             from: self.items.len(),
             started: ts,
-            input: false,
+            input: true,
             answer: None,
             group: None,
             groups: 0,
@@ -114,13 +143,22 @@ impl Thread {
             joins: None,
             after: None,
             spoke: false,
-            woken: t.origin.starts_with("result:") && !t.quiet,
         });
     }
 
     /// The agent's reply: it grows in one row as it's written, and its whole text, or its turn's
     /// end (kind ""), finishes that row, same id [D147].
     pub(super) fn said(&mut self, item: &Value, kind: &str, ts: u64) {
+        let orig_empty = kind.is_empty();
+        let Some(item) = self.shows(item, kind) else {
+            return;
+        };
+        let item = item.as_ref();
+        let kind = if orig_empty && !item.is_null() {
+            "text"
+        } else {
+            kind
+        };
         // The carry-on's text goes on in the reply its turn's stop cut mid-way: that row streams again [D124, D154].
         let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
         if let Some((n, ..)) = joins.filter(|_| !kind.is_empty() && self.streaming.is_none()) {
@@ -197,8 +235,11 @@ impl Thread {
         self.streaming = streaming.then_some(at);
         // The turn's answer is its last text, unless its CLI marks that text as said on the way
         // (Codex's commentary) or its turn as having none (Claude's empty result) [D6]. A quiet
-        // wake's hidden text never takes the answer from the block's real reply [D329].
-        let words = |o: &&mut Open| item["commentary"] != true && o.own_words();
+        // wake's hidden text never takes the answer from the block's real reply [D329], nor does a
+        // wake only the lead sees ever leave one, whatever row of it shows.
+        let leads = |t: &Turn| t.quiet && t.origin.starts_with("result:asks:");
+        let lead = !orig_empty && self.fold.turn.as_ref().is_some_and(leads);
+        let words = |o: &&mut Open| item["commentary"] != true && !lead && o.own_words();
         if let Some(o) = self.open.as_mut().filter(words) {
             o.answer = Some(at as u64 + 1);
         }
@@ -209,13 +250,13 @@ impl Thread {
         if t.origin == "summary" {
             return self.summary_opened(t, ts);
         }
+        self.settle_unwoken(false, ts);
         // A turn no one sent, or a worker's result, while a turn is held for its helpers, or right
         // after they ended: the agent woke for them, and carries that block on [D106, D118, D151].
         // So does the input that carries on a turn Brigadier cut [D108, D124]. Only a wake
         // rejoins a held turn; any new user or peer turn settles held turns first.
-        let hides = |t: &Value| t["summary"] == true || t["quiet"] == true;
         let last = (self.held.values().map(|(o, _)| o.at).max())
-            .filter(|&at| self.turns[at + 1..].iter().all(hides))
+            .filter(|&at| self.turns[at + 1..].iter().all(super::work::unseen))
             .and_then(|at| self.turns[at]["id"].as_str().map(String::from));
         let cut = (last.as_ref())
             .and_then(|id| self.held.get(id))
@@ -243,8 +284,9 @@ impl Thread {
         let resume = reconnect || t.origin == "system" && t.text == crate::send::RESUME;
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
-        let carried = self.cids.contains(&t.id);
-        let resumed = self.carries(t, carried, wakes && last.is_some());
+        let mut carried = self.cids.contains(&t.id);
+        let prev_ended = carried.then(|| self.ended.clone()).flatten();
+        let resumed = self.carries(t, carried);
         let resuming = resumed.is_some();
         let held = last
             .filter(|_| wakes && !resuming)
@@ -263,7 +305,9 @@ impl Thread {
                 if resuming {
                     self.skip_idle(&mut o, ts);
                 }
+                o.woke();
                 self.rejoin(o);
+                self.end_wait(ts); // its worker's, as it works again
                 // Its reply may go on in the row its cut left mid-way [D124].
                 let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
                 let from = joins.map_or(self.items.len(), |j| j.0 as usize - 1);
@@ -273,6 +317,9 @@ impl Thread {
             }
             None => {
                 (!asks).then(|| self.settle_held_all());
+                if carried && self.move_carried_steer(&t.id, prev_ended, ts) {
+                    carried = false;
+                }
                 self.new_turn(t, ts);
                 let start = (t.id.clone(), t.id.clone(), self.items.len(), false);
                 self.starts.push(start);
@@ -303,7 +350,7 @@ impl Thread {
         // Routine silent skeleton renewals stay invisible unless they are closing an open cut/compaction divider.
         let silent = t.switch["silent"] == true && self.cutting.is_none();
         let rebirth = matches!(t.switch["why"].as_str(), Some("rebirth" | "cut")) && !silent;
-        if let Some(at) = self.cutting.take_if(|_| !rebirth) {
+        if let Some(at) = self.cutting.take_if(|_| !rebirth && !t.quiet) {
             let picked = t.switch["fresh"] == true;
             self.items[at]["progress"] = if picked { "done" } else { "failed" }.into();
             self.changed_items.insert(at);
@@ -357,10 +404,16 @@ impl Thread {
                 "automatic": sw["auto"], "moved": sw["moved"], "connections": sw["connections"], "error": null,
                 "agent": agent, "toBackend": to_b, "effort": sw["to"]["effort"], "login": login});
             picked.is_some().then(|| self.end_limit());
-            let at = match picked.or_else(|| self.limit_row.take()) {
-                Some(at) => at,
-                None => self.add(json!({"kind": "switch", "reason": reason(sw["why"].as_str())})),
-            };
+            if picked.is_none()
+                && self.fold.picked.is_none()
+                && let Some(p) = self.pick_row.take_if(|p| self.items[*p]["state"] == "next")
+            {
+                self.items[p]["hidden"] = true.into();
+                self.changed_items.insert(p);
+            }
+            let at = picked.or_else(|| self.limit_row.take()).unwrap_or_else(|| {
+                self.add(json!({"kind": "switch", "reason": reason(sw["why"].as_str())}))
+            });
             self.reset_at = None;
             for (k, v) in switched.as_object().unwrap() {
                 self.items[at][k] = v.clone();
@@ -374,8 +427,17 @@ impl Thread {
                 return;
             }
         } else {
-            self.end_limit();
-            if let Some(at) = self.reset_at.filter(|&at| at <= ts) {
+            let visible = (t.origin.starts_with("result:") && !asks)
+                || (t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true);
+            let reset = self.reset_at.filter(|&at| at <= ts);
+            if visible
+                || reset.is_some()
+                || resume
+                || (t.origin == "system" && t.text == crate::reset::LIMIT_RESET)
+            {
+                self.end_limit();
+            }
+            if let Some(at) = reset {
                 self.reset_at = None;
                 // Brigadier's own carry-on at the reset says so on that line, with when it went [C34, C54].
                 let carried = (t.origin == "system").then_some(ts);
@@ -386,10 +448,6 @@ impl Thread {
         }
         // Brigadier's words carrying on a cut or stopped turn are no row: its steps flow on in that block [D124, D693].
         if (cut && wakes || resuming || resume) && t.origin == "system" {
-            // A Resume's own block folds its work as any turn does.
-            if let Some(o) = self.open.as_mut().filter(|_| resume) {
-                o.input = true;
-            }
             return;
         }
         // A message sent again in place of a failed attempt says so before it [D487, D492].
@@ -397,14 +455,10 @@ impl Thread {
         if replaced && (t.origin == "user" || t.parts["brief"] == true) {
             self.add(json!({"kind": "line", "reason": "retried"}));
         }
-        // A worker's result is the first step of the wake turn's work, so it folds with that
-        // turn's workblock instead of sitting outside it [D151]. A tab handed back wakes its agent
+        // A worker's result is its block's first row. A tab handed back wakes its agent
         // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
-            if let Some(o) = self.open.as_mut() {
-                o.input = true;
-            }
-            self.result_row(rest, &t.id, ts);
+            self.result_row(rest, &t.id, ts, t.ts);
         } else if t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");
@@ -424,10 +478,6 @@ impl Thread {
             }
             self.add(row);
         }
-        // A turn its agent woke for on its own folds its work too, from its first row.
-        if let Some(o) = self.open.as_mut() {
-            o.input = true;
-        }
     }
 }
 
@@ -438,62 +488,5 @@ pub(super) fn reason(why: Option<&str>) -> &'static str {
         Some("unresumable") => "unresumable",
         Some("picked") => "picked",
         _ => "usage-limit",
-    }
-}
-
-impl Thread {
-    /// Setup sits under its launch's input, first in its turn [D70].
-    pub fn sync_setup(&mut self, setup: Value, alive: bool) {
-        let (mut setup, cid) = self.startup.sync(setup, alive);
-        // Its CLI's launch is logged just after the message: until then it's the newest turn's [D85].
-        let newest = || {
-            self.turns.last()?["id"]
-                .as_str()
-                .and_then(|t| self.first_rows.get(t))
-                .copied()
-        };
-        let at = (cid.and_then(|cid| self.first_rows.get(cid).copied()))
-            .or(self.setup_at)
-            .or_else(|| cid.is_none().then(newest).flatten())
-            .filter(|&at| at < self.items.len() && setup.is_object());
-        if setup.is_object() {
-            setup["after"] = at.map_or(Value::Null, |at| self.items[at]["id"].clone());
-        }
-        self.setup_changed |= setup != self.setup;
-        self.setup = setup;
-        if let Some(at) = at {
-            self.setup_work(at);
-        }
-    }
-
-    /// The turn a worktree was made for has a work block even with nothing else in it, so the
-    /// worktree's row folds into it [D85]: added once that turn is done.
-    pub(super) fn setup_work(&mut self, at: usize) {
-        let row = &self.items[at];
-        let (n, turn) = (row["n"].as_u64().unwrap_or(0), row["turnId"].clone());
-        let Some(t) = self
-            .turns
-            .iter()
-            .find(|t| t["id"] == turn && self.worked(t))
-        else {
-            return;
-        };
-        // A turn held for its subagents gets its block when the last ends, timed then.
-        if self.work.iter().any(|w| w["turnId"] == turn)
-            || turn.as_str().is_some_and(|t| self.held.contains_key(t))
-        {
-            return;
-        }
-        let at = |k: &str| t[k].as_u64().unwrap_or(0);
-        let ms = at("endedAt")
-            .saturating_sub(at("startedAt"))
-            .saturating_sub(at("waitedMs"));
-        // Nothing of the turn's own folds: the empty span after its input.
-        let fold = json!({"id": format!("work:{}", turn.as_str().unwrap_or("")), "kind": "work",
-            "ms": ms, "folded": [n + 1, n], "kept": []});
-        self.put_work(
-            json!({"turnId": turn, "ms": ms, "folded": [n + 1, n], "kept": [],
-            "denied": t["denied"], "kind": "work", "folds": [fold]}),
-        );
     }
 }

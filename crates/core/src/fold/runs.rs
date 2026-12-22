@@ -406,4 +406,22 @@ impl Fold {
             t.edit_done(item);
         }
     }
+
+    /// Only an agent whose process lives on keeps its subagents past a finished turn: a stop, crash
+    /// or per-turn exit clears them all, and a failed or limited turn drops the ones it started.
+    pub(super) fn close_agents(&mut self, turn: &super::Turn, outcome: &str, reason: &Value) {
+        let stop = outcome == "stopped" && *reason != "rebirth";
+        if outcome == "interrupted"
+            || stop
+            || crate::adapters::get(&turn.backend).is_none_or(|a| a.per_turn())
+        {
+            self.agents.clear();
+            (self.pending.due, self.pending.due_at) = (false, 0);
+        } else if outcome != "done" {
+            let rep = turn.report();
+            self.agents.retain(|id| {
+                !turn.tools.contains(id) && self.pending.by.get(id).map(String::as_str) != Some(rep)
+            });
+        }
+    }
 }

@@ -2,7 +2,7 @@
 //! cuts (workers, to-do list, git, recent commits, the session's file and check index), then the
 //! volatile tail with its snapshot time last, so everything before it stays the same between builds.
 
-use super::super::text::{fill, head};
+use super::super::text::{fill, head, head_lines};
 use super::super::{FILES, Past, board, note, pointers, records, state};
 use super::Context;
 use crate::{Spec, fold::Fold};
@@ -60,7 +60,7 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
         rel.unwrap_or(f).to_string()
     };
     let (mut files, mut checks) = (Vec::<(String, &str)>::new(), Vec::<(String, String)>::new());
-    for e in &p.entries {
+    for (i, e) in p.entries.iter().enumerate() {
         for f in e.files.iter().map(|f| rel(f)) {
             files.retain(|(x, _)| *x != f);
             files.push((f, &e.at));
@@ -70,13 +70,15 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
         };
         let line = e.text[at..].lines().next().unwrap_or("");
         let cmd = head(line.split("\",").next().unwrap_or(line), 160).replace("\\\"", "\"");
-        // A step's output pointer is set only when it finished well.
-        let verdict = match e.out.is_empty() {
-            true => "failed, cut, or no output",
-            false => "finished with output",
+        let (verdict, ref_at) = match p.outcomes.get(&i) {
+            Some(("error", done_at)) => ("failed", done_at.as_str()),
+            Some(("cut" | "stopped" | "led", done_at)) => ("stopped", done_at.as_str()),
+            Some(("done", _)) if e.out.is_empty() => ("finished (no output)", e.at.as_str()),
+            Some(("done", _)) => ("finished with output", e.at.as_str()),
+            _ => ("not finished", e.at.as_str()),
         };
         checks.retain(|(c, _)| *c != cmd);
-        checks.push((cmd, format!("{verdict} [ref: {id}#{}]", e.at)));
+        checks.push((cmd, format!("{verdict} [ref: {id}#{ref_at}]")));
     }
     if files.is_empty() && checks.is_empty() {
         return String::new();
@@ -111,7 +113,18 @@ fn shares(slots: &[String], max: usize) -> String {
     }
     (slots.iter().zip(caps))
         .map(|(s, c)| match s.len() > c {
-            true => head(s, c) + "\n",
+            true => {
+                let kept = head_lines(s, c.saturating_sub(32));
+                let more = s[kept.len()..]
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .count();
+                match (kept.is_empty(), more) {
+                    (true, _) => String::new(),
+                    (false, 0) => format!("{kept}\n"),
+                    (false, n) => format!("{kept}({n} more lines omitted)\n"),
+                }
+            }
             false => s.clone(),
         })
         .collect()
@@ -123,7 +136,6 @@ fn shares(slots: &[String], max: usize) -> String {
 /// the snapshot time comes last. What changes as the session goes on lives here, never above, so
 /// Sections 1-3 stay one prefix the prompt cache keeps.
 pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
-    let trimmed = state::section(spec, f, p) + &board::section(spec, f, p);
     let (work, others, branch) = state::work(spec, p, ctx.was, false);
     let work = match work.is_empty() && others.is_empty() {
         true => String::new(),
@@ -171,13 +183,18 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
     };
     tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
-    // The state and board give way first; the reserved slots only when the room has no more.
-    let kept = shares(&slots, cap.saturating_sub(tail.len()));
-    let trimmed = match cap.saturating_sub(kept.len() + tail.len()) {
-        0 => String::new(),
-        room => head(&trimmed, room),
+    // Core live state (newest words, background jobs, open cards, current agent/model) stays
+    // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
+    let to = (!ctx.to.is_empty()).then_some((ctx.to, ctx.model));
+    let core_raw = state::section(spec, f, p) + &board::section(spec, f, p, to, false);
+    let core_cap = cap.saturating_sub(tail.len()) / 2;
+    let core = if core_raw.len() > core_cap {
+        head_lines(&core_raw, core_cap).to_string()
+    } else {
+        core_raw
     };
+    let kept = shares(&slots, cap.saturating_sub(core.len() + tail.len()));
     format!(
-        "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{trimmed}{kept}{tail}"
+        "\n=== 4. LIVE STATE & WORKBOARD (RECHECK WITH `brigadier sessions` / `git` BEFORE REPORTING) ===\n{core}{kept}{tail}"
     )
 }

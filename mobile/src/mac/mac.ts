@@ -206,9 +206,13 @@ export function rememberThreadPlace(mac: string, session: Session, place?: Threa
 thread.subscribe(() => {
   const open = thread.get();
   if (open?.status !== "ready") return;
-  const { session } = open;
-  const cut = session.items.length - TRIM;
-  keep(threadMac, `thread:${open.id}`, cut <= 0 ? session : { ...session, items: session.items.slice(cut), before: session.items[cut]!.n ?? session.before }, 1500);
+  // Its subagents come whole with each fresh snapshot; kept here, their logs would grow the copy without end.
+  const session = { ...open.session, subagents: undefined };
+  const { items } = session;
+  let cut = items.length - TRIM;
+  // From a turn's first row, as Rust's pages start.
+  while (cut > 0 && items[cut]!.turnId === items[cut - 1]!.turnId) cut--;
+  keep(threadMac, `thread:${open.id}`, cut <= 0 ? session : { ...session, items: items.slice(cut), before: items[cut]!.n ?? session.before }, 1500);
 });
 
 // Each computer's list subscription: the last push's number and the rows and projects held.

@@ -70,6 +70,9 @@ export function saidDraft(owner: string, draft: Draft, from: number): { text: st
   return { text, images: n, files: [...new Set(ids)].flatMap((id) => all.get(id) ?? []).map(({ id, name, mime }) => ({ id, name, mime, bytes: 0, pasted: mime === "text/plain" && !draft.attachmentIds.includes(id) })) };
 }
 
+/** The tiles above a message on its way, as its row will have them. */
+export const sentTiles = (owner: string, attachmentIds: string[] = []) => saidDraft(owner, { parts: [], attachmentIds }, 0).files.map((file) => ({ ...file, url: urlOf(owner, file.id) }));
+
 /** A file put in `owner`'s folder from elsewhere (a PR's Fix [D174]), known to its composer if that has listed them. */
 export const stored = (owner: string, id: string, name: string) => owners.has(owner) && set(owner, id, { id, name, mime: "text/plain", state: "ready", url: urlOf(owner, id) });
 

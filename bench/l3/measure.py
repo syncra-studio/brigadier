@@ -179,7 +179,7 @@ def measure(raw):
             # The old agent's summary just before the new one starts is the switch's own handover, not a start on the new agent.
             handover = any(x['origin'] == 'summary' and 0 <= sp['ts'] - x['ts'] < 5000 for x in r['intents'])
             if role == 'lead' and sw and sp['ts'] >= sw['at'] and not handover:
-                a = sw['agent']; exp = dict(agent=a, model=MODEL.get(a), effort='high'); why = f'switched by the owner to {a}: the lead job (Plan and orchestrate) on {a}'
+                a = sw['agent']; exp = dict(agent=a, model=MODEL.get(a), effort='high'); why = f'switched by the owner to {a}: the lead job (Plan & orchestrate) on {a}'
             elif role == 'lead':
                 # A lead starts on the run's model for its agent (BENCH_MODELS); OpenCode with no effort (live.mjs).
                 exp = dict(agent=s['agent'], model=MODEL.get(s['agent']), effort='high' if s['agent'] != 'opencode' else None); why = 'asked by the owner (start --model)'
@@ -207,7 +207,7 @@ def measure(raw):
             out['starts'].append(dict(sid=sid, kind=kind, actual=actual, expected=exp, why=why, ok=ok, pick=(rec or {}).get('pick')))
         start_s = (r['first_out'] - r['intents'][0]['ts']) / 1000 if r['first_out'] and r['intents'] else None
         wstart = (r['first_out'] - rec['at']) / 1000 if rec and r['first_out'] and rec.get('at') else None
-        out['sessions'][sid] = dict(role=role, backend=meta.get('backend'), model=meta.get('model'), cli_usd=round(r['cli_usd'], 4), parts=r['parts'], spawn_ts=[x['ts'] for x in r['spawns']], start_s=start_s, worker_start_s=wstart, cmds=len(r['cmds']), models=r['models'], spawns=len(r['spawns']))
+        out['sessions'][sid] = dict(role=role, backend=meta.get('backend'), model=meta.get('model'), cli_usd=round(r['cli_usd'], 4), parts=r['parts'], spawn_ts=[x['ts'] for x in r['spawns']], start_s=start_s, worker_start_s=wstart, cmds=len(r['cmds']), models=sorted(r['models']), spawns=len(r['spawns']))
         if sid == lead: L = r
         out['sessions'][sid]['_r'] = r
     if lead not in out['sessions']: L = dict(intents=[])

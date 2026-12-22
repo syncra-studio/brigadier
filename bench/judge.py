@@ -72,7 +72,8 @@ def call(agent, model, prompt, system=None, effort='high', cwd=None, stub=None):
         hour = (u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0  # an hour's cache costs more to write
         parts = {'input': u.get('input_tokens') or 0, 'cache_read': u.get('cache_read_input_tokens') or 0,
                  'cache_write': (u.get('cache_creation_input_tokens') or 0) - hour, 'cache_write_1h': hour, 'output': u.get('output_tokens') or 0}
-        ran = next(iter(o.get('modelUsage') or {}), None) or model
+        used = o.get('modelUsage') or {}  # the CLI's own small helper calls are listed too: the answer is the costliest
+        ran = max(used, key=lambda m: used[m].get('costUSD') or 0, default=model)
         text, cli_usd, tools = o.get('result', ''), o.get('total_cost_usd'), 0
     else:
         text, u, tools, ran = None, {}, 0, model

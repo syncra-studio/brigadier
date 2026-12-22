@@ -1,9 +1,24 @@
 //! The answers to the user's own messages stay out of their block's work fold [D57].
 
 use super::{Open, Thread};
+use crate::fold::{NO_REPLY, no_words};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+
+/// Could still become `no_words`: every complete word is `NO_REPLY`, and any trailing fragment
+/// is a prefix of it.
+fn maybe_no_words(text: &str) -> bool {
+    let mut words = text.split_whitespace().peekable();
+    while let Some(w) = words.next() {
+        let whole = words.peek().is_some() || text.ends_with(char::is_whitespace);
+        if whole && w != NO_REPLY || !whole && !NO_REPLY.starts_with(w) {
+            return false;
+        }
+    }
+    true
+}
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(super) struct Answers {
@@ -13,9 +28,27 @@ pub(super) struct Answers {
     followed: bool,
     /// The last reply of each turn that took some and ended well, by `n`.
     replies: Vec<u64>,
+    /// Its block's answer before the running turn: what a turn that leaves no reply goes back to.
+    #[serde(default)]
+    before: Option<u64>,
+    /// Streamed text not shown yet: so far it may be only the marker of no reply.
+    #[serde(default)]
+    unsaid: String,
 }
 
 impl Open {
+    /// It left something for the user to read, a wall nothing above changes after.
+    pub(super) fn replied(&self) -> bool {
+        self.spoke || self.answer.is_some()
+    }
+
+    /// Another turn carries it on; a cut's carry-on is still the turn it cut.
+    pub(super) fn woke(&mut self) {
+        if !self.cut() {
+            self.answers.before = self.answer;
+        }
+    }
+
     /// Its running turn ended: its last reply answers the user's messages it took, when it ended
     /// well. A cut one's are its carry-on's to answer.
     pub(super) fn answered(&mut self, done: bool) {
@@ -42,16 +75,93 @@ impl Open {
 }
 
 impl Thread {
+    /// The agent's text as it shows. None while it may be, or is, only `NO_REPLY` or white space: no
+    /// row. A turn that isn't the user's leaves its block no answer then; the user's keeps its last.
+    pub(super) fn shows<'a>(&mut self, item: &'a Value, kind: &str) -> Option<Cow<'a, Value>> {
+        let Some(o) = self.open.as_mut() else {
+            return Some(Cow::Borrowed(item));
+        };
+        let text = item["text"].as_str().unwrap_or("");
+        let mut held = std::mem::take(&mut o.answers.unsaid);
+        if kind.is_empty() {
+            return Some(if !no_words(&held) {
+                Cow::Owned(json!({"text": held}))
+            } else {
+                Cow::Borrowed(item)
+            });
+        }
+        let Some(t) = self.fold.turn.as_ref() else {
+            return Some(Cow::Borrowed(item));
+        };
+        if kind == "text_delta" && self.streaming.is_none() {
+            held += text;
+            if maybe_no_words(&held) {
+                o.answers.unsaid = held;
+                return None;
+            }
+            let mut item = item.clone();
+            item["text"] = held.into();
+            return Some(Cow::Owned(item));
+        }
+        if kind == "text" && no_words(text) {
+            if text.trim().is_empty() && self.streaming.is_none() && !no_words(&held) {
+                return Some(Cow::Owned(json!({"text": held})));
+            }
+            let (users, silent_reply) = (t.users, no_words(&t.reply));
+            if let Some(at) = self.streaming.take() {
+                self.items[at]["streaming"] = false.into();
+                if text.trim().is_empty() {
+                    if let Some(o) = self.open.as_mut() {
+                        o.after = None;
+                    }
+                } else {
+                    self.hide(at);
+                    if let Some(o) = self
+                        .open
+                        .as_mut()
+                        .filter(|o| o.answer == Some(at as u64 + 1))
+                    {
+                        o.answer = None;
+                    }
+                }
+                self.changed_items.insert(at);
+            }
+            let o = self.open.as_mut()?;
+            if users && o.answer.is_none() && o.own_words() {
+                // The user's own turn has an answer: the words it last said, on the way or not.
+                let mine = |r: &Value| {
+                    r["kind"] == "message" && r["turnId"] == o.id.as_str() && r["hidden"] != true
+                };
+                let last = (o.from..self.items.len()).rfind(|&at| mine(&self.items[at]));
+                if let Some(at) = last.filter(|&at| self.items[at]["role"] == "assistant") {
+                    self.items[at]
+                        .as_object_mut()
+                        .map(|r| r.remove("commentary"));
+                    self.changed_items.insert(at);
+                    o.answer = Some(at as u64 + 1);
+                }
+            } else if !users && silent_reply {
+                // Words before it with no step between are still its reply.
+                o.answer = o.answers.before;
+            }
+            return None;
+        }
+        Some(Cow::Borrowed(item))
+    }
+
     /// A row added: the user's own message is one its block took.
     pub(super) fn asked(&mut self, row: &Value, n: u64) {
         let user = row["kind"] == "message" && row["role"] == "user" && row["origin"] == "user";
         if let Some(o) = self.open.as_mut().filter(|_| user) {
             o.answers.asked.get_or_insert(n);
             o.answers.followed |= row["cid"] != o.id.as_str();
-            o.woken = false;
         }
+        // A running turn's last words are its answer, known once it ends (`Open::answer`).
         let spoke = matches!(row["kind"].as_str(), Some("question" | "board"))
-            || row["kind"] == "message" && row["role"] == "assistant";
+            || (self.open.is_none()
+                && row["kind"] == "message"
+                && row["role"] == "assistant"
+                && row["commentary"] != true);
         if spoke {
             self.spoke();
         }

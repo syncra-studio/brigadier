@@ -30,7 +30,10 @@ export type Live = { kind: "worker"; worker: Worker } | { kind: "subagent"; agen
 export function useLiveWork(id: string): Live[] {
   const workers = useWorkers(id);
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  const items = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.items : undefined));
+  const items = useSyncExternalStore(thread.subscribe, () => {
+    const session = thread.get()?.id === id ? thread.get()?.session : undefined;
+    return session?.subagents ?? session?.items;
+  });
   return useMemo(
     () => [
       ...workers.filter(onHand).map((worker) => ({ kind: "worker" as const, worker })),

@@ -80,7 +80,7 @@ pub struct Job {
 
 /// How long an expected wake (`due`) stays live without a turn actually starting; if the
 /// background task was killed or finished silently, `due` expires so idle-stop isn't blocked forever.
-const DUE_MS: u64 = 30_000;
+pub const DUE_MS: u64 = 30_000;
 
 /// What the live child's CLI runs in the background, by id, as it last listed it: each one's end
 /// wakes its agent, so a worker's turn that ended meanwhile hasn't reported yet.

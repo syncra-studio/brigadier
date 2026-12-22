@@ -63,9 +63,10 @@ export function useTakeOver(id: string, row: ComposerRow | undefined, editing: R
     editing.current = pulledOf(kept, rowNow.current?.touched);
     if (kept.to) setTo(kept.to);
     if (!blank) return;
-    now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
+    const next = kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text]));
+    now.set(next);
     files.restore(kept.parts?.attachmentIds ?? []);
-    setEmpty(!kept.text.trim());
+    setEmpty(isEmpty({ parts: next, attachmentIds: [] }));
   };
   useEffect(takeOver, [row?.queue?.editing?.id]);
   return takeOver;

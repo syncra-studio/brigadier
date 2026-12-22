@@ -5,7 +5,7 @@
 use super::grants::{allow, grant, granted, inside, skipping};
 use super::http::Server;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::process::{self, Child};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use std::{mem, thread, time::Duration};
 mod catch_up;
 mod child;
 mod inbox;
+mod steps;
 mod veto;
 use catch_up::catch_up;
 
@@ -42,10 +43,8 @@ pub(super) struct State {
     dir: String,
     /// The folders it may write beyond its own [C73].
     writes: Vec<String>,
-    /// Its commands running in the background, by shell id: each one's end wakes the session.
-    shells: BTreeSet<String>,
-    /// Shells that exited, as their exit can come before their call says it went to the background.
-    exited: HashSet<String>,
+    /// Background shells and model context windows (steps.rs).
+    steps: steps::Steps,
     /// Steers OpenCode holds in its inbox, by its inbox id → Brigadier's cid: each is confirmed when
     /// OpenCode says it took it in (`session.inbox.delivered`), never when it was only accepted [D6].
     steering: HashMap<String, String>,
@@ -97,6 +96,7 @@ pub(super) fn start(
     connected
         .recv_timeout(Duration::from_secs(30))
         .map_err(|_| "OpenCode's events never connected")?;
+    steps::warm(&server, &state, None);
     Ok((server, state, lease))
 }
 
@@ -273,7 +273,7 @@ pub(super) fn say(v: Value) {
 /// Follows the event stream for good. After a drop it catches up from the session's own record
 /// and lists the waiting requests again, since the stream keeps nothing for a client that was away.
 fn listen(
-    server: &Server,
+    server: &Arc<Server>,
     state: &Shared,
     child: &Mutex<Child>,
     ready: std::sync::mpsc::Sender<()>,
@@ -301,7 +301,8 @@ fn listen(
 }
 
 /// One event: the session's own (its reply's deltas only), and the requests of any of its sessions.
-fn event(server: &Server, state: &Shared, mut v: Value) {
+fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
+    steps::window(server, state, &mut v);
     let mut st = state.lock().unwrap();
     let d = &v["data"];
     let kind = v["type"].as_str().unwrap_or("").to_string();
@@ -351,6 +352,9 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
         "form.created" if d["form"]["metadata"]["kind"] == "question" => {
             st.forms
                 .insert(d["form"]["id"].as_str().unwrap_or("").into());
+            if let Some(call) = (d["form"]["sessionID"].as_str()).and_then(|c| st.children.get(c)) {
+                v["data"]["form"]["parent"] = call.as_str().into();
+            }
         }
         // One of a kind Brigadier can't show is cancelled, never left to hold its turn.
         "form.created" => {
@@ -362,21 +366,16 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
         }
         "form.replied" | "form.cancelled" if st.forms.remove(d["id"].as_str().unwrap_or("")) => {}
         "shell.created" => {}
-        // A background command's end, which its session wakes on: the list without it [D118].
-        "shell.exited" => {
-            let id = d["id"].as_str().unwrap_or("").to_string();
-            if st.shells.remove(&id) {
-                say(json!({"type": "brigadier.pending", "data": st.shells}));
-            }
-            st.exited.insert(id);
-            return;
-        }
+        "shell.exited" => return steps::exited(&mut st, &v),
         // A background subagent's report waking its parent: that is when its call ends.
         "session.inbox.enqueued"
             if d["sessionID"] == st.session.as_str()
                 && d["item"]["payload"]["metadata"]["source"] == "subagent" =>
         {
             let line = child::report(&st, &v);
+            // Reported once: a catch-up that finds it again ends nothing twice.
+            let child = &d["item"]["payload"]["metadata"]["childID"];
+            st.children.remove(child.as_str().unwrap_or(""));
             drop(st);
             return line.into_iter().for_each(say);
         }
@@ -423,7 +422,7 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                 }
                 // A subagent run in the background: its call ends when its report comes, above.
                 "session.tool.success" if d["metadata"]["status"] == "running" => {
-                    shell(&mut st, d["metadata"]["shellID"].as_str());
+                    steps::shell(&mut st, d["metadata"]["shellID"].as_str(), &key);
                     if let Some(child) = d["metadata"]["sessionID"].as_str() {
                         st.children.insert(child.into(), key);
                     }
@@ -438,10 +437,11 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                         .tools
                         .get(&key)
                         .is_some_and(|t| t["input"]["background"] == true);
-                    shell(
-                        &mut st,
-                        d["metadata"]["shellID"].as_str().filter(|_| background),
-                    );
+                    let id = d["metadata"]["shellID"].as_str().filter(|_| background);
+                    // Already exited: its end is said, so this would only undo it.
+                    if steps::shell(&mut st, id, &key) {
+                        return;
+                    }
                     String::new()
                 }
                 "session.text.ended" | "session.reasoning.ended" => {
@@ -482,15 +482,6 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
     }
     drop(st);
     say(v);
-}
-
-/// A command it sent to the background, by its shell id: the list with it, once.
-fn shell(st: &mut State, id: Option<&str>) {
-    if let Some(id) = id.filter(|id| !st.exited.contains(*id))
-        && st.shells.insert(id.into())
-    {
-        say(json!({"type": "brigadier.pending", "data": st.shells}));
-    }
 }
 
 fn busy(st: &mut State, busy: bool, v: Value) {

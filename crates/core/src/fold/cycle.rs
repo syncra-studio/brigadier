@@ -47,7 +47,7 @@ impl super::Fold {
 
     /// Its CLI's compaction, by how far it got.
     pub(super) fn compaction(&mut self, progress: &str) {
-        self.compactions += u64::from(progress != "running");
+        self.compactions += u64::from(progress == "done");
         let c = &mut self.cycle;
         match progress {
             "running" => c.running = true,
@@ -63,9 +63,9 @@ impl super::Fold {
         }
     }
 
-    /// One still running when its turn ended or its process went didn't take.
+    /// One still asked or running when its turn ended, stopped or its process went didn't take.
     pub(super) fn unsettled(&mut self) {
-        if self.cycle.running {
+        if self.cycle.running || self.cycle.asked.is_some() {
             self.compaction_failed();
         }
     }

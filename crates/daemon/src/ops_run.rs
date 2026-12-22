@@ -145,6 +145,17 @@ pub(super) fn execute(
             brigadier::computer::test(data, args, &rows)
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
+        // Its limit about to move it on: the message waits in the queue for that [D51].
+        Some("send")
+            if {
+                let row = (args.get(1)).and_then(|id| lock(state).rows.get(id).cloned());
+                row.is_some_and(|r| super::switch::due(data, &r))
+            } =>
+        {
+            let args = [args, &["--behind".into()]].concat();
+            brigadier::run(data, &args)
+                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
+        }
         Some("remote") => super::remote::cli(data, args),
         Some(cmd) if routed.contains(&cmd) => run(),
         _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),

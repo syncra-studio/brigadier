@@ -66,6 +66,9 @@ const worked = (items: readonly Item[], at: number, turnId: string, kept: readon
   return false;
 };
 
+/** A drawn row's number in the session: a header's is its first folded row's. */
+export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line ? line.item.n : undefined);
+
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
 export const running = (item: Item) => "progress" in item && (item.progress === "running" || item.progress === "pending");
@@ -155,7 +158,7 @@ export function lineMaker() {
       for (let at = kept; at < out.length; at++) if (seen.get(out[at]!.id) === at) seen.delete(out[at]!.id);
       walk = { items, out: out.slice(0, kept), starts: starts.slice(0, from), counts: counts.slice(0, from), seen };
     }
-    lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, open, latest);
+    lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, open, latest, hasNewer);
     last = { ...walk, turns, work, open, latest };
     return walk.out;
   };
@@ -170,7 +173,7 @@ function oneFold(turn: Turn, work: Work): WorkFold {
   return { id: workKey(turn.id), kind, ms: work.ms, waitedMs: turn.waitedMs, folded: work.folded, kept: work.kept, denied: turn.denied ?? work.denied, openWhenLatest: kind === "stopped" || kind === "failed" };
 }
 
-function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined): void {
+function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean): void {
   let fold: Fold | null = null;
   let group: { span: [number, number]; line: GroupLine } | null = null;
   let before: Item | undefined;
@@ -214,20 +217,21 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     headed = true;
     return line.id;
   };
-  // A settled fold: shut unless opened, but a stopped or failed turn's open while it's the latest, shut by a click [D99].
+  // A settled fold, nothing to open when it folds nothing (an empty span): shut unless opened, but a stopped or failed turn's open while it's the latest, shut by a click [D99].
   const place = (turn: Turn, done: Work, each: WorkFold, at?: Item) => {
     const id = seen.has(each.id) ? `${each.id}:${at?.id ?? out.length}` : each.id;
     const shown = Boolean(each.openWhenLatest && turn.id === latest);
-    const toggleKey = shown ? shutKey(id) : id;
+    const toggleKey = shown ? shutKey(turn.id) : id;
     const opened = shown ? !open.has(toggleKey) : open.has(toggleKey);
-    header(turn, id, at, { work: done, fold: each, open: opened, toggleKey });
+    header(turn, id, at, { work: done, fold: each, open: each.folded[1] < each.folded[0] ? null : opened, toggleKey });
     fold = { span: each.folded, kept: each.kept ?? [], open: opened, thoughts: opened };
   };
-  // The turn's end: a fold with no row of its own (an empty span) goes last; a turn stopped or failed before any
-  // output, or with actions turned down and no fold, still says so under its input.
+  // The turn's end: a fold with no row of its own (an empty span) goes last, as a live turn's header till its first row;
+  // a turn stopped or failed before any output, or with actions turned down and no fold, still says so under its input.
   const finish = () => {
     const done = turn && !isLive(turn) ? work.get(turn.id) : undefined;
     if (turn && done) while (next < folds.length) place(turn, done, folds[next++]!);
+    else if (turn && isLive(turn) && !turn.quiet && turn.workStart != null && !headed && !seen.has(workKey(turn.id))) header(turn, workKey(turn.id), undefined, {});
     else if (turn && !isLive(turn) && !headed && input >= 0 && out.length === input && (turn.status !== "done" || turn.denied)) header(turn, workKey(turn.id), undefined, {});
     end();
   };
@@ -343,6 +347,13 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     if (opens(item)) input = out.length;
   }
   finish();
+  // A turn just begun with no row at all, not even what woke it: its header is there already.
+  const newest = hasNewer ? undefined : [...turns.values()].at(-1);
+  if (newest && newest !== turn && isLive(newest)) {
+    turn = newest;
+    headed = false;
+    finish();
+  }
 }
 
 /**
@@ -370,16 +381,23 @@ export function pendingSetup(base: string): Setup {
  * The worktree's setup row under its input, first in that turn [D70]: folded away with its turn's work, and under its
  * header opened [D77]. Until the input's row is in, the footer draws setup below the pending message.
  */
-export function withSetup(rows: Line[], id: string, setup: Setup | null | undefined): Line[] {
+export function withSetup(rows: Line[], id: string, setup: Setup | null | undefined, open: ReadonlySet<string>): Line[] {
   const at = setup?.after ? rows.findIndex((row) => row.id === setup.after) : -1;
   if (!setup || at < 0) return rows;
-  const next = rows[at + 1];
+  let next = rows[at + 1];
+  // Over a turn that folds nothing else, the header opens and shuts the setup alone.
+  if (next?.type === "work" && next.fold && next.open === null) {
+    const key = next.toggleKey!;
+    next = { ...next, open: key.startsWith("shut:") ? !open.has(key) : open.has(key) };
+    rows = [...rows.slice(0, at + 1), next, ...rows.slice(at + 2)];
+  }
   if (next?.type === "work" && next.open === false) return rows;
   const input = rows[at]!;
   const turn = input.type === "item" ? input.turn : undefined;
   const line: Line = { type: "setup", id: `${id}:setup`, gap: next?.type === "work" || turn ? "part" : "turn", setup };
   if (next?.type === "work") return [...rows.slice(0, at + 2), line, ...rows.slice(at + 2)];
-  if (!turn) return [...rows.slice(0, at + 1), line, ...rows.slice(at + 1)];
+  // Its header is further down, under a row that came before its work: never a second one.
+  if (!turn || rows.some((row, i) => i > at && row.type === "work" && row.turn.id === turn.id)) return [...rows.slice(0, at + 1), line, ...rows.slice(at + 1)];
   // The header is there before the turn's first step, under the id that step's header has, so nothing moves when it comes [D85].
   const head: Line = { type: "work", id: workKey(turn.id), gap: "turn", turn, work: undefined, open: null };
   return [...rows.slice(0, at + 1), head, line, ...rows.slice(at + 1)];

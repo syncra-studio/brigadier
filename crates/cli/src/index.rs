@@ -15,8 +15,10 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
+pub use marks::touched;
 use marks::{Marks, Stamp};
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
+pub use rollup::{cut_off, end_lost};
 use rusqlite::Connection;
 pub use search::search;
 use serde_json::{Value, json};
@@ -81,15 +83,6 @@ fn row(e: core::archive::Entry) -> Row {
         false => format!("{} {}", e.who, e.text),
     };
     (e.at, e.from, e.ts, text, e.files.join(" "))
-}
-
-/// When a folder last changed (ms), or 0.
-pub fn touched(dir: &Path) -> u64 {
-    fs::metadata(dir)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 pub struct Index {
@@ -337,7 +330,7 @@ impl Index {
                              "effort": run.as_ref().and_then(|s| s.effort.as_ref()), "fast": run.as_ref().is_some_and(|s| s.fast), "picked": f.fold.picked, "setup_op": f.fold.setup_op,
                              "queue": e.marks.queue, "steer": steer, "prs": e.marks.prs, "pr": e.marks.pr,
                              // A turn whose host is gone has nothing left to stop or queue behind [D60].
-                             "running": !f.fold.turn.is_none() && !matches!(state.as_str(), Some("interrupted" | "undelivered")),
+                             "running": !f.fold.turn.is_none() && state != "undelivered" && !cut_off(&f.fold, &live, state.as_str().unwrap_or("")),
                              "levels": levels, "level": level.as_ref().ok(), "level_refused": level.as_ref().err(), "held": held,
                              "level_op": e.spec.as_ref().and_then(|s| s.level_op.as_ref()), "forkOf": e.spec.as_ref().and_then(|s| s.fork_of.as_ref()),
                              // Its last turn was the user's Stop: Send and the queue offer Resume [D373, D2004].
@@ -401,7 +394,8 @@ impl Index {
             let first = f.fold.turn.as_ref();
             let lost = (state == "undelivered"
                 && first.is_some_and(|t| t.switch["why"] == "cut" || t.switch["quiet"] == true))
-                || (state == "interrupted" && first.is_some_and(|t| t.origin == "summary"));
+                || (first.is_some_and(|t| t.origin == "summary")
+                    && cut_off(&f.fold, &live, state.as_str().unwrap_or("")));
             let due = e.spec.as_ref().and_then(|s| core::rebirth::due(s, &f.fold));
             row["rebirth"] = json!(due.or(lost.then_some("cut")));
             // Carried on by itself once its API answers [D339]; a death nobody chose has none [D58].
@@ -421,8 +415,9 @@ impl Index {
             // The user's Continue, till its fresh conversation starts.
             let last = f.fold.last.as_ref().filter(|_| f.fold.turn.is_none());
             let going = last.is_some_and(|l| f.fold.go_on.as_deref() == l["id"].as_str());
-            // Its CLI compacting, asked or on its own: what's queued waits for it [D31].
-            row["compacting"] = json!(core::rebirth::compacting(&f.fold));
+            // Its CLI compacting, asked or on its own, never past its host's death: what's queued waits for it [D31].
+            row["compacting"] =
+                json!(live.owner != Owner::Dead && core::rebirth::compacting(&f.fold));
             row["optimizing"] = json!(
                 going
                     || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)

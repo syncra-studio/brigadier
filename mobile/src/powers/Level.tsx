@@ -6,10 +6,12 @@ import { useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type PermissionLevel as Level } from "../../../app/shared/session/composer";
 import { modelScope } from "../../../app/shared/session/model";
+import { trackLevel } from "../../../app/shared/session/start";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
 import { Check, Code, Globe, HandRaised, ShieldExclamation, ShieldTerminal, Terminal } from "../../../app/ui/src/icons";
 import { forMac, newId } from "../compose/state";
+import { macNow } from "../link";
 import { Card, ListRow } from "../sheets/group";
 import { color } from "../theme";
 import { refusal } from "./powers";
@@ -37,33 +39,37 @@ export type LevelState = ReturnType<typeof useLevel>;
 
 /** The session's level, what can be picked and the pick, signed with no prompt; Full access asks first (`confirm`, drawn by its owner). */
 export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen) {
-  const { models } = forMac();
-  const [pending, setPending] = useState<{ op: string; level: Level } | null>(null);
-  const [asking, setAsking] = useState<{ op: string; level: Level } | null>(null);
+  const pk = macNow();
+  const { models } = forMac(pk);
+  const [pending, setPending] = useState<{ id: string; op: string; level: Level } | null>(null);
+  const [asking, setAsking] = useState<{ op: string; level: Level; mac: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The newest pick's op: an older one's late reply is dropped.
   const latest = useRef<string | null>(null);
-  if (pending && row?.level_op === pending.op) setPending(null);
-  const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.backend, row?.model, models.of(modelScope(id, row)));
+  if (pending && (pending.id !== id || row?.level_op === pending.op)) setPending(null);
+  const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, models.of(modelScope(id, row)));
   const held = chosen ? chosen.held : row?.held === true;
-  const value = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
+  const kept = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
+  // Auto on a model without it runs as Ask.
+  const value = kept === "auto" && levels.length > 0 && !levels.includes("auto") ? "ask" : kept;
   const shown = LEVELS.find((each) => each.level === value)!;
   const offered = LEVELS.filter((each) => levels.includes(each.level));
   const tone = value === "full" ? color.fullAccess : color.mutedForeground;
   /** Shows a pick at once; only the newest pick's refusal undoes it, with the Mac's words [D30, D40]. */
-  const send = (asked: { op: string; level: Level }) => {
+  const send = (asked: { op: string; level: Level; mac: string }) => {
     latest.current = asked.op;
-    setPending(asked);
-    void signed(["level", id, asked.level, "--op", asked.op]).then((reply) => {
-      if (reply.ok || latest.current !== asked.op) return;
+    setPending({ ...asked, id });
+    void trackLevel(id, () => signed(["level", id, asked.level, "--op", asked.op], undefined, asked.mac)).then((reply) => {
+      if (reply.ok) return void setTimeout(() => setPending((now) => (now?.op === asked.op ? null : now)), 3000);
+      if (latest.current !== asked.op) return;
       setPending(null);
       setError(refusal(reply));
     });
   };
   const pick = (level: Level) => {
-    if (level === value && !row?.level_refused) return;
+    if (level === kept && !row?.level_refused) return;
     setError(null);
-    const asked = { op: newId(), level };
+    const asked = { op: newId(), level, mac: pk };
     if (level === "full") setAsking(asked);
     else if (chosen) chosen.set(level);
     else send(asked);
@@ -72,6 +78,7 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
     <Confirm
       {...FULL_ACCESS}
       args={[]}
+      mac={asking.mac}
       onDone={(reply) => {
         setAsking(null);
         // Confirmed: a new chat's pick is kept; a session's is shown at once and sent.

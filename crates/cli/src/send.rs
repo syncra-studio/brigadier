@@ -27,7 +27,7 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     crate::relay::mockup::hear(data, id, &mut parts, &cid);
     // A command typed out in full never steers in: it waits for the turn's end, as a picked one does [D54, D219].
     let typed = || core::message::typed_in(&core::load(data, id)?, text, &parts);
-    if has(args, "--steer") && !typed().map_err(unsent)? {
+    if has(args, "--steer") && !has(args, "--behind") && !typed().map_err(unsent)? {
         // A worker's message from its parent's composer brings the parent's files [D3013].
         if let Some(from) = flag(args, "--from") {
             let dir = core::load(data, id).map_err(unsent)?.dir;
@@ -58,7 +58,12 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     let lock = crate::rewind::hold(&spec).map_err(unsent)?;
     let dealt = core::fold(&spec.dir, true).map_err(unsent)?.fold.dealt;
     let held = workers::holding(data, id).then_some(dealt);
-    let reply = match !has(args, "--retry-of") && queue::takes(&spec.dir, held) {
+    // `--behind`: the daemon's switch of its limit is due, and goes first.
+    // Nor does what waits after a cut-off run go by itself: this message carries the chat on.
+    let stuck = || Ok(queue::cut_off(data, id)? && !queue::goes_on(data, id));
+    let behind =
+        has(args, "--behind") || queue::takes(&spec.dir, held) && !stuck().map_err(unsent)?;
+    let reply = match !has(args, "--retry-of") && behind {
         true => json!({"ok": false, "error": "busy: a turn is running"}),
         false => control::send(
             data,

@@ -121,7 +121,12 @@ export function teamNamed<W extends Named & { id: string }>(item: Extract<Item, 
             : ["doneNotMerged", "Finished · not merged"]
           : ["done", "Finished"]
         : (RAN[item.how ?? item.word] ?? ["failed", "Failed"]);
-  return workers.map((worker) => (item.word !== "started" || item.done?.includes(worker.id) ? { ...worker, kind, word } : worker));
+  return workers.map((worker) => {
+    const name = worker.name === UNKNOWN_WORKER ? (item.names?.[worker.id] ?? UNKNOWN_WORKER) : worker.name;
+    // A start whose worker has no row yet is one that works, not one that ended.
+    const own = item.word !== "started" || item.done?.includes(worker.id) || (worker.name === UNKNOWN_WORKER && name !== UNKNOWN_WORKER);
+    return own ? { ...worker, name, kind, word } : worker;
+  });
 }
 
 /** The lead's step on its team, before the names: the user's own End says so, as a rewind's cut does; ending reads "Ended" (D199, D3041, D384). */

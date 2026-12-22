@@ -16,7 +16,7 @@ use refusal::{alert, covered_at, refusal, why};
 pub(super) struct Page {
     pub(super) target: String,
     pub(super) tab: String,
-    window: u64,
+    pub(super) window: u64,
     pub(super) shown: Vec<Ctl>,
     /// The read the caller was last shown is the page's: its numbers are the page's.
     on: bool,
@@ -305,6 +305,10 @@ pub(super) fn snap(
         {
             s.page = None;
             bind(data, me, s, here)?;
+            browser(data, me, s, "get_browser_state", args(s), here)
+        }
+        // A frame that came or went mid-read, as after a click: the page is still bound, and a read sends nothing.
+        Err((code, _)) if code == "browser_route_unavailable" => {
             browser(data, me, s, "get_browser_state", args(s), here)
         }
         r => r,

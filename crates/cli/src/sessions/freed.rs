@@ -159,7 +159,7 @@ pub fn evict(id: &str) {
 }
 
 /// The daemon's pass: a worker that finished under a chat archived meanwhile goes too. Tried once
-/// as its log stands; the daemon's next start tries again.
+/// as its log and what it still runs stand; the daemon's next start tries again.
 pub(crate) fn pass(data: &Path, wid: &str, row: &Value) {
     if row["running"] == true || !unarchived(&core::session_dir(data, wid)) {
         return;
@@ -167,10 +167,12 @@ pub(crate) fn pass(data: &Path, wid: &str, row: &Value) {
     let Some((_, root)) = lead(data, wid) else {
         return;
     };
+    // A background job's end or its review's writes nothing to its log, yet lets it go now.
+    let at = json!([row["items"], row["works"], row["worker"]["kind"]]);
     let seen = (PASS_TRIED.lock().unwrap())
         .get_or_insert_with(HashMap::new)
-        .insert(wid.into(), row["items"].clone());
-    if seen.as_ref() == Some(&row["items"]) {
+        .insert(wid.into(), at.clone());
+    if seen == Some(at) {
         return;
     }
     let data = data.to_path_buf();

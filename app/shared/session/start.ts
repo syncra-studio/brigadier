@@ -6,14 +6,17 @@ import { choiceOf, isOld, listedAs, type Model, type ModelChoice, type ModelGrou
 // the agent picked for the next message.
 
 const settling = new Map<string, Promise<void>>();
-/** Once session `id`'s model picks so far are in: a message goes after them, on what was picked. */
+/** Once session `id`'s model and level picks so far are in: a message goes after them, on what was picked. */
 export const modelSetSettled = (id: string) => settling.get(id) ?? Promise.resolve();
-/** Keeps a model pick's `set` in line, so a message waits for it (modelSetSettled). */
-export function trackSet(id: string, task: Promise<unknown>): void {
-  const next = (settling.get(id) ?? Promise.resolve()).then(() => task).then(() => {}, () => {});
+/** Runs a model or level pick in click order per session, so rapid picks never cross and a message waits for them. */
+export function trackSet<T>(id: string, task: () => Promise<T>): Promise<T> {
+  const ran = (settling.get(id) ?? Promise.resolve()).then(task);
+  const next = ran.then(() => {}, () => {});
   settling.set(id, next);
   void next.finally(() => settling.get(id) === next && settling.delete(id));
+  return ran;
 }
+export const trackLevel = trackSet;
 
 /** Login `account` of agent `provider` as the sheet names it, "who (Agent)"; the chat's own, by its CLI's label, half hidden [D127, D133]. */
 export function loginName(accounts: readonly SwitchAgent[] | null | undefined, groups: readonly ModelGroup[] | null | undefined, row: ModelRow | undefined, account: string, provider = row?.backend ?? ""): string {

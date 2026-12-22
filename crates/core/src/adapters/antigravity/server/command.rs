@@ -70,6 +70,19 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
     // once agy reads it; a turn racing a wakeup already open, at once, delivered once written.
     {
         let mut st = state.lock().unwrap();
+        // Refused back to the queue: a steer into `/compact` would leave its prompt unsettled, and
+        // one after a Stop or failure isn't the user's new turn.
+        let refuse = if is_steer && st.compacting {
+            Some("Antigravity is compacting: it goes after.")
+        } else if is_steer && !st.in_turn && c["turn"].is_null() && (st.stopped || st.failed) {
+            Some("The turn ended before Antigravity read it.")
+        } else {
+            None
+        };
+        if let Some(why) = refuse {
+            reply(&cid, Some(why.into()), None);
+            return Ok(());
+        }
         if st.in_turn && is_steer {
             flush_buffers(&mut st);
             steer::steer(&mut st, cid, prompt);
@@ -116,6 +129,7 @@ fn interrupt(state: &Shared) {
     elicitation::cancel(&mut st);
     super::perm::cancel(&mut st);
     st.flush_held = false;
+    st.notes.clear();
     st.asked = false;
     st.pending_ask = None;
     if let Some(card) = st.ask_card.take() {
@@ -153,7 +167,7 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
     }
     st.awaiting.remove(&super::perm::rid_str(&rid));
     if let Some(after) = c["after"].as_str() {
-        st.held.push(json!({"type": "text", "text": after}));
+        st.notes.push(json!({"type": "text", "text": after}));
     }
     let sent = write_rpc(
         &mut st,
@@ -161,7 +175,7 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
     );
     // agy rejects a follow-up session/prompt until its answered waiter finishes tearing down;
     // flush held blocks (images, steers, deny reasons) once agy emits the next progress event.
-    let held = !st.held.is_empty() || steer::unsent(&st);
+    let held = !st.held.is_empty() || !st.notes.is_empty() || steer::unsent(&st);
     if sent.is_ok() && held && st.elicit.is_none() && st.awaiting.is_empty() {
         st.flush_held = true;
     }

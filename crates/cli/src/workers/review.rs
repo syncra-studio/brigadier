@@ -49,9 +49,9 @@ use brigadier_core::{
     fold::{End, Fold},
     git::needs::Need,
 };
-pub(super) use line::last_by;
 pub(crate) use line::last_of_turn;
 use line::{count, cut, status, word};
+pub(super) use line::{held, last_by, said};
 use next::{again, next, past};
 use result::Of;
 use serde_json::{Value, json};
@@ -239,6 +239,15 @@ pub(super) fn holds(
                 let _ = save(data, wid, l);
             }
             let by = r["by"].as_str().unwrap_or("");
+            if by.is_empty()
+                && let Some(x) = records(data, &l.parent).into_iter().find(|x| {
+                    x.review["of"] == wid && x.review["switch"] == true && x.state == "starting"
+                })
+            {
+                l.review["by"] = x.wid.into();
+                let _ = save(data, wid, l);
+                return None;
+            }
             let made = records(data, &l.parent).into_iter().find(|x| x.wid == by);
             let ended = result::all(data, &l.parent)
                 .iter()
@@ -258,10 +267,9 @@ pub(super) fn holds(
         Some("glancing") => glance::held(data, l, wid, how),
         // A restart cut its findings' send: the reviewer's own record says whether it went.
         Some("sending") => stale::recover_sending(data, l, wid, turn, how, f),
-        // Its fix turn ended: its answer to each finding, from all it said since the findings, is
-        // kept with the review, its rejected ones remembered for the next review, and its one
-        // status line goes.
-        Some("sent") => close_sent(data, l, wid, turn, how, f),
+        // Only the review's own fix turn closes `sent`; an unrelated lead turn waits for it.
+        Some("sent") if is_fix(&r, f, turn) => close_sent(data, l, wid, turn, how, f),
+        Some("sent") => None,
         _ if l.last["how"] == "stopped" => Some("stopped"),
         _ => Some(how),
     }
@@ -396,11 +404,10 @@ pub(super) fn close_sent(
         .unwrap_or_default();
     let answered = findings::outcomes(&said, &list);
     let n = |how: &str| {
-        let n = answered.iter().filter(|f| f["outcome"] == how).count() as u64;
         answered
             .iter()
             .any(|f| f["outcome"].is_string())
-            .then_some(n)
+            .then(|| answered.iter().filter(|f| f["outcome"] == how).count() as u64)
     };
     let fixed = count(&said, "fixed:").or(n("fixed"));
     let rejected = count(&said, "rejected:").or(n("rejected"));
@@ -452,49 +459,4 @@ pub(super) fn close_sent(
 /// quietly as any stop's [D330].
 pub(crate) fn stop(data: &Path, top: &str, wid: &str, ended: &str) {
     stale::release_stop(data, top, wid, ended);
-}
-
-/// The job turn a review held, when `turn` is its fix turn (or a carry-on of it) and the review is done.
-pub(super) fn held<'a>(l: &'a Link, turn: &str, f: &Fold) -> Option<&'a str> {
-    let r = &l.review;
-    (r["turn"].as_str()).filter(|_| is_fix(r, f, turn) && r["state"] == "done")
-}
-
-/// What a reviewed worker's result says of its review, onto `text`: its one status line, the full
-/// findings left in the review's record. After a fix turn, the last message its result carries is
-/// the one of the turn its review held, which no result carried yet, then the fix turn's own; a
-/// result written since that job ended said newer words, so the job's are left out.
-pub(super) fn said(
-    data: &Path,
-    l: &Link,
-    wid: &str,
-    turn: &str,
-    f: &Fold,
-    text: &mut String,
-) -> Option<String> {
-    let r = &l.review;
-    // Only the result of the job it decided, or of its fix turn (carried too): never a later job's.
-    let line = (r["line"].as_str())
-        .filter(|_| same_turn(f, r["turn"].as_str(), turn) || is_fix(r, f, turn))?;
-    // The early review's before it, when what came after was reviewed too [D48].
-    if let Some(e) = r["earlier"].as_str() {
-        *text += &format!("{e}.\n");
-    }
-    *text += &format!("{line}.\n");
-    let job = held(l, turn, f)?;
-    let end = f.end(job).map_or(0, |e| e.at);
-    // Asks and UI-only notes aren't results: never a sign the job's was replaced.
-    let stale = (result::all(data, &l.parent).iter()).any(|(_, x)| {
-        x.wid == wid
-            && x.state != "noted"
-            && x.how != "asks"
-            && x.turn != job
-            && x.turn != turn
-            && x.at > end
-    });
-    let job = last_of_turn(data, wid, job).filter(|_| !stale);
-    match (job, last_of_turn(data, wid, turn)) {
-        (Some(job), Some(fix)) => Some(format!("{job}\n\nAfter its review's fix turn:\n{fix}")),
-        (job, fix) => job.or(fix),
-    }
 }

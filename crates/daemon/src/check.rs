@@ -17,9 +17,11 @@ pub fn turn_ended(data: &Path, row: &Value, was: Option<&(Value, bool, Option<u6
 fn check(data: &Path, id: &str) -> Option<()> {
     let dir = core::session_dir(data, id);
     let f = core::fold(&dir, true).ok()?.fold;
-    let last = f.last.as_ref().filter(|_| f.turn.is_none())?;
-    if last["origin"] == "summary" {
-        let _ = std::fs::remove_file(core::summary::flag(&dir));
+    if f.turn.is_none() {
+        let flag = core::summary::flag(&dir);
+        if flag.exists() {
+            let _ = std::fs::remove_file(flag);
+        }
     }
     Some(())
 }

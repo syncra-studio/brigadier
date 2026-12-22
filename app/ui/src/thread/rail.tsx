@@ -3,6 +3,7 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { VirtualizerHandle } from "virtua";
 
+import { unmarked } from "../../../shared/thread-rows";
 import { cx } from "../components/cx";
 import { spacingPx, Tooltip, TooltipContent } from "../components/tooltip";
 import type { Item } from "./item";
@@ -27,9 +28,7 @@ const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(r
 
 /** Markdown's marks dropped, runs of white space made one: enough for a preview's lines. */
 function plain(text: string): string {
-  return text
-    .replace(/```[^\n]*\n?/g, "")
-    .replace(/[*_`#>]+/g, "")
+  return unmarked(text.replace(/```[^\n]*\n?/g, ""))
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\s+/g, " ")
     .trim()

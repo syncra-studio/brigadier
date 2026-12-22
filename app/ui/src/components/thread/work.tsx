@@ -53,6 +53,9 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
   );
 }
 
+/** The header of a turn on its way, there with its message so no line shows first [D85]; its clock starts with Rust's turn. */
+export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ id: cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />;
+
 /**
  * Steps that came one after another, as one row saying what they did: "Read Calculator's window and listed Brigadier
  * sessions", with the first kind's icon [D697, D755]. It says only steps that ended; a running one draws under it (GroupLine).

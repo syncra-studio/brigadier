@@ -79,7 +79,12 @@ pub(super) fn section(id: &str, p: &Past, listed: usize) -> String {
     let mut out = String::from("\n## Where everything else is\n");
     if older > 0 {
         let to = last_before(first, starts.get(older));
-        out += &format!("- conversations 1–{older}: {}\n", read(first, &to));
+        let label = if older == 1 {
+            "conversation 1".into()
+        } else {
+            format!("conversations 1–{older}")
+        };
+        out += &format!("- {label}: {}\n", read(first, &to));
     }
     out += &lines[older..].concat();
     let user = user(p);

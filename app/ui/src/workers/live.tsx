@@ -215,7 +215,7 @@ export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind
   return (
     <WorkersPanel.Provider value={{ open }}>
       <div className="flex min-h-0 min-w-0 flex-1">
-        <WorkerList workers={all} subagents={ids} selected={shown} />
+        <WorkerList owner={owner} workers={all} subagents={ids} selected={shown} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {worker ? (
             <WorkerView key={worker.id} worker={worker} owner={owner} />
@@ -415,4 +415,4 @@ export function AgentsCard({ owner }: { owner: string }) {
 }
 
 /** Where an agent stands in the card: needs the user, held by something else, at work, paused, finished. */
-const rank = (worker: Worker) => (worker.kind === "needsYou" ? 0 : waiting(worker) ? 1 : worker.kind === "paused" ? 3 : finished(worker) ? 4 : 2);
+const rank = (worker: Worker) => (worker.kind === "needsYou" ? 0 : waiting(worker) || worker.word === "Waiting" ? 1 : worker.kind === "paused" ? 3 : finished(worker) ? 4 : 2);

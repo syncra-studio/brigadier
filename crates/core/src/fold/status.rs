@@ -3,6 +3,7 @@
 
 use super::{Fold, Live};
 use crate::adapters;
+use brigadier_frames::log::woke_ms;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -172,14 +173,15 @@ pub fn mark(
         .unwrap_or(0);
     match state {
         "waiting_answer" | "sign_in" => Some("needs"),
-        // An approval card its ended turn left up still needs the user between turns and mid-turn.
-        "idle" | "idle_jobs" if !fold.kept.is_empty() => Some("needs"),
+        // An approval card its ended turn left up still needs the user between turns and mid-turn;
+        // one its parent answers doesn't.
+        "idle" | "idle_jobs" if fold.left_to_user() => Some("needs"),
         // A start past its clock still has its agent alive: calm, never amber [D148].
         "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
-        | "checking" | "asking" | "reconnecting" => Some(if fold.kept.is_empty() {
-            "working"
-        } else {
+        | "checking" | "asking" | "reconnecting" => Some(if fold.left_to_user() {
             "needs"
+        } else {
+            "working"
         }),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
         "idle" | "idle_jobs" | "stopped" | "failed" if holding => Some("working"),
@@ -373,7 +375,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         // A live host still starts the agent, or writes to one that reads only once it's up, however
         // long that takes (its servers, a loaded Mac): one that acks settles it itself, not a clock.
         let up = hosted && live.child.as_ref().is_some_and(|c| !c.stopped);
-        let waited = live.now.saturating_sub(turn.ts);
+        let waited = live.now.saturating_sub(turn.ts.max(woke_ms()));
         return match () {
             _ if hosted && waited < wait => ("logged", Value::Null),
             _ if (up || hosted && turn.spawning) && waited <= timing.no_start_ms => {
@@ -442,7 +444,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if turn.checking {
         return ("checking", Value::Null);
     }
-    let silence = live.now.saturating_sub(fold.last_out.max(delivered));
+    let silence = (live.now).saturating_sub(fold.last_out.max(delivered).max(woke_ms()));
     if !turn.began {
         return if silence > timing.no_start_ms {
             ("no_turn_started", silence.into())

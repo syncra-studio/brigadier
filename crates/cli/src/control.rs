@@ -27,7 +27,7 @@ pub(crate) use going::enter;
 pub use going::{hush, repeats};
 pub use level::level;
 pub(crate) use level::{held_level, live, relevel};
-pub use steer::{steer_as, steer_turn, tell};
+pub use steer::{steer_as, steer_turn, tell, tell_or};
 
 pub(crate) fn refused(error: &str, why: Value) -> Value {
     json!({"ok": false, "result": "refused", "error": error, "why": why})
@@ -95,7 +95,11 @@ pub(crate) fn written(
             Ok(d) => d,
             Err(e) => return Ok(refused("unsupported", e.into())),
         };
-        if a.acks_control(&msg) {
+        let no_ack = matches!(
+            req["control"]["kind"].as_str(),
+            Some("beside" | "interrupt")
+        );
+        if !no_ack && a.acks_control(&msg) {
             req["ack"] = true.into();
         }
         req["op"] = "input".into();
@@ -359,29 +363,39 @@ pub fn interrupt_from(
     // From its open tool, not the turn: a helper's own server can start after the turn's input.
     // shortcut: 1s early, as a tool's command can start before its line is logged; a server
     // started within 1s of the tool would count too, which no CLI here does.
-    let tool_since = turn
+    let mut tool_since = turn
         .filter(|t| !t.tools.is_empty())
         .map(|t| t.tools_since.saturating_sub(1000));
     let req = json!({"cid": new_cid(), "control": {"kind": "interrupt", "by": by, "from": from}});
-    let reply = deliver(data, id, req, false, |f| {
+    let reply = written(data, id, req, false, |f| {
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().stop);
-        match !f.turn.is_none() && can {
+        // A second Stop while an interrupt is already in flight skips straight to the hard stop.
+        match f.turn.as_ref().is_some_and(|t| !t.stopping) && can {
             true => Ok(json!({"kind": "interrupt"})),
             false => Err(refused("unsupported", Value::Null)),
         }
     })?;
-    if reply["result"] != "delivered" {
+    if !matches!(
+        reply["result"].as_str(),
+        Some("delivered" | "sent" | "logged")
+    ) {
         return Ok(None);
     }
     let started = Instant::now();
     while started.elapsed() < STOP_WAIT {
-        if core::fold(&dir, true)?.fold.turn.is_none() {
-            if let Some(since) = tool_since {
-                end_commands(&dir, since)?;
+        match core::fold(&dir, true)?.fold.turn {
+            None => {
+                if let Some(since) = tool_since {
+                    end_commands(&dir, since)?;
+                }
+                return Ok(Some(
+                    json!({"ok": true, "how": "interrupt", "ms": started.elapsed().as_millis() as u64}),
+                ));
             }
-            return Ok(Some(
-                json!({"ok": true, "how": "interrupt", "ms": started.elapsed().as_millis() as u64}),
-            ));
+            Some(t) if tool_since.is_none() && !t.tools.is_empty() => {
+                tool_since = Some(t.tools_since.saturating_sub(1000));
+            }
+            Some(_) => {}
         }
         thread::sleep(Duration::from_millis(50));
     }

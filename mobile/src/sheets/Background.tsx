@@ -1,6 +1,7 @@
 // What a session runs in the background, as the desktop's card section and its history (panel/background.tsx,
 // background-history.tsx) [D105, D200]: what its turns left running, each with its ports, how long it has run and Stop;
 // its `!` commands still running, with their output; then everything that ran, on the history's timeline.
+import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { Timeline } from "../kit";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -25,10 +26,12 @@ type Proc = Job & { session: string; owner: string | null };
 /** One run as `jobs <id> history` gives it; `owner`: the worker that left it. */
 type Run = { owner?: string; label: string; startedAt: number; endedAt: number | null; status: keyof typeof RUN_OUTCOME };
 
+const key = (job: Proc) => `${job.session}.${job.pid}.${job.start_us}.${job.task ?? ""}`;
+
 export function Background({ id, onClose }: { id: string; onClose: () => void }) {
   const { run } = forMac();
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  const { activeJobs, quietJobs, watches, now } = useMemo(() => {
+  const { jobs, watches, now, ran } = useMemo(() => {
     const row = rows.find((each) => each.id === id);
     const family = [...(row ? [row] : []), ...familyOf(rows, id)];
     const live = family.filter((each) => each.id === id || !each.worker || onHand(each.worker));
@@ -37,7 +40,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
     const watches = live.flatMap((each) => (each.watches ?? []).map((watch) => ({ ...watch, session: each.id })));
     // A finished worker's jobs still update history as they end.
     const now = family.flatMap((each) => (each.background ?? []).map((job) => `${each.id}.${job.pid}.${job.start_us}`)).join(" ");
-    return { activeJobs: jobs.filter(isActiveBackground), quietJobs: jobs.filter(isQuietService), watches, now };
+    return { jobs, watches, now, ran: family.filter((each) => each.background_ran).length };
   }, [rows, id]);
   // Narrow selector so streaming assistant text deltas never re-render the Background sheet.
   const shellsKey = useSyncExternalStore(thread.subscribe, () => {
@@ -51,10 +54,23 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
   );
   const [history, setHistory] = useState<Run[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   // A command's output opens over this sheet, which stays under it.
   const [output, setOutput] = useState<{ cmd: string; command: string } | null>(null);
-  const key = (job: Proc) => `${job.session}.${job.pid}.${job.start_us}`;
+  // A stopped one goes at once, as the desktop's; a refused stop brings it back.
+  const shown = jobs.filter((job) => !stopping.has(key(job)));
+  const activeJobs = shown.filter(isActiveBackground);
+  const quietJobs = shown.filter(isQuietService);
+  // A `!` command sent to the background is one of its jobs: once, its output a tap away there.
+  const own = shells.filter((item) => !jobs.some((job) => job.command === item.cmd));
+  // One Rust no longer has is forgotten: started again under the same process, it shows again.
+  const there = jobs.map(key).join("\n");
+  useEffect(() => {
+    const keys = new Set(there.split("\n"));
+    setStopping((was) => ([...was].every((each) => keys.has(each)) ? was : new Set([...was].filter((each) => keys.has(each)))));
+  }, [there]);
   const tick = useSecond(activeJobs.length + quietJobs.length + watches.length > 0 || (history ?? []).some((each) => each.status === "running"));
   // Read again as its jobs start and end.
   useEffect(() => {
@@ -62,13 +78,14 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
     void run(["jobs", id, "history"]).then((reply) => {
       if (!live) return;
       if (reply.ok) setHistory(reply.history as Run[]);
-      else setError(`Couldn't load background history: ${failure(reply)}`);
+      setUnread(reply.ok ? null : `Couldn't load background history: ${failure(reply)}`);
     });
     return () => {
       live = false;
     };
-  }, [id, now]);
+  }, [id, now, ran, tries]);
   const stop = (job: Proc) => {
+    setError(null);
     setStopping((was) => new Set(was).add(key(job)));
     void run(stopArgs(job.session, job)).then((reply) => {
       if (reply.ok) return;
@@ -76,29 +93,34 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
       setError(failure(reply));
     });
   };
-  const renderJob = (job: Proc) => (
-    <Line
-      key={key(job)}
-      icon={icon(Terminal)}
-      end={
-        <View style={styles.end}>
-          <Text style={styles.ran}>{duration(tick - startedAt(job))}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${jobName(job)}`} disabled={stopping.has(key(job))} onPress={() => stop(job)} style={styles.stop}>
-            <StopCircle width={20} height={20} color={stopping.has(key(job)) ? color.placeholder : color.mutedForeground} />
-          </Pressable>
-        </View>
-      }
-    >
-      <Text style={st.lineText} numberOfLines={2}>
-        {jobName(job)}
-        {job.ports.length > 0 || job.owner ? <Text style={{ color: color.mutedForeground }}> · {[...jobPorts(job), job.owner].filter(Boolean).join(", ")}</Text> : null}
-      </Text>
-    </Line>
-  );
+  const renderJob = (job: Proc) => {
+    const shell = shells.find((item) => item.cmd === job.command);
+    return (
+      <Line
+        key={key(job)}
+        onPress={shell && (() => setOutput(shell))}
+        label={shell && `${jobName(job)}, output`}
+        icon={icon(Terminal)}
+        end={
+          <View style={styles.end}>
+            <Text style={styles.ran}>{duration(tick - startedAt(job))}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${jobName(job)}`} onPress={() => stop(job)} style={styles.stop}>
+              <StopCircle width={20} height={20} color={color.mutedForeground} />
+            </Pressable>
+          </View>
+        }
+      >
+        <Text style={st.lineText} numberOfLines={2}>
+          {jobName(job)}
+          {job.ports.length > 0 || job.owner ? <Text style={{ color: color.mutedForeground }}> · {[...jobPorts(job), job.owner].filter(Boolean).join(", ")}</Text> : null}
+        </Text>
+      </Line>
+    );
+  };
   return (
     <Sheet title={BACKGROUND_WORDS.title} onClose={onClose}>
-      {activeJobs.length + quietJobs.length === 0 && watches.length === 0 && shells.length === 0 && <Text style={st.muted}>Nothing runs in the background now.</Text>}
-      {activeJobs.length + watches.length + shells.length > 0 && (
+      {activeJobs.length + quietJobs.length === 0 && watches.length === 0 && own.length === 0 && <Text style={st.muted}>Nothing runs in the background now.</Text>}
+      {activeJobs.length + watches.length + own.length > 0 && (
         <Card>
           {activeJobs.map(renderJob)}
           {watches.map((watch) => (
@@ -110,7 +132,7 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
               <Text style={st.lineText} numberOfLines={2}>{watch.label}</Text>
             </Line>
           ))}
-          {shells.map((item) => (
+          {own.map((item) => (
             <Line key={item.id} icon={icon(Terminal)} onPress={() => setOutput(item)} end={chevron} label={`${item.command ?? "Job"}, output`}>
               <Text style={[st.lineText, { fontFamily: mono }]} numberOfLines={2}>{item.command}</Text>
             </Line>
@@ -125,7 +147,13 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
       )}
       <ErrorLine error={error} />
       <Text style={group.heading}>{BACKGROUND_WORDS.history}{history ? ` · ${history.length}` : ""}</Text>
-      {!history && !error && <Skeleton words="Loading background history…" />}
+      {unread && (
+        <View style={styles.unread}>
+          <ErrorLine error={unread} />
+          <DialogButton title="Try again" variant="soft" size="sm" onPress={() => setTries(tries + 1)} />
+        </View>
+      )}
+      {!history && !unread && <Skeleton words="Loading background history…" />}
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (
         <Card><View style={styles.timeline}>
@@ -145,5 +173,6 @@ const styles = StyleSheet.create({
   end: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
   ran: { fontSize: 15, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   timeline: { padding: 16 },
+  unread: { alignItems: "flex-start", gap: space(2) },
   stop: { width: touch, height: touch, marginEnd: -space(2), alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
 });

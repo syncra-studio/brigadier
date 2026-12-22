@@ -324,6 +324,13 @@ pub(crate) fn waited(
         return Ok(Err(text.join("\n")));
     }
     structured["_text"] = text.join("\n").into();
+    // A page's picture comes only in the answer: the driver saves a window's to a file, not a page's.
+    if name == "get_browser_state" {
+        structured["_image"] = result["content"]
+            .as_array()
+            .and_then(|c| c.iter().find(|c| c["type"] == "image"))
+            .map_or(Value::Null, |c| c["data"].clone());
+    }
     Ok(Ok(structured))
 }
 

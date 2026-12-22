@@ -41,7 +41,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                 None => "Limit".into(),
             },
         ),
-        _ if !f.kept.is_empty() => ("needsYou", "Needs you".to_string()),
+        _ if f.left_to_user() => ("needsYou", "Needs you".to_string()),
         _ if l.paused => ("paused", "Paused".into()),
         "logged" | "starting" | "working" | "silent" | "retrying" | "checking" | "stalled"
         | "asking" => ("working", "Working".into()),
@@ -121,6 +121,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
             Some("session") => l.review["plan_of"].as_str().unwrap_or(&l.parent).into(),
             of => json!(of),
         },
+        // A card its ended turn left up waits on its parent, for the daemon's pass (`asks::pass`).
+        "asks": f.kept.values().any(|r| r["to"] == "parent"),
         // When its wait is over, for the daemon's pass.
         "due": waits.map(|h| h["resets"].as_u64().unwrap_or(0))});
     // Its branch, merge and the files it touches, a sibling's too (`overlap`).
@@ -181,7 +183,7 @@ pub(super) fn merged(data: &Path, wid: &str) {
         *at = Instant::now();
     }
     let dir = core::session_dir(data, wid);
-    if core::worktrees::unlanded(&dir).is_ok_and(|b| b.is_none()) {
+    if core::worktrees::merged(&dir).unwrap_or(false) {
         // Under its queue lock, as every change to its link, so none is lost.
         if let Ok(_queue) = crate::queue::hold(&dir)
             && let Some(mut l) = link(data, wid)
@@ -204,4 +206,23 @@ pub(super) fn stopped(was: &Value, by: &str, who: Option<&str>) -> Value {
         }
     }
     last
+}
+
+/// What ended a worker's last task where it didn't finish: "infrastructure", "environment",
+/// "quota", "user", "refused" or "unknown"; "" where it did. One written before causes were kept: a failure
+/// its log has no end of was its host dying.
+pub(crate) fn cause<'a>(l: &'a Link, notes: &[Value]) -> &'a str {
+    if let Some(c) = l.last["cause"].as_str() {
+        return c;
+    }
+    let end = notes.iter().rev().find(|n| n["phase"] == "end");
+    match l.last["how"].as_str() {
+        Some("failed") if end.is_none_or(|e| e["how"] != "failed" || e["temporary"] == true) => {
+            "infrastructure"
+        }
+        Some("failed" | "context") => "unknown",
+        Some("limit") => "quota",
+        Some("stopped") => "user",
+        _ => "",
+    }
 }

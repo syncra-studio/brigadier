@@ -34,7 +34,7 @@ pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, waits_for};
 use push::{gone, passing};
 pub use step::{later, settle, step};
-pub use stop::{stop, stopping};
+pub use stop::{started, stop, stopping};
 pub use to::held as give_held;
 pub use wake::{drop_rewound, running};
 
@@ -202,11 +202,6 @@ fn mine(q: &Queue) -> bool {
     q.items.iter().any(|i| i.to.is_none()) || q.editing.as_ref().is_some_and(|e| e.to.is_none())
 }
 
-/// The same, read without the lock.
-pub fn waiting(dir: &Path) -> bool {
-    read(dir).is_ok_and(|q| mine(&q))
-}
-
 /// Whether what waits stays put: Stop paused the queue and none of its messages is being edited. A rewind may go
 /// ahead of it then, the messages staying queued [D384].
 pub fn held_still(dir: &Path) -> io::Result<bool> {
@@ -284,7 +279,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 };
                 let item = q.items.remove(from);
                 let named = before.and_then(|b| q.items.iter().position(|i| i.id == *b));
-                let to = named.unwrap_or(to).min(q.items.len());
+                let to = named.unwrap_or(to).clamp(inbox::floor(q), q.items.len());
                 q.items.insert(to, item);
                 Ok(true)
             })?;
@@ -322,6 +317,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let qid = qid()?;
             let slot = change(&dir, |q| {
                 step::mine(q, &qid)?;
+                inbox::editable(q, &qid)?;
                 let native = inbox::cancel(data, id, q, &qid)?;
                 if native == Some(false) {
                     return Ok(None);
@@ -377,6 +373,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // A stopped turn carries on first, under the queue's lock and before it unpauses, so nothing
         // queued can go ahead of it; refused, the queue stays paused and says why [D237, D373].
         "resume" => {
+            if crate::workers::link(data, id).is_some_and(|l| l.paused) {
+                return Err(io::Error::other("It's paused: resume it from its parent."));
+            }
             let _lock = cut::hold_all(data, id)?;
             let refused = locked(&dir, |q| {
                 let (f, state) = cut::now(data, id)?;
@@ -387,8 +386,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         Some("delivered" | "logged" | "sent")
                     );
                     if reply["ok"] != true && !went {
-                        // Its first message can't go either: it waits saying why, as a refused send's does [D392 P9].
-                        if let Some(first) = q.items.first_mut() {
+                        if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
                             let why = reply["message"].as_str().or(reply["error"].as_str());
                             first.error = Some(why.unwrap_or("refused").into());
                         }
@@ -452,7 +450,7 @@ pub fn release(dir: &Path) -> io::Result<()> {
 
 fn go_on(q: &mut Queue) {
     (q.paused, q.stopping) = (false, false);
-    if let Some(first) = q.items.first_mut() {
+    if let Some(first) = q.items.iter_mut().find(|i| i.to.is_none()) {
         first.error = None;
     }
 }

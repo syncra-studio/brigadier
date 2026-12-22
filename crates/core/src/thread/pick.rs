@@ -10,55 +10,115 @@ impl Thread {
     /// What a pick's line needs from before it's folded: the model the agent ran, and whether
     /// another agent was picked. A chat never picked for knows its model only by the CLI's own id,
     /// so one named as the pick is the same model: an effort's change alone says nothing.
-    pub(super) fn before_pick(&self, note: &Value) -> (Option<String>, bool) {
+    pub(super) fn before_pick(&self, note: &Value) -> (Option<String>, bool, bool) {
         let b = s(note, &["backend"]);
         let ran = || self.ran.clone().filter(|(r, _)| r == b).map(|(_, m)| m);
         let same = note["was"].is_string() && note["was"] == note["name"];
-        let was = (self.fold.models.get(b).cloned()).or_else(|| ran().filter(|_| !same));
-        (was, self.fold.picked.is_some())
+        // While an unapplied pick is on screen, compare against the model that actually ran.
+        let given = (self.pick_row.is_some() && self.fold.backend == b)
+            .then(|| {
+                self.fold
+                    .given
+                    .as_ref()
+                    .and_then(|g| g["model"].as_str().map(String::from))
+            })
+            .flatten();
+        let was = given
+            .or_else(|| self.fold.models.get(b).cloned())
+            .or_else(|| ran().filter(|_| !same));
+        // The note's `was` names `fold.models[b]` (or the first pick): use it only when it names `was`.
+        let was_named = self
+            .fold
+            .models
+            .get(b)
+            .is_none_or(|m| was.as_deref() == Some(m.as_str()));
+        (was, self.fold.picked.is_some(), was_named)
     }
 
-    pub(super) fn picked(&mut self, note: &Value, (was, back): (Option<String>, bool)) {
+    pub(super) fn picked(
+        &mut self,
+        note: &Value,
+        (was, back, was_named): (Option<String>, bool, bool),
+    ) {
         // A pick at a limit is the user's answer to it: no later switch takes that row [D51].
         self.end_limit();
         match note["pick"] == true {
-            false => self.model_picked(s(note, &["backend"]).into(), was, note, back),
+            false => self.model_picked(s(note, &["backend"]).into(), was, note, back, was_named),
             true if note["to_label"].is_string() => self.agent_picked(note),
             true => {}
         }
     }
 
+    /// The `from` model name carried by a pending model divider (or a switch row that replaced it).
+    fn pick_from(&self) -> Option<String> {
+        self.pick_row.and_then(|at| {
+            let row = &self.items[at];
+            match row["kind"] == "line" {
+                true => row["from"].as_str(),
+                false => row["wasModel"].as_str(),
+            }
+            .map(String::from)
+        })
+    }
+
     /// Its line names both models as the picker does; picked back from another agent, it reads as
     /// that switch's own, even on the same model.
-    fn model_picked(&mut self, backend: String, was: Option<String>, note: &Value, back: bool) {
+    fn model_picked(
+        &mut self,
+        backend: String,
+        was: Option<String>,
+        note: &Value,
+        back: bool,
+        was_named: bool,
+    ) {
         let model = note["model"].as_str().map(String::from);
         let Some(model) = model.or_else(|| self.fold.models.get(&backend).cloned()) else {
             return;
         };
-        // Back to the conversation that runs: the pick it undoes never took effect, so it hides,
-        // and only a model changed says so.
+        let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
+        let live = self.open.is_some();
+        let to_name = named("name", model.clone());
+        let prev_line = self.pick_row.filter(|&at| self.items[at]["kind"] == "line");
+        // Same pending model, only effort or Fast changed: keep the row in place and settle by op.
+        if let Some(at) = prev_line
+            && self.items[at]["to"] == to_name
+            && self.items[at]["live"] == live
+        {
+            self.items[at]["op"] = note["op"].clone();
+            self.changed_items.insert(at);
+            self.ran = Some((backend, model));
+            return;
+        }
+        // Back to the conversation that runs (from another agent or a superseded model pick):
+        // the pick it undoes never took effect, so it hides, and only a model changed says so.
         let pending = |at: &mut usize| {
             self.items[*at]["state"] == "next" || self.items[*at]["kind"] == "line"
         };
-        let undone = (back && note["to_label"].is_string()).then(|| self.pick_row.take_if(pending));
+        let prev_from = self.pick_from();
+        let reverted = was.as_deref() == Some(model.as_str())
+            || prev_from.as_deref() == Some(to_name.as_str());
+        let undone = (reverted || (back && note["to_label"].is_string()))
+            .then(|| self.pick_row.take_if(pending));
         if let Some(at) = undone.flatten() {
             self.hide(at);
             self.changed_items.insert(at);
         }
-        let Some(from) = was.filter(|m| !m.is_empty() && *m != model) else {
+        let Some(from) = was.filter(|m| !m.is_empty() && *m != model && !reverted) else {
             // The next turn names it by this id, no change from the CLI's own for it.
             self.ran = Some((backend, model));
             return;
         };
-        let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
+        let from_name = prev_from.unwrap_or_else(|| match was_named {
+            true => named("was", from),
+            false => from,
+        });
         // Waiting for the next turn while one runs, which it doesn't reach [D241;
         // session-design-research D103].
-        let live = self.open.is_some();
         let at = self.pick_line(
             json!({"kind": "line", "reason": "model", "why": "changed", "live": live,
-            "from": named("was", from), "to": named("name", model.clone()), "op": note["op"]}),
+            "from": from_name, "to": to_name, "op": note["op"]}),
         );
-        self.pick_row = live.then_some(at);
+        self.pick_row = Some(at);
         self.ran = Some((backend, model));
     }
 
@@ -80,12 +140,18 @@ impl Thread {
             self.changed_items.insert(at);
             return;
         }
+        // Keep any replaced model divider's `from` name so picking back to this agent names it.
+        let was_model = self.pick_from();
         // Waiting for the next turn; only becomes "switching" once that turn actually launches
         // [D241, D98, D229; session-design-research D98, D99].
-        let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": "next",
+        let mut row = json!({"kind": "switch", "reason": "picked", "state": "next",
             "from": note["from_label"], "to": to, "model": model, "handoff": true,
             "automatic": false, "text": format!("Switched to {to} · {model}"), "op": note["op"],
-            "agent": agent, "login": login, "toBackend": note["backend"], "effort": note["effort"]}));
+            "agent": agent, "login": login, "toBackend": note["backend"], "effort": note["effort"]});
+        if let Some(was) = was_model {
+            row["wasModel"] = was.into();
+        }
+        let at = self.pick_line(row);
         self.pick_row = Some(at);
     }
 
@@ -120,6 +186,44 @@ impl Thread {
                 self.items[at]["turnId"] = turn.into();
                 self.changed_items.insert(at);
             }
+        }
+    }
+
+    /// A peer's row that comes between turns, under a pick's line, is in no turn either, or the turn
+    /// above is split and a stopped one draws its header twice. A worker's has its own (`team_row`).
+    pub(super) fn under_pick(&self, row: &Value) -> bool {
+        s(row, &["kind"]) == "peer"
+            && self.open.is_none()
+            && (self.items.iter().next_back()).is_some_and(|last| last["turnId"] == "")
+    }
+
+    /// A rebirth's divider: done once the fresh conversation names itself, failed if its turn ends first [D88, D112].
+    pub(super) fn reborn_shown(&mut self, item: &Value, kind: &str) {
+        match kind {
+            "resume_id" => self.reborn_ended("done"),
+            "turn_end" | "exited" | "stopped" | "failed" => self.reborn_ended("failed"),
+            "note" if matches!(s(item, &["event"]), "interrupted" | "spawn_failed") => {
+                self.reborn_ended("failed");
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn reborn_ended(&mut self, progress: &str) {
+        if let Some(at) = self.reborn.take() {
+            self.items[at]["progress"] = progress.into();
+            self.changed_items.insert(at);
+        }
+    }
+
+    /// The host went before a cut carried on: its divider stops running, till a rebirth runs it again.
+    pub(super) fn cut_lost(&mut self) {
+        if let Some(at) = self
+            .cutting
+            .filter(|&at| self.items[at]["progress"] == "running")
+        {
+            self.items[at]["progress"] = "failed".into();
+            self.changed_items.insert(at);
         }
     }
 
@@ -167,6 +271,11 @@ impl Thread {
             }
             self.pick_row = None;
             self.pick_row = Some(self.pick_line(row));
+        } else if let Some(at) =
+            picked.filter(|&at| self.open.is_none() && self.items[at]["turnId"] != "")
+        {
+            self.items[at]["turnId"] = "".into();
+            self.changed_items.insert(at);
         }
         // An agent's or login's switch waits for the next input and runs on till the new one's
         // first output, a model's for the next turn [D229; session-design-research D98, D99, D103].

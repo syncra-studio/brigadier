@@ -4,7 +4,7 @@
 mod next;
 pub(crate) use next::next;
 
-use super::place::{account_for, fell_back, place};
+use super::place::{account_for, fell_back, place, signed_out};
 use super::receipt::label;
 use super::rules::resolve_effort;
 use super::*;
@@ -192,6 +192,7 @@ pub(crate) fn resolve(
         }
     };
     let v = accounts::load(data);
+    let mut u: Option<Value> = None;
     let (mut first, mut out, mut soonest) = (None, vec![], None::<u64>);
     // Every entry passed by, and why: never skipped in silence [D375].
     let mut by_why: Vec<(String, &str)> = own_why;
@@ -296,6 +297,19 @@ pub(crate) fn resolve(
                         format!("The user didn't ask for {m}, so it ran on {job}.{next}").into();
                 }
                 return Ok(pick);
+            }
+            Err(_)
+                if signed_out(
+                    &v,
+                    u.get_or_insert_with(|| usage::load(data)),
+                    adapter,
+                    &base,
+                ) =>
+            {
+                if model.is_some() {
+                    return Err(refuse(&accounts::no_account(adapter, "worker")));
+                }
+                by_why.push((shown.as_str().unwrap_or(id).into(), NO_LOGIN));
             }
             Err(at) => {
                 out.push(shown.as_str().unwrap_or(id).to_string());

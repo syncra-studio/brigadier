@@ -58,7 +58,7 @@ pub(super) fn steer(
             let item = q.items.iter().find(|i| i.id == qid);
             // One typed out in full is the session's own agent's: a worker's row is the worker's to take.
             let command = match item {
-                Some(i) if core::message::commands_in(&i.parts) => true,
+                Some(i) if i.command.is_some() || core::message::commands_in(&i.parts) => true,
                 Some(i) => i.to.is_none() && core::message::typed_in(&spec, &i.text, &i.parts)?,
                 None => false,
             };
@@ -105,7 +105,18 @@ pub(super) fn steer(
                     core::message::take(data, dir, &parts, None)?;
                     control::send(data, &spec, &text, parts, Some(&cid), None, Some(of), true)?
                 }
-                None => control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?,
+                None => {
+                    let reply =
+                        control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?;
+                    // A cut-off turn takes none: as a message, it starts the agent again, as a send's does.
+                    let dead = reply["error"] == "not_running" && reply["answered"] != false;
+                    if origin == "user" && dead && cut::now(data, id)?.1 == "interrupted" {
+                        crate::owner::ensure(data, &spec)?;
+                        control::send(data, &spec, &text, parts, Some(&cid), None, None, true)?
+                    } else {
+                        reply
+                    }
+                }
             };
             let went = went(dir, &reply, &cid);
             // Logged but its agent hasn't read it: handed, till its receipt settles the row.

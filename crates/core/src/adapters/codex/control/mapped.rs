@@ -64,10 +64,16 @@ pub fn rows() -> Vec<Value> {
 
 /// A call in a turn's place takes no turn's level, model or effort, as the thread's own: one
 /// changed since its last turn starts the child again, whose `open` applies them (the per-turn
-/// level, standing.md) [D54]; else they ride on the next `turn/start` [D222].
+/// level, standing.md) [D54]; an effort back to none restarts too, since `turn/start` without one
+/// keeps the last turn's, and a model with another window, as only `open` sets its compaction
+/// ceiling. Else they ride on the next `turn/start` [D222].
 pub fn retune(last: &Spec, next: &Spec) -> Retune {
+    let unset = last.effort != next.effort && next.effort.is_none();
+    let window =
+        |s: &Spec| crate::rebirth::window(s, "codex", s.model.as_deref().unwrap_or_default());
+    let resized = last.model != next.model && window(last) != window(next);
     let setup = |s: &Spec| (s.level.clone(), s.model.clone(), s.effort.clone());
-    match of(next, "").1.is_some() && setup(last) != setup(next) {
+    match unset || resized || (of(next, "").1.is_some() && setup(last) != setup(next)) {
         true => Retune::Restart,
         false => Retune::InMessage,
     }

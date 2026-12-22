@@ -111,6 +111,7 @@ pub fn switch(
         && last["delivered"] == true
         && last["began"] == false
         && (last_origin == "user" || last_origin.starts_with("peer:"));
+    let same_model = !fresh && to.model.is_none_or(|m| run.model.as_deref() == Some(m));
     let (origin, text) = if fresh {
         match crate::handoff::build(
             spec,
@@ -121,7 +122,7 @@ pub fn switch(
             to.backend,
             to.model,
             to.next.unwrap_or(""),
-            false,
+            to.next.is_some(),
         ) {
             Ok(t) => ("system", t),
             Err(e) => {
@@ -130,6 +131,14 @@ pub fn switch(
         }
     } else if proof {
         (last_origin, last["text"].as_str().unwrap_or("").to_string())
+    } else if same_model {
+        let text = match to.next.is_some() {
+            true => {
+                "[Your last turn stopped early: its account hit a usage limit, which has now reset. The new message follows: take it from here.]"
+            }
+            false => crate::reset::LIMIT_RESET,
+        };
+        ("system", text.to_string())
     } else {
         // A worker moved to its job's next model on the same account [D375].
         let moved = to
@@ -149,6 +158,8 @@ pub fn switch(
     };
     let note = if why == "unresumable" {
         format!("{to_named} couldn't resume this conversation · started a new one")
+    } else if same_model {
+        format!("Usage limit on {} · continued on {to_named}", to.from)
     } else {
         format!("Usage limit on {} · {how} {to_named}", to.from)
     };

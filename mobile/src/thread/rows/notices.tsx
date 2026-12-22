@@ -17,7 +17,7 @@ import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../app/shared/settings";
 import { SIMULATOR_WORDS } from "../../../../app/shared/device";
-import { COMPACTION, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
+import { COMPACTION_TIP, compactionWords, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
@@ -62,9 +62,13 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
 }
 
 /** The agent shortening its context, as a divider across the column; one not yet started reads as under way (D186). */
-export function Compaction({ progress: reported = "done" }: { progress?: Progress }) {
+export function Compaction({ id, progress: reported = "done" }: { id?: string; progress?: Progress }) {
   const progress = reported === "pending" ? "running" : reported;
-  return <Divider icon={TextShorterConcise} iconGap={space(3)} live={progress === "running"}>{COMPACTION[progress]}</Divider>;
+  return (
+    <Divider icon={TextShorterConcise} iconGap={space(3)} live={progress === "running"} tip={progress === "done" ? COMPACTION_TIP : undefined}>
+      {compactionWords(progress, id)}
+    </Divider>
+  );
 }
 
 type LineItem = Extract<Item, { kind: "line" }>;

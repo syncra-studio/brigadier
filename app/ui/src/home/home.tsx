@@ -11,7 +11,7 @@ import { UserBubble } from "../components/thread/message";
 import { launching, pendingSetup } from "../../../shared/lines";
 import { STARTING_CONVERSATION } from "../../../shared/session/turn";
 import { SetupRow } from "../components/thread/setup";
-import { WorkHeader, WorkingLine } from "../components/thread/work";
+import { PendingHeader, WorkingLine } from "../components/thread/work";
 import { savePick, threadSource, useDaemonProjects, useOnline, usePicks, useRows } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
@@ -23,6 +23,9 @@ import { activeSpace } from "../sidebar/active";
 import { daemonRun } from "../session/composer";
 import type { Draft } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
+import { sentTiles } from "../session/files";
+import { SentAttachments } from "../components/composer/attachments";
+import { openAttachment } from "../shell/tab-store";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
 import { latestOf, type ModelRow, samePick } from "../../../shared/session/model";
@@ -384,6 +387,9 @@ export function StartingBubble({ id }: { id: string }) {
       />
     );
   }
+  const draft = entry.parts ? (JSON.parse(entry.parts) as Draft) : undefined;
+  // Its tiles above, as its row will have them (sent.tsx).
+  const files = sentTiles(id, draft?.attachmentIds);
   // The footer's gap is the first row's (thread.tsx), so Rust's row takes its place without a shift.
   return (
     <UserBubble
@@ -395,7 +401,8 @@ export function StartingBubble({ id }: { id: string }) {
       // Rust moves its files into the session as the start begins, before the worktree is made.
       // shortcut: a start held back by a tab move, or refused before the move, shows broken thumbnails until Rust's row; upgrade when the start reply says the files moved.
       owner={id}
-      parts={entry.parts ? (JSON.parse(entry.parts) as Draft).parts : undefined}
+      files={files.length > 0 && <SentAttachments files={files} onOpen={(file) => openAttachment(id, file.id, file.name)} />}
+      parts={draft?.parts}
       unconfirmed={entry.unknown}
       failed={entry.error}
       signIn={entry.signIn}
@@ -428,7 +435,7 @@ export function StartingSetup({ id }: { id: string }) {
       {/* The thread's gaps (rows.tsx): its turn's header 12 under the message, the setup 12 under that. */}
       {!entry.error && !entry.unknown && (
         <div className="pt-3">
-          <WorkHeader turn={{ id: entry.cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />
+          <PendingHeader cid={entry.cid} />
         </div>
       )}
       <div className="pt-3">
@@ -446,9 +453,10 @@ export function StartingLine({ id }: { id: string }) {
   if (!entry || entry.fork || entry.error || entry.unknown || entry.outcome === "logged") return null;
   if (session?.id === id && session.turns.some((turn) => turn.id === entry.cid)) return null;
   if (entry.worktree || (session?.id === id && session.setup)) return null;
-  // Straight under the message, where Thinking takes its place: 12 under its actions, as in the thread.
+  // Its turn's header straight under the message, then where Thinking takes its place, 12 apart as in the thread.
   return (
-    <div className="pt-3">
+    <div className="flex flex-col gap-3 pt-3">
+      <PendingHeader cid={entry.cid} />
       <WorkingLine state="live">{STARTING_CONVERSATION}</WorkingLine>
     </div>
   );

@@ -1,16 +1,14 @@
 /*
- * How the thread scrolls [D447, D457]. It keeps the distance from the end, not
- * the offset. A message sent here gets blank space under the end (⅔ of the view, or the view less 240px, whichever
- * is less) and glides there; the reply grows into that space, so nothing moves. While the turn works the view
- * stays put until the work outgrows it, then follows the work; an answer started that way is followed too, one
- * started in place grows into the space and on below. A turn no send here began, at the end, is followed, and a row
- * that comes there with no turn running is brought into view, its top first. Within 24px of the end counts as there.
- * Scrolling up by hand stops following and gives the space up as far as it went; coming back down to the end follows again.
+ * How the thread scrolls [D447, D457]. It keeps the distance from the end, not the offset. A message sent here gets
+ * blank space under the end (⅔ of the view, or the view less 240px if less) and glides there; the turn grows into that
+ * space, so nothing moves, until it outgrows the view: then it is followed, its work and its words alike. A turn no send
+ * here began, at the end, is followed, and a row that comes there with no turn running is brought into view, its top
+ * first. Scrolling up by hand stops following and gives the space up as far; back down at the end follows again.
  */
 
 import { inner, keyWay, touches, type Way } from "./inner";
-import { keepLeft, left, toPlace, type Left, type Mode } from "./left";
-import { reduced, slide, slid, toEndEased } from "./slide";
+import { keepLeft, left, toPlace, type Left, type Mode, type Phase, type Space } from "./left";
+import { canSnap, reduced, slide, slid, toEndEased } from "./slide";
 
 /** Within this of the end counts as at the end. */
 const AT_END = 24;
@@ -25,14 +23,6 @@ const PLACE_RATE = 46.25;
 const SETTLE_MS = 150;
 /** Just opened (`opened`), rows measured and the snapshot replacing the kept rows put the view in place, never slide. */
 const OPEN_MS = 500;
-
-const canSnap = () => CSS.supports("container-type", "scroll-state") && CSS.supports("scroll-snap-type", "block proximity");
-
-/** The latest turn: done, at work (thinking, tools, notes), or answering. */
-export type Phase = "idle" | "work" | "answer";
-
-/** The blank space (px) under the end, in its own store (onboarding/api's `store`) so only the spacer redraws. */
-export type Space = { get(): number; set(next: number): void; use(): number };
 
 /** The open threads, so a send that fails gives its space up (the space is cleared on a send's error). */
 const live = new Set<Follow>();
@@ -65,16 +55,18 @@ export class Follow {
   private height = 0;
   /** The row that came last with no turn running, kept in view until the user or a turn moves on. */
   private arriving: string | null = null;
+  /** Followed until the user opened a row (`peek`). */
+  private peeking = false;
   /** Where to bring back once the rows are drawn (a session opened again). */
   private restore: Left | null = null;
   /** The row at the view's top as last seen, and its top's place in the view. */
-  private seen: { row: string; at: number } | null = null;
+  private seen: { row: string; at: number; n?: number } | null = null;
   private opened = 0;
 
   constructor(
     readonly space: Space,
-    /** `offset`: where row `id` starts in the list and its height, measured or guessed, none if it isn't held; `seen`: the row at `top`. */
-    private readonly hooks: { older(): void; changed(): void; offset(id: string): { start: number; size: number } | undefined; seen(top: number): Follow["seen"] },
+    /** `offset`: where row `id` starts in the list and its height, measured or guessed, none if it isn't held; `stands`: the row left at, or the one it folded into; `seen`: the row at `top`. */
+    private readonly hooks: { older(): void; changed(): void; offset(id: string): { start: number; size: number } | undefined; stands(place: Left): string | undefined; seen(top: number): Follow["seen"] },
   ) {}
 
   /** Opened: at the end, or where the session was left. */
@@ -84,7 +76,7 @@ export class Follow {
     this.restore = was && was.distance > 0 ? was : null;
     this.opened = performance.now();
     this.stick = was ? was.stick : true;
-    this.mode = running && (was?.distance ?? 0) <= AT_END ? (this.phase === "work" ? "workFollow" : "follow") : (was?.mode ?? "still");
+    this.mode = running && (was?.distance ?? 0) <= AT_END ? "follow" : (was?.mode ?? "still");
   }
   /** Left: remember where, without the space. */
   leave(key: string | undefined) {
@@ -158,6 +150,7 @@ export class Follow {
     if (!this.el) return;
     this.stopJump();
     this.hold();
+    this.mode = "watch";
     this.decay = 0;
     this.reserve = -1;
     this.space.set(this.ceiling());
@@ -209,9 +202,15 @@ export class Follow {
   /** Stop following: the view stays where it is. */
   hold() {
     this.unsnap();
-    this.stick = false;
+    this.stick = this.peeking = false;
     this.mode = "still";
     this.stopPlacing();
+  }
+  /** The user opens or shuts a row: it stays put; followed again once it's shut and the end is back in view. */
+  peek() {
+    const peeking = this.phase !== "idle" && (this.peeking || this.mode !== "still");
+    this.hold();
+    this.peeking = peeking;
   }
   private stopJump() {
     this.jumping?.();
@@ -250,9 +249,9 @@ export class Follow {
   private atEnd() {
     return this.placing === null && this.pending === null && this.restore === null && this.last - this.space.get() <= AT_END;
   }
-  /** Row `id` came under the rest. */
+  /** Row `id` came under the rest; one followed already, as a turn's last, stays followed. */
   arrive(id: string) {
-    if (this.phase !== "idle" || this.intent?.way === "away" || !this.atEnd()) return;
+    if (this.phase !== "idle" || this.mode === "follow" || this.leaving() || !this.atEnd()) return;
     this.hold();
     this.arriving = id;
   }
@@ -294,19 +293,15 @@ export class Follow {
     const was = this.phase;
     if (was === next) return;
     this.phase = next;
+    // Not moved since the last row came: at the end, or at the top of a row taller than the view.
+    const there = this.arriving !== null || this.atEnd();
     if (next !== "idle") this.arriving = null;
     if (next === "idle") this.snap(); else this.unsnap();
-    if (this.mode === "follow") return;
-    const mode = this.mode;
-    if (was !== "work" && next === "work" && mode === "still") this.mode = was === "idle" && this.atEnd() && this.space.get() === 0 ? "workFollow" : "watch";
-    if (was === "work" && next === "answer") {
-      this.mode = mode === "workFollow" ? "follow" : "still";
-      if (mode === "workFollow") {
-        this.clear();
-        this.toEnd(true);
-      }
+    if (next === "idle") this.mode = this.mode === "follow" ? "follow" : "still";
+    else if (was === "idle" && this.mode === "still" && there) {
+      this.stick = this.space.get() === 0;
+      this.mode = this.stick ? "follow" : "watch";
     }
-    if (next === "idle") this.mode = "still";
     this.clearIfFits();
   }
   /** The turn is over and all its rows fit from the top: the space would only make a scrollbar, and goes without moving anything. */
@@ -316,32 +311,34 @@ export class Follow {
   }
 
   // What the user does: which way they mean to scroll, and whether it stops following.
-  intend(way: Way, strong = false) {
+  intend(way: Way) {
     const el = this.el;
     if (!el) return;
     this.stopJump();
     this.arriving = null;
     const more = way === "away" ? el.scrollTop > 0 : this.distance() > 0;
-    if (way === "away" && more && strong && this.stick) this.hold();
     this.intent = more ? { way, at: performance.now() } : null;
-    if (way === "away") {
-      if (more) this.unsnap();
-      else this.hooks.older();
-    }
+    if (way === "away") more ? this.unsnap() : this.hooks.older();
+  }
+  /** On their way up, for a moment after their last scroll: a nudge that stayed at the end is followed again after it. */
+  private leaving() {
+    return this.intent?.way === "away" && this.scrolling();
+  }
+  private scrolling() {
+    return this.intent !== null && performance.now() - this.intent.at <= INTENT_MS;
   }
   wheel = (event: WheelEvent) => {
     const el = this.el;
     if (!el || event.defaultPrevented || event.ctrlKey || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     if (event.deltaY < 0 && inner(event, el)) return;
-    this.intend(event.deltaY < 0 ? "away" : "toward", true);
+    this.intend(event.deltaY < 0 ? "away" : "toward");
   };
   key = (event: KeyboardEvent) => {
     const el = this.el;
     if (!el || event.defaultPrevented || event.repeat) return;
     const way = keyWay(event, el);
     if (!way || (way === "away" && inner(event, el))) return;
-    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-    this.intend(way, (event.key === "PageUp" || event.key === "ArrowUp") && plain);
+    this.intend(way);
   };
   /** A press on the scroller itself is its scrollbar: each scroll till it ends says which way (down only within a px of its height: not a follow's). */
   press = (event: PointerEvent) => {
@@ -379,14 +376,14 @@ export class Follow {
     this.top = el.scrollTop;
     this.seen = this.hooks.seen(this.top);
     const intent = this.intent;
-    if (intent && performance.now() - intent.at > INTENT_MS) this.intent = null;
+    if (!this.scrolling()) this.intent = null;
     else if (intent && (now > before ? "away" : now < before ? "toward" : null) === intent.way) {
       intent.at = performance.now();
       this.restore = null;
       if (now > before && el.scrollTop <= OLDER) this.hooks.older();
-      this.stick = now < before && now <= AT_END;
+      this.stick = now <= AT_END;
       this.byUser(now, before);
-      if (now <= AT_END) this.intent = null;
+      if (now <= AT_END && intent.way === "toward") this.intent = null;
     }
     if ((!intent || this.intent) && now < before) this.snap();
     // All of it fits and it's at the end: no space is needed.
@@ -394,10 +391,12 @@ export class Follow {
     this.collapseIfHidden();
     this.hooks.changed();
   }
-  /** The user scrolled from `before` to `now`: the turn's mode (any scroll up leaves following), and the space given up as far as they went. */
+  /** The user scrolled from `before` to `now`: the turn's mode (scrolling up past the end's reach leaves following), and the space given up as far as they went. */
   private byUser(now: number, before: number) {
-    if (now <= AT_END && now < before && this.space.get() <= AT_END) this.mode = "follow";
-    else if (now > before && this.mode !== "still") this.mode = this.phase === "work" && this.space.get() > AT_END ? "watch" : "still";
+    this.peeking = false;
+    const [space, behind] = [this.space.get(), now - this.space.get()];
+    if (now < before && behind <= AT_END) this.mode = now <= AT_END && space <= AT_END ? "follow" : "watch";
+    else if (now > before && behind > AT_END) this.mode = "still";
     this.stopPlacing();
     if (now === 0) return this.clear();
     if (now <= before) return;
@@ -440,13 +439,21 @@ export class Follow {
     if (this.snapping() && this.distance() <= 1) return this.hooks.changed();
     const now = this.distance();
     // Following stays at the end through any growth or resize (stick goes only by the user's own scrolling), or a clamp.
-    if (this.stick && (now > 0 || el.scrollTop < this.top) && this.intent?.way !== "away") this.toEnd(!viewChanged);
+    if (this.stick && (now > 0 || el.scrollTop < this.top) && !this.leaving()) this.toEnd(!viewChanged);
     // Moved by layout only: a scroll still on its way keeps the distance it started from.
     else if (el.scrollTop === this.top) this.last = now;
     this.hooks.changed();
   }
+  /** The rows changed: a view up from the end keeps the row at its top where it was, whatever came, went or folded over it. */
+  redrawn() {
+    if (!this.seen || this.restore || this.stick || this.arriving !== null || this.placing || this.scrolling() || this.last - this.space.get() <= AT_END) return;
+    this.restore = { distance: this.last, mode: this.mode, stick: false, ...this.seen };
+  }
   /** Still bringing back: once there, the row at the view's top is seen and the rest of `resized` runs. */
   private bringBack() {
+    // Its turn ended since, folding the row away: at the top of what holds it now.
+    const stands = this.hooks.stands(this.restore!);
+    if (stands !== undefined && stands !== this.restore!.row) this.restore = { ...this.restore!, row: stands, at: 0 };
     const there = toPlace(this.el!, this.restore!, AT_END, this.hooks.offset);
     this.last = this.distance();
     this.top = this.el!.scrollTop;
@@ -467,8 +474,6 @@ export class Follow {
     const grown = this.content === null ? 0 : content - this.content;
     this.content = content;
     if (this.reserve < 0) this.reserve = content + this.space.get();
-    // Judged before the growth is taken from it: the growth that uses the space up is the one that overflows.
-    const spaced = this.space.get() > AT_END;
     // Growth comes out of the space and shrinking gives it back up to what the send reserved (a fold, a stop, a sent
     // message's row taking its bubble's place before Virtua has measured it), so the view a send placed never moves.
     // Written now, not on the spacer's render, so a view the browser clamped as rows shrank goes back unpainted [D45].
@@ -477,22 +482,17 @@ export class Follow {
     spacer.setAttribute("height", String(this.space.get()));
     // Only a send's space holds the view as rows shrink (else Virtua's anchor does); scrolled up or let go, never followed.
     if (grown < 0 && !this.intent && this.reserve > 0 && el.scrollTop < this.top) el.scrollTop = this.top;
-    if (this.mode === "follow" || (this.mode === "workFollow" && this.phase === "work")) {
-      if (this.stick && this.intent?.way !== "away" && this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(slides);
+    if (this.peeking && grown < 0 && this.distance() - this.space.get() <= AT_END) [this.peeking, this.mode] = [false, "watch"];
+    if (this.mode === "follow") {
+      if (this.stick && !this.leaving() && this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(slides);
       return;
     }
-    if (this.mode !== "watch" || this.phase !== "work") return;
-    // The turn's end and the room under it, against the view's bottom (the spacer's DOM height is still the old one).
-    const end = el.querySelector("[data-end]");
-    const room = end ? end.getBoundingClientRect().bottom - spacer.getBoundingClientRect().bottom : 0;
-    const over = spaced ? spacer.getBoundingClientRect().top + room - el.getBoundingClientRect().bottom : el.scrollHeight - el.clientHeight;
-    if (!spaced && this.last > AT_END) return;
-    if (over <= 0 || this.settling) return;
-    // Still outgrowing the view once the burst has settled, with the space used up: the work is followed from here [D45].
+    if (this.mode !== "watch" || this.phase === "idle" || this.settling || this.space.get() > 0 || this.distance() <= 1) return;
+    // Still outgrowing the view once the burst has settled, with the space used up: the turn is followed from here [D45].
     this.settling = setTimeout(() => {
       this.settling = undefined;
-      if (this.mode !== "watch" || this.phase !== "work" || this.intent?.way === "away" || this.space.get() > 0 || this.distance() <= 1) return;
-      this.mode = "workFollow";
+      if (this.mode !== "watch" || this.phase === "idle" || this.leaving() || this.space.get() > 0 || this.distance() <= 1) return;
+      this.mode = "follow";
       this.clear();
       this.toEnd(true);
     }, SETTLE_MS);

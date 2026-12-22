@@ -163,6 +163,54 @@ impl Rows {
         }
     }
 
+    /// Reads `indices`, cloning those already in memory and reading unloaded saved rows in
+    /// offset-sorted contiguous batches (<= 16 MB each) without pinning them in memory.
+    pub fn batch(&self, indices: &[usize]) -> Vec<Value> {
+        let mut out: Vec<Option<Value>> = vec![None; indices.len()];
+        let mut disk: Vec<(usize, &Slot)> = vec![];
+        for (pos, &at) in indices.iter().enumerate() {
+            let s = &self.slots[at];
+            if let Some(row) = s.row.get() {
+                out[pos] = Some(row.as_ref().clone());
+            } else if s.at != MEMORY {
+                disk.push((pos, s));
+            }
+        }
+        if !disk.is_empty() {
+            let Some(file) = &self.file else {
+                self.broken.set(true);
+                return out.into_iter().map(Option::unwrap_or_default).collect();
+            };
+            disk.sort_by_key(|&(_, s)| s.at);
+            let mut i = 0;
+            while i < disk.len() {
+                let min_at = disk[i].1.at;
+                let mut max_end = min_at + u64::from(disk[i].1.len);
+                let mut j = i + 1;
+                while j < disk.len() {
+                    let end = disk[j].1.at + u64::from(disk[j].1.len);
+                    if end.saturating_sub(min_at) > 16 * 1024 * 1024 {
+                        break;
+                    }
+                    max_end = max_end.max(end);
+                    j += 1;
+                }
+                let mut buf = vec![0; (max_end - min_at) as usize];
+                if read_exact_at(file, &mut buf, min_at).is_err() {
+                    self.broken.set(true);
+                    break;
+                }
+                for &(pos, s) in &disk[i..j] {
+                    let off = (s.at - min_at) as usize;
+                    let bytes = &buf[off..off + s.len as usize];
+                    out[pos] = Some(self.decode(decode(bytes, s.crc)));
+                }
+                i = j;
+            }
+        }
+        out.into_iter().map(Option::unwrap_or_default).collect()
+    }
+
     /// Lets go of saved rows read so far: they're read again when used.
     pub fn unload(&mut self) {
         self.unload_before(self.slots.len());

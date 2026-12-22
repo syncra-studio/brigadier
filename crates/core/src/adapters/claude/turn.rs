@@ -131,9 +131,13 @@ pub fn user(text: &str, images: &[PathBuf], cid: Option<&str>) -> String {
 pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
     let mut content = json!(text);
     if !images.is_empty() {
-        let blocks = images.iter().filter_map(|p| {
-            let data = brigadier_frames::base64(&crate::images::fitted(p)?);
-            Some(json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}}))
+        // One it can't read goes as a note, as the send path tells of a file, so the reply says so.
+        let blocks = images.iter().map(|p| match crate::images::fitted(p) {
+            Some(bytes) => {
+                let data = brigadier_frames::base64(&bytes);
+                json!({"type": "image", "source": {"type": "base64", "media_type": crate::message::mime(p), "data": data}})
+            }
+            None => json!({"type": "text", "text": format!("[Image {} could not be read, so it was not sent: tell the user]", p.display())}),
         });
         content = std::iter::once(json!({"type": "text", "text": text}))
             .chain(blocks)
@@ -144,6 +148,19 @@ pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
         line["uuid"] = uuid_of(cid).into();
     }
     line
+}
+
+/// A background subagent still listed with work of its own [D67].
+pub fn awaiting(v: &Value) -> Event {
+    let tasks = v["tasks"].as_array().cloned().unwrap_or_default();
+    let listed = |id: &Value| tasks.iter().any(|t| t["task_id"] == *id);
+    let parents = tasks.iter().map(|t| &t["parent_task_id"]);
+    let mut awaiting: Vec<String> = (parents.filter(|p| listed(p)))
+        .filter_map(|p| p.as_str().map(String::from))
+        .collect();
+    awaiting.dedup();
+    let ids = tasks.iter().filter_map(|t| t["task_id"].as_str());
+    Event::Awaiting(ids.map(String::from).collect(), awaiting)
 }
 
 /// A status: its level, and its compaction started or refused [D31].

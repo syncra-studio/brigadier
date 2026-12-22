@@ -1,7 +1,11 @@
-/** The latest turn's: still (it grows into the space), watching the work, following the work, following. */
-export type Mode = "still" | "watch" | "workFollow" | "follow";
-/** `row`: the row at the view's top when left up from the end, and `at`, its top's place in the view. */
-export type Left = { distance: number; mode: Mode; stick: boolean; row?: string; at?: number };
+/** The latest turn: done, at work (thinking, tools, notes), or answering. */
+export type Phase = "idle" | "work" | "answer";
+/** The blank space (px) under the end, in its own store (onboarding/api's `store`) so only the spacer redraws. */
+export type Space = { get(): number; set(next: number): void; use(): number };
+/** The latest turn's: still, watching it grow into a send's space (followed once it outgrows that), following. */
+export type Mode = "still" | "watch" | "follow";
+/** `row`: the row at the view's top when left up from the end, `at`, its top's place in the view, and `n`, its number in the session. */
+export type Left = { distance: number; mode: Mode; stick: boolean; row?: string; at?: number; n?: number };
 
 /** This window's sessionStorage item: the browser process keeps it, so it outlives the page. */
 const KEPT = "thread-left";
@@ -19,7 +23,7 @@ export function store(item: string, value: unknown): void {
   }
 }
 
-function kept<T>(item: string): [string, T][] {
+export function kept<T>(item: string): [string, T][] {
   try {
     return Object.entries(JSON.parse(sessionStorage.getItem(item) ?? "{}") as Record<string, T>);
   } catch {
@@ -100,6 +104,34 @@ export function keepHeights(key: string, now: Heights | (() => Heights | undefin
   }, WRITE_MS);
 }
 
+const OPENED = "thread-opened";
+/** The groups and work folds the user's click opened (or shut, by its shut key), by session: kept in sessionStorage so a reload draws them as they were. */
+export const opened = new Map<string, ReadonlySet<string>>(
+  kept<string[]>(OPENED)
+    .filter(([id, keys]) => id !== "" && Array.isArray(keys) && keys.length > 0)
+    .map(([id, keys]) => [id, new Set(keys)]),
+);
+let opening: ReturnType<typeof setTimeout> | undefined;
+
+function storeOpened(): void {
+  store(
+    OPENED,
+    Object.fromEntries([...opened].filter(([id, keys]) => id !== "" && keys.size > 0).map(([id, keys]) => [id, [...keys]])),
+  );
+}
+
+/** Updates a session's opened keys in memory and debounces persistence; omits empty sets and demo threads without an id. */
+export function keepOpened(key: string | undefined, next: ReadonlySet<string>): void {
+  const id = key ?? "";
+  if (next.size > 0) opened.set(id, next);
+  else opened.delete(id);
+  if (!key) return;
+  opening ??= setTimeout(() => {
+    opening = undefined;
+    storeOpened();
+  }, WRITE_MS);
+}
+
 export function pruneLeft(live: ReadonlySet<string>): void {
   let dirtyL = false;
   for (const k of [...left.keys()]) if (!live.has(k)) { left.delete(k); dirtyL = true; }
@@ -107,4 +139,7 @@ export function pruneLeft(live: ReadonlySet<string>): void {
   let dirtyH = false;
   for (const k of [...heights.keys()]) if (!live.has(k)) { heights.delete(k); dirtyH = true; }
   if (dirtyH) store(SIZES, Object.fromEntries([...heights].map(([id, { by, estimate }]) => [id, { by: [...by], estimate }])));
+  let dirtyO = false;
+  for (const k of [...opened.keys()]) if (k !== "" && !live.has(k)) { opened.delete(k); dirtyO = true; }
+  if (dirtyO) storeOpened();
 }

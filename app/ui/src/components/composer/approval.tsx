@@ -12,6 +12,7 @@ import { ActionCard, ActionCardActions, ActionCardTitle, ActionFileList, ActionF
 import { plainText } from "./draft";
 import { ComposerField, type ComposerFieldHandle } from "./field";
 import { parseSecureForm, SecureFormCard } from "./secure-form";
+import type { CardEsc } from "./send-button";
 import { approvalWaiting } from "../../../../shared/cards-state";
 
 export type { ApprovalDecision, PendingApproval } from "../../../../shared/cards";
@@ -141,7 +142,7 @@ function Morph({ from, to, morphed }: { from: ReactNode; to: ReactNode; morphed:
  * is typing elsewhere, and Enter anywhere in it answers with its main button (D186); a held Enter counts once, so it can't answer the next card. With `onReason` a field beside the buttons takes
  * what the agent should do instead (D192). With words in it the card turns to refusing (D182): Deny and the session
  * grant make way, Allow becomes Send, which denies with the words and never allows. Esc clears the words and
- * brings the card back (D183); only with the field empty does it deny. A plan has no Deny: its words keep the agent planning (D400).
+ * brings the card back (D183); only with the field empty does it deny. A second Esc within two seconds stops the turn. A plan has no Deny: its words keep the agent planning (D400).
  * While an answer goes (`busy`) the buttons wait, and a refusal shows its `error` on the card.
  */
 export function ApprovalCard({
@@ -154,6 +155,7 @@ export function ApprovalCard({
   step,
   dismiss,
   session = "",
+  onEsc,
 }: {
   approval: PendingApproval;
   /** `reason`: what the user typed with a deny, trimmed; none when empty. */
@@ -168,6 +170,8 @@ export function ApprovalCard({
   dismiss?: () => void;
   /** Whose card it is: a held plan's reviewer chip opens that worker's tab from it. */
   session?: string;
+  /** Each Esc on the card, first: true when it was the second of two, which stops the turn. */
+  onEsc?: CardEsc;
 }) {
   const secureMeta = parseSecureForm(approval);
   const [typed, setTyped] = useState(reason);
@@ -182,7 +186,7 @@ export function ApprovalCard({
   const message = approval.action === "message";
   const field = useRef<ComposerFieldHandle>(null);
   const escape = () => {
-    if (busy) return;
+    if (busy || onEsc?.(!refusing)) return;
     if (refusing) field.current?.set([]);
     else if (!shown.noDeny) deny();
   };
@@ -198,7 +202,7 @@ export function ApprovalCard({
   useCardKeys(!busy && !waits && !secureMeta, { enter: primary, escape }, card);
 
   if (secureMeta) {
-    return <SecureFormCard approval={approval} meta={secureMeta} onAnswer={onAnswer} busy={busy} error={error} step={step} />;
+    return <SecureFormCard approval={approval} meta={secureMeta} onAnswer={onAnswer} busy={busy} error={error} step={step} onEsc={onEsc} />;
   }
 
   const grant = approval.grant ? grantTip(approval.grant) : null;
@@ -347,6 +351,7 @@ export function ApprovalSlot({
   session = "",
   dismiss,
   error,
+  onEsc,
 }: {
   approvals: readonly PendingApproval[];
   /** `reason`: what to do instead, typed with a deny. */
@@ -359,6 +364,7 @@ export function ApprovalSlot({
   dismiss?: (id: string) => (() => void) | undefined;
   /** Rust's refusal, kept with the answer. */
   error?: (id: string) => string | null;
+  onEsc?: CardEsc;
 }) {
   // The card shown, by id, so another going doesn't change it; where it was, for the one after it when it goes.
   const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
@@ -396,6 +402,7 @@ export function ApprovalSlot({
         dismiss={dismiss?.(id)}
         step={{ index: at, total: approvals.length, onStep: (index) => setShown({ id: approvals[index]?.id ?? null, index }) }}
         session={session}
+        onEsc={onEsc}
       />
     </div>
   );

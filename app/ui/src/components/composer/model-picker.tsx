@@ -44,6 +44,8 @@ export type PickerProps = {
   onSetUp?: (provider: string) => void;
   /** False before a session exists: another agent is then just a pick, with nothing to hand off. */
   asksSwitch?: boolean;
+  /** The chat's own agent: picking back to it cancels a pending agent pick without asking to switch. */
+  currentProvider?: string;
   /** False for a setting that takes no effort level or speed: no effort and no Fast. */
   efforts?: boolean;
   /** The effort menu stands beside the trigger (the composer's), so neither the menu nor its trigger shows it. */

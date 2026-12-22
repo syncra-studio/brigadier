@@ -38,6 +38,19 @@ pub(super) fn making(data: &Path, me: &str, id: &str) -> bool {
     workers::record(data, me, id).is_some() && !workers::over(data, me, id)
 }
 
+/// Whether the daemon lists `id`. One made a moment ago reaches a busy daemon's list only at its
+/// next pass, so it gets a few seconds.
+pub(super) fn listed(data: &Path, id: &str, rows: &dyn Fn() -> Vec<Value>) -> bool {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let listed = rows().iter().any(|r| r["id"] == id);
+        if listed || Instant::now() > until || brigadier_core::load(data, id).is_err() {
+            return listed;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn until(
     data: &Path,
     me: &str,

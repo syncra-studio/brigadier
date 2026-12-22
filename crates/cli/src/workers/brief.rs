@@ -1,15 +1,15 @@
 //! What a worker is told after its brief: how its work lands, its lead's brief and the fixed line
 //! [D3000, D3023]; and the lead's own brief, given with `start --brief` [archived-bench D72, D14].
 
-use brigadier_core::{self as core, standing::BRIEF};
+use brigadier_core::{self as core, Spec, standing::BRIEF};
 use serde_json::{Value, json};
-use std::fs;
 use std::path::Path;
+use std::{fs, io};
 
 /// A lead's start: the worker's task with the lead's brief for the whole after it, as the start
-/// reserves it, so a later brief never reaches it (a review's gets none). `--brief` keeps a new one
-/// first, for this start and the later ones; with no task it prints the one kept. With no brief yet
-/// the start goes, with one line asking for it: never a gate [D72, NH D42, D14].
+/// reserves it, so a later brief never reaches it (a review's gets none). `--brief` gives a new one,
+/// for this start and, once it went, the later ones; with no task it prints the one kept. With no
+/// brief yet the start goes, with one line asking for it: never a gate [D72, NH D42, D14].
 pub(super) fn lead(
     data: &Path,
     me: &str,
@@ -17,7 +17,7 @@ pub(super) fn lead(
     flags: &dyn Fn(&str) -> Option<String>,
     start: impl FnOnce(&str) -> Value,
 ) -> Value {
-    let review = flags("--reviewing").is_some();
+    let skip = flags("--reviewing").is_some() || flags("--retry").is_some();
     let Ok(spec) = core::load(data, me) else {
         return start(task);
     };
@@ -35,24 +35,22 @@ pub(super) fn lead(
             false => json!({"ok": false, "error": "--brief goes with the first worker's task."}),
         };
     }
-    if let Some(b) = given.filter(|b| !b.is_empty() && !review) {
+    let given = given.filter(|b| !b.is_empty() && !skip);
+    if let Some(b) = &given {
         let n = b.chars().count();
         if n > 2500 {
             return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 2,500: a line each.")});
         }
-        if let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes()) {
-            return json!({"ok": false, "error": format!("The brief wasn't kept: {e}")});
-        }
     }
-    let kept = fs::read_to_string(&file)
-        .ok()
+    let kept = (given.clone())
+        .or_else(|| fs::read_to_string(&file).ok())
         .filter(|b| !b.trim().is_empty());
     // Who works beside it now, so it keeps off their files from the start.
-    let task = match (!review).then(|| beside(data, me)).flatten() {
+    let task = match (!skip).then(|| beside(data, me)).flatten() {
         Some(them) => format!("{}\n\n{them}", task.trim_end()),
         None => task.to_string(),
     };
-    let mut reply = match kept.as_deref().filter(|_| !review) {
+    let mut reply = match kept.as_deref().filter(|_| !skip) {
         Some(b) => start(&format!(
             "{}\n\nYour lead's brief for the whole task, yours a part of it:\n{}",
             task.trim_end(),
@@ -61,10 +59,17 @@ pub(super) fn lead(
         None => start(&task),
     };
     if let Some(t) =
-        (reply["text"].as_str()).filter(|_| kept.is_none() && !review && reply["ok"] == true)
+        (reply["text"].as_str()).filter(|_| kept.is_none() && !skip && reply["ok"] == true)
     {
         reply["text"] =
             format!("{t} No brief yet: give it with --brief on your next start.").into();
+    }
+    // Only a start that went keeps its brief: a refused one changes nothing.
+    if let Some(b) = given.filter(|_| reply["ok"] == true)
+        && let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes())
+    {
+        let t = reply["text"].as_str().unwrap_or("");
+        reply["text"] = format!("{t} The brief wasn't kept for later starts: {e}").into();
     }
     reply
 }
@@ -177,4 +182,26 @@ pub(crate) fn edits(data: &Path, root: &str) -> Option<(String, String)> {
     core::load(data, root)
         .ok()
         .map(|s| (s.cwd.clone(), core::share::title(&s)))
+}
+
+/// Every message text 4.3 sends goes through here, so wave 3's message payload changes it in one
+/// place: a worker's brief, as its parent's (`send`), and a result into its parent (`core::send`).
+pub(super) fn say(data: &Path, id: &str, text: &str, cid: &str) -> io::Result<Value> {
+    crate::run(data, &["send", id, text, "--cid", cid].map(String::from))
+}
+
+/// The same for a result into its parent: under its own id, with the parent's idle guard in
+/// `call`, and its origin naming the worker and how it ended.
+pub(super) fn say_result(
+    spec: &Spec,
+    f: &core::fold::Fold,
+    child: core::Running,
+    call: core::Call,
+    id: &str,
+    origin: &str,
+    text: &str,
+) -> Value {
+    let msg = core::message::Message::plain(text);
+    let spec = &crate::routing::told(&core::data_of(spec), spec);
+    core::send(spec, f, child, call, id, origin, &msg, None, None)
 }

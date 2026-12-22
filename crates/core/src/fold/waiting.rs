@@ -5,6 +5,24 @@
 use super::{Fold, Turn};
 use serde_json::Value;
 
+/// A lead's whole last message when a wake leaves the user nothing to read: no reply, never shown.
+pub const NO_REPLY: &str = "NO_REPLY";
+
+/// What each message that wakes a lead ends with: when to reply, and when to end with the marker.
+pub const WAKE: &str = "If the user wrote nothing in this turn, reply only when something is ready for them, went wrong or needs their decision, or when your task or all workers of this step are done. Otherwise do what's needed and make your whole last message the one word NO_REPLY: they see no reply.";
+
+/// Nothing to read: the marker alone, however often said, or white space.
+pub fn no_words(text: &str) -> bool {
+    text.split_whitespace().all(|w| w == NO_REPLY)
+}
+
+impl Turn {
+    /// Its last message is only the marker, on a turn that isn't the user's: no news of its own.
+    pub fn silent(&self) -> bool {
+        !self.users && !self.reply.trim().is_empty() && no_words(&self.reply)
+    }
+}
+
 impl Fold {
     /// Its CLI started a turn. One while a turn is open joins it: the message its last turn left
     /// is that turn's, and a ⌘Enter split's next start is the same block [D75 T1, D73].
@@ -18,6 +36,9 @@ impl Fold {
         // The agent woke: what a held turn's subagent asked ends, as at any new turn.
         if self.turn.as_ref().is_some_and(|t| t.held) {
             self.close("withdrawn", Value::Null, ts);
+        }
+        if self.turn.is_none() {
+            self.promote();
         }
         if self.turn.is_none() {
             self.turn = Some(Turn {
@@ -67,9 +88,6 @@ impl Fold {
         // A compaction its CLI never ended by the turn's end didn't take: its CLI is idle now. So
         // with Brigadier's `/compact` turn that ended with none.
         self.unsettled();
-        if self.turn.as_ref().is_some_and(|t| t.origin == "compact") && self.cycle.asked.is_some() {
-            self.compaction_failed();
-        }
         self.close(outcome, by, ts);
     }
 
@@ -80,9 +98,14 @@ impl Fold {
     }
 
     /// The first message still waiting is the open turn now: its CLI starts it next.
+    /// Inbox rows never promote off a stopped or interrupted turn [D65 Q19, D75 T2].
     pub(super) fn promote(&mut self) {
-        if self.turn.is_none() && !self.waiting.is_empty() {
-            self.turn = Some(self.waiting.remove(0));
+        let ended = self.last.as_ref().and_then(|l| l["outcome"].as_str());
+        let halted = matches!(ended, Some("stopped" | "interrupted"));
+        if self.turn.is_none()
+            && let Some(at) = self.waiting.iter().position(|w| !(halted && w.inbox))
+        {
+            self.turn = Some(self.waiting.remove(at));
         }
     }
 
@@ -108,6 +131,7 @@ impl Fold {
                 parts: i["parts"].clone(),
                 ts: i["ts"].as_u64().unwrap_or(0),
                 mid: true,
+                users: i["origin"] == "user",
                 // Quiet as it was when written: a worker's ask its parent answers stays unseen [D119].
                 quiet: s("origin").starts_with("result:asks:")
                     || matches!(i["origin"].as_str(), Some("summary" | "compact"))
@@ -136,6 +160,7 @@ impl Fold {
         let w = self.waiting.remove(at);
         t.took |= w.took;
         t.quiet &= w.quiet;
+        t.users |= w.users;
         t.joined.push(cid.into());
         if w.origin == "user" {
             self.sent = w.ts;

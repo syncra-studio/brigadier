@@ -13,7 +13,7 @@ pub use setup::relevel;
 pub mod warm;
 pub(crate) use applied::CONFIRM_WAIT;
 pub use applied::applied;
-use setup::{idle, retuned};
+use setup::{idle, retuned, unheld};
 
 use crate::adapters::{Delivery, Retune};
 use crate::fold::Fold;
@@ -144,11 +144,24 @@ fn sent(
                 && f.turn.is_none()
                 && !command
                 && (cut || crate::rebirth::renews(spec, f))));
+    if origin != "compact" && crate::rebirth::compacting(f) {
+        return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
+    }
     let mut replace = None;
     let picked_fold;
     let f = if picking || reborn {
         match idle(spec, call, false) {
-            Ok((len, again)) if again.picked.is_some() || reborn => {
+            Ok((_, again)) if origin != "compact" && crate::rebirth::compacting(&again) => {
+                return json!({"ok": false, "result": "refused", "error": "busy: a turn is running"});
+            }
+            Ok((len, again))
+                if (picking && again.picked.is_some())
+                    || (reborn
+                        && (lost
+                            || cut
+                            || redo.is_some()
+                            || crate::rebirth::renews(spec, &again))) =>
+            {
                 replace = Some(len);
                 picked_fold = again;
                 &picked_fold
@@ -313,8 +326,7 @@ fn sent(
     if let Some(change) = change {
         base["switch"] = change;
     }
-    // The first snapshot can take 20 s on Windows: it runs while the launch is built, and every
-    // way out of here waits for it, so no agent gets the message before it is taken.
+    // First snapshot runs beside launch so no agent sees the message before it's taken.
     let mut snap = Snap(f.turn.is_none().then(|| {
         let (spec, f, cid) = (spec.clone(), f.clone(), cid.to_string());
         thread::spawn(move || crate::rewind::before(&spec, &f, &cid))
@@ -465,20 +477,15 @@ fn sent(
     if picking && reply["error"] == "changed" {
         reply["message"] = "The chat changed while switching. Try again.".into();
     }
-    // "sent", as an input's: its caller waits for the agent's reply once it holds no lock, so a
-    // Stop never waits behind a slow start [D66].
+    // "sent", as an input's: caller waits outside locks so Stop never waits on a slow start [D66].
     delivered(reply)
 }
-
-/// A turn's first snapshot, taken beside the launch.
 struct Snap(Option<thread::JoinHandle<()>>);
-
 impl Snap {
     fn join(&mut self) {
         self.0.take().map(|h| h.join());
     }
 }
-
 impl Drop for Snap {
     fn drop(&mut self) {
         self.join();
@@ -489,12 +496,4 @@ impl Drop for Snap {
 /// what a later call answers proves nothing of it [D54].
 pub(crate) fn unanswered(e: std::io::Error) -> Value {
     json!({"ok": false, "error": e.to_string(), "answered": false})
-}
-
-/// A given setup without its marks: being held or a lead's level changes no model, effort or level
-/// by itself, so it never retunes.
-fn unheld(given: &Value) -> Value {
-    let mut given = given.clone();
-    (given.as_object_mut()).map(|o| (o.remove("held"), o.remove("lead")));
-    given
 }

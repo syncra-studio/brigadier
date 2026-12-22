@@ -33,7 +33,10 @@ pub fn left_up(data: &Path, rows: &BTreeMap<String, Value>) {
     static LOOKED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     for (id, row) in rows {
         let first = LOOKED.lock().unwrap().insert(id.clone());
-        if first && matches!(row["mark"].as_str(), Some("needs" | "working")) {
+        // A worker's card its lead answers doesn't mark it.
+        let up = matches!(row["mark"].as_str(), Some("needs" | "working"))
+            || row["worker"]["asks"] == true;
+        if first && up {
             let (data, id) = (data.to_path_buf(), id.clone());
             thread::spawn(move || withdraw(&data, &id));
         }
@@ -45,7 +48,7 @@ fn withdraw(data: &Path, id: &str) {
         return;
     };
     let asked = (f.turn.as_ref().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
-    let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c);
+    let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c) || crate::sim::live(c);
     let left: Vec<_> = asked.filter(|(c, r)| outlives(r) && !ours(c)).collect();
     // Its host may have gone meanwhile: it writes what's withdrawn.
     let host = || core::load(data, id).and_then(|spec| owner::ensure(data, &spec));

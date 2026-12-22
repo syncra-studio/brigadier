@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { threadSource, useThreadId } from "../daemon";
 import type { Item, Turn } from "../thread/item";
 import type { Worker } from "./chip";
-import { subagentOf } from "../../../shared/workers";
+import { subagentItems, subagentOf } from "../../../shared/workers";
 import { Opens } from "./live";
 import { BatchRow } from "./sentence";
 import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
@@ -19,24 +19,13 @@ type Agent = Extract<Item, { kind: "childAgent" }>;
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name. */
 export const asSubagent: (item: Agent) => Worker = subagentOf;
 
-const NONE: readonly Item[] = [];
-
-const NO_AGENTS: Agent[] = [];
-
-/**
- * The open thread's shown subagent rows (not a moved one's old row), when it's `owner`'s.
- * shortcut: only the rows the view holds (the newest 2000 and any paged in); have Rust send the session's list if older ones must count.
- */
+/** The open thread's shown subagent rows (not a moved one's old row), when it's `owner`'s: all of them, held rows or not. */
 export function useAgents(owner: string): Agent[] {
-  const last = useRef<Agent[]>(NO_AGENTS);
-  return useSyncExternalStore(threadSource.subscribe, () => {
+  const items = useSyncExternalStore(threadSource.subscribe, () => {
     const session = threadSource.get();
-    const items = session?.id === owner ? session.items : NONE;
-    const next = items.filter((item): item is Agent => item.kind === "childAgent" && !item.hidden);
-    if (next.length === 0) return (last.current = NO_AGENTS);
-    if (next.length === last.current.length && next.every((item, at) => item === last.current[at])) return last.current;
-    return (last.current = next);
+    return session?.id === owner ? (session.subagents ?? session.items) : undefined;
   });
+  return useMemo(() => subagentItems(items), [items]);
 }
 
 /** A batch's row in the thread: "Find the parser and Count lines started working", each opening in the Agents tab [D81, D103]. */

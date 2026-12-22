@@ -97,10 +97,15 @@ fn due(data: &Path, pid: &str, wid: Option<&str>) -> Vec<(std::path::PathBuf, Re
     let mut due = all(data, pid);
     due.retain(|(_, r)| r.state == "quiet" && wid.is_none_or(|w| r.wid == w));
     if due.iter().any(|(_, r)| !r.going.is_empty()) {
-        let f = core::fold(&core::session_dir(data, pid), true).map(|f| f.fold);
-        let cids = f.map(|f| f.cids).unwrap_or_default();
+        let f = core::fold(&core::session_dir(data, pid), true)
+            .map(|f| f.fold)
+            .unwrap_or_default();
         due.retain_mut(|(path, r)| {
-            let took = cids.contains_key(&r.going);
+            let unread = f
+                .replies
+                .get(&r.going)
+                .is_some_and(|x| x["error"].is_string() && x["how"].is_null());
+            let took = f.cids.contains_key(&r.going) && !unread;
             if took {
                 r.state = "taken".into();
                 let _ = write_json(path, r);

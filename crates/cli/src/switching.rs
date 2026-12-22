@@ -12,6 +12,7 @@ use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
 use brigadier_core::{self as core, Spec, fold};
 use brigadier_frames::log;
+pub(crate) use pick::label;
 use pick::{pick_account, pick_agent};
 use serde_json::{Value, json};
 use std::fs::File;
@@ -44,20 +45,6 @@ pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     save(data, &v)?;
     Ok(json!({"ok": true, "agents": v["agents"], "accounts": v["move_accounts"]}))
-}
-
-/// "Work (Claude Code)", "this computer's login (Claude Code)", or just the agent for one that
-/// keeps one login.
-pub(crate) fn label(data: &Path, v: &Value, a: &dyn Adapter, id: &str) -> String {
-    if a.accounts().is_none() {
-        return a.label().into();
-    }
-    let name = crate::accounts::named(data, v, a.name(), id);
-    let name = name.unwrap_or_else(|| match id.is_empty() {
-        true => "this computer's login".into(),
-        false => "another account".into(),
-    });
-    format!("{name} ({})", a.label())
 }
 
 /// `switch <session> [--account A] [--auto] [--agent B] [--retry]`; with `--look` it moves nothing
@@ -106,7 +93,14 @@ pub fn switch_session(
     let failed = match &r {
         Ok(v) if v["ok"] == true => None,
         _ if retry && retryable(&r) => None,
-        Ok(v) if matches!(v["error"].as_str(), Some("off" | "not_limited" | "held")) => None,
+        Ok(v)
+            if matches!(
+                v["error"].as_str(),
+                Some("off" | "not_limited" | "held" | "stopped while starting")
+            ) =>
+        {
+            None
+        }
         Ok(v) if v["error"] == "review" => None, // a reviewer's limit is its end [D3026]
         // Set to wait: the limit's row says when it carries on [D182].
         Ok(v) if v["error"] == "no_target" && v["wait"] == true => None,
@@ -197,14 +191,7 @@ fn attempt(
         let mut v = load(data);
         // Skipped until its CLI, or its usage read, said it resets [D74].
         if why == "limited" && !left && !resuming {
-            let model = (f.models.get(b).cloned())
-                .or(spec.model.clone())
-                .unwrap_or_default();
-            let until = (f.resets)
-                .or_else(|| crate::usage::frees(data, b, &cur, &model, log::now_ms()))
-                .unwrap_or(log::now_ms() + SKIP_MS);
-            v["limited"][format!("{b}/{cur}")] = until.into();
-            v["limited_at"][format!("{b}/{cur}")] = log::now_ms().into();
+            pick::mark(data, &mut v, &spec, &f, b, &cur);
             save(data, &v)?;
         }
         v
@@ -222,7 +209,11 @@ fn attempt(
     let link = crate::workers::link(data, id);
     // A reviewer's limit is its end so the next eligible independent reviewer runs; an author
     // fixing review findings moves on within its job [D3026].
-    if to.is_none() && pick.is_none() && link.as_ref().is_some_and(|l| !crate::workers::moves(l)) {
+    if why != "unresumable"
+        && to.is_none()
+        && pick.is_none()
+        && link.as_ref().is_some_and(|l| !crate::workers::moves(l))
+    {
         return Ok(
             json!({"ok": false, "error": "review", "message": "A review's turn ends at its limit."}),
         );
@@ -230,6 +221,8 @@ fn attempt(
     let worker = link.is_some();
     if to.is_some() {
         target = to;
+    } else if why == "unresumable" && pick.is_none() {
+        target = Some((a, cur.clone(), None, None));
     } else if worker && pick.is_none() && auto {
         // A worker moves within its own job respecting "At a usage limit"; out of allowed options,
         // it holds for the user's call [D2037, D2041, D2028].
@@ -244,6 +237,10 @@ fn attempt(
         match crate::routing::next(data, id, &spec, &f, &skip, left)? {
             Ok((t, r)) => (target, ran, kind) = (Some(t), r, "job"),
             Err(hold) => {
+                // No reset said: its usage is asked first, and one it notes is a new look.
+                if hold.as_ref().is_some_and(|h| h["resets"].is_null()) {
+                    crate::accounts::reset::ask(data, id)?;
+                }
                 // Asked under the fence, so a message sent meanwhile is never held behind it.
                 let _fence = match fenced(data, &spec, id, &ping)? {
                     Ok(fence) => fence,
@@ -278,8 +275,6 @@ fn attempt(
                 Value::Null,
             );
         }
-    } else if why == "unresumable" {
-        target = Some((a, cur.clone(), None, None));
     } else if !auto {
         return Ok(
             json!({"ok": false, "error": "pick", "message": "Pick an account to switch to."}),
@@ -342,7 +337,17 @@ fn attempt(
         );
     };
     let to_label = label(data, &v, to, &account);
-    let name = (model.as_deref()).and_then(|m| crate::routing::name_of(data, id, to.name(), m));
+    let shown = model
+        .as_deref()
+        .or_else(|| f.models.get(to.name()).map(String::as_str))
+        .or_else(|| {
+            (to.name() == spec.backend)
+                .then_some(spec.model.as_deref())
+                .flatten()
+        });
+    let name = shown.and_then(|m| {
+        crate::routing::name_of(data, id, to.name(), m).or_else(|| Some(m.to_string()))
+    });
     // "Opus 5.5 had no account with room, so the next in Write code ran: Codex · GPT-6.1-Sol · High".
     // Only a move this switch made: a user's account pick keeps the start's note in the receipt.
     let moved = ran["note"]
@@ -407,13 +412,6 @@ fn attempt(
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
     };
-    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
-    // Marked only once the fence found the log as read: a stale switch launches nothing.
-    if let Some(l) = fix {
-        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
-        crate::workers::handing(data, id, fix)?;
-    }
-    drop(queue);
     // Whoever picked it, never onto an account Remove is taking or took away, read under the
     // fence that Remove waits out [C40].
     let kept = accounts_of(&load(data), to.name())
@@ -424,6 +422,13 @@ fn attempt(
             json!({"ok": false, "error": "removing", "message": "This account is being removed."}),
         );
     }
+    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
+    // Marked only once the fence found the log as read: a stale switch launches nothing.
+    if let Some(l) = fix {
+        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
+        crate::workers::handing(data, id, fix)?;
+    }
+    drop(queue);
     // Its limited turn's end, as a send's `before` takes it: this launch is no send, and the
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
@@ -474,7 +479,9 @@ pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 /// setting or account change asks again about a session still at its limit [D51].
 pub fn switch_settings(data: &Path) -> Value {
     let mut v = load(data);
-    (v["limited"], v["limited_at"]) = (Value::Null, Value::Null);
+    for k in ["limited", "limited_at", "limited_models"] {
+        v[k] = Value::Null;
+    }
     v["routing"] = crate::routing::stamp(data).into();
     v
 }

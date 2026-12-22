@@ -16,8 +16,8 @@ fn steer(r: &Value) -> bool {
 }
 
 /// A row above the turn's work that opens it: its message and the lines about the model or limit
-/// it runs on. A worker's result is the first step of its wake turn's work [D151], never above it.
-pub(super) fn opening(r: &Value) -> bool {
+/// it runs on.
+fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
         "line" => matches!(
@@ -28,6 +28,11 @@ pub(super) fn opening(r: &Value) -> bool {
         "notice" => r["reason"] == "untrusted",
         _ => false,
     }
+}
+
+/// A row a turn's work goes under. A worker's line never is: it is work, under the header.
+pub(super) fn above(r: &Value) -> bool {
+    r["hidden"] == true || opening(r)
 }
 
 /// A request the user answers, still waiting.
@@ -139,24 +144,42 @@ impl Thread {
         let quiet = self.quieten(o, &rows);
         let items = &self.items;
         let start = (rows.iter())
-            .position(|&at| items[at]["hidden"] != true && !opening(&items[at]))
+            .position(|&at| !above(&items[at]))
             .unwrap_or(rows.len());
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];
         let vis: Vec<bool> = (0..body.len()).map(|i| row(i)["hidden"] != true).collect();
-        let cuts: Vec<usize> = (0..body.len())
-            .filter(|&i| vis[i] && steer(row(i)))
-            .collect();
-        let tail = cuts.last().map_or(0, |&c| c + 1);
+        let (mut first_cut, mut tail, mut wants_answer) = (None, 0, false);
+        let mut answer = vec![false; body.len()];
+        for i in 0..body.len() {
+            if !vis[i] {
+                continue;
+            }
+            let r = row(i);
+            if steer(r) {
+                first_cut.get_or_insert(i);
+                tail = i + 1;
+                wants_answer = true;
+            } else if wants_answer && kind(r) == "message" && r["role"] == "assistant" {
+                answer[i] = true;
+                wants_answer = false;
+            }
+        }
         let last = (end.and(o.answer).map(|n| n as usize - 1))
             .and_then(|at| (tail..body.len()).find(|&i| body[i] == at && vis[i]));
         let pinned = o.kept_till(u64::MAX);
+        // Under the user's words taken mid-turn, a worker line is out of sight of its header:
+        // it folds with the rest; running subagents and "still running" stay shown.
+        let strays = |i: usize| {
+            first_cut.is_some_and(|c| i > c) && matches!(kind(row(i)), "team" | "team_step")
+        };
         let mut kept = vec![false; body.len()];
         let mut next = None;
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
             kept[i] = always_kept(row(i))
-                || pinned.contains(&(body[i] as u64 + 1))
+                || (!strays(i) && pinned.binary_search(&(body[i] as u64 + 1)).is_ok())
                 || Some(i) == last
+                || answer[i]
                 || retained(row(i), next.map(row));
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
                 next = Some(i);
@@ -165,18 +188,20 @@ impl Thread {
         let n = |i: usize| body[i] as u64 + 1;
         let shown = |i: &usize| kept[*i] && vis[*i];
         let kept_ns: Vec<u64> = (0..body.len()).filter(shown).map(n).collect();
-        // Its live "Working for" sits under its opening rows, at its first step or thought.
         let work = |i: usize| {
             let r = row(i);
             vis[i] && !kept[i] && (kind(r) != "message" && real(r) || r["commentary"] == true)
         };
         let live = end.is_none() && !quiet;
-        let first = (0..body.len())
-            .find(|&i| work(i) || vis[i] && matches!(kind(row(i)), "reasoning" | "group"))
-            .filter(|_| live);
+        // Its header sits over its first row, whatever that is, or where that will be, so none
+        // comes late or moves.
+        let first = body.first().map_or(items.len(), |&at| at) as u64 + 1;
         let fields = [
             ("kept", Some(json!(kept_ns))),
-            ("workStart", end.is_none().then(|| json!(first.map(n)))),
+            (
+                "workStart",
+                end.is_none().then(|| json!(live.then_some(first))),
+            ),
             (
                 "liveFoldable",
                 end.is_none()
@@ -196,8 +221,11 @@ impl Thread {
         let settled = end.filter(|_| o.input && !quiet && !o.internal);
         if let Some((status, ended)) = settled {
             let free: Vec<usize> = (0..body.len()).filter(|&i| vis[i] && !kept[i]).collect();
-            if free.iter().any(|&i| real(row(i))) {
-                let (a, b) = (free[0], free[free.len() - 1]);
+            let drawn = |i: usize| vis[i] && !matches!(kind(row(i)), "reasoning" | "group");
+            if (0..body.len()).any(drawn) {
+                // The header it showed live stays, over an empty span when nothing folds.
+                let works = free.iter().any(|&i| real(row(i)));
+                let b = free.last().filter(|_| works).map_or(first - 1, |&i| n(i));
                 let wait = waited(&o.waits, began, ended);
                 let denied = (0..body.len())
                     .filter(|&i| kind(row(i)) == "approval" && row(i)["decision"] == "denied")
@@ -209,9 +237,9 @@ impl Thread {
                     _ => "work",
                 };
                 let mut fold = json!({"id": format!("work:{}", o.id), "kind": fold_kind,
-                    "folded": [n(a), n(b)],
+                    "folded": [first, b],
                     "ms": (ended.saturating_sub(began)).saturating_sub(wait + waited(&o.idle, began, ended)),
-                    "kept": (a..=b).filter(shown).map(n).collect::<Vec<_>>()});
+                    "kept": kept_ns.iter().filter(|&&k| k <= b).collect::<Vec<_>>()});
                 if wait > 0 {
                     fold["waitedMs"] = wait.into();
                 }
@@ -224,15 +252,21 @@ impl Thread {
                 folds.push(fold);
             }
         }
-        // "Stopped after" says how long it ran: its stop's line says it no more.
-        let stop_line = (folds.last())
-            .filter(|f| f["kind"] == "stopped")
-            .and_then(|_| {
-                (0..body.len())
-                    .rev()
-                    .find(|&i| vis[i] && kind(row(i)) == "line" && row(i)["ms"].is_u64())
-            })
+        // "Stopped after" says how long it ran: its stop's line says it no more; with no fold, leave out waited time.
+        let stop_line = (0..body.len())
+            .rev()
+            .find(|&i| vis[i] && kind(row(i)) == "line" && row(i)["ms"].is_u64())
             .map(|i| body[i]);
+        let stop_ms = match (folds.last().filter(|f| f["kind"] == "stopped"), settled) {
+            (Some(_), _) => Some(Value::Null),
+            (None, Some(("cancelled", ended))) if o.waited > 0 => Some(
+                ended
+                    .saturating_sub(o.started)
+                    .saturating_sub(o.waited)
+                    .into(),
+            ),
+            _ => None,
+        };
         let turn = &mut self.turns[o.at];
         let mut changed = false;
         for (k, v) in fields {
@@ -249,8 +283,8 @@ impl Thread {
             self.items[at]["final"] = want.into();
             self.changed_items.insert(at);
         }
-        if let Some(at) = stop_line {
-            self.items[at]["ms"] = Value::Null;
+        if let (Some(at), Some(ms)) = (stop_line, stop_ms) {
+            self.items[at]["ms"] = ms;
             self.changed_items.insert(at);
         }
         let (Some(head), Some(tail), Some((_, ended))) = (folds.first(), folds.last(), settled)
@@ -308,8 +342,10 @@ impl Thread {
                 .filter(|&at| at >= o.quiet_at)
                 .filter(|at| self.items[*at]["hidden"] != true || o.quiet_hidden.contains(at))
                 .collect();
-            if !o.internal && span.iter().any(|&at| trigger(&self.items[at])) {
+            if !o.internal && o.quiet && span.iter().any(|&at| trigger(&self.items[at])) {
                 o.quiet = false;
+                // Showing a previously quiet turn settles any held block so only one block is live.
+                self.settle_held_all();
             }
             let mut moved = false;
             for &at in &span {

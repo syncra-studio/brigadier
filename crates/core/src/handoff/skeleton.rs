@@ -10,13 +10,13 @@ mod live;
 use self::blocks::{TurnBlock, blocks, clip, words};
 use self::live::live;
 pub(super) use self::live::todo;
-use super::text::head;
+use super::text::{head, head_lines, tail_lines, upto};
 use super::{Past, note, records};
 use crate::{Spec, fold::Fold};
 
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
-const LEAN: Caps = [10_000, 54_000, 18_000, 6_000];
+const LEAN: Caps = [12_000, 28_000, 18_000, 12_000];
 /// A post-compaction recovery's, and its most in tokens (about 18 KB).
 const RECOVERY_CAPS: Caps = [6_000, 4_000, 8_000, 8_000];
 const RECOVERY: usize = 6_000;
@@ -47,18 +47,23 @@ fn user_range(id: &str, p: &Past) -> String {
 
 /// A short user message that reads as a standing rule, correction or decision.
 fn ruling(text: &str) -> bool {
-    let t = text.to_lowercase().replace('\u{2019}', "'");
+    if text.len() > 1_000 {
+        return false;
+    }
+    let t = text.trim_start().to_lowercase().replace('\u{2019}', "'");
+    if t.starts_with("no,") || t.starts_with("no.") || t.starts_with("update:") {
+        return true;
+    }
     let words: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric() && c != '\''))
         .filter(|w| !w.is_empty())
         .collect();
-    let rule = [
-        "always", "never", "don't", "dont", "must", "stop", "instead", "only",
-    ];
-    text.len() <= 1_000
-        && (words.iter().any(|w| rule.contains(w))
-            || words
-                .windows(2)
-                .any(|w| w == ["do", "not"] || w == ["make", "sure"]))
+    let single = "always never nevermind don't dont must stop instead only correction actually renamed override ignore forget anymore";
+    let pair = "do not|make sure|no longer|scratch that|from now|from today|going forward|changed to|switched to|updated to|is now|are now|at most";
+    words.iter().any(|w| single.split(' ').any(|s| s == *w))
+        || words.windows(2).any(|w| {
+            pair.split('|')
+                .any(|p| p.split_once(' ') == Some((w[0], w[1])))
+        })
 }
 
 /// Section 1, Tier 1: append-only and prefix-stable, no time relative to now. The worker brief,
@@ -67,26 +72,11 @@ fn ruling(text: &str) -> bool {
 /// where the cap cut the rest.
 fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let id = spec.id.as_str();
-    let mut lines = vec![];
-    if let Some(b) = note::brief(spec) {
-        let b = head(&b, (cap / 2).max(512));
-        lines.push(format!("Your brief from your lead, verbatim:\n{b}\n"));
-    }
     let mut users = p.entries.iter().filter(|e| e.from == "user");
-    if let Some(e) = users.next() {
-        let goal = clip(id, e, &words(&spec.dir, e), (cap / 4).clamp(512, 4_000));
-        lines.push(format!("- [{id}#{} goal] {goal}\n", e.at));
-    }
-    for l in crate::keeps::list(&spec.dir) {
-        let t = match l.ts {
-            0 => String::new(),
-            ts => format!(" {}", records::when(ts)),
-        };
-        lines.push(format!("- [kept{t}] {}\n", l.text.trim()));
-    }
+    let first = users.next();
     let mut pinned: Vec<_> = (users.filter(|e| ruling(&e.text)))
         .map(|e| {
-            let said = clip(id, e, &words(&spec.dir, e), 600).replace('\n', " ");
+            let said = clip(id, e, &words(&spec.dir, e), 1_000).replace('\n', " ");
             (
                 records::key(&e.at),
                 format!("- [{id}#{} user] {said}\n", e.at),
@@ -111,16 +101,87 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     }
     pinned.sort_by_key(|(ord, _)| *ord);
     let pinned: Vec<String> = pinned.into_iter().map(|(_, l)| l).collect();
+    // The rulings and card answers keep their own room: kept lines never crowd them out, and on
+    // overflow the newest rules and answers are kept rather than older ones.
+    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 2);
+    let base = cap.saturating_sub(room);
+    let kept: Vec<String> = crate::keeps::list(&spec.dir)
+        .into_iter()
+        .map(|l| {
+            let t = match l.ts {
+                0 => String::new(),
+                ts => format!(" {}", records::when(ts)),
+            };
+            format!("- [kept{t}] {}\n", l.text.trim())
+        })
+        .collect();
+    let kept_room = kept.iter().map(String::len).sum::<usize>().min(base / 4);
+    let mut lines = vec![];
+    let mut used = 0;
+    if let Some(b) = note::brief(spec) {
+        let heading = "Your brief from your lead, verbatim:\n";
+        let max = match first.is_some() {
+            true => base / 2,
+            false => base.saturating_sub(kept_room),
+        };
+        let body = upto(&b, max.saturating_sub(heading.len() + 1));
+        let line = format!("{heading}{body}\n");
+        used += line.len();
+        lines.push(line);
+    }
+    if let Some(e) = first {
+        let prefix = format!("- [{id}#{} goal] ", e.at);
+        let files = if e.sent.is_empty() {
+            String::new()
+        } else {
+            format!(" [files: {}]", e.sent.join(", "))
+        };
+        let max = base
+            .saturating_sub(used + kept_room)
+            .min((cap / 4).clamp(512, 4_000));
+        let body_max = max.saturating_sub(prefix.len() + files.len() + 1);
+        let goal = clip(id, e, &words(&spec.dir, e), body_max);
+        let line = format!("{prefix}{goal}{files}\n");
+        let line = match line.len() <= max {
+            true => line,
+            false => format!("{}\n", upto(line.trim_end(), max.saturating_sub(1))),
+        };
+        lines.push(line);
+    }
+    lines.extend(kept);
     let mut out =
         String::from("\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n");
     if lines.is_empty() && pinned.is_empty() {
         out += "(all user messages are in Sections 2–3 below)\n";
     }
-    // The rulings and card answers keep their own room: kept lines never crowd them out.
-    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 3);
-    let left = put(&mut out, &lines, cap - room, id, p);
-    put(&mut out, &pinned, left + room, id, p);
+    let left = put(&mut out, &lines, base, id, p);
+    put_newest(&mut out, &pinned, left + room, id, p);
     out
+}
+
+/// `lines` into `out`, keeping the newest within `left` characters (in chronological order) when
+/// they overflow so recent corrections and card answers are never dropped.
+fn put_newest(out: &mut String, lines: &[String], left: usize, id: &str, p: &Past) {
+    let mut kept = vec![];
+    let mut rem = left;
+    for l in lines.iter().rev() {
+        if l.len() > rem {
+            break;
+        }
+        rem -= l.len();
+        kept.push(l.as_str());
+    }
+    kept.reverse();
+    let dropped = lines.len() - kept.len();
+    if dropped > 0 {
+        *out += &format!(
+            "({dropped} older pinned lines omitted: `{}` reads every user word)\n",
+            user_range(id, p)
+        );
+    }
+    for l in kept {
+        *out += l;
+    }
 }
 
 /// `lines` into `out`, oldest first, within `left` characters, a clear marker where it cut the
@@ -172,6 +233,8 @@ fn fact_bank(spilled: &[TurnBlock], skip: Option<usize>, cap: usize, range: &str
 pub(super) struct Context<'a> {
     pub why: &'a str,
     pub from: &'a str,
+    pub to: &'a str,
+    pub model: Option<&'a str>,
     pub last: &'a serde_json::Value,
     pub pending: &'a str,
     pub ahead: bool,
@@ -215,7 +278,15 @@ fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String) {
     }
     let text: String = all[cut_idx..].iter().map(|b| b.text.as_str()).collect();
     let clipped = if text.len() > cap {
-        crate::handoff::tail(&text, cap).to_string()
+        let marker = "\n...[earlier steps in this turn omitted]...\n";
+        let top = head_lines(&text, (cap / 3).min(2_000));
+        if !top.is_empty() && top.len() + marker.len() + 64 < cap {
+            let rest = cap.saturating_sub(top.len() + marker.len());
+            let end = tail_lines(&text[top.len()..], rest);
+            format!("{top}{marker}{end}")
+        } else {
+            tail_lines(&text, cap).to_string()
+        }
     } else {
         text
     };
@@ -250,10 +321,27 @@ fn render(
             spec.cwd
         );
     }
-    let (spilled, recent) = split_history(all, hist_cap);
+    let (mut spilled, mut recent) = split_history(all, hist_cap);
+    // Keep the user's last turn verbatim in Section 3 even when worker/session turns pushed it out.
+    let pin = (hist_cap >= 1_024)
+        .then(|| all.iter().rposition(|b| b.user))
+        .flatten()
+        .filter(|&u| u < spilled.len());
+    let mut pinned = String::new();
+    if let Some(u) = pin {
+        let turn = ends(&all[u].text, hist_cap / 2);
+        let (sp, rest) = split_history(all, hist_cap.saturating_sub(turn.len()));
+        (spilled, recent) = (sp, rest);
+        pinned = format!("(The user's last turn and your replies in it:)\n{turn}\n");
+        if spilled.len() > u + 1 {
+            let (a, b) = (all[u + 1].turn, all[spilled.len() - 1].turn);
+            pinned += &format!("(Turns {a}–{b} since are in the Fact Bank above.)\n");
+        }
+        pinned += "\n(The newest turns:)\n";
+    }
     let range = range(id, p);
     out += &rules(spec, p, rules_cap);
-    out += &fact_bank(spilled, None, bank_cap, &range);
+    out += &fact_bank(spilled, pin, bank_cap, &range);
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
@@ -261,6 +349,7 @@ fn render(
             b.turn
         );
     }
+    out += &pinned;
     out += &recent;
     out += &live(spec, f, p, ctx, live_cap);
     if !ctx.pending.is_empty() && !ctx.ahead {
@@ -337,14 +426,13 @@ fn lens(out: &str) -> Caps {
     })
 }
 
-/// `text` within about `max` bytes: its start and end around a marker where it cut.
+/// `text` within about `max` bytes: its start and end on clean line/word boundaries.
 fn ends(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.into();
     }
-    let end = crate::handoff::tail(text, max / 2);
-    let start = head(text, max / 2);
-    let start = start.trim_end_matches('…');
+    let start = head_lines(text, max / 2).trim_end();
+    let end = tail_lines(text, max / 2);
     format!("{start}\n...[middle cut; `brigadier read` has it whole]...\n{end}")
 }
 
@@ -356,15 +444,17 @@ fn ends(text: &str, max: usize) -> String {
 /// conversation back up to its next compaction.
 pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let id = spec.id.as_str();
+    let b = crate::rebirth::backend(spec, f);
     let ctx = Context {
         why: "",
         from: "",
+        to: b,
+        model: None,
         last: &serde_json::Value::Null,
         pending: "",
         ahead: false,
         was: None,
     };
-    let b = crate::rebirth::backend(spec, f);
     let room = super::room::room(spec, f, b, None, "") / 2;
     let all = blocks(spec, p);
     let n = all.len().saturating_sub(2);

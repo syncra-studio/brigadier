@@ -119,7 +119,8 @@ export function fenceWalk(): (line: string) => string | null {
 /**
  * A reply's shape, repaired where agents slip, so the prompt needn't spell it out [D525, D529, D530]: a shell
  * block's `$ ` prompts go, only the first warning stays a callout, a `#` or `##` heading reads as `###`, and a
- * line that starts in bold reads plain.
+ * line that starts in bold reads plain. A link to a file whose path has a space, left bare, isn't one to Markdown
+ * and showed as written: its path goes in `<>`, one still streaming too.
  */
 export function tidy(text: string): string {
   const codeAt = fenceWalk();
@@ -134,7 +135,10 @@ export function tidy(text: string): string {
         warned = true;
         return line;
       }
-      return line.replace(/^#{1,2} /, "### ").replace(/^\*\*([^*\n]+)\*\*/, "$1");
+      return line
+        .replace(/^#{1,2} /, "### ")
+        .replace(/^\*\*([^*\n]+)\*\*/, "$1")
+        .replace(/\]\(((?:file:\/\/)?\/[^()<>"]* [^()<>"]*)(?:\)|$)/g, "](<$1>)");
     })
     .join("\n");
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ps, sh, sleep } from '../live.mjs'
 
-const HERE = path.dirname(new URL(import.meta.url).pathname)
+const HERE = import.meta.dirname
 // Commands that drive a tool, and whether each went through brigadier.
 const use = (s, through, raw) => {
   const cmds = s.tools().map((t) => t.command ?? '').filter(Boolean)

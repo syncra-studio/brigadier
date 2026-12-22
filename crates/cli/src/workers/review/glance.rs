@@ -88,7 +88,7 @@ pub(super) fn held(
         wid,
         "a quick look couldn't clear it (cut short twice by a restart)",
     );
-    (l.review["state"] != "running").then_some(how)
+    (!matches!(l.review["state"].as_str(), Some("running" | "sent"))).then_some(how)
 }
 
 /// The full review, saying why.

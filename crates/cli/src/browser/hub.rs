@@ -282,8 +282,6 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
         }
     }
     if w.action == "open" {
-        // A worker's pages open offscreen, no tab in its lead's strip, until it needs the user.
-        op["hidden"] = (me != owner).into();
         // The agent that tries a night's result never goes on in a page another left open.
         op["anew"] = crate::overnight::tries(data, me).into();
     }
@@ -474,7 +472,7 @@ pub fn rewound(me: &str) {
     HUB.pause_changed.notify_all();
 }
 
-/// Session `me` was deleted: its pages with no tab close (agent.ts), so an id made again finds none.
+/// Session `me` was deleted: its tabs close (agent.ts), so an id made again finds none.
 pub fn gone(me: &str) {
     cards::gone(me);
     lock(&HUB.tabs).remove(me);

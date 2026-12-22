@@ -14,7 +14,7 @@ import { store } from "../onboarding/api";
 import { askModel, type Retiring, useRetiring } from "./model";
 import type { Source } from "../thread/thread";
 import { daemonRun, failure, type Runner } from "./composer";
-import { sendMessage } from "./sent";
+import { sendMessage, useOnItsWay } from "./sent";
 import { newId } from "./store";
 import { putBack } from "./side";
 import { useGitNotice } from "../panel/notice";
@@ -60,6 +60,7 @@ function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed[
   const at = useContext(SessionOfThread);
   const session = useSyncExternalStore(answeringSource.subscribe, answeringSource.get);
   const retrying = useRetrying(at?.id);
+  const onItsWay = useOnItsWay(at?.id ?? "");
   if (why === "ended-for-safety") return <ErrorAction onClick={() => (window.location.hash = "#")}>Start a new one</ErrorAction>;
   // The last turn a passing failure ended carries on where it was cut, its work kept, never rewound [D339].
   const last = session?.items.findLast((item) => item.kind === "notice" && "why" in item);
@@ -68,7 +69,7 @@ function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed[
   const message = session?.items.findLast((item) => item.kind === "message" && item.role === "user");
   // An agent that never started left nothing to rewind: its message just goes again [D476].
   const fresh = why === "start-failed" && at && !at.offline && message?.kind === "message" && message.turnId === turn;
-  if (fresh) return <ErrorAction onClick={() => void sendMessage(daemonRun, at.id, message.text, turn, message.draft, message.origin)}>Try again</ErrorAction>;
+  if (fresh) return <ErrorAction disabled={onItsWay} onClick={() => void sendMessage(daemonRun, at.id, message.text, turn, message.draft, message.origin)}>Try again</ErrorAction>;
   if (!at || at.offline || session?.id !== at.id || message?.kind !== "message" || message.turnId !== turn || !session.rewind?.includes(turn) || (retrying && retrying.turn !== turn)) return choose;
   if (retrying && !retrying.error) return <>{choose}<span className="shimmer">Retrying…</span></>;
   const entry = retrying ?? { turn, text: message.text, draft: message.draft, origin: message.origin, op: newId(), asking: false };
@@ -228,7 +229,8 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
     if (!offline && entry?.unknown && !entry.asking) rewindRetry(run, id, entry);
   }, [id, offline, run]);
   if (retrying) notices.push({
-    id: retrying.op,
+    // A refusal has its own id: ✕ on the retry under way never hides it, and ✕ on it clears the retry, so the next one shows again.
+    id: retrying.error && !retrying.unknown ? "retry" : retrying.op,
     level: retrying.unknown ? "info" : retrying.error ? "error" : "info",
     text: retrying.unknown ? "Rewind not confirmed yet. It’s checked once Brigadier reconnects." : retrying.error ? `Couldn’t retry: ${retrying.error}` : "Retrying this turn…",
     action: retrying.error && !retrying.unknown && <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => { putBack(id, retrying.text, true, retrying.draft); keepRetry(id, null); }}>Put back message</Button>,
@@ -268,7 +270,7 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
   if (offline) notices.push({ id: "offline", level: stuck ? "warning" : "info", text: stuck ? "Daemon not reachable · reconnecting…" : "Reconnecting to Brigadier…" });
   return (
     <>
-      <Notices notices={notices.filter((notice) => !gone.has(notice.id))} onDismiss={(key) => git.dismiss(key) || (refusals.get().get(String(key))?.clear(), refuse(String(key), null)) || setGone(new Set(gone).add(key))} />
+      <Notices notices={notices.filter((notice) => !gone.has(notice.id))} onDismiss={(key) => (key === "retry" ? keepRetry(id, null) : git.dismiss(key) || (refusals.get().get(String(key))?.clear(), refuse(String(key), null)) || setGone(new Set(gone).add(key)))} />
       {git.dialog}
     </>
   );

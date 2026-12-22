@@ -100,10 +100,15 @@ pub fn runs(f: &crate::fold::Fold, last: &serde_json::Value) -> bool {
 }
 
 /// The turn the held renewal serves, as the fold had it when the summary input came: its cause,
-/// its guard count. None with no renewal held.
+/// its guard count. None with no renewal held, or when a later turn or rewind moved past it.
 pub fn served(f: &crate::fold::Fold) -> Option<serde_json::Value> {
     let r = f.renewing.as_ref()?;
-    Some(r["last"].clone()).filter(|l| !l.is_null())
+    let turn = r["turn"].as_str()?;
+    let active = match &f.turn {
+        Some(t) => t.id == turn,
+        None => f.last.as_ref().is_some_and(|l| l["id"] == turn),
+    };
+    Some(r["last"].clone()).filter(|l| active && !l.is_null())
 }
 
 /// Writes the held renewal's summary note, once: its summary turn's last reply, checked, or why

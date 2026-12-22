@@ -32,7 +32,8 @@ impl Thread {
             }
             return;
         };
-        let ms = ts.saturating_sub(o.started);
+        let wait = o.waited + o.wait.map_or(0, |s| ts.saturating_sub(s));
+        let ms = ts.saturating_sub(o.started).saturating_sub(wait);
         let row = super::changes::stop_row(reason, ms, o);
         self.kept_row(row);
     }
@@ -42,12 +43,33 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
-        // The agent's next output ends a wait on the user [D77].
+        // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
         if matches!(
             kind,
             "text" | "text_delta" | "reasoning" | "tool" | "tool_done" | "compaction" | "unknown"
         ) {
             self.end_wait(ts);
+        }
+        let own_tool = kind == "tool"
+            && item["parent"].is_null()
+            && !item["step"].as_str().unwrap_or("").is_empty();
+        if self.open.is_some()
+            && (own_tool
+                || matches!(
+                    kind,
+                    "text"
+                        | "text_delta"
+                        | "reasoning"
+                        | "reasoning_delta"
+                        | "question"
+                        | "approval"
+                        | "compaction"
+                        | "image"
+                        | "unknown"
+                        | "unknown_frame"
+                ))
+        {
+            self.end_limit();
         }
         let Some(turn) = self.turn_id() else {
             return;
@@ -256,7 +278,7 @@ impl Thread {
             }
             // A limit (or a refused resume) is no error of the turn: one row that a switch turns into the switched line in place, as compaction's row changes, never a second row [D51, D132].
             "limited" | "unresumable" => {
-                if self.limit_again(item, &turn) {
+                if self.limit_again(item, kind, &turn, ts) {
                     return;
                 }
                 self.break_group();
@@ -268,12 +290,17 @@ impl Thread {
                     .get(&backend)
                     .cloned()
                     .unwrap_or_default();
+                let why = if item["credits"] == true {
+                    "credits"
+                } else {
+                    super::turn::reason(Some(kind))
+                };
                 // `backend` and `account` name the side at its limit until a switch names both.
-                let at = self.add(json!({"kind": "switch", "state": "limit",
-                    "reason": if item["credits"] == true { "credits" } else { super::turn::reason(Some(kind)) }, "backend": backend, "account": account,
-                    "handoff": false, "automatic": false, "text": item["message"], "resets": item["resets"]}));
+                let at = self.add(json!({"kind": "switch", "state": "limit", "reason": why,
+                    "backend": backend, "account": account, "handoff": false, "automatic": false,
+                    "text": item["message"], "resets": item["resets"]}));
                 self.limit_row = Some(at);
-                self.reset_at = item["resets"].as_u64();
+                self.reset_at = item["resets"].as_u64().filter(|&r| r > ts);
             }
             // Kept out of the work fold: where the model changed shows once the turn is done [D92].
             "rerouted" => {
@@ -302,6 +329,7 @@ impl Thread {
                     return;
                 }
                 self.break_group();
+                self.end_limit();
                 let why = item["why"].as_str().unwrap_or("");
                 // A passing cause, its row's words; Try again carries it on [D339].
                 let cause = json!(Some(why).filter(|w| crate::adapters::temporary(w)));
@@ -319,6 +347,9 @@ impl Thread {
             }
             // The agent's own sign-in, or a library server's (its key) a session's proxy found ended [D381, wave4 D2043].
             k @ ("sign_in" | "note") if k == "sign_in" || item["event"] == "sign_in" => {
+                if k == "sign_in" {
+                    self.end_limit();
+                }
                 self.sign_in_row(&turn, item);
             }
             // Compacting inside a renewal (its summary turn): that divider is the seam [D112].
@@ -334,11 +365,10 @@ impl Thread {
                     }
                     // Where it summarised: it folds with the steps around it, as a rebirth's does [D92, D170].
                     None => {
-                        self.add(
+                        let at = self.add(
                             json!({"kind": "compaction", "summary": null, "progress": progress}),
                         );
-                        self.keys
-                            .insert(key("compaction".into()), self.items.len() - 1);
+                        self.keys.insert(key("compaction".into()), at);
                     }
                 }
             }
@@ -355,6 +385,15 @@ impl Thread {
                     }
                 };
                 self.add(json!({"kind": "unknown", "raw": raw}));
+            }
+            "note" if item["event"] == "limit_resets" => {
+                if let Some(r) = item["resets"].as_u64() {
+                    if let Some(at) = self.limit_row {
+                        self.items[at]["resets"] = r.into();
+                        self.changed_items.insert(at);
+                    }
+                    self.reset_at = (r > ts).then_some(r);
+                }
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
             "note" if item["event"] == "spawn_failed" => self.switch_orphaned(),
@@ -417,6 +456,8 @@ impl Thread {
     /// its turns aren't the fork's own [D35].
     pub(crate) fn inherit(&mut self, items: &[Value], forked: &Value) {
         let from = Thread::settled(items);
+        let base = self.items.len();
+        self.agents.extend(from.agents.iter().map(|&at| base + at));
         for mut row in from.items.iter().cloned() {
             row["inherited"] = true.into();
             self.changed_items.insert(self.items.len());
@@ -444,57 +485,5 @@ impl Thread {
             self.points = points;
         }
         changed
-    }
-
-    /// Adds a step's row under the open group, starting one when none is open.
-    pub(super) fn step(&mut self, row: Value) -> usize {
-        // A subagent is its own row, never a step under a group's header [D115].
-        let Some(o) = self.open.as_mut().filter(|_| row["kind"] != "childAgent") else {
-            self.break_group();
-            return self.add(row);
-        };
-        let g = match o.group {
-            Some(g) => g,
-            None => {
-                let id = format!("{}:g{}", o.id, o.groups);
-                o.groups += 1;
-                let g = self.add_as(
-                    json!({"kind": "group", "steps": [], "span": [0, 0]}),
-                    Some(id),
-                );
-                if let Some(o) = self.open.as_mut() {
-                    o.group = Some(g);
-                }
-                g
-            }
-        };
-        // The turn's latest run: the UI draws it as its live line only, never its count [D230].
-        self.items[g]["run"] = true.into();
-        let at = self.add(row);
-        self.member.insert(at, g);
-        self.items[g]["span"] = json!([g as u64 + 2, at as u64 + 1]);
-        self.recount(g);
-        at
-    }
-
-    /// A group's counts per kind, from its member rows; hidden only while all they are is [D752].
-    pub(super) fn recount(&mut self, g: usize) {
-        let last = self.items[g]["span"][1].as_u64().unwrap_or(0) as usize;
-        let members: Vec<usize> = (g + 1..last.min(self.items.len()))
-            .filter(|at| self.member.get(at) == Some(&g))
-            .collect();
-        let steps = super::subagents::counts(members.iter().map(|&at| &self.items[at]));
-        let hidden = members.iter().all(|&at| self.items[at]["hidden"] == true);
-        self.items[g]["hidden"] = hidden.into();
-        self.items[g]["steps"] = steps.into();
-        self.changed_items.insert(g);
-    }
-
-    /// Whatever shows after a run ends it: from then on it reads as its header [D230].
-    pub(super) fn break_group(&mut self) {
-        if let Some(g) = self.open.as_mut().and_then(|o| o.group.take()) {
-            self.items[g]["run"] = false.into();
-            self.changed_items.insert(g);
-        }
     }
 }

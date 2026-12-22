@@ -105,7 +105,8 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     markGoing(id, entry.cid, { stuck: undefined, offline: undefined, at });
     if (entry.peer) return go(run, id, { ...entry, stuck: undefined, at }, null);
     const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry, true);
-    if (adopted.kept) return answered(run, id, { ...entry, booked: true }, await run(["draft", id, "retry", entry.cid]));
+    // Whether it reached its agent is what Rust's book just said, not what the app thought before.
+    if (adopted.kept) return answered(run, id, { ...(keptOf(id, entry.cid) ?? entry), booked: true }, await run(["draft", id, "retry", entry.cid]));
     if (!adopted.ok) markGoing(id, entry.cid, { stuck: failure(adopted), ...away(entry, adopted) });
   }
 

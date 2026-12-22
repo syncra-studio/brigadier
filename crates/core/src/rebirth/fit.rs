@@ -115,9 +115,13 @@ pub fn line_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> u64 {
 }
 
 /// The line a fresh hand-off packet is sized against on `to`: the destination's base lull line
-/// when lull renewal is active (so a packet never starts past its own lull line), else `line_to`.
+/// when lull renewal is active and leaves headroom past the CLI's overhead, else `line_to`, so
+/// small windows aren't starved to a stub.
 pub fn room_line(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> u64 {
     let w = window_to(spec, f, to, model);
     let hard = threshold(w);
-    lull_base(w).map_or(hard, |l| l.min(hard))
+    let floor = crate::adapters::overhead::floor(to).saturating_mul(5) / 4 + 8_000;
+    lull_base(w)
+        .filter(|&l| l >= floor)
+        .map_or(hard, |l| l.min(hard))
 }

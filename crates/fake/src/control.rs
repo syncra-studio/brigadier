@@ -70,6 +70,18 @@ pub fn find_ledger(home: &Path) {
         unsafe { std::env::set_var("FAKE_LEDGER", at) };
     }
 }
+
+/// `text`, with the images that came with it named back, so a demo sees them arrive [D2008].
+pub fn sees(text: String, images: &[Value]) -> String {
+    let images: Vec<&str> = (images.iter())
+        .filter_map(|p| p.as_str()?.rsplit('/').next())
+        .collect();
+    match images.is_empty() {
+        true => text,
+        false => format!("{text}\n[sees images: {}]", images.join(", ")),
+    }
+}
+
 /// Each stdin line as JSON.
 pub fn reader() -> Receiver<Value> {
     let (tx, rx) = mpsc::channel();
@@ -162,7 +174,13 @@ impl Agent {
                 self.set_up(&v["setup"]);
             } else if v["answer"].is_object() {
                 let id = v["answer"]["id"].as_str().unwrap_or("").to_string();
-                self.answers.insert(id, v["answer"].clone());
+                let mut answer = v["answer"].clone();
+                // Its images came just before it, and wait with the messages.
+                let before = self.backlog.iter().rposition(|b| b["before"].is_array());
+                if let Some(b) = before.and_then(|i| self.backlog.remove(i)) {
+                    answer["images"] = b["before"].clone();
+                }
+                self.answers.insert(id, answer);
             } else if v["steer"] == true
                 && v["text"]
                     .as_str()
@@ -177,12 +195,19 @@ impl Agent {
                 let act = format!("recv {} {text}", self.sid);
                 self.take(v["id"].as_str().map(String::from), text, &act);
                 self.results(text);
-                self.say(&format!("Steered: {text}"));
+                let images = v["images"].as_array().map_or(&[][..], Vec::as_slice);
+                self.steered.push(sees(format!("Steered: {text}"), images));
             } else {
                 self.backlog.push_back(v);
             }
         }
         false
+    }
+
+    pub fn say_steered(&mut self) {
+        for text in std::mem::take(&mut self.steered) {
+            self.say(&text);
+        }
     }
 
     pub fn set_up(&mut self, setup: &Value) {
@@ -211,6 +236,7 @@ impl Agent {
             let _ = child.kill();
             let _ = child.wait();
         }
+        self.say_steered();
         self.say("Stopped.");
         emit(json!({"t": "done", "ok": false}));
         false
@@ -220,6 +246,7 @@ impl Agent {
     /// waits for the answer, or gives the request up after N seconds (0 waits on) [D159, D193].
     pub fn approve(&mut self, give_up: u64) -> bool {
         let (command, pattern) = ("make clean", "make");
+        let mut images = vec![];
         if self.setup["level"] != "full" && !self.grants.contains(pattern) {
             self.tools += 1;
             let id = format!("ap{}-{}", self.tools, now());
@@ -229,6 +256,7 @@ impl Agent {
                 if self.poll() {
                     return self.stopped(None);
                 }
+                self.say_steered();
                 if let Some(a) = self.answers.remove(&id) {
                     break a;
                 }
@@ -239,11 +267,12 @@ impl Agent {
                 }
                 thread::sleep(Duration::from_millis(100));
             };
+            images = answer["images"].as_array().cloned().unwrap_or_default();
             match answer["decision"].as_str() {
                 Some("deny") => {
                     let why = answer["reason"].as_str().filter(|r| !r.is_empty());
                     let why = why.map(|r| format!(": {r}")).unwrap_or_default();
-                    self.say(&format!("Didn't run {command}{why}."));
+                    self.say(&sees(format!("Didn't run {command}{why}."), &images));
                     return true;
                 }
                 Some("allowSession") => drop(self.grants.insert(pattern.into())),
@@ -254,7 +283,7 @@ impl Agent {
         let id = format!("tl{}-{}", self.tools, now());
         emit(json!({"t": "tool", "id": id, "name": command}));
         emit(json!({"t": "tool_done", "id": id}));
-        self.say(&format!("Ran {command}."));
+        self.say(&sees(format!("Ran {command}."), &images));
         true
     }
 }

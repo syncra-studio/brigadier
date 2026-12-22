@@ -29,7 +29,8 @@ export function useTurn(id: string, row: ComposerRow | undefined, source: Source
     return turn ? `${turn.status}\0${turn.held ? 1 : 0}\0${turn.stopping ? 1 : 0}` : "";
   });
   const [status, held, stopping] = snap ? snap.split("\0") : [];
-  return turnState(snap ? ({ status, held: held === "1", stopping: stopping === "1" } as Parameters<typeof turnState>[0]) : undefined, row, sending);
+  const state = turnState(snap ? ({ status, held: held === "1", stopping: stopping === "1" } as Parameters<typeof turnState>[0]) : undefined, row, sending);
+  return { ...state, stopping: state.stopping || row?.queue?.stopping === true };
 }
 
 /**

@@ -1,10 +1,7 @@
 // How long the agent's browser calls wait for a page to load and settle, and what a tab or window has loaded.
-import { useSyncExternalStore } from "react";
-
-import { driveTab, selectTab, setTabProfile } from "../shell/tab-store";
-import { agentDrive, agentQuiet, agentRequests } from "./hands";
+import { agentQuiet, agentRequests } from "./hands";
 import { agentPage } from "./layer";
-import { browserPage, closeBrowserPage } from "./pages";
+import { browserPage } from "./pages";
 import { isWindow, tabOf, windowOf } from "./windows";
 
 /** How long a page load may take before the agent hears the page as it is then. */
@@ -63,60 +60,4 @@ export async function settled(tab: string, since: number, allowDelayed = false):
     if (!waited && left() === id && shownPage(id)?.loading === false && agentPage(id).generation === generation) return id;
   }
   return left();
-}
-
-/**
- * The pages a worker opened (hub.rs's `hidden`), each by its agent and lead: no tab in any strip until it asks for the
- * user, stops at a sign-in or the user watches it (promoteUnseen). They close with its turn; a restart loses them.
- * `url` is a tab's target for it (its open's), `profile` the profile it opened on.
- */
-type Unseen = { driver: string; owner: string; url: string; profile?: string };
-const unseen = new Map<string, Unseen>();
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((listener) => listener());
-const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
-export const unseenBy = (id: string): string | undefined => unseen.get(id)?.driver;
-export const unseenOf = (driver: string): string[] => [...unseen].filter(([, by]) => by.driver === driver).map(([id]) => id);
-export const unseenProfile = (id: string): string | undefined => unseen.get(id)?.profile;
-export function addUnseen(id: string, entry: Unseen): void {
-  unseen.set(id, entry);
-  changed();
-}
-/** Driver `driver`'s latest offscreen page, for its Watch button. */
-export const useUnseenFor = (driver: string): string | null => useSyncExternalStore(subscribe, () => unseenOf(driver).at(-1) ?? null);
-
-/**
- * A worker's offscreen page becomes a tab of its lead's, the same live page on the same partition, still its agent's to
- * drive. Its other pages, as its popups, come with it: an agent with a tab has all its pages as tabs (agent.ts's `shown`).
- */
-export function promoteUnseen(id: string, select: boolean): void {
-  const entry = unseen.get(id);
-  if (!entry) return;
-  for (const other of unseenOf(entry.driver)) if (other !== id) promote(other, false);
-  promote(id, select);
-}
-
-function promote(id: string, select: boolean): void {
-  const entry = unseen.get(id);
-  if (!entry) return;
-  unseen.delete(id);
-  changed();
-  // A tab's target is a web address of 8192 bytes at most (tabs.rs's URL_MAX).
-  const live = browserPage(id)?.url ?? "";
-  driveTab(entry.owner, id, /^https?:/i.test(live) && live.length <= 8192 ? live : entry.url, entry.driver);
-  if (entry.profile) setTabProfile(entry.owner, id, entry.profile);
-  agentDrive(id, true).catch((error: unknown) => console.error("changing an agent's hold of a tab failed", error));
-  if (select) selectTab(entry.owner, id);
-}
-
-/** Watch: the worker's offscreen pages become tabs, its latest in front, for the user to watch or take over. */
-export function watchUnseen(driver: string): void {
-  const latest = unseenOf(driver).at(-1);
-  if (latest) promoteUnseen(latest, true);
-}
-
-export function closeUnseen(id: string): void {
-  unseen.delete(id);
-  changed();
-  closeBrowserPage(id);
 }

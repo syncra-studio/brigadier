@@ -5,6 +5,7 @@ import { StepCounter } from "../components/composer/decision-parts";
 import { forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
 import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
+import type { CardEsc } from "../components/composer/send-button";
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource } from "../daemon";
 import { useFamilyRows, useOnline } from "../daemon-hooks";
@@ -245,7 +246,7 @@ export function useDecisions(id: string, source: Source) {
  */
 export type Decisions = ReturnType<typeof useDecisions>;
 
-export function SessionApprovals({ id, run, waiting }: { id: string; run: Runner; waiting: Decisions }) {
+export function SessionApprovals({ id, run, waiting, onEsc }: { id: string; run: Runner; waiting: Decisions; onEsc: CardEsc }) {
   const { approvals, dismiss, error } = waiting;
   return (
     <ApprovalSlot
@@ -253,6 +254,7 @@ export function SessionApprovals({ id, run, waiting }: { id: string; run: Runner
       approvals={approvals}
       dismiss={dismiss}
       error={error}
+      onEsc={onEsc}
       onAnswer={(request, decision, reason) => {
         const found = approvals.find((each) => each.id === request);
         return found ? send(run, "session" in found ? found.session : id, { request: found, decision, reason }, undefined, id) : Promise.resolve();

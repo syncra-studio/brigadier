@@ -5,7 +5,9 @@
 use crate::workers::overlap;
 use brigadier_core as core;
 use std::collections::BTreeSet;
+use std::fs::{self, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -224,4 +226,18 @@ fn run(dir: &str, args: &[&str]) -> Option<(i32, String, String)> {
     let out = core::adapters::setup::run(&mut cmd, 60).ok()?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
     Some((out.status.code()?, text(&out.stdout), text(&out.stderr)))
+}
+
+/// `path` locked: waited on when `wait`, else only taken when free.
+pub(super) fn lock(path: &Path, wait: bool) -> io::Result<fs::File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    match wait {
+        true => file.lock()?,
+        false => file.try_lock().map_err(|_| io::Error::other("busy"))?,
+    }
+    Ok(file)
 }
