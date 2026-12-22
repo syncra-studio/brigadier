@@ -80,7 +80,7 @@ export function UsageMeter({
   const label = [limit.name, account].filter(Boolean).join(" · ");
   const tip = [`${limit.name}: ${limit.used}% used`, reset, other && `${other.name}: ${other.used}%`].filter(Boolean).join(" · ");
   return (
-    <div className={cx("flex w-52 min-w-0 flex-col gap-1", dim && "opacity-disabled")} title={tip}>
+    <div className={cx("flex w-full max-w-52 min-w-0 flex-col gap-1", dim && "opacity-disabled")} title={tip}>
       <span className="flex items-baseline justify-between gap-2 text-xs whitespace-nowrap tabular-nums">
         <span className="truncate text-muted-foreground">{label}</span>
         <span className={cx("shrink-0 font-medium", text)}>{limit.used}% used</span>

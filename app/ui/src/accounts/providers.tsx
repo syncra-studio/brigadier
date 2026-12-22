@@ -293,14 +293,13 @@ function AgentRow({
         </span>
         <ErrorLine error={error} />
       </div>
-      <div className="flex w-52 shrink-0 items-center justify-end">
-        {main ? (
+      {main ? (
+        <div className="me-2 flex max-w-52 min-w-32 flex-1 items-center justify-end">
           <UsageMeter limit={main} limits={live} now={now} dim={!on} />
-        ) : limited ? (
-          <Badge variant="warning" className={cx(!on && "opacity-disabled")}>At limit</Badge>
-        ) : null}
-      </div>
-      <span aria-hidden className="w-2 shrink-0" />
+        </div>
+      ) : limited ? (
+        <Badge variant="warning" className={cx("me-2 shrink-0", !on && "opacity-disabled")}>At limit</Badge>
+      ) : null}
       <Switch checked={on} disabled={!online} aria-label={`Use ${agent.label}`} onCheckedChange={onEnable} className="relative" />
       <ChevronRight aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
     </div>
