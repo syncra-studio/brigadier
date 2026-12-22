@@ -1,7 +1,5 @@
 /* Scheduled as full-page tabs: the Scheduled library tab (`scheduled`) and each schedule's own tab (`schedule`). */
 
-import { useSyncExternalStore } from "react";
-
 import { store } from "../onboarding/api";
 import { closeSheets } from "../shell/close-sheets";
 import { currentOwner, openTab } from "../shell/tab-store";
@@ -49,11 +47,3 @@ export function newScheduleFrom(seed?: string): void {
   const id = openTab(currentOwner(), "schedule");
   if (seed) seeds.set(id, seed);
 }
-
-/* A schedule that hasn't run yet, in a chat's place: `#schedule/<id>`. */
-const WAIT = "#schedule/";
-export const waitingOf = (hash: string): string | null => (hash.startsWith(WAIT) ? decodeURIComponent(hash.slice(WAIT.length)) : null);
-export const openWaiting = (id: string) => void (window.location.hash = WAIT + encodeURIComponent(id));
-const onHash = (change: () => void) => (addEventListener("hashchange", change), () => removeEventListener("hashchange", change));
-/** The schedule whose wait shows, or null. */
-export const useWaiting = () => useSyncExternalStore(onHash, () => waitingOf(window.location.hash));

@@ -133,14 +133,14 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const draft = draftSpace.use();
   const edited = editedSpace.use();
   const more = expanded.use();
-  // All spaces while it's on, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats: in the Inbox
-  // view a run that needs you too.
+  // All spaces while it's on, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
+  // A schedule's run is the Scheduled page's, unless pinned or put in a folder; the phone, with no such page, lists it.
   // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
   const pins = usePins();
   const slides = useMemo<Space[]>(() => {
     const listed = projects.filter((project) => !leaving.has(project.id));
     const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
-    const own = (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id));
+    const own = (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id) && (!row.schedule || row.pinned || seen.within(row)));
     const each = spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, seen);
     return seen.all ? [allSlide(seen.all, own, listed, seen.within), ...each] : each;
   }, [shown, projects, leaving, seen, draft, pins]);

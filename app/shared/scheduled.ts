@@ -43,15 +43,12 @@ export const SCHEDULE_WORDS = {
   decideBefore: "If I don't answer in",
   decideAfter: "minutes, decide yourself",
   decideLine: "A run that asks you something goes on by itself, so nothing hangs while you're away.",
-  /** The run chat's bar, and the wait before a first run. */
+  /** The run chat's bar, and a schedule's page. */
   firstRun: (soon: string) => `Runs ${soon}`,
   pause: "Pause",
   resume: "Resume",
   stop: "Stop",
   archived: "Archived schedule",
-  undo: "Undo",
-  /** Delete on a schedule's row: the schedule and every chat it started. */
-  deletedWithRuns: (chats: number) => `stops running${chats ? `, and ${chats === 1 ? "its chat is" : `its ${chats} chats are`} deleted` : ""}.`,
   gone: "This schedule was deleted.",
   advanced: "Advanced",
   project: "Project",

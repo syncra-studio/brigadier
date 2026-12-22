@@ -1,7 +1,6 @@
 import { pastedRef } from "./prs";
 import type { PrRow, PullRequest } from "./pull-requests";
 import type { Pr, Row } from "./rows";
-import type { Schedule, ScheduleRun } from "./schedules";
 import type { Runner } from "./session/run";
 import type { DismissedPr, PullFilter, PullFolderPrefs, PullState } from "./spaces";
 import { store } from "./store";
@@ -463,22 +462,10 @@ const STANDS = ["needs", "running", "failed", "stopped", "next", "paused"] as co
 export type ScheduleStand = (typeof STANDS)[number];
 type RunRow = Pick<Row, "id" | "mark" | "schedule" | "archived" | "sent">;
 
-const runFailed = (run: ScheduleRun | undefined) => Boolean(run && (run.error || (run.how && run.how !== "done" && run.how !== "stopped")));
-
 /** How a chat a schedule started stands: the part its row alone says. */
 export const runStand = (row: Pick<Row, "mark"> | undefined): ScheduleStand => (row?.mark === "needs" ? "needs" : row?.mark === "working" ? "running" : row?.mark === "amber" ? "failed" : "next");
 
-/** Each schedule with how it stands and the chat that says so, the one to look at first on top. */
-export function rankSchedules<T extends RunRow>(schedules: Schedule[], rows: T[]): { schedule: Schedule; stand: ScheduleStand; run?: T }[] {
-  return schedules.map((schedule) => {
-    const runs = rows.filter((row) => row.schedule === schedule.id && !row.archived);
-    const run = runs.find((row) => row.mark === "needs") ?? runs.find((row) => row.mark === "working");
-    const stand: ScheduleStand = run ? runStand(run) : runFailed(schedule.runs[0]) ? "failed" : schedule.runs[0]?.how === "stopped" ? "stopped" : schedule.on && schedule.next ? "next" : "paused";
-    return { schedule, stand, run };
-  }).sort((a, b) => STANDS.indexOf(a.stand) - STANDS.indexOf(b.stand) || (a.schedule.next ?? Infinity) - (b.schedule.next ?? Infinity) || 0);
-}
-
-/** The same off the runs' chats alone, where the schedules can't be read: each schedule's chats, its most pressing first. */
+/** Each schedule's most pressing chat, off the runs' chats alone, the one to look at first on top. */
 export function rankRuns<T extends RunRow>(rows: T[]): { id: string; stand: ScheduleStand; run: T }[] {
   const by = new Map<string, T>();
   const order = (row: T) => STANDS.indexOf(runStand(row));

@@ -13,7 +13,7 @@ import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned, SECT
 import { ALL_SPACES } from "../../../shared/spaces";
 import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
-import { autoShown, ScheduledFolder, SessionPullsFolder } from "./live";
+import { autoShown, SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
 import { ROW_DRAG } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
@@ -22,7 +22,7 @@ import { type Spaces, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
- * One slide of the sidebar's track, a space's: New chat; Pinned, its live folders (Scheduled, Pull requests and those
+ * One slide of the sidebar's track, a space's: New chat; Pinned, its live folders (Pull requests and those
  * kept) then its pinned chats, whole projects and folders; then the rest of its chats as its view has them: the Projects
  * view under its Projects header, its folders, Chats and each project a group; the Inbox view its folders, then by what
  * needs you, works and is quiet (Recents). Snoozed comes last, at the foot while the list is short. Each header folds
@@ -150,11 +150,11 @@ function useHolding() {
 }
 
 /**
- * Pinned: its header, then its live folders (Scheduled, Pull requests, those kept), then its pinned chats, whole projects
+ * Pinned: its header, then its live folders (Pull requests, those kept), then its pinned chats, whole projects
  * and folders. With nothing in it the header hides, and shows with a row's room to drop in only while something's held.
  */
 function PinnedPart({ here, pinned, live, ...level }: Omit<LevelProps, "project" | "zone"> & { here: boolean; pinned: Pinned[]; live: FolderEntry[] }) {
-  const { space, active, row, drop } = level;
+  const { space, row, drop } = level;
   const [folded, fold] = useFold(`pinned:${space}`);
   const auto = autoShown.use().filter((key) => key.slice(key.indexOf(":") + 1) === space).length;
   const holding = useHolding();
@@ -166,7 +166,6 @@ function PinnedPart({ here, pinned, live, ...level }: Omit<LevelProps, "project"
     <>
       {(count > 0 || holding) && <SectionHead label="Pinned" open={open} count={count} onFold={fold} menu={<UnpinAll pinned={pinned} />} />}
       <div className={cx("flex shrink-0 flex-col gap-px", !open && "hidden")}>
-        <ScheduledFolder space={space} active={active} row={row} />
         {space !== ALL_SPACES && <SessionPullsFolder space={space} here={here} />}
         <FolderLists name="folders:live" entries={live} level={level} />
         {/* With none pinned, a thin place between its neighbours to drop the first; with nothing here, a row's room while something's held. */}

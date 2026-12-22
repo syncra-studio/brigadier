@@ -12,9 +12,8 @@ import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRow
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
 import { newNote, notesPageOf, openNote, openNotes } from "./notes/route";
-import { newSchedule, openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
-import { ScheduleWaiting } from "./scheduled/bar";
-import { useScheduled, useScheduledFromRust } from "./scheduled/store";
+import { newSchedule, openScheduled, scheduledPageOf } from "./scheduled/route";
+import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
@@ -213,16 +212,6 @@ function App() {
       </Shell>
     );
   }
-  const waiting = waitingOf(hash);
-  if (waiting !== null) {
-    return (
-      <Shell hash={hash} active={null}>
-        <TabbedMain owner={HOME} archived={false}>
-          <ScheduleWaiting id={waiting} />
-        </TabbedMain>
-      </Shell>
-    );
-  }
   return (
     <Shell hash={hash} active={null}>
       <Home>
@@ -387,12 +376,10 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const shown = useShown(rows);
   shownRows = shown;
   const titled = shown?.find((each) => each.id === active);
-  const wait = waitingOf(hash);
-  const waitName = useScheduled().schedules?.find((each) => each.id === wait)?.name;
-  useWindowShows(active, name, active === null ? (waitName ?? "New chat") : titled?.title || "Untitled");
+  useWindowShows(active, name, active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
-      <TabBar owner={active ?? HOME} row={active ? titled : undefined} title={waitName} offline={offline} under={false} />
+      <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} under={false} />
       <TitlebarNav hash={hash} rows={rows} />
     </>
   );
