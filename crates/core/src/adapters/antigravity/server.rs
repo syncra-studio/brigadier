@@ -51,7 +51,8 @@ pub(super) struct State {
     pub(super) level: String,
     model: String,
     effort: String,
-    auto_available: bool,
+    /// The mode of agy's that Auto runs in here, empty when it offers neither.
+    auto_mode: &'static str,
     current_mode: String,
     pub(super) summary: bool,
     pub(super) sealed: bool,
@@ -152,7 +153,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         level: "ask".into(),
         model: String::new(),
         effort: String::new(),
-        auto_available: false,
+        auto_mode: "",
         current_mode: "default".into(),
         summary: false,
         sealed: false,
