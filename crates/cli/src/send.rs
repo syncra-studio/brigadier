@@ -58,7 +58,9 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     let lock = crate::rewind::hold(&spec).map_err(unsent)?;
     let dealt = core::fold(&spec.dir, true).map_err(unsent)?.fold.dealt;
     let held = workers::holding(data, id).then_some(dealt);
-    let reply = match !has(args, "--retry-of") && queue::takes(&spec.dir, held) {
+    // `--behind`: the daemon's switch of its limit is due, and goes first.
+    let behind = has(args, "--behind") || queue::takes(&spec.dir, held);
+    let reply = match !has(args, "--retry-of") && behind {
         true => json!({"ok": false, "error": "busy: a turn is running"}),
         false => control::send(
             data,

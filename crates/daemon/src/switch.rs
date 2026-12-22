@@ -217,6 +217,19 @@ pub fn holds(data: &Path, row: &Value, settings: &mut Option<Value>) -> bool {
     !settled.is_some_and(|(_, at, ok)| ok == Some(false) && at == key(row, settings))
 }
 
+/// Whether a message for `row`'s session waits for that switch: sent now, the agent at its limit
+/// would take it and the switch give up. By its log, which `row` can be a beat behind.
+pub fn due(data: &Path, row: &Value) -> bool {
+    let dir = brigadier_core::session_dir(data, row["id"].as_str().unwrap_or(""));
+    let Ok(f) = brigadier_core::fold(&dir, true) else {
+        return false;
+    };
+    let mut row = row.clone();
+    row["switchable"] = brigadier_core::fold::switchable(&f.fold).into();
+    row["finished"] = f.fold.finished.into();
+    holds(data, &row, &mut None)
+}
+
 /// Whether session `id`'s last rebirth failed and waits before its next try.
 pub fn rebirth_failed(id: &str) -> bool {
     (lock(&FAILS).get(id)).is_some_and(|(_, _, at)| Instant::now() < *at)
