@@ -124,7 +124,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                             "`add` needs \"message\" (what each run sends). `brigadier schedule --help` shows how.",
                         );
                     };
-                    match start_from(&spec, &msg) {
+                    match start_from(data, &spec, &msg) {
                         Ok(s) => s,
                         Err(e) => return refuse(&e.to_string()),
                     }
@@ -158,8 +158,12 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     }
 }
 
-/// Replaces `--text`'s value in `start`, or appends it if missing.
+/// Replaces `--text`'s value in `start`, or appends it if missing; the old message's `--parts`
+/// go, for a run sends those over its text.
 fn set_text(start: &mut Vec<String>, message: String) {
+    if let Some(i) = start.iter().position(|a| a == "--parts") {
+        start.drain(i..start.len().min(i + 2));
+    }
     if let Some(i) = start.iter().position(|a| a == "--text") {
         if i + 1 < start.len() {
             start[i + 1] = message;
@@ -172,13 +176,27 @@ fn set_text(start: &mut Vec<String>, message: String) {
 }
 
 /// `start` options for a schedule added from an ordinary lead chat: this chat's place, current
-/// agent, model, effort and permission level, and the given message.
-fn start_from(spec: &core::Spec, message: &str) -> io::Result<Vec<String>> {
+/// agent, account, model, effort and permission level, and the given message. In a project's own
+/// folder one chat works at a time [D306], so from there each run gets a new worktree.
+fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::Result<Vec<String>> {
     let f = core::fold(&spec.dir, true)?.fold;
     let run = crate::side::next_run(spec, &f);
+    // Only one the user chose: with none, each run starts where there's room.
+    let picked = (f.picked.as_ref())
+        .filter(|p| p.backend == run.backend)
+        .and_then(|p| p.account.clone());
+    let account = picked.or_else(|| {
+        (spec.start_account.is_some() && spec.backend == run.backend)
+            .then(|| f.accounts.get(&run.backend).cloned().unwrap_or_default())
+    });
     let mut start = vec!["--backend".into(), run.backend];
     if let Some(project) = &spec.project {
         start.extend(["--project".into(), project.clone()]);
+        if core::share::apart(spec) {
+            start.push("--scratch".into());
+        } else if let Some(base) = core::share::base(data, spec) {
+            start.extend(["--base".into(), base]);
+        }
     } else if !spec.cwd.is_empty()
         && Path::new(&spec.cwd) != spec.dir.join("scratch")
         && Path::new(&spec.cwd).is_dir()
@@ -186,6 +204,9 @@ fn start_from(spec: &core::Spec, message: &str) -> io::Result<Vec<String>> {
         start.extend(["--cwd".into(), spec.cwd.clone()]);
     } else {
         start.push("--scratch".into());
+    }
+    if let Some(account) = account {
+        start.extend(["--account".into(), account]);
     }
     if let Some(model) = run.model {
         start.extend(["--model".into(), model]);
