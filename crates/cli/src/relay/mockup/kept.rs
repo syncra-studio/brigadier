@@ -272,7 +272,7 @@ pub(super) fn put_back(data: &Path, owner: &str, frames: &[String]) {
 pub(super) fn check(data: &Path, owner: &str, frame: &str) {
     let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
     std::thread::spawn(move || {
-        let _ = super::live::wake(&data, &owner, &frame);
+        let asleep = super::live::wake(&data, &owner, &frame).is_err();
         let dir = core::session_dir(&data, &owner);
         let on = |b: &board::Board| b.has(&frame);
         let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {
@@ -282,6 +282,13 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
             return;
         }
         let (ver, at) = (f.version, f.at);
+        // No server to look at it through: the version isn't broken, and its kept picture stands.
+        if asleep
+            && fs::read(version_shot(&dir, &frame, ver))
+                .is_ok_and(|png| super::gate::ready_png(&png).is_ok())
+        {
+            return;
+        }
         match super::gate::ready(&f.url, f.w < 600.0, f.path.as_deref()) {
             Ok((png, _)) => {
                 if ver >= 1 {
