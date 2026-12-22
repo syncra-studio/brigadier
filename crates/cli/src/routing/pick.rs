@@ -139,9 +139,9 @@ pub(crate) fn resolve(
         .filter(|_| automatic)
         .and_then(|s| serde_json::from_str(&s).ok());
     let entries = order.as_ref().or_else(|| source?["entries"].as_array());
-    let list = match &model {
+    let mut list = match &model {
         Some(m) => {
-            let a = agent.clone().unwrap_or(mine);
+            let a = agent.clone().unwrap_or(mine.clone());
             vec![json!({"agent": a, "model": m, "effort": null})]
         }
         None => {
@@ -198,6 +198,17 @@ pub(crate) fn resolve(
             list
         }
     };
+    // The board's agents come last to their chat's own model, which runs there already.
+    if flags("board").is_some()
+        && model.is_none()
+        && let Some(m) =
+            (f.models.get(&mine)).or(parent.model.as_ref().filter(|_| parent.backend == mine))
+        && !list
+            .iter()
+            .any(|e| e["agent"] == mine.as_str() && e["model"] == m.as_str())
+    {
+        list.push(json!({"agent": mine, "model": m, "effort": null}));
+    }
     let v = accounts::load(data);
     let mut u: Option<Value> = None;
     let (mut first, mut out, mut soonest) = (None, vec![], None::<u64>);

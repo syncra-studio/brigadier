@@ -449,8 +449,9 @@ pub(super) const WIN_INSTALL: &str = concat!(
     "Move-Item -LiteralPath $staged -Destination (Join-Path $dir 'opencode.exe') -Force;$staged=$null;",
     "Remove-Item -LiteralPath (Join-Path $dir 'opencode2'),(Join-Path $dir 'opencode2.exe') -Force -ErrorAction SilentlyContinue;",
     "Set-Content -LiteralPath (Join-Path $dir 'opencode2.cmd') -Value \"@echo off`r`n`\"%~dp0opencode.exe`\" %*`r`nexit /b %errorlevel%\" -Encoding Ascii;",
-    "$cur=[Environment]::GetEnvironmentVariable('Path','User');$parts=if($cur){@($cur -split ';'|Where-Object{$_})}else{@()};",
-    "if(-not ($parts|Where-Object{$_.TrimEnd('\\') -ieq $dir.TrimEnd('\\')})){try{[Environment]::SetEnvironmentVariable('Path',(($parts+$dir) -join ';'),'User')}catch{}};",
+    // Its Path as written, `%…%` and kind kept; clearing a name that isn't there tells open apps.
+    "try{$key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment');$kind=if($key.GetValueNames() -contains 'Path'){$key.GetValueKind('Path')}else{'ExpandString'};$parts=@([string]$key.GetValue('Path','','DoNotExpandEnvironmentNames') -split ';'|Where-Object{$_});",
+    "if(-not ($parts|Where-Object{[Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') -ieq $dir.TrimEnd('\\')})){$key.SetValue('Path',(($parts+$dir) -join ';'),$kind);[Environment]::SetEnvironmentVariable('BrigadierPathChanged',$null,'User')}}catch{};",
     "Write-Host \"Installed OpenCode $ver.\"}finally{",
     "if($staged -and (Test-Path -LiteralPath $staged)){Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue};",
     "if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}}"

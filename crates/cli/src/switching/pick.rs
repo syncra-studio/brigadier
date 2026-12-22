@@ -29,7 +29,13 @@ pub(super) fn mark(data: &Path, v: &mut Value, spec: &Spec, f: &Fold, b: &str, c
         .filter(|w| w.resets.is_some_and(|r| r.abs_diff(until) < 60_000))
         .max_by_key(|w| (w.used, w.models.is_none()))
         .and_then(|w| w.models)
-        .filter(|_| !f.credits);
+        .filter(|_| !f.credits)
+        // An account's limit never keeps out the models running on this computer.
+        .or_else(|| {
+            let (local, rest): (Vec<_>, Vec<_>) =
+                (crate::commit::models(data, b).into_iter()).partition(|m| m.local);
+            (!local.is_empty()).then(|| rest.into_iter().map(|m| m.id).collect())
+        });
     let key = format!("{b}/{cur}");
     // The same limit looked at again keeps its first time, so a reading since still counts.
     let at = v["limited_at"][&key].as_u64().filter(|&at| at > since);
