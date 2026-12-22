@@ -5,6 +5,9 @@
   ${ifNot} ${isUpdated}
     nsExec::ExecToLog '"$INSTDIR\resources\bin\brigadier.exe" uninstall-cleanup'
     Pop $0
+    ; Stops live hosts, their agents and background work, which NSIS's app kill leaves running.
+    nsExec::ExecToLog '"$INSTDIR\resources\bin\brigadier.exe" quit'
+    Pop $0
     ; Stops the background service, which runs from the data folder's bin, outside $INSTDIR, so the app check
     ; never reaches it; the app is closed by then. As an update does to the old daemon, a forced end [D233].
     ; shortcut: every brigadierd.exe of this user, dev builds too, as with brew's uninstall.
