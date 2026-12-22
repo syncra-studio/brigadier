@@ -13,10 +13,10 @@ import { ProjectMenuItems } from "./project-row";
 import { ProjectBadge } from "./row";
 import { deleting } from "./space-menu";
 import { SpaceMark } from "./space-mark";
-import { editedSpace, saveSpace, useSpaces } from "./spaces";
+import { editedSpace, removingAll, saveSpace, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { SessionRow } from "./words";
-import type { Space } from "../../../shared/spaces";
+import { ALL_SPACES, type Space } from "../../../shared/spaces";
 
 /*
  * Space settings, a page in the sidebar's own column over the space's list: its icon, name and theme, each kept as it
@@ -51,6 +51,7 @@ export function SpacePage({ space, projects, rows }: { space: Space; projects: S
   // The name as typed, till the field is left; then the one kept, so an empty or refused one goes back.
   const [typed, setTyped] = useState<string | null>(null);
   const only = useSpaces().list.length === 1;
+  const isAll = space.id === ALL_SPACES;
   const save = (part: Partial<Space>) => saveSpace(space.id, part);
   return (
     <div
@@ -91,11 +92,12 @@ export function SpacePage({ space, projects, rows }: { space: Space; projects: S
         <div className={CARD}>
           <ThemeRow label="Theme" space={space} onChange={save} />
         </div>
-        <AccountsCard space={space} onChange={save} />
+        {/* A project takes these from the space it is in, never from All spaces. */}
+        {!isAll && <AccountsCard space={space} onChange={save} />}
         <section className="flex shrink-0 flex-col gap-1.5">
           <h3 className="px-1 text-xs font-medium text-faint-foreground">Projects</h3>
           <div className={CARD}>
-            <ProjectList space={space.id} projects={projects} rows={rows} />
+            <ProjectList projects={projects} rows={rows} />
             <button type="button" className={`${ROW} text-muted-foreground hover:text-foreground`} onClick={() => openAddProject("", space.id)}>
               <span className="flex size-4 shrink-0 items-center justify-center">
                 <Plus className="size-icon-xs" />
@@ -104,7 +106,7 @@ export function SpacePage({ space, projects, rows }: { space: Space; projects: S
             </button>
           </div>
           <p className="px-1 text-2xs text-faint-foreground">
-            {projects.length === 0 ? "Add a folder you work in, or move a project here from another space." : only ? "Drag to reorder." : "Drag to reorder, or onto a space below to move it."}
+            {projects.length === 0 ? isAll ? "Add a folder you work in." : "Add a folder you work in, or move a project here from another space." : only ? "Drag to reorder." : "Drag to reorder, or onto a space below to move it."}
           </p>
         </section>
       </div>
@@ -112,9 +114,9 @@ export function SpacePage({ space, projects, rows }: { space: Space; projects: S
         <Button className="w-full justify-center" onClick={done}>
           Done
         </Button>
-        {!only && (
-          <Button variant="ghost" className="w-full justify-center text-muted-foreground" onClick={() => deleting.set(space.id)}>
-            Delete space…
+        {(isAll || !only) && (
+          <Button variant="ghost" className="w-full justify-center text-muted-foreground" onClick={() => (isAll ? removingAll.set(true) : deleting.set(space.id))}>
+            {isAll ? "Remove All spaces…" : "Delete space…"}
           </Button>
         )}
       </footer>
@@ -123,10 +125,11 @@ export function SpacePage({ space, projects, rows }: { space: Space; projects: S
 }
 
 /** The space's projects, each opening its settings; dragged or stepped with ⌥↑ and ⌥↓ to its place, or let go on a space at the foot. */
-function ProjectList({ space, projects, rows }: { space: string; projects: Shown[]; rows: SessionRow[] }) {
+function ProjectList({ projects, rows }: { projects: Shown[]; rows: SessionRow[] }) {
   const all = useAllProjects() ?? [];
+  const { ofProject } = useSpaces();
   const order = (ids: string[]) => void orderProjects(all, ids);
-  const hold = (each: Shown | null) => void Object.assign(heldProject, each ? { id: each.id, name: each.name, space, pinned: Boolean(each.pinned) } : { id: "" });
+  const hold = (each: Shown | null) => void Object.assign(heldProject, each ? { id: each.id, name: each.name, space: ofProject(each), pinned: Boolean(each.pinned) } : { id: "" });
   const { nav, lift, laid, zone, tileDrag } = useTileDrag(projects, PROJECT_DRAG, order, { hold });
   const step = (at: number) => (event: KeyboardEvent) => {
     const by = event.altKey ? { ArrowUp: -1, ArrowDown: 1 }[event.key] : undefined;

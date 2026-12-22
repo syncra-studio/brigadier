@@ -2,6 +2,7 @@
 
 use super::{Link, link, read_json, write_json};
 use brigadier_core::{self as core, fold::Fold};
+use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,7 +22,17 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         None => (state, f.resets),
     };
     let last = &l.last;
+    // At a limit with nothing to go on after it: stopped there, or a review the next reviewer took over.
+    let over = waits.is_none() && last["at"].as_u64().is_some_and(|at| at >= f.finished);
     let (kind, word) = match state {
+        "limited" | "out_of_credits" if over && last["how"] == "stopped" => {
+            ("stopped", "Stopped".into())
+        }
+        "limited" | "out_of_credits"
+            if over && last["how"] == "limit" && l.review["of"].is_string() =>
+        {
+            ("stopped", "Hit its limit".into())
+        }
         "waiting_answer" | "sign_in" => ("needsYou", "Needs you".to_string()),
         "limited" | "out_of_credits" => (
             "limit",
@@ -181,4 +192,16 @@ pub(super) fn merged(data: &Path, wid: &str) {
     } else {
         super::merge::pass(data, wid);
     }
+}
+
+/// How a worker ended once it's stopped. One that waited at its limit has its result written already:
+/// what it made and whether that landed stay true.
+pub(super) fn stopped(was: &Value, by: &str, who: Option<&str>) -> Value {
+    let mut last = json!({"how": "stopped", "at": log::now_ms(), "by": by, "who": who});
+    if was["how"] == "limit" {
+        for k in ["landed", "merged", "commits", "added", "removed"] {
+            last[k] = was[k].clone();
+        }
+    }
+    last
 }

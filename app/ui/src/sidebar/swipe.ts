@@ -10,7 +10,8 @@ import { ALL_SPACES } from "../../../shared/spaces";
  * Moves spaces 1:1 with Arc's 0.5 scroll scale and commits on velocity >= 5 (scaled pt/frame) or past half.
  * Past the first space the strip gives a little and springs back. Past the last space,
  * a soft edge shadow and white outline + circle pull out from the right edge and fill to a solid white disc
- * at 23.5 pt damped pull. Letting go while armed opens New space from the right.
+ * at 23.5 pt damped pull. Letting go while armed opens New space from the right. In and out of All spaces is the
+ * same pull at the edge between them, its ring showing the space it goes to: a flick alone never crosses.
  * Drawn with `animate`, never inline styles.
  */
 
@@ -18,17 +19,19 @@ const clamp = (n: number, min = 0, max = 1) => Math.min(Math.max(n, min), max);
 // Circumference of the r=12.25 progress ring SVG circle (2π * 12.25).
 const RING_C = 77;
 const BAND_REST = { opacity: 0, transform: "translate(0px, -50%)" };
-const BAND_EXIT = { opacity: 0, transform: "translate(14px, -50%)" };
+
+/** The edge a ring is pulled from: the left, or the right. */
+type Side = "start" | "end";
 
 type SpaceGesture = {
   baseAt: number; slideW: number; startP: number;
-  p: number; damped: number; armed: boolean;
+  p: number; ring: Side | null; armed: boolean;
   /** As Arc, one swipe moves one step: the spaces it may reach, and whether New space is next. */
   lo: number; hi: number; toNew: boolean;
+  /** The sides All spaces' edge is at, which only a full ring crosses. */
+  gates: Record<Side, boolean>;
   /** The space the swipe heads to and its tint, faded in over the ground as it goes. */
   nextI: number; nextTint: string;
-  /** The space it's sure to land on, as last felt. */
-  to: number;
 };
 
 type NewStep = {
@@ -39,7 +42,7 @@ type NewStep = {
 
 /**
  * Horizontal space track + two-finger swipe: `area` receives the gesture, `viewport` clips the slides,
- * `track` is the flex strip of all spaces, `band` is the right-edge + ring, and `edge` is its soft edge shadow.
+ * `track` is the flex strip of all spaces, `band` is the ring at an edge, and `edge` is its soft edge shadow.
  */
 export function useSpaceSwipe(
   area: RefObject<HTMLElement | null>, viewport: RefObject<HTMLElement | null>, track: RefObject<HTMLElement | null>,
@@ -99,6 +102,14 @@ export function useSpaceSwipe(
     run.onfinish = () => trackAnim.current === run && sliding(false);
     return run;
   };
+  /** The ring's side and what it shows, or (null) none: whatever it was doing stops. */
+  const setBand = (side: Side | null, gate: boolean) => {
+    pullBand(0);
+    for (const el of [band.current, edge.current]) side && el?.setAttribute("data-side", side);
+    if (side) band.current?.toggleAttribute("data-gate", gate);
+    track.current?.parentElement?.toggleAttribute("data-pulled", gate);
+  };
+  const outward = () => (band.current?.dataset.side === "start" ? -1 : 1);
   const pullBand = (damped: number) => {
     const el = band.current;
     const sh = edge.current;
@@ -115,7 +126,7 @@ export function useSpaceSwipe(
       return;
     }
     const k = clamp(damped / SWIPE.armPt);
-    const tx = -Math.min(damped, SWIPE.armPt + 6);
+    const tx = -outward() * Math.min(damped, SWIPE.armPt + 6);
     const frame = { opacity: clamp(k * 2.5), transform: `translate(${tx}px, -50%)` };
     holdAnim(bandAnim, el, [frame, frame]);
     if (arc) {
@@ -125,6 +136,7 @@ export function useSpaceSwipe(
     if (sh) holdAnim(edgeAnim, sh, [{ opacity: k }, { opacity: k }]);
   };
   const releaseBand = (opened: boolean) => {
+    track.current?.parentElement?.removeAttribute("data-pulled");
     const el = band.current;
     const sh = edge.current;
     const motion = spring(SPRINGS.swipe);
@@ -134,7 +146,7 @@ export function useSpaceSwipe(
         const style = getComputedStyle(el);
         const from = { opacity: Number(style.opacity) || 0, transform: style.transform === "none" ? BAND_REST.transform : style.transform };
         bandAnim.current.cancel();
-        const run = el.animate([from, opened ? BAND_EXIT : BAND_REST], motion);
+        const run = el.animate([from, opened ? { opacity: 0, transform: `translate(${14 * outward()}px, -50%)` } : BAND_REST], motion);
         bandAnim.current = run;
         const done = () => {
           if (bandAnim.current !== run) return;
@@ -246,17 +258,6 @@ export function useSpaceSwipe(
     return clamp(target, gesture.lo, gesture.hi);
   };
   const crosses = (a: number, b: number) => (latest.current.spaceIds[a] === ALL_SPACES) !== (latest.current.spaceIds[b] === ALL_SPACES);
-  /**
-   * The trackpad taps the moment a swipe is sure to enter or leave All spaces, not at half way: a flick's fingers lift
-   * before that, and macOS taps only under fingers. Slowing down takes nothing back; only turning round does.
-   */
-  const feel = (gesture: SpaceGesture, x: number, vel: number) => {
-    const to = landing(gesture, x, vel);
-    const p = clamp(gesture.p, gesture.lo, gesture.hi);
-    if (to !== p && (to - p) * vel >= 0) return;
-    if (crosses(to, gesture.to)) window.brigadier?.haptic("level");
-    gesture.to = to;
-  };
 
   const abortWheel = useSideways(area, {
     start: () => {
@@ -273,80 +274,64 @@ export function useSpaceSwipe(
       if (!cur.newStep.open && startP > maxP + 0.01) startP = maxP;
       const slideW = vp.clientWidth || 1;
       const from = Math.round(startP);
-      // The last swipe's space, even before it renders.
-      const heading = settledBySwipe.current ? cur.spaceIds.indexOf(settledBySwipe.current) : cur.at;
+      // A slide caught on its way over All spaces' edge goes on under the fingers.
+      const gates = {
+        start: from > 0 && crosses(from, from - 1) && startP >= from - 0.01,
+        end: from < maxP && crosses(from, from + 1) && startP <= from + 0.01,
+      };
       gestureRef.current = {
-        baseAt: cur.at, slideW, startP, p: startP, damped: 0, armed: false, nextI: -1, nextTint: "", to: heading,
-        lo: clamp(from - 1, 0, maxP), hi: clamp(from + 1, 0, maxP), toNew: from >= maxP,
+        baseAt: cur.at, slideW, startP, p: startP, ring: null, armed: false, nextI: -1, nextTint: "", gates,
+        lo: gates.start ? from : clamp(from - 1, 0, maxP), hi: gates.end ? from : clamp(from + 1, 0, maxP), toNew: from >= maxP,
       };
       holdTrack(startP);
       return true;
     },
-    move: (x, vel) => {
+    move: (x) => {
       const gesture = gestureRef.current;
       if (!gesture) return;
-      const { count: n, newStep: ns } = latest.current;
-      const maxP = Math.max(n - 1, 0);
-      // One continuous coordinate: positive is past space 0; negative moves into spaces [0, maxP].
-      const virtualX = x - gesture.startP * gesture.slideW;
-      // Nothing before the first space: it gives a little and springs back.
-      if (virtualX > 0) {
-        if (gesture.damped > 0) { gesture.damped = 0; gesture.armed = false; pullBand(0); }
-        gesture.p = -rubber(virtualX) / gesture.slideW;
-        holdTrack(gesture.p);
-        scrubTint(gesture, 0);
-        feel(gesture, x, vel);
-        return;
-      }
-      const spaceP = -virtualX / gesture.slideW;
-      if (spaceP > maxP && gesture.toNew) {
-        const overPx = (spaceP - maxP) * gesture.slideW;
-        const damped = rubber(overPx);
-        gesture.damped = damped;
-        gesture.p = maxP + damped / gesture.slideW;
-        holdTrack(gesture.p);
-        scrubTint(gesture, maxP);
-        feel(gesture, x, vel);
-        if (!ns.open) {
-          pullBand(damped);
-          if (!gesture.armed && damped >= SWIPE.armPt) {
-            gesture.armed = true;
-            band.current?.setAttribute("data-armed", "");
-          } else if (gesture.armed && damped < SWIPE.disarmPt) {
-            gesture.armed = false;
-            band.current?.removeAttribute("data-armed");
-          }
-        }
-        return;
-      }
-      if (gesture.damped > 0) { gesture.damped = 0; gesture.armed = false; pullBand(0); }
-      gesture.p = clamp(spaceP, gesture.lo, gesture.hi);
+      const { lo, hi, gates } = gesture;
+      const p = gesture.startP - x / gesture.slideW;
+      const side: Side | null = p > hi ? "end" : p < lo ? "start" : null;
+      const from = clamp(p, lo, hi);
+      // Past an edge it pulls, damped: at All spaces, past the last space, and before the first, which only gives. Else one step is as far as it goes.
+      const pulls = side && (gates[side] || (side === "end" ? gesture.toNew : lo === 0));
+      const damped = pulls ? rubber(Math.abs(p - from) * gesture.slideW) : 0;
+      gesture.p = from + ((side === "start" ? -1 : 1) * damped) / gesture.slideW;
       holdTrack(gesture.p);
-      scrubTint(gesture, gesture.p);
-      feel(gesture, x, vel);
+      scrubTint(gesture, from);
+      const ring = side && (gates[side] || (side === "end" && gesture.toNew && !latest.current.newStep.open)) ? side : null;
+      if (ring !== gesture.ring) {
+        gesture.ring = ring;
+        gesture.armed = false;
+        setBand(ring, ring !== null && gates[ring]);
+      }
+      if (!ring) return;
+      pullBand(damped);
+      if (!gesture.armed && damped >= SWIPE.armPt) {
+        gesture.armed = true;
+        band.current?.setAttribute("data-armed", "");
+        // Under the fingers, as macOS taps only there: letting go now crosses.
+        if (gates[ring]) window.brigadier?.haptic("level");
+      } else if (gesture.armed && damped < SWIPE.disarmPt) {
+        gesture.armed = false;
+        band.current?.removeAttribute("data-armed");
+      }
     },
     end: (x, vel) => {
       const gesture = gestureRef.current;
       if (!gesture) return;
       gestureRef.current = null;
       const cur = latest.current;
-      const maxP = Math.max(cur.count - 1, 0);
-      if (!cur.newStep.open && gesture.damped > 0) {
-        const openNew = gesture.armed;
-        releaseBand(openNew);
-        if (openNew) {
-          holdTrack(gesture.p);
-          settleTintTo(cur.newStep.tint(), SPRINGS.swipe);
-          swipeOpened.current = true;
-          cur.newStep.onOpen();
-          return;
-        }
-      } else {
-        releaseBand(false);
+      const { ring, armed } = gesture;
+      releaseBand(armed);
+      if (ring && armed && !gesture.gates[ring]) {
+        holdTrack(gesture.p);
+        settleTintTo(cur.newStep.tint(), SPRINGS.swipe);
+        swipeOpened.current = true;
+        cur.newStep.onOpen();
+        return;
       }
-      // What the tap said holds: a swipe that tapped changes the space, and one that didn't never crosses All spaces.
-      const lands = landing(gesture, x, vel);
-      const target = crosses(lands, gesture.to) ? gesture.to : lands;
+      const target = ring && armed ? (ring === "end" ? gesture.hi + 1 : gesture.lo - 1) : landing(gesture, x, vel);
       const slide = springTrack(gesture.p, target, SPRINGS.swipe);
       settleTint(target, SPRINGS.swipe);
       if (target !== cur.at) {

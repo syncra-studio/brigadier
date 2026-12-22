@@ -33,8 +33,8 @@ export const SPRINGS = {
 /**
  * Two fingers across the sidebar change its space: the list follows them at Arc's 0.5 scroll scale, committing
  * on release velocity >= `vel` (scaled pt/frame) or past half. Past the last space a white + ring fills
- * to a solid disc at `armPt` (23.5 pt damped pull) and opens New project on release; past the first the list
- * only gives a little. Driven directly by macOS NSEvent phases (sideways.ts).
+ * to a solid disc at `armPt` (23.5 pt damped pull) and opens New space on release; the same ring goes in and
+ * out of All spaces. Past the first the list only gives a little. Driven directly by macOS NSEvent phases (sideways.ts).
  */
 export const SWIPE = { scale: 0.5, vel: 5, armPt: 23.5, disarmPt: 20.5, stretch: 0.15, reach: 255 };
 

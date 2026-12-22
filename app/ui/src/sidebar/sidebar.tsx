@@ -26,7 +26,7 @@ import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
 import { finished, type Space, TopPill } from "./space";
-import { spaceGround } from "./space-mark";
+import { spaceGround, SpaceMark } from "./space-mark";
 import { DeleteSpaceAsk, RemoveAllSpacesAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glide, press, SPRINGS } from "./motion";
@@ -148,6 +148,8 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const creating = draft !== null && space === draft.id;
   const editing = edited !== null && space === edited.id;
   const current = slides[spaceAt]!;
+  // What a pull past All spaces' edge goes to: the first space from it, else it.
+  const beyond = (space === ALL_SPACES ? slides[1] : slides[0])?.space;
   // ⌘K lists projects not added yet: looked for as the app starts.
   useWarmProjects();
   // Left untouched, a new space goes as soon as another shows.
@@ -223,7 +225,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     activeLaid.pinned.map((each) => each.id).join(","),
     activeLaid.folders.map((f) => f.folder.id).join(","),
     activeLaid.groups.map((g) => g.key).join(","),
-    activeLaid.parts?.map((part) => part.laid.groups.map((g) => g.key).join(",")).join("|"),
     activeLaid.sections.filter(([, items]) => items.length > 0).map(([title, items]) => `${title}:${items.map((each) => each.id).join(",")}`).join("|"),
   ].join("\0");
   useLayoutEffect(() => {
@@ -392,7 +393,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
                             row={row}
                             zone={zone}
                             onNewSpace={makeSpace}
-                            onProject={moveProject}
                           />
                         ))}
                       </div>
@@ -403,6 +403,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
                         <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
                         <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
                       </svg>
+                      {beyond && <span className="sidebar-new-mark"><SpaceMark space={beyond} size="size-3.5" /></span>}
                     </div>
                   </div>
                 </div>

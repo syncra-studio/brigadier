@@ -9,7 +9,7 @@ import { held, ROW_DRAG } from "./row";
 import { grab, land } from "./motion";
 import { editFolder, moveFolder, putInFolder, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
-import type { Folder } from "../../../shared/spaces";
+import { ALL_SPACES, type Folder } from "../../../shared/spaces";
 
 /*
  * Where a dragged row drops within the space showing: among the pinned (`pinned`) it's pinned there, in a list it's placed
@@ -100,8 +100,8 @@ export function useDropZones(all: SessionRow[]): DropZone {
       const types = event.dataTransfer.types;
       if (types.includes(ROW_DRAG)) {
         const row = all.find((each) => each.id === held.id);
-        // On All spaces a list of one space takes only its own.
-        if (row && level && ofRow(row) !== level.space) return null;
+        // On All spaces a list of one space takes only its own; its Chats, every space's.
+        if (row && level && level.space !== ALL_SPACES && ofRow(row) !== level.space) return null;
         return row && (takes ? takes(row) : rows.includes(row)) ? row.id : null;
       }
       if (types.includes(PROJECT_DRAG)) return (pinned && takes) || (zone === "groups" && heldProject.pinned) ? heldProject.id : null;

@@ -17,7 +17,7 @@ import { keepLast } from "./here";
 import { ProjectMenuItems } from "./project-row";
 import { Level, type LevelProps, Rolled } from "./folders";
 import { HIDE_ON_HOVER, PinAction, ProjectBadge, stepIn } from "./row";
-import { editSpace, foldProject } from "./spaces";
+import { editSpace, foldProject, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
 import { type Laid as SharedLaid, layGroup } from "../../../shared/sidebar";
 
@@ -125,11 +125,12 @@ export function LaidGroup({ laid, under, className, ...level }: Omit<LevelProps,
 /** What's under a space's folders: `children` (the Inbox view's sections), its groups, Chats first, each with what's `under` a project's header (a new one's add), and the room below, to right-click for the space's menu.
  * Anything pinned let go here is unpinned; a chat or folder in a folder comes out of it. */
 export function Groups({ groups, under, children, ...level }: Omit<LevelProps, "project" | "zone"> & { groups: Laid[]; under: (project: Project) => ReactNode; drop: DropZone; children?: ReactNode }) {
+  const { ofProject } = useSpaces();
   return (
     <div {...level.drop("groups", [], false, (row) => Boolean(row.pinned || row.within))} className={cx("sidebar-drop flex flex-1 flex-col gap-2 pb-10", groups.length > 0 && "pt-1.5")}>
       <div className="empty:hidden">{children}</div>
       {groups.map((laid) => (
-        <LaidGroup key={laid.key} laid={laid} under={laid.project && under(laid.project)} {...level} />
+        <LaidGroup key={laid.key} laid={laid} under={laid.project && under(laid.project)} {...level} space={laid.project ? ofProject(laid.project) : level.space} />
       ))}
     </div>
   );

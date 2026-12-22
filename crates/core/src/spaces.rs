@@ -125,6 +125,9 @@ pub struct Saved {
     /// The user removed All spaces. Out here, not in its look, so an older build keeps it (`rest`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub all_off: bool,
+    /// The user named All spaces, so one they call "Inbox" stays that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all_named: bool,
     pub folders: Vec<Folder>,
     /// Each project's space; one not here, or in a space that's gone, is in the first.
     pub projects: BTreeMap<String, String>,
@@ -218,7 +221,7 @@ impl Saved {
             ..main_space()
         });
         // A record kept while it was the Inbox says so.
-        if all.name == "Inbox" {
+        if all.name == "Inbox" && !self.all_named {
             all.name = "All spaces".into();
         }
         all.icon = all.icon.or(Some("glyph:Spaces".into()));

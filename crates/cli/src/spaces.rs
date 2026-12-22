@@ -183,6 +183,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 }
                 let mut next = space.clone();
                 if let Some(name) = field::<String>(&edit, "name")? {
+                    s.all_named |= id == spaces::INBOX;
                     next.name = spaces::name(&name, "space")?;
                 }
                 if let Some(icon) = icon.clone() {

@@ -12,9 +12,9 @@ import { ChevronLeft, ChevronRight } from "../icons";
 import { ImageSquare } from "../icons/tab";
 import { Undo } from "../icons/thread";
 import { TAGS } from "./row";
-import { GLYPHS, picked, SpaceMark, spaceGround, spaceTint } from "./space-mark";
+import { GLYPHS, picked, SpaceMark, spaceGround, spaceTint, WORN } from "./space-mark";
 import { PROJECT_ICONS } from "../../../shared/projects";
-import type { Space } from "../../../shared/spaces";
+import { ALL_SPACES, type Space } from "../../../shared/spaces";
 
 /*
  * A space's look, on two popovers beside the sidebar. Its icon: an emoji, one of our icons, or an image of your own.
@@ -68,7 +68,7 @@ export function IconPopover({ trigger, space, onIcon }: { trigger: ReactElement;
           )}
           {tab === "icons" && (
             <div role="listbox" aria-label="Icons" className="grid grid-cols-8 gap-0.5">
-              {Object.entries(GLYPHS).map(([name, Glyph]) => (
+              {Object.entries(space.id === ALL_SPACES ? WORN : GLYPHS).map(([name, Glyph]) => (
                 <button
                   key={name}
                   type="button"

@@ -17,7 +17,7 @@ const ICONS: Record<(typeof GLYPH_NAMES)[number], ComponentType<IconProps>> = {
 /** Our own icons a space can wear (`glyph:<name>`), eight to a row, in shared/sidebar.ts's order. */
 export const GLYPHS: Record<string, ComponentType<IconProps>> = Object.fromEntries(GLYPH_NAMES.map((name) => [name, ICONS[name]]));
 /** Those with All spaces' own, which no other space picks. */
-const WORN: typeof GLYPHS = { ...GLYPHS, Spaces: SpacesIcon };
+export const WORN: typeof GLYPHS = { ...GLYPHS, Spaces: SpacesIcon };
 
 /** An image picked but not yet copied in by Rust (`image:<its full path>`), shown from the file itself till then. */
 export const picked = new Map<string, string>();

@@ -33,7 +33,7 @@ const VIEWS = [
   ["projects", "Projects view", Folders],
 ] as const;
 
-/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. All spaces has no settings page or place to move to, and is removed. */
+/** A space's own actions, in the pill's menu, its right-click and its icon's at the foot (its settings show it first): add a project, its settings, its view, a move one place left or right, then Delete unless it's the only one. All spaces has no place to move to, and is removed. */
 export function SpaceMenuItems({ space, only }: { space: Space; only: boolean }) {
   const { list, all } = useSpaces();
   const isAll = space.id === ALL_SPACES;
@@ -42,16 +42,14 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
   const view = (isAll ? all : list.find((each) => each.id === space.id))?.view ?? "inbox";
   return (
     <>
-      <DropdownMenuItem onClick={() => openAddProject("", isAll ? undefined : space.id)}>
+      <DropdownMenuItem onClick={() => openAddProject("", space.id)}>
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      {!isAll && (
-        <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
-          <SettingsSlider />
-          Space settings…
-        </DropdownMenuItem>
-      )}
+      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
+        <SettingsSlider />
+        Space settings…
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
       {VIEWS.map(([id, name, Icon]) => (
         <DropdownMenuItem key={id} aria-current={id === view || undefined} onClick={() => id !== view && void editSpace(space.id, { view: id })}>

@@ -138,8 +138,8 @@ export function createSpace(): Promise<boolean> {
   return change(["space", "add", JSON.stringify(draft), ...picks], { spaces: (list) => (list.some((each) => each.id === draft.id) ? list : [...list, draft]), at: Object.fromEntries(picks.map((id) => [id, draft.id])) }, "Couldn't make the space");
 }
 
-export const editSpace = (id: string, part: Partial<AllSpaces>) =>
-  change(["space", "edit", id, JSON.stringify(part)], id === ALL_SPACES ? { all: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the space");
+const edited = (id: string, part: Partial<AllSpaces>): Change => (id === ALL_SPACES ? { all: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) });
+export const editSpace = (id: string, part: Partial<AllSpaces>) => change(["space", "edit", id, JSON.stringify(part)], edited(id, part), "Couldn't change the space");
 
 /** All spaces brought back, in every window, and shown in this one. */
 export function addAllSpaces() {
@@ -165,7 +165,7 @@ export function saveSpace(id: string, part: Partial<Space>): void {
   const was = waiting.get(id);
   if (was !== undefined) {
     const all = { ...was?.part, ...part };
-    const what: Change = { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...all } : each)) };
+    const what = edited(id, all);
     waiting.set(id, { part: all, what });
     changes.set([...changes.get().filter((each) => each !== was?.what), what]);
     return;

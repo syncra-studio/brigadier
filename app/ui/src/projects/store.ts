@@ -1,5 +1,6 @@
 import { run, store } from "../onboarding/api";
 import { spaceToAdd } from "../sidebar/here";
+import { ALL_SPACES } from "../../../shared/spaces";
 import { addProject } from "./projects";
 
 /** What a chosen folder is, as Rust checked it [D165]. */
@@ -44,9 +45,9 @@ export type Source = {
 /** The Add project sheet: open, on a path typed at a door, for the space it was opened from (sheet.tsx). */
 export const addSheet = store({ open: false, path: "", space: null as string | null });
 
-/** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill [D165]. */
+/** Opens the Add project sheet from any door: a space's row and menu, a composer's project pill [D165]; All spaces' adds to the last space shown. */
 export function openAddProject(path = "", space = spaceToAdd()): void {
-  addSheet.set({ open: true, path, space });
+  addSheet.set({ open: true, path, space: space === ALL_SPACES ? spaceToAdd() : space });
 }
 
 export type ProjectGroup = "project" | "setup" | "remove";
