@@ -47,18 +47,23 @@ fn user_range(id: &str, p: &Past) -> String {
 
 /// A short user message that reads as a standing rule, correction or decision.
 fn ruling(text: &str) -> bool {
-    let t = text.to_lowercase().replace('\u{2019}', "'");
+    if text.len() > 1_000 {
+        return false;
+    }
+    let t = text.trim_start().to_lowercase().replace('\u{2019}', "'");
+    if t.starts_with("no,") || t.starts_with("no.") || t.starts_with("update:") {
+        return true;
+    }
     let words: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric() && c != '\''))
         .filter(|w| !w.is_empty())
         .collect();
-    let rule = [
-        "always", "never", "don't", "dont", "must", "stop", "instead", "only",
-    ];
-    text.len() <= 1_000
-        && (words.iter().any(|w| rule.contains(w))
-            || words
-                .windows(2)
-                .any(|w| w == ["do", "not"] || w == ["make", "sure"]))
+    let single = "always never nevermind don't dont must stop instead only correction actually renamed override ignore forget anymore";
+    let pair = "do not|make sure|no longer|scratch that|from now|from today|going forward|changed to|switched to|updated to|is now|are now|at most";
+    words.iter().any(|w| single.split(' ').any(|s| s == *w))
+        || words.windows(2).any(|w| {
+            pair.split('|')
+                .any(|p| p.split_once(' ') == Some((w[0], w[1])))
+        })
 }
 
 /// Section 1, Tier 1: append-only and prefix-stable, no time relative to now. The worker brief,
@@ -91,7 +96,7 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     }
     let mut pinned: Vec<_> = (users.filter(|e| ruling(&e.text)))
         .map(|e| {
-            let said = clip(id, e, &words(&spec.dir, e), 600).replace('\n', " ");
+            let said = clip(id, e, &words(&spec.dir, e), 1_000).replace('\n', " ");
             (
                 records::key(&e.at),
                 format!("- [{id}#{} user] {said}\n", e.at),
@@ -123,7 +128,7 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     }
     // The rulings and card answers keep their own room: kept lines never crowd them out, and on
     // overflow the newest rules and answers are kept rather than older ones.
-    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 3);
+    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 2);
     let left = put(&mut out, &lines, cap - room, id, p);
     put_newest(&mut out, &pinned, left + room, id, p);
     out
