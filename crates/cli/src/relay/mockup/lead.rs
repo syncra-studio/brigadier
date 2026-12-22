@@ -128,10 +128,10 @@ fn close_feature_tabs(data: &Path, owner: &str, ids: &[u32], all_empty: bool) {
     }
     let _ = crate::pins::drop_where(data, |pin| {
         matches!(pin, crate::pins::Pin::Tab { owner: o, tab_kind, target, .. }
-            if o == owner && tab_kind == "mockups" && match target.as_deref() {
-                Some(t) => targets.iter().any(|id| id == t),
-                None => all_empty,
-            })
+        if o == owner && tab_kind == "mockups" && match target.as_deref() {
+            Some(t) => targets.iter().any(|id| id == t),
+            None => all_empty,
+        })
     });
 }
 
@@ -213,8 +213,7 @@ pub(super) fn add(
     let (b, frame) = board::update(&dir, |b| {
         open(b, a)?;
         let at = now_ms();
-        if let Some(id) = claim_pending(b, &name, why.clone(), level, brief.map(String::from), at)
-        {
+        if let Some(id) = claim_pending(b, &name, why.clone(), level, brief.map(String::from), at) {
             return Ok(id);
         }
         let id = b.add_direction(&name, why, at);

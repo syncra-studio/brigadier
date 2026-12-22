@@ -69,8 +69,15 @@ fn expand(path: &str) -> PathBuf {
 /// A command on the login shell's PATH, never asking for a password: it fails instead.
 pub(crate) fn tool(bin: &str) -> Command {
     let path = setup::login().path;
-    let mut command = if bin == "git" { brigadier_frames::spawn::git_in(Some(path.as_ref())) } else { brigadier_frames::spawn::windowless(bin) };
-    command.env("PATH", path).env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never");
+    let mut command = if bin == "git" {
+        brigadier_frames::spawn::git_in(Some(path.as_ref()))
+    } else {
+        brigadier_frames::spawn::windowless(bin)
+    };
+    command
+        .env("PATH", path)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never");
     command
 }
 
@@ -216,7 +223,10 @@ pub fn inspect(data: &Path, path: &str) -> io::Result<Value> {
     if !dir.exists() {
         return Ok(json!({"kind": "missing", "path": dir}));
     }
-    let repo = match projects::root_checked(&dir) { Ok(r) => r, Err(e) => return Ok(invalid(e)) };
+    let repo = match projects::root_checked(&dir) {
+        Ok(r) => r,
+        Err(e) => return Ok(invalid(e)),
+    };
     let Some(repo) = repo else {
         let plain = fs::metadata(&dir)
             .is_ok_and(|m| m.is_dir())

@@ -91,7 +91,9 @@ pub struct Frame {
     pub server: Option<Server>,
 }
 
-fn is_zero(n: &u32) -> bool { *n == 0 }
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default)]
@@ -184,10 +186,16 @@ impl Board {
         self.more = more;
     }
 
-    pub fn has(&self, frame: &str) -> bool { self.frame(frame).is_some() }
+    pub fn has(&self, frame: &str) -> bool {
+        self.frame(frame).is_some()
+    }
 
     /// `change` on the feature `is` holds for, on top while it runs.
-    pub fn with<T>(&mut self, is: impl Fn(&Board) -> bool, change: impl FnOnce(&mut Board) -> T) -> T {
+    pub fn with<T>(
+        &mut self,
+        is: impl Fn(&Board) -> bool,
+        change: impl FnOnce(&mut Board) -> T,
+    ) -> T {
         let (at, out) = (self.bring(is), change(self));
         if let Some(i) = at {
             self.swap(i);
@@ -234,7 +242,9 @@ impl Board {
         self.all().find(|b| b.agent(agent).is_some())
     }
 
-    pub fn frame(&self, id: &str) -> Option<&Frame> { self.frames.iter().find(|f| f.id == id) }
+    pub fn frame(&self, id: &str) -> Option<&Frame> {
+        self.frames.iter().find(|f| f.id == id)
+    }
 
     /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
@@ -244,9 +254,15 @@ impl Board {
         })
     }
 
-    pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> { self.frames.iter_mut().find(|f| f.id == id) }
-    pub fn agent(&self, id: &str) -> Option<&Agent> { self.agents.iter().find(|a| a.id == id) }
-    pub fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> { self.agents.iter_mut().find(|a| a.id == id) }
+    pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
+        self.frames.iter_mut().find(|f| f.id == id)
+    }
+    pub fn agent(&self, id: &str) -> Option<&Agent> {
+        self.agents.iter().find(|a| a.id == id)
+    }
+    pub fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> {
+        self.agents.iter_mut().find(|a| a.id == id)
+    }
 
     /// The live agent of a role on a frame, its newest first.
     pub fn on(&self, frame: &str, role: &str) -> Option<&Agent> {
@@ -262,7 +278,12 @@ impl Board {
     }
 
     pub fn next_pin(&self) -> u32 {
-        self.all().flat_map(|b| &b.pins).map(|p| p.n).max().unwrap_or(0) + 1
+        self.all()
+            .flat_map(|b| &b.pins)
+            .map(|p| p.n)
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 
     /// The newest round of directions, from 1.
@@ -316,11 +337,16 @@ impl Board {
 
     /// Removes frame `id`, its agents and its pins, and reflows rows in the way new frames are placed.
     pub fn remove_frame(&mut self, id: &str) -> Option<Frame> {
-        let gone = self.frames.remove(self.frames.iter().position(|f| f.id == id)?);
+        let gone = self
+            .frames
+            .remove(self.frames.iter().position(|f| f.id == id)?);
         self.agents.retain(|a| a.frame != id);
         self.pins.retain(|p| p.frame != id);
         if gone.kind == "built" {
-            self.frames.iter_mut().filter(|f| f.y == gone.y && f.x > gone.x).for_each(|f| f.x -= gone.w + GAP);
+            self.frames
+                .iter_mut()
+                .filter(|f| f.y == gone.y && f.x > gone.x)
+                .for_each(|f| f.x -= gone.w + GAP);
             return Some(gone);
         }
         let mut order: Vec<(usize, u32)> = (0..self.frames.len())
@@ -329,7 +355,9 @@ impl Board {
             .collect();
         order.sort_by(|&(a, ra), &(b, rb)| {
             let (fa, fb) = (&self.frames[a], &self.frames[b]);
-            ra.cmp(&rb).then(fa.y.total_cmp(&fb.y)).then(fa.x.total_cmp(&fb.x))
+            ra.cmp(&rb)
+                .then(fa.y.total_cmp(&fb.y))
+                .then(fa.x.total_cmp(&fb.x))
         });
         let built = self.frames.iter().rposition(|f| f.kind == "built");
         let mut y = 0.0;
@@ -360,7 +388,12 @@ impl Board {
             Some(a) => a.color.clone(),
             None => (*COLORS.iter().min_by_key(used).unwrap_or(&COLORS[0])).to_string(),
         };
-        let line = if role == "builder" { "Building" } else { "Drawing" }.into();
+        let line = if role == "builder" {
+            "Building"
+        } else {
+            "Drawing"
+        }
+        .into();
         self.agents.retain(|a| a.id != id);
         self.agents.push(Agent {
             id: id.into(),
@@ -393,16 +426,30 @@ impl Board {
             self.title, self.phase, self.level
         );
         for f in &self.frames {
-            let picked = if self.picked.as_deref() == Some(&f.id) { " · picked" } else { "" };
-            let url = if f.url.is_empty() { "no page yet" } else { &f.url };
+            let picked = if self.picked.as_deref() == Some(&f.id) {
+                " · picked"
+            } else {
+                ""
+            };
+            let url = if f.url.is_empty() {
+                "no page yet"
+            } else {
+                &f.url
+            };
             let src = f.path.as_deref().unwrap_or(url);
-            out += &format!("\n{} · {} ({}) · {}{picked} · {src}", f.id, f.name, f.kind, f.state);
+            out += &format!(
+                "\n{} · {} ({}) · {}{picked} · {src}",
+                f.id, f.name, f.kind, f.state
+            );
             for a in self.agents.iter().filter(|a| a.frame == f.id) {
                 out += &format!("\n  {} {} · {} · {}", a.role, a.id, a.state, a.line);
             }
             for p in self.pins.iter().filter(|p| p.frame == f.id) {
                 let (x, y) = (p.x.round(), p.y.round());
-                out += &format!("\n  {} {} ({}) at {x},{y}: {}", p.kind, p.n, p.state, p.text);
+                out += &format!(
+                    "\n  {} {} ({}) at {x},{y}: {}",
+                    p.kind, p.n, p.state, p.text
+                );
             }
         }
         out
@@ -410,8 +457,12 @@ impl Board {
 }
 
 /// The folder holding session folder `session`'s board and its pictures.
-pub fn dir(session: &Path) -> PathBuf { session.join("board") }
-pub fn path(session: &Path) -> PathBuf { dir(session).join("board.json") }
+pub fn dir(session: &Path) -> PathBuf {
+    session.join("board")
+}
+pub fn path(session: &Path) -> PathBuf {
+    dir(session).join("board.json")
+}
 
 /// The board of session folder `session`, or None when it has none.
 pub fn read(session: &Path) -> Option<Board> {

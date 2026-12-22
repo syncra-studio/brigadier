@@ -207,7 +207,11 @@ fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
                 )
             })
             .collect();
-        let body = if text.is_empty() { "No notes.\n".into() } else { text };
+        let body = if text.is_empty() {
+            "No notes.\n".into()
+        } else {
+            text
+        };
         return json!({"ok": true, "notes": list, "text": body + "`brigadier notes <id>` prints one."});
     }
     if words[0] == "add" {
@@ -218,11 +222,16 @@ fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
             [title, "--file", path] if !matches!(*title, "--file" | "-") => {
                 crate::agent::refuse(&format!("Couldn't read note file {path:?}."))
             }
-            [_, "--stdin", err] => crate::agent::refuse(&format!("Couldn't read note text from stdin: {err}.")),
+            [_, "--stdin", err] => {
+                crate::agent::refuse(&format!("Couldn't read note text from stdin: {err}."))
+            }
             [title, body] if !matches!(*title, "--file" | "-") && *body != "--file" => {
                 match note::add(data, me, title, body) {
                     Ok(mut r) if r["ok"] == true => {
-                        let (id, name) = (r["id"].as_str().unwrap_or(""), r["name"].as_str().unwrap_or(""));
+                        let (id, name) = (
+                            r["id"].as_str().unwrap_or(""),
+                            r["name"].as_str().unwrap_or(""),
+                        );
                         r["text"] = format!("Added note {id} \"{name}\".").into();
                         r
                     }

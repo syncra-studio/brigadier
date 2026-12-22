@@ -175,14 +175,23 @@ fn git_raw(wt: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
         cmd.env_remove(key);
     }
     cmd.env("GIT_TERMINAL_PROMPT", "0")
-        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
         .arg("-C")
         .arg(wt)
         .args(args);
     let out = cmd.output()?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);
-        return Err(io::Error::other(format!("git {}: {}", args.join(" "), why.trim())));
+        return Err(io::Error::other(format!(
+            "git {}: {}",
+            args.join(" "),
+            why.trim()
+        )));
     }
     Ok(out.stdout)
 }
@@ -204,7 +213,13 @@ fn diff_tree(tree: &DesignerTree) -> io::Result<TreeDiff> {
     };
     let diff = git_raw(
         &tree.wt,
-        &["diff", "--no-renames", "--name-status", "-z", &tree.base_commit],
+        &[
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            &tree.base_commit,
+        ],
     )?;
     let mut parts = diff
         .split(|&b| b == 0)
@@ -225,7 +240,10 @@ fn diff_tree(tree: &DesignerTree) -> io::Result<TreeDiff> {
             out.present.insert(rel);
         }
     }
-    let others = git_raw(&tree.wt, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let others = git_raw(
+        &tree.wt,
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+    )?;
     for raw in others.split(|&b| b == 0).filter(|s| !s.is_empty()) {
         let rel = String::from_utf8_lossy(raw).replace('\\', "/");
         if safe_rel(&rel) {
@@ -407,6 +425,10 @@ pub(super) fn build_source(version_dir: &Path, f: &Frame) -> Option<String> {
             let only = files_dir.join(saved.iter().next()?);
             Some(format!("{} (saved file: {})", f.url, only.display()))
         }
-        _ => Some(format!("{} (saved files in {})", f.url, files_dir.display())),
+        _ => Some(format!(
+            "{} (saved files in {})",
+            f.url,
+            files_dir.display()
+        )),
     }
 }

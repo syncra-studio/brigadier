@@ -34,8 +34,7 @@ pub fn element(part: &Value) -> String {
 /// A message from the Mockups board: when it points at elements, tell the lead how to pass a
 /// change on without redrawing for a question; plus a click's `brief`, hidden from the thread.
 pub(super) fn board(parts: &Value) -> Vec<String> {
-    let has_el = (parts["parts"].as_array().into_iter().flatten())
-        .any(|p| p["kind"] == "element");
+    let has_el = (parts["parts"].as_array().into_iter().flatten()).any(|p| p["kind"] == "element");
     let note = has_el.then(|| {
         "[The user pointed at elements on the Mockups board, shown as [name `selector` in frame]. For a change, pass it on with `brigadier mockup tell <frame> \"<words>\"` naming those elements. For a question, answer it yourself without changing any drawing.]".into()
     });

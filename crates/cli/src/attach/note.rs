@@ -153,7 +153,9 @@ pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
                 _ => "timed out".into(),
             };
             match dash {
-                Some(i) => { args.splice(i..=i, ["--stdin".into(), err]); }
+                Some(i) => {
+                    args.splice(i..=i, ["--stdin".into(), err]);
+                }
                 None => args.extend(["--stdin".into(), err]),
             }
         }

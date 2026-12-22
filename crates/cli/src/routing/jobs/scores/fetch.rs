@@ -2,11 +2,11 @@
 //! Index, and LMArena agent/image boards). Every source fetches independently and fails cleanly
 //! without affecting the others.
 
+use super::super::*;
 use super::{
     MAX_AGE_MS, ScoreRow, SourceBoard, SourceModel, canonical_key, extract_effort, norm_org,
     strip_parens,
 };
-use super::super::*;
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -205,7 +205,11 @@ pub(super) fn fetch_eci() -> Option<SourceBoard> {
     let mut models = BTreeMap::new();
     let mut published = String::new();
     for row in rows.iter().skip(1) {
-        let Some(raw) = row.get(model_i).map(String::as_str).filter(|s| !s.is_empty()) else {
+        let Some(raw) = row
+            .get(model_i)
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         let Some(score) = row

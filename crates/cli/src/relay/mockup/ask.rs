@@ -44,9 +44,11 @@ fn feature_of(v: &Value) -> Option<u64> {
 /// The feature currently shown in front on a Mockups tab, from `focus.json`.
 fn focused_feature(dir: &Path) -> Option<u64> {
     let focus = core::message::context::focus(dir);
-    let from_mockup = focus["mockup"]["feature"]
-        .as_u64()
-        .or_else(|| focus["mockup"]["feature"].as_str().and_then(|s| s.parse().ok()));
+    let from_mockup = focus["mockup"]["feature"].as_u64().or_else(|| {
+        focus["mockup"]["feature"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+    });
     from_mockup.or_else(|| {
         (focus["tab"]["kind"] == "mockups")
             .then(|| focus["tab"]["target"].as_str()?.parse().ok())
@@ -99,9 +101,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let gone = || "That frame is gone.".to_string();
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
-    let focused = (verb == "stop" && v["all"] != true && feature_of(v).is_none() && v["frame"].is_null())
-        .then(|| focused_feature(&dir))
-        .flatten();
+    let focused =
+        (verb == "stop" && v["all"] != true && feature_of(v).is_none() && v["frame"].is_null())
+            .then(|| focused_feature(&dir))
+            .flatten();
     let target_feature = feature_of(v).or(focused);
     // The feature it's about: its frame's, its pin's, or the one named/focused; else the one worked on.
     let on = |b: &Board| match (v["frame"].as_str(), v["n"].as_u64(), target_feature) {
@@ -232,7 +235,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                         || (b.agents.iter()).any(|a| a.frame == frame && stop::stopping(&a.id))
                     {
                         return Err(
-                            "Wait for this drawing to finish before switching versions.".into(),
+                            "Wait for this drawing to finish before switching versions.".into()
                         );
                     }
                     f.versions.max(u32::from(f.good))

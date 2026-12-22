@@ -28,9 +28,15 @@ How Mockups works:
 /// The ladder of levels, as a designer reads it.
 fn level(level: u8) -> &'static str {
     match level {
-        0 => "Level 0 (app's style): match the project's theme CSS, tokens, typography, and layout. Reuse simple presentational components when easy, or write clean self-contained markup using the same theme classes/tokens — don't pull in heavy app containers, stores, or backend wiring.",
-        1 => "Level 1 (app's style + new pieces): keep the project's theme CSS and tokens, and add fresh components in the same visual language.",
-        _ => "Level 2 (new look): invent a fresh, cohesive visual language. Keep what the screen does and says, not its old styling.",
+        0 => {
+            "Level 0 (app's style): match the project's theme CSS, tokens, typography, and layout. Reuse simple presentational components when easy, or write clean self-contained markup using the same theme classes/tokens — don't pull in heavy app containers, stores, or backend wiring."
+        }
+        1 => {
+            "Level 1 (app's style + new pieces): keep the project's theme CSS and tokens, and add fresh components in the same visual language."
+        }
+        _ => {
+            "Level 2 (new look): invent a fresh, cohesive visual language. Keep what the screen does and says, not its old styling."
+        }
     }
 }
 
@@ -52,7 +58,9 @@ pub(super) fn designer(
         None => "Run `brigadier mockup setup`, start the dev server with `brigadier preview web -- '<cmd on $PORT>'`, then run `brigadier mockup page <localhost url>` (or show a standalone .html file if there is no web app).".into(),
     };
     let theme = match lvl {
-        0 | 1 => " Keep the theme stylesheet linked in index.html (or import the project's theme CSS).",
+        0 | 1 => {
+            " Keep the theme stylesheet linked in index.html (or import the project's theme CSS)."
+        }
         _ => "",
     };
     format!(

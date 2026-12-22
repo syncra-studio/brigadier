@@ -64,7 +64,10 @@ impl Adapter for Codex {
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         #[cfg(windows)]
-        return ("codex", &["AppData/Local/Programs/OpenAI/Codex/bin", ".local/bin"]);
+        return (
+            "codex",
+            &["AppData/Local/Programs/OpenAI/Codex/bin", ".local/bin"],
+        );
         #[cfg(not(windows))]
         ("codex", &[".local/bin"])
     }
@@ -92,7 +95,11 @@ impl Adapter for Codex {
     }
 
     fn onboarding(&self) -> super::links::Onboarding {
-        super::links::Onboarding { plain_label: Some("ChatGPT"), requirement: Some("Needs ChatGPT Plus or higher"), connected_note: None }
+        super::links::Onboarding {
+            plain_label: Some("ChatGPT"),
+            requirement: Some("Needs ChatGPT Plus or higher"),
+            connected_note: None,
+        }
     }
 
     /// The device code sign-in: no callback to this computer's browser, so any browser works.

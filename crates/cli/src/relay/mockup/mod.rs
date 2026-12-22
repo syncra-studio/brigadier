@@ -121,8 +121,11 @@ fn designed(b: &mut Board) {
             && f.url.is_empty()
             && !b.agents.iter().any(|a| a.frame == f.id)
     };
-    let claimed_done = (b.frames.iter().filter(|f| f.kind == "direction" && !unclaimed(f)))
-        .all(|f| matches!(f.state.as_str(), "ready" | "failed" | "stopped"));
+    let claimed_done = (b
+        .frames
+        .iter()
+        .filter(|f| f.kind == "direction" && !unclaimed(f)))
+    .all(|f| matches!(f.state.as_str(), "ready" | "failed" | "stopped"));
     if !claimed_done {
         return;
     }

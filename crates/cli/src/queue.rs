@@ -293,7 +293,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
         }
         "remove" => {
-            if let Some(reply) = add::remove(data, id, &dir, &qid()?, crate::has(args, "--untouched"))? {
+            if let Some(reply) =
+                add::remove(data, id, &dir, &qid()?, crate::has(args, "--untouched"))?
+            {
                 return Ok(reply);
             }
         }

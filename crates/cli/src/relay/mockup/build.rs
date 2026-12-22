@@ -157,8 +157,7 @@ pub(super) fn building(
             if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
                 return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
             }
-            let first = b.agent(me).is_none()
-                || b.frame(&fid).is_some_and(|f| f.url.is_empty());
+            let first = b.agent(me).is_none() || b.frame(&fid).is_some_and(|f| f.url.is_empty());
             if b.agent(me).is_none() {
                 b.add_agent(me, "builder", &fid, "Builder", "");
             }
@@ -384,7 +383,10 @@ fn already_merged(data: &Path, wid: &str) -> bool {
         .unwrap_or(0);
         ahead > 0 && core::worktrees::merged(rec).unwrap_or(false)
     };
-    merged_rec(&dir) || core::folder::claims(&dir).iter().any(|(_, r)| merged_rec(r))
+    merged_rec(&dir)
+        || core::folder::claims(&dir)
+            .iter()
+            .any(|(_, r)| merged_rec(r))
 }
 
 /// Drops a stopped builder's unmerged worktree, branch and claimed repo copies.
@@ -415,8 +417,8 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
     let dir = core::session_dir(data, session);
     let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
     let fid = b.id;
-    let is_building = b.picked.as_deref() == Some(frame)
-        || b.frame(frame).is_some_and(|f| f.kind == "built");
+    let is_building =
+        b.picked.as_deref() == Some(frame) || b.frame(frame).is_some_and(|f| f.kind == "built");
     if !is_building {
         return Err("That frame isn't being built.".into());
     }
@@ -432,9 +434,7 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
     if builders.iter().any(|w| already_merged(data, w))
         || (b.phase == "built" && builders.is_empty())
     {
-        return Err(
-            "This build already merged, so stopping it won't undo those changes.".into(),
-        );
+        return Err("This build already merged, so stopping it won't undo those changes.".into());
     }
     let before = b.clone();
     let stop_builders = |ids: &[String]| -> Result<(), String> {

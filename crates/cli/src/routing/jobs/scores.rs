@@ -279,7 +279,10 @@ fn refresh_into(dir: &Path) {
                 version: FORMAT_VERSION,
                 ..Default::default()
             };
-            if let Some(img) = raw.as_deref().and_then(|r| fetch::migrate_v2_images(r, now)) {
+            if let Some(img) = raw
+                .as_deref()
+                .and_then(|r| fetch::migrate_v2_images(r, now))
+            {
                 b.lm_image = img;
             }
             (b, true)

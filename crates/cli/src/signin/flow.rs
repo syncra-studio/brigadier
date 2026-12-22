@@ -289,8 +289,9 @@ fn keep(data: &Path, key: &str, cancel: &AtomicBool, g: Grant) -> Result<(), Str
         if cancel.load(Ordering::SeqCst) {
             return Err("Sign-in cancelled.".to_string());
         }
-        save(data, key, Some(&g))
-            .map_err(|_| "Brigadier couldn't save the sign-in in your system's secure storage.".to_string())?;
+        save(data, key, Some(&g)).map_err(|_| {
+            "Brigadier couldn't save the sign-in in your system's secure storage.".to_string()
+        })?;
         s.grants.insert(key.into(), g);
         let live = s.live.entry(key.into()).or_default();
         (live.unreachable, live.retry) = (false, (0, 0));

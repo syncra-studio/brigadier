@@ -75,9 +75,7 @@ pub(super) fn net(checkout: &Checkout, hooks: bool) -> std::process::Command {
         true => worktrees::with_hooks_in(&checkout.root, Some(path.as_ref())),
         false => worktrees::command_in(&checkout.root, Some(path.as_ref())),
     };
-    command
-        .env("PATH", path)
-        .env("GCM_INTERACTIVE", "never");
+    command.env("PATH", path).env("GCM_INTERACTIVE", "never");
     command
 }
 

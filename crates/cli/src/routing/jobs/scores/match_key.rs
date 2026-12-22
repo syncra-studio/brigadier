@@ -1,8 +1,8 @@
 //! Model name normalization, organization matching, and family extraction for mapping live
 //! adapter catalogs onto public benchmark leaderboards.
 
-use super::{SourceBoard, SourceModel};
 use super::super::*;
+use super::{SourceBoard, SourceModel};
 
 /// Non-identity tokens stripped when matching live catalog models to benchmark rows.
 const LABELS: &[&str] = &[

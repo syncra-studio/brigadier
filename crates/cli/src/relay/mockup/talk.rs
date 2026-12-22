@@ -57,9 +57,8 @@ pub(super) fn tell(
     a: &super::cmd::Args,
 ) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
-    let words = format!(
-        "From the lead, for the user: {words}\n(Update your page for this now. {CHECKED})"
-    );
+    let words =
+        format!("From the lead, for the user: {words}\n(Update your page for this now. {CHECKED})");
     let change = |b: &mut Board, to: &str| {
         let directions = |on: &dyn Fn(&Frame) -> bool| -> Vec<String> {
             (b.frames.iter())

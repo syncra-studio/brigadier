@@ -4,12 +4,12 @@
 //! `held::CLEAR`, else the cheaper one is chosen. Models without a known cost are never judged on
 //! cost.
 
+use super::super::scores::{Board, active_dir, load};
+use super::super::*;
 use super::{
     access_tier, allowed_models, best_access_tier, better_scored, current_models, model_eval,
     models_of,
 };
-use super::super::scores::{Board, active_dir, load};
-use super::super::*;
 use std::collections::BTreeMap;
 
 const COST_RATIO: f64 = 2.0;
@@ -110,8 +110,7 @@ pub(in crate::routing::jobs) fn in_best_tier(
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     let draw = job_id == IMAGES_ID;
     if !draw
-        && adapters::get(agent)
-            .is_some_and(|a| a.seeds().iter().any(|(jid, ..)| *jid == job_id))
+        && adapters::get(agent).is_some_and(|a| a.seeds().iter().any(|(jid, ..)| *jid == job_id))
     {
         return true;
     }

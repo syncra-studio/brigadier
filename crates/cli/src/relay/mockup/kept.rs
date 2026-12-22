@@ -33,11 +33,14 @@ fn version_shot(dir: &Path, frame: &str, n: u32) -> PathBuf {
 
 /// Highest numbered version folder currently on disk for `frame`.
 fn latest_on_disk(dir: &Path, frame: &str) -> u32 {
-    (fs::read_dir(versions_dir(dir, frame)).into_iter().flatten().flatten())
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0)
+    (fs::read_dir(versions_dir(dir, frame))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+    .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+    .max()
+    .unwrap_or(0)
 }
 
 pub(super) fn enrich_board(data: &Path, b: &Board) -> Value {

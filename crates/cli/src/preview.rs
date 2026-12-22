@@ -88,13 +88,22 @@ fn go(args: &[String]) -> io::Result<Value> {
 }
 
 /// The call for session folder `dir`: its agent's, or Brigadier's own for a mockup's worker [mockup-rebuild D8].
-pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> { hold_in(dir, args, None, None) }
+pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
+    hold_in(dir, args, None, None)
+}
 
 /// The call, its command on `login`'s PATH when given (the daemon has only the system's).
-pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::Result<Value> { hold_in(dir, args, login, None) }
+pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::Result<Value> {
+    hold_in(dir, args, login, None)
+}
 
 /// The call, optionally on `login`'s PATH and in working folder `cwd`.
-pub(crate) fn hold_in(dir: &Path, args: &[String], login: Option<&str>, cwd: Option<&Path>) -> io::Result<Value> {
+pub(crate) fn hold_in(
+    dir: &Path,
+    args: &[String],
+    login: Option<&str>,
+    cwd: Option<&Path>,
+) -> io::Result<Value> {
     let (flags, command) = match args.iter().position(|a| a == "--") {
         Some(i) => (
             &args[..i],
@@ -259,7 +268,9 @@ pub(crate) fn hold_in(dir: &Path, args: &[String], login: Option<&str>, cwd: Opt
         port,
         command,
         log,
-        cwd: cwd.map(Path::to_path_buf).or_else(|| std::env::current_dir().ok()),
+        cwd: cwd
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::current_dir().ok()),
     };
     core::write_atomic(&path, &serde_json::to_vec(&p)?)?;
     drop(picking);
@@ -290,11 +301,18 @@ pub(crate) fn hold_in(dir: &Path, args: &[String], login: Option<&str>, cwd: Opt
     Ok(out)
 }
 
-fn read(path: &Path) -> Option<Preview> { serde_json::from_slice(&fs::read(path).ok()?).ok() }
-fn id(dir: &Path) -> String { (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned()) }
+fn read(path: &Path) -> Option<Preview> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+fn id(dir: &Path) -> String {
+    (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
 
 pub(crate) fn valid_name(n: &str) -> bool {
-    !n.is_empty() && n.len() <= 40 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    !n.is_empty()
+        && n.len() <= 40
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Its last port if still free, else the first free one of the session's block (`BRIGADIER_PORT`

@@ -101,7 +101,9 @@ fn levels(name: &Value, held: bool, chosen: &str) -> (Value, Value) {
 /// A model from a check kept before efforts were reported has none, never guessed [D74]. Models
 /// named in `hidden` (`<agent>/<id>`) are left out [D2082], but for older ones named in `older`.
 fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Value]) -> Value {
-    let empty = check["models"].as_array().map_or(check["signed_in"] == false, Vec::is_empty);
+    let empty = check["models"]
+        .as_array()
+        .map_or(check["signed_in"] == false, Vec::is_empty);
     let unavailable = if check["path"].is_null() && check.get("path").is_some() {
         json!("install")
     } else if check["account_usable"] == false || (empty && check["signed_in"] != true) {

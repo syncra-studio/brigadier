@@ -42,12 +42,8 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             return Ok(true);
         }
         let is_edited = crate::has(args, "--edited");
-        let (mut at, mut sends, mut retry_of, mut edited) = (
-            at,
-            0,
-            flag(args, "--retry-of").map(String::from),
-            is_edited,
-        );
+        let (mut at, mut sends, mut retry_of, mut edited) =
+            (at, 0, flag(args, "--retry-of").map(String::from), is_edited);
         // Sending an edited message puts it back, where it was: the edit is over.
         if let Some(e) = q.editing.take_if(|e| e.id == qid) {
             (at, sends) = (Some(e.place(q)), e.sends);

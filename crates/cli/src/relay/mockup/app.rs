@@ -181,7 +181,9 @@ impl Watch {
             .ok()
             .filter(|_| on);
         let b = at.and_then(|_| board::read(&dir));
-        let mask = b.as_ref().map_or_else(Vec::new, |b| super::kept::gone_mask(data, b));
+        let mask = b
+            .as_ref()
+            .map_or_else(Vec::new, |b| super::kept::gone_mask(data, b));
         let key = (at, mask);
         if !force && self.seen.as_ref() == Some(&key) {
             return None;

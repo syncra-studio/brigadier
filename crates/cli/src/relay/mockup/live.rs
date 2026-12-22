@@ -96,7 +96,12 @@ fn starter(name: &str, sections: &[String], s: Option<&Shared>) -> String {
 /// Each new direction's page and address now; the shared server comes up while its designer starts.
 pub(super) fn open(data: &Path, owner: &str, frames: &[String]) {
     let shared = shared(data, owner);
-    starters(&core::session_dir(data, owner), owner, shared.as_ref(), frames);
+    starters(
+        &core::session_dir(data, owner),
+        owner,
+        shared.as_ref(),
+        frames,
+    );
     if let Some(s) = shared {
         let (data, owner) = (data.to_path_buf(), owner.to_string());
         std::thread::spawn(move || serve(&data, &owner, s));
@@ -112,7 +117,8 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>, wanted: &[String]) {
     let at = now_ms();
     let mut made = Vec::new();
     let frames = b.all().flat_map(|b| &b.frames);
-    for f in frames.filter(|f| wanted.contains(&f.id) && f.kind == "direction" && f.url.is_empty()) {
+    for f in frames.filter(|f| wanted.contains(&f.id) && f.kind == "direction" && f.url.is_empty())
+    {
         let to = board::dir(dir).join(&f.id);
         let page = starter(&f.name, &[], None);
         if fs::create_dir_all(&to)
@@ -431,7 +437,11 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
         return Ok(());
     }
     let built = f.kind == "built";
-    let who: &str = if let Some(s) = f.server.as_ref().filter(|s| super::plain::valid(data, owner, s)) {
+    let who: &str = if let Some(s) = f
+        .server
+        .as_ref()
+        .filter(|s| super::plain::valid(data, owner, s))
+    {
         &s.session
     } else if built {
         &b.on(frame, "builder").ok_or("Its builder is gone.")?.id

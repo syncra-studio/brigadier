@@ -24,10 +24,7 @@ fn access_tier(m: &Value) -> u8 {
 }
 
 fn models_of<'a>(groups: &'a [Value], agent: &str) -> Option<&'a [Value]> {
-    groups
-        .iter()
-        .find(|g| g["provider"] == agent)?
-        ["models"]
+    groups.iter().find(|g| g["provider"] == agent)?["models"]
         .as_array()
         .map(Vec::as_slice)
         .filter(|m| !m.is_empty())
@@ -37,7 +34,12 @@ pub(crate) fn makes_images(m: &Value) -> bool {
     m["draws"] == true && m["images"] != false
 }
 
-fn best_access_tier(rules: &[Value], groups: &[Value], job: Option<&str>, draw: bool) -> Option<u8> {
+fn best_access_tier(
+    rules: &[Value],
+    groups: &[Value],
+    job: Option<&str>,
+    draw: bool,
+) -> Option<u8> {
     adapters::all()
         .into_iter()
         .filter(|a| job.is_none_or(|j| !a.seeds().iter().any(|(jid, ..)| *jid == j)))
@@ -254,10 +256,19 @@ fn quick_pick<'a>(
     };
     pool.into_iter()
         .min_by(|(ai, am), (bi, bm)| match (score_of(am), score_of(bm)) {
-            (Some(sa), Some(sb)) => better_scored(sa, am["default"] == true, *ai, sb, bm["default"] == true, *bi),
+            (Some(sa), Some(sb)) => better_scored(
+                sa,
+                am["default"] == true,
+                *ai,
+                sb,
+                bm["default"] == true,
+                *bi,
+            ),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (None, None) => (bm["default"] == true).cmp(&(am["default"] == true)).then_with(|| ai.cmp(bi)),
+            (None, None) => (bm["default"] == true)
+                .cmp(&(am["default"] == true))
+                .then_with(|| ai.cmp(bi)),
         })
         .map(|(_, m)| m)
 }

@@ -223,7 +223,8 @@ pub fn run_fed(
         .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = brigadier_frames::spawn::alone(child).map_err(|e| brigadier_frames::spawn::spawn_error(child, e))?;
+    let mut child = brigadier_frames::spawn::alone(child)
+        .map_err(|e| brigadier_frames::spawn::spawn_error(child, e))?;
     if let (Some(text), Some(mut w)) = (input.map(String::from), child.stdin.take()) {
         std::thread::spawn(move || {
             use std::io::Write;

@@ -81,7 +81,11 @@ impl Adapter for Claude {
     }
 
     fn onboarding(&self) -> super::links::Onboarding {
-        super::links::Onboarding { plain_label: Some("Claude"), requirement: Some("Needs a paid Claude plan"), connected_note: None }
+        super::links::Onboarding {
+            plain_label: Some("Claude"),
+            requirement: Some("Needs a paid Claude plan"),
+            connected_note: None,
+        }
     }
 
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {

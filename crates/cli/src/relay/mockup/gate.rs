@@ -71,7 +71,11 @@ pub(super) fn drawn(bytes: &[u8]) -> Result<(), String> {
 /// Refuses an HTML file on disk that still holds Brigadier's starter placeholders.
 pub(super) fn placeholders(path: Option<&str>) -> Result<(), String> {
     if let Some(html) = path
-        .filter(|p| Path::new(p).extension().is_some_and(|e| e == "html" || e == "htm"))
+        .filter(|p| {
+            Path::new(p)
+                .extension()
+                .is_some_and(|e| e == "html" || e == "htm")
+        })
         .and_then(|p| fs::read_to_string(p).ok())
         && (html.contains("<p>Planning its sections…</p>") || html.contains("<p>Drawn next</p>"))
     {

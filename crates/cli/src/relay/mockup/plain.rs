@@ -16,7 +16,11 @@ fn to_server(data: &Path, owner: &str, s: crate::preview::Served) -> Option<Serv
     }
     let cwd = s
         .cwd
-        .or_else(|| core::load(data, &s.session).ok().map(|sp| PathBuf::from(sp.cwd)))
+        .or_else(|| {
+            core::load(data, &s.session)
+                .ok()
+                .map(|sp| PathBuf::from(sp.cwd))
+        })
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
     Some(Server {
@@ -34,7 +38,11 @@ pub(super) fn remember(data: &Path, owner: &str, me: &str, url: &str) -> Option<
 
 /// Fallback for older boards without `Frame::server`: matches a preview record still on disk.
 pub(super) fn from_record(data: &Path, owner: &str, who: &str, url: &str) -> Option<Server> {
-    to_server(data, owner, crate::preview::recorded(data, who, owner, url)?)
+    to_server(
+        data,
+        owner,
+        crate::preview::recorded(data, who, owner, url)?,
+    )
 }
 
 /// Whether `s` names a preview belonging to `owner` or one of its workers, with a valid name and
@@ -59,7 +67,9 @@ pub(super) fn start(data: &Path, owner: &str, frame: &str, s: &Server) -> Result
         return Err("The session this page ran from is gone.".into());
     }
     let cwd = if s.cwd.is_empty() {
-        core::load(data, &s.session).ok().map(|sp| PathBuf::from(sp.cwd))
+        core::load(data, &s.session)
+            .ok()
+            .map(|sp| PathBuf::from(sp.cwd))
     } else {
         Some(PathBuf::from(&s.cwd))
     };

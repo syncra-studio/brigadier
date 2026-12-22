@@ -22,8 +22,9 @@ mod shell;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
-    account_connectors, change, counts, denied, drop_lines, encode, fill_random, home_path, own_file,
-    own_home, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks, uuid, uuid_of,
+    account_connectors, change, counts, denied, drop_lines, encode, fill_random, home_path,
+    own_file, own_home, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks, uuid,
+    uuid_of,
 };
 pub use model::{
     Access, Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, is_free_plan,
@@ -131,12 +132,20 @@ pub trait Adapter: Sync {
         self.name()
     }
     /// The short name a list of agents shows it by, as the old app's model picker did.
-    fn short_label(&self) -> &'static str { self.label() }
+    fn short_label(&self) -> &'static str {
+        self.label()
+    }
     /// The agent tool name public coding benchmarks list this CLI under.
-    fn harness(&self) -> &'static str { self.label() }
+    fn harness(&self) -> &'static str {
+        self.label()
+    }
     /// How the user's sign-in pays for running `model`, from this adapter's check.
     fn access(&self, _check: &Value, model: &Value) -> Access {
-        if model["local"] == true { Access::Local } else { Access::Unknown }
+        if model["local"] == true {
+            Access::Local
+        } else {
+            Access::Unknown
+        }
     }
     /// Its binary, and the folders under HOME its own installer puts it in.
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
@@ -167,14 +176,22 @@ pub trait Adapter: Sync {
     }
     /// Its mark, one SVG drawn on its card only to name it, as the old app had it [D118, D123].
     /// None: a generic terminal is drawn.
-    fn mark(&self) -> Option<&'static str> { None }
+    fn mark(&self) -> Option<&'static str> {
+        None
+    }
     /// First-run card copy: plain name for newcomers, requirement line, and connected note.
-    fn onboarding(&self) -> links::Onboarding { links::Onboarding::default() }
+    fn onboarding(&self) -> links::Onboarding {
+        links::Onboarding::default()
+    }
     /// Whether its sign-in prints a page that shows a code to paste back, for when the browser
     /// can't hand the sign-in back: the first `https` link it prints.
-    fn code_page(&self) -> bool { false }
+    fn code_page(&self) -> bool {
+        false
+    }
     /// Whether its sign-in asks in its own prompt (a picker, a key), so its output is shown open.
-    fn sign_in_prompts(&self) -> bool { false }
+    fn sign_in_prompts(&self) -> bool {
+        false
+    }
     /// The one-time code its sign-in printed for the user to enter on its page, the first `https`
     /// link it prints (a device code: nothing is pasted back), found in what it printed so far.
     fn device_code(&self, _out: &str) -> Option<String> {
@@ -451,7 +468,13 @@ pub trait Adapter: Sync {
 pub type Seed = (&'static str, &'static str, Option<&'static str>, u8);
 
 pub fn all() -> [&'static dyn Adapter; 5] {
-    [&fake::Fake, &claude::Claude, &codex::Codex, &opencode::OpenCode, &antigravity::Antigravity]
+    [
+        &fake::Fake,
+        &claude::Claude,
+        &codex::Codex,
+        &opencode::OpenCode,
+        &antigravity::Antigravity,
+    ]
 }
 
 /// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
