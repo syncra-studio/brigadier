@@ -23,7 +23,7 @@ import { openAttachment } from "./tab-store";
 function PlanBody({ owner, row }: { owner: string; row: Row }) {
   const working = useMark(row, true) === "working";
   return (
-    <section aria-label="Plan" className={cx(SURFACE, "max-h-composer-max min-h-13")}>
+    <section aria-label="Plan" className={cx(SURFACE, "min-h-13")}>
       <Plan owner={owner} plan={row.plan!} working={working} />
     </section>
   );
