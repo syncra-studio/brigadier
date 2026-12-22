@@ -4962,11 +4962,89 @@
     object-fit: contain;
   }
 }
-/* The card's small picture of the board: a frame's sections as bars. */
-.board-thumb-frame {
-  border-radius: 3px;
-  &[data-drawing] {
-    outline: 1px solid var(--group);
+/* The thread's Mockups card ("Pictures first", mockup/card.tsx): fixed picture heights and responsive
+   container grids so pictures load and states change without shifting the chat. */
+.board-card {
+  container-type: inline-size;
+  width: 100%;
+}
+.board-card-pic-3 {
+  height: calc(var(--spacing) * 37);
+}
+.board-card-pic-2 {
+  height: calc(var(--spacing) * 44);
+}
+.board-card-pic-1 {
+  height: calc(var(--spacing) * 74);
+}
+.board-card-pic-1-compact {
+  height: calc(var(--spacing) * 58);
+}
+.board-card-pic {
+  transition: border-color 150ms, transform 150ms;
+}
+.board-card-side-pic {
+  transition: opacity 150ms, border-color 150ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .board-card-pic:not(:disabled):active {
+    transform: scale(0.99);
+  }
+}
+.board-card-grid-3,
+.board-card-grid-2 {
+  display: flex;
+  gap: calc(var(--spacing) * 2.5);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: var(--spacing);
+}
+.board-card-tile-3,
+.board-card-tile-2 {
+  width: calc(var(--spacing) * 62);
+  flex-shrink: 0;
+  scroll-snap-align: start;
+}
+@container (min-width: 580px) {
+  .board-card-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: calc(var(--spacing) * 4);
+    overflow: visible;
+    padding-bottom: 0;
+  }
+  .board-card-tile-3 {
+    width: auto;
+    flex-shrink: 1;
+  }
+}
+@container (min-width: 460px) {
+  .board-card-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    padding-bottom: 0;
+  }
+  .board-card-tile-2 {
+    width: auto;
+    flex-shrink: 1;
+  }
+}
+.board-card-build-side {
+  display: none;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+}
+.board-card-build-side-2 {
+  width: calc(var(--spacing) * 36);
+}
+.board-card-build-side-1 {
+  width: calc(var(--spacing) * 44);
+}
+@container (min-width: 440px) {
+  .board-card-build-side {
+    display: flex;
   }
 }
 
