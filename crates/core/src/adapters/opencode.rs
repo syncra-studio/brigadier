@@ -125,7 +125,13 @@ impl Adapter for OpenCode {
     }
 
     fn onboarding(&self) -> super::links::Onboarding {
-        super::links::Onboarding { plain_label: None, requirement: Some("Free to start, no account"), connected_note: Some("Some free models may use your chats to improve them. Keep private things out of them.") }
+        super::links::Onboarding {
+            plain_label: None,
+            requirement: Some("Free to start, no account"),
+            connected_note: Some(
+                "Some free models may use your chats to improve them. Keep private things out of them.",
+            ),
+        }
     }
 
     /// Its own picker, every provider and method it offers (a subscription's sign-in, a device
@@ -256,7 +262,7 @@ impl Adapter for OpenCode {
         let grants: Vec<Value> = (spec.grants.iter())
             .map(|g| json!({"action": g["cli"]["action"], "save": g["cli"]["save"]}))
             .collect();
-        let w = crate::background::writable(spec);
+        let w = grants::folders(spec);
         let mut lines = vec![json!({"open": open, "grants": grants, "writes": w, "must": true})];
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));

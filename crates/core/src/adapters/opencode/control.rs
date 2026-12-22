@@ -270,7 +270,7 @@ pub fn rules(spec: &Spec) -> Value {
     all.extend(free);
     // Its folders beyond its own, at every level as Claude's --add-dir and Codex's writableRoots
     // [C73]: in them it asks what it asks in its own folder.
-    for tmp in crate::background::writable(spec) {
+    for tmp in super::grants::folders(spec) {
         all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
     }
     if spec.level.as_deref() == Some("auto") {

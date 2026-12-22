@@ -197,6 +197,17 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     })
 }
 
+/// The folders it reaches without asking besides the project: those it may write, and the drawings
+/// and pictures Brigadier keeps for its chat and, for a worker, its lead's, which its brief names.
+pub(super) fn folders(spec: &crate::Spec) -> Vec<String> {
+    let mut all = crate::background::writable(spec);
+    for dir in std::iter::once(spec.dir.clone()).chain(crate::folder::parent(spec)) {
+        let kept = [crate::board::dir(&dir), dir.join("attachments")];
+        all.extend(kept.map(|p| p.display().to_string()));
+    }
+    all
+}
+
 /// Whether a shell ask only the Auto path rules made names nothing outside the project and the
 /// folders it may write: each path, resolved against the project, stays inside one [D130, D152,
 /// C82]. A risky command's own later rule still asks.
@@ -237,7 +248,11 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
 fn words(r: &str) -> Vec<String> {
     let split = || match cfg!(windows) {
         true => win_words(r).unwrap_or_else(|| vec!["$".into()]),
-        false => r.split_whitespace().map(String::from).collect(),
+        // An escaped space (`Application\ Support`) is part of its word; an escaped backslash isn't.
+        false => (r.replace("\\\\", "\u{2}").replace("\\ ", "\u{1}"))
+            .split_whitespace()
+            .map(|w| w.replace('\u{1}', " ").replace('\u{2}', "\\"))
+            .collect(),
     };
     let Some(w) = crate::agent::call(r)
         .then(|| crate::agent::plain_words(r))

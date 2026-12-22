@@ -184,7 +184,7 @@ pub fn record_of(data: &Path, id: &str, name: &str) -> io::Result<PathBuf> {
 }
 
 /// The worker's parent session folder, from its link.
-fn parent(spec: &Spec) -> Option<PathBuf> {
+pub(crate) fn parent(spec: &Spec) -> Option<PathBuf> {
     let link: Value = serde_json::from_slice(&fs::read(spec.dir.join("worker.json")).ok()?).ok()?;
     Some(spec.dir.parent()?.join(link["parent"].as_str()?))
 }
