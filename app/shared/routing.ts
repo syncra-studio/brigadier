@@ -42,10 +42,10 @@ export type NowJob = {
 /** What each job would run now, keyed by job name. */
 export type Now = Readonly<Record<string, NowJob>>;
 
-/** What changed and is told once, by job id: a job Brigadier moved to another model, and a clearly better one offered to an order of the user's. */
+/** What changed and is told once, by job id: a job Brigadier moved to another model, and a clearly better one, or one about as good for less (`cheaper`), offered to an order of the user's. `back`: it can switch back. */
 export type News = {
-  moved: { job: string; from: Entry; to: Entry; on: string | null }[];
-  offers: { job: string; entry: Entry; on: string }[];
+  moved: { job: string; from: Entry; to: Entry; on: string | null; back: boolean }[];
+  offers: { job: string; entry: Entry; on: string; cheaper: boolean }[];
 };
 
 /** Rust's routing table (C5): who picks the models, jobs in user order, rules, the review switch, news and dynamic notes. */

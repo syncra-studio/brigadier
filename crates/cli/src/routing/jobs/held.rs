@@ -196,7 +196,8 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             .into();
             if rec["from"].is_object() && same(&rec["first"], &j["entries"][0]) {
                 moved.push(
-                    json!({"job": id, "from": rec["from"], "to": rec["first"], "on": judged(&id)}),
+                    json!({"job": id, "from": rec["from"], "to": rec["first"], "on": judged(&id),
+                        "back": rank::in_best_tier(&rules, groups, &id, &rec["from"])}),
                 );
             }
         } else {
@@ -217,12 +218,13 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
                 && let Some(best) = ranked(&rules, groups, &id, &skip).first()
                 && !same(first, best)
                 // Where the best isn't clearly better, the offer is its own agent's cheaper one that is.
-                && let Some(won) = match clear(&rules, groups, &id, first, best) {
+                && let better = clear(&rules, groups, &id, first, best)
+                && let Some(won) = match better {
                     true => Some(best.clone()),
                     false => (rank::cost_beaters(&rules_ex, groups, &id, first).into_iter()).next(),
                 }
             {
-                offers.push(json!({"job": id, "entry": won, "on": on}));
+                offers.push(json!({"job": id, "entry": won, "on": on, "cheaper": !better}));
             }
             j["entries"] = own.into();
         }

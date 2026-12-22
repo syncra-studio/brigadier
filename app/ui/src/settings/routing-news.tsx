@@ -12,9 +12,9 @@ type Does = {
   take: (row: Row, entry: Entry) => void;
   dismiss: (row: Row) => void;
 };
-type Item = { row: Row; from?: Entry; entry: Entry };
-/** What a card says of its model: it's ahead, it can't be used, or it stayed on after a rule that moved the job went. */
-const SAYS = { ahead: "is now rated clearly higher.", gone: "can't be used any more.", moved: "is in use now." };
+type Item = { row: Row; from?: Entry; back?: boolean; entry: Entry };
+/** What a card says of its model: it's ahead, it's cheaper, it can't be used, or it stayed on after a rule that moved the job went. */
+const SAYS = { ahead: "is now rated clearly higher.", cheaper: "is almost as good and costs less.", gone: "can't be used any more.", moved: "is in use now." };
 type Kind = keyof typeof SAYS;
 
 /** What just happened, said once: an account out of use, or a better model and the jobs it touches. */
@@ -26,7 +26,7 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
     const key = `${kind} ${keyOf(about)}`;
     cards.set(key, { about, kind, items: [...(cards.get(key)?.items ?? []), item] });
   };
-  for (const { job, from, to } of table.news.moved) {
+  for (const { job, from, to, back } of table.news.moved) {
     const row = rowOf(job);
     if (!row || row.shown.yours) continue;
     const gone = isGone(groups, table.rules, from);
@@ -34,11 +34,11 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
     if (!gone && job === REVIEW_ID && row.shown.now && keyOf(row.shown.now) !== keyOf(to)) continue;
     const points = (entry: Entry) => row.shown.states[keyOf(entry)]?.points;
     const [old, now] = [points(from), points(to)];
-    tell(gone ? from : to, gone ? "gone" : old != null && now != null && now <= old ? "moved" : "ahead", { row, from, entry: to });
+    tell(gone ? from : to, gone ? "gone" : old != null && now != null && now <= old ? "moved" : "ahead", { row, from, back, entry: to });
   }
-  for (const { job, entry } of table.news.offers) {
+  for (const { job, entry, cheaper } of table.news.offers) {
     const row = rowOf(job);
-    if (row?.shown.yours && row.job.entries[0]) tell(entry, "ahead", { row, entry });
+    if (row?.shown.yours && row.job.entries[0]) tell(entry, cheaper ? "cheaper" : "ahead", { row, entry });
   }
   return (
     <>
@@ -57,10 +57,10 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
               <ProviderMark mark={markOf(groups, about)} className="size-5" />
               {name} {SAYS[kind]}
             </p>
-            {items.map(({ row, from, entry }) =>
+            {items.map(({ row, from, back, entry }) =>
               from ? (
                 <Line key={row.job.id} text={gone ? `${row.job.name} switched to ${nameOf(groups, row.shown.now ?? entry)}.` : `${row.job.name} switched to it from ${nameOf(groups, from)}.`}>
-                  {!gone && (
+                  {!gone && back && (
                     <Button variant="soft" size="xs" aria-label={`Switch ${row.job.name} back`} onClick={() => does.back(row, from)}>
                       Switch back
                     </Button>
