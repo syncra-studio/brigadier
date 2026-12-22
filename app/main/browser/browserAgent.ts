@@ -7,6 +7,7 @@ import { BrowserWindow, webContents, type WebContents } from "electron";
 
 import { handleFromApp } from "./appPage";
 import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
+import { areaInFrame, forgetFrameRefs, hasFrames, intoFocused, intoPage, keyInFrame, letGoFrames, pointAt, quietInFrame, runInFrames, runsInFrames, type Into, type Look } from "./browserAgentFrames";
 import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { evalOnPage } from "./browserDevtoolsEval";
 import { fillSecretInPage, type FillSecretCall } from "./browserFillSecret";
@@ -20,9 +21,7 @@ import { phoneInput, screenCall, screenInput, stopWatching, watching } from "./b
 export { watchNetwork };
 
 type AgentEvent = "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used";
-type Send = (method: string, params: object) => Promise<unknown>;
-/** A control's middle in its page, and how many elements up from what is there the control is. */
-type Look = { x: number; y: number; depth: number };
+type Send = (method: string, params: object, session?: string) => Promise<unknown>;
 type Held = {
   /** Calls run in order: a let-go waits for a click under way, so no button stays pressed. */
   queue: Promise<unknown>;
@@ -82,6 +81,7 @@ function release(guest: WebContents): Promise<void> {
     await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
     if (!watching(guest.id)) guest.debugger.detach();
     else {
+      await letGoFrames(guest);
       await guest.debugger.sendCommand("Overlay.disable").catch(() => {});
       await guest.debugger.sendCommand("DOM.disable").catch(() => {});
     }
@@ -125,13 +125,35 @@ export function oneCapture<T>(guest: WebContents, take: () => Promise<T>): Promi
   return run;
 }
 
+/** Runs `run` with the debugger on, off again after if it was, unless an agent or the phone holds the tab by then. */
+async function debugging<T>(guest: WebContents, run: () => Promise<T>): Promise<T> {
+  const temporary = !guest.debugger.isAttached();
+  if (temporary) guest.debugger.attach("1.3");
+  try {
+    return await run();
+  } finally {
+    if (temporary && !guest.isDestroyed() && guest.debugger.isAttached() && !held.has(guest.id) && !watching(guest.id)) guest.debugger.detach();
+  }
+}
+
+/** The agent's script on a page, and in its frames, which take the debugger: one with none, or with DevTools open, does without. */
+function runOnPage(guest: WebContents, op: Record<string, unknown>): Promise<unknown> {
+  const onPage = (asked: Record<string, unknown>) => (SEES_HANDLERS.has(asked.kind) ? runSeeingHandlers : runScript)(guest, asked);
+  if (op.kind === "void") forgetFrameRefs(guest);
+  if (!runsInFrames(op) || !hasFrames(guest) || devToolsOpen(guest)) return onPage(op);
+  if (held.has(guest.id)) return runInFrames(guest, op, true, onPage);
+  return oneCapture(guest, () => debugging(guest, () => runInFrames(guest, op, false, onPage)));
+}
+
 /** The screenshot shared by the browser command and the app. Coordinates and output use CSS pixels. Only a caller that may scroll the page gets a part out of view. */
 export function pagePicture(guest: WebContents, options: { full?: boolean; ref?: string; mayScroll?: boolean } = {}): Promise<{ png: Buffer; url: string }> {
   keepAwake(guest);
   const target = options.ref ?? undefined;
   if (!options.full && target === undefined) return pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }));
+  const mayScroll = options.mayScroll !== false;
   return oneCapture(guest, () => pictureForAgent(guest, async () => {
-    const area = await runScript(guest, { kind: "area", target }) as {
+    if (devToolsOpen(guest)) throw new Error("Close DevTools before taking a picture.");
+    const area = await (/^f\d/.test(target ?? "") ? debugging(guest, () => areaInFrame(guest, held.has(guest.id), target!, mayScroll)) : runScript(guest, { kind: "area", target })) as {
       x: number; y: number; width: number; height: number; scale: number;
       viewport: { width: number; height: number }; error?: string;
     };
@@ -139,14 +161,7 @@ export function pagePicture(guest: WebContents, options: { full?: boolean; ref?:
     if (area.width <= 0 || area.height <= 0 || area.viewport.width <= 0 || area.viewport.height <= 0) throw new Error("That area has no visible pixels.");
     const x = Math.floor(area.x), y = Math.floor(area.y);
     const clip = { x, y, width: Math.ceil(area.x + area.width) - x, height: Math.ceil(area.y + area.height) - y, scale: 1 / area.scale };
-    if (devToolsOpen(guest)) throw new Error("Close DevTools before taking a picture.");
-    const temporary = !guest.debugger.isAttached();
-    if (temporary) guest.debugger.attach("1.3");
-    try {
-      return { ...(await captureClipped(guest, clip, area.viewport, options.mayScroll !== false)), width: clip.width, origin: { x, y } };
-    } finally {
-      if (temporary && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
-    }
+    return { ...(await debugging(guest, () => captureClipped(guest, clip, area.viewport, mayScroll))), width: clip.width, origin: { x, y } };
   }));
 }
 
@@ -166,7 +181,7 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
     if (confirm) await setConfirm(guest, true);
     const sentAt = Date.now();
     try {
-      await input((method, params) => guest.debugger.sendCommand(method, params));
+      await input((method, params, session) => guest.debugger.sendCommand(method, params, session));
     } finally {
       sending.delete(guest.id);
       if (confirm) await setConfirm(guest, false);
@@ -182,43 +197,6 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
     if (devToolsOpen(guest) || !guest.debugger.isAttached()) return { paused: devToolsOpen(guest) ? "devtools" : "user" };
     throw error;
   }
-}
-
-/** Whether the page's focused element, through open shadow roots, is a password field or one that looks like it. */
-const FOCUSED_SECRET = `(() => {
-  let at = document.activeElement;
-  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-  if (!at || !at.getAttribute) return false;
-  return at.type === "password" || /\\b(current|new)-password\\b/i.test(at.getAttribute("autocomplete") || "") || (getComputedStyle(at).webkitTextSecurity || "none") !== "none";
-})()`;
-
-/** The elements under a point of the page, the one a click there reaches first, up to `depth` of them, through open shadow roots. */
-const UNDER = ({ x, y, depth }: Look) => `((x, y, depth) => {
-  let at = document.elementFromPoint(x, y);
-  while (at?.shadowRoot) {
-    const inner = at.shadowRoot.elementFromPoint(x, y);
-    if (!inner || inner === at) break;
-    at = inner;
-  }
-  const found = [];
-  for (; at && found.length < depth; at = at.parentElement || at.getRootNode().host) found.push(at);
-  return found;
-})(${Number(x)}, ${Number(y)}, ${Number(depth)})`;
-
-/** Whether a click at a point of the page goes into a closed shadow root, which no script sees into: only the debugger tells. */
-async function intoClosedRoot(send: Send, look: Look): Promise<boolean> {
-  const { frameTree } = await send("Page.getFrameTree", {}) as { frameTree: { frame: { id: string } } };
-  // A world of its own, as the agent's script has: the page can't stand in for what it calls.
-  const { executionContextId } = await send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "brigadier-look" }) as { executionContextId: number };
-  const { result: list } = await send("Runtime.evaluate", { expression: UNDER(look), contextId: executionContextId }) as { result: { objectId?: string } };
-  if (!list.objectId) return false;
-  const { result: members } = await send("Runtime.getProperties", { objectId: list.objectId, ownProperties: true }) as { result: { value?: { objectId?: string } }[] };
-  for (const { value } of members) {
-    if (!value?.objectId) continue;
-    const { node } = await send("DOM.describeNode", { objectId: value.objectId, depth: 0 }) as { node: { shadowRoots?: { shadowRootType?: string }[] } };
-    if (node.shadowRoots?.some((root) => root.shadowRootType === "closed")) return true;
-  }
-  return false;
 }
 
 /** A plain text field with no edit listeners has no work to debounce. Unknown pages keep the window. */
@@ -256,6 +234,17 @@ function keyEvents(key: string, modifiers: string[]): Electron.KeyboardInputEven
     ...(typing ? [{ type: "char" as const, keyCode: char, modifiers: mods }] : []),
     { type: "keyUp", keyCode: named, modifiers: mods },
   ];
+}
+
+/**
+ * A key into the page or its frame. Widget events in the tab's own page, not the debugger's keys, which follow the
+ * window's focus there (as Orca found, its #20595).
+ */
+async function sendKey(guest: WebContents, into: Into, key: string, modifiers: string[]): Promise<void> {
+  const events = keyEvents(key, modifiers);
+  sending.set(guest.id, "keyDown");
+  if (into.session) return keyInFrame(guest, into.session, key, modifiers, events.length > 2);
+  for (const each of events) guest.sendInputEvent(each);
 }
 
 /** DevTools ends a debugger session (electron.d.ts, Debugger's `detach`), so opening it counts as take-over. */
@@ -356,10 +345,10 @@ type Call =
   | { call: "attach"; guest: number }
   | { call: "release"; guest: number }
   | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
-  | { call: "enter"; guest: number }
-  | { call: "key"; guest: number; key: string; modifiers: string[]; allowPassword?: boolean }
-  | { call: "hover"; guest: number; x: number; y: number }
-  | { call: "scroll"; guest: number; x: number; y: number; deltaY: number }
+  | { call: "enter"; guest: number; frame?: string }
+  | { call: "key"; guest: number; key: string; modifiers: string[]; allowPassword?: boolean; frame?: string }
+  | { call: "hover"; guest: number; x: number; y: number; look: Look }
+  | { call: "scroll"; guest: number; x: number; y: number; look: Look; deltaY: number }
   | { call: "wheel"; guest: number; x: number; y: number; deltaX: number; deltaY: number }
   | { call: "dialogs"; guest: number }
   | { call: "dialogsCount"; guest: number }
@@ -410,9 +399,9 @@ export function installBrowserAgent(): void {
         keepAwake(guest);
         if (call.op.kind === "insert") {
           const delayed = await mayDebounce(guest).catch(() => true);
-          return sweptAndScrubbed(guest, async () => ({ ...(await runScript(guest, call.op) as object), delayed }));
+          return sweptAndScrubbed(guest, async () => ({ ...(await runOnPage(guest, call.op) as object), delayed }));
         }
-        return sweptAndScrubbed(guest, () => (SEES_HANDLERS.has(call.op.kind) ? runSeeingHandlers : runScript)(guest, call.op));
+        return sweptAndScrubbed(guest, () => runOnPage(guest, call.op));
       case "attach":
         return attach(guest);
       case "release":
@@ -425,43 +414,42 @@ export function installBrowserAgent(): void {
       case "click":
         // The pointer is there already, put there before the last look (hands.ts): another move could change the page again.
         return acting(guest, async (send) => {
-          await runScript(guest, { kind: "watchEffect" });
-          if (await intoClosedRoot(send, call.look)) throw new Error("That control's middle is inside a closed shadow root, which agents can't see into, so nothing was clicked: use another control, or ask the user.");
+          const into = await intoPage(guest, call, call.look);
+          await into.run({ kind: "watchEffect" });
+          if (await into.closedRoot()) throw new Error("That control's middle is inside a closed shadow root, which agents can't see into, so nothing was clicked: use another control, or ask the user.");
           sending.set(guest.id, "mouseDown");
-          await send("Input.dispatchMouseEvent", mouse("mousePressed", call.x, call.y, 1));
-          await send("Input.dispatchMouseEvent", mouse("mouseReleased", call.x, call.y, 0));
+          await send("Input.dispatchMouseEvent", mouse("mousePressed", into.x, into.y, 1), into.session);
+          await send("Input.dispatchMouseEvent", mouse("mouseReleased", into.x, into.y, 0), into.session);
         }, call.confirm === true);
       case "enter":
-        // Widget events, not the debugger's keys, which follow the window's focus (as Orca found, its #20595).
         return acting(guest, async () => {
-          await runScript(guest, { kind: "watchEffect" });
-          sending.set(guest.id, "keyDown");
-          guest.sendInputEvent({ type: "keyDown", keyCode: "Return" });
-          guest.sendInputEvent({ type: "char", keyCode: "Return" });
-          guest.sendInputEvent({ type: "keyUp", keyCode: "Return" });
+          const into = await intoFocused(guest, call.frame);
+          await into.run({ kind: "watchEffect" });
+          await sendKey(guest, into, "Enter", []);
         });
-      case "key": {
-        const events = keyEvents(call.key, call.modifiers);
-        // Widget events, as Enter's. The page has the emulated focus since `attach`, so a focus handler that makes the
+      case "key":
+        // The page has the emulated focus since `attach`, so a focus handler that makes the
         // field a password field has run, and then the last look: keys go into one only at Auto and Full [D518 D725].
         // Never `guest.focus()`: it takes the keyboard from where the user is typing.
-        return acting(guest, async (send) => {
-          await runScript(guest, { kind: "watchEffect" });
-          const looked = await send("Runtime.evaluate", { expression: FOCUSED_SECRET, returnByValue: true }) as { result?: { value?: unknown } };
-          if (!call.allowPassword && looked.result?.value !== false) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");
-          sending.set(guest.id, "keyDown");
-          for (const each of events) guest.sendInputEvent(each);
+        return acting(guest, async () => {
+          const into = await intoFocused(guest, call.frame);
+          await into.run({ kind: "watchEffect" });
+          if (!call.allowPassword && (await into.secret())) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");
+          await sendKey(guest, into, call.key, call.modifiers);
         });
-      }
       case "hover":
         return acting(guest, async (send) => {
-          await send("Input.dispatchMouseEvent", mouse("mouseMoved", call.x, call.y, 0));
+          const into = await intoPage(guest, call, call.look);
+          await pointAt(into, call.look, () => send("Input.dispatchMouseEvent", mouse("mouseMoved", into.x, into.y, 0), into.session));
         });
       case "scroll":
         // The agent's scroll: the page's own wheel under the point, as a person's, so it reaches the list there.
         return acting(guest, async (send) => {
-          await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: call.x, y: call.y, deltaX: 0, deltaY: call.deltaY });
-          if (!guest.isDestroyed() && !guest.isLoadingMainFrame()) await waitInPage(guest, "scrolled", 350);
+          const into = await intoPage(guest, call, call.look);
+          await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: into.x, y: into.y, deltaX: 0, deltaY: call.deltaY }, into.session);
+          if (guest.isDestroyed() || guest.isLoadingMainFrame()) return;
+          // One in a frame may go on to the page around it.
+          await Promise.all([waitInPage(guest, "scrolled", 350), call.look.frame && into.run({ kind: "scrolled", most: 350 }).catch(() => {})]);
         });
       case "wheel":
         // The user's own scroll, which the shield over a driven tab passes on: no debugger, and it pauses nothing.
@@ -473,9 +461,11 @@ export function installBrowserAgent(): void {
         return dialogsCount(guest);
       case "events":
         return sweptAndScrubbed(guest, () => activityOf(guest.id, call.since, call.kinds));
-      case "quiet":
+      case "quiet": {
         keepAwake(guest);
-        return waitInPage(guest, "quiet", Math.min(call.most, 1000), Math.min(call.startUntil, Date.now() + 350));
+        const most = Math.min(call.most, 1000), startUntil = Math.min(call.startUntil, Date.now() + 350);
+        return (await Promise.all([waitInPage(guest, "quiet", most, startUntil), quietInFrame(guest, { ms: 100, most, startUntil })]))[0];
+      }
       case "requests":
         return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000), Math.min(call.startUntil, Date.now() + 350));
       case "capture":
