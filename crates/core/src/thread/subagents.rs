@@ -275,42 +275,6 @@ impl Thread {
     }
 }
 
-/// Takes row `n` into the fold of `work` nearest it, when it sat outside them all; the rows between,
-/// that `shows`, stay out of that fold as they showed. Whether it moved.
-pub(super) fn take_in(work: &mut Value, n: u64, shows: impl Fn(&u64) -> bool) -> bool {
-    let span = |f: &Value| Some((f["folded"][0].as_u64()?, f["folded"][1].as_u64()?));
-    let Some(folds) = work["folds"].as_array_mut() else {
-        return false;
-    };
-    if (folds.iter().filter_map(span)).any(|(a, b)| (a..=b).contains(&n)) {
-        return false;
-    }
-    let near = (folds.iter_mut().filter_map(|f| span(f).map(|s| (f, s))))
-        .min_by_key(|(_, (a, b))| a.abs_diff(n).min(b.abs_diff(n)));
-    let Some((f, (a, b))) = near else {
-        return false;
-    };
-    let gap: Vec<Value> = (if n < a { n + 1..a } else { b + 1..n })
-        .filter(shows)
-        .map(Value::from)
-        .collect();
-    f["folded"] = json!([a.min(n), b.max(n)]);
-    keep(&mut f["kept"], &gap);
-    keep(&mut work["kept"], &gap);
-    if let Some((lo, hi)) = span(work) {
-        work["folded"] = json!([lo.min(n), hi.max(n)]);
-    }
-    true
-}
-
-fn keep(kept: &mut Value, gap: &[Value]) {
-    if let Some(k) = kept.as_array_mut() {
-        k.extend_from_slice(gap);
-        k.sort_by_key(Value::as_u64);
-        k.dedup();
-    }
-}
-
 /// A row a cut reply's carry-on may pass over to finish it: Brigadier's own lines, notices and
 /// cards, thinking, what nobody sees. Never the user's words, a question, an approval or a mockup:
 /// text after those is a reply of its own.

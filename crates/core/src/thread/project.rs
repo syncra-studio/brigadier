@@ -30,13 +30,9 @@ fn opening(r: &Value) -> bool {
     }
 }
 
-impl Open {
-    /// A row its work goes under: an opening one, or a worker's result pinned above it.
-    pub(super) fn above(&self, r: &Value) -> bool {
-        r["hidden"] == true
-            || opening(r)
-            || kind(r) == "team" && r["n"].as_u64().is_some_and(|n| self.kept.contains(&n))
-    }
+/// A row a turn's work goes under. A worker's line never is: it is work, under the header.
+pub(super) fn above(r: &Value) -> bool {
+    r["hidden"] == true || opening(r)
 }
 
 /// A request the user answers, still waiting.
@@ -148,7 +144,7 @@ impl Thread {
         let quiet = self.quieten(o, &rows);
         let items = &self.items;
         let start = (rows.iter())
-            .position(|&at| !o.above(&items[at]))
+            .position(|&at| !above(&items[at]))
             .unwrap_or(rows.len());
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];

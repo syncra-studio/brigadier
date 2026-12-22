@@ -7,14 +7,6 @@ use super::Thread;
 use serde_json::{Value, json};
 
 impl Thread {
-    /// A worker's row, its own and never a step under a group's header, folds with its turn's
-    /// work as a subagent's does [D115, D118].
-    pub(super) fn team_row(&mut self, row: Value) {
-        self.break_group();
-        let at = self.add(row);
-        self.late_row(at);
-    }
-
     /// A row that stays out of its turn's work fold, as the user's words do [D99].
     /// Why a new chat didn't start on the account picked with Use, said once [C38].
     /// Why a session isn't on its Use pick [C38]: one with an id is drawn once, however often it
@@ -146,7 +138,7 @@ impl Thread {
                     r["kind"] == "team"
                         && r["word"] == "started"
                         && r["hidden"] != true
-                        && (r["turnId"] == json!(turn) || self.under_pick(r))
+                        && r["turnId"] == json!(turn)
                 });
                 if let Some(at) = at.filter(|_| joins) {
                     if let Some(w) = self.items[at]["workers"].as_array_mut() {
@@ -159,7 +151,11 @@ impl Thread {
                     return;
                 }
                 let at = self.items.len();
-                self.team_row(json!({"kind": "team", "word": "started", "workers": ids}));
+                self.team_row(
+                    json!({"kind": "team", "word": "started", "workers": ids}),
+                    false,
+                    ts,
+                );
                 if let Some(id) = item["id"].as_str() {
                     self.runs.insert(id.into(), at);
                 }
@@ -182,7 +178,7 @@ impl Thread {
                     .cloned()
                     .collect();
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": shown}));
+                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": shown}), false, ts);
                 }
             }
             // The user's Stop ended the block: the workers that run on hold it no longer.
@@ -199,7 +195,7 @@ impl Thread {
                     .cloned()
                     .collect();
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_still", "workers": shown}));
+                    self.team_row(json!({"kind": "team_still", "workers": shown}), false, ts);
                 }
             }
             // A result its parent's own `wait` or next message took, never sent: its sentence all
@@ -269,7 +265,7 @@ impl Thread {
                     self.runs_again(w, ts);
                 }
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_step", "type": "messaged", "byUser": true, "workers": shown, "text": item["text"]}));
+                    self.team_row(json!({"kind": "team_step", "type": "messaged", "byUser": true, "workers": shown, "text": item["text"]}), false, ts);
                 }
             }
             // The user's Pause and Resume [D3041].
@@ -285,7 +281,11 @@ impl Thread {
                     .cloned()
                     .collect();
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_step", "type": p, "workers": shown}));
+                    self.team_row(
+                        json!({"kind": "team_step", "type": p, "workers": shown}),
+                        false,
+                        ts,
+                    );
                 }
             }
             _ => {}
@@ -366,7 +366,7 @@ impl Thread {
             row["runs"] = json!({wid: run});
         }
         self.results.push((key, self.items.len(), row));
-        self.land_results(false);
+        self.land_results(false, ts);
     }
 
     /// A worker's run is over: the start row it last joined keeps its start, never reading the

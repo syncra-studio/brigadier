@@ -327,7 +327,7 @@ impl Thread {
             self.close_turn(&outcome, ts);
             self.open_turn(&t, ts);
         }
-        self.land_results(false);
+        self.land_results(false, ts);
         self.project_live();
     }
 
@@ -347,7 +347,7 @@ impl Thread {
             self.pending_changed = true;
         }
         self.end_wait(ts);
-        self.land_results(true);
+        self.land_results(true, ts);
         self.break_group();
         let Some(mut o) = self.open.take() else {
             return;

@@ -25,7 +25,7 @@ import { Live, s } from "./parts";
 import { SetupRow } from "./setup";
 import { StartedLine } from "./moments";
 import { ChangeLine, SwitchRow } from "./notices";
-import { WorkHeader } from "./work";
+import { PendingHeader } from "./work";
 import { waitingFor } from "../../../../app/shared/session/composer";
 
 /** The live line in words: "Still starting" quiet, else Thinking with Brigadier's mark. */
@@ -71,13 +71,19 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   if (setup) {
     progress = (
       <View style={{ gap: space(3) }}>
-        {waiting && <WorkHeader turn={{ id: waiting.entry.cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />}
+        {waiting && <PendingHeader cid={waiting.entry.cid} />}
         <SetupRow keep={id + ":setup"} setup={setup} />
       </View>
     );
   } else if (status) progress = status.live ? <Live>{status.words}</Live> : <Text style={cs.muted}>{status.words}</Text>;
-  else if (waiting) progress = <Live>{STARTING_CONVERSATION}</Live>;
-  else if (line) progress = <LiveLine line={line} turn={last?.id} />;
+  else if (waiting) {
+    progress = (
+      <View style={{ gap: space(3) }}>
+        <PendingHeader cid={waiting.entry.cid} />
+        <Live>{STARTING_CONVERSATION}</Live>
+      </View>
+    );
+  } else if (line) progress = <LiveLine line={line} turn={last?.id} />;
   const activity = (progress || blocked) && (
     <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
       {progress}
@@ -107,7 +113,8 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const newest = shown.at(-1);
   const own = newest && newest.stuck === undefined && !(last?.status === "running" || (last?.held && row?.holding)) ? liveLine(row?.state) : null;
   const under = own && (
-    <View key="live" style={{ paddingTop: space(3) }}>
+    <View key="live" style={{ paddingTop: space(3), gap: space(3) }}>
+      <PendingHeader cid={newest!.cid} />
       <LiveLine line={own} turn={newest!.cid} />
     </View>
   );

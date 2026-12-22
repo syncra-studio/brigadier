@@ -42,6 +42,9 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
   );
 }
 
+/** The header of a turn on its way, there with its message so no line shows first [D85]; its clock starts with Rust's turn. */
+export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ id: cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />;
+
 const st = StyleSheet.create({
   rule: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%" },
   label: { ...s.row, ...s.label, flexShrink: 1, color: color.faintForeground, fontVariant: ["tabular-nums"] },

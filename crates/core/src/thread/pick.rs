@@ -78,9 +78,7 @@ impl Thread {
         let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
         let live = self.open.is_some();
         let to_name = named("name", model.clone());
-        let prev_line = self
-            .pick_row
-            .filter(|&at| self.items[at]["kind"] == "line");
+        let prev_line = self.pick_row.filter(|&at| self.items[at]["kind"] == "line");
         // Same pending model, only effort or Fast changed: keep the row in place and settle by op.
         if let Some(at) = prev_line
             && self.items[at]["to"] == to_name
@@ -191,13 +189,11 @@ impl Thread {
         }
     }
 
-    /// A worker's or peer's row that comes between turns, under a pick's line, is in no turn either,
-    /// or the turn above is split and a stopped one draws its header twice.
+    /// A peer's row that comes between turns, under a pick's line, is in no turn either, or the turn
+    /// above is split and a stopped one draws its header twice. A worker's has its own (`team_row`).
     pub(super) fn under_pick(&self, row: &Value) -> bool {
-        matches!(
-            s(row, &["kind"]),
-            "team" | "team_step" | "team_still" | "peer"
-        ) && self.open.is_none()
+        s(row, &["kind"]) == "peer"
+            && self.open.is_none()
             && (self.items.iter().next_back()).is_some_and(|last| last["turnId"] == "")
     }
 

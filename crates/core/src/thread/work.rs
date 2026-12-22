@@ -1,7 +1,6 @@
 //! A block's last reply, the wakes that carry it on, and the rows that come after its end.
 
-use super::project::always_kept;
-use super::subagents::take_in;
+use super::project::above;
 use super::{Open, Thread};
 use crate::fold::Turn;
 use serde_json::Value;
@@ -9,6 +8,11 @@ use serde_json::Value;
 /// A row of `block`.
 pub fn in_block(row: &Value, block: &str) -> bool {
     !block.is_empty() && row["turnId"] == block
+}
+
+/// A turn nobody sees: a quiet one or a summary.
+fn unseen(t: &Value) -> bool {
+    t["quiet"] == true || t["summary"] == true
 }
 
 impl Thread {
@@ -56,7 +60,6 @@ impl Thread {
             self.aside = silent;
             return None;
         }
-        let hides = |t: &Value| t["summary"] == true || t["quiet"] == true;
         let result = t.origin.starts_with("result:");
         silent.filter(|o| {
             // A limit's switch sends a failed result again in a block of its own.
@@ -65,7 +68,7 @@ impl Thread {
             carried && last(o)
                 || wakes
                     && !self.held.contains_key(&o.id)
-                    && self.turns[o.at + 1..].iter().all(hides)
+                    && self.turns[o.at + 1..].iter().all(unseen)
         })
     }
 
@@ -83,37 +86,83 @@ impl Thread {
         self.settle_unwoken(cuts, now);
     }
 
-    /// A worker's row added once its turn was over (a send whose note came just after) folds into
-    /// that turn's block, as it would have a moment before. Under a reply it stays where it came.
-    pub(super) fn late_row(&mut self, at: usize) {
-        let row = &self.items[at];
-        let turn = row["turnId"].as_str().unwrap_or("").to_string();
-        let silent =
-            (self.ended.as_ref()).is_some_and(|o| o.id == turn && !o.quiet && !o.replied());
-        if self.open.is_some()
-            || self.held.contains_key(&turn)
-            || !silent
-            || row["hidden"] == true
-            || always_kept(row)
-        {
-            return;
+    /// Adds a worker's row to a block, always: `stays`, it shows with that block shut. Between turns
+    /// it goes in the one still held, else the last, when that left no reply or was cut short, else
+    /// one of its own under the reply, which the next wake carries on.
+    pub(super) fn team_row(&mut self, row: Value, stays: bool, ts: u64) -> usize {
+        self.break_group();
+        if self.open.is_some() {
+            let at = self.add(row);
+            (self.open.iter_mut().filter(|_| stays)).for_each(|o| o.kept.push(at as u64 + 1));
+            return at;
         }
-        let Some(i) = self.work.iter().position(|w| in_block(w, &turn)) else {
-            return;
-        };
-        let shows = |n: &u64| {
-            let r = &self.items[*n as usize - 1];
-            r["hidden"] != true && in_block(r, &turn)
-        };
-        if take_in(&mut self.work[i], at as u64 + 1, shows) {
-            self.sent_work = self.sent_work.min(i);
+        let turns = &self.turns;
+        let latest = |o: &Open| turns[o.at + 1..].iter().all(unseen);
+        if let Some((o, _)) = self.held.values_mut().find(|(o, _)| latest(o)) {
+            stays.then(|| o.kept.push(self.items.len() as u64 + 1));
+            let (from, id) = (o.from, o.id.clone());
+            let at = self.add(row);
+            self.put_in(at, from, &id);
+            return at;
         }
+        // A turn nobody sees may have come after the block, which waits aside.
+        let aside = self.ended.as_ref().is_some_and(|o| o.quiet || o.internal);
+        let last = if aside {
+            &mut self.aside
+        } else {
+            &mut self.ended
+        };
+        let goes_on = |o: &Open| !o.replied() || self.turns[o.at]["status"] != "done";
+        let own = |o: &Open| o.id.starts_with("idle:");
+        let mut o = match last.take_if(|o| goes_on(o)) {
+            Some(o) => o,
+            None => {
+                let id = format!("idle:{}", self.items.len());
+                let backend = self.fold.backend.clone();
+                self.new_turn(
+                    &Turn {
+                        id,
+                        backend,
+                        ..Turn::default()
+                    },
+                    ts,
+                );
+                let Some(o) = self.open.take() else {
+                    return self.add(row);
+                };
+                self.turns[o.at]["status"] = "done".into();
+                self.turns[o.at]["endedAt"] = ts.into();
+                o
+            }
+        };
+        let at = self.add(row);
+        self.put_in(at, o.from, &o.id);
+        if stays || own(&o) {
+            o.kept.push(at as u64 + 1);
+        }
+        let turn = &self.turns[o.at];
+        let status = turn["status"].as_str().unwrap_or("done").to_string();
+        let ended = turn["endedAt"].as_u64().unwrap_or(ts);
+        self.project(&mut o, Some((&status, ended)));
+        // One of its own is the last block now; one that waited aside still does.
+        match aside && !own(&o) {
+            true => self.aside = Some(o),
+            false => self.ended = Some(o),
+        }
+        at
+    }
+
+    /// Row `at` in block `id`, with what came since that block began, so it stays in one piece.
+    fn put_in(&mut self, at: usize, from: usize, id: &str) {
+        self.items[at]["turnId"] = id.into();
+        self.lines_rejoined(from, id);
+        self.rejoin_intervening(from, id);
     }
 
     /// Worker results land once no step runs, or at their turn's end (`ends`), never under a step
     /// still running; a subagent's line may run on for long and settles in place. One that comes
-    /// while the agent is idle, or before its turn's first step, stays shown, out of the work fold.
-    pub(super) fn land_results(&mut self, ends: bool) {
+    /// while the agent is idle, or before its turn's first step, stays shown with its block shut.
+    pub(super) fn land_results(&mut self, ends: bool, ts: u64) {
         let runs = |r: &Value| {
             matches!(r["kind"].as_str(), Some("tool" | "fileChange"))
                 && matches!(r["progress"].as_str(), Some("running" | "pending"))
@@ -124,26 +173,16 @@ impl Thread {
             return;
         }
         for (key, _, row) in std::mem::take(&mut self.results) {
-            self.break_group();
-            let at = self.add(row);
-            key.map(|key| self.named.insert(key, at));
-            // Under a pick's line its row has no turn, till a wake carries that block on.
-            let turn = self.turn_id().unwrap_or_default();
-            let from = self.starts.last().map_or(at, |s| s.2);
-            let above = |o: &Open| {
-                (from..at).all(|i| {
+            let from = self.starts.last().map_or(self.items.len(), |s| s.2);
+            let first = self.open.as_ref().is_none_or(|o| {
+                (from..self.items.len()).all(|i| {
                     let r = &self.items[i];
-                    o.above(r) || r["kind"] == "compaction"
+                    let result = r["kind"] == "team" && o.kept.contains(&(i as u64 + 1));
+                    above(r) || result || r["kind"] == "compaction"
                 })
-            };
-            if self.open.as_ref().is_some_and(|o| !above(o)) {
-                continue;
-            }
-            (self.open.iter_mut())
-                .chain(self.held.values_mut().map(|(o, _)| o))
-                .chain(&mut self.ended)
-                .filter(|o| turn == o.id)
-                .for_each(|o| o.kept.push(at as u64 + 1));
+            });
+            let at = self.team_row(row, first, ts);
+            key.map(|key| self.named.insert(key, at));
         }
     }
 
@@ -210,11 +249,7 @@ impl Thread {
     /// `from` and the rejoined rows move into `turn`, so the rejoined block stays contiguous and
     /// never splits into two headers.
     pub(super) fn rejoin_intervening(&mut self, from: usize, turn: &str) {
-        let hidden_turn = |tid: &str| {
-            self.turns
-                .iter()
-                .any(|t| t["id"] == tid && (t["quiet"] == true || t["summary"] == true))
-        };
+        let hidden_turn = |tid: &str| self.turns.iter().any(|t| t["id"] == tid && unseen(t));
         for at in from..self.items.len() {
             if self.items[at]["hidden"] == true {
                 continue;
