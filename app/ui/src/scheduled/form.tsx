@@ -134,7 +134,7 @@ export function ScheduleForm({ schedule: editing, onClose }: { schedule: Schedul
             below: (from) => (
               <>
                 <WhenRows value={picked} onChange={setPicked} />
-                {when && <p className="text-sm text-quiet-foreground">{readBack(when, editing.runs.length > 0)}</p>}
+                {when && <p className="text-sm text-quiet-foreground">{readBack(when, editing.runs.some((run) => Boolean(run.turn) && run.ran !== undefined))}</p>}
                 <Away limit={limit} onLimit={setLimit} deciding={deciding} onDeciding={setDeciding} decide={decide} onDecide={setDecide} />
                 <Collapsible open={open} onOpenChange={setOpen}>
                   <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 rounded-control text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring">

@@ -179,7 +179,7 @@ export function AgentsStep({
   // Counted as its card reads: one signing in, installing or failed isn't Connected.
   const handingOff = (agent: Agent) => thenSignIn.has(agent.name) && !failed[agent.name] && !runFailure(agent.setup, displayName(agent));
   const running = agents.filter((agent) => starting[agent.name] || agent.setup?.running || handingOff(agent));
-  // A run still going when the step is left (Back) is cancelled, never left behind on a step not shown.
+  // A run still going when the step is left (Back or Continue) is cancelled, never left behind on a step not shown.
   const left = useRef<string[]>([]);
   left.current = running.map((agent) => agent.name);
   const closeOnce = (name: string, tries = 0) => {
@@ -190,6 +190,7 @@ export function AgentsStep({
   const ready = agents.filter((agent) => agent.models?.length && !untested[agent.name] && !failed[agent.name] && !running.includes(agent));
 
   useEffect(() => {
+    if (waiting || finishing) return;
     for (const agent of agents) {
       if (!thenSignIn.has(agent.name)) continue;
       const state = stateOf(agent);
@@ -201,7 +202,7 @@ export function AgentsStep({
       setThenSignIn((names) => new Set([...names].filter((name) => name !== agent.name)));
       if (state === "signIn") void begin(agent, "sign-in");
     }
-  }, [list, thenSignIn, failed]);
+  }, [list, thenSignIn, failed, waiting, finishing]);
 
   const forget = (agent: Agent, showTesting = false) => {
     setUntested(({ [agent.name]: _, ...rest }) => rest);
@@ -314,7 +315,7 @@ export function AgentsStep({
       <StepFooter
         onBack={onBack}
         count={waiting ? "Sending a test prompt…" : list && `${ready.length} of ${agents.length} connected`}
-        primary={{ label: "Continue", onClick: () => void testThenContinue(), busy: waiting || finishing, disabled: ready.length === 0 || running.length > 0 || finishing }}
+        primary={{ label: "Continue", onClick: () => void testThenContinue(), busy: waiting || finishing, disabled: ready.length === 0 || finishing }}
       />
     </div>
   );
@@ -471,7 +472,7 @@ export function AgentCard({ agent, online, plain = false, starting, settingUp = 
         )}
       </div>
       {/* A device code to enter on its page; or, when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
-      {state === "running" && agent && <SetupCode agent={agent} run={setup} />}
+      {state === "running" && agent && <SetupCode agent={agent} label={label} run={setup} />}
     </li>
   );
 }

@@ -180,7 +180,7 @@ export type StageProps = {
   /** The lit part, null for none; the veil and ring show only with `veil`. */
   spot: Box | null;
   veil: boolean;
-  /** A step the user does: the lit part takes clicks, and Next shows. */
+  /** A step the user does: the lit part takes clicks. */
   asking: boolean;
   tint?: number;
   /** True only while the mark's ten-colour sweep plays (opening film and ending); stops keep it still. */
@@ -240,11 +240,9 @@ export function Stage({ film, spot, veil, asking, tint, lit, mark, say, title, l
           <button type="button" className="tour-skip" onClick={onSkip}>
             Skip
           </button>
-          {asking && (
-            <button type="button" className="tour-next" onClick={onNext}>
-              Next
-            </button>
-          )}
+          <button type="button" className="tour-next" onClick={onNext}>
+            Next
+          </button>
         </div>
       )}
     </div>,

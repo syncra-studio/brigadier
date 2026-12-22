@@ -1,6 +1,6 @@
 // The first-run tour [D3109]: on first landing the window wakes round the intro's mark, which then shows the user eight
 // stops, one colour each, and has them do the main things themselves: open ⌘K, make a space and swipe to it. Every
-// step the user does also has Next, and one that can't happen is shown, not asked. The last three tell
+// step also has Next, and one that can't happen is shown, not asked. The last three tell
 // what the brigade does once work runs: their parts lit when on screen, else the line stands alone mid-window. ⌘K's
 // Take the tour and Settings › General start it again, without the opening.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -30,6 +30,10 @@ type Beat = {
 
 /** Another layer is up: the palette, a dialog, a menu or a list the user is working in (a note keeps an empty one, no menu). */
 const layerUp = () => document.querySelector("[data-slot=dialog-content], [role=menu], [role=listbox]:not(:empty)") !== null;
+const hasText = (field: Element) =>
+  field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+    ? field.value.length > 0
+    : (field.textContent ?? "").replace(/[\u200B\n\r]/g, "").length > 0 || field.querySelector("[data-chip]") !== null;
 const SIDEBAR = '[data-sidebar="sidebar"]';
 
 // The stops' colours (theme.css's data-tint): sky, sunflower, mint, rose, violet, coral, tangerine, periwinkle.
@@ -46,9 +50,9 @@ const BEATS: readonly Beat[] = [
   { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's dot below it.", done: (from) => spaceHere() !== from },
   { stop: 3, target: ".sidebar-foot", side: "right", title: "Check your account limits.", line: "Click the bulb to see usage or change Keep awake. Updates appear above the dots." },
   { stop: 4, target: '[role="tablist"][aria-label="Tabs"], .session-tab-new', side: "below", title: "Everything opens beside the chat.", line: "Files, terminals and web pages, as tabs." },
-  { stop: 5, target: '[data-slot="composer-status-slot"]', side: "below", title: "Workers take it from there.", line: "Each in its own worktree, side by side. Live work shows what every one is doing." },
+  { stop: 5, target: '[data-slot="composer-status-slot"]', side: "below", title: "Helpers take it from there.", line: "Each works in its own clean copy, side by side. Watch what everyone is doing live." },
   { stop: 6, side: "below", title: "A rival checks the work.", line: "Another company's agent checks risky changes before they reach you." },
-  { stop: 7, side: "below", title: "The chat never has to end.", line: "When the context fills, it renews and keeps your rules, the plan and every decision." },
+  { stop: 7, side: "below", title: "The chat never has to end.", line: "When a chat gets long, it starts fresh and carries over your rules, the plan and every decision." },
 ];
 
 /** The opening film, a beat, or the ending. */
@@ -204,11 +208,13 @@ export function TourHost({ home }: { home: boolean }) {
   useEffect(() => {
     if (now === null) return;
     holdShortcuts(!asking);
-    // Capture, ahead of the app's own keys; a layer the user is working in (the palette, a menu, a field) keeps its keys.
+    // Capture, ahead of the app's own keys; a layer or a field with text in it keeps its keys.
     const onKeyDown = (event: KeyboardEvent) => {
-      // The tour's own buttons keep only Enter and Space; the app's fields keep keys only on a step the user does.
-      const on = (selector: string) => event.target instanceof Element && event.target.closest(selector) !== null;
-      if (layerUp() || (asking && on("input, textarea, [contenteditable=true]")) || ((event.key === "Enter" || event.key === " ") && on("[data-slot=tour] button"))) return;
+      const field = event.target instanceof Element ? event.target.closest("input, textarea, [contenteditable]:not([contenteditable='false'])") : null;
+      const tourButton = event.target instanceof Element && event.target.closest("[data-slot=tour] button") !== null;
+      if (event.isComposing || layerUp() || (field !== null && hasText(field))) return;
+      // The tour's own buttons (and an empty field on an asked step) keep Enter and Space; arrows still move the tour.
+      if ((event.key === "Enter" || event.key === " ") && (tourButton || (asking && field !== null))) return;
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
       if (event.key === "Escape") close();
       else if (!plain || event.repeat) return;

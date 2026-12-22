@@ -64,7 +64,11 @@ export function ScheduledPage({ active = true }: { active?: boolean }) {
         ))}
       </Group>
     );
-  const last = (each: Schedule) => (each.runs[0] ? `Ran ${new Date(each.runs[0].due).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : W.noRuns);
+  // Adopted setup chats (no turn) and skipped/missed entries (no ran) aren't real runs.
+  const last = (each: Schedule) => {
+    const ran = each.runs.find((run) => Boolean(run.turn) && run.ran !== undefined);
+    return ran ? `Ran ${new Date(ran.ran!).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : W.noRuns;
+  };
   return (
     <LibraryPage
       slot="scheduled-path"
