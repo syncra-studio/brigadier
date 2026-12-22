@@ -118,7 +118,7 @@ export function ComposerPill({ className, shrinks, ...props }: Omit<BaseButton.P
       type="button"
       className={cx(
         "inline-flex h-control-xs min-w-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground",
-        "transition-all hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
+        "transition hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring motion-safe:active:scale-press-button",
         "disabled:cursor-not-allowed disabled:opacity-disabled svg:size-icon-sm svg:shrink-0",
         !shrinks && "shrink-0",
         className,
