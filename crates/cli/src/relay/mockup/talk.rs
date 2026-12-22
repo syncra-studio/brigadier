@@ -319,7 +319,7 @@ fn under(cid: &str, wid: &str) -> String {
 /// The owner's message to its own session, as if typed: the board's Build.
 /// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
 pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
-    let parts = json!({"parts": [said], "brief": brief}).to_string();
+    let parts = json!({"parts": [said], "attachmentIds": [], "brief": brief}).to_string();
     let (data, session, said) = (data.to_path_buf(), session.to_string(), said.to_string());
     std::thread::spawn(move || {
         let args = ["send", &session, &said, "--parts", &parts].map(String::from);

@@ -208,7 +208,7 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 export function attached(draft: Draft): string | null {
   const chips = draft.parts.filter((part) => typeof part !== "string" && (part.kind === "image" || part.kind === "paste"));
   const images = chips.filter((chip) => typeof chip !== "string" && chip.kind === "image").length;
-  const total = chips.length + draft.attachmentIds.length;
+  const total = chips.length + (draft.attachmentIds?.length ?? 0);
   if (total === 0) return null;
   if (images === total) return plural(total, "Image attachment", "images");
   if (total === 1 && chips.length === 1) return "Pasted text";
