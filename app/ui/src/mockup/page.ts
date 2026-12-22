@@ -7,8 +7,8 @@ import type { BoardEl } from "../../../shared/mockup";
 /** x, y, width, height: CSS pixels from the top left of the page's window. */
 export type Rect = [number, number, number, number];
 export type Spot = { name: string; selector: string; rect: Rect };
-export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reload: true } | { refresh: true };
-export type PageAnswer = { gone?: true; dead?: true; reloading?: true; crashed?: true; wait?: number; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
+export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reload: true } | { refresh: true } | { reset: string };
+export type PageAnswer = { gone?: true; dead?: true; reloading?: true; crashed?: true; wait?: number; reset?: false | "reload" | "navigate"; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
 /** Escape pressed in a frame's page, which keeps its keys from the app (main's browser/mockupBoard.ts); returns the stop. */
@@ -51,6 +51,31 @@ export async function refreshPage(name: string): Promise<boolean> {
   if (said?.refreshing !== true) ownRefresh.delete(name);
   return said?.refreshing === true;
 }
+/** Restores a page once the user stops using it if an initial modal closed or it navigated away from `url`. */
+export async function resetPage(name: string, url: string): Promise<false | "reload" | "navigate"> {
+  ownRefresh.add(name);
+  const said = await ask(name, { reset: url });
+  if (said?.reset !== "reload") ownRefresh.delete(name);
+  return said?.reset ?? false;
+}
+const touchedPages = new Set<string>();
+const leftHandlers = new Map<string, () => boolean>();
+export const touchPage = (name: string) => {
+  for (const prev of [...touchedPages]) {
+    if (prev !== name && leftHandlers.get(prev)?.() !== false) touchedPages.delete(prev);
+  }
+  touchedPages.add(name);
+};
+export const leavePage = (name: string) => {
+  if (touchedPages.has(name) && leftHandlers.get(name)?.() !== false) touchedPages.delete(name);
+};
+export const leaveAllPages = () => {
+  for (const prev of [...touchedPages]) leavePage(prev);
+};
+export const onPageLeft = (name: string, handler: () => boolean) => (
+  leftHandlers.set(name, handler),
+  () => void (leftHandlers.get(name) === handler && leftHandlers.delete(name))
+);
 /** Whether a page drew nothing yet. Not every page has a watch, so a blank one is asked again each second until it draws. */
 export function useBlankPage(name: string) {
   const blank = useSyncExternalStore(hear, () => blanks.has(name));

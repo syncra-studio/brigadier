@@ -279,15 +279,14 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         .cloned();
     let checked = auto.as_ref().map(|f| {
         super::live::sync(&dir, parent, &f.id);
-        let f = board::read_on(&dir, |b| b.has(&f.id))
-            .and_then(|b| b.frame(&f.id).cloned())
-            .unwrap_or_else(|| f.clone());
+        let b_now = board::read_on(&dir, |b| b.has(&f.id)).unwrap_or_else(|| b.clone());
+        let f = b_now.frame(&f.id).cloned().unwrap_or_else(|| f.clone());
         if f.url.is_empty() {
             return Err("no page was shown".to_string());
         }
         let (png, _) = super::gate::ready(&f.url, f.w < 600.0, f.path.as_deref())?;
         let (shot, _) = super::cmd::keep(&dir, parent, &f.id, &png)?;
-        let ver = super::kept::keep_page(&dir, &f, Some(&png));
+        let ver = super::kept::keep_page(data, parent, &b_now, &f, Some(&png));
         Ok((shot, ver))
     });
     let at = brigadier_frames::log::now_ms();

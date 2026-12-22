@@ -82,7 +82,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     if verb == "wake" {
         (frame_of(v).and_then(|f| super::live::wake(data, session, &f)))
             .map_err(io::Error::other)?;
-        return Ok(json!({"ok": true, "board": board::read(&dir)}));
+        let out = board::read(&dir).map(|b| super::kept::enrich_board(data, &b));
+        return Ok(json!({"ok": true, "board": out}));
     }
     // Stopping a building frame stops its builder and drops unmerged work outside the board lock.
     if verb == "stop"
@@ -92,7 +93,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         })
     {
         let b = super::build::cancel(data, session, fid).map_err(io::Error::other)?;
-        return Ok(json!({"ok": true, "board": b}));
+        return Ok(json!({"ok": true, "board": super::kept::enrich_board(data, &b)}));
     }
     let at = now_ms();
     let gone = || "That frame is gone.".to_string();
@@ -222,20 +223,27 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     .and_then(|n| u32::try_from(n).ok())
                     .filter(|&n| n >= 1)
                     .ok_or("Pick a version from 1.")?;
-                let f = b.frame_mut(&frame).ok_or_else(gone)?;
-                if f.kind != "direction" {
-                    return Err("Only a drawing has versions.".into());
-                }
-                if f.state == "drawing" {
-                    return Err("Wait for this drawing to finish before switching versions.".into());
-                }
-                let total = f.versions.max(u32::from(f.good));
+                let total = {
+                    let f = b.frame(&frame).ok_or_else(gone)?;
+                    if f.kind != "direction" {
+                        return Err("Only a drawing has versions.".into());
+                    }
+                    if f.state == "drawing"
+                        || (b.agents.iter()).any(|a| a.frame == frame && stop::stopping(&a.id))
+                    {
+                        return Err(
+                            "Wait for this drawing to finish before switching versions.".into(),
+                        );
+                    }
+                    f.versions.max(u32::from(f.good))
+                };
                 if total == 0 || to > total {
                     return Err(format!(
                         "Version {to} isn't saved (this drawing has {total})."
                     ));
                 }
-                super::kept::restore_version(&dir, session, f, to)?;
+                super::kept::restore_on_board(data, session, b, &frame, to)?;
+                let f = b.frame_mut(&frame).ok_or_else(gone)?;
                 (f.versions, f.version, f.state, f.step, f.error) =
                     (total, to, "ready".into(), None, None);
                 return Ok(Then::Check(frame));
@@ -401,7 +409,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         Then::Check(frame) => super::kept::check(data, session, &frame),
         Then::Nothing => {}
     }
-    Ok(json!({"ok": true, "board": b}))
+    Ok(json!({"ok": true, "board": super::kept::enrich_board(data, &b)}))
 }
 
 /// The empty feature a lead's start writes, before any agent is up.

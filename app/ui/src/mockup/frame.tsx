@@ -2,7 +2,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 
 import { agentOf, dimmed, directions, featureId } from "../../../shared/board";
-import type { Board, BoardFrame } from "../../../shared/mockup";
+import { hasPage, type Board, type BoardFrame } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
@@ -10,7 +10,7 @@ import { Expand, Reload, Sparkle, Warning } from "../icons";
 import { act, moreIdeas, wakePage } from "./acts";
 import { setView, useBoard, useFeature, useSession, useView } from "./board";
 import { BuildControls, frameBuildState, VersionControls } from "./controls";
-import { alreadyUpdated, loadedPage, onReload, pageName, refreshPage, useBlankPage } from "./page";
+import { alreadyUpdated, leavePage, loadedPage, onPageLeft, onReload, pageName, refreshPage, resetPage, touchPage, useBlankPage } from "./page";
 
 /** Whether a frame's saved page error still has a live agent fixing it. */
 const fixing = (board: Board | null, frame: BoardFrame) =>
@@ -26,7 +26,19 @@ const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} 
  * time, again by itself, or after its server was gone) and shown it isn't an error, it stays hidden behind what it showed
  * before: the browser paints a page with no styles yet, one whose script threw, and its own error page, white.
  */
-export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name: string; reload?: number }) {
+export function FramePage({
+  frame,
+  name,
+  reload = 0,
+  inUse = false,
+  holdReset = false,
+}: {
+  frame: BoardFrame;
+  name: string;
+  reload?: number;
+  inUse?: boolean;
+  holdReset?: boolean;
+}) {
   const session = useSession();
   const gone = useView((view) => !!view.gone[frame.id]);
   const broken = useView((view) => !!view.broken[frame.id]);
@@ -36,15 +48,44 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   const key = `${frame.url}:${reload}:${retry}`;
   const [loaded, setLoaded] = useState("");
   const loads = useRef(0);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const inUseRef = useRef(inUse);
+  inUseRef.current = inUse;
+  const holdRef = useRef(holdReset);
+  holdRef.current = holdReset;
+  const urlRef = useRef(frame.url);
+  urlRef.current = frame.url;
+  const goneRef = useRef(gone);
+  goneRef.current = gone;
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const seen = useRef({ url: frame.url, at: frame.at, checkedAt: Date.now() });
+  const blurUnfocused = () => {
+    if (!inUseRef.current && iframeRef.current && document.activeElement === iframeRef.current) {
+      iframeRef.current.blur();
+    }
+  };
   const uncover = async () => {
+    blurUnfocused();
     const load = ++loads.current;
     const said = await loadedPage(name);
+    blurUnfocused();
     if (load !== loads.current) return;
     if (said?.broken) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
     if (!said?.gone && !said?.dead) setLoaded(key);
   };
+  const doReset = () => {
+    if (holdRef.current || !urlRef.current || goneRef.current) return false;
+    void resetPage(name, urlRef.current).then((how) => {
+      if (how === "navigate") setRetry((n) => n + 1);
+      else if (how === "reload") (loads.current++, setLoaded(""));
+    });
+    return true;
+  };
+  useEffect(() => onPageLeft(name, doReset), [name]);
+  useEffect(() => {
+    if (inUse) touchPage(name);
+    else if (!holdReset) leavePage(name);
+  }, [inUse, holdReset, name]);
   // Reload a live page once when its disk revision (`frame.at`) advances without hot reload updating it,
   // including while the Mockups tab sits hidden behind another tab.
   useEffect(() => {
@@ -92,6 +133,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
     <>
       {hidden && <Waiting shot={frame.shot} />}
       <iframe
+        ref={iframeRef}
         key={key}
         name={name}
         src={frame.url}
@@ -120,10 +162,12 @@ export const FrameView = memo(function FrameView({ id, interactive = false, offl
   const broken = useView((view) => !!view.broken[id]) || fixingErr;
   const reload = useView((view) => view.reloads[id] ?? 0);
   const full = useView((view) => view.full[fid] === id);
+  const focused = useView((view) => view.focused[fid] === id);
+  const pointing = useView((view) => view.tool === "point");
   const selected = useView((view) => view.selection.some((chip) => chip.frame === id));
   if (!f) return null;
   const built = f.kind === "built";
-  const ready = f.state !== "drawing" && !!(f.url || f.shot) && !broken;
+  const ready = (built ? f.state !== "drawing" : hasPage(f)) && !!(f.url || f.shot) && !broken;
   const live = interactive && f.state !== "drawing" && !!f.url && !gone && !broken;
   return (
     <div
@@ -137,7 +181,7 @@ export const FrameView = memo(function FrameView({ id, interactive = false, offl
     >
       <FrameLabel frame={f} fid={fid} ready={ready} broken={broken} offline={offline} />
       <div data-live={live || undefined} className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting")}>
-        <FramePage frame={f} name={pageName(session, id)} reload={reload} />
+        <FramePage frame={f} name={pageName(session, id)} reload={reload} inUse={focused || full} holdReset={pointing || selected} />
       </div>
       {f.state === "failed" && !built && (
         <div className="frame-fail">
@@ -183,17 +227,17 @@ function FrameLabel({ frame: f, fid, ready, broken, offline }: { frame: BoardFra
       <div className="frame-row">
         <span className="frame-name text-label font-medium text-foreground">{f.name}</span>
         <VersionControls frame={f} offline={offline} />
-        {f.state === "drawing" && buildState !== "building" && <span className="shrink-0 text-xs text-muted-foreground">Drawing</span>}
+        {f.state === "drawing" && buildState !== "building" && <span className="frame-status shrink-0 text-xs text-muted-foreground">Drawing</span>}
         {f.state === "stopped" && (
           <>
-            <span className="shrink-0 text-xs text-muted-foreground">Stopped</span>
+            <span className="frame-status shrink-0 text-xs text-muted-foreground">Stopped</span>
             <button type="button" disabled={offline} className="frame-btn frame-continue cursor-pointer disabled:cursor-not-allowed disabled:opacity-disabled" onClick={() => act(session, { verb: "continue", frame: f.id })}>
               Continue
             </button>
           </>
         )}
-        {built && f.state === "failed" && <span className="shrink-0 text-xs text-destructive">Failed</span>}
-        <span className="flex-1" />
+        {built && f.state === "failed" && <span className="frame-status shrink-0 text-xs text-destructive">Failed</span>}
+        <span className="frame-spacer flex-1" />
         {showMoreIdeas && (
           <button
             type="button"

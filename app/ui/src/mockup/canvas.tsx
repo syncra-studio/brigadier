@@ -10,12 +10,13 @@ import { EmptyState } from "../components/empty-state";
 import { DrawBoundary } from "../components/thread/error-state";
 import { useDaemonStatus, useThreadStatus } from "../daemon";
 import { Expand, Grid, Minus, Plus, SidebarSpinner } from "../icons";
+import { pressOf } from "../shortcuts";
 import { BoardFeature, BoardSession, boardOf, canvasOf, pickEl, setView, useBoard, useFeature, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import { animateCam, attach, cam, camFor, clientToWorld, detach, onCam, onTick, panBy, placeOf, put, stageEl, startLoop, startMomentum, stopMomentum, toScreen, zoomAt, type Cam, type Rect } from "./engine";
 import { FrameView } from "./frame";
 import { Minichat } from "./minichat";
 import { follow, worldRect } from "./motion";
-import { chainAt, onPageEscape, pageName, pickSpot, type Spot } from "./page";
+import { chainAt, leaveAllPages, onPageEscape, pageName, pickSpot, touchPage, type Spot } from "./page";
 import { FullScreenLayer } from "./play";
 
 /** Where the last fit put each canvas's camera: while it's still there, a new window size fits again. */
@@ -112,14 +113,14 @@ function ZoomPill() {
       <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
         <Minus />
       </button>
-      <button className="w-11 cursor-pointer text-center text-muted-foreground tabular-nums hover:text-foreground" title="100%  ⌘0" onClick={zoomTo100}>
+      <button className="w-11 cursor-pointer text-center text-muted-foreground tabular-nums hover:text-foreground" title={`100%  ${pressOf("CmdOrCtrl+0")}`} onClick={zoomTo100}>
         {Math.round(z * 100)}%
       </button>
       <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
         <Plus />
       </button>
       <span className="mx-0.5 h-4 w-px bg-divider" />
-      <button className="tool-btn size-7 cursor-pointer" aria-label="Fit" title="Fit  ⇧1" onClick={() => fit(boardOf(session, feature), true, feature)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Fit" title={`Fit  ${pressOf("Shift+1")}`} onClick={() => fit(boardOf(session, feature), true, feature)}>
         <Expand />
       </button>
     </div>
@@ -233,6 +234,7 @@ function Canvas({ active }: { active: boolean }) {
       const frame = b?.frames.find((each) => pageName(session, each.id) === iframe.name);
       if (!frame) return;
       if (kind === "focus") {
+        touchPage(iframe.name);
         setView(session, (view) => (view.focused[fid] === frame.id ? {} : { focused: { ...view.focused, [fid]: frame.id } }));
         return;
       }
@@ -252,14 +254,21 @@ function Canvas({ active }: { active: boolean }) {
     return () => window.removeEventListener("message", onMessage);
   }, [active, session, feature, fid]);
 
-  // Escape inside a live drawing on the canvas leaves it.
+  // Escape inside a live drawing on the canvas leaves it; clicking outside any iframe leaves it too.
   useEffect(() => {
     if (!active || full) return;
-    return onPageEscape(() => {
+    const leave = () => {
       (document.activeElement as HTMLElement | null)?.blur();
       window.focus();
-      setView(session, (view) => ({ focused: { ...view.focused, [fid]: null } }));
-    });
+      setView(session, (view) => (view.focused[fid] ? { focused: { ...view.focused, [fid]: null } } : {}));
+      leaveAllPages();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('[aria-label="Point"]') && viewOf(session).tool !== "point") leave();
+    };
+    const offEsc = onPageEscape(leave);
+    window.addEventListener("pointerdown", onDown, true);
+    return () => (offEsc?.(), window.removeEventListener("pointerdown", onDown, true));
   }, [active, full, session, fid]);
 
   const clearHover = () => ((hoverSeq.current++, (pointer.current = null)), setHover(null));
@@ -299,14 +308,14 @@ function Canvas({ active }: { active: boolean }) {
         if (!inFull && key === "h") return void setView(session, (now) => ({ tool: now.tool === "hand" ? "live" : "hand" }));
       }
       if (inFull) return;
-      if (e.shiftKey && (e.code === "Digit1" || e.key === "!")) fit(boardOf(session, feature), true, feature);
-      else if (e.shiftKey && (e.code === "Digit2" || e.key === "@")) zoomToSelection(session, feature);
-      else if (["=", "+", "-", "_"].includes(e.key)) {
-        if (e.metaKey || e.ctrlKey) e.preventDefault();
-        zoomBy(e.key === "=" || e.key === "+" ? 1.25 : 1 / 1.25);
-      } else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === "Digit1" || e.key === "!")) fit(boardOf(session, feature), true, feature);
+      else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === "Digit2" || e.key === "@")) zoomToSelection(session, feature);
+      else if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "0" || e.code === "Digit0")) {
         e.preventDefault();
         zoomTo100();
+      } else if (!e.altKey && ["=", "+", "-", "_"].includes(e.key)) {
+        if (e.metaKey || e.ctrlKey) e.preventDefault();
+        zoomBy(e.key === "=" || e.key === "+" ? 1.25 : 1 / 1.25);
       }
     };
     const up = (e: KeyboardEvent) => {

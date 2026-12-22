@@ -150,7 +150,10 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let dir = core::session_dir(data, session);
     let on = crate::mods::mockups_on(data);
     match args.get(2).map(String::as_str) {
-        None => Ok(json!({"ok": true, "board": board::read(&dir).filter(|_| on)})),
+        None => Ok(json!({
+            "ok": true,
+            "board": board::read(&dir).filter(|_| on).map(|b| super::kept::enrich_board(data, &b))
+        })),
         Some(_) if !on => Err(io::Error::other(OFF)),
         Some(verb) => {
             let v: Value = match args.get(3) {
@@ -166,23 +169,24 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
 /// Watches a session's board file: the board, or null, when it changed.
 #[derive(Default)]
 pub struct Watch {
-    seen: Option<Option<SystemTime>>,
+    seen: Option<(Option<SystemTime>, Vec<(String, bool)>)>,
 }
 
 impl Watch {
     pub fn changed(&mut self, data: &Path, session: &str, force: bool) -> Option<Value> {
         let dir = core::session_dir(data, session);
+        let on = crate::mods::mockups_on(data);
         let at = fs::metadata(board::path(&dir))
             .and_then(|m| m.modified())
-            .ok();
-        // Turned off or on in Settings, the board goes or comes back.
-        let at = at.filter(|_| crate::mods::mockups_on(data));
-        if !force && self.seen == Some(at) {
+            .ok()
+            .filter(|_| on);
+        let b = at.and_then(|_| board::read(&dir));
+        let mask = b.as_ref().map_or_else(Vec::new, |b| super::kept::gone_mask(data, b));
+        let key = (at, mask);
+        if !force && self.seen.as_ref() == Some(&key) {
             return None;
         }
-        self.seen = Some(at);
-        Some(json!(
-            board::read(&dir).filter(|_| crate::mods::mockups_on(data))
-        ))
+        self.seen = Some(key);
+        Some(b.map_or(Value::Null, |b| super::kept::enrich_board(data, &b)))
     }
 }

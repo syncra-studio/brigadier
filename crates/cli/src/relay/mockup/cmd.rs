@@ -247,7 +247,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
         files::install_page(&page, &to)
             .map_err(|e| format!("Could not copy {}: {e}", page.display()))?;
         (
-            format!("mockup://{owner}/{frame}/page?{at}"),
+            format!("mockup://{owner}/{frame}/page"),
             Some(to.join("page.html").to_string_lossy().into_owned()),
         )
     };
@@ -351,7 +351,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     };
     let (png, warnings) = gate::ready(&f.url, f.w < 600.0, f.path.as_deref()).map_err(refused)?;
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
-    let saved_ver = kept::keep_page(&dir, f, Some(&png));
+    let saved_ver = kept::keep_page(data, owner, &b, f, Some(&png));
     let (title, name, ver) = as_agent(&dir, me, |b, _, frame| {
         let title = b.title.clone();
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;

@@ -8,11 +8,12 @@ import { Button } from "../components/button";
 import { OVERLAYS } from "../components/composer/decision-parts";
 import { TooltipIconButton } from "../components/icon-button";
 import { ArrowLeft, Reload } from "../icons";
+import { pressOf } from "../shortcuts";
 import { wakePage } from "./acts";
 import { pickEl, setView, useBoard, useFeature, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
 import { BuildControls, VersionControls } from "./controls";
 import { put, type Rect } from "./engine";
-import { chainAt, onPageEscape, pickSpot, type Spot } from "./page";
+import { chainAt, leaveAllPages, onPageEscape, pickSpot, type Spot } from "./page";
 
 type Wake = { kind: "waking" | "done" } | { kind: "failed"; why: string };
 
@@ -31,7 +32,10 @@ export function FullScreenLayer({ frameId, offline }: { frameId: string; offline
   const hoverSeq = useRef(0);
   const [hover, setHover] = useState<{ chip: Chip; rect: Rect } | null>(null);
 
-  const exit = () => setView(session, (view) => ({ full: { ...view.full, [fid]: null } }));
+  const exit = () => {
+    setView(session, (view) => ({ full: { ...view.full, [fid]: null }, focused: { ...view.focused, [fid]: null } }));
+    leaveAllPages();
+  };
 
   const picture = !!f && (!f.url || gone);
   const [wakes, setWakes] = useState<Record<string, Wake | undefined>>({});
@@ -89,7 +93,7 @@ export function FullScreenLayer({ frameId, offline }: { frameId: string; offline
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !heeds()) return;
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "r") {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === "r" || e.code === "KeyR")) {
         e.preventDefault();
         reload();
       }
@@ -121,7 +125,7 @@ export function FullScreenLayer({ frameId, offline }: { frameId: string; offline
               Back to board
             </Button>
             {picture && (
-              <TooltipIconButton tooltip="Reload" shortcut="⌘R" size="icon-sm" onClick={reload}>
+              <TooltipIconButton tooltip="Reload" shortcut={pressOf("CmdOrCtrl+R")} size="icon-sm" onClick={reload}>
                 <Reload />
               </TooltipIconButton>
             )}

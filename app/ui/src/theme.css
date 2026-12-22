@@ -4704,17 +4704,39 @@
     flex-shrink: 1;
   }
 }
-@container (width < 480px) {
-  .frame-row > .frame-ideas .frame-word {
+@container (width < 520px) {
+  .frame-row > :is(.frame-ideas, .frame-reload) .frame-word,
+  .frame-row:has(.frame-build-group) > .frame-versions {
     display: none;
   }
 }
-@container (width < 340px) {
+@container (width < 460px) {
+  .frame-row:has(.frame-reload) > .frame-versions {
+    display: none;
+  }
+}
+@container (width < 420px) {
   .frame-row > .frame-versions {
     display: none;
   }
 }
-@container (width < 260px) {
+@container (width < 360px) {
+  .frame-row > .frame-status,
+  .frame-row:has(.frame-continue, .frame-reload, .frame-build-group) > .frame-ideas {
+    display: none;
+  }
+}
+@container (width < 330px) {
+  .frame-row:has(.frame-build-group) > .frame-expand {
+    display: none;
+  }
+}
+@container (width < 290px) {
+  .frame-row > .frame-build-group {
+    display: none;
+  }
+}
+@container (width < 275px) {
   .frame-row > .frame-ideas,
   .frame-row > .frame-continue,
   .frame-row > .frame-reload {
@@ -4722,12 +4744,13 @@
   }
 }
 @container (width < 200px) {
-  .frame-row > :is(.frame-build, .frame-build-group) {
+  .frame-row > .frame-build {
     display: none;
   }
 }
 @container (width < 120px) {
-  .frame-row > .frame-expand {
+  .frame-row > .frame-expand,
+  .frame-row > .frame-spacer {
     display: none;
   }
   .frame-row > .frame-name {

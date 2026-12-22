@@ -73,7 +73,7 @@ pub(super) fn pick(
 /// The lead's order to build direction `f`: its builder's start, with its brief. `was`: the
 /// direction built before, on a change of mind.
 pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
-    let page = f.path.as_deref().unwrap_or(&f.url);
+    let page = super::kept::build_source(dir, f);
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
         0 => {

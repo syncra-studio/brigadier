@@ -12,6 +12,7 @@ mod faults;
 mod files;
 mod gate;
 mod kept;
+mod kept_tree;
 mod lead;
 mod lines;
 mod live;
