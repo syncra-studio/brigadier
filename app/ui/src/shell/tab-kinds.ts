@@ -18,6 +18,7 @@ export const TAB_KINDS = {
   attachment: { name: TAB_NAMES.attachment, icon: FileDocument },
   background: { name: TAB_NAMES.background, icon: Clock },
   note: { name: TAB_NAMES.note, icon: StickyNote },
+  notes: { name: TAB_NAMES.notes ?? "Notes", icon: StickyNote },
   actions: { name: TAB_NAMES.actions, icon: PlayCircle },
   browser: { name: TAB_NAMES.browser, icon: Globe },
   mockup: { name: TAB_NAMES.mockup, icon: ImageSquare },
@@ -26,6 +27,7 @@ export const TAB_KINDS = {
   workers: { name: TAB_NAMES.workers, icon: TeamGlyph },
   subagents: { name: TAB_NAMES.subagents, icon: TeamGlyph },
   schedule: { name: TAB_NAMES.schedule, icon: Clock },
+  scheduled: { name: TAB_NAMES.scheduled ?? "Scheduled", icon: Clock },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**

@@ -1,5 +1,7 @@
-import { createContext, useCallback, useContext, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 
+import { useDaemonStatus } from "../daemon";
+import { useRowsWord } from "../daemon-hooks";
 import { useHomeProject } from "../home/start";
 import { daemonRun } from "../session/composer";
 import { HOME } from "../shell/tab-store";
@@ -27,6 +29,28 @@ export function useNoteChanges(onChange: (note: string, project: string | null, 
       }),
     [onChange, self],
   );
+}
+
+/** Re-reads notes when any session turn ends or the window gets focus, so agent-made notes and file edits show at once. */
+export function useNoteRefresh(active: boolean, onRefresh: () => void): void {
+  const { daemon } = useDaemonStatus();
+  const moved = useRowsWord((rows) =>
+    rows ? `${rows.length}\n${rows.reduce((last, row) => Math.max(last, row.finished, row.touched ?? 0), 0)}` : "",
+  );
+  const latest = useRef(onRefresh);
+  latest.current = onRefresh;
+  const seen = useRef(moved);
+  useEffect(() => {
+    if (!daemon || !active || moved === seen.current) return;
+    seen.current = moved;
+    latest.current();
+  }, [moved, daemon, active]);
+  useEffect(() => {
+    if (!daemon || !active) return;
+    const onFocus = () => latest.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [daemon, active]);
 }
 
 /** On the Notes page: the open note's project ("" for projectless notes), the model its chat starts on, and whether models are still loading. */

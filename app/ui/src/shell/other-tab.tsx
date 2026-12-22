@@ -18,7 +18,7 @@ import type { Place } from "../../../shared/pins";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { tabName } from "../../../shared/tabs";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./chat-tab";
-import { useNoteEmoji, useNoteTitle } from "./note-tab";
+import { useNoteEmoji, useNoteProject, useNoteTitle } from "./note-tab";
 import { endOf } from "./tab-drag";
 import { TabGroupItems } from "./tab-group";
 import { groupOf, HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
@@ -100,6 +100,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
   const noteEmoji = useNoteEmoji(tab.kind === "note" ? (tab.target ?? "") : "");
+  const knownNoteProject = useNoteProject(tab.kind === "note" ? (tab.target ?? "") : "");
   const { rows } = useDaemon();
   const tabsProject = useTabsProject();
   // A page is named by its title, else its site, as a browser's tab.
@@ -110,22 +111,24 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   // The Mockups tab says which feature it shows once there are several.
   const several = useFeaturesOf(owner, (all) => tab.kind === "mockups" && all.length > 1);
   const feature = useBoardOf(owner, (board) => (several && board?.title) || "");
-  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : feature || tabName(tab);
+  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : feature || tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
-  const noteProject = owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? "");
+  const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a schedule not made yet and a page not on the web, none.
   const place: Place | null =
     tab.kind === "browser"
       ? /^https?:\/\//i.test(browserUrl)
         ? { kind: "web", url: browserUrl, label: page?.title || shownAddress(browserUrl, false), icon: page?.favicon ?? null }
         : null
-      : tab.kind === "note"
-        ? tab.target
-          ? { kind: "note", project: noteProject, note: tab.target, label: note, emoji: noteEmoji ?? null }
-          : null
-        : tab.kind === "new" || (tab.kind === "schedule" && !tab.target)
-          ? null
-          : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: feature ? tabName(tab) : name };
+      : tab.kind === "notes" || tab.kind === "scheduled"
+        ? { kind: "page", page: tab.kind }
+        : tab.kind === "note"
+          ? tab.target
+            ? { kind: "note", project: noteProject, note: tab.target, label: note, emoji: noteEmoji ?? null }
+            : null
+          : tab.kind === "new" || (tab.kind === "schedule" && !tab.target)
+            ? null
+            : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: feature ? tabName(tab) : name };
   return (
     <TabFace
       id={tab.id}

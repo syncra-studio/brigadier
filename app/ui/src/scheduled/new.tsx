@@ -2,12 +2,13 @@ import { useLayoutEffect, useState } from "react";
 
 import type { Draft } from "../components/composer/draft";
 import { EmptyState } from "../components/empty-state";
+import { view } from "../daemon";
 import { HomeDraft } from "../home/home";
-import { type HomeDraft as DraftState, spaceProject } from "../home/start";
+import { homeProject, type HomeDraft as DraftState, spaceProject } from "../home/start";
 import { store } from "../onboarding/api";
 import { PAGE_LOOKS, pageIcon } from "../sidebar/pins-look";
 import { dropTiles } from "../session/files";
-import { CHAT, closeTab, selectTab, tabAnywhere } from "../shell/tab-store";
+import { CHAT, closeTab, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
 import { HOME_DRAFT } from "../../../shared/session/draft";
 import { SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import { carriesFiles } from "./form";
@@ -28,17 +29,18 @@ function drop(id: string): void {
   dropTiles(keyOf(id));
 }
 
-function fresh(id: string): Flow {
+function fresh(id: string, owner: string): Flow {
   const seed = seeds.get(id);
-  return { draft: { project: spaceProject(), focus: 0 }, words: { current: seed ? { parts: [seed], attachmentIds: [] } : undefined } };
+  const project = owner === HOME ? (homeProject() ?? spaceProject()) : (view.rows?.find((row) => row.id === owner)?.project ?? spaceProject());
+  return { draft: { project, focus: 0 }, words: { current: seed ? { parts: [seed], attachmentIds: [] } : undefined } };
 }
 
 /**
  * New schedule: New chat's composer on a draft of its own. Send starts a real chat, tagged so its agent asks what's
  * missing, runs the task once and offers to save it (crates/core/src/standing.rs); this tab gives way to that chat.
  */
-export function NewSchedule({ id, active }: { id: string; active: boolean }) {
-  const [first] = useState(() => fresh(id));
+export function NewSchedule({ owner, id, active }: { owner: string; id: string; active: boolean }) {
+  const [first] = useState(() => fresh(id, owner));
   const flow = flows.use()[id] ?? first;
   useLayoutEffect(() => {
     if (!flows.get()[id]) flows.set({ ...flows.get(), [id]: first });

@@ -34,13 +34,14 @@ const CHAT: &str = "chat";
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
 /// its address [D2002]; the session's Mockups board; the one Agents tab, `workers` on a worker or
 /// none, `subagents` on a subagent [D80]; a schedule, by its id, or a new one.
-const KINDS: [&str; 13] = [
+const KINDS: [&str; 15] = [
     "new",
     "terminal",
     "review",
     "attachment",
     "background",
     "note",
+    "notes",
     "actions",
     "browser",
     "mockups",
@@ -48,6 +49,7 @@ const KINDS: [&str; 13] = [
     "subagents",
     "device",
     "schedule",
+    "scheduled",
 ];
 const TERMINAL: &str = "terminal";
 const NEW: &str = "new";

@@ -12,6 +12,7 @@ export const TAB_NAMES = {
   attachment: "Attachment",
   background: "Background history",
   note: "Note",
+  notes: "Notes",
   actions: "Actions",
   browser: "Browser",
   mockup: "Mockup",
@@ -20,6 +21,7 @@ export const TAB_NAMES = {
   subagents: "Agents",
   device: "Device",
   schedule: "Schedule",
+  scheduled: "Scheduled",
 } as const;
 
 /** A kind's name, else the kind itself. */
@@ -36,6 +38,6 @@ export const prTabName = (target: string) => (target === "list" || !target ? "Pu
 export function tabName(tab: { kind: string; target?: string | null }): string {
   const target = tab.target ?? undefined;
   if (tab.kind === "attachment") return target?.split("/")[1] ?? TAB_NAMES.attachment;
-  if (target === undefined || ["review", "workers", "subagents", "note", "schedule"].includes(tab.kind)) return kindName(tab.kind);
+  if (target === undefined || ["review", "workers", "subagents", "note", "notes", "schedule", "scheduled"].includes(tab.kind)) return kindName(tab.kind);
   return tab.kind === "pr" ? prTabName(target) : baseName(target);
 }

@@ -1,8 +1,12 @@
+import { view } from "../daemon";
+import { homeProject } from "../home/start";
 import { newId } from "../session/store";
+import { closeSheets } from "../shell/close-sheets";
+import { currentOwner, HOME, openTab, tabsOf } from "../shell/tab-store";
 
 /*
- * The Notes page: `#notes`, and `#notes/<project>/<note>` with a note open. Every project's notes in the sidebar, a note
- * opened or made in the main area with no tab.
+ * Notes as full-page tabs: the Notes library tab (`notes`) and each note's own tab (`note`). Old `#notes` and
+ * `#notes/<project>/<note>` addresses still parse and open in the current strip.
  */
 
 const PREFIX = "#notes";
@@ -11,7 +15,7 @@ const NONE_SEGMENT = "-";
 
 export type OpenNote = { project: string; note: string };
 
-/** null off the page; "" on it with no note open; else the open note (`project === ""` for projectless notes). */
+/** null off the old hash; "" for the Notes list; else the named note (`project === ""` for projectless notes). */
 export function notesPageOf(hash: string): OpenNote | "" | null {
   if (hash === PREFIX) return "";
   if (!hash.startsWith(`${PREFIX}/`)) return null;
@@ -20,38 +24,31 @@ export function notesPageOf(hash: string): OpenNote | "" | null {
     if (!rawProject || !note) return "";
     return { project: rawProject === NONE_SEGMENT ? "" : rawProject, note };
   } catch {
-    // A malformed address (`%`) is the page with none open.
     return "";
   }
 }
 
-/** The notes deleted here this run: Back to one shows none open, never a new note under its id. */
+/** The notes deleted here this run: Back to one never brings it back blank. */
 export const deletedNotes = new Set<string>();
 
-// The open note's: keeps its edit before the page leaves it, and stays while that edit isn't kept.
-let leaving: ((go: () => void) => void) | null = null;
-export function holdLeave(hold: (go: () => void) => void): () => void {
-  leaving = hold;
-  return () => void (leaving === hold && (leaving = null));
+/** The starting project for a note opened before its first write, by note id. */
+const startsIn = new Map<string, string>();
+export const setStartProject = (note: string, project: string): void => void startsIn.set(note, project);
+export const peekStartProject = (note: string): string | undefined => startsIn.get(note);
+
+/** Opens the Notes library tab in the current chat, or on Home when in no chat. */
+export function openNotes(): void {
+  closeSheets();
+  openTab(currentOwner(), "notes");
 }
 
-/** The open note's own File actions, which its sidebar row's menu takes: its content as edited, kept or not, its move and its Delete. */
-type OwnNote = { content: () => { emoji: string | null; title: string; body: string }; move: (to: string) => void; remove: () => Promise<string | null> };
-let own: OwnNote | null = null;
-export function ownNote(actions: OwnNote): () => void {
-  own = actions;
-  return () => void (own === actions && (own = null));
-}
-export const openOwn = () => own;
-
-/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept. */
+/** Opens `note` of `project` as a tab where the user is, or the Notes library tab when omitted. */
 export function openNote(open?: OpenNote): void {
-  const segment = open ? (open.project === "" ? NONE_SEGMENT : encodeURIComponent(open.project)) : "";
-  const go = () => {
-    window.location.hash = open ? `${PREFIX}/${segment}/${encodeURIComponent(open.note)}` : PREFIX;
-  };
-  if (leaving) leaving(go);
-  else go();
+  closeSheets();
+  const owner = currentOwner();
+  if (!open) return void openTab(owner, "notes");
+  startsIn.set(open.note, open.project);
+  openTab(owner, "note", open.note);
 }
 
 /** The list's kept pick: a project's id, `""` for the notes in none, or every project's; one store for every list. */
@@ -65,7 +62,7 @@ export function setPick(next: string): void {
   picked.forEach((on) => on());
 }
 
-// What each list in sight shows, the last shown last.
+// What each Notes library tab in sight shows, the last shown last.
 const lists = new Set<{ project: string }>();
 export function showsNotes(project: string): () => void {
   const list = { project };
@@ -73,10 +70,15 @@ export function showsNotes(project: string): () => void {
   return () => void lists.delete(list);
 }
 
-/** A new note, its cursor ready: in the project the Notes page shows, else (All projects, or from anywhere else) in none. */
+/** A new note, its cursor ready: opens as a tab where the user is, starting in the Notes list's filtered project if that
+ *  tab is in front, else the open chat's project, else Home's picked project (or no project). */
 export function newNote(): void {
+  closeSheets();
+  const owner = currentOwner();
   const list = [...lists].at(-1);
-  // A project picked the last time would leave the new note out of the list it opens beside.
-  if (!list) setPick(ALL);
-  openNote({ project: !list || list.project === ALL ? "" : list.project, note: newId() });
+  const { tabs, active } = tabsOf(owner);
+  const onNotes = tabs.some((tab) => tab.id === active && tab.kind === "notes");
+  const hereProject = owner === HOME ? (homeProject() ?? "") : (view.rows?.find((row) => row.id === owner)?.project ?? "");
+  const project = onNotes && list && list.project !== ALL ? list.project : hereProject;
+  openNote({ project, note: newId() });
 }

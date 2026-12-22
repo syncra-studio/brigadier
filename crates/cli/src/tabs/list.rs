@@ -5,13 +5,15 @@ use super::{CHAT, Closed, TERMINAL, Tab};
 
 const CLOSED_KEPT: usize = 20;
 /// Kinds a session has one of: opening one again brings it to the front, on its new target [D478, D1114].
-const ONE: [&str; 6] = [
+const ONE: [&str; 8] = [
     "review",
     "background",
+    "notes",
     "actions",
     "workers",
     "subagents",
     "mockups",
+    "scheduled",
 ];
 
 /// Workers and subagents share one Agents tab: its kind says which its target is.

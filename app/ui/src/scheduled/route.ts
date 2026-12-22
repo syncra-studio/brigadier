@@ -1,13 +1,14 @@
-/* The Scheduled page: `#scheduled`, and `#scheduled/<id>` with a schedule picked. */
+/* Scheduled as full-page tabs: the Scheduled library tab (`scheduled`) and each schedule's own tab (`schedule`). */
 
 import { useSyncExternalStore } from "react";
 
 import { store } from "../onboarding/api";
-import { HOME, openTab } from "../shell/tab-store";
+import { closeSheets } from "../shell/close-sheets";
+import { currentOwner, openTab } from "../shell/tab-store";
 
 const PREFIX = "#scheduled";
 
-/** null off the page; "" on it with none picked; else the picked schedule's id. */
+/** null off the old hash; "" for the Scheduled list; else the schedule's id. */
 export function scheduledPageOf(hash: string): string | null {
   if (hash === PREFIX) return "";
   if (!hash.startsWith(`${PREFIX}/`)) return null;
@@ -18,29 +19,35 @@ export function scheduledPageOf(hash: string): string | null {
   }
 }
 
-/** Opens the page, on schedule `id` where given. */
+/** The schedule whose tab shows its Edit form in place. */
+export const editingSchedule = store<string | null>(null);
+
+/** Opens the Scheduled library tab, or schedule `id`'s own tab, right where the user is. */
 export function openScheduled(id?: string): void {
-  window.location.hash = id ? `${PREFIX}/${encodeURIComponent(id)}` : PREFIX;
+  closeSheets();
+  const owner = currentOwner();
+  if (id) openTab(owner, "schedule", id);
+  else openTab(owner, "scheduled");
 }
 
-/** Edit from outside the page, a schedule's id: the page opens on it, then opens its form. */
-export const formAsked = store<string | false>(false);
+/** Opens schedule `id`'s tab directly on its Edit form, right where the user is. */
 export function editInPage(id: string): void {
-  formAsked.set(id);
-  openScheduled(id);
+  closeSheets();
+  editingSchedule.set(id);
+  openTab(currentOwner(), "schedule", id);
 }
 
 /** What a new schedule's tab starts from, a starter's prompt, by the tab's id; read once as it opens. */
 export const seeds = new Map<string, string>();
 
-/** New schedule, from anywhere: a tab of its own beside New chat's (new.tsx). */
+/** New schedule, from anywhere: opens a tab beside the chat the user is in, or on Home's strip. */
 export function newSchedule(): void {
   newScheduleFrom();
 }
 export function newScheduleFrom(seed?: string): void {
-  const id = openTab(HOME, "schedule");
+  closeSheets();
+  const id = openTab(currentOwner(), "schedule");
   if (seed) seeds.set(id, seed);
-  window.location.hash = "";
 }
 
 /* A schedule that hasn't run yet, in a chat's place: `#schedule/<id>`. */
