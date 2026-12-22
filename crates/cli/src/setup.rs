@@ -364,15 +364,7 @@ fn check(data: &Path, a: &dyn Adapter, cwd: &Path, chosen: Option<&str>) -> io::
                     out["models"] = last.unwrap_or_else(|| json!([]));
                 }
             }
-            Err(e) => {
-                out["error"] = e.trim().into();
-                // A check that couldn't be made says so once; the last good one stays kept.
-                if last_check(data, &key, cwd).is_some_and(|v| {
-                    v["signed_in"] == true && v["error"].is_null() && v["account"] == out["account"]
-                }) {
-                    return Ok(out);
-                }
-            }
+            Err(e) => out["error"] = e.trim().into(),
         }
     }
     // When, so a chat's first send can take a check its start made moments ago.

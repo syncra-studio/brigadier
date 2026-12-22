@@ -224,14 +224,6 @@ pub fn home(session: &Path) -> PathBuf {
     session.join("writer")
 }
 
-/// The session's folder a run's folder is in: a writer's is one deeper (`home`).
-pub(crate) fn session(run: &Path) -> &Path {
-    match run.parent() {
-        Some(session) if run == home(session) => session,
-        _ => run,
-    }
-}
-
 /// The lock a writer run holds shared and a delete takes whole.
 pub fn writing(session: &Path) -> std::io::Result<fs::File> {
     OpenOptions::new()
