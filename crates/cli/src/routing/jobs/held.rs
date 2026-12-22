@@ -15,7 +15,7 @@ pub(in crate::routing) struct Settled {
     pub jobs: Vec<Value>,
     pub held: Map<String, Value>,
     pub news: Value,
-    /// Each job's mode is saved, or can be: every agent was checked and the scores are fresh.
+    /// Each job's mode is saved, or can be: every agent was checked and its scores are fresh.
     pub sure: bool,
 }
 
@@ -151,10 +151,10 @@ fn add(rec: &mut Value, k: &str, more: Vec<Value>) {
 pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
     let rules = rules_of(saved);
     let mut jobs = all(saved, groups);
-    let ready = groups.iter().any(lists)
-        && !groups.iter().any(|g| !lists(g) && g["at"].is_null())
-        && rank::scored();
-    let sure = ready || jobs.iter().all(|j| j["mode"].is_string());
+    let checked =
+        groups.iter().any(lists) && !groups.iter().any(|g| !lists(g) && g["at"].is_null());
+    let ready = |id: &str| checked && rank::scored(id);
+    let sure = (jobs.iter()).all(|j| j["mode"].is_string() || ready(str_of(j, "id")));
     for j in &mut jobs {
         // From before modes: Brigadier's where the order is its own pick, else the user's.
         if !j["mode"].is_string() {
@@ -185,7 +185,7 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             rec = json!({});
         }
         if picks == "brigadier" || j["mode"] == "auto" {
-            j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready).into();
+            j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready(&id)).into();
             // The user switched back to it over a better pick, so nobody calls it the best.
             let best = ranked(&rules, groups, &id, &[]);
             j["kept"] = (best.first().is_some_and(|b| {

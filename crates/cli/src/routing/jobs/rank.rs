@@ -7,7 +7,7 @@ mod drawing;
 pub(super) use cost::{cost_beaters, in_best_tier};
 pub(super) use drawing::rank_drawing;
 
-use super::scores::{Board, EffortCtx, ModelQuery, ScoreEval, active_dir, job_eval, load};
+use super::scores::{Board, EffortCtx, ModelQuery, ScoreEval, active_dir, job_eval, load, ranks};
 use super::*;
 use cost::{pick_agent_model, review_by_maker, scored_models};
 use std::cmp::Ordering;
@@ -161,9 +161,9 @@ pub(in crate::routing) fn points(
     model_score(board.as_deref(), rules, a, m, job_id)
 }
 
-/// Whether there are fresh scores to rank by.
-pub(super) fn scored() -> bool {
-    load(&active_dir()).is_some()
+/// Whether there are fresh scores to rank `job_id` by.
+pub(super) fn scored(job_id: &str) -> bool {
+    load(&active_dir()).is_some_and(|b| ranks(&b, job_id))
 }
 
 fn better_scored(
