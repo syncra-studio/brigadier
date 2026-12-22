@@ -21,7 +21,7 @@ pub(crate) mod rewound;
 pub(crate) mod row;
 pub(crate) mod skill;
 pub use asks::{answer, asks_parent, for_user};
-pub(crate) use asks::{bring_back, built_goes, relay, tell_lead, told_held, unbuilt};
+pub(crate) use asks::{board_notice, bring_back, built_goes, relay, tell_lead, told_held, unbuilt};
 pub(crate) use busy::at_work;
 use busy::busy_in;
 pub use busy::{busy, owes};

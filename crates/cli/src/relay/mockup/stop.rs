@@ -41,6 +41,53 @@ pub(super) fn mark(
             back.push(f.id.clone());
         }
     }
+    // Unclaimed pending frames from `ideas` (never started) leave cleanly on a feature stop.
+    if only.is_none() {
+        b.frames.retain(|f| {
+            !(f.kind == "direction"
+                && f.state == "stopped"
+                && f.url.is_empty()
+                && !b.agents.iter().any(|a| a.frame == f.id))
+        });
+    }
+    super::designed(b);
+    stopped.extend(live);
+}
+
+/// Stops only `frame`'s live agents on `b`, putting its page back if it was whole before, or
+/// removing it if it was an unclaimed pending frame from `ideas`.
+pub(super) fn mark_frame(
+    b: &mut Board,
+    frame: &str,
+    stopped: &mut Vec<String>,
+    back: &mut Vec<String>,
+) {
+    let live: Vec<String> = (b.agents.iter())
+        .filter(|a| a.frame == frame && matches!(a.state.as_str(), "working" | "waiting"))
+        .map(|a| a.id.clone())
+        .collect();
+    for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
+        (a.state, a.line) = ("stopped".into(), "Stopped".into());
+    }
+    let unclaimed = b.frame(frame).is_some_and(|f| {
+        f.kind == "direction"
+            && f.state == "drawing"
+            && f.url.is_empty()
+            && !b.agents.iter().any(|a| a.frame == frame)
+    });
+    if unclaimed {
+        b.frames.retain(|f| f.id != frame);
+    } else if let Some(f) = b.frame_mut(frame) {
+        if f.state != "drawing" {
+            if f.kind == "direction" && f.good && !live.is_empty() {
+                back.push(f.id.clone());
+            }
+        } else if f.kind == "built" {
+            (f.state, f.step) = ("stopped".into(), None);
+        } else if super::designers::halt(f) {
+            back.push(f.id.clone());
+        }
+    }
     super::designed(b);
     stopped.extend(live);
 }

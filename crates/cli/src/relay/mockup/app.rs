@@ -116,6 +116,23 @@ pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static st
     (me == owner && b.phase != "built").then_some(ON_BOARD)
 }
 
+/// The feature id of the board page `url` belongs to, or the front feature's id when `> 0`.
+pub(crate) fn board_feature(data: &Path, me: &str, url: &str) -> Option<u32> {
+    let owner = crate::workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent);
+    let dir = core::session_dir(data, &owner);
+    let b = board::read(&dir).filter(|_| crate::mods::mockups_on(data))?;
+    let at = page(url);
+    let found = at.and_then(|at| {
+        b.all().find(|feat| {
+            feat.frames
+                .iter()
+                .any(|f| page(&f.url).is_some_and(|p| p == at))
+        })
+    });
+    let id = found.map_or(b.id, |f| f.id);
+    (id > 0).then_some(id)
+}
+
 /// A local address as one page: its port and path, without `index.html`, query or anchor.
 fn page(url: &str) -> Option<(u16, String)> {
     let (_, _, port, path) = super::gate::parts(url.trim())?;

@@ -261,8 +261,8 @@ impl Thread {
         let open = rest.strip_suffix(":open");
         let rest = open.unwrap_or(rest.strip_suffix(":wakes").unwrap_or(rest));
         let (how, wid) = rest.split_once(':').unwrap_or(("finished", rest));
-        // A worker's ask to its parent is no row in the parent's thread [D121].
-        if how == "asks" {
+        // A worker's ask or a board notice is no worker-result row in the parent's thread [D121].
+        if matches!(how, "asks" | "board") {
             return;
         }
         let (wid, merge) = wid.split_once(':').unwrap_or((wid, ""));

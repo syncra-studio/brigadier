@@ -20,7 +20,7 @@ mod stop;
 mod talk;
 mod words;
 
-pub(crate) use app::{NO_TABS, OFF, board_page, no_tab, off, tab};
+pub(crate) use app::{NO_TABS, OFF, board_feature, board_page, no_tab, off, tab};
 pub use app::{Watch, app, started};
 use brigadier_core::board::{Agent, Board};
 pub(crate) use build::awaits;
@@ -29,7 +29,6 @@ pub(crate) use designers::{ended, held, moved};
 pub(crate) use lines::pass as lines;
 pub(crate) use live::{AWAKE, woken};
 pub(crate) use stop::ending;
-pub(crate) use talk::hear;
 pub use words::HELP;
 
 /// A feature's one card in the owner's thread, from its start: its directions, then its build.
@@ -57,6 +56,54 @@ fn line(data: &std::path::Path, owner: &str, a: &Agent, text: &str) {
         "name": a.name, "color": a.color, "frame": a.frame, "text": said, "error": true}});
     if let Err(e) = up.and_then(|()| crate::owner::call(data, owner, note)) {
         eprintln!("brigadierd: board line in {owner}: {e}");
+    }
+}
+
+/// Tells the lead once, in one line, that a drawing is ready.
+pub(super) fn notify_ready(
+    data: &std::path::Path,
+    owner: &str,
+    title: &str,
+    frame: &str,
+    name: &str,
+    ver: u32,
+) {
+    let v = if ver > 1 {
+        format!(" (v{ver})")
+    } else {
+        String::new()
+    };
+    let text = format!("Mockups: \"{title}\" — {frame} ({name}) is ready{v}.");
+    let key = format!("ready-{frame}-v{}", ver.max(1));
+    if let Err(e) = crate::workers::board_notice(data, owner, frame, &key, text) {
+        eprintln!("brigadierd: board notice in {owner}: {e}");
+    }
+}
+
+/// Tells the lead once, in one line, that a drawing failed.
+pub(super) fn notify_failed(
+    data: &std::path::Path,
+    owner: &str,
+    title: &str,
+    frame: &str,
+    name: &str,
+    at: u64,
+    why: &str,
+) {
+    let mut why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    if why.len() > 240 {
+        why.truncate(why.floor_char_boundary(240));
+        why += "…";
+    }
+    let tail = if why.is_empty() {
+        String::new()
+    } else {
+        format!(": {why}")
+    };
+    let text = format!("Mockups: \"{title}\" — {frame} ({name}) failed{tail}.");
+    let key = format!("failed-{frame}-{at}");
+    if let Err(e) = crate::workers::board_notice(data, owner, frame, &key, text) {
+        eprintln!("brigadierd: board notice in {owner}: {e}");
     }
 }
 

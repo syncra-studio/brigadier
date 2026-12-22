@@ -77,9 +77,13 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
         return refuse(no.into());
     }
     let mut args: Vec<String> = if board.is_some() {
-        ["tabs", me, "open", &tab, "mockups"]
+        let mut a: Vec<String> = ["tabs", me, "open", &tab, "mockups"]
             .map(String::from)
-            .into()
+            .into();
+        if let Some(fid) = super::mockup::board_feature(data, me, what) {
+            a.push(fid.to_string());
+        }
+        a
     } else if web {
         ["tabs", me, "open", &tab, "browser", what]
             .map(String::from)

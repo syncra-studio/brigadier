@@ -40,6 +40,8 @@ pub fn set(dir: &Path, mut focus: Value) -> io::Result<()> {
     }
     cap(&mut focus["file"]["selectedText"], SELECTION);
     cap(&mut focus["browser"]["error"], CONSOLE);
+    cap(&mut focus["mockup"]["title"], 120);
+    cap(&mut focus["mockup"]["name"], 120);
     write_atomic(&dir.join(FOCUS), focus.to_string().as_bytes())
 }
 
@@ -119,6 +121,37 @@ pub fn lines(f: &Value) -> Vec<String> {
             l += &format!(" · console error: {}", said(&e.into()));
         }
         out.push(l);
+    }
+    let m = &f["mockup"];
+    if m.is_object() {
+        let mut l = String::from("- Mockup:");
+        let title = m["title"].as_str().filter(|t| !t.is_empty());
+        let feature = match &m["feature"] {
+            Value::Number(n) => Some(n.to_string()),
+            Value::String(s) if !s.is_empty() => Some(s.clone()),
+            _ => None,
+        };
+        match (title, feature) {
+            (Some(t), Some(id)) => {
+                l += &format!(" \"{}\" (feature {})", said(&t.into()), said(&id.into()))
+            }
+            (Some(t), None) => l += &format!(" \"{}\"", said(&t.into())),
+            (None, Some(id)) => l += &format!(" feature {}", said(&id.into())),
+            (None, None) => {}
+        }
+        let frame = m["frame"].as_str().filter(|x| !x.is_empty());
+        let name = m["name"].as_str().filter(|x| !x.is_empty());
+        match (frame, name) {
+            (Some(f), Some(n)) => {
+                l += &format!(" · drawing {} \"{}\"", said(&f.into()), said(&n.into()))
+            }
+            (Some(f), None) => l += &format!(" · drawing {}", said(&f.into())),
+            (None, Some(n)) => l += &format!(" · drawing \"{}\"", said(&n.into())),
+            (None, None) => {}
+        }
+        if l != "- Mockup:" {
+            out.push(l);
+        }
     }
     if f["terminal"]["open"] == true {
         out.push(

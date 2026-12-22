@@ -1,28 +1,12 @@
-//! Each board agent's line as it works, from its first second: its own words, else its newest call, the
-//! board's own commands saying theirs.
+//! Each board agent's plain status line ("Drawing", "Building", "Built"), with no step names or
+//! models, plus placing a builder held at a usage limit before it joins the board.
 
 use brigadier_core::board::{self, Agent, Board};
 use brigadier_core::{self as core};
 use serde_json::Value;
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, Once};
-use std::time::{Duration, Instant};
+use std::path::Path;
 
-/// What an agent's line already says: its lead's folder, its running call, its words, and whether it works.
-#[derive(Default)]
-struct Seen {
-    dir: PathBuf,
-    call: String,
-    said: String,
-    works: bool,
-}
-/// By worker id.
-static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
-static TICK: Once = Once::new();
-const MAX: usize = 60;
-
-/// Whether an agent's line stays on its end: its page is ready, or its build or last change is in.
+/// Whether an agent's line stays on its end: its page is ready, or its build is in.
 fn ended(a: &Agent) -> bool {
     match a.role.as_str() {
         "designer" => a.line == "Ready",
@@ -31,8 +15,8 @@ fn ended(a: &Agent) -> bool {
     }
 }
 
-/// The daemon's pass over session `id`'s changed row: a worker's line (or a held builder) on its
-/// lead's board.
+/// The daemon's pass over session `id`'s changed row: keeps a working agent's plain status word
+/// ("Drawing" or "Building") and shows a held builder as waiting.
 pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
     let w = &row["worker"];
     let Some(parent) = w["parent"].as_str() else {
@@ -43,59 +27,32 @@ pub(crate) fn pass(data: &Path, id: &str, row: &Value) {
         return;
     }
     held_builder(data, &dir, parent, id, row, w);
-    let running = row["running"] == true;
-    let now = &w["now"];
-    // A call's file comes after its start: its line then says it.
-    let call = (now["id"].as_str()).map(|c| format!("{c} {}", now["input"].as_str().unwrap_or("")));
-    let call = call.unwrap_or_default();
-    let said = w["saying"].as_str().unwrap_or("");
-    let line = {
-        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        let last = seen.entry(id.into()).or_default();
-        let (called, spoke) = (last.call != call, last.said != said);
-        *last = Seen {
-            dir: dir.clone(),
-            call: call.clone(),
-            said: said.into(),
-            works: running && w["kind"] == "working",
-        };
-        if !running {
-            None
-        } else if spoke && !said.is_empty() {
-            Some(sentence(said))
-        } else if called && !call.is_empty() {
-            words(now)
-        } else if call.is_empty() && said.is_empty() && row["state"] == "working" {
-            // Up and reading its brief: no longer Starting.
-            Some("Reading the brief".into())
-        } else {
-            None
-        }
-    };
-    TICK.call_once(|| drop(std::thread::spawn(tick)));
-    let Some(line) = line.filter(|l| !l.is_empty()) else {
+    if row["running"] != true {
         return;
-    };
-    let first = call.is_empty() && said.is_empty();
+    }
     let _ = board::update_on(
         &dir,
         |b| b.agent(id).is_some(),
         |b| {
             let a = (b.agent_mut(id))
-                // One held at its limit works again once its turn goes on.
                 .filter(|a| matches!(a.state.as_str(), "working" | "idle" | "waiting") && !ended(a))
-                .filter(|a| !first || a.line == "Starting" || a.state == "waiting")
-                .filter(|a| a.line != line)
                 .ok_or("")?;
-            (a.state, a.line) = ("working".into(), line.clone());
+            let line = if a.role == "builder" {
+                "Building"
+            } else {
+                "Drawing"
+            };
+            if a.state == "working" && a.line == line {
+                return Err(String::new());
+            }
+            (a.state, a.line) = ("working".into(), line.into());
             Ok(())
         },
     );
 }
 
 /// A builder started by the lead (`brigadier start`) isn't on the board until `brigadier mockup
-/// building`: if a usage limit holds it before its first turn, put it on the Built frame as waiting
-/// instead of leaving the board on Starting.
+/// building`: if a usage limit holds it before its first turn, put it on the Built frame as waiting.
 fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w: &Value) {
     let kind = w["kind"].as_str().unwrap_or("");
     if !matches!(kind, "limit" | "needsYou") {
@@ -129,139 +86,17 @@ fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w:
     if !board::read(dir).is_some_and(|b| b.all().any(|b| target(b).is_some())) {
         return;
     }
-    let model = w["model"].as_str().unwrap_or("");
     let line = super::designers::waits(resets);
     let _ = board::update_on(
         dir,
         |b| target(b).is_some(),
         |b| {
             let fid = target(b).ok_or("")?;
-            b.add_agent(id, "builder", &fid, "Builder", model);
+            b.add_agent(id, "builder", &fid, "Builder", "");
             if let Some(a) = b.agent_mut(id) {
                 (a.state, a.line) = ("waiting".into(), line.clone());
             }
             Ok(())
         },
     );
-}
-
-/// A long step's line says how long it has run, every 10 s: the call it is on, else the part it thinks on.
-fn tick() {
-    let mut since: BTreeMap<String, (String, String, Instant)> = BTreeMap::new();
-    loop {
-        std::thread::sleep(Duration::from_secs(1));
-        let on: Vec<(String, PathBuf, bool)> = (SEEN.lock())
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .filter(|(_, s)| s.works)
-            .map(|(id, s)| (id.clone(), s.dir.clone(), !s.call.is_empty()))
-            .collect();
-        since.retain(|id, _| on.iter().any(|(i, ..)| i == id));
-        for (id, dir, calls) in on {
-            let on = |b: &Board| b.agent(&id).is_some();
-            let Some(b) = board::read_on(&dir, on) else {
-                continue;
-            };
-            let Some(a) = b.agent(&id).filter(|a| a.state == "working" && !ended(a)) else {
-                continue;
-            };
-            let f = b.frame(&a.frame);
-            // A drawn page its designer changes, no section announced: the line it was given.
-            let again = a.role == "designer"
-                && f.is_some_and(|f| f.state == "ready" || (f.step.is_none() && f.drawn > 0));
-            let at = (since.entry(id.clone()))
-                .or_insert_with(|| (a.line.clone(), a.line.clone(), Instant::now()));
-            if at.1 != a.line {
-                *at = (a.line.clone(), a.line.clone(), Instant::now());
-            }
-            let secs = at.2.elapsed().as_secs() / 10 * 10;
-            if secs == 0 {
-                continue;
-            }
-            let step = f.and_then(|f| f.step.as_deref());
-            let base = match (a.role.as_str(), step) {
-                _ if calls || again => at.0.clone(),
-                ("designer", Some(step)) => format!("Drawing {step}"),
-                ("designer", None) => "Planning its page".into(),
-                _ => "Building".into(),
-            };
-            let long = match secs {
-                0..60 => format!("{secs}s"),
-                _ => format!("{}m {}s", secs / 60, secs % 60),
-            };
-            let (was, line) = (a.line.clone(), format!("{base} · {long}"));
-            if line == was {
-                continue;
-            }
-            let wrote = board::update_on(&dir, on, |b| {
-                let a = b.agent_mut(&id).filter(|a| a.line == was).ok_or("")?;
-                a.line = line.clone();
-                Ok(())
-            });
-            if wrote.is_ok() {
-                at.1 = line;
-            }
-        }
-    }
-}
-
-/// A call as the board says it: what the agent said it does, else its kind and file.
-fn words(call: &Value) -> Option<String> {
-    let s = |k: &str| call[k].as_str().unwrap_or("").trim();
-    // The board's own commands set their agent's line themselves.
-    let own = |t: &str| {
-        let first = t.split_whitespace().next().unwrap_or("");
-        first.rsplit('/').next() == Some("brigadier") || t.contains("brigadier mockup")
-    };
-    if own(s("input")) || own(s("command")) {
-        return None;
-    }
-    // A plain file name, never a frame folder, a glob or a piped command.
-    let file = || {
-        let name = s("input").split_whitespace().next().unwrap_or("");
-        let name = name
-            .trim_end_matches(['/', '\\'])
-            .rsplit(['/', '\\'])
-            .next();
-        let frame = |n: &str| {
-            n.strip_prefix('f')
-                .is_some_and(|d| d.parse::<u32>().is_ok())
-        };
-        match name.filter(|n| !n.is_empty() && !frame(n) && !n.contains(['*', '?', '$', '{'])) {
-            Some(n) => n.to_string(),
-            None => "its files".into(),
-        }
-    };
-    let line = match s("step") {
-        "run" | "agent" if !s("description").is_empty() => s("description").to_string(),
-        "run" if s("command").contains("<<") => "Writing the code".into(),
-        "run" => "Running a command".into(),
-        "agent" => "Running a helper".into(),
-        "read" if s("input").ends_with(".png") => "Looking at a picture".into(),
-        "read" => format!("Reading {}", file()),
-        "edit" => format!("Editing {}", file()),
-        "list" => format!("Looking through {}", file()),
-        "search" => "Searching the code".into(),
-        "web" => "Searching the web".into(),
-        _ => "Working".into(),
-    };
-    Some(fit(&line))
-}
-
-/// The first sentence of what an agent just said.
-fn sentence(said: &str) -> String {
-    let line = said.trim().lines().next().unwrap_or("");
-    let line = line.split(". ").next().unwrap_or("");
-    fit(&line.trim_end_matches(['.', ':']).replace(['`', '*'], ""))
-}
-
-fn fit(line: &str) -> String {
-    let mut line = line.trim().to_string();
-    if let Some(c) = line.get(..1) {
-        line.replace_range(..1, &c.to_uppercase());
-    }
-    if line.chars().count() > MAX {
-        line = line.chars().take(MAX - 1).collect::<String>() + "…";
-    }
-    line
 }
