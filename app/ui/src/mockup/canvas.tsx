@@ -110,13 +110,13 @@ function ZoomPill() {
   useEffect(() => onCam(() => setZ(cam.z)), []);
   return (
     <div className="canvas-chrome end-3 bottom-3 flex items-center gap-0.5 p-1 text-xs" onPointerDown={(e) => e.stopPropagation()}>
-      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom out" title={`Zoom out  ${pressOf("CmdOrCtrl+-")}`} onClick={() => zoomBy(1 / 1.25)}>
         <Minus />
       </button>
       <button className="w-11 cursor-pointer text-center text-muted-foreground tabular-nums hover:text-foreground" title={`100%  ${pressOf("CmdOrCtrl+0")}`} onClick={zoomTo100}>
         {Math.round(z * 100)}%
       </button>
-      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+      <button className="tool-btn size-7 cursor-pointer" aria-label="Zoom in" title={`Zoom in  ${pressOf("CmdOrCtrl+=")}`} onClick={() => zoomBy(1.25)}>
         <Plus />
       </button>
       <span className="mx-0.5 h-4 w-px bg-divider" />

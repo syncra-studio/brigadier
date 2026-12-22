@@ -11,6 +11,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 
 const MANIFEST: &str = ".worktree.json";
 const MAX_FILE_BYTES: u64 = 25 * 1024 * 1024;
@@ -369,7 +370,15 @@ pub(super) fn restore(tree: &DesignerTree, from: &Path) -> Result<(), String> {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Could not create folder in worktree: {e}"))?;
         }
+        let was = fs::metadata(&dst).and_then(|m| m.modified()).ok();
         fs::copy(&src, &dst).map_err(|e| format!("Could not write {rel}: {e}"))?;
+        // A copy can keep the saved file's older date, and a plain server then answers "not
+        // modified": each restored file is newer than the one it replaces, to the second.
+        let now = SystemTime::now();
+        let date = was.map_or(now, |was| now.max(was + Duration::from_secs(1)));
+        if let Ok(file) = fs::File::options().write(true).open(&dst) {
+            let _ = file.set_modified(date);
+        }
     }
     Ok(())
 }
