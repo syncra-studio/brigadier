@@ -244,8 +244,7 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
             return Err(gate::standalone(&app));
         }
         let to = board::dir(&dir).join(&frame);
-        (fs::create_dir_all(&to).and_then(|_| fs::copy(&page, to.join("page.html"))))
-            .and_then(|_| files::copy_assets(&page, &to))
+        files::install_page(&page, &to)
             .map_err(|e| format!("Could not copy {}: {e}", page.display()))?;
         (
             format!("mockup://{owner}/{frame}/page?{at}"),
@@ -293,6 +292,7 @@ fn look(data: &Path, dir: &Path, me: &str, what: Option<&str>) -> Result<String,
         Some(id) => {
             // Its server, let go with a built board, back for the look.
             let _ = live::wake(data, &b.session, id);
+            live::sync(dir, &b.session, id);
             let b = my_board(dir, me)?;
             let f = b.find_frame(id).ok_or("That frame is gone.")?;
             (f.url.clone(), f.w < 600.0, f.id.clone())
@@ -334,6 +334,8 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
+    live::sync(&dir, owner, &frame);
+    let b = my_board(&dir, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
     if f.url.is_empty() {
         return Err(
@@ -347,7 +349,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
             f.name, f.url
         )
     };
-    let (png, warnings) = gate::capture(&f.url, f.w < 600.0).map_err(refused)?;
+    let (png, warnings) = gate::ready(&f.url, f.w < 600.0, f.path.as_deref()).map_err(refused)?;
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
     let saved_ver = kept::keep_page(&dir, f, Some(&png));
     let (title, name, ver) = as_agent(&dir, me, |b, _, frame| {
@@ -425,6 +427,9 @@ fn resolve(
             .ok_or_else(|| format!("No pin {n}."))?;
         pin.state = "done".into();
         let frame = pin.frame.clone();
+        if let Some(f) = b.frame_mut(&frame) {
+            f.at = now_ms();
+        }
         // Its last comment settles the builder at once, before its turn ends.
         let more = (b.pins.iter()).any(|p| p.frame == frame && p.state == "open");
         if let Some(a) = b.agent_mut(me) {

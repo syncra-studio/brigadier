@@ -9,7 +9,7 @@ import { $createListItemNode, $createListNode, $isListItemNode, $isListNode, Lis
 import { mergeRegister } from "@lexical/utils";
 import {
   $addUpdateTag, $createParagraphNode, $createTextNode, $getNodeByKey, $getRoot, $getSelection, $hasUpdateTag,
-  $isElementNode, $isLineBreakNode, $isRangeSelection, COMMAND_PRIORITY_NORMAL, COPY_COMMAND, CUT_COMMAND,
+  $isElementNode, $isLineBreakNode, $isRangeSelection, COMMAND_PRIORITY_HIGH, COMMAND_PRIORITY_NORMAL, COPY_COMMAND, CUT_COMMAND,
   INSERT_LINE_BREAK_COMMAND, INSERT_PARAGRAPH_COMMAND, KEY_ARROW_UP_COMMAND, KEY_BACKSPACE_COMMAND,
   KEY_DOWN_COMMAND, KEY_ENTER_COMMAND, KEY_ESCAPE_COMMAND, LineBreakNode, PASTE_COMMAND, TextNode,
   type ElementNode, type NodeKey, type RangeSelection,
@@ -334,6 +334,7 @@ function Keys({
   const [editor] = useLexicalComposerContext();
   const caret = useRef<RangeSelection | null>(null); // the field's last caret, for a pick from the +, which takes the focus
   const pending = useRef<NodeKey | null>(null); // a board pick nothing was typed after: replaced by the next plain pick, dropped by Esc
+  const sent = useRef(0);
   // What's typed, a command's with its `!`.
   const read = () => (!shell ? $read() : mode.current ? asShell($read()) : asWords($read()));
   const changed = useEffectEvent(() => onChange?.(editor.getEditorState().read(read)));
@@ -372,6 +373,7 @@ function Keys({
     // ⏎ sends in a list too; ⇧⏎ adds an item, and in an empty one ends the list (markdown-keys).
     if (!action || (action === "new" && !onSubmitNew)) return false;
     event.preventDefault();
+    sent.current = performance.now();
     // A held Enter is one press: it can't send twice or answer the next card.
     if (event.repeat) return true;
     if (action === "new") onSubmitNew?.();
@@ -461,8 +463,11 @@ function Keys({
 
   useEffect(() => {
     const keep = () => void (pending.current = null);
+    const release = () => void (sent.current = 0);
     return mergeRegister(
       registerArrowKeys(editor),
+      // A synthetic Return (CDP keyDown + char) still fires insertParagraph after submit's preventDefault().
+      editor.registerCommand(INSERT_PARAGRAPH_COMMAND, () => (sent.current && performance.now() - sent.current < 200 ? ((sent.current = 0), true) : false), COMMAND_PRIORITY_HIGH),
       editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
         editorState.read(() => { const selection = $getSelection(); if ($isRangeSelection(selection)) caret.current = selection.clone(); });
         if (dirtyElements.size > 0 || dirtyLeaves.size > 0) changed();
@@ -471,11 +476,8 @@ function Keys({
       editor.registerCommand(CUT_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(PASTE_COMMAND, paste, COMMAND_PRIORITY_NORMAL),
       // Enter and Space on a chip's own button (its ✕, reached by Tab) press it rather than send; typing keeps any pending board pick.
-      editor.registerCommand(KEY_DOWN_COMMAND, (event) => {
-        if (!["Escape", "Shift", "Meta", "Alt", "Control"].includes(event.key)) pending.current = null;
-        return (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement;
-      }, COMMAND_PRIORITY_NORMAL),
-      editor.registerRootListener((root, old) => (old?.removeEventListener("mousedown", keep), root?.addEventListener("mousedown", keep))),
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => ((sent.current = 0), !["Escape", "Shift", "Meta", "Alt", "Control"].includes(event.key) && (pending.current = null), (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement), COMMAND_PRIORITY_NORMAL),
+      editor.registerRootListener((root, old) => (old?.removeEventListener("mousedown", keep), old?.removeEventListener("keyup", release), root?.addEventListener("mousedown", keep), root?.addEventListener("keyup", release))),
       editor.registerNodeTransform(TextNode, (node) => enter(node)),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, backspace, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "u" && leave(event), COMMAND_PRIORITY_NORMAL),

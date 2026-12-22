@@ -66,7 +66,7 @@ enum Then {
     Again(String, String),
     /// A stopped frame's agent told to go on: (frame, its agent, the words); none, a new designer.
     Go(String, Option<String>, String),
-    /// Recapture a restored legacy version whose PNG wasn't saved yet.
+    /// Verify a restored version through the ready check off the board lock.
     Check(String),
 }
 
@@ -221,14 +221,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                         "Version {to} isn't saved (this drawing has {total})."
                     ));
                 }
-                let had_shot = super::kept::restore_version(&dir, session, f, to)?;
+                super::kept::restore_version(&dir, session, f, to)?;
                 (f.versions, f.version, f.state, f.step, f.error) =
                     (total, to, "ready".into(), None, None);
-                return Ok(if had_shot {
-                    Then::Nothing
-                } else {
-                    Then::Check(frame)
-                });
+                return Ok(Then::Check(frame));
             }
             // Two more drawings beside the existing ones: shown pending at once, lead writes them.
             "ideas" => {
@@ -369,7 +365,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             b = board::read(&dir).unwrap_or(b);
         }
         Then::Again(frame, words) => super::designers::again(data, session, &frame, &words),
-        Then::Check(frame) => super::live::check(data, session, &frame),
+        Then::Check(frame) => super::kept::check(data, session, &frame),
         Then::Nothing => {}
     }
     Ok(json!({"ok": true, "board": b}))

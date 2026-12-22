@@ -3,7 +3,7 @@
 //! folder of the fixtures folder, so no designer waits on a worktree or a cold server of its own.
 
 use super::faults::{broken, flag, page_fault, watch};
-use super::{cmd, gate, setup};
+use super::{cmd, files, gate, setup};
 use crate::sessions::servers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
@@ -20,7 +20,7 @@ pub(super) const SERVER: &str = "mockups";
 /// Mac's file events can come 15 s late, and a page must change as its designer draws it.
 /// A frame's edit reloads only its own page, never the other designers'. A build error is logged
 /// on one line after `faults::FAULT`, with its file: Vite's own log spreads it over several.
-const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; await s.listen(); s.printUrls();"#;
+const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const mg = s.environments?.client?.moduleGraph ?? s.moduleGraph; s.middlewares.use((req, _res, next) => { const m = /^\/.*\/(f\d+)\/(?:index\.html)?(?:\?|$)/.exec(req.url ?? ""); if (m && mg) for (const mod of mg.idToModuleMap?.values() ?? []) if (mod.file?.startsWith(`${at}/${m[1]}/`)) mg.invalidateModule(mod); next(); }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; s.watcher.on("add", (file) => { const rel = relative(at, file); if (/^f\d+\/[^/]+\.(tsx?|jsx?|mjs|css)$/.test(rel) && !mg?.getModulesByFile(file)?.size) hot.send({ type: "full-reload", triggeredBy: file }); }); await s.listen(); s.printUrls();"#;
 /// Each frame's folder as its last announced step found it: when its newest file was written.
 static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
 
@@ -179,18 +179,27 @@ fn newest(folder: &Path) -> Option<SystemTime> {
         .max()
 }
 
-/// Err: the last section announced left the page as it was.
-pub(super) fn undrawn(dir: &Path, me: &str) -> Result<(), String> {
-    let b = board::read_on(dir, |b| b.agent(me).is_some()).ok_or(cmd::NONE)?;
-    let (_, frame) = cmd::mine(&b, me)?;
-    let f = b.frame(&frame).ok_or("Your frame is gone.")?;
-    // Asked first, always: it stamps the page as the section announced next finds it.
-    match (changed(f), &f.step) {
-        (false, Some(step)) => Err(format!(
-            "Nothing on your page changed since you announced {step}. Build it first, then go on."
-        )),
-        _ => Ok(()),
+/// Syncs a drawing standalone `.html` frame from its remembered source file when edited on disk.
+pub(super) fn sync(dir: &Path, owner: &str, frame: &str) {
+    let drawing = board::read_on(dir, |b| b.has(frame))
+        .and_then(|b| b.frame(frame).map(|f| f.state == "drawing"))
+        .unwrap_or(false);
+    if !drawing || !files::sync_source(&board::dir(dir).join(frame)) {
+        return;
     }
+    let at = now_ms();
+    let _ = board::update_on(
+        dir,
+        |b| b.has(frame),
+        |b| {
+            let f = b
+                .frame_mut(frame)
+                .filter(|f| f.url.starts_with("mockup://"))
+                .ok_or("")?;
+            (f.url, f.at) = (format!("mockup://{owner}/{frame}/page?{at}"), at);
+            Ok(())
+        },
+    );
 }
 
 /// Vite up as session `dir`'s preview `name`, polling `watched`: its address once it answers, and
@@ -330,6 +339,7 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
     let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
     std::thread::spawn(move || {
         let dir = core::session_dir(&data, &owner);
+        sync(&dir, &owner, &frame);
         let on = |b: &Board| b.has(&frame);
         let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {
             return;
@@ -342,9 +352,10 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
                 let Ok((shot, _)) = cmd::keep(&dir, &owner, &frame, &png) else {
                     return;
                 };
+                let at = now_ms();
                 let _ = board::update_on(&dir, on, |b| {
                     let f = b.frame_mut(&frame).ok_or("")?;
-                    (f.shot, f.error) = (Some(shot), None);
+                    (f.shot, f.error, f.at) = (Some(shot), None, at);
                     Ok(())
                 });
             }
