@@ -9,7 +9,7 @@ mod http;
 mod list;
 mod reach;
 pub(crate) mod through;
-use list::list;
+use list::{list, missing};
 use reach::reach;
 
 use brigadier_core::{self as core, adapters, projects};
@@ -190,9 +190,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
         ["list"] => list(data, &cwd, &mut all),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
             Some(s) => tools(data, me, s, &cwd, only.first().copied()),
-            None => refuse(&format!(
-                "No MCP server {name:?}. `brigadier mcp list` names them."
-            )),
+            None => missing(data, name),
         },
         ["call", name, tool, rest @ ..] if rest.len() <= 1 => {
             let args = match rest.first().map(|a| serde_json::from_str::<Value>(a)) {
@@ -206,9 +204,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
             };
             match find(name) {
                 Some(s) => call(data, me, s, &cwd, tool, args),
-                None => refuse(&format!(
-                    "No MCP server {name:?}. `brigadier mcp list` names them."
-                )),
+                None => missing(data, name),
             }
         }
         _ => refuse(

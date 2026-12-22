@@ -10,6 +10,7 @@ import { SettingsPage, SettingsSection } from "./parts";
 export const CONFIGURATION_ROWS = {
   permission: CONFIGURATION_WORDS.permission,
   ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
+  account_connectors: CONFIGURATION_WORDS.account_connectors,
   global_rules: CONFIGURATION_WORDS.global_rules,
   project_rules: CONFIGURATION_WORDS.project_rules,
   memory: CONFIGURATION_WORDS.memory,
@@ -23,6 +24,7 @@ export const CONFIGURATION_ROWS = {
 export function ConfigurationPage() {
   const { value: settings, error } = useSettings();
   const save = useSave();
+  const connectors = useSave();
   const saves = { global_rules: useSave(), project_rules: useSave(), memory: useSave(), user_hooks: useSave() };
   const pick = (level: Settings["default_level"]) => save.run(() => setSetting("default_level", level));
   return (
@@ -31,6 +33,7 @@ export function ConfigurationPage() {
         <SettingsRow label={CONFIGURATION_ROWS.permission.label} description={settings ? CONFIGURATION_ROWS.permission.description : error ? undefined : "Loading…"} error={save.error ?? error}>
           {settings && <PermissionPicker select={CONFIGURATION_ROWS.permission.label} value={settings.default_level} onChange={pick} />}
         </SettingsRow>
+        {settings && <SwitchRow row={CONFIGURATION_ROWS.account_connectors} checked={settings.account_connectors} save={connectors} onChange={(on) => setSetting("account_connectors", on)} />}
       </SettingsCard>
       {settings && (
         <SettingsSection title="What agents start with" description={AGENTS_START_LINE}>

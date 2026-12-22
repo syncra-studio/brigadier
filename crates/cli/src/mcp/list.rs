@@ -1,6 +1,6 @@
 //! `mcp list`: the servers by name, with where each is.
 
-use super::{str, through};
+use super::{connectors, refuse, str, through};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -32,7 +32,17 @@ pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value]) -> Value {
             })
             .collect(),
     };
-    json!({"ok": true, "servers": list, "text": text + "`brigadier mcp tools <server>` lists its tools."})
+    let off = connectors::off(data);
+    let line = off.map_or(String::new(), |l| format!("{l}\n"));
+    json!({"ok": true, "servers": list, "note": off, "text": text + &line + "`brigadier mcp tools <server>` lists its tools."})
+}
+
+/// The refusal for a name `mcp list` doesn't have, which may be a connector the user keeps off.
+pub(super) fn missing(data: &Path, name: &str) -> Value {
+    let off = connectors::off(data).map_or(String::new(), |l| format!(" {l}"));
+    refuse(&format!(
+        "No MCP server {name:?}. `brigadier mcp list` names them.{off}"
+    ))
 }
 
 /// Where a server is, without what may hold a secret: a URL to its `?`, a command without its

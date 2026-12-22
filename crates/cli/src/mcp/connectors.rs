@@ -15,6 +15,16 @@ use std::time::{Duration, Instant};
 /// A login a chat could go on to: its agent and account ("" the computer's login) [D225].
 pub(super) type On<'a> = Option<(&'a str, &'a str)>;
 
+/// Settings › Permissions' switch for the connectors of the user's agent accounts, off by default.
+pub(crate) const SETTING: &str = "account_connectors";
+
+/// What an agent is told while that switch is off; None while it's on.
+pub(super) fn off(data: &Path) -> Option<&'static str> {
+    (crate::settings::get(data, SETTING) != "true").then_some(
+        "Connectors from the user's agent accounts are off. The user can turn them on in Settings › Permissions.",
+    )
+}
+
 /// The most a direct call waits for its server's answer.
 const CALL: Duration = Duration::from_secs(60);
 
@@ -78,8 +88,12 @@ pub(super) fn own(runs: &[core::Spec], a: &dyn Adapter, folder: &Path) -> Vec<Va
     }
 }
 
-/// The connectors each agent's CLI holds by itself on the account a call runs on, as servers.
+/// The connectors each agent's CLI holds by itself on the account a call runs on, as servers; none,
+/// and no CLI asked, while the user keeps them off.
 pub(super) fn listed(data: &Path, me: &str, on: On) -> Vec<Value> {
+    if off(data).is_some() {
+        return vec![];
+    }
     let spec = core::load(data, me).ok();
     let runs = runs(data, spec.as_ref(), on);
     let mut all = vec![];

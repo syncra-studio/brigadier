@@ -62,8 +62,9 @@ the same on every agent: `list` names them, `tools <server>` lists its tools, wi
 its input schema, `call` runs one tool with the JSON object of its arguments (none: {}) and prints what it
 answered. One connection per server is kept for you while you use it, so what a call opens stays
 good for your next call. A library server uses Brigadier's one sign-in; one whose sign-in ended says
-so, and the user signs in again in Brigadier (Settings › Plugins). An account's connector (`list` says
-so) is called through a short child of its agent: slower, and what it prints is that child's reply.",
+so, and the user signs in again in Brigadier (Settings › Plugins). Connectors from the user's agent
+accounts are off until the user turns them on in Settings › Permissions; one (`list` says so) is
+called through a short child of its agent: slower, and what it prints is that child's reply.",
             &[],
             &[],
         ),

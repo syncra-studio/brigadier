@@ -26,7 +26,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 37] = [
+const KEYS: [(&str, &[&str]); 38] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -73,6 +73,9 @@ const KEYS: [(&str, &[&str]); 37] = [
     // Each CLI's own memory is off until the user turns it on; workers never use it.
     ("memory", SWITCH_OFF),
     ("user_hooks", SWITCH),
+    // Agents may call the connectors of the user's agent accounts through `brigadier mcp`; off until
+    // the user turns it on.
+    (crate::mcp::connectors::SETTING, SWITCH_OFF),
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),
