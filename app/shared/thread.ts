@@ -85,7 +85,7 @@ export type Turn = {
   heardAt?: number;
   /** Its parent's turn handling a worker's ask: hidden whole, it shows nothing running [D119]. */
   quiet?: boolean;
-  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null till its first row. */
+  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null for a quiet turn. */
   workStart?: number | null;
   /** Live: it has a row its header can shut away. */
   liveFoldable?: boolean;

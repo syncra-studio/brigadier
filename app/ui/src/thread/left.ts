@@ -19,7 +19,7 @@ export function store(item: string, value: unknown): void {
   }
 }
 
-function kept<T>(item: string): [string, T][] {
+export function kept<T>(item: string): [string, T][] {
   try {
     return Object.entries(JSON.parse(sessionStorage.getItem(item) ?? "{}") as Record<string, T>);
   } catch {

@@ -23,7 +23,6 @@ import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPa
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
-import { teamParts } from "../../../shared/team-words";
 import { act as boardAct } from "../mockup/acts";
 import { useBoardOf } from "../mockup/board";
 import { BOARD_ROW, boardRow, BoardRowLines } from "../mockup/board-card";
@@ -37,7 +36,7 @@ import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 ;
 import { isActiveBackground, type WorkerRow } from "../../../shared/rows";
-import { asWorker, familyOf, reviewersOf, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
+import { asWorker, familyOf, reviewersOf, teamNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
@@ -106,8 +105,8 @@ export function TeamRow({ item }: { item: TeamItem }) {
   const workers = useNamed(item.workers);
   const row =
     item.kind === "team" ? (
-      // A batch's start, settling in its place as each ends, and each run's result: "X finished · 7m 23s" [D103, D328].
-      <BatchRow keep={item.id} workers={workers} {...teamParts(item, workers)} tag />
+      // A batch's start, and how each run ended in its own place: "X finished · Merged into main" [D103, D175, D328].
+      <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} />
     ) : item.kind === "team_step" ? (
       <TeamStepRow
         keep={item.id}

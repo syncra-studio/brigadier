@@ -4,14 +4,13 @@ import { Text } from "react-native";
 import Reanimated, { FadeIn } from "react-native-reanimated";
 import { datedWords } from "../../../app/shared/words";
 import { space } from "../theme";
-import type { Row as BlockRow } from "../../../app/shared/blocks";
 import type { Gap, Line } from "../../../app/shared/lines";
 import { A2uiRow } from "./rows/a2ui";
-import { Block } from "./rows/block";
-import { Body, GroupLine } from "./rows/body";
+import { Body } from "./rows/body";
 import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
 import { SetupRow } from "./rows/setup";
+import { GroupLine } from "./rows/body";
 import { WorkHeader } from "./rows/work";
 
 // The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message.
@@ -20,11 +19,8 @@ const GAPS: Record<Gap, number> = { first: space(8), input: space(8), steer: spa
 /** A row a turn just added fades in as the rows above slide up (Thread.tsx) [D130]. */
 const ENTER = FadeIn.duration(180);
 
-/**
- * `opened`: what the user's tap last made a block; `under`: an answer with more of its stretch right under it; `dated`: a
- * user's message with its date above, as `datedMessages` says; `fresh`: it just came, at the newest row.
- */
-export const Row = memo(function Row({ line, onToggle, opened, under, dated, fresh, session, mac }: { line: Line | BlockRow; onToggle: (id: string, open?: boolean) => void; opened?: boolean; under?: boolean; dated?: boolean; fresh?: boolean; session?: string; mac?: string }) {
+/** `dated`: a user's message with its date above, as `datedMessages` says; `fresh`: it just came, at the newest row. */
+export const Row = memo(function Row({ line, onToggle, dated, fresh, session, mac }: { line: Line; onToggle: (id: string) => void; dated?: boolean; fresh?: boolean; session?: string; mac?: string }) {
   const at = dated && line.type === "item" && line.item.kind === "message" ? line.item.sentAt : undefined;
   return (
     <Reanimated.View entering={fresh ? ENTER : undefined} style={{ paddingTop: GAPS[line.gap] }}>
@@ -32,8 +28,6 @@ export const Row = memo(function Row({ line, onToggle, opened, under, dated, fre
       <DrawBoundary summary={line.type === "item" && line.item.kind === "message" ? "This message couldn’t be shown" : "This part couldn’t be shown"}>
         {line.type === "setup" ? (
           <SetupRow keep={line.id} setup={line.setup} />
-        ) : line.type === "block" ? (
-          <Block block={line} open={opened} onToggle={onToggle} />
         ) : line.type === "marks" ? (
           <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
         ) : line.type === "work" ? (
@@ -43,7 +37,7 @@ export const Row = memo(function Row({ line, onToggle, opened, under, dated, fre
         ) : line.item.kind === "a2ui" ? (
           <A2uiRow item={line.item} session={session} mac={mac} />
         ) : (
-          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} under={line.under || under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
+          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
       </DrawBoundary>
     </Reanimated.View>

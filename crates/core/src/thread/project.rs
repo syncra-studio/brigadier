@@ -179,13 +179,14 @@ impl Thread {
             vis[i] && !kept[i] && (kind(r) != "message" && real(r) || r["commentary"] == true)
         };
         let live = end.is_none() && !quiet;
-        // Its header sits over its first row, whatever that is, so none comes late or moves.
-        let first = (!body.is_empty()).then(|| body[0] as u64 + 1);
+        // Its header sits over its first row, whatever that is, or where that will be, so none
+        // comes late or moves.
+        let first = body.first().map_or(items.len(), |&at| at) as u64 + 1;
         let fields = [
             ("kept", Some(json!(kept_ns))),
             (
                 "workStart",
-                end.is_none().then(|| json!(first.filter(|_| live))),
+                end.is_none().then(|| json!(live.then_some(first))),
             ),
             (
                 "liveFoldable",
@@ -206,8 +207,11 @@ impl Thread {
         let settled = end.filter(|_| o.input && !quiet && !o.internal);
         if let Some((status, ended)) = settled {
             let free: Vec<usize> = (0..body.len()).filter(|&i| vis[i] && !kept[i]).collect();
-            if free.iter().any(|&i| real(row(i))) {
-                let (a, b) = (0, free[free.len() - 1]);
+            let drawn = |i: usize| vis[i] && !matches!(kind(row(i)), "reasoning" | "group");
+            if (0..body.len()).any(drawn) {
+                // The header it showed live stays, over an empty span when nothing folds.
+                let works = free.iter().any(|&i| real(row(i)));
+                let b = free.last().filter(|_| works).map_or(first - 1, |&i| n(i));
                 let wait = waited(&o.waits, began, ended);
                 let denied = (0..body.len())
                     .filter(|&i| kind(row(i)) == "approval" && row(i)["decision"] == "denied")
@@ -219,9 +223,9 @@ impl Thread {
                     _ => "work",
                 };
                 let mut fold = json!({"id": format!("work:{}", o.id), "kind": fold_kind,
-                    "folded": [n(a), n(b)],
+                    "folded": [first, b],
                     "ms": (ended.saturating_sub(began)).saturating_sub(wait + waited(&o.idle, began, ended)),
-                    "kept": (a..=b).filter(shown).map(n).collect::<Vec<_>>()});
+                    "kept": kept_ns.iter().filter(|&&k| k <= b).collect::<Vec<_>>()});
                 if wait > 0 {
                     fold["waitedMs"] = wait.into();
                 }

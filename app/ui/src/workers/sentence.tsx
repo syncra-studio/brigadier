@@ -6,9 +6,8 @@ import { cx } from "../components/cx";
 import { useKept } from "../thread/kept";
 import { Chat, PauseCircle, PlayCircle, Spinner, StopCircle } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
-import { AgentKindTag, Glyphs, type Worker, WorkerName, WorkersPanel } from "./chip";
-import type { Part } from "../../../shared/team-words";
-import { batchSplit, moreWords, nameJoin, stillRunning, teamStepVerb } from "../../../shared/workers";
+import { Glyphs, type Worker, WorkerName, WorkersPanel } from "./chip";
+import { batchNames as said, batchSplit, batchWords, moreWords, nameJoin, outcomeWords as outcome, stillRunning, teamStepVerb } from "../../../shared/workers";
 
 /*
  * How workers show in the thread: sentences in the row recipe of the work, never cards [D3010]. One row per batch
@@ -71,43 +70,43 @@ const Names: FC<{ workers: readonly Worker[]; glyph?: boolean }> = ({ workers, g
   );
 };
 
-const Said: FC<{ parts: readonly Part[] }> = ({ parts }) => (
-  <span className="min-w-0 truncate">
-    {parts.map(({ name, words, time }, at) => (
-      <span key={at}>
-        {at > 0 && ", "}
-        {name} {words}
-        {time && <span className="text-row-object tabular-nums"> · {time}</span>}
-      </span>
-    ))}
-  </span>
-);
+;
 
 /**
  * Workers or subagents started together, one row per batch [D103]: their glyphs and "A and B started working",
- * each one's end in its place as it comes. Opened, a row each with how it went, which opens that one in its tab
- * [D81, D175]. One worker is that one row, opening it: nothing to sum up. `tag`: they are Brigadier's workers.
+ * "… finished" once all are. Opened, a row each with how it went, which opens that one in its tab [D81, D175]. One
+ * worker is that one row, opening it: nothing to sum up.
  */
-export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; parts: readonly Part[]; own: (worker: Worker) => Part; tag?: boolean }> = ({ keep, workers, parts, own, tag = false }) => {
+export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; endRows?: boolean }> = ({ keep, workers, endRows = false }) => {
   const [open, setOpen] = useKept(keep);
   const { open: show } = useContext(WorkersPanel);
   const [only] = workers;
-  if (!only) return null;
-  const many = workers.length > 1;
+  if (workers.length === 1)
+    return (
+      <button type="button" data-slot="task-row" title={`Open ${only!.name}`} onClick={() => show(only!.id)} className={cx(ROW, TOGGLE)}>
+        <Glyphs workers={workers} />
+        <span className="min-w-0 truncate">
+          {said(workers)} {batchWords(workers, endRows)}
+        </span>
+      </button>
+    );
   return (
     <div data-slot="task-row" className="flex min-w-0 flex-col">
-      <button type="button" title={many ? undefined : `Open ${only.name}`} aria-expanded={many ? open : undefined} onClick={() => (many ? setOpen(!open) : show(only.id))} className={cx(ROW, TOGGLE)}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx(ROW, TOGGLE)}>
         <Glyphs workers={workers} />
-        <Said parts={parts} />
-        {tag && <AgentKindTag />}
-        {many && <Chevron />}
+        <span className="min-w-0 truncate">
+          {said(workers)} {batchWords(workers, endRows)}
+        </span>
+        <Chevron />
       </button>
-      {many && open && (
+      {open && (
         <div className={STEPS}>
           {workers.map((worker) => (
             <button key={worker.id} type="button" title={`Open ${worker.name}`} onClick={() => show(worker.id)} className={cx(ROW, TOGGLE)}>
               <WorkerGlyph id={worker.id} className="size-4 shrink-0" />
-              <Said parts={[own(worker)]} />
+              <span className="min-w-0 truncate">
+                {worker.name} {outcome(worker)}
+              </span>
             </button>
           ))}
         </div>

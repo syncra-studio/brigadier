@@ -1,7 +1,8 @@
 import { memo, useContext } from "react";
 
 import { COLUMN } from "../components/composer/composer";
-import { Body } from "../components/thread/body";
+import { AnswerMarks } from "../components/thread/message";
+import { Body, GroupLine } from "../components/thread/body";
 import { RewindContext } from "../components/thread/rewind";
 import { WorkHeader } from "../components/thread/work";
 import { SwitchRow } from "../accounts/limit";
@@ -18,16 +19,14 @@ import { TeamRow } from "../workers/live";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
 import { A2uiRow } from "./a2ui";
-import { Block } from "./block";
-import type { Row } from "../../../shared/blocks";
-import type { Gap } from "./lines";
+import type { Gap, Line } from "./lines";
 import "./markdown.css";
 
 // The first row 32 under the pane's top, find's bar over it [D205]; then an even 12 between rows [D84], and 32 over
 // the user's message: 64 from the answer's words, its actions between; 24 over a steer.
 const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", steer: "pt-6", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-3" };
 
-type LineProps = Row & { onToggle: (id: string, open: boolean) => void; /** What the user's click last made it. */ opened?: boolean; dated?: boolean; older?: boolean };
+type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
 
 /**
  * The one place a line becomes a row component: the kit's thread rows plug in here. The list owns the column and
@@ -43,10 +42,12 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       <DrawBoundary summary={props.type === "item" && props.item.kind === "message" ? "This message couldn’t be shown" : "This part couldn’t be shown"}>
       {props.type === "setup" ? (
         <SetupRow keep={props.id} setup={props.setup} whole />
+      ) : props.type === "marks" ? (
+        <AnswerMarks text={props.item.text} time={props.item.sentAt} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
-        <WorkHeader turn={props.turn} work={props.work} fold={props.fold} />
-      ) : props.type === "block" ? (
-        <Block block={props} open={props.opened} onToggle={props.onToggle} />
+        <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} open={props.open} onToggle={props.onToggle} />
+      ) : props.type === "group" ? (
+        <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (
         <SwitchRow item={props.item} />
       ) : props.item.kind === "team" || props.item.kind === "team_step" || props.item.kind === "team_still" ? (
