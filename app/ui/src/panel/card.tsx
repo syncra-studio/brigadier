@@ -10,16 +10,14 @@ import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
 import { fixBranch, updateBase } from "./git";
-import { dayTitle } from "../../../shared/scheduled";
 import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
 import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
-import { Branch, ChevronDown, DotsHorizontal, Paperclip, Spinner, Warning } from "../icons";
+import { Branch, ChevronDown, DotsHorizontal, Spinner, Warning } from "../icons";
 import { Offline } from "./source/branch";
 import type { SourceData, SourceOps } from "./source/data";
-import { Counts, Line } from "./source/rows";
+import { Counts, Line, Rows } from "./source/rows";
 import { useBranchPicker } from "./branch-picker";
-import { CardLine, FEW, WHOLE } from "./card-faces";
 import type { Pr } from "./types";
 
 export { FolderChanges, type TouchedRepo } from "./folder-changes";
@@ -29,8 +27,9 @@ const FOLDS = "summary-folds";
 const folds: Record<string, boolean> = JSON.parse(localStorage.getItem(FOLDS) ?? "{}");
 
 /**
- * The card's Changes [D138]: its muted title folds it, a chevron after it on hover while open and turned while folded,
- * with `count` after the title then. `end` ends its title row (a folder chat's branch).
+ * One of the card's parts, a section [D138]: its muted title folds it, a chevron after it on hover while open
+ * and turned while folded, with `count` after the title then; a hairline between sections, 20 in from the card's
+ * edges. `end` ends its title row (Sources' +, Background's history).
  */
 export function CardSection({ title, fold, end, count, children }: { title: ReactNode; fold: string; end?: ReactNode; count?: number; children?: ReactNode }) {
   const body = useId();
@@ -42,7 +41,7 @@ export function CardSection({ title, fold, end, count, children }: { title: Reac
     setFolded(!folded);
   };
   return (
-    <section className="flex flex-col">
+    <section className="relative flex flex-col py-2 first:pt-0 last:pb-0 not-first:before:absolute not-first:before:inset-x-2 not-first:before:top-0 not-first:before:h-px not-first:before:bg-divider">
       <header className="mb-1 flex h-6 min-w-0 items-center gap-2 ps-2 pe-1 text-label text-muted-foreground">
         <button
           type="button"
@@ -335,34 +334,9 @@ export function ChangesCard({
 /** A sent file on the card, as `attach <id> list` gives it; `at`, when it was sent. */
 export type CardFile = { id: string; name: string; label?: string | null; mime: string; url: string; at?: number };
 
-/** Pictures as small squares, each opening whole, with the others a key away. */
-function Pictures({ files, among, labels }: { files: readonly CardFile[]; among: readonly CardFile[]; labels: ReadonlyMap<string, string> }) {
-  if (files.length === 0) return null;
-  return (
-    <div className="grid grid-cols-4 gap-1.5 px-2 py-1">
-      {files.map((file) => (
-        <button
-          key={file.id}
-          type="button"
-          title={labels.get(file.id)}
-          aria-label={`Open ${labels.get(file.id)}`}
-          onClick={() => viewImage(among.map((each) => ({ name: labels.get(each.id)!, url: each.url })), among.indexOf(file))}
-          className="group/tile relative aspect-square cursor-pointer overflow-hidden rounded-row bg-muted focus-visible:focus-ring"
-        >
-          <img src={heldUrl(file.url)} alt="" draggable={false} loading="lazy" className="size-full object-cover" />
-          <span aria-hidden className="absolute inset-0 rounded-row ring-1 ring-border ring-inset group-hover/tile:bg-fill-hover" />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-const isPicture = (file: CardFile) => file.mime.startsWith("image/");
-
 /**
- * The card's Attachments: the files the session's messages carried, newest first, each opening with one click, an image
- * in the viewer with the others beside it [D1048, D1274, D151]; all of them by the day they were sent. A name already
- * taken gets " (2)" after it, as the old rows.
+ * The old card's "Attachments": the files the session's messages carried, each opening with one click, an image in
+ * the viewer with the others beside it [D1048, D1274, D151]. A name already taken gets " (2)" after it, as the old rows.
  */
 export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[]; onOpen: (file: CardFile, label: string) => void }) {
   if (files.length === 0) return null;
@@ -376,39 +350,21 @@ export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[];
       return [file.id, each];
     }),
   );
-  const newest = files.toReversed();
-  const pictures = newest.filter(isPicture);
-  const others = newest.filter((file) => !isPicture(file));
-  const long = files.length > WHOLE;
-  const row = (file: CardFile) => (
-    <Line key={file.id} icon={<FileTypeIcon name={file.name} className="text-muted-foreground" />} title={labels.get(file.id)} onClick={() => onOpen(file, labels.get(file.id)!)}>
-      {labels.get(file.id)}
-    </Line>
-  );
+  const images = files.filter((file) => file.mime.startsWith("image/"));
+  const gallery = images.map((file) => ({ name: labels.get(file.id)!, url: file.url }));
   return (
-    <CardLine
-      id="attachments"
-      icon={<Paperclip />}
-      label="Attachments"
-      sum={files.length}
-      items={newest}
-      row={row}
-      named={(file) => labels.get(file.id)!}
-      short={
-        <>
-          <Pictures files={long ? pictures.slice(0, FEW) : pictures} among={pictures} labels={labels} />
-          {(long ? others.slice(0, FEW / 2) : others).map(row)}
-        </>
-      }
-      whole={(found) =>
-        [...Map.groupBy(found, (file) => (file.at ? dayTitle(file.at) : ""))].map(([day, sent]) => (
-          <section key={day} className="flex flex-col pb-2">
-            {day && <h3 className="px-2 py-1 text-xs text-muted-foreground">{day}</h3>}
-            <Pictures files={sent.filter(isPicture)} among={pictures} labels={labels} />
-            {sent.filter((file) => !isPicture(file)).map(row)}
-          </section>
-        ))
-      }
-    />
+    <CardSection title="Attachments" fold="attachments" count={files.length}>
+      <Rows items={files} fold={3}>
+        {(file) => (
+          <Line
+            key={file.id}
+            icon={file.mime.startsWith("image/") ? <img src={heldUrl(file.url)} alt="" draggable={false} className="size-4 rounded-xs object-cover" /> : <FileTypeIcon name={file.name} />}
+            onClick={() => (file.mime.startsWith("image/") ? viewImage(gallery, images.indexOf(file)) : onOpen(file, labels.get(file.id)!))}
+          >
+            {labels.get(file.id)}
+          </Line>
+        )}
+      </Rows>
+    </CardSection>
   );
 }
