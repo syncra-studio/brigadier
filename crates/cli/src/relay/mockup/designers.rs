@@ -294,7 +294,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     });
     let at = brigadier_frames::log::now_ms();
     enum Note {
-        Ready(String, String, String, u32),
+        Ready(String, String, String, u32, u64),
         Failed(String, String, String, u64, String),
     }
     let told = board::update_on(
@@ -334,7 +334,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
                         (f.versions, f.version) = (v, v);
                     }
                     (f.state, f.at) = ("ready".into(), at);
-                    note = Some(Note::Ready(title, frame.clone(), name, f.versions));
+                    note = Some(Note::Ready(title, frame.clone(), name, f.versions, at));
                 } else {
                     let why = match &checked {
                         Some(Err(e)) => e.clone(),
@@ -374,8 +374,8 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     }
     if let Ok((_, (_, Some(note)))) = &told {
         match note {
-            Note::Ready(title, frame, name, ver) => {
-                super::notify_ready(data, parent, title, frame, name, *ver);
+            Note::Ready(title, frame, name, ver, at) => {
+                super::notify_ready(data, parent, title, frame, name, *ver, *at);
             }
             Note::Failed(title, frame, name, at, why) => {
                 super::notify_failed(data, parent, title, frame, name, *at, why);

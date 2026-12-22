@@ -361,7 +361,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         .flatten();
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
     let saved_ver = kept::keep_page(data, owner, &b, f, Some(&png));
-    let (title, name, ver) = as_agent(&dir, me, |b, _, frame| {
+    let (title, name, ver, at) = as_agent(&dir, me, |b, _, frame| {
         let title = b.title.clone();
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
         let name = f.name.clone();
@@ -375,14 +375,14 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         }
         f.state = "ready".into();
         f.at = now_ms();
-        let ver = f.versions;
+        let (ver, at) = (f.versions, f.at);
         if let Some(a) = b.agent_mut(me) {
             (a.state, a.line) = ("idle".into(), "Ready".into());
         }
         super::designed(b);
-        Ok((title, name, ver))
+        Ok((title, name, ver, at))
     })?;
-    super::notify_ready(data, owner, &title, &frame, &name, ver);
+    super::notify_ready(data, owner, &title, &frame, &name, ver, at);
     let warn = if warnings.is_empty() {
         String::new()
     } else {
