@@ -66,17 +66,21 @@ export function commandMatches<T extends Ranked>(all: readonly T[], query: strin
   const bare = (name: string) => name.toLowerCase().replace(/^\//, "");
   const want = bare(query);
   const names = (command: T) => [command.label, ...(command.aliases ?? [])].map(bare);
-  // Its other names aren't on its row: only their start counts, after the rows whose own name starts so.
-  const rank = (command: T) => Math.min(fuzzyMatch(bare(command.label), want)?.rank ?? 3, names(command).some((name) => name.startsWith(want)) ? 1 : 3);
+  // Its other names aren't on its row, so their start counts only while no row's own name holds the query: `/co` never lists `/usage` for its `/cost`.
+  const rank = (command: T) => {
+    const own = fuzzyMatch(bare(command.label), want)?.rank ?? 4;
+    if (own < 2) return own;
+    return names(command).some((name) => name.startsWith(want)) ? 2 : own + 1;
+  };
   // A name typed whole comes first, its group with it so no heading repeats: `/review` never picks `/ultrareview`.
   const exact = (command: T) => (names(command).includes(want) ? 0 : 1);
   const found = commands.filter((command) => exact(command) === 0).map(group);
   const first = (command: T) => (found.includes(group(command)) ? 0 : 1);
   const ranked = commands.map((command) => ({ command, rank: rank(command), exact: exact(command) }));
-  // Letters only in order are no match while a name holds the query as typed, as in the `@` menu.
-  const worst = ranked.some(({ rank }) => rank < 2) ? 1 : 2;
+  // Letters only in order are no match while a name holds the query as typed, as in the `@` menu. A name typed whole always is.
+  const worst = Math.max(1, Math.min(3, ...ranked.map(({ rank }) => rank)));
   return ranked
-    .filter(({ rank }) => rank <= worst)
+    .filter(({ rank, exact }) => rank <= worst || exact === 0)
     .sort((a, b) => first(a.command) - first(b.command) || group(a.command).localeCompare(group(b.command)) || a.exact - b.exact || a.rank - b.rank)
     .map(({ command }) => command);
 }
