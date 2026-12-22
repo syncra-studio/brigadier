@@ -211,7 +211,10 @@ pub fn permissions(spec: &Spec) -> Vec<Value> {
 }
 
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
-pub(super) const PATHS: [&str; 3] = ["* /*", "* ~*", "*..*"];
+#[cfg(not(windows))]
+pub(super) const PATHS: &[&str] = &["* /*", "* ~*", "*..*"];
+#[cfg(windows)]
+pub(super) const PATHS: &[&str] = &["*/*", "*~*", "*..*", "*:*", "*%*%*", "*$*", "*`*"];
 
 /// A level as its permission rules, the last match winning [D175]. Ask (proposed): it reads,
 /// searches, asks questions and keeps its to-do list freely [D116], and asks before anything else
@@ -273,7 +276,7 @@ pub fn rules(spec: &Spec) -> Value {
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
         // one asks, and the helper answers it when each resolves inside the project or a folder
         // it may write (`inside`).
-        all.extend(PATHS.map(|p| rule("shell", p, "ask")));
+        all.extend(PATHS.iter().map(|p| rule("shell", p, "ask")));
         all.extend(RISKY.split('|').map(|c| rule("shell", c, "ask")));
     }
     all.extend(secrets);

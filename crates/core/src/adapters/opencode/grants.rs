@@ -82,7 +82,7 @@ fn skips(rules: &[Value], action: &str, resource: &str) -> bool {
         .collect();
     let patterns: Vec<Vec<char>> = std::iter::once(resource)
         .chain(rules.iter().map(|r| r["resource"].as_str().unwrap_or("")))
-        .map(|p| p.chars().collect())
+        .map(norm_chars)
         .collect();
     let step = |p: &[char], at: &[usize], c: Option<char>| {
         let mut next: Vec<usize> = match c {
@@ -170,11 +170,18 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     // and a `brigadier …` pattern covers nothing else (`helper`, later `mcp call`).
     let agent = |v: &Value| crate::agent::call(v.as_str().unwrap_or(""));
     let ours = |v: &Value| {
-        let program = v.as_str().unwrap_or("").split_whitespace().next();
-        program.is_some_and(|w| {
-            let w = w.strip_suffix(".exe").filter(|_| cfg!(windows)).unwrap_or(w);
-            w == "brigadier" || w.ends_with("/brigadier")
-        })
+        let text = v.as_str().unwrap_or("");
+        if !cfg!(windows) {
+            return text.split_whitespace().next().is_some_and(is_brigadier_exe);
+        }
+        let tokens =
+            win_words(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
+        let mut it = tokens.iter().map(String::as_str);
+        let first = match it.next() {
+            Some("&" | ".") => it.next(),
+            first => first,
+        };
+        first.is_some_and(|w| is_brigadier_exe(unquote_once(w)))
     };
     grants.iter().any(|g| {
         let save = g["save"].as_array().cloned().unwrap_or_default();
@@ -228,18 +235,17 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
 /// `schedule`, `keep`, `search`) take JSON or text rather than paths; the brief or message of a
 /// plain `brigadier start` or `send` (no `cd`, no shell around it) is prose, not a path.
 fn words(r: &str) -> Vec<String> {
+    let split = || match cfg!(windows) {
+        true => win_words(r).unwrap_or_else(|| vec!["$".into()]),
+        false => r.split_whitespace().map(String::from).collect(),
+    };
     let Some(w) = crate::agent::call(r)
         .then(|| crate::agent::plain_words(r))
         .flatten()
+        .filter(|w| w.first().is_some_and(|p| is_brigadier_exe(p)))
     else {
-        return r.split_whitespace().map(String::from).collect();
+        return split();
     };
-    if !w.first().is_some_and(|p| {
-        let p = p.strip_suffix(".exe").filter(|_| cfg!(windows)).unwrap_or(p);
-        p.rsplit('/').next() == Some("brigadier")
-    }) {
-        return r.split_whitespace().map(String::from).collect();
-    }
     match w.get(1).map(String::as_str) {
         Some("a2ui") if !w.iter().any(|x| x == "--file") => vec![],
         Some("schedule" | "keep" | "search") => vec![],
@@ -261,6 +267,9 @@ fn words(r: &str) -> Vec<String> {
 /// A command's word, if it names a path, resolved against the project: `~` is home; a redirect's
 /// file (2>/dev/null) and an option's value (--out=/x) count; a word with a variable never is inside.
 fn named_inside(roots: &[PathBuf], word: &str) -> bool {
+    if cfg!(windows) {
+        return named_inside_win(roots, word);
+    }
     let w = word.trim_matches(['\'', '"']);
     let w = w
         .rfind(['<', '>'])
@@ -302,6 +311,152 @@ fn named_inside(roots: &[PathBuf], word: &str) -> bool {
             .any(|r| !r.as_os_str().is_empty() && out.starts_with(r))
 }
 
+fn unquote_once(s: &str) -> &str {
+    match (s.as_bytes().first(), s.as_bytes().last()) {
+        (Some(q @ (b'"' | b'\'')), Some(last)) if s.len() >= 2 && q == last => &s[1..s.len() - 1],
+        _ => s,
+    }
+}
+
+fn is_brigadier_exe(word: &str) -> bool {
+    if !cfg!(windows) {
+        return word == "brigadier" || word.ends_with("/brigadier");
+    }
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    base.eq_ignore_ascii_case("brigadier") || base.eq_ignore_ascii_case("brigadier.exe")
+}
+
+/// Splits a Windows command line into tokens, keeping quoted paths with spaces intact while
+/// separating PowerShell array elements, groups and blocks outside quotes; None on unclosed quotes.
+fn win_words(r: &str) -> Option<Vec<String>> {
+    let (mut out, mut cur, mut quote, mut chars) =
+        (vec![], String::new(), None, r.chars().peekable());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => {
+                cur.push(c);
+                match chars.next_if_eq(&q) {
+                    Some(q) => cur.push(q),
+                    None => quote = None,
+                }
+            }
+            (Some(_), c) => cur.push(c),
+            (None, '\'' | '"') => (quote, _) = (Some(c), cur.push(c)),
+            (None, c) if c.is_whitespace() || ",;(){}|".contains(c) => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            (None, c) => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    quote.is_none().then_some(out)
+}
+
+fn named_inside_win(roots: &[PathBuf], word: &str) -> bool {
+    let w = unquote_once(word);
+    let w = unquote_once(
+        w.rfind(['<', '>'])
+            .map_or(w, |i| w[i + 1..].trim_start_matches('&').trim_start()),
+    );
+    let w = unquote_once(w.rsplit_once('=').map_or(w, |(_, v)| v.trim_start()));
+    let flag_ok = |f: &str| {
+        !f.is_empty()
+            && f.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_?".contains(c))
+    };
+    let w = match w.strip_prefix('-').and_then(|s| s.split_once(':')) {
+        Some((flag, rest)) if flag_ok(flag) => unquote_once(rest.trim_start()),
+        _ => w,
+    };
+    let parts: Vec<&str> = w.split('%').collect();
+    let percent_var = parts.len() >= 3
+        && (parts[1..parts.len() - 1].iter())
+            .any(|s| !s.is_empty() && !s.contains(char::is_whitespace));
+    let spliced = ["'/", "/'", "'\\", "\\'", ":'", "':", "'.", ".'"];
+    if w.contains(['$', '`', '"']) || percent_var || spliced.iter().any(|p| w.contains(p)) {
+        return false;
+    }
+    let lower = w.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return true;
+    }
+    if lower.starts_with("file:") {
+        return false;
+    }
+    let drive = w.len() >= 2 && w.as_bytes()[0].is_ascii_alphabetic() && w.as_bytes()[1] == b':';
+    if drive && (!matches!(w.as_bytes().get(2), Some(b'/' | b'\\')) || w[2..].contains(':')) {
+        return false;
+    }
+    if !drive && let Some((head, rest)) = w.split_once(':') {
+        return head.trim_start_matches('\'').len() != 1
+            && named_inside_win(roots, head)
+            && named_inside_win(roots, rest.trim_start());
+    }
+    let sub_path = (w.split_whitespace().skip(1))
+        .any(|s| s.starts_with(['/', '\\', '~', '<', '>']) || s.starts_with(".."));
+    let embedded_dotdot = (w.split(['/', '\\'])).any(|s| {
+        s.contains("..") && s != ".." && s.contains(|c: char| c.is_whitespace() || c == '(')
+    });
+    if sub_path || embedded_dotdot {
+        return false;
+    }
+    if w == "/dev/null" || w.eq_ignore_ascii_case("nul") {
+        return true;
+    }
+    if !(drive || w.contains(['/', '\\']) || w.starts_with('~') || w.starts_with("..")) {
+        return true;
+    }
+    let path = match w.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            format!(
+                "{}{rest}",
+                std::env::home_dir().unwrap_or_default().display()
+            )
+        }
+        Some(_) => return false,
+        None => brigadier_frames::plain(w),
+    };
+    let mut out = PathBuf::new();
+    for c in roots[0].join(path).components() {
+        match c {
+            Component::ParentDir if !out.pop() => return false,
+            Component::ParentDir | Component::CurDir => {}
+            Component::Normal(s) if s.to_string_lossy().ends_with(['.', ' ']) => return false,
+            c => out.push(c),
+        }
+    }
+    let out = crate::adapters::guard::worker::real(&out);
+    roots
+        .iter()
+        .any(|r| !r.as_os_str().is_empty() && win_under(&out, r))
+}
+
+fn win_under(path: &Path, root: &Path) -> bool {
+    let mut p = path.components();
+    root.components().all(|rc| {
+        p.next().is_some_and(|pc| match (pc, rc) {
+            (Component::Normal(a), Component::Normal(b)) => a
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy()),
+            _ => pc == rc,
+        })
+    })
+}
+
+fn norm_chars(s: &str) -> Vec<char> {
+    s.chars()
+        .map(|c| match cfg!(windows) {
+            true if c == '\\' => '/',
+            true => c.to_ascii_lowercase(),
+            false => c,
+        })
+        .collect()
+}
+
 /// OpenCode's whole-value wildcard: `*` any run, `?` one character; `cmd *` also matches `cmd`.
 fn matches(pattern: &str, value: &str) -> bool {
     fn go(p: &[char], v: &[char]) -> bool {
@@ -313,6 +468,8 @@ fn matches(pattern: &str, value: &str) -> bool {
             _ => false,
         }
     }
-    let (p, v): (Vec<char>, Vec<char>) = (pattern.chars().collect(), value.chars().collect());
-    go(&p, &v) || pattern.strip_suffix(" *").is_some_and(|bare| bare == value)
+    let (p, v) = (norm_chars(pattern), norm_chars(value));
+    go(&p, &v)
+        || p.strip_suffix(&[' ', '*'])
+            .is_some_and(|bare| bare == v.as_slice())
 }
